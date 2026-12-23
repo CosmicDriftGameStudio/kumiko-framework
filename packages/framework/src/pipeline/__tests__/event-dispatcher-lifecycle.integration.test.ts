@@ -134,7 +134,7 @@ describe("a dispatcher that polls every 50 ms", () => {
       );
       await deleteMany(stage.db, eventConsumerStateTable, { status: "idle" });
 
-      await running(async () => {
+      const registered = async () => {
         const rows = await selectMany<ConsumerRecoveryState>(stage.db, eventConsumerStateTable);
         expect(new Set(rows.map(({ name }) => name))).toEqual(new Set([consumer.name, slow.name]));
         const fresh = { lastProcessedEventId: 0n, status: "idle" };
@@ -143,7 +143,9 @@ describe("a dispatcher that polls every 50 ms", () => {
         await expect(
           pruneEvents(stage.db, { olderThanDays: 1, aggregateTypes: ["widget"] }),
         ).rejects.toBeInstanceOf(ConsumerLagError);
-      });
+      };
+      // A poll tick would deliver the event, after which the prune may rightly delete it.
+      await stage.dispatcher.withBackgroundPassesPaused(() => running(registered));
     });
 
     test("and a second start keeps the cursor it finds", async () => {

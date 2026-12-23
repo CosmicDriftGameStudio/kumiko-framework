@@ -5,7 +5,7 @@
 // reported as an "unsafe-raw" escape-hatch audit event. Real HTTP calls +
 // setupTestStack — never createTestDispatcher. Modelled on the M.1.5
 // section of pipeline-handler.integration.test.ts and
-// escape-hatch-audit.integration.test.ts.
+// escape-hatch.integration.test.ts.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";

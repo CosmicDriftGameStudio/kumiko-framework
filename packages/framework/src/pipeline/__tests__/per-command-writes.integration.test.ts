@@ -1,343 +1,231 @@
-// Contexts without an open transaction (stream/top-level query handlers, perCommand handlers) send
-// ctx.dispatch.write through their own top-level command, and their ctx.db / event-store writes throw.
-
+// Contexts without an open transaction (stream and top-level query handlers, perCommand handlers)
+// send ctx.dispatch.write through their own top-level command; every other write throws.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  colleagueOf,
+  createBarrier,
+  createLateBoundHolder,
+  sharedWidgetTable,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineUnmanagedTable } from "../../db/entity-table-meta.ts";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { executeRawQuery } from "../../db/queries/raw-sql.ts";
 import { selectMany } from "../../db/query.ts";
-import { buildEntityTable } from "../../db/table-builder.ts";
+import { requireOutsideTransactionDb } from "../../db/tenant-db.ts";
+import { runInOwnTransaction } from "../../db/tenant-db-scoped-rebind.ts";
 import {
-  createEntity,
-  createTextField,
   defineFeature,
   defineWriteHandler,
+  type HandlerContext,
+  type SessionUser,
 } from "../../engine/index.ts";
 import { UnprocessableError, writeFailure } from "../../errors/index.ts";
 import { eventsTable } from "../../event-store/index.ts";
-import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
+import { generateId } from "../../utils/index.ts";
+import { pipelineStage, saveWidget, widgetExecutor } from "./pipeline-stage.ts";
 
-const noteEntity = createEntity({
-  name: "note",
-  table: "per_command_notes",
-  fields: { title: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
-});
-const noteTable = buildEntityTable(noteEntity);
-const noteExecutor = createEventStoreExecutor(noteTable, noteEntity, { entityName: "note" });
+const command = (name: string) => `per-cmd:write:${name}`;
+const NO_TRANSACTION = "writes are not available without an open transaction";
+const NO_APPEND = "ctx.events.unsafeAppend is not available without an open transaction";
+const POOL_SIZE = 3;
+
+const admin = userOfNewTenant(["Admin"]);
+const otherAdmin = colleagueOf(admin, ["Admin"]);
+const systemAdmin = colleagueOf(admin, ["SystemAdmin"]);
+const plainUser = colleagueOf(admin, ["User"]);
+const foreignUser = userOfNewTenant();
 
 const plainTable = defineUnmanagedTable({
   tableName: "per_command_plain",
   columns: [
     { name: "id", pgType: "uuid", notNull: true, primaryKey: true },
     { name: "tenant_id", pgType: "uuid", notNull: true },
-    { name: "title", pgType: "text", notNull: true },
+    { name: "name", pgType: "text", notNull: true },
   ],
 });
 
-const FEATURE = "per-cmd";
-const type = (kind: "write" | "query" | "stream", name: string) => `${FEATURE}:${kind}:${name}`;
+const committed: string[] = [];
+let failingRuns = 0;
+let atPhase: (() => Promise<void>) | undefined;
+beforeEach(() => {
+  committed.length = 0;
+  failingRuns = 0;
+  atPhase = undefined;
+});
+const allWritesInside = createLateBoundHolder<ReturnType<typeof createBarrier>>("barrier");
 
-type Deferred = { promise: Promise<void>; resolve: () => void };
-function deferred(): Deferred {
-  let resolve: () => void = () => {};
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
+async function saveIn(
+  { tenantId }: SessionUser,
+  name: string,
+  ctx: Pick<HandlerContext, "tenants" | "user">,
+) {
+  const target = ctx.tenants.writeTarget?.(tenantId);
+  if (!target) throw new Error("writeTarget is expected in a write handler context");
+  await saveWidget(name, ctx.user, target.db);
+  return "saved";
+}
+async function dispatched(target: string, name: string, ctx: HandlerContext) {
+  const result = await ctx.dispatch.write(command(target), { name, targets: ["prepared", "save"] });
+  return result.isSuccess ? "written" : `rejected:${result.error.code}`;
+}
+const actions: Record<string, (name: string, ctx: HandlerContext) => Promise<unknown>> = {
+  save: (name, ctx) => saveWidget(name, ctx.user, ctx.db),
+  insertOne: (name, ctx) => ctx.db.insertOne(plainTable, { name }),
+  append: (name, ctx) =>
+    ctx.events.unsafeAppend({
+      aggregateId: generateId(),
+      blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
+      aggregateType: "widget",
+      type: "widget.created",
+      payload: { name },
+    }),
+  saveInOwnTenant: (name, ctx) => saveIn(ctx.user, name, ctx),
+  saveInForeignTenant: (name, ctx) => saveIn(foreignUser, name, ctx),
+  dispatchSave: (name, ctx) => dispatched("save", name, ctx),
+  dispatchPerCommand: (name, ctx) => dispatched("each", name, ctx),
+  async dispatchAsOther(name, ctx) {
+    const result = await ctx.dispatch.writeAs(otherAdmin, command("save"), { name });
+    return result.isSuccess ? "written" : `rejected:${result.error.code}`;
+  },
+  async read(_name, ctx) {
+    const rows = await selectMany<{ name: string }>(ctx.db, sharedWidgetTable, {});
+    return rows.map(({ name }) => name);
+  },
+};
+const probed = z.object({ action: z.string(), name: z.string() });
+async function act(payload: unknown, ctx: HandlerContext): Promise<unknown> {
+  const { action, name } = probed.parse(payload);
+  const run = actions[action];
+  if (!run) throw new Error(`unknown action ${action}`);
+  return { answer: await run(name, ctx) };
 }
 
-const afterCommitTitles: string[] = [];
-const beforeCalls: string[] = [];
-let phaseEntered = deferred();
-let phaseGate = deferred();
-
-let failAlwaysCalls = 0;
-
-const titlePayload = z.object({ title: z.string() });
-const adminTitle = { schema: titlePayload, access: { roles: ["Admin"] } } as const;
-const userTitle = { schema: titlePayload, access: { roles: ["User"] } } as const;
-const NO_TRANSACTION = "writes are not available without an open transaction";
-const ok = () => ({ isSuccess: true as const, data: {} });
-const sneakyNoteEvent = (aggregateId: string) => ({
-  aggregateId,
-  blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-  aggregateType: "note",
-  type: "note.created",
-  payload: { title: "sneaky" },
-});
-
-const feature = defineFeature(FEATURE, (r) => {
-  const note = r.entity(noteEntity);
-
+const named = z.object({ name: z.string() });
+const targeted = named.extend({ targets: z.array(z.string()) });
+const access = { roles: ["Admin"] };
+const probe = { schema: probed, access: { roles: ["Admin", "SystemAdmin", "User"] } };
+const perCommandFeature = defineFeature("per-cmd", (r) => {
   r.hook({
     type: "postSave",
-    target: { allOf: note },
-    handler: async (result) => {
-      afterCommitTitles.push(String(result.data["title"]));
+    target: { allOf: "widget" },
+    handler: async ({ data }) => {
+      committed.push(String(data["name"]));
     },
   });
 
   r.writeHandler({
-    name: "create-note",
-    ...adminTitle,
-    handler: async (event, ctx) =>
-      noteExecutor.create({ title: event.payload.title }, ctx.user, ctx.db),
+    ...probe,
+    name: "per-command",
+    transaction: "perCommand",
+    handler: async ({ payload }, ctx) => ({ isSuccess: true, data: await act(payload, ctx) }),
+  });
+  r.writeHandler({
+    ...probe,
+    name: "reservation",
+    reserveBeforeTransaction: async ({ payload, user }, ctx) => {
+      const { action, name } = probed.parse(payload);
+      if (action === "save") await saveWidget(name, user, ctx.db);
+      else await saveIn(user, name, ctx);
+      return undefined;
+    },
+    handler: async () => ({ isSuccess: true, data: {} }),
+  });
+  r.queryHandler({ ...probe, name: "query", handler: ({ payload }, ctx) => act(payload, ctx) });
+  r.streamHandler({
+    ...probe,
+    name: "stream",
+    handler: async function* ({ payload }, ctx) {
+      yield await act(payload, ctx);
+    },
   });
 
+  r.writeHandler({
+    name: "save",
+    schema: named,
+    access,
+    handler: async ({ payload }, ctx) => widgetExecutor.create(payload, ctx.user, ctx.db),
+  });
   r.writeHandler(
     defineWriteHandler({
-      name: "create-note-prepared",
-      ...adminTitle,
-      beforeTransaction: async (event) => {
-        beforeCalls.push(event.payload.title);
-        phaseEntered.resolve();
-        await phaseGate.promise;
-        return { isSuccess: true as const, data: { token: `prepared-${event.payload.title}` } };
+      name: "prepared",
+      schema: named,
+      access,
+      beforeTransaction: async ({ payload }) => {
+        await atPhase?.();
+        return { isSuccess: true as const, data: `prepared-${payload.name}` };
       },
       handler: async (event, ctx) =>
-        noteExecutor.create({ title: event.prepared.token }, ctx.user, ctx.db),
+        widgetExecutor.create({ name: event.prepared }, ctx.user, ctx.db),
     }),
   );
-
   r.writeHandler({
-    name: "orchestrate",
-    ...adminTitle,
-    transaction: "perCommand",
-    handler: async (event, ctx) => {
-      const { title } = event.payload;
-      const first = await ctx.dispatch.write(type("write", "create-note-prepared"), { title });
-      if (!first.isSuccess) return first;
-      return ctx.dispatch.write(type("write", "create-note"), { title: `${title}-plain` });
-    },
-  });
-
-  r.writeHandler({
-    name: "orchestrate-db-write",
-    ...adminTitle,
-    transaction: "perCommand",
-    handler: async (event, ctx) => {
-      await noteExecutor.create({ title: event.payload.title }, ctx.user, ctx.db);
-      return ok();
-    },
-  });
-
-  r.writeHandler({
-    name: "orchestrate-for-tenant-write",
-    schema: z.object({ targetTenant: z.number() }),
-    access: { roles: ["Admin", "SystemAdmin"] },
-    transaction: "perCommand",
-    handler: async (event, ctx) => {
-      const target = ctx.tenants.writeTarget?.(testTenantId(event.payload.targetTenant));
-      if (!target) throw new Error("forTenant is expected in a write handler context");
-      await noteExecutor.create({ title: "via-for-tenant" }, ctx.user, target.db);
-      return ok();
-    },
-  });
-
-  r.writeHandler({
-    name: "orchestrate-read",
-    ...adminTitle,
-    transaction: "perCommand",
-    handler: async (_event, ctx) => {
-      const rows = await selectMany<{ title: string }>(ctx.db, noteTable, {});
-      return { isSuccess: true as const, data: { titles: rows.map((row) => row.title) } };
-    },
-  });
-
-  r.writeHandler({
-    name: "nest-per-command",
-    ...adminTitle,
-    handler: async (event, ctx) => {
-      const { title } = event.payload;
-      const created = await noteExecutor.create({ title }, ctx.user, ctx.db);
-      if (!created.isSuccess) return created;
-      return ctx.dispatch.write(type("write", "orchestrate"), { title });
-    },
-  });
-
-  r.writeHandler({
-    name: "before-db-write",
-    ...adminTitle,
-    beforeTransaction: async (event, ctx) => {
-      await noteExecutor.create({ title: event.payload.title }, ctx.user, ctx.db);
-      return { isSuccess: true as const, data: undefined };
-    },
-    handler: async () => ok(),
-  });
-
-  r.writeHandler({
-    name: "reserve-db-write",
-    ...adminTitle,
-    reserveBeforeTransaction: async (event, ctx) => {
-      const { title } = titlePayload.parse(event.payload);
-      await noteExecutor.create({ title }, ctx.user, ctx.db);
-      return undefined;
-    },
-    handler: async () => ok(),
-  });
-
-  r.writeHandler({
-    name: "reserve-for-tenant",
-    ...adminTitle,
-    reserveBeforeTransaction: async (event, ctx) => {
-      const { title } = titlePayload.parse(event.payload);
-      const target = ctx.tenants.writeTarget?.(ctx.user.tenantId);
-      if (!target) throw new Error("forTenant is expected in a write handler context");
-      await noteExecutor.create({ title }, ctx.user, target.db);
-      return undefined;
-    },
-    handler: async () => ok(),
-  });
-
-  r.writeHandler({
-    name: "fail-always",
-    ...adminTitle,
+    name: "fail",
+    schema: named,
+    access,
     handler: async () => {
-      failAlwaysCalls += 1;
+      failingRuns += 1;
       return writeFailure(new UnprocessableError("always_fails"));
     },
   });
-
   r.writeHandler({
-    name: "orchestrate-partial",
-    ...adminTitle,
+    name: "each",
+    schema: targeted,
+    access,
     transaction: "perCommand",
-    handler: async (event, ctx) => {
-      const { title } = event.payload;
-      const first = await ctx.dispatch.write(type("write", "create-note"), { title });
-      if (!first.isSuccess) return first;
-      return ctx.dispatch.write(type("write", "fail-always"), { title });
-    },
-  });
-
-  r.streamHandler({
-    name: "stream-user-write",
-    ...userTitle,
-    handler: async function* (query, ctx) {
-      const res = await ctx.dispatch.write(type("write", "create-note"), query.payload);
-      yield res.isSuccess ? "written" : `rejected:${res.error.code}`;
-    },
-  });
-
-  r.streamHandler({
-    name: "stream-write-as-other",
-    ...adminTitle,
-    handler: async function* (query, ctx) {
-      try {
-        const target = type("write", "create-note");
-        const res = await ctx.dispatch.writeAs(otherAdmin, target, query.payload);
-        yield res.isSuccess ? "written" : `rejected:${res.error.code}`;
-      } catch (error) {
-        yield `threw:${error instanceof Error ? error.message : "unknown"}`;
+    handler: async ({ payload: { name, targets } }, ctx) => {
+      for (const target of targets) {
+        const result = await ctx.dispatch.write(command(target), { name });
+        if (!result.isSuccess) return result;
       }
+      return { isSuccess: true as const, data: {} };
     },
   });
-
-  r.streamHandler({
-    name: "stream-write-per-command",
-    ...adminTitle,
-    handler: async function* (query, ctx) {
-      const res = await ctx.dispatch.write(type("write", "orchestrate"), query.payload);
-      yield res.isSuccess ? "written" : "write-failed";
+  r.writeHandler({
+    name: "nested-each",
+    schema: targeted,
+    access,
+    handler: async ({ payload }, ctx) => {
+      await saveWidget("outer", ctx.user, ctx.db);
+      return ctx.dispatch.write(command("each"), payload);
     },
   });
-
-  r.queryHandler({
-    name: "query-user-write",
-    ...userTitle,
-    handler: async (query, ctx) => ctx.dispatch.write(type("write", "create-note"), query.payload),
-  });
-
-  r.streamHandler({
-    name: "stream-write",
-    ...adminTitle,
-    handler: async function* (query, ctx) {
-      const res = await ctx.dispatch.write(type("write", "create-note"), query.payload);
-      yield res.isSuccess ? "written" : "write-failed";
-    },
-  });
-
-  r.streamHandler({
-    name: "stream-db-write",
-    ...adminTitle,
-    handler: async function* (query, ctx) {
-      await noteExecutor.create({ title: query.payload.title }, ctx.user, ctx.db);
-      yield "written";
-    },
-  });
-
-  r.streamHandler({
-    name: "stream-insert-one",
-    ...adminTitle,
-    handler: async function* (query, ctx) {
-      await ctx.db.insertOne(plainTable, { title: query.payload.title });
-      yield "written";
-    },
-  });
-
-  r.streamHandler({
-    name: "stream-append",
-    ...adminTitle,
-    handler: async function* (_query, ctx) {
-      await ctx.events.unsafeAppend(sneakyNoteEvent("00000000-0000-4000-8000-000000000002"));
-      yield "appended";
-    },
-  });
-
-  r.queryHandler({
-    name: "query-write",
-    ...adminTitle,
-    handler: async (query, ctx) => ctx.dispatch.write(type("write", "create-note"), query.payload),
-  });
-
-  r.queryHandler({
-    name: "query-db-write",
-    ...adminTitle,
-    handler: async (query, ctx) => {
-      await noteExecutor.create({ title: query.payload.title }, ctx.user, ctx.db);
-      return {};
-    },
-  });
-
-  r.queryHandler({
-    name: "query-append",
-    ...adminTitle,
-    handler: async (_query, ctx) => {
-      await ctx.events.unsafeAppend(sneakyNoteEvent("00000000-0000-4000-8000-000000000003"));
-      return {};
+  r.writeHandler({
+    name: "save-inside-and-outside",
+    schema: named.extend({ ownTransaction: z.boolean() }),
+    access,
+    handler: async ({ payload: { name, ownTransaction } }, ctx) => {
+      await saveWidget(`${name}-inside`, ctx.user, ctx.db);
+      await allWritesInside.get().arrive();
+      const outside = requireOutsideTransactionDb(ctx);
+      const values = { name: `${name}-outside` };
+      return ownTransaction
+        ? runInOwnTransaction(outside, (db) => widgetExecutor.create(values, ctx.user, db))
+        : widgetExecutor.create(values, ctx.user, outside);
     },
   });
 });
 
-const userOf = (id: number, role: string) =>
-  createTestUser({ id, tenantId: testTenantId(9502), roles: [role] });
-const admin = userOf(1, "Admin");
-const otherAdmin = userOf(2, "Admin");
-const plainUser = userOf(3, "User");
-const systemAdmin = userOf(4, "SystemAdmin");
-
-const stack = setupTestStackForSuite(() => ({ features: [feature] }));
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [noteTable, eventsTable]);
-  afterCommitTitles.length = 0;
-  beforeCalls.length = 0;
-  failAlwaysCalls = 0;
-  phaseEntered = deferred();
-  phaseGate = deferred();
+const stage = pipelineStage({
+  features: [perCommandFeature],
+  dbPoolMax: POOL_SIZE,
+  outsideTransactionPoolMax: 1,
 });
+const { stack } = stage;
 
-async function noteTitles(): Promise<string[]> {
-  const rows = await selectMany<{ title: string }>(stack.db, noteTable, {});
-  return rows.map((row) => row.title).sort();
-}
-
-async function consumeStream(name: string, title: string, user = admin): Promise<string> {
-  const headers = { Authorization: `Bearer ${await stack.jwt.sign(user)}` };
-  const request = { type: type("stream", name), payload: { title } };
-  return (await stack.http.raw("POST", "/api/stream", request, headers)).text();
+type Caller = "per-command" | "reservation" | "query" | "stream";
+/** Status and body of an action run in the given kind of handler. */
+async function run(caller: Caller, action: string, user = admin): Promise<string> {
+  const payload = { action, name: "a" };
+  const request = async () => {
+    if (caller === "query") return stack.http.query("per-cmd:query:query", payload, user);
+    if (caller !== "stream") return stack.http.write(command(caller), payload, user);
+    const headers = { Authorization: `Bearer ${await stack.jwt.sign(user)}` };
+    const streamed = { type: "per-cmd:stream:stream", payload };
+    return stack.http.raw("POST", "/api/stream", streamed, headers);
+  };
+  const response = await request();
+  return `${response.status} ${await response.text()}`;
 }
 
 async function idleInTransactionCount(): Promise<number> {
@@ -349,189 +237,127 @@ async function idleInTransactionCount(): Promise<number> {
   return rows[0]?.count ?? -1;
 }
 
-const writeAsAdmin = (name: string, title: string) =>
-  stack.http.writeOk(type("write", name), { title }, admin);
-const writeError = (name: string, title: string) =>
-  stack.http.writeErr(type("write", name), { title }, admin);
-const queryError = (name: string) =>
-  stack.http.queryErr(type("query", name), { title: "x" }, admin);
-
 describe("perCommand handler", () => {
-  test("a command with beforeTransaction runs its phase with no transaction open, then commits", async () => {
-    const pending = writeAsAdmin("orchestrate", "a");
-    await phaseEntered.promise;
+  test("a dispatched command runs its phase with no transaction open, then commits", async () => {
+    const seen: unknown[] = [];
+    atPhase = async () => {
+      seen.push(await idleInTransactionCount(), await stage.widgetNames());
+    };
+    const payload = { name: "a", targets: ["prepared", "save"] };
+    await stack.http.writeOk(command("each"), payload, admin);
 
-    expect(beforeCalls).toEqual(["a"]);
-    expect(await idleInTransactionCount()).toBe(0);
-    expect(await noteTitles()).toEqual([]);
-
-    phaseGate.resolve();
-    await pending;
-
-    expect(await noteTitles()).toEqual(["a-plain", "prepared-a"]);
-    expect([...afterCommitTitles].sort()).toEqual(["a-plain", "prepared-a"]);
+    expect(seen).toEqual([0, []]);
+    expect(await stage.widgetNames()).toEqual(["a", "prepared-a"]);
+    expect(committed.toSorted()).toEqual(["a", "prepared-a"]);
   });
 
-  test("ctx.db reads work, ctx.db writes throw", async () => {
-    await writeAsAdmin("create-note", "seed");
+  test("ctx.db reads work", async () => {
+    await stage.appendWidget("seed", admin);
 
-    expect(await writeAsAdmin("orchestrate-read", "x")).toMatchObject({ titles: ["seed"] });
-    const error = await writeError("orchestrate-db-write", "x");
-    expect(error.httpStatus).toBe(500);
-    expect(error.message).toContain(NO_TRANSACTION);
-    expect(await noteTitles()).toEqual(["seed"]);
-  });
-
-  test.each<[string, number]>([
-    ["own tenant", 9502],
-    ["foreign tenant", 9503],
-  ])("a write through forTenant on the %s throws and persists nothing", async (_, targetTenant) => {
-    const command = type("write", "orchestrate-for-tenant-write");
-    const error = await stack.http.writeErr(command, { targetTenant }, systemAdmin);
-
-    expect(error.httpStatus).toBe(500);
-    expect(error.message).toContain(NO_TRANSACTION);
-    expect(await noteTitles()).toEqual([]);
+    expect(await run("per-command", "read")).toContain('"answer":["seed"]');
   });
 
   test("as a nested ctx.dispatch.write it is rejected and the outer write rolls back", async () => {
-    const error = await writeError("nest-per-command", "n");
+    const payload = { name: "n", targets: ["save"] };
+    const error = await stack.http.writeErr(command("nested-each"), payload, admin);
 
     expect(error.httpStatus).toBe(500);
     expect(error.message).toContain(`transaction: "perCommand"`);
-    expect(await noteTitles()).toEqual([]);
+    expect(await stage.widgetNames()).toEqual([]);
   });
 
-  test("inside a multi-command batch it is rejected with 422 and nothing is written", async () => {
-    const commands = [
-      { type: type("write", "create-note"), payload: { title: "first" } },
-      { type: type("write", "orchestrate-read"), payload: { title: "second" } },
-    ];
-    const res = await stack.http.batch(commands, admin);
+  test("a batch takes it only as the single command", async () => {
+    const each = { type: command("each"), payload: { name: "solo", targets: ["save"] } };
+    const save = { type: command("save"), payload: { name: "first" } };
+    const rejected = await stack.http.batch([save, each], admin);
 
-    expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({
+    expect(rejected.status).toBe(422);
+    expect(await rejected.json()).toMatchObject({
       error: { details: { reason: "per_command_handler_in_batch" } },
     });
-    expect(await noteTitles()).toEqual([]);
+    expect(await stage.widgetNames()).toEqual([]);
+
+    expect((await stack.http.batch([each], admin)).status).toBe(200);
+    expect(await stage.widgetNames()).toEqual(["solo"]);
   });
 
-  test("a single-command batch is allowed", async () => {
-    phaseGate.resolve();
-    const command = { type: type("write", "orchestrate"), payload: { title: "solo" } };
-    const res = await stack.http.batch([command], admin);
-    expect(res.status).toBe(200);
-    expect(await noteTitles()).toEqual(["prepared-solo", "solo-plain"]);
-  });
-});
-
-describe("ctx.dispatch.write without an open transaction", () => {
-  test("a stream handler's write commits on its own and fires the afterCommit hook", async () => {
-    expect(await consumeStream("stream-write", "streamed")).toContain("written");
-    expect(await noteTitles()).toEqual(["streamed"]);
-    expect(afterCommitTitles).toEqual(["streamed"]);
-  });
-
-  test("a top-level query handler's write commits on its own and fires the afterCommit hook", async () => {
-    await stack.http.queryOk(type("query", "query-write"), { title: "queried" }, admin);
-
-    expect(await noteTitles()).toEqual(["queried"]);
-    expect(afterCommitTitles).toEqual(["queried"]);
-  });
-});
-
-describe("ctx.db writes without an open transaction", () => {
-  test("a stream handler's executor create and insertOne throw, nothing is written", async () => {
-    expect(await consumeStream("stream-db-write", "x")).toContain(NO_TRANSACTION);
-    expect(await consumeStream("stream-insert-one", "y")).toContain(
-      `ctx.db.insertOne: ${NO_TRANSACTION}`,
-    );
-    expect(await noteTitles()).toEqual([]);
-  });
-
-  test("a top-level query handler's executor create throws, nothing is written", async () => {
-    expect((await queryError("query-db-write")).message).toContain(NO_TRANSACTION);
-    expect(await noteTitles()).toEqual([]);
-  });
-
-  test("event appends in stream and query handlers throw", async () => {
-    const rejection = "ctx.events.unsafeAppend is not available without an open transaction";
-    expect(await consumeStream("stream-append", "x")).toContain(rejection);
-    expect((await queryError("query-append")).message).toContain(rejection);
-    expect(await selectMany(stack.db, eventsTable, {})).toEqual([]);
-  });
-
-  test("reserveBeforeTransaction keeps writing through forTenant", async () => {
-    await writeAsAdmin("reserve-for-tenant", "reserved");
-
-    expect(await noteTitles()).toEqual(["reserved"]);
-  });
-
-  test("beforeTransaction and reserveBeforeTransaction cannot write through ctx.db", async () => {
-    const before = await writeError("before-db-write", "b");
-    const reserve = await writeError("reserve-db-write", "r");
-
-    expect(before.message).toContain(NO_TRANSACTION);
-    expect(reserve.message).toContain(NO_TRANSACTION);
-    expect(await noteTitles()).toEqual([]);
-  });
-});
-
-describe("ctx.dispatch.write keeps the caller's gates without an open transaction", () => {
-  test("a non-admin stream handler cannot write to an admin-only handler", async () => {
-    const body = await consumeStream("stream-user-write", "sneaky", plainUser);
-
-    expect(body).toContain("rejected:access_denied");
-    expect(await noteTitles()).toEqual([]);
-  });
-
-  test("a non-admin top-level query handler cannot write to an admin-only handler", async () => {
-    const command = type("query", "query-user-write");
-    const res = await stack.http.query(command, { title: "sneaky" }, plainUser);
-
-    expect(JSON.stringify(await res.json())).toContain("access_denied");
-    expect(await noteTitles()).toEqual([]);
-  });
-
-  test("a stream handler cannot writeAs another user without a system scope", async () => {
-    expect(await consumeStream("stream-write-as-other", "switched")).not.toContain("written");
-    expect(await noteTitles()).toEqual([]);
-  });
-});
-
-describe("perCommand partial commits", () => {
-  test("a failing second write keeps the first committed and fails the outer result", async () => {
-    const error = await writeError("orchestrate-partial", "kept");
-
-    expect(error.message).toContain("always_fails");
-    expect(await noteTitles()).toEqual(["kept"]);
-  });
-
-  test("a repeated request id replays the cached failure without another write", async () => {
-    const command = type("write", "orchestrate-partial");
+  test("a failing second write keeps the first; a repeated request id replays that", async () => {
+    const payload = { name: "kept", targets: ["save", "fail"] };
     const send = async () => {
-      const res = await stack.http.write(
-        command,
-        { title: "once" },
-        admin,
-        "per-command-partial-1",
-      );
-      return res.json() as Promise<{ isSuccess: boolean; error?: { message?: string } }>;
+      const response = await stack.http.write(command("each"), payload, admin, "partial-commit");
+      return response.json();
     };
 
     const first = await send();
     const second = await send();
 
-    expect(first.isSuccess).toBe(false);
-    expect(second.isSuccess).toBe(false);
-    expect(second.error?.message).toEqual(first.error?.message);
-    expect(failAlwaysCalls).toBe(1);
-    expect(await noteTitles()).toEqual(["once"]);
-  });
-
-  test("a stream handler may call a perCommand handler and its inner writes commit", async () => {
-    phaseGate.resolve();
-    expect(await consumeStream("stream-write-per-command", "s")).toContain("written");
-    expect(await noteTitles()).toEqual(["prepared-s", "s-plain"]);
+    expect(first).toMatchObject({
+      isSuccess: false,
+      error: { message: expect.stringContaining("always_fails") },
+    });
+    expect(second).toMatchObject({ isSuccess: false, error: { message: first.error.message } });
+    expect(failingRuns).toBe(1);
+    expect(await stage.widgetNames()).toEqual(["kept"]);
   });
 });
+
+describe("without an open transaction", () => {
+  test.each<[Caller, string, string[]]>([
+    ["stream", "dispatchSave", ["a"]],
+    ["query", "dispatchSave", ["a"]],
+    ["stream", "dispatchPerCommand", ["a", "prepared-a"]],
+  ])("%s: %s commits on its own and fires the postSave hook", async (caller, action, names) => {
+    expect(await run(caller, action)).toMatch(/^200 .*written/s);
+    expect(await stage.widgetNames()).toEqual(names);
+    expect(committed.toSorted()).toEqual(names);
+  });
+
+  test.each<[Caller, string, SessionUser, number, string]>([
+    ["per-command", "save", admin, 500, NO_TRANSACTION],
+    ["per-command", "saveInOwnTenant", systemAdmin, 500, NO_TRANSACTION],
+    ["per-command", "saveInForeignTenant", systemAdmin, 500, NO_TRANSACTION],
+    ["stream", "save", admin, 500, NO_TRANSACTION],
+    ["stream", "insertOne", admin, 500, `ctx.db.insertOne: ${NO_TRANSACTION}`],
+    ["stream", "append", admin, 500, NO_APPEND],
+    ["query", "save", admin, 500, NO_TRANSACTION],
+    ["query", "append", admin, 500, NO_APPEND],
+    ["reservation", "save", admin, 500, NO_TRANSACTION],
+    ["stream", "dispatchSave", plainUser, 200, "rejected:access_denied"],
+    ["query", "dispatchSave", plainUser, 200, "rejected:access_denied"],
+    ["stream", "dispatchAsOther", admin, 403, "may only switch identity to its own caller"],
+  ])("%s: %s writes nothing (%#)", async (caller, action, user, status, message) => {
+    const answer = await run(caller, action, user);
+
+    expect(answer).toStartWith(`${status} `);
+    expect(answer).toContain(message);
+    expect(await stage.rows(eventsTable)).toEqual([]);
+    expect(await stage.widgetNames()).toEqual([]);
+  });
+
+  test("a reservation keeps writing through its own tenant's writeTarget", async () => {
+    expect(await run("reservation", "saveInOwnTenant")).toStartWith("200 ");
+    expect(await stage.widgetNames()).toEqual(["a"]);
+  });
+});
+
+// Every write holds a transaction on the main pool and then needs a second connection. Taken from
+// the same pool, all slots would be held by waiting transactions and every request would hang.
+test.each([false, true])(
+  "outside-transaction access with a saturated main pool, in a transaction of its own: %p",
+  async (ownTransaction) => {
+    allWritesInside.set(createBarrier({ expected: POOL_SIZE }));
+    const responses = await Promise.all(
+      Array.from({ length: POOL_SIZE }, (_, index) => {
+        const payload = { name: `w${index}`, ownTransaction };
+        return stack.http.write(command("save-inside-and-outside"), payload, admin);
+      }),
+    );
+
+    for (const response of responses) {
+      expect(await response.json()).toMatchObject({ isSuccess: true });
+    }
+    expect(await stage.widgetNames()).toEqual(
+      ["w0", "w1", "w2"].flatMap((name) => [`${name}-inside`, `${name}-outside`]),
+    );
+  },
+);

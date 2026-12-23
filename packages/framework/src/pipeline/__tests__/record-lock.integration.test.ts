@@ -1,310 +1,178 @@
-// lockedWhen: a stored row whose state meets the entity condition cannot be
-// changed or deleted through the event-store executor, whatever the calling
-// handler returns (CRUD, custom, nested ctx.dispatch.write), while the write that sets
-// the lock itself passes. A call site opts out per executor call.
-
-import { afterEach, describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { createEventStoreExecutor, WritePurposes } from "../../db/event-store-executor.ts";
-import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
-import { asRawClient } from "../../db/query.ts";
-import { buildEntityTable } from "../../db/table-builder.ts";
+// lockedWhen: a stored row whose state meets the entity condition cannot be changed or deleted
+// through the event-store executor, whatever the calling handler returns, while the write that
+// sets the lock itself passes. A call site opts out per executor call.
+import { expect, test } from "bun:test";
+import { type StoredTestEvent, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import { WritePurposes } from "../../db/event-store-executor.ts";
 import {
   createBooleanField,
   createEntity,
+  createEntityExecutor,
   createSystemUser,
-  createTextField,
-  defineEntityCreateHandler,
-  defineEntityDeleteHandler,
-  defineEntityDetailHandler,
-  defineEntityUpdateHandler,
   defineFeature,
+  type HandlerContext,
   type SessionUser,
 } from "../../engine/index.ts";
-import { loadAggregate } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
+import { generateId } from "../../utils/index.ts";
+import { pipelineStage, plainText } from "./pipeline-stage.ts";
 
+const { admin } = TestUsers;
 const ticketEntity = createEntity({
   name: "ticket",
   table: "read_lock_tickets",
   fields: {
-    title: createTextField({ personal: false, reason: "test_fixture", required: true }),
+    title: plainText,
     // Two-word name on purpose: the guard reads the stored row, which must be camelCase.
     isAcknowledged: createBooleanField({ default: false }),
   },
   lockedWhen: { field: "isAcknowledged", eq: true },
 });
-const ticketTable = buildEntityTable(ticketEntity);
+const { executor, table: ticketTable } = createEntityExecutor(ticketEntity);
 
-const ROLES = { access: { roles: ["Admin"] } } as const;
-// A hard delete or forget from a custom handler is irreversible and needs agent risk "high".
-const IRREVERSIBLE = { ...ROLES, agent: { risk: "high" } } as const;
-
-const lockFeature = defineFeature("lock", (r) => {
-  r.entity(ticketEntity);
-  r.writeHandler(defineEntityCreateHandler("ticket", ticketEntity, ROLES));
-  r.writeHandler(defineEntityUpdateHandler("ticket", ticketEntity, ROLES));
-  r.writeHandler(defineEntityDeleteHandler("ticket", ticketEntity, ROLES));
-  r.queryHandler(defineEntityDetailHandler("ticket", ticketEntity, ROLES));
-
-  const executor = createEventStoreExecutor(ticketTable, ticketEntity, { entityName: "ticket" });
-
-  const renameSchema = z.object({ id: z.uuid(), version: z.number(), title: z.string() });
-  const renameArgs = ({ id, version, title }: z.infer<typeof renameSchema>) => ({
-    id,
-    version,
-    changes: { title },
-  });
-
-  r.writeHandler({
-    name: "ticket:rename",
-    schema: renameSchema,
-    handler: async (event, ctx) => executor.update(renameArgs(event.payload), event.user, ctx.db),
-    ...ROLES,
-  });
-
-  r.writeHandler({
-    name: "ticket:rename-nested",
-    schema: renameSchema,
-    handler: async (event, ctx) => ctx.dispatch.write("lock:write:ticket:rename", event.payload),
-    ...ROLES,
-  });
-
-  // Return something other than the lifecycle result: the guard must not depend on it.
-  r.writeHandler({
-    name: "ticket:rename-quiet",
-    schema: renameSchema,
-    handler: async (event, ctx) => {
-      const result = await executor.update(renameArgs(event.payload), event.user, ctx.db);
-      if (!result.isSuccess) return result;
-      return { isSuccess: true as const, data: { ok: true } };
-    },
-    ...ROLES,
-  });
-
-  function quietRemoval(name: string, method: "delete" | "forget") {
-    r.writeHandler({
-      name,
-      schema: z.object({ id: z.uuid() }),
-      handler: async (event, ctx) => {
-        const result = await executor[method]({ id: event.payload.id }, event.user, ctx.db);
-        if (!result.isSuccess) return result;
-        return { isSuccess: true as const, data: { ok: true } };
-      },
-      ...IRREVERSIBLE,
-    });
-  }
-  quietRemoval("ticket:purge-quiet", "delete");
-  quietRemoval("ticket:erase", "forget");
-
-  // Framework system-user writes: the purpose decides whether the lock applies.
-  r.writeHandler({
-    name: "ticket:system-rename",
-    schema: z.object({ id: z.uuid(), title: z.string(), purpose: z.enum(["none", "erasure"]) }),
-    handler: async (event, ctx) =>
-      executor.update(
-        { id: event.payload.id, changes: { title: event.payload.title } },
-        createSystemUser(event.user.tenantId),
-        ctx.db,
-        {
-          skipOptimisticLock: true,
-          ...(event.payload.purpose === "erasure" && { writePurpose: WritePurposes.erasure }),
-        },
-      ),
-    ...ROLES,
-  });
-
-  r.writeHandler({
-    name: "ticket:user-rename-with-purpose",
-    schema: z.object({ id: z.uuid(), title: z.string() }),
-    handler: async (event, ctx) =>
-      executor.update(
-        { id: event.payload.id, changes: { title: event.payload.title } },
-        event.user,
-        ctx.db,
-        { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
-      ),
-    ...ROLES,
-  });
-
-  r.writeHandler({
-    name: "ticket:reopen",
-    schema: z.object({ id: z.uuid(), version: z.number() }),
-    handler: async (event, ctx) =>
-      executor.update(
-        {
-          id: event.payload.id,
-          version: event.payload.version,
-          changes: { isAcknowledged: false },
-        },
-        event.user,
-        ctx.db,
-        { unsafeSkipLockGuard: true },
-      ),
-    ...ROLES,
-  });
+const access = { access: { roles: ["Admin"] } };
+const stage = pipelineStage({
+  features: [defineFeature("lock", (r) => r.crud(ticketEntity, { write: access, read: access }))],
 });
+const { stack } = stage;
 
-const admin = TestUsers.admin;
-
-const stack = setupTestStackForSuite(() => ({ features: [lockFeature], systemHooks: [] }));
-
-afterEach(async () => {
-  await withEsMaintenance(stack.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, read_lock_tickets, kumiko_event_consumers RESTART IDENTITY CASCADE`,
-    ),
-  );
-  await stack.eventDispatcher?.ensureRegistered();
-});
-
-async function createTicket(state: "open" | "closed" = "open"): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(
-    "lock:write:ticket:create",
-    { title: "t", isAcknowledged: state === "closed" },
-    admin,
-  );
-  return created.id;
-}
-
-async function eventCount(id: string): Promise<number> {
-  return (await loadAggregate(stack.db, id, admin.tenantId)).length;
-}
-
-async function expectLocked(
-  type: string,
-  payload: Record<string, unknown>,
-  id: string,
-): Promise<void> {
-  const before = await eventCount(id);
-  const err = await stack.http.writeErr(type, payload, admin);
-  expect(err.httpStatus).toBe(409);
-  expect(err.code).toBe("record_locked");
-  expect(err.i18nKey).toBe("errors.recordLocked");
-  expect(await eventCount(id)).toBe(before);
-}
-
-const update = (id: string, version: number, changes: Record<string, unknown>) => ({
-  id,
-  version,
-  changes,
-});
-
-const writeUpdate = (id: string, version: number, changes: Record<string, unknown>) =>
-  stack.http.writeOk("lock:write:ticket:update", update(id, version, changes), admin);
-
-async function titleOf(id: string): Promise<string> {
-  const detail = await stack.http.queryOk<{ title: string }>(
-    "lock:query:ticket:detail",
-    { id },
-    admin,
-  );
-  return detail.title;
-}
-
-describe("lockedWhen", () => {
-  test("update and delete of a locked record are rejected with 409 and write no event", async () => {
-    const id = await createTicket("closed");
-    await expectLocked("lock:write:ticket:update", update(id, 1, { title: "changed" }), id);
-    await expectLocked("lock:write:ticket:delete", { id, version: 1 }, id);
-    expect(await titleOf(id)).toBe("t");
-  });
-
-  test("the write that sets the lock passes, the next write is rejected", async () => {
-    const id = await createTicket();
-    await writeUpdate(id, 1, { isAcknowledged: true });
-    await expectLocked("lock:write:ticket:update", update(id, 2, { title: "late" }), id);
-  });
-
-  test("an open record stays editable and deletable", async () => {
-    const id = await createTicket();
-    await writeUpdate(id, 1, { title: "changed" });
-    await stack.http.writeOk("lock:write:ticket:delete", { id, version: 2 }, admin);
-  });
-
-  test.each([
-    ["a custom write handler on", "lock:write:ticket:rename"],
-    ["a nested ctx.dispatch.write into", "lock:write:ticket:rename-nested"],
-  ])("%s a locked record is rejected", async (_caller, type) => {
-    const id = await createTicket("closed");
-    await expectLocked(type, { id, version: 1, title: "x" }, id);
-  });
-
-  test("a custom handler that returns something else than the lifecycle result is rejected too", async () => {
-    const id = await createTicket("closed");
-    await expectLocked("lock:write:ticket:rename-quiet", { id, version: 1, title: "x" }, id);
-    await expectLocked("lock:write:ticket:purge-quiet", { id }, id);
-  });
-
-  test("an unsafeSkipLockGuard in the request payload cannot unlock the generic update", async () => {
-    const id = await createTicket("closed");
-    await expectLocked(
-      "lock:write:ticket:update",
-      { ...update(id, 1, { title: "x" }), unsafeSkipLockGuard: true },
-      id,
-    );
-    const before = await eventCount(id);
-    const err = await stack.http.writeErr(
-      "lock:write:ticket:update",
-      update(id, 1, { title: "x", unsafeSkipLockGuard: true }),
+const command = (verb: "create" | "update" | "delete") => `lock:write:ticket:${verb}`;
+const createTicket = async (isAcknowledged: boolean) =>
+  (
+    await stack.http.writeOk<{ id: string }>(
+      command("create"),
+      { title: "t", isAcknowledged },
       admin,
+    )
+  ).id;
+const crud = (verb: "update" | "delete", payload: object, user: SessionUser = admin) =>
+  stack.http.write(command(verb), payload, user);
+const eventsOf = (id: string): Promise<readonly StoredTestEvent[]> =>
+  storedEvents(stage.db, { aggregateId: id });
+
+type Call = (id: string) => Promise<Response>;
+const changes = { title: "changed" };
+const byExecutor =
+  (
+    options?: Parameters<typeof executor.update>[3],
+    as: (user: SessionUser) => SessionUser = (u) => u,
+  ): Call =>
+  (id) =>
+    stage.attempt(({ db }, user) =>
+      executor.update({ id, version: 1, changes }, as(user), db, options),
     );
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(await eventCount(id)).toBe(before);
+const asSystem = ({ tenantId }: SessionUser) => createSystemUser(tenantId);
+/** Answers with something else than the lifecycle result: the guard must not depend on it. */
+const quietly = (
+  write: (ctx: HandlerContext, user: SessionUser) => Promise<{ isSuccess: boolean }>,
+) =>
+  stage.attempt(async (ctx, user) => {
+    const result = await write(ctx, user);
+    return result.isSuccess ? { ok: true } : result;
   });
 
-  test("permission is checked before the lock, so a locked record leaks nothing", async () => {
-    const id = await createTicket("closed");
-    const rejectedRename = (target: string, user: SessionUser) =>
-      stack.http.writeErr("lock:write:ticket:update", update(target, 1, { title: "x" }), user);
-
-    const noRole = await rejectedRename(id, TestUsers.user);
-    expect(noRole.httpStatus).toBe(403);
-
-    const missing = await rejectedRename(crypto.randomUUID(), TestUsers.otherTenant);
-    const foreign = await rejectedRename(id, TestUsers.otherTenant);
-    expect(foreign.code).not.toBe("record_locked");
-    expect({ status: foreign.httpStatus, code: foreign.code }).toEqual({
-      status: missing.httpStatus,
-      code: missing.code,
-    });
-    expect(await eventCount(id)).toBe(1);
+test.each<[string, Call]>([
+  ["the generic update", (id) => crud("update", { id, version: 1, changes })],
+  ["the generic delete", (id) => crud("delete", { id, version: 1 })],
+  [
+    "an unsafeSkipLockGuard in the request payload",
+    (id) => crud("update", { id, version: 1, changes, unsafeSkipLockGuard: true }),
+  ],
+  ["a custom handler", byExecutor()],
+  [
+    "a nested ctx.dispatch.write",
+    (id) =>
+      stage.attempt(({ dispatch }) => {
+        const { type, payload } = stage.commandOf(({ db }, user) =>
+          executor.update({ id, version: 1, changes }, user, db),
+        );
+        return dispatch.write(type, payload);
+      }),
+  ],
+  [
+    "a custom update with an answer of its own",
+    (id) => quietly(({ db }, user) => executor.update({ id, version: 1, changes }, user, db)),
+  ],
+  [
+    "a custom delete with an answer of its own",
+    (id) => quietly(({ db }, user) => executor.delete({ id }, user, db)),
+  ],
+  [
+    "a system-user write without a writePurpose",
+    byExecutor({ skipOptimisticLock: true }, asSystem),
+  ],
+  [
+    "a regular user's write with a writePurpose",
+    byExecutor({ skipOptimisticLock: true, writePurpose: WritePurposes.erasure }),
+  ],
+])("a locked record rejects %s and writes no event", async (_way, call) => {
+  const id = await createTicket(true);
+  const response = await call(id);
+  expect(response.status).toBe(409);
+  expect((await response.json()).error).toMatchObject({
+    code: "record_locked",
+    i18nKey: "errors.recordLocked",
   });
+  expect(await eventsOf(id)).toHaveLength(1);
+  expect(await stage.rows(ticketTable)).toMatchObject([{ title: "t", version: 1 }]);
+});
 
-  test("forget (Art. 17) erases a locked record without any option", async () => {
-    const id = await createTicket("closed");
-    await stack.http.writeOk("lock:write:ticket:erase", { id }, admin);
-    const rows = await asRawClient(stack.db).unsafe(
-      "SELECT id FROM read_lock_tickets WHERE id = $1",
-      [id],
-    );
-    expect(rows).toHaveLength(0);
-  });
+test("an unsafeSkipLockGuard among the changes is refused as well", async () => {
+  const id = await createTicket(true);
+  const hidden = { ...changes, unsafeSkipLockGuard: true };
+  const response = await crud("update", { id, version: 1, changes: hidden });
+  expect(response.status).toBeGreaterThanOrEqual(400);
+  expect(await eventsOf(id)).toHaveLength(1);
+});
 
-  test("a system-user write without a writePurpose is rejected on a locked record", async () => {
-    const id = await createTicket("closed");
-    await expectLocked("lock:write:ticket:system-rename", { id, title: "x", purpose: "none" }, id);
-  });
+test("the write that sets the lock passes, the next write is rejected", async () => {
+  const id = await createTicket(false);
+  const locking = { id, version: 1, changes: { isAcknowledged: true } };
+  expect((await crud("update", locking)).status).toBe(200);
+  const late = await crud("update", { id, version: 2, changes });
+  expect((await late.json()).error.code).toBe("record_locked");
+  expect(await eventsOf(id)).toHaveLength(2);
+});
 
-  test("a system-user write with writePurpose erasure reaches a locked record", async () => {
-    const id = await createTicket("closed");
-    await stack.http.writeOk(
-      "lock:write:ticket:system-rename",
-      { id, title: "anonymised", purpose: "erasure" },
-      admin,
-    );
-    expect(await titleOf(id)).toBe("anonymised");
-  });
+test("an open record stays editable and deletable", async () => {
+  const id = await createTicket(false);
+  await stack.http.writeOk(command("update"), { id, version: 1, changes }, admin);
+  await stack.http.writeOk(command("delete"), { id, version: 2 }, admin);
+});
 
-  test("a regular user cannot use a writePurpose to pass the lock", async () => {
-    const id = await createTicket("closed");
-    await expectLocked("lock:write:ticket:user-rename-with-purpose", { id, title: "x" }, id);
-  });
+test("permission is checked before the lock, so a locked record leaks nothing", async () => {
+  const locked = await createTicket(true);
+  const refusalFor = async (id: string, user: SessionUser) => {
+    const response = await crud("update", { id, version: 1, changes }, user);
+    return { status: response.status, code: (await response.json()).error.code };
+  };
 
-  test("an executor call with unsafeSkipLockGuard may unlock", async () => {
-    const id = await createTicket("closed");
-    await stack.http.writeOk("lock:write:ticket:reopen", { id, version: 1 }, admin);
-    await writeUpdate(id, 2, { title: "after reopen" });
-  });
+  expect((await refusalFor(locked, TestUsers.user)).status).toBe(403);
+  const foreign = await refusalFor(locked, TestUsers.otherTenant);
+  expect(foreign.code).not.toBe("record_locked");
+  expect(foreign).toEqual(await refusalFor(generateId(), TestUsers.otherTenant));
+  expect(await eventsOf(locked)).toHaveLength(1);
+});
+
+test("forget (Art. 17) erases a locked record without any option", async () => {
+  const id = await createTicket(true);
+  const forgotten = await quietly(({ db }, user) => executor.forget({ id }, user, db));
+  expect(forgotten.status).toBe(200);
+  expect(await stage.rows(ticketTable)).toEqual([]);
+});
+
+test("a system-user write with writePurpose erasure reaches a locked record", async () => {
+  const id = await createTicket(true);
+  const options = { skipOptimisticLock: true, writePurpose: WritePurposes.erasure };
+  expect((await byExecutor(options, asSystem)(id)).status).toBe(200);
+  expect(await stage.rows(ticketTable)).toMatchObject([{ title: "changed" }]);
+});
+
+test("an executor call with unsafeSkipLockGuard may unlock", async () => {
+  const id = await createTicket(true);
+  const reopen = { id, version: 1, changes: { isAcknowledged: false } };
+  await stage.inHandler(({ db }, user) =>
+    executor.update(reopen, user, db, { unsafeSkipLockGuard: true }),
+  );
+  await stack.http.writeOk(command("update"), { id, version: 2, changes }, admin);
 });

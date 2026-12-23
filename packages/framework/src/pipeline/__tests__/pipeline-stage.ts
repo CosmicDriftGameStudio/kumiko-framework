@@ -5,19 +5,24 @@ import {
   emptyStackBeforeEachTest,
   setupTestStackForSuite,
   sharedWidgetEntity,
+  sharedWidgetTable,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { type TestStackOptions, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import type { MspErrorMode } from "@cosmicdrift/kumiko-types/projection";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { WhereObject } from "@cosmicdrift/kumiko-types/where-clause-types";
+import * as z from "zod";
 import type { DbConnection, DbTx } from "../../db/connection.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { asRawClient, selectMany, updateMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
-import { createTenantDb } from "../../db/tenant-db.ts";
+import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
 import {
   createTextField,
   defineFeature,
   type EntityDefinition,
+  type FeatureRegistrar,
+  type HandlerContext,
   type SessionUser,
   type WriteResult,
 } from "../../engine/index.ts";
@@ -39,9 +44,21 @@ type EventInput = Parameters<typeof append>[1];
 type StageOptions = Partial<Omit<TestStackOptions, "observability">> & {
   // Each becomes a multi-stream projection of the stage's own feature.
   observers?: readonly Observer[];
+  // Events of the stage's own feature, which its handlers may append.
+  events?: Readonly<Record<string, z.ZodObject>>;
   // Tables that no feature registers; emptied before every test like the registered ones.
   extraTables?: readonly Parameters<typeof selectMany>[1][];
 };
+
+/** What a handler of the stage does for one call. Its answer is the response's data; a write
+ * handler may also answer with a WriteResult, e.g. to pass on a refusal. */
+type HandlerScript = (ctx: HandlerContext, user: SessionUser) => Promise<unknown>;
+
+const isWriteResult = (answer: unknown): answer is WriteResult =>
+  isPlainObject(answer) && typeof answer["isSuccess"] === "boolean";
+/** What a write handler answers with for a script. */
+export const asWriteResult = (answer: unknown): WriteResult =>
+  isWriteResult(answer) ? answer : { isSuccess: true, data: answer ?? {} };
 
 type RebuildOptions = Partial<
   Parameters<typeof rebuildProjection>[1] & Parameters<typeof rebuildMultiStreamProjection>[1]
@@ -79,6 +96,17 @@ export function entityWriter(stack: { readonly db: DbConnection }, entity: Entit
     restore: (id: string, user: SessionUser = admin) =>
       written(executor.restore({ id }, user, tenantDbOf(user))),
   };
+}
+
+export const widgetExecutor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
+  entityName: "widget",
+});
+
+/** For handlers under test: creates a widget through the given db and answers with its id. */
+export async function saveWidget(name: string, user: SessionUser, db: TenantDb): Promise<string> {
+  const saved = await widgetExecutor.create({ name }, user, db);
+  if (!saved.isSuccess) throw new Error(`widget: ${saved.error.message}`);
+  return saved.data.id;
 }
 
 /** The rows of a table in an order that only depends on their content. */
@@ -135,13 +163,77 @@ export const projectionObserver = (name: string, extra?: ObserverOptions): Obser
 /** One stack for the enclosing file or describe block; every test starts with an empty store. */
 export function pipelineStage({
   observers = [],
+  events = {},
   extraTables = [],
   features = [],
   ...options
 }: StageOptions = {}) {
   const metrics = createRecordingProvider();
+  const scripts = new Map<string, HandlerScript>();
+  /** A write and a query handler `run` for scripts, and how a test calls them over HTTP. */
+  function scriptHandlers(feature: string) {
+    const access = { roles: ["Admin", "SystemAdmin", "TenantAdmin", "User"] };
+    const schema = z.object({ key: z.string() });
+    const payloadOf = (script: HandlerScript) => {
+      const key = generateId();
+      scripts.set(key, script);
+      return { key };
+    };
+    /** The command that runs `script` in a write handler, e.g. for a batch. */
+    const commandOf = (script: HandlerScript) => ({
+      type: `${feature}:write:run`,
+      payload: payloadOf(script),
+    });
+    const register = (r: FeatureRegistrar) => {
+      r.writeHandler({
+        name: "run",
+        schema,
+        access,
+        // Scripts may delete for good, which the framework only allows at high risk.
+        agent: { risk: "high" },
+        handler: async ({ payload, user }, ctx) =>
+          asWriteResult(await scripts.get(payload.key)?.(ctx, user)),
+      });
+      r.queryHandler({
+        name: "run",
+        schema,
+        access,
+        handler: async ({ payload, user }, ctx) => scripts.get(payload.key)?.(ctx, user),
+      });
+    };
+    const calls = {
+      commandOf,
+      /** Runs `script` in a write handler and answers with what it returns. */
+      inHandler<T = unknown>(
+        script: HandlerScript,
+        user: SessionUser = TestUsers.admin,
+      ): Promise<T> {
+        const { type, payload } = commandOf(script);
+        return stack.http.writeOk<T>(type, payload, user);
+      },
+      /** The same for a script that may be refused. */
+      attempt(script: HandlerScript, user: SessionUser = TestUsers.admin): Promise<Response> {
+        const { type, payload } = commandOf(script);
+        return stack.http.write(type, payload, user);
+      },
+      inQuery<T = unknown>(script: HandlerScript, user: SessionUser = TestUsers.admin): Promise<T> {
+        return stack.http.queryOk<T>(`${feature}:query:run`, payloadOf(script), user);
+      },
+    };
+    return { register, calls };
+  }
+  const tenantScripts = scriptHandlers("stage");
+  const systemScripts = scriptHandlers("stage-system");
+  const systemFeature = defineFeature("stage-system", (r) => {
+    r.systemScope();
+    systemScripts.register(r);
+  });
   const widgetFeature = defineFeature("stage", (r) => {
     r.entity(sharedWidgetEntity);
+    for (const [name, schema] of Object.entries(events)) {
+      r.defineEvent(name, schema, { piiFields: "none" });
+    }
+    tenantScripts.register(r);
     for (const { name, handler, errorMode } of observers) {
       r.multiStreamProjection({
         name: name.slice(name.lastIndexOf(":") + 1),
@@ -151,7 +243,7 @@ export function pipelineStage({
     }
   });
   const stack = setupTestStackForSuite(() => ({
-    features: [widgetFeature, ...features],
+    features: [widgetFeature, systemFeature, ...features],
     systemHooks: [],
     ...options,
     observability: metrics,
@@ -180,6 +272,10 @@ export function pipelineStage({
       if (!stack.eventDispatcher) throw new Error("the stack has no event consumers");
       return stack.eventDispatcher;
     },
+
+    ...tenantScripts.calls,
+    /** The same calls into a feature that declares r.systemScope(). */
+    system: systemScripts.calls,
 
     appendWidget: (name: string, user?: SessionUser): Promise<string> =>
       widgets.create({ name }, user),
@@ -240,6 +336,10 @@ export function pipelineStage({
       table: Parameters<typeof selectMany>[1],
       where?: WhereObject,
     ) => rowsOf<TRow>(stack.db, table, where),
+    async widgetNames(where?: WhereObject): Promise<readonly string[]> {
+      const widgetRows = await rowsOf<{ name: string }>(stack.db, sharedWidgetTable, where);
+      return widgetRows.map(({ name }) => name).toSorted();
+    },
     // Single- and multi-stream projections alike.
     rebuild(name: string, options: RebuildOptions = {}): Promise<RebuildResult> {
       const rebuildOf = stack.registry.getAllMultiStreamProjections().has(name)

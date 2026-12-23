@@ -13,7 +13,7 @@ import { testTenantId } from "../../seeding/seed-users.ts";
 import { createJobRunner, type JobRunner } from "../job-runner.ts";
 
 // r.systemScope() is feature-level (define-feature.ts), not per-job — so two
-// features prove both sides, mirroring pipeline/__tests__/ctx-systemdb.integration.test.ts.
+// features prove both sides, mirroring pipeline/__tests__/tenant-access.integration.test.ts.
 
 type JobRunResult = {
   readonly name: "system" | "tenant" | "system-per-tenant";
