@@ -17,6 +17,7 @@ import { base32Decode } from "../base32.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
 import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
 import {
+  enrollmentFailure,
   invalidSetupToken,
   invalidTotpCode,
   mfaAlreadyEnabled,
@@ -217,7 +218,7 @@ export function createEnableConfirmPreauthHandler(opts: EnableConfirmPreauthOpti
         scopedUser,
         scopedDb,
       );
-      if (!result.isSuccess) return result;
+      if (!result.isSuccess) return enrollmentFailure(result);
 
       // ctx.services.redis is guaranteed by the fail-closed check above.
       await clearMfaVerifyAttempts(ctx.services.redis, userId);

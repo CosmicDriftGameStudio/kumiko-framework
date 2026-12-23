@@ -9,6 +9,7 @@ import { base32Decode } from "../base32.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
 import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
 import {
+  enrollmentFailure,
   invalidSetupToken,
   invalidTotpCode,
   mfaAlreadyEnabled,
@@ -76,14 +77,7 @@ export function createEnableConfirmHandler(opts: EnableConfirmOptions) {
       // a `disable` doesn't retire it (re-enabling with the secret the user
       // thinks they discarded), and two parallel confirms both proceed to
       // executor.create instead of the second seeing mfa_already_enabled().
-      // ponytail: burned here, not unburned on a later executor.create
-      // failure (unlike login.write.ts's unburnToken pattern) — self-service
-      // enable-start always mints a fresh setup token on demand (no mailed
-      // link to go stale), so the realistic remaining failure path (a
-      // double-confirm race where executor.create itself fails, e.g. a
-      // concurrent mfa_already_enabled() write) is meant to leave the burn
-      // standing. Add unburnToken here if create-failure retries turn out
-      // to matter.
+      // A later create failure leaves it burned: enable-start mints a fresh one on demand.
       const burnResult = await burnToken(
         ctx.services.redis,
         "mfa-setup",
@@ -111,7 +105,7 @@ export function createEnableConfirmHandler(opts: EnableConfirmOptions) {
         event.user,
         ctx.db,
       );
-      if (!result.isSuccess) return result;
+      if (!result.isSuccess) return enrollmentFailure(result);
 
       // Confirming enable proves possession of a second factor — every
       // other session (a stolen-cookie attacker included) gets logged out.

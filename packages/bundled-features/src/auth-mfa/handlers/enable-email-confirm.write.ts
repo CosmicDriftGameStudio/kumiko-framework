@@ -9,6 +9,7 @@ import { findActiveMfaFactor } from "../db/queries.ts";
 import { mfaEmailEnrollCodes } from "../email-factor.ts";
 import {
   emailCodeExpired,
+  enrollmentFailure,
   invalidEmailCode,
   mfaAlreadyEnabled,
   mfaOtherFactorActive,
@@ -60,7 +61,7 @@ export function createEnableEmailConfirmHandler() {
         event.user,
         ctx.db,
       );
-      if (!result.isSuccess) return result;
+      if (!result.isSuccess) return enrollmentFailure(result);
 
       await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), event.user.id, {
         keepSessionId: event.user.sid,

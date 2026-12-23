@@ -12,6 +12,11 @@ export function mfaAlreadyEnabled(): WriteFailure {
   return unprocessable(Code.mfaAlreadyEnabled, "auth.mfa.errors.mfaAlreadyEnabled");
 }
 
+// Two confirms at once both pass the "already enabled" check; the unique index rejects the second.
+export function enrollmentFailure(failure: WriteFailure): WriteFailure {
+  return failure.error.code === "unique_violation" ? mfaAlreadyEnabled() : failure;
+}
+
 export function mfaNotEnabled(): WriteFailure {
   return unprocessable(Code.mfaNotEnabled, "auth.mfa.errors.mfaNotEnabled");
 }
