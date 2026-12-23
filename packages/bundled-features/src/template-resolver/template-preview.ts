@@ -71,19 +71,13 @@ const SAMPLE_LIST_ROWS = 3;
 // key reads as itself.
 type LabelText = (label: string) => string;
 
-function isTranslatableExample(
-  def: TemplateScalarVariableDef,
-  example: unknown,
-): example is string {
-  return (def.type === "text" || def.type === "richText") && typeof example === "string";
-}
-
 function exampleFor(
   def: TemplateScalarVariableDef,
   example: unknown,
   labelText: LabelText,
 ): unknown {
-  return isTranslatableExample(def, example) ? labelText(example) : example;
+  const isText = def.type === "text" || def.type === "richText";
+  return isText && typeof example === "string" ? labelText(example) : example;
 }
 
 function sampleScalar(name: string, def: TemplateScalarVariableDef, labelText: LabelText): unknown {
@@ -309,19 +303,17 @@ export function encodedAttachmentBytes(rawBytes: number): number {
   return Math.ceil(rawBytes / 3) * 4 + MIME_PART_OVERHEAD_BYTES;
 }
 
-const attachmentSizeOf = (attachment: PreviewAttachment): number =>
-  attachment.kind === "rendered-pdf" ? 0 : encodedAttachmentBytes(attachment.sizeBytes);
-
 export function estimateMailBytes(args: {
   readonly html: string;
   readonly text: string;
   readonly attachments: readonly PreviewAttachment[];
 }): number {
-  return (
-    utf8Bytes(args.html) +
-    utf8Bytes(args.text) +
-    args.attachments.reduce((sum, attachment) => sum + attachmentSizeOf(attachment), 0)
+  const attachmentBytes = args.attachments.reduce(
+    (sum, attachment) =>
+      sum + (attachment.kind === "rendered-pdf" ? 0 : encodedAttachmentBytes(attachment.sizeBytes)),
+    0,
   );
+  return utf8Bytes(args.html) + utf8Bytes(args.text) + attachmentBytes;
 }
 
 // The row an editor is working on, whatever its status: the stored template only resolves when
@@ -338,29 +330,26 @@ async function loadEditedRowResources(
     { limit: 1 },
   );
   const row = rows[0];
-  if (
-    row !== undefined &&
-    !(await isRowDeliveredTo(ctx.db, deliveryPolicyOf(ctx.registry), user, row))
-  ) {
+  if (row === undefined) return undefined;
+  if (!(await isRowDeliveredTo(ctx.db, deliveryPolicyOf(ctx.registry), user, row)))
     return undefined;
-  }
-  return row === undefined ? undefined : parseLinkedResourceEntries(row.linkedResources);
+  return parseLinkedResourceEntries(row.linkedResources);
 }
 
-async function resolvePdfLayout(
+async function resolvePreviewPdfLayout(
   ctx: HandlerContext,
   user: SessionUser,
-  slug: string,
+  ownSlug: string | undefined,
   locale: string,
-  resolvedForCaller: TemplateResource | null = null,
-  working = false,
+  working: boolean,
 ): Promise<PreviewLayout | null> {
+  const { slug, resolved } = await effectivePdfLayout(ctx, user.tenantId, ownSlug, locale, working);
   const api = createTemplateResolverApi(ctx.db, ctx.registry);
   try {
     const layout = await resolveTrustedLayout(
       api,
       { tenantId: user.tenantId, slug, kind: "pdf-layout", locale, working },
-      resolvedForCaller ?? undefined,
+      resolved ?? undefined,
     );
     return {
       slug,
@@ -374,34 +363,23 @@ async function resolvePdfLayout(
   }
 }
 
-async function resolvePreviewPdfLayout(
-  ctx: HandlerContext,
-  user: SessionUser,
-  ownSlug: string | undefined,
-  locale: string,
-  working: boolean,
-): Promise<PreviewLayout | null> {
-  const { slug, resolved } = await effectivePdfLayout(ctx, user.tenantId, ownSlug, locale, working);
-  return resolvePdfLayout(ctx, user, slug, locale, resolved, working);
+function missingItemsCheck(
+  code: PreviewCheckCode,
+  i18nKey: string,
+  missing: readonly string[],
+): PreviewCheck {
+  return { code, ok: missing.length === 0, i18nKey, params: { missing } };
 }
 
-function missingResourceCheck(missing: readonly string[]): PreviewCheck {
-  return {
-    code: "resources_resolved",
-    ok: missing.length === 0,
-    i18nKey: "templateResolver.checks.resourcesResolved",
-    params: { missing },
-  };
-}
+const missingResourceCheck = (missing: readonly string[]): PreviewCheck =>
+  missingItemsCheck("resources_resolved", "templateResolver.checks.resourcesResolved", missing);
 
-function requiredPlaceholdersCheck(missing: readonly string[]): PreviewCheck {
-  return {
-    code: "required_placeholders",
-    ok: missing.length === 0,
-    i18nKey: "templateResolver.checks.requiredPlaceholders",
-    params: { missing },
-  };
-}
+const requiredPlaceholdersCheck = (missing: readonly string[]): PreviewCheck =>
+  missingItemsCheck(
+    "required_placeholders",
+    "templateResolver.checks.requiredPlaceholders",
+    missing,
+  );
 
 function toRenderFailure(e: unknown): TemplatePreviewOutcome {
   if (!(e instanceof RendererError)) throw e;
@@ -445,30 +423,35 @@ async function renderDocumentPreview(
   const plugin = documentPreviewPlugin(ctx);
   const working = input.content !== undefined;
 
+  // A printed document carries no mail fields; only the page itself differs per branch.
+  const outcome = (
+    html: string,
+    layout: PreviewLayout | null,
+    missingResources: readonly string[],
+  ): TemplatePreviewOutcome => ({
+    ok: true,
+    mailAttachments: [],
+    sender: {},
+    preview: {
+      kind: "document-pdf",
+      subject: null,
+      previewText: null,
+      html,
+      text: null,
+      attachments: [],
+      layout,
+      sampleValues,
+      checks: [missingResourceCheck(missingResources), requiredCheck],
+      validation,
+    },
+  });
+
   if (plugin?.previewDocument === undefined) {
-    return {
-      ok: true,
-      mailAttachments: [],
-      sender: {},
-      preview: {
-        kind: "document-pdf",
-        subject: null,
-        previewText: null,
-        html: content,
-        text: null,
-        attachments: [],
-        layout: await resolvePreviewPdfLayout(
-          ctx,
-          user,
-          pdfMeta?.layoutSlug,
-          input.locale,
-          working,
-        ),
-        sampleValues,
-        checks: [missingResourceCheck(validation.warnings.map((w) => w.detail)), requiredCheck],
-        validation,
-      },
-    };
+    return outcome(
+      content,
+      await resolvePreviewPdfLayout(ctx, user, pdfMeta?.layoutSlug, input.locale, working),
+      validation.warnings.map((w) => w.detail),
+    );
   }
 
   let document: Awaited<ReturnType<NonNullable<RendererPlugin["previewDocument"]>>>;
@@ -494,35 +477,22 @@ async function renderDocumentPreview(
     return toRenderFailure(e);
   }
   const layout = document.layout;
-  return {
-    ok: true,
-    mailAttachments: [],
-    sender: {},
-    preview: {
-      kind: "document-pdf",
-      subject: null,
-      previewText: null,
-      html: document.bodyHtml,
-      text: null,
-      attachments: [],
-      layout:
-        layout === null
-          ? null
-          : {
-              slug: layout.slug,
-              scope: layout.scope,
-              html: `${layout.headerHtml}${layout.signatureHtml}${layout.footerHtml}`,
-              regions: {
-                header: layout.headerHtml,
-                signature: layout.signatureHtml,
-                footer: layout.footerHtml,
-              },
-            },
-      sampleValues,
-      checks: [missingResourceCheck(document.missingResourceKeys), requiredCheck],
-      validation,
-    },
-  };
+  return outcome(
+    document.bodyHtml,
+    layout === null
+      ? null
+      : {
+          slug: layout.slug,
+          scope: layout.scope,
+          html: `${layout.headerHtml}${layout.signatureHtml}${layout.footerHtml}`,
+          regions: {
+            header: layout.headerHtml,
+            signature: layout.signatureHtml,
+            footer: layout.footerHtml,
+          },
+        },
+    document.missingResourceKeys,
+  );
 }
 
 export type DocumentDraftOutcome =
@@ -587,9 +557,7 @@ async function resolveDraftSource(
   if (input.content !== undefined) {
     return { content: input.content, meta: input.meta, variableSchema: input.variableSchema };
   }
-  const stored = await loadStoredDraft(ctx, user, input);
-  if (stored === null) return null;
-  return { content: stored.content, meta: stored.meta, variableSchema: stored.variableSchema };
+  return loadStoredDraft(ctx, user, input);
 }
 
 async function renderMailPreview(
@@ -597,14 +565,7 @@ async function renderMailPreview(
   user: SessionUser,
   args: DocumentPreviewArgs,
 ): Promise<TemplatePreviewOutcome> {
-  const {
-    input,
-    content,
-    meta,
-    validation,
-    sampleValues,
-    variableSchema: draftVariableSchema,
-  } = args;
+  const { input, content, meta, validation, sampleValues, variableSchema } = args;
   if (!meta.ok || !isMailTemplateMeta(meta.meta)) {
     return failed(
       new UnprocessableError(TemplateResolverErrors.previewRenderFailed, {
@@ -630,7 +591,7 @@ async function renderMailPreview(
       draft: {
         content,
         meta: mailMeta,
-        variableSchema: draftVariableSchema,
+        variableSchema,
         ...(editedResources !== undefined && { linkedResources: editedResources }),
       },
     });
@@ -708,19 +669,13 @@ export async function renderTemplatePreview(
 ): Promise<TemplatePreviewOutcome> {
   const draftSource = await resolveDraftSource(ctx, user, input);
   if (draftSource === null) return failed(new NotFoundError("template-resource", input.slug));
-  const {
-    content: draftContent,
-    meta: draftMeta,
-    variableSchema: draftVariableSchema,
-  } = draftSource;
-
   const { response: validation, evaluation } = await validateTemplateDraft(ctx, user, {
     slug: input.slug,
     kind: input.kind,
     contentFormat: "html",
-    content: draftContent,
-    meta: draftMeta,
-    variableSchema: draftVariableSchema,
+    content: draftSource.content,
+    meta: draftSource.meta,
+    variableSchema: draftSource.variableSchema,
     locale: input.locale,
     scope: "tenant",
   });
@@ -740,23 +695,15 @@ export async function renderTemplatePreview(
     sampleValues = { ...exampleValues, ...input.variables };
   }
 
-  if (input.kind === "document-pdf") {
-    return renderDocumentPreview(ctx, user, {
-      input,
-      content,
-      meta,
-      variableSchema: draftVariableSchema,
-      sampleValues,
-      validation,
-    });
-  }
-
-  return renderMailPreview(ctx, user, {
+  const previewArgs: DocumentPreviewArgs = {
     input,
     content,
     meta,
-    variableSchema: draftVariableSchema,
+    variableSchema: draftSource.variableSchema,
     sampleValues,
     validation,
-  });
+  };
+  return input.kind === "document-pdf"
+    ? renderDocumentPreview(ctx, user, previewArgs)
+    : renderMailPreview(ctx, user, previewArgs);
 }

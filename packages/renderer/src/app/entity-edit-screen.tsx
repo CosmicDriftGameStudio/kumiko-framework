@@ -67,6 +67,19 @@ import { ScreenStateFrame } from "./screen-state-frame.tsx";
 // Shared by the update payload shape and the server-error path prefix so both can't drift.
 const UPDATE_CHANGES_KEY = "changes";
 
+type EntityEditBodyProps = {
+  readonly schema: FeatureSchema;
+  readonly screen: EntityEditScreenDefinition;
+  readonly entity: EntityDefinition;
+  readonly translate?: Translate;
+};
+
+// A singleton stays on its own screen after saving (onSaved/refetch), returnTo would fight that.
+function useEntityReturnTarget(screen: EntityEditScreenDefinition) {
+  const returnTarget = useReturnTarget(screen.id);
+  return screen.singleton === true ? undefined : returnTarget;
+}
+
 export function EntityEditScreen({
   schema,
   screen,
@@ -90,41 +103,18 @@ export function EntityEditScreen({
       </Banner>
     );
   }
+  const bodyProps = { schema, screen, entity, ...(translate !== undefined && { translate }) };
+  const copyProps = { ...(onCopyLink !== undefined && { onCopyLink }) };
   // Split into create-body / update-body so the update-only hooks
   // (useQuery(detail)) don't fire in create mode, and vice versa.
   // Same shape as EntityListScreen.
   if (entityId !== undefined) {
     return (
-      <EntityEditUpdateBody
-        key={entityId}
-        schema={schema}
-        screen={screen}
-        entity={entity}
-        entityId={entityId}
-        {...(translate !== undefined && { translate })}
-        {...(onCopyLink !== undefined && { onCopyLink })}
-      />
+      <EntityEditUpdateBody key={entityId} {...bodyProps} {...copyProps} entityId={entityId} />
     );
   }
-  if (screen.singleton === true) {
-    return (
-      <EntityEditSingletonBody
-        schema={schema}
-        screen={screen}
-        entity={entity}
-        {...(translate !== undefined && { translate })}
-        {...(onCopyLink !== undefined && { onCopyLink })}
-      />
-    );
-  }
-  return (
-    <EntityEditCreateOrDisabled
-      schema={schema}
-      screen={screen}
-      entity={entity}
-      {...(translate !== undefined && { translate })}
-    />
-  );
+  if (screen.singleton === true) return <EntityEditSingletonBody {...bodyProps} {...copyProps} />;
+  return <EntityEditCreateOrDisabled {...bodyProps} />;
 }
 
 function EntityEditCreateBody({
@@ -133,11 +123,7 @@ function EntityEditCreateBody({
   entity,
   translate,
   onSaved,
-}: {
-  readonly schema: FeatureSchema;
-  readonly screen: EntityEditScreenDefinition;
-  readonly entity: EntityDefinition;
-  readonly translate?: Translate;
+}: EntityEditBodyProps & {
   // Singleton screens run without a wrapping
   // entityList screen, so `navigateToList` below is a silent no-op there —
   // without this callback, a successful create left the form stuck showing
@@ -150,10 +136,7 @@ function EntityEditCreateBody({
   const nav = useNav();
   const handoffValues = useInitialValuesHandoff(screen.id);
   const appFeatures = useAppFeatures();
-  const returnTargetParam = useReturnTarget(screen.id);
-  // A singleton stays on its own screen after saving (onSaved/refetch) —
-  // returnTo would fight that.
-  const returnTarget = screen.singleton === true ? undefined : returnTargetParam;
+  const returnTarget = useEntityReturnTarget(screen);
   const entityDefaultCurrency = entity.defaultCurrency ?? "EUR";
   // A money field declaring `currency: { kind: "tenant" }` resolves
   // its empty-value currency from the tenant-settings config key instead of
@@ -283,12 +266,8 @@ function EntityEditUpdateBody({
   onCopyLink,
   autoReloadOnSave,
   onDeleted,
-}: {
-  readonly schema: FeatureSchema;
-  readonly screen: EntityEditScreenDefinition;
-  readonly entity: EntityDefinition;
+}: EntityEditBodyProps & {
   readonly entityId: string;
-  readonly translate?: Translate;
   readonly onCopyLink?: () => Promise<void> | void;
   // Singleton screens: `navigateToList` below is a
   // no-op there (no wrapping entityList screen), so a successful update
@@ -308,8 +287,7 @@ function EntityEditUpdateBody({
   const detailQuery = useQuery<Readonly<Record<string, unknown>>>(detailQn, { id: entityId });
   const nav = useNav();
   const navigateToList = useNavigateToListAfter(schema, screen.entity);
-  const returnTargetParam = useReturnTarget(screen.id);
-  const returnTarget = screen.singleton === true ? undefined : returnTargetParam;
+  const returnTarget = useEntityReturnTarget(screen);
   // The key no longer follows the version: a newer version is merged into the open form, only an
   // explicit discard (a confirmed header action) remounts it.
   const [formEpoch, setFormEpoch] = useState(0);
@@ -338,28 +316,17 @@ function EntityEditUpdateBody({
     setFormEpoch((epoch) => epoch + 1);
   }, []);
 
-  if (detailQuery.loading && detailQuery.data === null) {
-    return <QueryLoadingBanner />;
-  }
-  if (detailQuery.error && detailQuery.data === null) {
-    return (
-      <ScreenStateFrame>
-        <QueryErrorBanner
-          error={detailQuery.error}
-          translate={effectiveTranslate}
-          onRetry={detailQuery.refetch}
-        />
-      </ScreenStateFrame>
-    );
-  }
-  // A failed refetch keeps the last good data on screen.
-  const refetchErrorBanner = detailQuery.error ? (
+  const errorBanner = detailQuery.error ? (
     <QueryErrorBanner
       error={detailQuery.error}
       translate={effectiveTranslate}
       onRetry={detailQuery.refetch}
     />
   ) : null;
+  if (detailQuery.loading && detailQuery.data === null) return <QueryLoadingBanner />;
+  if (errorBanner !== null && detailQuery.data === null) {
+    return <ScreenStateFrame>{errorBanner}</ScreenStateFrame>;
+  }
   // Gone while the user holds input: the form and its values stay, saving is off.
   const recordGone = !detailQuery.data && formDirty && lastRecordRef.current !== null;
   const record = detailQuery.data ?? (recordGone ? lastRecordRef.current : null);
@@ -377,7 +344,8 @@ function EntityEditUpdateBody({
   }
   return (
     <>
-      {refetchErrorBanner}
+      {/* A failed refetch keeps the last good data on screen. */}
+      {errorBanner}
       <EntityEditUpdateForm
         key={`${entityId}:${formEpoch}`}
         schema={schema}
@@ -412,10 +380,7 @@ function EntityEditUpdateForm({
   onCopyLink,
   onSaved,
   onDeleted,
-}: {
-  readonly schema: FeatureSchema;
-  readonly screen: EntityEditScreenDefinition;
-  readonly entity: EntityDefinition;
+}: EntityEditBodyProps & {
   readonly entityId: string;
   readonly record: Readonly<Record<string, unknown>>;
   /** Refetches and remounts the form: for a header action the user confirmed to discard input for. */
@@ -424,7 +389,6 @@ function EntityEditUpdateForm({
   readonly onRefetch: () => Promise<QueryLoadOutcome>;
   readonly onDirtyChange: (dirty: boolean) => void;
   readonly recordGone: boolean;
-  readonly translate?: Translate;
   readonly onCopyLink?: () => Promise<void> | void;
   // See EntityEditUpdateBody's autoReloadOnSave/onDeleted docs — both are
   // no-ops unless the caller (singleton screens) wires them.
@@ -478,20 +442,17 @@ function EntityEditUpdateForm({
 
   // Hand extension values (e.g. customFields jsonb) to the extension sections
   // so they show the existing data on edit instead of being write-only.
-  const extensionInitialValues = useMemo((): Readonly<Record<string, unknown>> | undefined => {
-    const cf = record["customFields"];
-    return isPlainObject(cf) ? cf : undefined;
-  }, [record]);
+  const customFields = record["customFields"];
+  const extensionInitialValues = isPlainObject(customFields) ? customFields : undefined;
 
   const writeCommand = entityWriteCommand(schema.featureName, screen.entity, "update");
   const deleteCommand = entityWriteCommand(schema.featureName, screen.entity, "delete");
-  const buildPayload = useMemo(
-    () =>
-      (snap: { readonly changes: Readonly<Record<string, unknown>> }): unknown => ({
-        id: entityId,
-        version: versionRef.current,
-        [UPDATE_CHANGES_KEY]: snap.changes,
-      }),
+  const buildPayload = useCallback(
+    (snap: { readonly changes: Readonly<Record<string, unknown>> }): unknown => ({
+      id: entityId,
+      version: versionRef.current,
+      [UPDATE_CHANGES_KEY]: snap.changes,
+    }),
     [entityId],
   );
 
@@ -514,10 +475,7 @@ function EntityEditUpdateForm({
   const userRoles = useUserRoles();
   const { Banner } = usePrimitives();
   const host = useReturnHost();
-  const returnTargetParam = useReturnTarget(screen.id);
-  // A singleton stays on its own screen after saving (onSaved/refetch) —
-  // returnTo would fight that.
-  const returnTarget = screen.singleton === true ? undefined : returnTargetParam;
+  const returnTarget = useEntityReturnTarget(screen);
   const {
     drawerAction,
     drawerScreen,
@@ -614,16 +572,13 @@ function EntityEditUpdateForm({
       entityId,
     ],
   );
-  const headerActions = useMemo(
-    (): readonly RenderEditAction[] | undefined =>
-      buildSectionActions((screen.actions ?? []).filter((a) => a.placement !== "menu")),
-    [buildSectionActions, screen.actions],
-  );
-  const headerMenuActions = useMemo(
-    (): readonly RenderEditAction[] | undefined =>
-      buildSectionActions((screen.actions ?? []).filter((a) => a.placement === "menu")),
-    [buildSectionActions, screen.actions],
-  );
+  const [headerActions, headerMenuActions] = useMemo(() => {
+    const build = (inMenu: boolean): readonly RenderEditAction[] | undefined =>
+      buildSectionActions(
+        (screen.actions ?? []).filter((a) => (a.placement === "menu") === inMenu),
+      );
+    return [build(false), build(true)];
+  }, [buildSectionActions, screen.actions]);
   const handleSubmitted = useCallback(
     (result: SubmitResult<unknown>) => {
       if (!result.isSuccess) return;
@@ -763,58 +718,37 @@ function EntityEditUpdateForm({
 // existing record via list(limit:1) before deciding create vs update —
 // otherwise every visit without an id would create another record.
 function EntityEditSingletonBody({
-  schema,
-  screen,
-  entity,
-  translate,
   onCopyLink,
-}: {
-  readonly schema: FeatureSchema;
-  readonly screen: EntityEditScreenDefinition;
-  readonly entity: EntityDefinition;
-  readonly translate?: Translate;
-  readonly onCopyLink?: () => Promise<void> | void;
-}): ReactNode {
+  ...bodyProps
+}: EntityEditBodyProps & { readonly onCopyLink?: () => Promise<void> | void }): ReactNode {
+  const { schema, screen, translate } = bodyProps;
   const t = useTranslation();
   const effectiveTranslate = translate ?? t;
   const listQn = entityQueryCommand(schema.featureName, screen.entity, "list");
   const listQuery = useQuery<PagedRows>(listQn, { limit: 1 });
 
-  if (listQuery.loading && listQuery.data === null) {
-    return <QueryLoadingBanner />;
-  }
-  if (listQuery.error && listQuery.data === null) {
-    return (
-      <ScreenStateFrame>
-        <QueryErrorBanner
-          error={listQuery.error}
-          translate={effectiveTranslate}
-          onRetry={listQuery.refetch}
-        />
-      </ScreenStateFrame>
-    );
-  }
-  // A failed refetch keeps the last good data on screen.
-  const refetchErrorBanner = listQuery.error ? (
+  const errorBanner = listQuery.error ? (
     <QueryErrorBanner
       error={listQuery.error}
       translate={effectiveTranslate}
       onRetry={listQuery.refetch}
     />
   ) : null;
+  if (listQuery.loading && listQuery.data === null) return <QueryLoadingBanner />;
+  if (errorBanner !== null && listQuery.data === null) {
+    return <ScreenStateFrame>{errorBanner}</ScreenStateFrame>;
+  }
   const rawExistingId = listQuery.data?.rows[0]?.["id"];
   const existingId = typeof rawExistingId === "string" ? rawExistingId : undefined;
   if (existingId !== undefined) {
     return (
       <>
-        {refetchErrorBanner}
+        {/* A failed refetch keeps the last good data on screen. */}
+        {errorBanner}
         <EntityEditUpdateBody
           key={existingId}
-          schema={schema}
-          screen={screen}
-          entity={entity}
+          {...bodyProps}
           entityId={existingId}
-          {...(translate !== undefined && { translate })}
           {...(onCopyLink !== undefined && { onCopyLink })}
           autoReloadOnSave
           onDeleted={() => void listQuery.refetch()}
@@ -824,14 +758,8 @@ function EntityEditSingletonBody({
   }
   return (
     <>
-      {refetchErrorBanner}
-      <EntityEditCreateOrDisabled
-        schema={schema}
-        screen={screen}
-        entity={entity}
-        {...(translate !== undefined && { translate })}
-        onSaved={() => void listQuery.refetch()}
-      />
+      {errorBanner}
+      <EntityEditCreateOrDisabled {...bodyProps} onSaved={() => void listQuery.refetch()} />
     </>
   );
 }
@@ -840,19 +768,10 @@ function EntityEditSingletonBody({
 // singleton path's empty-table fallback: `allowCreate: false` blocks
 // both the same way, since a create submit there would hit an
 // unregistered `<entity>:create` handler.
-function EntityEditCreateOrDisabled({
-  schema,
-  screen,
-  entity,
-  translate,
-  onSaved,
-}: {
-  readonly schema: FeatureSchema;
-  readonly screen: EntityEditScreenDefinition;
-  readonly entity: EntityDefinition;
-  readonly translate?: Translate;
-  readonly onSaved?: () => void;
-}): ReactNode {
+function EntityEditCreateOrDisabled(
+  props: EntityEditBodyProps & { readonly onSaved?: () => void },
+): ReactNode {
+  const { screen } = props;
   const { Banner, Text } = usePrimitives();
   if (screen.allowCreate === false) {
     return (
@@ -862,13 +781,5 @@ function EntityEditCreateOrDisabled({
       </Banner>
     );
   }
-  return (
-    <EntityEditCreateBody
-      schema={schema}
-      screen={screen}
-      entity={entity}
-      {...(translate !== undefined && { translate })}
-      {...(onSaved !== undefined && { onSaved })}
-    />
-  );
+  return <EntityEditCreateBody {...props} />;
 }

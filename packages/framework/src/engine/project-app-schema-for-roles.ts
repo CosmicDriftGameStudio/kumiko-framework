@@ -13,11 +13,9 @@
 // something actually changed — every helper below returns the ORIGINAL
 // reference when nothing needed stripping, so a fully-open role (no access
 // rules anywhere, or a role matching every rule) gets back the exact same
-// object graph it was given, not a structurally-equal copy. That relies on
-// object-spread's `...(cond && { key })` idiom already used throughout
-// build-app-schema.ts: spreading `false` contributes nothing, so an
-// omitted/undefined key never round-trips into an explicit `undefined`
-// (buildAppSchema's own JSON-safety check would reject that).
+// object graph it was given, not a structurally-equal copy. `patched` removes a
+// key whose projected value is `undefined`, so no explicit `undefined` reaches
+// buildAppSchema's JSON-safety check.
 //
 // The dispatcher's own `hasAccess` (./access.ts) is UNCHANGED by this file —
 // that's the default-deny handler-invocation gate, still the sole authority
@@ -39,6 +37,7 @@
 //     resolves app-wide via a global short-id map, mirroring
 //     resolveRowActionNavigateTarget; kind:"drawer" resolves same-feature
 //     only, mirroring validateDrawerTargetAction)
+//   - bulkActions[].screen on entityList/projectionList/relatedList (resolveScreenTargetQn)
 //   - projectionDetail and dashboard header actions + projectionDetail metrics[].navigate
 //   - entityEdit/actionForm/secretMint redirect + actionForm successLinks and cancelTarget
 //     (resolveScreenTargetQn: same-feature short id or cross-feature QN)
@@ -89,6 +88,7 @@ import type {
   EntityEditScreenDefinition,
   EntityListExpandableRow,
   EntityListScreenDefinition,
+  ListBulkAction,
   MetricNavigate,
   MetricSpec,
   ProjectionDetailScreenDefinition,
@@ -110,6 +110,7 @@ type ScreenLocation = { readonly featureName: string; readonly screen: ScreenDef
 type IndexedSchema = {
   readonly screensByShortId: ReadonlyMap<string, ScreenLocation>;
   readonly detailForScreens: ReadonlyMap<string, ScreenLocation>;
+  readonly screenAccessByQn: ReadonlyMap<string, AccessRule | undefined>;
 };
 
 type NavContext = {
@@ -120,40 +121,81 @@ type NavContext = {
   readonly resolvedParentQn: string | undefined;
 };
 
+type FeatureView = {
+  readonly featureName: string;
+  readonly indices: IndexedSchema;
+  readonly keptScreenQns: ReadonlySet<string>;
+};
+
+type Changes<T> = { readonly [K in keyof T]?: T[K] | undefined };
+
+// Returns `original` itself when every change is identical to what it already holds. A change to
+// `undefined` removes the key: an explicit `undefined` would break JSON-safety.
+function patched<T extends object>(original: T, wanted: Changes<NoInfer<T>>): T {
+  const changes: Changes<T> = wanted;
+  const next = { ...original };
+  let changed = false;
+  for (const key in changes) {
+    const value = changes[key];
+    if (value === original[key]) continue;
+    changed = true;
+    if (value === undefined) Reflect.deleteProperty(next, key);
+    else next[key] = value;
+  }
+  return changed ? next : original;
+}
+
+// Same array when every element comes back identical; `undefined` from `project` drops it.
+function projectEach<T>(items: readonly T[], project: (item: T) => T | undefined): readonly T[] {
+  let changed = false;
+  const next: T[] = [];
+  for (const item of items) {
+    const projected = project(item);
+    if (projected !== item) changed = true;
+    if (projected !== undefined) next.push(projected);
+  }
+  return changed ? next : items;
+}
+
+// Like projectEach, but a list the projection emptied becomes `undefined`, never `[]` — the same
+// JSON-safety convention as buildAppSchema. A list that was empty to begin with stays.
+function projectOrOmit<T>(
+  items: readonly T[] | undefined,
+  project: (item: T) => T | undefined,
+): readonly T[] | undefined {
+  if (items === undefined) return undefined;
+  const next = projectEach(items, project);
+  return next !== items && next.length === 0 ? undefined : next;
+}
+
 export function projectAppSchemaForRoles(schema: AppSchema, roles: readonly string[]): AppSchema {
   const keptScreenQns = buildKeptScreenQns(schema, roles);
   const indices = buildScreenIndices(schema);
-  const screenAccessByQn = buildScreenAccessMap(schema);
   const navContexts = buildNavContexts(schema);
-  const droppedNavQns = buildDroppedNavQns(navContexts, screenAccessByQn, keptScreenQns, roles);
+  const droppedNavQns = buildDroppedNavQns(
+    navContexts,
+    indices.screenAccessByQn,
+    keptScreenQns,
+    roles,
+  );
   const survivingNavQns = new Set(
     navContexts.filter((ctx) => !droppedNavQns.has(ctx.qn)).map((ctx) => ctx.qn),
   );
 
-  let featuresChanged = false;
-  const nextFeatures = schema.features.map((feature) => {
-    const nextFeature = projectFeature(
-      feature,
-      roles,
-      keptScreenQns,
-      indices,
-      droppedNavQns,
-      survivingNavQns,
-    );
-    if (nextFeature !== feature) featuresChanged = true;
-    return nextFeature;
+  return patched(schema, {
+    features: projectEach(schema.features, (feature) =>
+      projectFeature(
+        feature,
+        roles,
+        { featureName: feature.featureName, indices, keptScreenQns },
+        droppedNavQns,
+        survivingNavQns,
+      ),
+    ),
+    // An empty result behaves like `undefined` on the client (WorkspaceShell requires
+    // `.length > 0` either way).
+    workspaces: projectWorkspaces(schema.workspaces, roles, survivingNavQns),
   });
-
-  const nextWorkspaces = projectWorkspaces(schema.workspaces, roles, survivingNavQns);
-
-  if (!featuresChanged && nextWorkspaces === schema.workspaces) return schema;
-
-  const { workspaces, ...restSchema } = schema;
-  return {
-    ...restSchema,
-    features: featuresChanged ? nextFeatures : schema.features,
-    ...(nextWorkspaces !== undefined && { workspaces: nextWorkspaces }),
-  };
 }
 
 // --- indices over the ORIGINAL (unprojected) schema ---
@@ -173,27 +215,19 @@ function buildKeptScreenQns(schema: AppSchema, roles: readonly string[]): Readon
 function buildScreenIndices(schema: AppSchema): IndexedSchema {
   const screensByShortId = new Map<string, ScreenLocation>();
   const detailForScreens = new Map<string, ScreenLocation>();
-  for (const feature of schema.features) {
-    for (const screen of feature.screens) {
+  const screenAccessByQn = new Map<string, AccessRule | undefined>();
+  for (const { featureName, screens } of schema.features) {
+    for (const screen of screens) {
+      screenAccessByQn.set(qualifyEntityName(featureName, "screen", screen.id), screen.access);
       if (!screensByShortId.has(screen.id)) {
-        screensByShortId.set(screen.id, { featureName: feature.featureName, screen });
+        screensByShortId.set(screen.id, { featureName, screen });
       }
       if (screen.detailFor !== undefined && !detailForScreens.has(screen.detailFor)) {
-        detailForScreens.set(screen.detailFor, { featureName: feature.featureName, screen });
+        detailForScreens.set(screen.detailFor, { featureName, screen });
       }
     }
   }
-  return { screensByShortId, detailForScreens };
-}
-
-function buildScreenAccessMap(schema: AppSchema): ReadonlyMap<string, AccessRule | undefined> {
-  const map = new Map<string, AccessRule | undefined>();
-  for (const feature of schema.features) {
-    for (const screen of feature.screens) {
-      map.set(qualifyEntityName(feature.featureName, "screen", screen.id), screen.access);
-    }
-  }
-  return map;
+  return { screensByShortId, detailForScreens, screenAccessByQn };
 }
 
 // Settings-hub-generated navs share the short-id-relative-to-owning-feature
@@ -307,71 +341,42 @@ function isDroppedByPropagation(
 
 // --- screen-target resolution helpers (mirror boot-validator/screens*.ts) ---
 
-function isScreenTargetKept(
-  featureName: string,
-  target: string,
-  keptScreenQns: ReadonlySet<string>,
-): boolean {
-  return keptScreenQns.has(resolveScreenTargetQn(featureName, target));
+function isScreenTargetKept(target: string, view: FeatureView): boolean {
+  return view.keptScreenQns.has(resolveScreenTargetQn(view.featureName, target));
 }
 
 function isRedirectTargetKept(
-  featureName: string,
   target: string | Pick<ActionFormRedirect, "screen">,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): boolean {
-  const screenRef = typeof target === "string" ? target : target.screen;
-  return isScreenTargetKept(featureName, screenRef, keptScreenQns);
+  return isScreenTargetKept(typeof target === "string" ? target : target.screen, view);
 }
 
-function isDrawerTargetKept(
-  feature: FeatureSchema,
-  shortId: string,
-  keptScreenQns: ReadonlySet<string>,
-): boolean {
-  return keptScreenQns.has(qualifyEntityName(feature.featureName, "screen", shortId));
-}
-
-function isTargetKept(
-  target: ScreenLocation | undefined,
-  keptScreenQns: ReadonlySet<string>,
-): boolean {
+function isTargetKept(target: ScreenLocation | undefined, view: FeatureView): boolean {
   if (target === undefined) return false;
-  return keptScreenQns.has(qualifyEntityName(target.featureName, "screen", target.screen.id));
+  return view.keptScreenQns.has(qualifyEntityName(target.featureName, "screen", target.screen.id));
 }
 
 // A QN names exactly one screen; resolving it through the short-id index could land on another
 // feature's same-named screen and keep a reference to a hidden one.
-function isScreenRefKept(
-  ref: string,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
-): boolean {
-  if (isValidQn(ref)) return keptScreenQns.has(ref);
-  return isTargetKept(indices.screensByShortId.get(ref), keptScreenQns);
+function isScreenRefKept(ref: string, view: FeatureView): boolean {
+  if (isValidQn(ref)) return view.keptScreenQns.has(ref);
+  return isTargetKept(view.indices.screensByShortId.get(ref), view);
 }
 
 function isNavigateTargetKept(
   action: { readonly screen?: string; readonly entity?: string },
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): boolean {
-  if (action.entity === undefined && action.screen !== undefined) {
-    return isScreenRefKept(action.screen, indices, keptScreenQns);
+  if (action.entity === undefined) {
+    return action.screen !== undefined && isScreenRefKept(action.screen, view);
   }
-  const target =
-    action.entity === undefined ? undefined : indices.detailForScreens.get(action.entity);
-  if (target === undefined) return false;
-  return keptScreenQns.has(qualifyEntityName(target.featureName, "screen", target.screen.id));
+  return isTargetKept(view.indices.detailForScreens.get(action.entity), view);
 }
 
-function keepMetricNavigate(
-  navigate: MetricNavigate,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
-): boolean {
+function keepMetricNavigate(navigate: MetricNavigate, view: FeatureView): boolean {
   if (navigate.screen === undefined && navigate.entity === undefined) return true; // same-record tab jump
-  return isNavigateTargetKept(navigate, indices, keptScreenQns);
+  return isNavigateTargetKept(navigate, view);
 }
 
 function keepTreeAction(action: TreeAction, keptScreenQns: ReadonlySet<string>): boolean {
@@ -380,261 +385,155 @@ function keepTreeAction(action: TreeAction, keptScreenQns: ReadonlySet<string>):
 }
 
 // --- RowAction / ToolbarAction / RelatedListToolbarAction array projectors ---
-// Each returns the ORIGINAL array reference when nothing was filtered, and
-// `undefined` (never an empty array) when everything was — same JSON-safety
-// convention as buildAppSchema.
 
 type ScreenTargetAction = RowAction | RowActionDownload | ToolbarAction | RelatedListToolbarAction;
 
-function keepScreenTargetAction(
-  action: ScreenTargetAction,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
-): boolean {
-  if (action.kind === "drawer") return isDrawerTargetKept(feature, action.screen, keptScreenQns);
-  if (action.kind === "navigate") return isNavigateTargetKept(action, indices, keptScreenQns);
+function keepScreenTargetAction(action: ScreenTargetAction, view: FeatureView): boolean {
+  if (action.kind === "drawer") {
+    return view.keptScreenQns.has(qualifyEntityName(view.featureName, "screen", action.screen));
+  }
+  if (action.kind === "navigate") return isNavigateTargetKept(action, view);
   return true; // no screen target
-}
-
-function filterKeptActions<TAction>(
-  actions: readonly TAction[] | undefined,
-  keep: (action: TAction) => boolean,
-): readonly TAction[] | undefined {
-  if (actions === undefined) return undefined;
-  const kept = actions.filter(keep);
-  if (kept.length === actions.length) return actions;
-  return kept.length > 0 ? kept : undefined;
 }
 
 function projectActionArray<TAction extends ScreenTargetAction>(
   actions: readonly TAction[] | undefined,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): readonly TAction[] | undefined {
-  return filterKeptActions(actions, (a) =>
-    keepScreenTargetAction(a, feature, indices, keptScreenQns),
+  return projectOrOmit(actions, (a) => (keepScreenTargetAction(a, view) ? a : undefined));
+}
+
+function projectBulkActions(
+  actions: readonly ListBulkAction[] | undefined,
+  view: FeatureView,
+): readonly ListBulkAction[] | undefined {
+  return projectOrOmit(actions, (a) =>
+    "screen" in a && !isScreenTargetKept(a.screen, view) ? undefined : a,
   );
-}
-
-function projectTreeActionArray(
-  actions: readonly TreeAction[] | undefined,
-  keptScreenQns: ReadonlySet<string>,
-): readonly TreeAction[] | undefined {
-  return filterKeptActions(actions, (a) => keepTreeAction(a, keptScreenQns));
-}
-
-function projectTreeAction(
-  action: TreeAction | undefined,
-  keptScreenQns: ReadonlySet<string>,
-): TreeAction | undefined {
-  if (action === undefined) return undefined;
-  return keepTreeAction(action, keptScreenQns) ? action : undefined;
 }
 
 // --- EditLayout / EditSectionSpec projection ---
 
 function projectEmptyState(
   emptyState: EditRelatedListSection["emptyState"],
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): EditRelatedListSection["emptyState"] {
-  if (emptyState === undefined) return undefined;
-  if (emptyState.action === undefined) return emptyState;
-  if (keepScreenTargetAction(emptyState.action, feature, indices, keptScreenQns)) return emptyState;
-  const { action, ...rest } = emptyState;
-  return rest;
+  if (emptyState?.action === undefined) return emptyState;
+  if (keepScreenTargetAction(emptyState.action, view)) return emptyState;
+  return patched(emptyState, { action: undefined });
 }
 
-type ProjectionArgs = [FeatureSchema, IndexedSchema, ReadonlySet<string>];
-function projectRelatedListSection(s: EntityListExpandableRow, ...a: ProjectionArgs): typeof s;
-function projectRelatedListSection(s: EditRelatedListSection, ...a: ProjectionArgs): typeof s;
+function projectRelatedListSection(s: EntityListExpandableRow, view: FeatureView): typeof s;
+function projectRelatedListSection(s: EditRelatedListSection, view: FeatureView): typeof s;
 function projectRelatedListSection(
   section: EditRelatedListSection | EntityListExpandableRow,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): EditRelatedListSection | EntityListExpandableRow {
-  const { actions, rowActions, toolbarActions, rowClick, emptyState, ...rest } = section;
-  const nextActions = projectActionArray(actions, feature, indices, keptScreenQns);
-  const nextRowActions = projectActionArray(rowActions, feature, indices, keptScreenQns);
-  const nextToolbarActions = projectActionArray(toolbarActions, feature, indices, keptScreenQns);
-  const nextRowClick =
-    rowClick === undefined ||
-    isTargetKept(indices.detailForScreens.get(rowClick.entity), keptScreenQns)
-      ? rowClick
-      : undefined;
-  const nextEmptyState = projectEmptyState(emptyState, feature, indices, keptScreenQns);
-  if (
-    nextActions === actions &&
-    nextRowActions === rowActions &&
-    nextToolbarActions === toolbarActions &&
-    nextRowClick === rowClick &&
-    nextEmptyState === emptyState
-  ) {
-    return section;
-  }
-  return {
-    ...rest,
-    ...(nextActions !== undefined && { actions: nextActions }),
-    ...(nextRowActions !== undefined && { rowActions: nextRowActions }),
-    ...(nextToolbarActions !== undefined && { toolbarActions: nextToolbarActions }),
-    ...(nextRowClick !== undefined && { rowClick: nextRowClick }),
-    ...(nextEmptyState !== undefined && { emptyState: nextEmptyState }),
-  };
+  const { rowClick } = section;
+  return patched(section, {
+    actions: projectActionArray(section.actions, view),
+    rowActions: projectActionArray(section.rowActions, view),
+    toolbarActions: projectActionArray(section.toolbarActions, view),
+    rowClick:
+      rowClick === undefined ||
+      isTargetKept(view.indices.detailForScreens.get(rowClick.entity), view)
+        ? rowClick
+        : undefined,
+    emptyState: projectEmptyState(section.emptyState, view),
+  });
 }
 
-function projectEditSection(
-  section: EditSectionSpec,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
-): EditSectionSpec {
+function projectEditSection(section: EditSectionSpec, view: FeatureView): EditSectionSpec {
   switch (section.kind) {
     case "relatedList":
-      return projectRelatedListSection(section, feature, indices, keptScreenQns);
+      return patched(projectRelatedListSection(section, view), {
+        bulkActions: projectBulkActions(section.bulkActions, view),
+      });
     case "stepList":
       return section;
-    case "chart": {
-      const { actions, ...rest } = section;
-      const kept = projectActionArray(actions, feature, indices, keptScreenQns);
-      return kept === actions ? section : { ...rest, ...(kept !== undefined && { actions: kept }) };
-    }
-    case "extension": {
-      const { actions, ...rest } = section;
-      const kept = projectActionArray(actions, feature, indices, keptScreenQns);
-      return kept === actions ? section : { ...rest, ...(kept !== undefined && { actions: kept }) };
-    }
-    case "writeForm": {
-      const { actions, ...rest } = section;
-      const kept = projectActionArray(actions, feature, indices, keptScreenQns);
-      return kept === actions ? section : { ...rest, ...(kept !== undefined && { actions: kept }) };
-    }
-    default: {
-      // kind undefined or "fields"
-      const { actions, ...rest } = section;
-      const kept = projectActionArray(actions, feature, indices, keptScreenQns);
-      return kept === actions ? section : { ...rest, ...(kept !== undefined && { actions: kept }) };
-    }
+    default:
+      return patched(section, { actions: projectActionArray(section.actions, view) });
   }
 }
 
-function projectEditLayout(
-  layout: EditLayout,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
-): EditLayout {
-  const nextSections = layout.sections.map((s) =>
-    projectEditSection(s, feature, indices, keptScreenQns),
-  );
-  const changed = nextSections.some((s, i) => s !== layout.sections[i]);
-  if (!changed) return layout;
-  return { ...layout, sections: nextSections };
+function projectEditLayout(layout: EditLayout, view: FeatureView): EditLayout {
+  return patched(layout, {
+    sections: projectEach(layout.sections, (s) => projectEditSection(s, view)),
+  });
 }
 
 function projectMetrics(
   metrics: readonly MetricSpec[] | undefined,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): readonly MetricSpec[] | undefined {
   if (metrics === undefined) return undefined;
-  let changed = false;
-  const next = metrics.map((m) => {
-    if (m.navigate === undefined) return m;
-    if (keepMetricNavigate(m.navigate, indices, keptScreenQns)) return m;
-    changed = true;
-    const { navigate, ...rest } = m;
-    return rest;
-  });
-  return changed ? next : metrics;
+  return projectEach(metrics, (m) =>
+    m.navigate === undefined || keepMetricNavigate(m.navigate, view)
+      ? m
+      : patched(m, { navigate: undefined }),
+  );
 }
 
 function projectHeader(
   header: RecordHeaderSpec | undefined,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): RecordHeaderSpec | undefined {
   const subtitle = header?.subtitle;
   if (header === undefined || typeof subtitle === "string" || subtitle === undefined) {
     return header;
   }
-  let changed = false;
-  const nextParts = subtitle.map((part): RecordHeaderSubtitlePart => {
-    if (typeof part === "string" || part.navigate === undefined) return part;
-    if (keepMetricNavigate(part.navigate, indices, keptScreenQns)) return part;
-    changed = true;
-    return part.field;
+  return patched(header, {
+    subtitle: projectEach(subtitle, (part): RecordHeaderSubtitlePart => {
+      if (typeof part === "string" || part.navigate === undefined) return part;
+      return keepMetricNavigate(part.navigate, view) ? part : part.field;
+    }),
   });
-  return changed ? { ...header, subtitle: nextParts } : header;
 }
 
-function projectDashboardPanels(
-  panels: readonly DashboardPanelDefinition[],
-  feature: FeatureSchema,
-  keptScreenQns: ReadonlySet<string>,
-): readonly DashboardPanelDefinition[] {
-  let changed = false;
-  const kept: DashboardPanelDefinition[] = [];
-  for (const panel of panels) {
-    if (panel.kind !== "screen") {
-      kept.push(panel);
-    } else if (!isScreenTargetKept(feature.featureName, panel.screen, keptScreenQns)) {
-      changed = true;
-    } else if (
-      panel.fallback !== undefined &&
-      !isScreenTargetKept(feature.featureName, panel.fallback, keptScreenQns)
-    ) {
-      // The role cannot reach the stand-in, so the tile just hides.
-      const { fallback: _unreachable, ...withoutFallback } = panel;
-      kept.push(withoutFallback);
-      changed = true;
-    } else {
-      kept.push(panel);
-    }
-  }
-  return changed ? kept : panels;
+function projectDashboardPanel(
+  panel: DashboardPanelDefinition,
+  view: FeatureView,
+): DashboardPanelDefinition | undefined {
+  if (panel.kind !== "screen") return panel;
+  if (!isScreenTargetKept(panel.screen, view)) return undefined;
+  if (panel.fallback === undefined || isScreenTargetKept(panel.fallback, view)) return panel;
+  // The role cannot reach the stand-in, so the tile just hides.
+  return patched(panel, { fallback: undefined });
 }
 
 // --- per-screen-type projection ---
 
 function projectListScreenId(
   listScreenId: string | undefined,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): string | undefined {
   if (listScreenId === undefined) return undefined;
-  return isScreenRefKept(listScreenId, indices, keptScreenQns) ? listScreenId : undefined;
+  return isScreenRefKept(listScreenId, view) ? listScreenId : undefined;
 }
 
 // guard:dup-ok sibling of projectListScreenId for a different reference kind with its own keep check
 function projectRedirect<Redirect extends string | ActionFormRedirect>(
-  featureName: string,
   redirect: Redirect | undefined,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): Redirect | undefined {
   if (redirect === undefined) return undefined;
-  return isRedirectTargetKept(featureName, redirect, keptScreenQns) ? redirect : undefined;
+  return isRedirectTargetKept(redirect, view) ? redirect : undefined;
 }
 
 function projectCancelTarget(
-  featureName: string,
   cancelTarget: string | false | undefined,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): string | false | undefined {
   if (cancelTarget === undefined || cancelTarget === false) return cancelTarget;
-  return isScreenTargetKept(featureName, cancelTarget, keptScreenQns) ? cancelTarget : undefined;
+  return isScreenTargetKept(cancelTarget, view) ? cancelTarget : undefined;
 }
 
 function dropUnreachableCreateScreen(
   screen: EntityListScreenDefinition | ProjectionListScreenDefinition,
-  feature: FeatureSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): EntityListScreenDefinition | ProjectionListScreenDefinition {
   if (screen.type !== "entityList" || screen.createScreen === undefined) return screen;
-  if (isScreenTargetKept(feature.featureName, screen.createScreen, keptScreenQns)) return screen;
+  if (isScreenTargetKept(screen.createScreen, view)) return screen;
   const { createScreen: _unreachable, ...rest } = screen;
   // Marker, not a bare delete: the renderer treats a missing createScreen as
   // "not set" and would fall back to the entity's edit form.
@@ -643,236 +542,109 @@ function dropUnreachableCreateScreen(
 
 function projectListScreen(
   original: EntityListScreenDefinition | ProjectionListScreenDefinition,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): ScreenDefinition {
-  const screen = dropUnreachableCreateScreen(original, feature, keptScreenQns);
-  const { rowActions, toolbarActions, ...rest } = screen;
-  const nextRowActions = projectActionArray(rowActions, feature, indices, keptScreenQns);
-  const nextToolbarActions = projectActionArray(toolbarActions, feature, indices, keptScreenQns);
-  const expandableRow = screen.type === "entityList" ? screen.expandableRow : undefined;
-  const nextExpandableRow =
-    expandableRow === undefined
-      ? undefined
-      : projectRelatedListSection(expandableRow, feature, indices, keptScreenQns);
-  if (
-    nextRowActions === rowActions &&
-    nextToolbarActions === toolbarActions &&
-    nextExpandableRow === expandableRow
-  ) {
-    return screen;
-  }
-  return {
-    ...rest,
-    ...(nextRowActions !== undefined && { rowActions: nextRowActions }),
-    ...(nextToolbarActions !== undefined && { toolbarActions: nextToolbarActions }),
-    ...(nextExpandableRow !== undefined && { expandableRow: nextExpandableRow }),
-  };
-}
-
-type WithGuidanceActions = { readonly actions?: readonly RowAction[] };
-
-function projectGuidanceActions<TBlock extends WithGuidanceActions>(
-  block: TBlock | undefined,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
-): (Omit<TBlock, "actions"> & WithGuidanceActions) | undefined {
-  if (block === undefined) return undefined;
-  const nextActions = projectActionArray(block.actions, feature, indices, keptScreenQns);
-  if (nextActions === block.actions) return block;
-  const { actions, ...rest } = block;
-  return { ...rest, ...(nextActions !== undefined && { actions: nextActions }) };
+  const screen = dropUnreachableCreateScreen(original, view);
+  const projected = patched(screen, {
+    rowActions: projectActionArray(screen.rowActions, view),
+    toolbarActions: projectActionArray(screen.toolbarActions, view),
+    bulkActions: projectBulkActions(screen.bulkActions, view),
+  });
+  if (projected.type !== "entityList" || projected.expandableRow === undefined) return projected;
+  return patched(projected, {
+    expandableRow: projectRelatedListSection(projected.expandableRow, view),
+  });
 }
 
 function projectProjectionDetailScreen(
   screen: ProjectionDetailScreenDefinition,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): ScreenDefinition {
-  const { metrics, header, actions, layout, listScreenId, banner, steps, ...rest } = screen;
-  const nextMetrics = projectMetrics(metrics, indices, keptScreenQns);
-  const nextHeader = projectHeader(header, indices, keptScreenQns);
-  const nextActions = projectActionArray(actions, feature, indices, keptScreenQns);
-  const nextLayout = projectEditLayout(layout, feature, indices, keptScreenQns);
-  const nextListScreenId = projectListScreenId(listScreenId, indices, keptScreenQns);
-  const nextBanner = projectGuidanceActions(banner, feature, indices, keptScreenQns);
-  const nextSteps = projectGuidanceActions(steps, feature, indices, keptScreenQns);
-  const unchanged =
-    nextMetrics === metrics &&
-    nextHeader === header &&
-    nextActions === actions &&
-    nextLayout === layout &&
-    nextListScreenId === listScreenId &&
-    nextBanner === banner &&
-    nextSteps === steps;
-  if (unchanged) return screen;
-  return {
-    ...rest,
-    layout: nextLayout,
-    ...(nextHeader !== undefined && { header: nextHeader }),
-    ...(nextMetrics !== undefined && { metrics: nextMetrics }),
-    ...(nextActions !== undefined && { actions: nextActions }),
-    ...(nextListScreenId !== undefined && { listScreenId: nextListScreenId }),
-    ...(nextBanner !== undefined && { banner: nextBanner }),
-    ...(nextSteps !== undefined && { steps: nextSteps }),
-  };
+  const { banner, steps } = screen;
+  return patched(screen, {
+    metrics: projectMetrics(screen.metrics, view),
+    header: projectHeader(screen.header, view),
+    actions: projectActionArray(screen.actions, view),
+    layout: projectEditLayout(screen.layout, view),
+    listScreenId: projectListScreenId(screen.listScreenId, view),
+    banner: banner && patched(banner, { actions: projectActionArray(banner.actions, view) }),
+    steps: steps && patched(steps, { actions: projectActionArray(steps.actions, view) }),
+  });
 }
 
 function projectEntityEditScreen(
   screen: EntityEditScreenDefinition,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): ScreenDefinition {
-  const { redirect, actions, layout, listScreenId, ...rest } = screen;
-  const nextRedirect = projectRedirect(feature.featureName, redirect, keptScreenQns);
-  const nextActions = projectActionArray(actions, feature, indices, keptScreenQns);
-  const nextLayout = projectEditLayout(layout, feature, indices, keptScreenQns);
-  const nextListScreenId = projectListScreenId(listScreenId, indices, keptScreenQns);
-  const unchanged =
-    nextRedirect === redirect &&
-    nextActions === actions &&
-    nextLayout === layout &&
-    nextListScreenId === listScreenId;
-  if (unchanged) return screen;
-  return {
-    ...rest,
-    layout: nextLayout,
-    ...(nextRedirect !== undefined && { redirect: nextRedirect }),
-    ...(nextActions !== undefined && { actions: nextActions }),
-    ...(nextListScreenId !== undefined && { listScreenId: nextListScreenId }),
-  };
-}
-
-function projectSuccessLinks(
-  featureName: string,
-  successLinks: ActionFormScreenDefinition["successLinks"],
-  keptScreenQns: ReadonlySet<string>,
-): ActionFormScreenDefinition["successLinks"] {
-  if (successLinks === undefined) return undefined;
-  const kept = successLinks.filter((link) =>
-    isRedirectTargetKept(featureName, link, keptScreenQns),
-  );
-  if (kept.length === successLinks.length) return successLinks;
-  return kept.length === 0 ? undefined : kept;
+  return patched(screen, {
+    redirect: projectRedirect(screen.redirect, view),
+    actions: projectActionArray(screen.actions, view),
+    layout: projectEditLayout(screen.layout, view),
+    listScreenId: projectListScreenId(screen.listScreenId, view),
+  });
 }
 
 // The hints stay without their link: what they say is still true for the role.
 function projectSuccessItems(
-  featureName: string,
   successItems: ActionFormScreenDefinition["successItems"],
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): ActionFormScreenDefinition["successItems"] {
   if (successItems?.link === undefined) return successItems;
-  return isRedirectTargetKept(featureName, successItems.link, keptScreenQns)
+  return isRedirectTargetKept(successItems.link, view)
     ? successItems
     : { field: successItems.field };
 }
 
 function projectActionFormScreen(
   screen: ActionFormScreenDefinition,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): ScreenDefinition {
-  const { redirect, successLinks, successItems, cancelTarget, layout, listScreenId, ...rest } =
-    screen;
-  const nextRedirect = projectRedirect(feature.featureName, redirect, keptScreenQns);
-  const nextSuccessLinks = projectSuccessLinks(feature.featureName, successLinks, keptScreenQns);
-  const nextSuccessItems = projectSuccessItems(feature.featureName, successItems, keptScreenQns);
-  const nextCancelTarget = projectCancelTarget(feature.featureName, cancelTarget, keptScreenQns);
-  const nextLayout = projectEditLayout(layout, feature, indices, keptScreenQns);
-  const nextListScreenId = projectListScreenId(listScreenId, indices, keptScreenQns);
-  const unchanged =
-    nextRedirect === redirect &&
-    nextSuccessLinks === successLinks &&
-    nextSuccessItems === successItems &&
-    nextCancelTarget === cancelTarget &&
-    nextLayout === layout &&
-    nextListScreenId === listScreenId;
-  if (unchanged) return screen;
-  return {
-    ...rest,
-    layout: nextLayout,
-    ...(nextRedirect !== undefined && { redirect: nextRedirect }),
-    ...(nextSuccessLinks !== undefined && { successLinks: nextSuccessLinks }),
-    ...(nextSuccessItems !== undefined && { successItems: nextSuccessItems }),
-    ...(nextCancelTarget !== undefined && { cancelTarget: nextCancelTarget }),
-    ...(nextListScreenId !== undefined && { listScreenId: nextListScreenId }),
-  };
+  return patched(screen, {
+    redirect: projectRedirect(screen.redirect, view),
+    successLinks: projectOrOmit(screen.successLinks, (link) =>
+      isRedirectTargetKept(link, view) ? link : undefined,
+    ),
+    successItems: projectSuccessItems(screen.successItems, view),
+    cancelTarget: projectCancelTarget(screen.cancelTarget, view),
+    layout: projectEditLayout(screen.layout, view),
+    listScreenId: projectListScreenId(screen.listScreenId, view),
+  });
 }
 
 function projectSecretMintScreen(
   screen: SecretMintScreenDefinition,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
+  view: FeatureView,
 ): ScreenDefinition {
-  const { redirect, cancelTarget, layout, listScreenId, confirm, ...rest } = screen;
-  const nextRedirect = projectRedirect(feature.featureName, redirect, keptScreenQns);
-  const nextCancelTarget = projectCancelTarget(feature.featureName, cancelTarget, keptScreenQns);
-  const nextLayout = projectEditLayout(layout, feature, indices, keptScreenQns);
-  const nextListScreenId = projectListScreenId(listScreenId, indices, keptScreenQns);
-  const nextConfirmLayout =
-    confirm === undefined
-      ? undefined
-      : projectEditLayout(confirm.layout, feature, indices, keptScreenQns);
-  const unchanged =
-    nextRedirect === redirect &&
-    nextCancelTarget === cancelTarget &&
-    nextLayout === layout &&
-    nextListScreenId === listScreenId &&
-    nextConfirmLayout === confirm?.layout;
-  if (unchanged) return screen;
-  return {
-    ...rest,
-    layout: nextLayout,
-    ...(confirm !== undefined &&
-      nextConfirmLayout !== undefined && { confirm: { ...confirm, layout: nextConfirmLayout } }),
-    ...(nextRedirect !== undefined && { redirect: nextRedirect }),
-    ...(nextCancelTarget !== undefined && { cancelTarget: nextCancelTarget }),
-    ...(nextListScreenId !== undefined && { listScreenId: nextListScreenId }),
-  };
+  const { confirm } = screen;
+  return patched(screen, {
+    redirect: projectRedirect(screen.redirect, view),
+    cancelTarget: projectCancelTarget(screen.cancelTarget, view),
+    layout: projectEditLayout(screen.layout, view),
+    listScreenId: projectListScreenId(screen.listScreenId, view),
+    confirm: confirm && patched(confirm, { layout: projectEditLayout(confirm.layout, view) }),
+  });
 }
 
-function projectScreen(
-  screen: ScreenDefinition,
-  feature: FeatureSchema,
-  indices: IndexedSchema,
-  keptScreenQns: ReadonlySet<string>,
-): ScreenDefinition {
+function projectScreen(screen: ScreenDefinition, view: FeatureView): ScreenDefinition {
   switch (screen.type) {
     case "entityList":
     case "projectionList":
-      return projectListScreen(screen, feature, indices, keptScreenQns);
+      return projectListScreen(screen, view);
     case "projectionDetail":
-      return projectProjectionDetailScreen(screen, feature, indices, keptScreenQns);
-    case "dashboard": {
-      const { actions, ...rest } = screen;
-      const nextPanels = projectDashboardPanels(screen.panels, feature, keptScreenQns);
-      const nextActions = projectActionArray(actions, feature, indices, keptScreenQns);
-      if (nextPanels === screen.panels && nextActions === actions) return screen;
-      return {
-        ...rest,
-        panels: nextPanels,
-        ...(nextActions !== undefined && { actions: nextActions }),
-      };
-    }
+      return projectProjectionDetailScreen(screen, view);
+    case "dashboard":
+      return patched(screen, {
+        panels: projectEach(screen.panels, (panel) => projectDashboardPanel(panel, view)),
+        actions: projectActionArray(screen.actions, view),
+      });
     case "entityEdit":
-      return projectEntityEditScreen(screen, feature, indices, keptScreenQns);
+      return projectEntityEditScreen(screen, view);
     case "actionForm":
-      return projectActionFormScreen(screen, feature, indices, keptScreenQns);
+      return projectActionFormScreen(screen, view);
     case "secretMint":
-      return projectSecretMintScreen(screen, feature, indices, keptScreenQns);
-    case "custom": {
-      const { listScreenId, ...rest } = screen;
-      const nextListScreenId = projectListScreenId(listScreenId, indices, keptScreenQns);
-      if (nextListScreenId === listScreenId) return screen;
-      return { ...rest, ...(nextListScreenId !== undefined && { listScreenId: nextListScreenId }) };
-    }
+      return projectSecretMintScreen(screen, view);
+    case "custom":
+      return patched(screen, { listScreenId: projectListScreenId(screen.listScreenId, view) });
     // configEdit / secretsEdit carry no screen-navigate fields (see
     // screen.ts's own definitions) — nothing to project.
     default:
@@ -882,33 +654,14 @@ function projectScreen(
 
 // --- nav / content-collection / workspace projection ---
 
-function projectNav(nav: NavDefinition, keptScreenQns: ReadonlySet<string>): NavDefinition {
-  const { actions, createAction, ...rest } = nav;
-  const nextActions = projectTreeActionArray(actions, keptScreenQns);
-  const nextCreateAction = projectTreeAction(createAction, keptScreenQns);
-  if (nextActions === actions && nextCreateAction === createAction) return nav;
-  return {
-    ...rest,
-    ...(nextActions !== undefined && { actions: nextActions }),
-    ...(nextCreateAction !== undefined && { createAction: nextCreateAction }),
-  };
-}
-
-function projectContentCollectionNav(
-  collection: QualifiedContentCollection,
+function projectTreeActions(
+  nav: Pick<NavDefinition, "actions" | "createAction">,
   keptScreenQns: ReadonlySet<string>,
-): QualifiedContentCollection {
-  const { actions, createAction, ...restNav } = collection.nav;
-  const nextActions = projectTreeActionArray(actions, keptScreenQns);
-  const nextCreateAction = projectTreeAction(createAction, keptScreenQns);
-  if (nextActions === actions && nextCreateAction === createAction) return collection;
+): Pick<NavDefinition, "actions" | "createAction"> {
+  const keep = (action: TreeAction) => (keepTreeAction(action, keptScreenQns) ? action : undefined);
   return {
-    ...collection,
-    nav: {
-      ...restNav,
-      ...(nextActions !== undefined && { actions: nextActions }),
-      ...(nextCreateAction !== undefined && { createAction: nextCreateAction }),
-    },
+    actions: projectOrOmit(nav.actions, keep),
+    createAction: nav.createAction && keep(nav.createAction),
   };
 }
 
@@ -918,20 +671,14 @@ function projectContentCollections(
   survivingNavQns: ReadonlySet<string>,
   keptScreenQns: ReadonlySet<string>,
 ): readonly QualifiedContentCollection[] | undefined {
-  if (collections === undefined) return undefined;
-  let changed = false;
-  const kept: QualifiedContentCollection[] = [];
-  for (const collection of collections) {
+  return projectOrOmit(collections, (collection) => {
     if (!isUiAccessGranted(collection.access, roles) || !survivingNavQns.has(collection.navQn)) {
-      changed = true;
-      continue;
+      return undefined;
     }
-    const nextCollection = projectContentCollectionNav(collection, keptScreenQns);
-    if (nextCollection !== collection) changed = true;
-    kept.push(nextCollection);
-  }
-  if (!changed) return collections;
-  return kept.length > 0 ? kept : undefined;
+    return patched(collection, {
+      nav: patched(collection.nav, projectTreeActions(collection.nav, keptScreenQns)),
+    });
+  });
 }
 
 function projectWorkspaceMembership(
@@ -948,15 +695,12 @@ function projectWorkspaceMembership(
   const definitionNavUnchanged =
     definitionNav === undefined || nextDefinitionNav?.length === definitionNav.length;
   if (navMembersUnchanged && definitionNavUnchanged) return ws;
-  const { nav, ...restDefinition } = ws.definition;
   return {
     ...ws,
     navMembers: nextNavMembers,
-    definition: {
-      ...restDefinition,
-      ...(nextDefinitionNav !== undefined &&
-        nextDefinitionNav.length > 0 && { nav: nextDefinitionNav }),
-    },
+    definition: patched(ws.definition, {
+      nav: nextDefinitionNav?.length ? nextDefinitionNav : undefined,
+    }),
   };
 }
 
@@ -965,83 +709,53 @@ function projectWorkspaces(
   roles: readonly string[],
   survivingNavQns: ReadonlySet<string>,
 ): readonly WorkspaceSchema[] | undefined {
-  if (workspaces === undefined) return undefined;
-  let changed = false;
-  const kept: WorkspaceSchema[] = [];
-  for (const ws of workspaces) {
-    if (!isUiAccessGranted(ws.definition.access, roles)) {
-      changed = true;
-      continue;
-    }
-    const nextWorkspace = projectWorkspaceMembership(ws, survivingNavQns);
-    if (nextWorkspace === undefined) {
-      changed = true;
-      continue;
-    }
-    if (nextWorkspace !== ws) changed = true;
-    kept.push(nextWorkspace);
-  }
-  if (!changed) return workspaces;
-  // An empty result behaves identically to `undefined` on the client
-  // (WorkspaceShell's `hasWorkspaceMode` check requires `.length > 0`
-  // either way) — omit the key rather than ship `[]`, matching
-  // buildAppSchema's own JSON-safety convention.
-  return kept.length > 0 ? kept : undefined;
+  return projectOrOmit(workspaces, (ws) =>
+    isUiAccessGranted(ws.definition.access, roles)
+      ? projectWorkspaceMembership(ws, survivingNavQns)
+      : undefined,
+  );
 }
 
 function projectFeature(
   feature: FeatureSchema,
   roles: readonly string[],
-  keptScreenQns: ReadonlySet<string>,
-  indices: IndexedSchema,
+  view: FeatureView,
   droppedNavQns: ReadonlySet<string>,
   survivingNavQns: ReadonlySet<string>,
 ): FeatureSchema {
-  const { screens, navs, contentCollections, workspaces, ...rest } = feature;
-
-  let screensChanged = false;
-  const nextScreens = screens
-    .filter((s) => keptScreenQns.has(qualifyEntityName(feature.featureName, "screen", s.id)))
-    .map((s) => {
-      const projected = projectScreen(s, feature, indices, keptScreenQns);
-      if (projected !== s) screensChanged = true;
-      return projected;
-    });
-  if (nextScreens.length !== screens.length) screensChanged = true;
-
-  const originalNavs = navs ?? [];
-  const filteredNavs = originalNavs.filter(
-    (nav) => !droppedNavQns.has(qualifyEntityName(feature.featureName, "nav", nav.id)),
+  const { featureName, keptScreenQns } = view;
+  const screens = projectEach(feature.screens, (s) =>
+    keptScreenQns.has(qualifyEntityName(featureName, "screen", s.id))
+      ? projectScreen(s, view)
+      : undefined,
   );
-  let anyNavProjected = false;
-  const projectedNavs = filteredNavs.map((nav) => {
-    const next = projectNav(nav, keptScreenQns);
-    if (next !== nav) anyNavProjected = true;
-    return next;
-  });
-  const navsChanged = filteredNavs.length !== originalNavs.length || anyNavProjected;
-  const finalNavs = projectedNavs.length > 0 ? projectedNavs : undefined;
-
-  const nextContentCollections = projectContentCollections(
-    contentCollections,
+  const originalNavs = feature.navs ?? [];
+  const navs = projectEach(originalNavs, (nav) =>
+    droppedNavQns.has(qualifyEntityName(featureName, "nav", nav.id))
+      ? undefined
+      : patched(nav, projectTreeActions(nav, keptScreenQns)),
+  );
+  const contentCollections = projectContentCollections(
+    feature.contentCollections,
     roles,
     survivingNavQns,
     keptScreenQns,
   );
-  const nextFeatureWorkspaces = projectWorkspaces(workspaces, roles, survivingNavQns);
+  const workspaces = projectWorkspaces(feature.workspaces, roles, survivingNavQns);
 
-  const contentCollectionsChanged = nextContentCollections !== contentCollections;
-  const featureWorkspacesChanged = nextFeatureWorkspaces !== workspaces;
-
-  if (!screensChanged && !navsChanged && !contentCollectionsChanged && !featureWorkspacesChanged) {
+  // Checked before patching: an untouched feature keeps a declared `navs: []`.
+  if (
+    screens === feature.screens &&
+    navs === originalNavs &&
+    contentCollections === feature.contentCollections &&
+    workspaces === feature.workspaces
+  ) {
     return feature;
   }
-
-  return {
-    ...rest,
-    screens: nextScreens,
-    ...(finalNavs !== undefined && { navs: finalNavs }),
-    ...(nextContentCollections !== undefined && { contentCollections: nextContentCollections }),
-    ...(nextFeatureWorkspaces !== undefined && { workspaces: nextFeatureWorkspaces }),
-  };
+  return patched(feature, {
+    screens,
+    navs: navs.length > 0 ? navs : undefined,
+    contentCollections,
+    workspaces,
+  });
 }

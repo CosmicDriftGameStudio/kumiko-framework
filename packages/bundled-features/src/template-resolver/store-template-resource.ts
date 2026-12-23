@@ -84,14 +84,14 @@ export type PreparedTemplateAttachment = {
 
 export type PreparedTemplateFile = PreparedTemplateImage | PreparedTemplateAttachment;
 
-function keyInUse(): WriteResult<never> {
-  return writeFailure(
-    new UnprocessableError(TemplateResolverErrors.attachmentInvalid, {
-      i18nKey: "templateResolver.errors.attachment.invalid",
-      details: { code: "key_in_use" },
-    }),
+const attachmentInvalid = (code: string): WriteResult<never> =>
+  unprocessable(
+    TemplateResolverErrors.attachmentInvalid,
+    "templateResolver.errors.attachment.invalid",
+    {
+      code,
+    },
   );
-}
 
 function isImageKey(links: Readonly<Record<string, LinkedResourceEntry>>, key: string) {
   return typeof links[key] === "string";
@@ -102,17 +102,18 @@ function isAttachmentKey(links: Readonly<Record<string, LinkedResourceEntry>>, k
   return occupant !== undefined && typeof occupant !== "string";
 }
 
+type TenantScope<Context extends PrepareContext = PrepareContext> = {
+  readonly ctx: Context;
+  readonly user: SessionUser;
+  readonly tenantId: TenantId;
+};
+
 // The upload goes to the target tenant's storage and the release checks that tenant's fileRef rows,
 // so both receive the target tenant's db and identity.
 function uploadToTenant(
-  args: {
-    readonly ctx: PrepareContext;
-    readonly user: SessionUser;
-    readonly tenantId: TenantId;
-  },
+  { ctx, user, tenantId }: TenantScope,
   input: CreateFileRefInput,
 ): Promise<BeforeTransactionResult<UploadedFileBytes>> {
-  const { ctx, user, tenantId } = args;
   return uploadFileBytesBeforeTransaction(
     {
       db: requireForTenant(ctx, tenantId).db,
@@ -124,54 +125,37 @@ function uploadToTenant(
   );
 }
 
-type TenantScope = {
-  readonly ctx: PrepareContext;
-  readonly user: SessionUser;
-  readonly tenantId: TenantId;
-};
-
-function createFileRefFromPrepared(scope: TenantScope, upload: UploadedFileBytes) {
-  const { ctx, user, tenantId } = scope;
+function createFileRefFromPrepared(
+  { ctx, user, tenantId }: TenantScope,
+  upload: UploadedFileBytes,
+) {
   return createFileRefFromUploadedBytes(
     { db: requireForTenant(ctx, tenantId).db, user: { ...user, tenantId } },
     upload,
   );
 }
 
-async function linkImage(args: {
-  readonly ctx: PrepareContext;
-  readonly user: SessionUser;
-  readonly tenantId: TenantId;
-  readonly row: TemplateResourceRow;
-  readonly key: string;
-  readonly links: Readonly<Record<string, LinkedResourceEntry>>;
-  readonly fileRefId: string;
-}): Promise<WriteResult<null>> {
-  const { ctx, user, tenantId, row, key, links, fileRefId } = args;
+function saveLinkedResources(
+  { ctx, user, tenantId }: TenantScope,
+  row: TemplateResourceRow,
+  linked: Readonly<Record<string, LinkedResourceEntry>>,
+) {
   const { db, streamTenantId } = requireForTenant(ctx, tenantId);
-  // The replaced FileRef stays: copy-locale and tenant overrides can share ids and
-  // there is no reference count to tell when the last user is gone.
-  const updated = await executor.update(
-    {
-      id: row.id,
-      version: row.version,
-      changes: { linkedResources: JSON.stringify({ ...links, [key]: fileRefId }) },
-    },
+  return executor.update(
+    { id: row.id, version: row.version, changes: { linkedResources: JSON.stringify(linked) } },
     user,
     db,
     { streamTenantId },
   );
-  return updated.isSuccess ? { isSuccess: true, data: null } : updated;
 }
-
-type NormalizedUpload = {
-  readonly image: Awaited<ReturnType<typeof normalizeResourceImage>>;
-};
 
 async function normalizeUpload(
   bytes: Uint8Array,
   maxBytes: number,
-): Promise<{ readonly failure: WriteResult<never> } | NormalizedUpload> {
+): Promise<
+  | { readonly failure: WriteResult<never> }
+  | { readonly image: Awaited<ReturnType<typeof normalizeResourceImage>> }
+> {
   if (bytes.length > maxBytes) {
     return {
       failure: writeFailure(
@@ -219,38 +203,34 @@ async function checkImageTarget(args: {
     if (row === undefined) return writeFailure(new NotFoundError("template-resource", templateId));
   }
   const links = row === undefined ? {} : parseLinkedResourceEntries(row.linkedResources);
-  if (key !== undefined && isAttachmentKey(links, key)) return keyInUse();
+  if (key !== undefined && isAttachmentKey(links, key)) return attachmentInvalid("key_in_use");
   return { isSuccess: true, data: { row, links } };
 }
 
 // beforeTransaction half: normalizes the image and uploads it to the target tenant's storage.
 // The caller is responsible for authorization; the function trusts tenantId.
-export async function prepareTemplateResourceBeforeTransaction(args: {
-  readonly ctx: PrepareContext;
-  readonly user: SessionUser;
-  readonly tenantId: TenantId;
-  readonly bytes: Uint8Array;
-  readonly maxBytes: number;
-  readonly templateId?: string;
-  readonly key?: string;
-}): Promise<BeforeTransactionResult<PreparedTemplateImage>> {
-  const { ctx, user, tenantId, bytes, maxBytes, templateId, key } = args;
+export async function prepareTemplateResourceBeforeTransaction(
+  args: TenantScope & {
+    readonly bytes: Uint8Array;
+    readonly maxBytes: number;
+    readonly templateId?: string;
+    readonly key?: string;
+  },
+): Promise<BeforeTransactionResult<PreparedTemplateImage>> {
+  const { bytes, maxBytes, key } = args;
   const normalized = await normalizeUpload(bytes, maxBytes);
   if ("failure" in normalized) return normalized.failure;
   const { image } = normalized;
 
-  const target = await checkImageTarget({ ctx, tenantId, templateId, key });
+  const target = await checkImageTarget(args);
   if (!target.isSuccess) return target;
 
-  const uploaded = await uploadToTenant(
-    { ctx, user, tenantId },
-    {
-      // Neutral name: the source's file name may be personal data.
-      fileName: `${key ?? "resource"}.${extensionForResourceContentType(image.contentType) ?? "bin"}`,
-      mimeType: image.contentType,
-      data: image.data,
-    },
-  );
+  const uploaded = await uploadToTenant(args, {
+    // Neutral name: the source's file name may be personal data.
+    fileName: `${key ?? "resource"}.${extensionForResourceContentType(image.contentType) ?? "bin"}`,
+    mimeType: image.contentType,
+    data: image.data,
+  });
   if (!uploaded.isSuccess) return uploaded;
   return {
     isSuccess: true,
@@ -408,32 +388,25 @@ export async function createLinkedResourceCopies(
 
 // Transaction half: creates the fileRef row for the prepared upload and, with templateId + key,
 // links it into the target tenant's template.
-export async function storePreparedTemplateResource(args: {
-  readonly ctx: HandlerContext;
-  readonly user: SessionUser;
-  readonly tenantId: TenantId;
-  readonly prepared: PreparedTemplateImage;
-  readonly templateId?: string;
-  readonly key?: string;
-}): Promise<WriteResult<StoredTemplateResource>> {
-  const { ctx, user, tenantId, prepared, templateId, key } = args;
-  const target = await checkImageTarget({ ctx, tenantId, templateId, key });
+export async function storePreparedTemplateResource(
+  args: TenantScope<HandlerContext> & {
+    readonly prepared: PreparedTemplateImage;
+    readonly templateId?: string;
+    readonly key?: string;
+  },
+): Promise<WriteResult<StoredTemplateResource>> {
+  const { prepared, key } = args;
+  const target = await checkImageTarget(args);
   if (!target.isSuccess) return target;
   const { row, links } = target.data;
 
-  const created = await createFileRefFromPrepared({ ctx, user, tenantId }, prepared.upload);
+  const created = await createFileRefFromPrepared(args, prepared.upload);
   if (!created.isSuccess) return created;
 
   if (row !== undefined && key !== undefined) {
-    const linked = await linkImage({
-      ctx,
-      user,
-      tenantId,
-      row,
-      key,
-      links,
-      fileRefId: created.data.id,
-    });
+    // The replaced FileRef stays: copy-locale and tenant overrides can share ids and
+    // there is no reference count to tell when the last user is gone.
+    const linked = await saveLinkedResources(args, row, { ...links, [key]: created.data.id });
     if (!linked.isSuccess) return linked;
   }
 
@@ -469,24 +442,16 @@ export type StoredTemplateAttachment = {
   readonly size: number;
 };
 
-type AttachmentType = NonNullable<ReturnType<typeof detectAttachmentType>>;
-
 export function attachmentNeedsMailTemplate(): WriteResult<never> {
-  return writeFailure(
-    new UnprocessableError(TemplateResolverErrors.attachmentInvalid, {
-      i18nKey: "templateResolver.errors.attachment.invalid",
-      details: { code: "mail_only" },
-    }),
-  );
+  return attachmentInvalid("mail_only");
 }
 
 export function attachmentLimitFailure(): WriteResult<never> {
-  return writeFailure(
-    new UnprocessableError(TemplateResolverErrors.attachmentLimit, {
-      i18nKey: "templateResolver.errors.attachment.limit",
-      i18nParams: { max: MAX_FILE_ATTACHMENTS_PER_TEMPLATE },
-      details: { max: MAX_FILE_ATTACHMENTS_PER_TEMPLATE },
-    }),
+  return unprocessable(
+    TemplateResolverErrors.attachmentLimit,
+    "templateResolver.errors.attachment.limit",
+    { max: MAX_FILE_ATTACHMENTS_PER_TEMPLATE },
+    { max: MAX_FILE_ATTACHMENTS_PER_TEMPLATE },
   );
 }
 
@@ -501,7 +466,9 @@ export function otherAttachmentCount(
 function inspectAttachmentBytes(
   bytes: Uint8Array,
   maxBytes: number,
-): { readonly failure: WriteResult<never> } | { readonly type: AttachmentType } {
+):
+  | { readonly failure: WriteResult<never> }
+  | { readonly type: NonNullable<ReturnType<typeof detectAttachmentType>> } {
   if (bytes.length > maxBytes) {
     return {
       failure: writeFailure(
@@ -514,10 +481,9 @@ function inspectAttachmentBytes(
   const type = detectAttachmentType(bytes);
   if (type === undefined) {
     return {
-      failure: writeFailure(
-        new UnprocessableError(TemplateResolverErrors.attachmentUnsupportedType, {
-          i18nKey: "templateResolver.errors.attachment.unsupportedType",
-        }),
+      failure: unprocessable(
+        TemplateResolverErrors.attachmentUnsupportedType,
+        "templateResolver.errors.attachment.unsupportedType",
       ),
     };
   }
@@ -549,23 +515,22 @@ async function checkAttachmentTarget(args: {
   if (otherAttachmentCount(linked, key) >= MAX_FILE_ATTACHMENTS_PER_TEMPLATE) {
     return attachmentLimitFailure();
   }
-  if (isImageKey(linked, key)) return keyInUse();
+  if (isImageKey(linked, key)) return attachmentInvalid("key_in_use");
   return { isSuccess: true, data: { row, linked } };
 }
 
 // beforeTransaction half: validates a PDF/PNG/JPEG and uploads it unchanged to the target tenant's
 // storage. With templateId the template is checked first; a bundle import has none yet.
-export async function prepareTemplateAttachmentBeforeTransaction(args: {
-  readonly ctx: PrepareContext;
-  readonly user: SessionUser;
-  readonly tenantId: TenantId;
-  readonly bytes: Uint8Array;
-  readonly maxBytes: number;
-  readonly key: string;
-  readonly fileName: string;
-  readonly templateId?: string;
-}): Promise<BeforeTransactionResult<PreparedTemplateAttachment>> {
-  const { ctx, user, tenantId, bytes, maxBytes, key, fileName, templateId } = args;
+export async function prepareTemplateAttachmentBeforeTransaction(
+  args: TenantScope & {
+    readonly bytes: Uint8Array;
+    readonly maxBytes: number;
+    readonly key: string;
+    readonly fileName: string;
+    readonly templateId?: string;
+  },
+): Promise<BeforeTransactionResult<PreparedTemplateAttachment>> {
+  const { ctx, tenantId, bytes, maxBytes, key, fileName, templateId } = args;
   const inspected = inspectAttachmentBytes(bytes, maxBytes);
   if ("failure" in inspected) return inspected.failure;
   const { type } = inspected;
@@ -575,15 +540,12 @@ export async function prepareTemplateAttachmentBeforeTransaction(args: {
     if (!target.isSuccess) return target;
   }
 
-  const uploaded = await uploadToTenant(
-    { ctx, user, tenantId },
-    {
-      // Neutral stored name: the admin's file name may be personal data and lives in the link entry.
-      fileName: `${key}.${type.extension}`,
-      mimeType: type.contentType,
-      data: bytes,
-    },
-  );
+  const uploaded = await uploadToTenant(args, {
+    // Neutral stored name: the admin's file name may be personal data and lives in the link entry.
+    fileName: `${key}.${type.extension}`,
+    mimeType: type.contentType,
+    data: bytes,
+  });
   if (!uploaded.isSuccess) return uploaded;
   return {
     isSuccess: true,
@@ -616,20 +578,19 @@ export async function createPreparedBundleResourceEntry(
 
 // Transaction half: creates the fileRef row for the prepared upload and links it under `key` in a
 // mail template of the target tenant.
-export async function storePreparedTemplateAttachment(args: {
-  readonly ctx: HandlerContext;
-  readonly user: SessionUser;
-  readonly tenantId: TenantId;
-  readonly prepared: PreparedTemplateAttachment;
-  readonly templateId: string;
-  readonly key: string;
-}): Promise<WriteResult<StoredTemplateAttachment>> {
-  const { ctx, user, tenantId, prepared, templateId, key } = args;
-  const target = await checkAttachmentTarget({ ctx, tenantId, templateId, key });
+export async function storePreparedTemplateAttachment(
+  args: TenantScope<HandlerContext> & {
+    readonly prepared: PreparedTemplateAttachment;
+    readonly templateId: string;
+    readonly key: string;
+  },
+): Promise<WriteResult<StoredTemplateAttachment>> {
+  const { prepared, key } = args;
+  const target = await checkAttachmentTarget(args);
   if (!target.isSuccess) return target;
   const { row, linked } = target.data;
 
-  const created = await createFileRefFromPrepared({ ctx, user, tenantId }, prepared.upload);
+  const created = await createFileRefFromPrepared(args, prepared.upload);
   if (!created.isSuccess) return created;
 
   const entry: LinkedResourceEntry = {
@@ -637,17 +598,7 @@ export async function storePreparedTemplateAttachment(args: {
     fileRefId: created.data.id,
     fileName: prepared.fileName,
   };
-  const { db, streamTenantId } = requireForTenant(ctx, tenantId);
-  const updated = await executor.update(
-    {
-      id: row.id,
-      version: row.version,
-      changes: { linkedResources: JSON.stringify({ ...linked, [key]: entry }) },
-    },
-    user,
-    db,
-    { streamTenantId },
-  );
+  const updated = await saveLinkedResources(args, row, { ...linked, [key]: entry });
   if (!updated.isSuccess) return updated;
 
   return {
@@ -668,35 +619,25 @@ export type LinkedTemplatePdfAttachment = {
   readonly fileName: string;
 };
 
-const pdfAttachmentInvalid = (code: string): WriteResult<never> =>
-  unprocessable(
-    TemplateResolverErrors.attachmentInvalid,
-    "templateResolver.errors.attachment.invalid",
-    {
-      code,
-    },
-  );
-
 // Links a PDF that is rendered from a document template at send time into a mail template of the
 // target tenant. Nothing is stored besides the link entry. The caller authorizes tenantId.
-export async function linkTemplatePdfAttachment(args: {
-  readonly ctx: HandlerContext;
-  readonly user: SessionUser;
-  readonly tenantId: TenantId;
-  readonly templateId: string;
-  readonly key: string;
-  readonly templateSlug: string;
-  readonly fileName: string;
-}): Promise<WriteResult<LinkedTemplatePdfAttachment>> {
-  const { ctx, user, tenantId, templateId, key } = args;
+export async function linkTemplatePdfAttachment(
+  args: TenantScope<HandlerContext> & {
+    readonly templateId: string;
+    readonly key: string;
+    readonly templateSlug: string;
+    readonly fileName: string;
+  },
+): Promise<WriteResult<LinkedTemplatePdfAttachment>> {
+  const { ctx, tenantId, templateId, key } = args;
   const link = templatePdfAttachmentLinkSchema.safeParse({
     kind: "rendered-pdf",
     templateSlug: args.templateSlug,
     fileName: args.fileName,
   });
-  if (!link.success) return pdfAttachmentInvalid("invalid_pdf_link");
+  if (!link.success) return attachmentInvalid("invalid_pdf_link");
 
-  const { db, streamTenantId } = requireForTenant(ctx, tenantId);
+  const { db } = requireForTenant(ctx, tenantId);
   const row = await fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
     tenantId,
     id: templateId,
@@ -705,7 +646,7 @@ export async function linkTemplatePdfAttachment(args: {
   if (row.kind !== "mail") return attachmentNeedsMailTemplate();
 
   const linked = parseLinkedResourceEntries(row.linkedResources);
-  if (isImageKey(linked, key)) return keyInUse();
+  if (isImageKey(linked, key)) return attachmentInvalid("key_in_use");
   if (otherAttachmentCount(linked, key) >= MAX_FILE_ATTACHMENTS_PER_TEMPLATE) {
     return attachmentLimitFailure();
   }
@@ -722,25 +663,15 @@ export async function linkTemplatePdfAttachment(args: {
     { limit: 1 },
   );
   if (visibleTemplates.length === 0) {
-    return writeFailure(
-      new UnprocessableError(TemplateResolverErrors.attachmentPdfTemplateMissing, {
-        i18nKey: "templateResolver.errors.attachment.pdfTemplateMissing",
-        i18nParams: { slug: link.data.templateSlug },
-        details: { templateSlug: link.data.templateSlug },
-      }),
+    return unprocessable(
+      TemplateResolverErrors.attachmentPdfTemplateMissing,
+      "templateResolver.errors.attachment.pdfTemplateMissing",
+      { templateSlug: link.data.templateSlug },
+      { slug: link.data.templateSlug },
     );
   }
 
-  const updated = await executor.update(
-    {
-      id: row.id,
-      version: row.version,
-      changes: { linkedResources: JSON.stringify({ ...linked, [key]: link.data }) },
-    },
-    user,
-    db,
-    { streamTenantId },
-  );
+  const updated = await saveLinkedResources(args, row, { ...linked, [key]: link.data });
   if (!updated.isSuccess) return updated;
 
   return {

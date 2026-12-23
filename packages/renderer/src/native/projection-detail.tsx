@@ -47,8 +47,6 @@ import { ScreenTitleContext } from "./screen-title-context.ts";
 import { isSystemLook } from "./system-look.ts";
 import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 
-type RelatedListModel = Extract<EditSectionViewModel, { readonly kind: "relatedList" }>;
-
 function rowActionOf(action: RenderEditAction): DataTableRowAction {
   const word = action.typeToConfirm;
   return {
@@ -66,18 +64,14 @@ function rowActionOf(action: RenderEditAction): DataTableRowAction {
   };
 }
 
+// The dangerous actions stand in a group of their own below the others.
 function HeaderActions({
   actions,
   record,
-  destructive,
 }: {
   readonly actions: readonly RenderEditAction[];
   readonly record: Readonly<Record<string, unknown>>;
-  readonly destructive: boolean;
 }): ReactNode {
-  const group = actions
-    .filter((action) => (action.style === "danger") === destructive)
-    .map(rowActionOf);
   const recordId = record["id"];
   const detail = {
     title: "",
@@ -85,18 +79,30 @@ function HeaderActions({
     entries: [],
     actions: [],
   };
-  return <ActionGroup actions={group} detail={detail} onDone={() => undefined} />;
-}
-
-function unrenderableSectionGaps(model: NativeDetailModel): ReactNode {
+  const groupOf = (destructive: boolean): ReactNode => (
+    <ActionGroup
+      actions={actions
+        .filter((action) => (action.style === "danger") === destructive)
+        .map(rowActionOf)}
+      detail={detail}
+      onDone={() => undefined}
+    />
+  );
   return (
     <>
-      {model.sections.some((section) => section.kind === "writeForm") ? (
-        <ReportGap name="ProjectionDetail write form" />
-      ) : null}
-      {model.hasFooterForm ? <ReportGap name="ProjectionDetail footer form" /> : null}
+      {groupOf(false)}
+      {groupOf(true)}
     </>
   );
+}
+
+function builtSectionActions(
+  model: NativeDetailModel,
+  actions: Parameters<NativeDetailModel["buildSectionActions"]>[0] | undefined,
+): readonly RenderEditAction[] | undefined {
+  return actions === undefined || actions.length === 0
+    ? undefined
+    : model.buildSectionActions(actions);
 }
 
 // A section's own actions (privacy-center: restrict, delete) sit under its fields, drawn like the screen's actions.
@@ -112,16 +118,12 @@ function FieldSectionActions({
   readonly record: Readonly<Record<string, unknown>>;
   readonly hasRows: boolean;
 }): ReactNode {
-  const built =
-    section.actions === undefined || section.actions.length === 0
-      ? undefined
-      : model.buildSectionActions(section.actions);
+  const built = builtSectionActions(model, section.actions);
   if (built === undefined || built.length === 0) return null;
   return (
     <>
       {section.kind === "chart" || hasRows ? null : <GroupTitle title={section.title} />}
-      <HeaderActions actions={built} record={record} destructive={false} />
-      <HeaderActions actions={built} record={record} destructive />
+      <HeaderActions actions={built} record={record} />
     </>
   );
 }
@@ -199,15 +201,12 @@ function ExplainedFieldsCard({
   readonly section: Extract<EditSectionViewModel, { readonly kind: "fields" }>;
   readonly model: NativeDetailModel;
 }): ReactNode {
-  const built =
-    section.actions === undefined || section.actions.length === 0
-      ? undefined
-      : model.buildSectionActions(section.actions);
+  const built = builtSectionActions(model, section.actions);
   const system = isSystemLook(useNativeTheme());
   const groups = shownGroupsOf(groupsOf(section, undefined), model, system);
   const hasRows = section.visible && groups.length > 0;
-  if (!hasRows && (built === undefined || built.length === 0)) return null;
   const hasActions = built !== undefined && built.length > 0;
+  if (!hasRows && !hasActions) return null;
   if (system && hasRows && !hasActions) {
     return <SystemFieldGroups section={section} groups={groups} model={model} />;
   }
@@ -241,42 +240,27 @@ function sectionBlocksOf(
   system: boolean,
 ): ReactNode {
   return model.sections.map((section, index) => {
+    const key = sectionKeyOf(section, index);
     if (section.kind === "extension") {
-      return (
-        <DetailExtensionSection
-          key={sectionKeyOf(section, index)}
-          section={section}
-          model={model}
-          record={record}
-        />
-      );
+      return <DetailExtensionSection key={key} section={section} model={model} record={record} />;
     }
     if (section.kind === "relatedList" && isInlineList(section)) {
-      return (
-        <DetailInlineList
-          key={sectionKeyOf(section, index)}
-          section={section}
-          model={model}
-          record={record}
-        />
-      );
+      return <DetailInlineList key={key} section={section} model={model} record={record} />;
     }
     if (section.kind === "chart") {
       return (
-        <Fragment key={sectionKeyOf(section, index)}>
+        <Fragment key={key}>
           <DetailChartSection section={section} />
           <FieldSectionActions section={section} model={model} record={record} hasRows />
         </Fragment>
       );
     }
     if (section.kind === "stepList") {
-      return <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />;
+      return <DetailStepListSection key={key} section={section} />;
     }
     if (section.kind !== "fields") return null;
     if (section.description !== undefined && section.description !== "") {
-      return (
-        <ExplainedFieldsCard key={sectionKeyOf(section, index)} section={section} model={model} />
-      );
+      return <ExplainedFieldsCard key={key} section={section} model={model} />;
     }
     const groups = section.visible
       ? shownGroupsOf(groupsOf(section, section.title), model, system)
@@ -289,10 +273,9 @@ function sectionBlocksOf(
         hasRows={groups.length > 0}
       />
     );
-    if (groups.length === 0)
-      return <Fragment key={sectionKeyOf(section, index)}>{actions}</Fragment>;
+    if (groups.length === 0) return <Fragment key={key}>{actions}</Fragment>;
     return (
-      <Fragment key={sectionKeyOf(section, index)}>
+      <Fragment key={key}>
         {groups.map((group) => (
           <FieldGroup
             key={group.fields.map((field) => field.field).join("|")}
@@ -309,8 +292,8 @@ function sectionBlocksOf(
   });
 }
 
-function sectionKeyOf(section: { readonly id?: string | undefined }, index: number): string {
-  return section.id ?? `section-${index}`;
+function sectionKeyOf(section: EditSectionViewModel, index: number): string {
+  return ("id" in section ? section.id : undefined) ?? `section-${index}`;
 }
 
 function sectionRowsOf(
@@ -338,11 +321,6 @@ function sectionRowsOf(
   });
 }
 
-function screenDescriptionOf(model: NativeDetailModel): string | undefined {
-  const key = model.screen.description;
-  return key === undefined ? undefined : model.translate(key);
-}
-
 // What the web keeps as buttons in the header: the primary action and the inline ones.
 function mainActionsOf(
   model: NativeDetailModel,
@@ -367,27 +345,21 @@ function DetailContent({
 }): ReactNode {
   const openSection = useContext(OpenDetailSectionContext);
   const theme = useNativeTheme();
-  const brandLook = theme.brandLook === true;
+  const system = isSystemLook(theme);
   const setBarButtons = useContext(ScreenHeaderContext)?.setExtraButtons;
-  const description = screenDescriptionOf(model);
-  // On the iPhone the explanation sits behind the bar's help button instead of a paragraph under the title.
-  const helpInBar =
-    isSystemLook(theme) &&
-    setBarButtons !== undefined &&
-    description !== undefined &&
-    description !== ""
-      ? { text: description, setBarButtons }
-      : undefined;
-  const mainActions = brandLook ? mainActionsOf(model, rowActions) : [];
+  const descriptionKey = model.screen.description;
+  const description = descriptionKey === undefined ? undefined : model.translate(descriptionKey);
+  const mainActions = theme.brandLook === true ? mainActionsOf(model, rowActions) : [];
   const otherActions = rowActions.filter((action) => !mainActions.includes(action));
   return (
     <>
       {model.refetchError}
-      {helpInBar !== undefined ? (
+      {/* On the iPhone the explanation sits behind the bar's help button instead of a paragraph under the title. */}
+      {system && setBarButtons !== undefined && description ? (
         <DescriptionHelpInBar
-          text={helpInBar.text}
+          text={description}
           title={model.translate("kumiko.pageHelp.button")}
-          setBarButtons={helpInBar.setBarButtons}
+          setBarButtons={setBarButtons}
         />
       ) : (
         <ScreenDescription text={description} />
@@ -411,11 +383,13 @@ function DetailContent({
       {model.leadingStepLists.map((section, index) => (
         <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />
       ))}
-      {sectionBlocksOf(model, record, isSystemLook(theme))}
+      {sectionBlocksOf(model, record, system)}
       <SectionRows rows={sectionRowsOf(model, model.screen.id, openSection)} />
-      <HeaderActions actions={otherActions} record={record} destructive={false} />
-      <HeaderActions actions={otherActions} record={record} destructive />
-      {unrenderableSectionGaps(model)}
+      <HeaderActions actions={otherActions} record={record} />
+      {model.sections.some((section) => section.kind === "writeForm") ? (
+        <ReportGap name="ProjectionDetail write form" />
+      ) : null}
+      {model.hasFooterForm ? <ReportGap name="ProjectionDetail footer form" /> : null}
     </>
   );
 }
@@ -478,27 +452,6 @@ function DetailPage({ model }: { readonly model: NativeDetailModel }): ReactNode
   );
 }
 
-function sectionActionButtons(
-  section: RelatedListModel,
-  model: NativeDetailModel,
-  buttons: Pick<ReturnType<typeof usePrimitives>, "Button" | "Dialog">,
-  onError: (notice: ErrorNotice | null) => void,
-): ReactNode {
-  const sectionActions = section.actions;
-  if (sectionActions === undefined || sectionActions.length === 0) return undefined;
-  return model
-    .buildSectionActions(sectionActions)
-    ?.map((action) => (
-      <RenderEditActionButton
-        key={action.id}
-        action={action}
-        Button={buttons.Button}
-        Dialog={buttons.Dialog}
-        onError={onError}
-      />
-    ));
-}
-
 function SectionPage({
   model,
   record,
@@ -520,7 +473,15 @@ function SectionPage({
   const parentId = model.entityId ?? (typeof recordId === "string" ? recordId : undefined);
   if (section?.kind !== "relatedList") return <RecordNotFoundState translate={model.translate} />;
   if (parentId === undefined) return null;
-  const actions = sectionActionButtons(section, model, { Button, Dialog }, setActionError);
+  const actions = builtSectionActions(model, section.actions)?.map((action) => (
+    <RenderEditActionButton
+      key={action.id}
+      action={action}
+      Button={Button}
+      Dialog={Dialog}
+      onError={setActionError}
+    />
+  ));
   return (
     <>
       {actionError === null ? null : (

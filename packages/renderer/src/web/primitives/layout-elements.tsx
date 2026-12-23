@@ -36,20 +36,18 @@ const SECTION_HINT_CLASS =
   "m-0 mt-3 text-[12.5px] text-muted-foreground max-sm:order-first max-sm:mb-3 max-sm:mt-0";
 
 function SectionHint({ text, textNarrow, testId }: NonNullable<SectionProps["hint"]>): ReactNode {
-  if (textNarrow !== undefined) {
-    return (
-      <p data-testid={testId} className={SECTION_HINT_CLASS}>
-        <NarrowText text={text} narrow={textNarrow} />
-      </p>
-    );
-  }
-  const end = text.indexOf(". ");
-  const first = end === -1 ? text : text.slice(0, end + 1);
-  const rest = end === -1 ? "" : text.slice(end + 1);
+  const firstSentenceEnd = text.indexOf(". ");
+  const split = firstSentenceEnd === -1 ? text.length : firstSentenceEnd + 1;
   return (
     <p data-testid={testId} className={SECTION_HINT_CLASS}>
-      <strong className="font-semibold">{first}</strong>
-      {rest}
+      {textNarrow !== undefined ? (
+        <NarrowText text={text} narrow={textNarrow} />
+      ) : (
+        <>
+          <strong className="font-semibold">{text.slice(0, split)}</strong>
+          {text.slice(split)}
+        </>
+      )}
     </p>
   );
 }
@@ -93,14 +91,9 @@ export function DefaultSection({
   const insideForm = useContext(InsideFormContext);
   const insideScreenForm = useContext(ScreenFormContext);
 
-  // h3 instead of CardTitle (= div): keeps the heading semantics for
-  // screen reader navigation. The subtitle flows below (no divider,
-  // shadcn CardTitle+CardDescription pattern).
-  // icon only renders alongside a title — a title-less section has nothing
-  // for a lone icon to sit next to, so it stays as-is (no heading grows).
-  // actions render top-right in this same title row, never a
-  // footer — a title-less section still draws the row when actions are
-  // present, so a hideTitle tabs-Section with `actions` isn't stranded.
+  // A real heading (not CardTitle, a div) keeps screen reader navigation. `icon` only shows
+  // beside a title. `actions` draw the title row even without a title, so a hideTitle
+  // tabs section keeps them; they never move to a footer.
   const TitleTag = insideScreenForm ? "h2" : "h3";
   const titleBlock =
     title !== undefined || subtitle !== undefined ? (
@@ -269,13 +262,16 @@ export function DefaultGrid({
   ruled,
 }: GridProps): ReactNode {
   const insideDrawerBody = useContext(DrawerBodyContext);
-  const groupProps =
-    ariaLabelledBy !== undefined
-      ? { role: "group" as const, "aria-labelledby": ariaLabelledBy }
-      : {};
+  const rootProps = {
+    ...(ariaLabelledBy !== undefined && {
+      role: "group" as const,
+      "aria-labelledby": ariaLabelledBy,
+    }),
+    "data-testid": testId,
+  };
   if (list === true) {
     return (
-      <div {...groupProps} data-testid={testId} className="flex flex-col divide-y divide-border">
+      <div {...rootProps} className="flex flex-col divide-y divide-border">
         {children}
       </div>
     );
@@ -283,8 +279,7 @@ export function DefaultGrid({
   if (legend === true) {
     return (
       <div
-        {...groupProps}
-        data-testid={testId}
+        {...rootProps}
         data-legend=""
         className={cn(
           "grid items-start",
@@ -317,8 +312,7 @@ export function DefaultGrid({
     };
     return (
       <div
-        {...groupProps}
-        data-testid={testId}
+        {...rootProps}
         data-facts=""
         className="grid gap-x-6 gap-y-3 [grid-template-columns:var(--grid-cols-narrow)] sm:[grid-template-columns:var(--grid-cols)] [&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground [&_[data-testid^=field-value-]]:text-sm [&_[data-testid^=field-value-]:not([data-concealed])]:font-medium [&_[data-testid^=field-value-]:not([data-concealed])]:text-foreground"
         style={factStyle}
@@ -330,8 +324,7 @@ export function DefaultGrid({
   if (flow === true) {
     return (
       <div
-        {...groupProps}
-        data-testid={testId}
+        {...rootProps}
         className={cn(
           "flex gap-4",
           insideDrawerBody
@@ -354,8 +347,7 @@ export function DefaultGrid({
   if (columns === "auto") {
     return (
       <div
-        {...groupProps}
-        data-testid={testId}
+        {...rootProps}
         className={cn("flex flex-wrap items-center", tight === true ? "gap-2" : "gap-4")}
       >
         {children}
@@ -389,8 +381,7 @@ export function DefaultGrid({
   };
   return (
     <div
-      {...groupProps}
-      data-testid={testId}
+      {...rootProps}
       className="grid gap-[var(--kumiko-grid-gap,1rem)] grid-cols-1 sm:[grid-template-columns:var(--grid-cols)]"
       style={style}
     >
@@ -487,12 +478,11 @@ export function DefaultText({
   testId,
 }: TextProps): ReactNode {
   if (narrow !== undefined) return <NarrowText text={children} narrow={narrow} />;
-  const live = announce === true ? { role: "status" } : undefined;
+  const rootProps = { "data-testid": testId, ...(announce === true && { role: "status" }) };
   if (concealed === true) {
     return (
       <span
-        data-testid={testId}
-        {...live}
+        {...rootProps}
         data-concealed=""
         className="inline-flex items-center gap-1.5 text-muted-foreground"
       >
@@ -505,8 +495,7 @@ export function DefaultText({
     case "code":
       return (
         <code
-          data-testid={testId}
-          {...live}
+          {...rootProps}
           className="relative rounded bg-muted px-[0.3rem] py-[0.2rem] font-mono text-sm"
         >
           {children}
@@ -516,8 +505,7 @@ export function DefaultText({
     case "error":
       return (
         <small
-          data-testid={testId}
-          {...live}
+          {...rootProps}
           className={
             variant === "error" ? "text-xs text-destructive" : "text-xs text-muted-foreground"
           }
@@ -527,15 +515,14 @@ export function DefaultText({
       );
     case "required-mark":
       return (
-        <span data-testid={testId} {...live} data-required className="text-destructive">
+        <span {...rootProps} data-required className="text-destructive">
           {children}
         </span>
       );
     case "muted":
       return (
         <span
-          data-testid={testId}
-          {...live}
+          {...rootProps}
           {...(decorative === true && { "aria-hidden": true })}
           className="text-sm text-muted-foreground"
         >
@@ -545,7 +532,7 @@ export function DefaultText({
     default:
       // pre-line keeps the author's line breaks in read-only detail values (native shows them already).
       return (
-        <span data-testid={testId} {...live} className="whitespace-pre-line">
+        <span {...rootProps} className="whitespace-pre-line">
           {children}
         </span>
       );
@@ -554,14 +541,8 @@ export function DefaultText({
 
 // ---- Link (anchor with button/muted look) ----
 
-// isSafeHref lives in @cosmicdrift/kumiko-renderer/headless — shared with
-// page-render's server-side markdown renderer, both take untrusted
-// tenant-authored hrefs.
-
-// `button` uses the primary button surface on a semantic <a>, the
-// standard for "continue to" navigations after success states (formerly
-// authButtonClass), `muted` is the subtle secondary link (formerly
-// authMutedLinkClass).
+// `button` puts the primary button surface on a semantic <a> ("continue to" after a success),
+// `muted` is the subtle secondary link.
 // Modified and middle clicks keep the browser default (new tab/window).
 export function isPlainPrimaryClick(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -620,40 +601,8 @@ export function DefaultProgress({ value, tone, ariaLabel, testId }: ProgressProp
   return <ProgressBar value={value} tone={tone} ariaLabel={ariaLabel} testId={testId} />;
 }
 
-export function DefaultStepBar({
-  steps,
-  currentIndex,
-  compactLabel,
-  onStepSelect,
-  doneSteps,
-  selectableSteps,
-  narrowLayout,
-  orientation,
-  heading,
-  description,
-  subtitles,
-  upNext,
-  testId,
-  compactTestId,
-}: StepBarProps): ReactNode {
-  return (
-    <StepBar
-      steps={steps}
-      currentIndex={currentIndex}
-      compactLabel={compactLabel}
-      onStepSelect={onStepSelect}
-      doneSteps={doneSteps}
-      selectableSteps={selectableSteps}
-      narrowLayout={narrowLayout}
-      orientation={orientation}
-      heading={heading}
-      description={description}
-      subtitles={subtitles}
-      upNext={upNext}
-      testId={testId}
-      compactTestId={compactTestId}
-    />
-  );
+export function DefaultStepBar(props: StepBarProps): ReactNode {
+  return <StepBar {...props} />;
 }
 
 export function DefaultWizardStepGroup({
@@ -669,31 +618,18 @@ export function DefaultWizardStepGroup({
   );
 }
 
+// `section` looks like the section header in forms but stands alone, for custom screens.
+const HEADING_CLASS: Readonly<Record<NonNullable<HeadingProps["variant"]>, string>> = {
+  page: "text-xl font-semibold tracking-tight sm:text-2xl",
+  section: "text-xs font-semibold uppercase tracking-wider text-muted-foreground",
+  group: "text-base font-semibold text-foreground",
+};
+
 export function DefaultHeading({ variant = "page", children, testId }: HeadingProps): ReactNode {
-  // Page heading = h1, very rare in an app (max 1 per screen).
-  // Section heading = h2 with uppercase + muted-foreground, the same look as
-  // the section header in forms, but usable as a standalone component for
-  // demo pages and custom screens.
-  if (variant === "section") {
-    return (
-      <h2
-        data-testid={testId}
-        className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-      >
-        {children}
-      </h2>
-    );
-  }
-  if (variant === "group") {
-    return (
-      <h2 data-testid={testId} className="text-base font-semibold text-foreground">
-        {children}
-      </h2>
-    );
-  }
+  const Tag = variant === "page" ? "h1" : "h2";
   return (
-    <h1 data-testid={testId} className="text-xl font-semibold tracking-tight sm:text-2xl">
+    <Tag data-testid={testId} className={HEADING_CLASS[variant]}>
       {children}
-    </h1>
+    </Tag>
   );
 }
