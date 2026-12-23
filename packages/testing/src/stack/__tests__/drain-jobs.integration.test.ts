@@ -290,6 +290,73 @@ describe("stack.drainJobs() surfaces final job failures", () => {
   });
 });
 
+const poisonedFeature = defineFeature("draintestpoison", (r) => {
+  const poisoned = r.defineEvent("poisoned", z.object({ value: z.string() }), {
+    piiFields: "none",
+  });
+
+  r.writeHandler({
+    name: "poison",
+    schema: z.object({ value: z.string() }),
+    handler: async (event, ctx) => {
+      await emitEvent(ctx, poisoned, {
+        aggregateId: crypto.randomUUID(),
+        expectedVersion: 0,
+        aggregateType: "draintestpoison",
+        payload: { value: event.payload.value },
+      });
+      return { isSuccess: true as const, data: {} };
+    },
+    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+  });
+
+  r.multiStreamProjection({
+    name: "always-rejects",
+    apply: {
+      [poisoned.name]: async () => {
+        throw new Error("projection rejects every event");
+      },
+    },
+  });
+
+  r.job({ name: "idle", trigger: { manual: true }, handler: async () => {} });
+});
+
+describe("stack.drainJobs() reports broken consumers", () => {
+  test("a consumer that died rejects with its name and last error", async () => {
+    stack = await setupTestStack({
+      features: [poisonedFeature],
+      jobs: { consumerLane: "worker" },
+    });
+
+    await stack.http.writeOk("draintestpoison:write:poison", { value: "x" }, TestUsers.admin);
+
+    await expect(stack.drainJobs()).rejects.toThrow(
+      /consumer "draintestpoison:projection:always-rejects" is dead.*projection rejects every event/s,
+    );
+  });
+
+  test("a consumer without a state row rejects as not registered", async () => {
+    stack = await setupTestStack({
+      features: [failureFeature],
+      jobs: { consumerLane: "worker" },
+    });
+    const { jobRunner, eventDispatcher } = stack;
+    if (!jobRunner || !eventDispatcher) throw new Error("expected a job runner and a dispatcher");
+    const unknownConsumer = Object.assign(Object.create(eventDispatcher), {
+      consumers: [{ name: "draintest:consumer:unknown" }],
+      runOnce: async () => {},
+    });
+
+    await expect(
+      drainJobs(
+        { db: stack.db, jobRunner, eventDispatcher: unknownConsumer },
+        createJobFailureTracker(),
+      ),
+    ).rejects.toThrow(/consumer "draintest:consumer:unknown" not registered/);
+  });
+});
+
 describe("stack.drainJobs() without a jobRunner", () => {
   test("rejects with a clear message when the stack has no `jobs` opt-in", async () => {
     stack = await setupTestStack({ features: [chainFeature] });

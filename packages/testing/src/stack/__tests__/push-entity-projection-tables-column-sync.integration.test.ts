@@ -130,4 +130,36 @@ describe("pushEntityProjectionTables — persistent dev DB column sync", () => {
       },
     );
   });
+
+  test("an index declared on existing columns after the first boot is created", async () => {
+    const table = "colsync_index_widgets";
+    const fields = { name: requiredName, code: optionalText };
+    const v1 = createEntity({ name: "widget", table, fields });
+    const v2 = createEntity({
+      name: "widget",
+      table,
+      fields,
+      indexes: [{ columns: ["code"], unique: true }],
+    });
+
+    await withSecondBoot(
+      freshDbName("colsync_index"),
+      entityFeature("colsync-index", v1),
+      creatableWidgetFeature("colsync-index", v2),
+      async (secondBoot) => {
+        await pushEntityProjectionTables(secondBoot, secondBoot.registry);
+        await secondBoot.http.writeOk(
+          "colsync-index:write:widget:create",
+          { name: "first", code: "dup" },
+          TestUsers.admin,
+        );
+        const second = await secondBoot.http.writeErr(
+          "colsync-index:write:widget:create",
+          { name: "second", code: "dup" },
+          TestUsers.admin,
+        );
+        expect(second.code).toBe("unique_violation");
+      },
+    );
+  });
 });

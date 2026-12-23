@@ -9,6 +9,7 @@ import {
   type IntegrationTestClass,
   listIntegrationTestFiles,
   resolveRequestedIntegrationFiles,
+  runWithAppSchema,
   runWithTestRun,
   selectIntegrationFiles,
 } from "../src/integration-runner";
@@ -126,16 +127,15 @@ async function runIntegration(args: readonly string[], io: CliIo): Promise<numbe
     ...(values.timings !== undefined && { timings: values.timings }),
     ...(values["update-timings"] === true && { updateTimings: true }),
   });
-  return runWithTestRun(
-    // Bun.spawn defaults to the env from process start; pass the live one so the
-    // run id set by runWithTestRun reaches the test process.
-    () =>
-      Bun.spawn(["bun", ...testArgs], {
-        cwd: io.cwd,
-        stdio: ["inherit", "inherit", "inherit"],
-        env: process.env,
-      }).exited,
-  );
+  // Bun.spawn defaults to the env from process start; pass the live one so what the
+  // run wrappers set reaches the test process.
+  const spawnTests = (): Promise<number> =>
+    Bun.spawn(["bun", ...testArgs], {
+      cwd: io.cwd,
+      stdio: ["inherit", "inherit", "inherit"],
+      env: process.env,
+    }).exited;
+  return runWithTestRun(() => runWithAppSchema(io.cwd, files, spawnTests));
 }
 
 export async function main(argv: readonly string[], io: CliIo = processIo): Promise<number> {

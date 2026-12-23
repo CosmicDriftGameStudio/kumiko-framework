@@ -320,6 +320,18 @@ export async function getConsumerState(
   return row ? normalizeConsumerState(row) : null;
 }
 
+// Shared shards only; names without a state row are absent from the result.
+export async function getSharedConsumerStates(
+  db: DbRunner,
+  names: readonly string[],
+): Promise<ReadonlyMap<string, ConsumerRecoveryState>> {
+  const rows = await selectMany<ConsumerStateRow>(db, eventConsumerStateTable, {
+    name: names,
+    instanceId: SHARED_INSTANCE_SENTINEL,
+  });
+  return new Map(rows.map((row) => [row.name, normalizeConsumerState(row)]));
+}
+
 type ConsumerShard = Pick<
   ConsumerRecoveryState,
   "name" | "instanceId" | "status" | "lastProcessedEventId" | "attempts" | "lastError"
