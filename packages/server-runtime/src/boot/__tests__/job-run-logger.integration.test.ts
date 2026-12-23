@@ -12,6 +12,7 @@ import {
   createRegistry,
   createTextField,
   defineFeature,
+  type FeatureDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createDispatcher } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
@@ -101,8 +102,8 @@ async function startRunner(
   return { runner, queueNamePrefix };
 }
 
-function startWith(queueName: string, feature: ReturnType<typeof markFeature>) {
-  const registry = createRegistry([feature, createJobsFeature()]);
+function startWith(queueName: string, ...features: FeatureDefinition[]) {
+  const registry = createRegistry(features);
   // These jobs never call ctx.dispatch, so a dispatcher on a bare context is enough.
   return startRunner(queueName, {
     registry,
@@ -116,14 +117,21 @@ describe("startDevJobRunners", () => {
   test("runs every job, and only on the runner with the matching queue prefix", async () => {
     const runs: string[] = [];
     const runsOfOtherPrefix: string[] = [];
-    const { runner } = await startWith("test-iso-a", markFeature(runs));
-    await startWith("test-iso-b", markFeature(runsOfOtherPrefix));
+    const { runner } = await startWith("test-iso-a", markFeature(runs), createJobsFeature());
+    await startWith("test-iso-b", markFeature(runsOfOtherPrefix), createJobsFeature());
 
     const notes = Array.from({ length: 10 }, (_, index) => `note-${index}`);
     for (const note of notes) await runner.dispatch("probe:job:mark", { note });
 
     await waitFor(() => expect([...runs].sort()).toEqual(notes));
     expect(runsOfOtherPrefix).toEqual([]);
+  });
+
+  test("runs the jobs of an app without the jobs feature, like production", async () => {
+    const runs: string[] = [];
+    const { runner } = await startWith("test-no-run-log", markFeature(runs));
+    await runner.dispatch("probe:job:mark", { note: "unlogged" });
+    await waitFor(() => expect(runs).toEqual(["unlogged"]));
   });
 
   test("KUMIKO_MAINTENANCE_WINDOW schedules the daily jobs for that time", async () => {
