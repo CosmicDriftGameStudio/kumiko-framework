@@ -150,7 +150,7 @@ function addUnavailableOptionIssues(
 // and `readOnly` are per-spec, evaluated against the current values the
 // same way `view-model/edit.ts` resolves them for the rendered form. Not
 // checked here: `visible`. `runValidate` already filters issues on hidden
-// fields via `computeFieldStates(options.fields, …)` (form-controller.ts:163,181),
+// fields via `computeFieldStates(options.fields, …)` (form-state.ts),
 // fed by `deriveFormFields(screen)` in render-edit.tsx.
 //
 // `verb` selects which `writeExcludedFields` list is skipped.

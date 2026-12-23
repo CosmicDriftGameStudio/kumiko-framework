@@ -110,7 +110,7 @@ export function ProjectionDetailBody({
 }: {
   readonly schema: FeatureSchema;
   // detailFor sits on the ScreenDefinition intersection, not on the
-  // projectionDetail variant itself (screen.ts:832) — widen the prop type
+  // projectionDetail variant itself (screen.ts) — widen the prop type
   // to keep reading it here instead of re-deriving it from schema.screens.
   readonly screen: ProjectionDetailScreenWithTarget;
   readonly translate?: Translate;

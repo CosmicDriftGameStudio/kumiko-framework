@@ -598,8 +598,8 @@ export function buildGuardKitInventory(args: {
  * without ever asking whether any files arrived at all. A broken glob reads
  * like a clean run there.
  *
- * Call this right after collecting, before evaluating. Exits the process
- * when nothing was checked — the guard must not then claim "no violations".
+ * Call this right after collecting, before evaluating. It only classifies:
+ * when nothing was checked the guard must not claim "no violations".
  */
 export function classifyRun(args: {
   readonly globCount: number;

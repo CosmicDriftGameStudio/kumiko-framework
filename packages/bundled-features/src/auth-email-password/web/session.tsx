@@ -2,7 +2,7 @@
 // user (profile + active tenant assignment + memberships), responds to
 // login/logout/tenant switching, and refreshes the data automatically.
 //
-// Context + useReducer is used instead of, for example, Zustand because
+// Context + useState is used instead of, for example, Zustand because
 // the state is small (a handful of fields and a few transitions), avoiding
 // another dependency in the browser bundle. Consumers live under
 // `<SessionProvider>`; the `useSession()` hook provides the state
@@ -152,8 +152,7 @@ export function computeActiveRoles(
   const membership =
     activeTenantId !== null ? tenants.find((t) => t.tenantId === activeTenantId) : undefined;
   const membershipRoles = membership?.roles ?? [];
-  // Set-Dedupe spiegelt server-side merge (auth-routes.ts switch-tenant +
-  // login.write.ts).
+  // Same deduplicated merge as the server (switch-tenant, login.write.ts).
   return Array.from(new Set([...user.globalRoles, ...membershipRoles]));
 }
 

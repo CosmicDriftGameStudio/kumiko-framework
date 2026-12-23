@@ -320,7 +320,7 @@ function buildScreens(
       type: screen.type,
       ...(title !== undefined && { title }),
       // `screen.description` may be a raw i18n key (`registry.getAllTranslations()`
-      // double-prefixes it, see build-app-schema.ts:77-81) — match on suffix like
+      // double-prefixes it, see build-app-schema.ts) — match on suffix like
       // entity/field labels do, else fall back to the literal string as authored.
       ...(screen.description !== undefined && {
         description:

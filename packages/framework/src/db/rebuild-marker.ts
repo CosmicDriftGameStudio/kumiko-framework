@@ -54,7 +54,7 @@ function markerPathFor(migrationsDir: string, migrationId: string): string {
 //
 // One built-in exception to the additive-column rule: a new `_bidx` column
 // (blind-index for a field that just became `lookupable: true`, naming
-// convention `${snake}_bidx` from entity-table-meta.ts:111) is always
+// convention `${snake}_bidx` from entity-table-meta.ts) is always
 // additive SQL-wise but still needs a rebuild — the index is an HMAC over
 // the decrypted value, which SQL cannot backfill.
 //

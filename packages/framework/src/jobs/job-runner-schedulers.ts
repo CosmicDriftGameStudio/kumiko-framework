@@ -15,7 +15,7 @@ export function queueNameFor(prefix: string, lane: JobRunIn): string {
 }
 
 // perTenant jobs need a source of truth for "which tenants are active" —
-// see createJobRunner's defaultGetActiveTenantIds below. The tenant feature
+// see defaultGetActiveTenantIds in job-runner-gates.ts. The tenant feature
 // (bundled-features package) registers a query under this exact name when
 // mounted. framework must not depend on bundled-features (wrong direction —
 // bundled-features already depends on framework), so this is a name-only
@@ -170,7 +170,7 @@ export async function removeRecreatedSchedulersBesideOtherFlag(
 // duplicates — safe only as long as the child job hash outlives the
 // wrapper's retry window, enforced at construction against
 // COMPLETED_JOB_RETENTION_AGE_SEC (see the invariant check in
-// createJobRunner). The wrapper id already contains ":", so strip
+// job-runner-redis.ts). The wrapper id already contains ":", so strip
 // separators from both halves before joining instead of interpolating raw.
 export function perTenantChildJobId(wrapperJobId: string, tenantId: string): string {
   const sanitize = (value: string) => value.replace(/[.:]/g, "-");

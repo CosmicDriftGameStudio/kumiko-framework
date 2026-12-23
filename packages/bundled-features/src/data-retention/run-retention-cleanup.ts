@@ -17,7 +17,7 @@
 //   - blockDelete → untouched during keepFor (retention requirement;
 //                   user-forget triggers anonymize). AFTER expiration, the
 //                   anonymize functions run — business data remains, the person-
-//                   identifying link is removed (fields.ts:44-47).
+//                   identifying link is removed (see fields.ts).
 //
 // Via the executor instead of batch-deleteMany/updateMany: an eventless batch write
 // to the (erased) projection table is wiped/resurrected during a projection rebuild.

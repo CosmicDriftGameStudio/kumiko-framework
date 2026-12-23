@@ -4,7 +4,7 @@
 // dispatcher.write—the same pattern as a user UI click.
 //
 // The system user bypasses access checks (the standard seed pattern; see
-// config-seed.ts:40). Events have createdBy = SYSTEM_TENANT_ID user,
+// config-seed.ts). Events have createdBy = SYSTEM_TENANT_ID user,
 // making them auditable.
 
 import { configuredPiiSubjectKms, decryptPiiFieldValues } from "../crypto/index.ts";

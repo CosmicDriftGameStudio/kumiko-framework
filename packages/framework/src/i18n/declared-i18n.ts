@@ -3,7 +3,7 @@ import type { Registry } from "../engine/types/feature.ts";
 import { resolveTranslationValue } from "../ui-types/plural.ts";
 
 // Verbatim (unprefixed) keys as the client sees them — NOT getAllTranslations()
-// (server-merged, "feature:"-prefixed, see build-app-schema.ts:77-81).
+// (server-merged, "feature:"-prefixed, see build-app-schema.ts).
 // Merged per locale: a locale feature (localeDe) declares the same key with only its
 // own language, and mounted first it must not drop the owning feature's en text.
 export function collectDeclaredTranslations(

@@ -828,7 +828,7 @@ describe("createStripePlanSwitchSession", () => {
     const { stripe, planSwitch } = planSwitchSetup();
     ownProducts(stripe);
     // Content-addressed hash: same algorithm as priceSetHash() in
-    // plugin-methods.ts (not exported), computed here so the mocked list()
+    // plan-switch-session.ts (not exported), computed here so the mocked list()
     // response can carry a metadata value the code will actually match on.
     const productPricePairs = [
       "prod_switch_a:price_switch_current",

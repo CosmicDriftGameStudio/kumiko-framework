@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-10-19
-evidence: "pipeline/event-dispatcher.ts, event-dispatcher-delivery.ts, event-dispatcher-admin.ts, event-consumer-state.ts, event-store/rebuild-dead-letter.ts, upcaster-dead-letter.ts, upcaster.ts, packages/cli/src/commands/consumer.ts"
+evidence: "pipeline/event-dispatcher.ts, event-dispatcher-delivery.ts, event-dispatcher-admin.ts, event-consumer-state.ts, event-consumer-row.ts, event-store/rebuild-dead-letter.ts, upcaster-dead-letter.ts, upcaster.ts, packages/cli/src/commands/consumer.ts"
 ---
 
 # Dead letters: stuck consumers, quarantined rebuild events, failed upcasts

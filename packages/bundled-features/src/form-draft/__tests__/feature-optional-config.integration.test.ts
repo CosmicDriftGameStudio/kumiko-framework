@@ -1,7 +1,7 @@
 // fw-review #6 — form-draft declared a hard r.requires({ features: ["config"] }), so any
 // app mounting form-draft without the config feature failed at boot with
 // `Feature "form-draft" requires feature "config" which is not registered`
-// (registry-validate.ts). config is now r.optionalRequires: form-draft must
+// (registry-validate-references.ts). config is now r.optionalRequires: form-draft must
 // boot standalone, and its cleanup job must still run — falling back to
 // FORM_DRAFT_DEFAULT_RETENTION_DAYS since there's no configResolver to read
 // the `form-draft:config:retention-days` override from (see

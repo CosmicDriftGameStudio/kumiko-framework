@@ -17,10 +17,10 @@ import type { StripeCtxRuntime } from "./runtime.ts";
 // immediately rather than as a customer picking a price that quietly does
 // nothing in the portal.
 //
-// Configurations are content-addressed: the sorted, comma-joined
-// allowed-price-id list is both the in-process cache key and the
-// configuration's own `metadata.priceSetHash` (checked via `list()` before
-// creating), so concurrent switch-plan calls across process restarts reuse
+// Configurations are content-addressed: the hash over the sorted
+// product:price pairs is both the in-process cache key and the
+// configuration's own `metadata.kumikoPlanSwitch` (checked via `list()`
+// before creating), so concurrent switch-plan calls across process restarts reuse
 // one Stripe-side configuration per distinct catalog price-set instead of
 // creating a new one per request — Stripe has no "find configuration by
 // price-set" lookup of its own.

@@ -4,7 +4,7 @@ import type { TranslationKeys } from "../engine/types/config.ts";
  * Settings-Hub chrome keys (parent-nav labels, secrets-screen title/strings)
  * needed by ANY app that mounts a foundation feature producing a hub nav —
  * `secrets` is auto-mounted (see FOUNDATION_FEATURES in
- * @cosmicdrift/kumiko-dev-server scaffold-app.ts) while `config` stays
+ * @cosmicdrift/kumiko-dev-server scaffold-features.ts) while `config` stays
  * optional, so these keys must be shippable without `config` present.
  * Both `config` and `secrets` ship this bundle via r.translations — see
  * @cosmicdrift/kumiko-bundled-features config/i18n.ts (CONFIG_FEATURE_I18N)

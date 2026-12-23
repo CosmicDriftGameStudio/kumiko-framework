@@ -4,7 +4,7 @@ import { createConfigFeature } from "../../config/feature.ts";
 import { createSecretsFeature } from "../feature.ts";
 
 // `secrets` is a foundation feature auto-mounted even when `config` is not
-// (dev-server scaffold-app.ts FOUNDATION_FEATURES). A declared r.secret()
+// (dev-server scaffold-features.ts FOUNDATION_FEATURES). A declared r.secret()
 // makes buildConfigFeatureSchema emit a secretsEdit screen + Settings-Hub
 // chrome navs, whose dot-form labels (config.settings.title, etc.) must
 // resolve at boot without the config feature present.

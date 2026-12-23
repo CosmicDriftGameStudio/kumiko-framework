@@ -1,4 +1,4 @@
-// Shared by baselineRatchet guards (guard-kit.ts, e.g. check-complexity) and the
+// Shared by baselineRatchet guards (baseline-ratchet.ts, e.g. check-complexity) and the
 // security-baseline module: per-file current-vs-baseline
 // count diff. More than baseline is a regression; less is a reduction, which
 // callers report as a stale baseline until it is tightened.

@@ -183,8 +183,8 @@ function normalizeWriteResult<TData>(call: CallOutcome): WriteResult<TData> {
 
 // Query envelope: Kumiko's /api/query returns `{ data: ... }` on success
 // (no isSuccess flag) and `{ error: { code, i18nKey, message, ... } }`
-// on failure. Source of truth: packages/framework/src/api/routes.ts:85
-// (the query route handler that emits `c.json({ data: result })`).
+// on failure. Source of truth: handleQuery in
+// packages/framework/src/api/routes.ts.
 function normalizeQueryResponse<TData>(call: CallOutcome): QueryResult<TData> {
   if (!call.ok) return { isSuccess: false, error: call.networkFailure };
   return normalizeQueryBody<TData>(call.body, call.status);

@@ -261,10 +261,9 @@ function buildApiServer(
 }
 
 // Build a lane-scoped JobRunner AND register its stop-hook on the lifecycle.
-// Hook order (LIFO): jobRunner runs BEFORE eventDispatcher so no in-flight
-// job tries to enqueue an event to an already-torn-down dispatcher.
-// buildServer registers the dispatcher hook earlier in the factory, so
-// this one lands later in registration order → runs first on drain.
+// Hook order (LIFO): buildServer registers the dispatcher hook after this one,
+// so the dispatcher stops first. Events a draining job still appends stay in
+// the log until another process or the next start delivers them.
 //
 // `consumerLane` = "api" | "worker" starts a BullMQ worker for that lane's
 // queue plus cron/boot scheduling for lane-matching jobs. `undefined`

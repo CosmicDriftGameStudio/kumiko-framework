@@ -111,10 +111,6 @@ async function dropIndexesIfPresent(
   }
 }
 
-// Exported for unit tests (index-name / primary-key shape) without a live Meili.
-// Meilisearch primary-key-ids: alphanumerics, `-`, `_`. UUIDs contain `-` —
-// legal. Replace anything else just in case callers pass unexpected shapes.
-
 export function createMeilisearchAdapter(options: MeilisearchAdapterOptions): SearchAdapter {
   const client = new Meilisearch({ host: options.url, apiKey: options.apiKey });
   const prefix = resolveMeilisearchIndexPrefix(options.indexPrefix);

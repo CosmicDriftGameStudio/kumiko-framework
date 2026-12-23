@@ -51,7 +51,7 @@ export function validateEventMigrationVersions(
     for (const [shortName, migrations] of Object.entries(feature.eventMigrations ?? {})) {
       const qualified = qualify(feature.name, "event", shortName);
       // registerEventMigration only ever runs alongside state.events[name]=def
-      // in the same defineEvent call (feature-config-events-jobs.ts:260-269),
+      // in the same defineEvent call (feature-config-events-jobs.ts),
       // so a migrations entry here guarantees a matching eventMap entry.
       // biome-ignore lint/style/noNonNullAssertion: invariant proven above
       const eventDef = state.eventMap.get(qualified)!;

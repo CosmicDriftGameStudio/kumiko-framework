@@ -8,7 +8,7 @@
 // matrix.
 //
 // Per-file classification (highest priority first):
-//   1. File directive       →  // @runtime <kind>  in the first 5 lines
+//   1. File directive       →  // @runtime <kind>  in the first 8 lines
 //   2. Path pattern         →  *.test.ts, *.integration.ts, *.e2e.ts,
 //                               **/__tests__/**, **/testing/**  → test;
 //                               plus a handful of verified-isomorphic
