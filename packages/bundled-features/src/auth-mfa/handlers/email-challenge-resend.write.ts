@@ -1,5 +1,4 @@
 import { defineWriteHandler, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import * as z from "zod";
 import { credentialsChangedSince } from "../../shared/index.ts";
@@ -11,9 +10,9 @@ import {
   maskEmailAddress,
   mfaEmailChallengeCodes,
 } from "../email-factor.ts";
-import { invalidChallengeToken, resendTooSoon, tooManyAttempts } from "../errors.ts";
+import { invalidChallengeToken, resendTooSoon } from "../errors.ts";
+import { lockoutFailure, redisMissing } from "../handler-steps.ts";
 import { signMfaChallengeToken, verifyMfaChallengeToken } from "../mfa-challenge-token.ts";
-import { getMfaVerifyLockoutState } from "../mfa-verify-attempts.ts";
 import {
   MFA_CHALLENGE_TOKEN_TTL_MINUTES,
   MFA_EMAIL_RESEND_COOLDOWN_SECONDS,
@@ -45,33 +44,20 @@ export function createEmailChallengeResendHandler(
         opts.challengeTokenSecret,
       );
       if (!verified.ok) return invalidChallengeToken();
-      if (
-        await credentialsChangedSince(
-          ctx.services.redis,
-          verified.payload.userId,
-          verified.issuedAtMs,
-        )
-      ) {
+      const { redis } = ctx.services;
+      const { payload, issuedAtMs } = verified;
+      if (await credentialsChangedSince(redis, payload.userId, issuedAtMs)) {
         return invalidChallengeToken();
       }
-      const { userId, tenantId, method, requestId, signInMethod } = verified.payload;
+      const { userId, tenantId, method, requestId, signInMethod } = payload;
       if (method !== "email" || requestId === undefined) return invalidChallengeToken();
 
-      if (!ctx.services.redis) {
-        return writeFailure(
-          new InternalError({ message: "email-challenge-resend requires ctx.services.redis" }),
-        );
-      }
+      if (!redis) return redisMissing("email-challenge-resend requires ctx.services.redis");
 
-      const state = await getMfaVerifyLockoutState(ctx.services.redis, userId);
-      if (state?.lockedUntil !== null && state?.lockedUntil !== undefined) {
-        const now = Date.now();
-        if (state.lockedUntil > now) {
-          return tooManyAttempts(Math.max(1, Math.ceil((state.lockedUntil - now) / 1000)));
-        }
-      }
+      const locked = await lockoutFailure(redis, userId);
+      if (locked) return locked;
 
-      if (!(await claimResendSlot(ctx.services.redis, userId))) {
+      if (!(await claimResendSlot(redis, userId))) {
         return resendTooSoon(MFA_EMAIL_RESEND_COOLDOWN_SECONDS);
       }
 
@@ -87,8 +73,8 @@ export function createEmailChallengeResendHandler(
       const target = await loadMfaMailTarget(ctx, userId, tenantId);
       if (target === null) return invalidChallengeToken();
 
-      await mfaEmailChallengeCodes.revoke(ctx.services.redis, requestId);
-      const issued = await mfaEmailChallengeCodes.issue(ctx.services.redis, userId);
+      await mfaEmailChallengeCodes.revoke(redis, requestId);
+      const issued = await mfaEmailChallengeCodes.issue(redis, userId);
       await sendMfaEmailCode(ctx, {
         email: target.email,
         code: issued.code,

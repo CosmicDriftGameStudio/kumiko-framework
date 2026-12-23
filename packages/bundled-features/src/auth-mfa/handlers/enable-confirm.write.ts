@@ -1,31 +1,21 @@
-import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { burnToken } from "../../shared/index.ts";
 import { base32Decode } from "../base32.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
-import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
+import { invalidSetupToken, invalidTotpCode } from "../errors.ts";
 import {
-  enrollmentFailure,
-  invalidSetupToken,
-  invalidTotpCode,
-  mfaAlreadyEnabled,
-  mfaOtherFactorActive,
-} from "../errors.ts";
+  redisMissing,
+  revokeOtherCredentials,
+  storeTotpFactor,
+  totpEnrollmentBlocked,
+} from "../handler-steps.ts";
 import { verifyMfaSetupToken } from "../mfa-setup-token.ts";
-import { encodeRecoveryCodes, userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
 import { verifyTotp } from "../totp.ts";
 
 export type EnableConfirmOptions = {
   readonly setupTokenSecret: string;
 };
-
-const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
-  entityName: "user-mfa",
-});
 
 export function createEnableConfirmHandler(opts: EnableConfirmOptions) {
   return defineWriteHandler({
@@ -48,74 +38,31 @@ export function createEnableConfirmHandler(opts: EnableConfirmOptions) {
     agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
       const verify = verifyMfaSetupToken(event.payload.setupToken, opts.setupTokenSecret);
-      if (!verify.ok) return invalidSetupToken();
-      // A setup token minted for one user can't be redeemed by another —
-      // guards against a leaked/shared token, not just tampering (the HMAC
-      // already rules that out).
-      if (verify.payload.userId !== event.user.id) return invalidSetupToken();
+      // The user check guards against a leaked or shared token; the HMAC rules out tampering only.
+      if (!verify.ok || verify.payload.userId !== event.user.id) return invalidSetupToken();
 
-      // Fail closed, matching verify.write.ts/enable-confirm-preauth.write.ts:
-      // session-authed (lower risk — the caller already has a
-      // valid JWT), but silently skipping the single-use burn here would
-      // still let a double-confirm race complete twice instead of the
-      // second seeing invalidSetupToken(). Checked before the TOTP verify
-      // for the same reason the other two handlers check it early: fail
-      // closed before doing any of the guarded work, not partway through.
-      if (!ctx.services.redis) {
-        return writeFailure(
-          new InternalError({
-            message:
-              "enable-confirm requires ctx.services.redis for the single-use setup-token burn",
-          }),
+      const { redis } = ctx.services;
+      if (!redis) {
+        return redisMissing(
+          "enable-confirm requires ctx.services.redis for the single-use setup-token burn",
         );
       }
 
       const secret = base32Decode(verify.payload.totpSecretBase32);
       if (verifyTotp(secret, event.payload.code) === false) return invalidTotpCode();
 
-      // Burn the setup token on the first successful confirm — without this
-      // a `disable` doesn't retire it (re-enabling with the secret the user
-      // thinks they discarded), and two parallel confirms both proceed to
-      // executor.create instead of the second seeing mfa_already_enabled().
-      // A later create failure leaves it burned: enable-start mints a fresh one on demand.
-      const burnResult = await burnToken(
-        ctx.services.redis,
-        "mfa-setup",
-        event.user.id,
-        verify.expiresAtMs,
-      );
-      if (burnResult === "already-used") return invalidSetupToken();
+      // Single use: otherwise a secret discarded by `disable` could be enrolled again, and two
+      // parallel confirms would both reach the write. A later failure leaves the token burned;
+      // enable-start mints a fresh one.
+      const burned = await burnToken(redis, "mfa-setup", event.user.id, verify.expiresAtMs);
+      if (burned === "already-used") return invalidSetupToken();
 
-      const existing = await findUserMfaRow(ctx.db, event.user);
-      if (existing) return mfaAlreadyEnabled();
-      if (await findUserMfaEmailRow(ctx.db, event.user)) {
-        return mfaOtherFactorActive();
-      }
+      const failure =
+        (await totpEnrollmentBlocked(ctx.db, event.user)) ??
+        (await storeTotpFactor(ctx.db, event.user, verify.payload));
+      if (failure) return failure;
 
-      const result = await executor.create(
-        {
-          userId: event.user.id,
-          totpSecret: verify.payload.totpSecretBase32,
-          // Stored as a JSON string — see schema/user-mfa.ts (recoveryCodes
-          // is an encrypted+userOwned text field, both layers need a string).
-          recoveryCodes: encodeRecoveryCodes(verify.payload.recoveryCodeHashes),
-          enabledAt: Temporal.Now.instant(),
-          lastUsedAt: null,
-        },
-        event.user,
-        ctx.db,
-      );
-      if (!result.isSuccess) return enrollmentFailure(result);
-
-      // Confirming enable proves possession of a second factor — every
-      // other session (a stolen-cookie attacker included) gets logged out.
-      // The session that just did this confirm keeps running.
-      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), event.user.id, {
-        keepSessionId: event.user.sid,
-        redis: ctx.services.redis,
-        afterCommit: ctx.lifecycle.afterCommit,
-      });
-
+      await revokeOtherCredentials(ctx, ctx.db.unsafeRawAllTenants(), event.user);
       return { isSuccess: true, data: { enabled: true } };
     },
   });

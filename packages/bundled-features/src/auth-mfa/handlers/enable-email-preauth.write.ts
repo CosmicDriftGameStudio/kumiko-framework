@@ -1,20 +1,8 @@
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
-import {
-  defineWriteHandler,
-  type HandlerContext,
-  type SessionUser,
-} from "@cosmicdrift/kumiko-framework/engine";
-import {
-  InternalError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import type { SignInMethod } from "@cosmicdrift/kumiko-types/handlers";
+import { defineWriteHandler, type HandlerContext } from "@cosmicdrift/kumiko-framework/engine";
+import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
-import { credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
 import { findActiveMfaFactor } from "../db/queries.ts";
 import { sendMfaEmailCode } from "../email-code-mail.ts";
 import { loadMfaMailTarget, maskEmailAddress, mfaEmailEnrollCodes } from "../email-factor.ts";
@@ -24,15 +12,17 @@ import {
   invalidEmailCode,
   mfaAlreadyEnabled,
   noEmailAddress,
-  tooManyAttempts,
 } from "../errors.ts";
-import { type MfaEmailSetupPayload, signMfaEmailSetupToken } from "../mfa-email-setup-token.ts";
-import { verifyMfaPreauthSetupToken } from "../mfa-preauth-setup-token.ts";
 import {
-  clearMfaVerifyAttempts,
-  getMfaVerifyLockoutState,
-  recordFailedMfaVerifyAttempt,
-} from "../mfa-verify-attempts.ts";
+  completeBlockedLogin,
+  lockoutFailure,
+  type PreauthConfirmSuccess,
+  preauthSetupScope,
+  readPreauthSetupToken,
+  redisMissing,
+} from "../handler-steps.ts";
+import { type MfaEmailSetupPayload, signMfaEmailSetupToken } from "../mfa-email-setup-token.ts";
+import { recordFailedMfaVerifyAttempt } from "../mfa-verify-attempts.ts";
 import { resolveSessionSeed } from "../resolve-session-seed.ts";
 import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
 import {
@@ -73,41 +63,27 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
         "; the account address is read via ctx.dispatch.queryAs(SYSTEM, user:findForAuth) for the token's user",
     },
     handler: async (event, ctx) => {
-      const verified = verifyMfaPreauthSetupToken(
+      const { redis } = ctx.services;
+      const token = await readPreauthSetupToken(
+        redis,
         event.payload.preauthSetupToken,
         opts.challengeTokenSecret,
       );
-      if (!verified.ok) return invalidChallengeToken();
-      if (
-        await credentialsChangedSince(
-          ctx.services.redis,
-          verified.payload.userId,
-          verified.issuedAtMs,
-          verified.payload.claimId,
-        )
-      ) {
-        return invalidChallengeToken();
-      }
-      const { userId, tenantId, claimId, signInMethod } = verified.payload;
-      if (!ctx.services.redis) {
-        return writeFailure(
-          new InternalError({ message: "enable-email-start-preauth requires ctx.services.redis" }),
-        );
-      }
+      if (token === null) return invalidChallengeToken();
+      const { userId, tenantId, claimId, signInMethod } = token;
+      if (!redis) return redisMissing("enable-email-start-preauth requires ctx.services.redis");
 
-      const scopedDb = createTenantDb({
-        db: ctx.db.unsafeRawAllTenants(),
+      const { scopedDb, scopedUser } = preauthSetupScope(
+        ctx.db.unsafeRawAllTenants(),
+        userId,
         tenantId,
-        mode: "system",
-        reason: "pre-auth MFA setup has no session, the tenant comes from the verified setup token",
-      });
-      const scopedUser: SessionUser = { id: userId, tenantId, roles: ["User"] };
+      );
       if ((await findActiveMfaFactor(scopedDb, scopedUser)) !== null) return mfaAlreadyEnabled();
 
       const target = await loadMfaMailTarget(ctx, userId, tenantId);
       if (target === null) return noEmailAddress();
 
-      const issued = await mfaEmailEnrollCodes.issue(ctx.services.redis, userId);
+      const issued = await mfaEmailEnrollCodes.issue(redis, userId);
       await sendMfaEmailCode(ctx, {
         email: target.email,
         code: issued.code,
@@ -134,16 +110,7 @@ export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreau
   });
 }
 
-export type EmailPreauthConfirmResult =
-  | WriteFailure
-  | {
-      readonly isSuccess: true;
-      readonly data: {
-        readonly kind: "mfa-preauth-confirm-success";
-        readonly session: SessionUser;
-        readonly signInMethod?: SignInMethod;
-      };
-    };
+export type EmailPreauthConfirmResult = WriteFailure | PreauthConfirmSuccess;
 
 // Called by enable-confirm-preauth.write.ts when its setupToken is an e-mail setup
 // token (the framework's preauth-confirm route reaches only that one handler).
@@ -155,27 +122,21 @@ export async function confirmEmailEnrollmentPreauth(
   code: string,
 ): Promise<EmailPreauthConfirmResult> {
   const { userId, tenantId, requestId, signInMethod } = setup;
-  if (!ctx.services.redis) {
-    return writeFailure(
-      new InternalError({
-        message: "enable-confirm-preauth requires ctx.services.redis for the brute-force cap",
-      }),
+  const { redis } = ctx.services;
+  if (!redis) {
+    return redisMissing(
+      "enable-confirm-preauth requires ctx.services.redis for the brute-force cap",
     );
   }
 
-  const state = await getMfaVerifyLockoutState(ctx.services.redis, userId);
-  if (state?.lockedUntil !== null && state?.lockedUntil !== undefined) {
-    const now = Date.now();
-    if (state.lockedUntil > now) {
-      return tooManyAttempts(Math.max(1, Math.ceil((state.lockedUntil - now) / 1000)));
-    }
-  }
+  const locked = await lockoutFailure(redis, userId);
+  if (locked) return locked;
 
-  const checked = await mfaEmailEnrollCodes.verify(ctx.services.redis, requestId, code);
+  const checked = await mfaEmailEnrollCodes.verify(redis, requestId, code);
   if (!checked.ok) {
     if (checked.reason === "expired") return emailCodeExpired();
     await recordFailedMfaVerifyAttempt(
-      ctx.services.redis,
+      redis,
       userId,
       MFA_VERIFY_MAX_ATTEMPTS,
       MFA_VERIFY_LOCKOUT_MINUTES,
@@ -184,13 +145,8 @@ export async function confirmEmailEnrollmentPreauth(
   }
   if (checked.subject !== userId) return invalidEmailCode();
 
-  const scopedDb = createTenantDb({
-    db: ctx.db.unsafeRawAllTenants(),
-    tenantId,
-    mode: "system",
-    reason: "pre-auth MFA setup has no session, the tenant comes from the verified setup token",
-  });
-  const scopedUser: SessionUser = { id: userId, tenantId, roles: ["User"] };
+  const runner = ctx.db.unsafeRawAllTenants();
+  const { scopedDb, scopedUser } = preauthSetupScope(runner, userId, tenantId);
   if ((await findActiveMfaFactor(scopedDb, scopedUser)) !== null) return mfaAlreadyEnabled();
 
   // Checked before the write so a restricted account or revoked membership
@@ -205,19 +161,5 @@ export async function confirmEmailEnrollmentPreauth(
   );
   if (!created.isSuccess) return created;
 
-  await clearMfaVerifyAttempts(ctx.services.redis, userId);
-  const session = await mintAuthSession(ctx, seed);
-  await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), userId, {
-    redis: ctx.services.redis,
-    afterCommit: ctx.lifecycle.afterCommit,
-  });
-
-  return {
-    isSuccess: true,
-    data: {
-      kind: "mfa-preauth-confirm-success",
-      session,
-      ...(signInMethod !== undefined && { signInMethod }),
-    },
-  };
+  return completeBlockedLogin(ctx, redis, runner, seed, signInMethod);
 }

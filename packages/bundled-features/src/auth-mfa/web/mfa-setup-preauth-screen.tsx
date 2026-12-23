@@ -1,17 +1,9 @@
-// Pre-auth twin of the declarative auth-mfa-enable secretMint screen: a user
-// blocked at login by MFA enforcement and not yet enrolled lands here
-// straight out of the login flow — there is no session yet. Identity comes
-// entirely from the preauthSetupToken login()'s mfa-setup-required result
-// carries (see auth-client.ts's LoginResult). Calls startMfaSetupPreauth/confirmMfa-
-// SetupPreauth directly via fetch (mfa-client.ts) — no useSession(), no
-// useDispatcher(), both assume a real session that doesn't exist here.
+// Pre-auth twin of the declarative auth-mfa-enable screen: a user blocked at login by MFA
+// enforcement lands here without a session, so the identity comes from the preauthSetupToken and
+// the calls are plain fetches; useSession and useDispatcher both assume a session.
 //
-// Session contract: a successful confirm mints cookie+JWT server-side, but
-// THIS component does not refresh the session itself (unlike MfaVerify-
-// Screen, which calls session.refresh() internally). onSuccess fires right
-// after confirm — the caller (e.g. auth-gate's LoginRoute, which already
-// has useSession() in scope) must call refresh() there, otherwise the app
-// stays "unauthenticated" until the next reload.
+// Session contract: confirm mints cookie+JWT, but this component does not refresh the session. The
+// caller must do that in onSuccess, otherwise the app stays "unauthenticated" until a reload.
 
 import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
 import { Stack, useToast } from "@cosmicdrift/kumiko-renderer/web";
@@ -22,6 +14,7 @@ import {
   AuthNotice,
   type IncompleteCodeFeedback,
   LOGIN_CODE_RESEND_WAIT_SECONDS,
+  type LoginFailure,
   ResendCodeControl,
   textWithAddress,
   useIncompleteCodeFeedback,
@@ -29,60 +22,39 @@ import {
 } from "../../auth-email-password/web/index.ts";
 import { MFA_CODE_LENGTH, type MfaFactor } from "./constants.ts";
 import { MfaCancelAction } from "./mfa-cancel-action.tsx";
-import { confirmMfaSetupPreauth, startMfaSetupPreauth } from "./mfa-client.ts";
+import {
+  confirmMfaSetupPreauth,
+  type MfaSetupPreauthStart,
+  startMfaSetupPreauth,
+} from "./mfa-client.ts";
 import {
   fetchMfaOptions,
   type MfaEmailSetupPreauthStart,
   startMfaEmailSetupPreauth,
 } from "./mfa-email-client.ts";
 
-type SetupState = {
-  readonly setupToken: string;
-  readonly secretParam: string;
-  readonly recoveryCodes: readonly string[];
-  readonly otpauthUri: string;
-};
+type SetupStep =
+  | ({ readonly factor: "totp" } & MfaSetupPreauthStart)
+  | ({ readonly factor: "email" } & MfaEmailSetupPreauthStart);
 
-// otpauth:// URIs put the secret in the query string — extract it for the
-// manual-entry fallback (authenticator apps without a camera / desktop use).
-function extractSecret(otpauthUri: string): string {
-  const query = otpauthUri.split("?")[1] ?? "";
-  return new URLSearchParams(query).get("secret") ?? "";
-}
-
-const TOTP_SETUP_DEAD_REASONS: ReadonlySet<string> = new Set([
+// After these a setup token can never succeed again; only a new start helps.
+const SETUP_DEAD_REASONS: ReadonlySet<string> = new Set([
   "invalid_setup_token",
   "invalid_challenge_token",
-]);
-const EMAIL_SETUP_DEAD_REASONS: ReadonlySet<string> = new Set([
-  ...TOTP_SETUP_DEAD_REASONS,
   "email_code_expired",
 ]);
 
-function reasonToKey(reason: string): string {
-  switch (reason) {
-    case "invalid_totp_code":
-      return "auth.mfa.errors.invalidCode";
-    case "invalid_email_code":
-      return "auth.mfa.errors.invalidEmailCode";
-    case "email_code_expired":
-      return "auth.mfa.errors.emailCodeExpired";
-    case "mfa_no_email_address":
-      return "auth.mfa.errors.noEmailAddress";
-    case "mfa_already_enabled":
-      return "auth.mfa.errors.mfaAlreadyEnabled";
-    case "invalid_setup_token":
-      return "auth.mfa.errors.invalidSetupToken";
-    case "invalid_challenge_token":
-      return "auth.mfa.errors.challengeExpired";
-    case "too_many_attempts":
-      return "auth.mfa.errors.tooManyAttempts";
-    case "rate_limited":
-      return "auth.errors.rateLimited";
-    default:
-      return "auth.mfa.errors.setupFailed";
-  }
-}
+const ERROR_TEXT: Readonly<Record<string, string>> = {
+  invalid_totp_code: "auth.mfa.errors.invalidCode",
+  invalid_email_code: "auth.mfa.errors.invalidEmailCode",
+  email_code_expired: "auth.mfa.errors.emailCodeExpired",
+  mfa_no_email_address: "auth.mfa.errors.noEmailAddress",
+  mfa_already_enabled: "auth.mfa.errors.mfaAlreadyEnabled",
+  invalid_setup_token: "auth.mfa.errors.invalidSetupToken",
+  invalid_challenge_token: "auth.mfa.errors.challengeExpired",
+  too_many_attempts: "auth.mfa.errors.tooManyAttempts",
+  rate_limited: "auth.errors.rateLimited",
+};
 
 export type MfaSetupPreauthScreenProps = {
   readonly preauthSetupToken: string;
@@ -91,257 +63,226 @@ export type MfaSetupPreauthScreenProps = {
   readonly accountLabel: string;
   readonly title?: string;
   readonly subtitle?: ReactNode;
-  /** Fired once confirm succeeds — the caller owns session refresh, see the
-   *  file-level comment above. */
+  /** Fired once confirm succeeds; the caller owns the session refresh, see the top of the file. */
   readonly onSuccess?: (landingPath?: string) => void;
   readonly onCancel?: () => void;
   /** Where onCancel leads when it is not the sign-in. */
   readonly cancelLabel?: string;
 };
 
-// The "choose how you get it" line only fits the choice step, not the code steps after it.
-function defaultSetupSubtitle(
-  t: ReturnType<typeof useTranslation>,
-  codeStepStates: readonly unknown[],
-): string | undefined {
-  return codeStepStates.some((state) => state !== null) ? undefined : t("auth.mfa.setup.subtitle");
-}
-
 function FactorChoice({
-  offersTotp,
-  offersEmail,
+  factors,
   busy,
-  onStartTotp,
-  onStartEmail,
+  onStart,
 }: {
-  readonly offersTotp: boolean;
-  readonly offersEmail: boolean;
+  readonly factors: readonly MfaFactor[];
   readonly busy: boolean;
-  readonly onStartTotp: () => void;
-  readonly onStartEmail: () => void;
+  readonly onStart: (factor: MfaFactor) => void;
 }): ReactNode {
   const t = useTranslation();
   const { Button, Text } = usePrimitives();
+  const offersTotp = factors.includes("totp");
+  const offersEmail = factors.includes("email");
   const bothOffered = offersTotp && offersEmail;
+  const option = (factor: MfaFactor, label: string, hint: string) => (
+    <Stack gap="sm">
+      <Button
+        variant={bothOffered ? "secondary" : "primary"}
+        width="full"
+        onClick={() => onStart(factor)}
+        loading={busy}
+        disabled={busy}
+      >
+        {label}
+      </Button>
+      {bothOffered && <Text variant="muted">{hint}</Text>}
+    </Stack>
+  );
   return (
     <Stack gap="md">
-      {bothOffered ? null : (
+      {!bothOffered && (
         <Text variant="muted">
-          {offersTotp ? t("auth.mfa.setup.intro") : t("auth.mfa.setup.emailIntro")}
+          {t(offersTotp ? "auth.mfa.setup.intro" : "auth.mfa.setup.emailIntro")}
         </Text>
       )}
       <Stack gap="md">
-        {offersEmail ? (
-          <Stack gap="sm">
-            <Button
-              variant={bothOffered ? "secondary" : "primary"}
-              width="full"
-              onClick={onStartEmail}
-              loading={busy}
-              disabled={busy}
-            >
-              {t("auth.mfa.setup.chooseEmail")}
-            </Button>
-            {bothOffered ? (
-              <Text variant="muted">{t("auth.mfa.setup.chooseEmailHint")}</Text>
-            ) : null}
-          </Stack>
-        ) : null}
-        {offersTotp ? (
-          <Stack gap="sm">
-            <Button
-              variant={bothOffered ? "secondary" : "primary"}
-              width="full"
-              onClick={onStartTotp}
-              loading={busy}
-              disabled={busy}
-            >
-              {offersEmail ? t("auth.mfa.setup.chooseApp") : t("auth.mfa.setup.start")}
-            </Button>
-            {bothOffered ? <Text variant="muted">{t("auth.mfa.setup.chooseAppHint")}</Text> : null}
-          </Stack>
-        ) : null}
+        {offersEmail &&
+          option("email", t("auth.mfa.setup.chooseEmail"), t("auth.mfa.setup.chooseEmailHint"))}
+        {offersTotp &&
+          option(
+            "totp",
+            t(offersEmail ? "auth.mfa.setup.chooseApp" : "auth.mfa.setup.start"),
+            t("auth.mfa.setup.chooseAppHint"),
+          )}
       </Stack>
     </Stack>
   );
 }
 
-function EmailCodeForm({
-  maskedEmail,
-  code,
-  onCode,
-  attempt,
-  busy,
-  hasError,
-  onSubmit,
-  onComplete,
-  incompleteCode,
-  secondsLeft,
-  onResend,
-}: {
-  readonly secondsLeft: number;
-  readonly onResend: () => void;
-  readonly maskedEmail: string;
+type CodeEntry = {
   readonly code: string;
   readonly onCode: (value: string) => void;
+  readonly onComplete: (code: string) => void;
   readonly attempt: number;
   readonly busy: boolean;
   readonly hasError: boolean;
-  readonly onSubmit: (e?: FormEvent) => void;
-  readonly onComplete: (code: string) => void;
   readonly incompleteCode: IncompleteCodeFeedback;
+};
+
+function SetupCodeField({
+  id,
+  label,
+  entry,
+  locked = false,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly entry: CodeEntry;
+  readonly locked?: boolean;
 }): ReactNode {
-  const t = useTranslation();
-  const { Button, Field, Form, Input } = usePrimitives();
+  const { Field, Input } = usePrimitives();
+  const { issues } = entry.incompleteCode;
   return (
-    <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
-      <Stack gap="md" testId="mfa-setup-preauth-email">
-        <span className="text-sm text-muted-foreground break-words">
-          {textWithAddress(t("auth.mfa.setup.emailSentTo", { email: ADDRESS_MARKER }), maskedEmail)}
-        </span>
-        <Field
-          id="mfa-setup-preauth-email-code"
-          label={t("auth.mfa.verify.emailCode")}
-          required
-          issues={incompleteCode.issues}
-        >
-          <Input
-            key={attempt}
-            kind="code"
-            length={MFA_CODE_LENGTH}
-            id="mfa-setup-preauth-email-code"
-            name="mfa-setup-preauth-email-code"
-            value={code}
-            onChange={onCode}
-            onComplete={onComplete}
-            disabled={busy}
-            hasError={hasError || incompleteCode.issues !== undefined}
-            autoFocus
-          />
-        </Field>
-        <Button type="submit" variant="primary" width="full" loading={busy} disabled={busy}>
-          {t("auth.mfa.setup.confirm")}
-        </Button>
-        <ResendCodeControl
-          secondsLeft={secondsLeft}
-          disabled={busy || secondsLeft > 0}
-          onResend={onResend}
-        />
-      </Stack>
-    </Form>
+    <Field id={id} label={label} required issues={issues}>
+      <Input
+        // Remount after a failed attempt: the field was disabled during confirm and lost focus.
+        key={entry.attempt}
+        kind="code"
+        length={MFA_CODE_LENGTH}
+        id={id}
+        name={id}
+        value={entry.code}
+        onChange={entry.onCode}
+        onComplete={entry.onComplete}
+        disabled={entry.busy || locked}
+        hasError={entry.hasError || issues !== undefined}
+        autoFocus={!locked}
+      />
+    </Field>
   );
 }
 
-function TotpSetupForm({
-  setup,
-  acknowledged,
-  onAcknowledged,
-  code,
-  onCode,
-  attempt,
-  busy,
-  hasError,
-  onSubmit,
-  onComplete,
-  incompleteCode,
+function EmailCodeStep({
+  maskedEmail,
+  entry,
+  secondsLeft,
+  onResend,
 }: {
-  readonly setup: SetupState;
-  readonly acknowledged: boolean;
-  readonly onAcknowledged: (value: boolean) => void;
-  readonly code: string;
-  readonly onCode: (value: string) => void;
-  readonly attempt: number;
-  readonly busy: boolean;
-  readonly hasError: boolean;
-  readonly onSubmit: (e?: FormEvent) => void;
-  readonly onComplete: (code: string) => void;
-  readonly incompleteCode: IncompleteCodeFeedback;
+  readonly maskedEmail: string;
+  readonly entry: CodeEntry;
+  readonly secondsLeft: number;
+  readonly onResend: () => void;
 }): ReactNode {
   const t = useTranslation();
-  const { Button, CopyButton, Field, Form, Input, Section, SecretReveal } = usePrimitives();
+  const { Button } = usePrimitives();
+  const { busy } = entry;
   return (
-    <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
-      <Section testId="mfa-setup-preauth-setup">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <SecretReveal
-            values={[
-              {
-                label: t("auth.mfa.enable.scanTitle"),
-                value: setup.otpauthUri,
-                qr: true,
-                copyable: false,
-                multiline: false,
-              },
-            ]}
-            copyLabel={t("kumiko.secretMint.copy")}
-            copiedLabel={t("kumiko.copy.copied")}
-            testId="mfa-setup-preauth-qr"
-          />
-          <span className="text-xs text-muted-foreground">{t("auth.mfa.enable.manualEntry")}</span>
-          <code className="inline-block break-all rounded bg-muted px-3 py-2 font-mono text-sm">
-            {setup.secretParam}
-          </code>
-          <CopyButton
-            text={setup.secretParam}
-            label={t("auth.mfa.enable.copyKey")}
-            copiedLabel={t("kumiko.copy.copied")}
-            variant="secondary"
-            testId="mfa-setup-preauth-copy-key"
-          />
-        </div>
+    <Stack gap="md" testId="mfa-setup-preauth-email">
+      <span className="text-sm text-muted-foreground break-words">
+        {textWithAddress(t("auth.mfa.setup.emailSentTo", { email: ADDRESS_MARKER }), maskedEmail)}
+      </span>
+      <SetupCodeField
+        id="mfa-setup-preauth-email-code"
+        label={t("auth.mfa.verify.emailCode")}
+        entry={entry}
+      />
+      <Button type="submit" variant="primary" width="full" loading={busy} disabled={busy}>
+        {t("auth.mfa.setup.confirm")}
+      </Button>
+      <ResendCodeControl
+        secondsLeft={secondsLeft}
+        disabled={busy || secondsLeft > 0}
+        onResend={onResend}
+      />
+    </Stack>
+  );
+}
 
-        <Stack gap="sm">
-          <span className="text-sm font-semibold">{t("auth.mfa.enable.recoveryTitle")}</span>
-          <span className="text-xs text-muted-foreground">{t("auth.mfa.enable.recoveryHint")}</span>
-          <code className="block whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
-            {setup.recoveryCodes.join("\n")}
-          </code>
-          <CopyButton
-            text={setup.recoveryCodes.join("\n")}
-            label={t("auth.mfa.enable.copyRecoveryCodes")}
-            copiedLabel={t("kumiko.copy.copied")}
-            variant="secondary"
-            testId="mfa-setup-preauth-copy-recovery"
-          />
-          <Field id="mfa-setup-preauth-ack" label={t("auth.mfa.enable.acknowledge")}>
-            <Input
-              kind="boolean"
-              id="mfa-setup-preauth-ack"
-              name="mfa-setup-preauth-ack"
-              value={acknowledged}
-              onChange={onAcknowledged}
-            />
-          </Field>
-        </Stack>
+function TotpSetupStep({
+  setup,
+  entry,
+}: {
+  readonly setup: MfaSetupPreauthStart;
+  readonly entry: CodeEntry;
+}): ReactNode {
+  const t = useTranslation();
+  const { Button, CopyButton, Field, Input, Section, SecretReveal } = usePrimitives();
+  const [acknowledged, setAcknowledged] = useState(false);
+  // For typing the key by hand, when the app cannot scan the QR code.
+  const secret = new URLSearchParams(setup.otpauthUri.split("?")[1]).get("secret") ?? "";
+  const recoveryCodes = setup.recoveryCodes.join("\n");
+  return (
+    <Section testId="mfa-setup-preauth-setup">
+      <div className="flex flex-col items-center gap-2 text-center">
+        <SecretReveal
+          values={[
+            {
+              label: t("auth.mfa.enable.scanTitle"),
+              value: setup.otpauthUri,
+              qr: true,
+              copyable: false,
+              multiline: false,
+            },
+          ]}
+          copyLabel={t("kumiko.secretMint.copy")}
+          copiedLabel={t("kumiko.copy.copied")}
+          testId="mfa-setup-preauth-qr"
+        />
+        <span className="text-xs text-muted-foreground">{t("auth.mfa.enable.manualEntry")}</span>
+        <code className="inline-block break-all rounded bg-muted px-3 py-2 font-mono text-sm">
+          {secret}
+        </code>
+        <CopyButton
+          text={secret}
+          label={t("auth.mfa.enable.copyKey")}
+          copiedLabel={t("kumiko.copy.copied")}
+          variant="secondary"
+          testId="mfa-setup-preauth-copy-key"
+        />
+      </div>
 
-        <Field
-          id="mfa-setup-preauth-code"
-          label={t("auth.mfa.enable.code")}
-          required
-          issues={incompleteCode.issues}
-        >
+      <Stack gap="sm">
+        <span className="text-sm font-semibold">{t("auth.mfa.enable.recoveryTitle")}</span>
+        <span className="text-xs text-muted-foreground">{t("auth.mfa.enable.recoveryHint")}</span>
+        <code className="block whitespace-pre-wrap break-all rounded bg-muted px-3 py-2 font-mono text-sm">
+          {recoveryCodes}
+        </code>
+        <CopyButton
+          text={recoveryCodes}
+          label={t("auth.mfa.enable.copyRecoveryCodes")}
+          copiedLabel={t("kumiko.copy.copied")}
+          variant="secondary"
+          testId="mfa-setup-preauth-copy-recovery"
+        />
+        <Field id="mfa-setup-preauth-ack" label={t("auth.mfa.enable.acknowledge")}>
           <Input
-            key={attempt}
-            kind="code"
-            length={MFA_CODE_LENGTH}
-            id="mfa-setup-preauth-code"
-            name="mfa-setup-preauth-code"
-            value={code}
-            onChange={onCode}
-            onComplete={onComplete}
-            disabled={busy || !acknowledged}
-            hasError={hasError || incompleteCode.issues !== undefined}
-            autoFocus={acknowledged}
+            kind="boolean"
+            id="mfa-setup-preauth-ack"
+            name="mfa-setup-preauth-ack"
+            value={acknowledged}
+            onChange={setAcknowledged}
           />
         </Field>
+      </Stack>
 
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary" loading={busy} disabled={busy || !acknowledged}>
-            {t("auth.mfa.setup.confirm")}
-          </Button>
-        </div>
-      </Section>
-    </Form>
+      <SetupCodeField
+        id="mfa-setup-preauth-code"
+        label={t("auth.mfa.enable.code")}
+        entry={entry}
+        locked={!acknowledged}
+      />
+
+      <div className="flex justify-end">
+        <Button
+          type="submit"
+          variant="primary"
+          loading={entry.busy}
+          disabled={entry.busy || !acknowledged}
+        >
+          {t("auth.mfa.setup.confirm")}
+        </Button>
+      </div>
+    </Section>
   );
 }
 
@@ -355,22 +296,15 @@ export function MfaSetupPreauthScreen({
   cancelLabel,
 }: MfaSetupPreauthScreenProps): ReactNode {
   const t = useTranslation();
+  const { Form } = usePrimitives();
   const { toast } = useToast();
-
-  const [setup, setSetup] = useState<SetupState | null>(null);
-  const [acknowledged, setAcknowledged] = useState(false);
+  // null while the user still chooses the factor.
+  const [step, setStep] = useState<SetupStep | null>(null);
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retryAfterSeconds, setRetryAfterSeconds] = useState<number | null>(null);
+  const [error, setError] = useState<LoginFailure | null>(null);
   const incompleteCode = useIncompleteCodeFeedback("auth.mfa.errors.codeIncomplete");
-  const onCodeChange = (next: string): void => {
-    incompleteCode.clear();
-    setCode(next);
-  };
-
-  const [emailSetup, setEmailSetup] = useState<MfaEmailSetupPreauthStart | null>(null);
   const sendWait = useSendWait();
   // The server decides which factors it offers; null until its answer arrives.
   const [factors, setFactors] = useState<readonly MfaFactor[] | null>(null);
@@ -379,160 +313,106 @@ export function MfaSetupPreauthScreen({
       setFactors(res.kind === "success" ? res.data.factors : ["totp"]);
     });
   });
-  const offersTotp = factors?.includes("totp") ?? false;
-  const offersEmail = factors?.includes("email") ?? false;
 
-  const runStep = async (step: () => Promise<void>): Promise<void> => {
+  const run = async (action: () => Promise<void>): Promise<void> => {
     setBusy(true);
     setError(null);
-    setRetryAfterSeconds(null);
     try {
-      await step();
+      await action();
     } catch {
-      setError("setup_failed");
+      setError({ reason: "setup_failed" });
     } finally {
       setBusy(false);
     }
   };
 
-  const showFailure = (failure: {
-    readonly reason: string;
-    readonly retryAfterSeconds?: number;
-  }) => {
-    setError(failure.reason);
-    setRetryAfterSeconds(failure.retryAfterSeconds ?? null);
+  const startEmail = async (): Promise<void> => {
+    const res = await startMfaEmailSetupPreauth(preauthSetupToken);
+    if (res.kind === "failure") return setError(res.error);
+    setStep({ factor: "email", ...res.data });
+    sendWait.start(LOGIN_CODE_RESEND_WAIT_SECONDS);
+    setCode("");
   };
 
-  const startEmailSetup = (): Promise<void> =>
-    runStep(async () => {
-      const res = await startMfaEmailSetupPreauth(preauthSetupToken);
-      if (res.kind !== "success") return showFailure(res.error);
-      setEmailSetup(res.data);
-      sendWait.start(LOGIN_CODE_RESEND_WAIT_SECONDS);
+  const startTotp = async (): Promise<void> => {
+    const res = await startMfaSetupPreauth(preauthSetupToken, accountLabel);
+    if (res.kind === "failure") return setError(res.error);
+    setStep({ factor: "totp", ...res.data });
+    setCode("");
+  };
+
+  const start = (factor: MfaFactor): void => void run(factor === "email" ? startEmail : startTotp);
+
+  const confirm = async (submittedCode: string): Promise<void> => {
+    if (!step || busy) return;
+    await run(async () => {
+      const res = await confirmMfaSetupPreauth(step.setupToken, submittedCode);
+      if (res.kind === "success") {
+        if (step.factor === "email") toast({ title: t("auth.mfa.setup.emailDone"), variant: "ok" });
+        onSuccess?.(res.data.landingPath);
+        return;
+      }
+      setError(res.error);
+      // Back to the choice: a reload would lose the preauthSetupToken.
+      if (SETUP_DEAD_REASONS.has(res.error.reason)) setStep(null);
       setCode("");
-    });
-
-  const confirmEmailSetup = async (submittedCode: string): Promise<void> => {
-    if (!emailSetup || busy) return;
-    await runStep(async () => {
-      const res = await confirmMfaSetupPreauth(emailSetup.setupToken, submittedCode);
-      if (res.kind !== "success") {
-        showFailure(res.error);
-        if (EMAIL_SETUP_DEAD_REASONS.has(res.error.reason)) setEmailSetup(null);
-        setCode("");
-        setAttempt((n) => n + 1);
-        return;
-      }
-      toast({ title: t("auth.mfa.setup.emailDone"), variant: "ok" });
-      onSuccess?.(res.data.landingPath);
+      setAttempt((n) => n + 1);
     });
   };
 
-  const startSetup = (): Promise<void> =>
-    runStep(async () => {
-      const res = await startMfaSetupPreauth(preauthSetupToken, accountLabel);
-      if (res.kind !== "success") return showFailure(res.error);
-      setSetup({
-        setupToken: res.data.setupToken,
-        secretParam: extractSecret(res.data.otpauthUri),
-        recoveryCodes: res.data.recoveryCodes,
-        otpauthUri: res.data.otpauthUri,
-      });
-      setAcknowledged(false);
-      setCode("");
-    });
-
-  const confirmSetup = async (submittedCode: string): Promise<void> => {
-    if (!setup || busy) return;
-    await runStep(async () => {
-      const res = await confirmMfaSetupPreauth(setup.setupToken, submittedCode);
-      if (res.kind !== "success") {
-        showFailure(res.error);
-        // An expired or already-burned setupToken can never succeed again —
-        // drop back to the intro so the "start setup" button reappears,
-        // otherwise the user is stuck on this screen with no way forward
-        // short of a full reload (which loses the preauthSetupToken).
-        if (TOTP_SETUP_DEAD_REASONS.has(res.error.reason)) {
-          setSetup(null);
-          setAcknowledged(false);
-          setCode("");
-          return;
-        }
-        // Remount: the field was disabled during confirm and lost focus.
-        setCode("");
-        setAttempt((n) => n + 1);
-        return;
-      }
-      onSuccess?.(res.data.landingPath);
-    });
+  const onSubmit = (e?: FormEvent): void => {
+    e?.preventDefault();
+    if (code.length !== MFA_CODE_LENGTH) {
+      incompleteCode.report();
+      return;
+    }
+    void confirm(code);
   };
 
-  const submitCodeWith =
-    (confirm: (submittedCode: string) => Promise<void>) =>
-    (e?: FormEvent): void => {
-      e?.preventDefault();
-      if (code.length !== MFA_CODE_LENGTH) {
-        incompleteCode.report();
-        return;
-      }
-      void confirm(code);
-    };
-  const onSubmit = submitCodeWith(confirmSetup);
-  const onEmailSubmit = submitCodeWith(confirmEmailSetup);
+  const entry: CodeEntry = {
+    code,
+    onCode: (next) => {
+      incompleteCode.clear();
+      setCode(next);
+    },
+    onComplete: (next) => void confirm(next),
+    attempt,
+    busy,
+    hasError: error !== null,
+    incompleteCode,
+  };
 
   return (
     <AuthCard
       title={title ?? t("auth.mfa.setup.title")}
-      subtitle={subtitle ?? defaultSetupSubtitle(t, [setup, emailSetup])}
+      // The default line says "choose how you get it", which only fits the choice.
+      subtitle={subtitle ?? (step === null ? t("auth.mfa.setup.subtitle") : undefined)}
     >
-      {error !== null ? (
+      {error !== null && (
         <AuthNotice tone="error">
-          {error === "too_many_attempts" && retryAfterSeconds !== null
-            ? t("auth.mfa.errors.tooManyAttemptsWithSeconds", { seconds: retryAfterSeconds })
-            : t(reasonToKey(error))}
+          {error.reason === "too_many_attempts" && error.retryAfterSeconds !== undefined
+            ? t("auth.mfa.errors.tooManyAttemptsWithSeconds", { seconds: error.retryAfterSeconds })
+            : t(ERROR_TEXT[error.reason] ?? "auth.mfa.errors.setupFailed")}
         </AuthNotice>
-      ) : null}
-
-      {factors !== null && !setup && !emailSetup && (
-        <FactorChoice
-          offersTotp={offersTotp}
-          offersEmail={offersEmail}
-          busy={busy}
-          onStartTotp={() => void startSetup()}
-          onStartEmail={() => void startEmailSetup()}
-        />
       )}
 
-      {emailSetup && (
-        <EmailCodeForm
-          maskedEmail={emailSetup.maskedEmail}
-          code={code}
-          onCode={onCodeChange}
-          attempt={attempt}
-          busy={busy}
-          hasError={error !== null}
-          onSubmit={onEmailSubmit}
-          onComplete={(next) => void confirmEmailSetup(next)}
-          incompleteCode={incompleteCode}
-          secondsLeft={sendWait.secondsLeft}
-          onResend={() => void startEmailSetup()}
-        />
+      {factors !== null && step === null && (
+        <FactorChoice factors={factors} busy={busy} onStart={start} />
       )}
 
-      {setup && (
-        <TotpSetupForm
-          setup={setup}
-          acknowledged={acknowledged}
-          onAcknowledged={setAcknowledged}
-          code={code}
-          onCode={onCodeChange}
-          attempt={attempt}
-          busy={busy}
-          hasError={error !== null}
-          onSubmit={onSubmit}
-          onComplete={(next) => void confirmSetup(next)}
-          incompleteCode={incompleteCode}
-        />
+      {step !== null && (
+        <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
+          {step.factor === "email" ? (
+            <EmailCodeStep
+              maskedEmail={step.maskedEmail}
+              entry={entry}
+              secondsLeft={sendWait.secondsLeft}
+              onResend={() => start("email")}
+            />
+          ) : (
+            <TotpSetupStep setup={step} entry={entry} />
+          )}
+        </Form>
       )}
 
       <MfaCancelAction onCancel={onCancel} label={cancelLabel} disabled={busy} />

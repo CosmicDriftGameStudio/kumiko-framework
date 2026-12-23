@@ -16,15 +16,26 @@ import {
 const VERIFY_PATH = "/api/auth/mfa/verify";
 const PREAUTH_CONFIRM_PATH = "/api/auth/mfa/preauth-confirm";
 
-export type MfaVerifyResult =
-  | { readonly kind: "success"; readonly data: LoginResponse }
+type MfaPostResult<T> =
+  | { readonly kind: "success"; readonly data: T }
   | { readonly kind: "failure"; readonly error: LoginFailure };
 
-async function postMfaLogin(
+export type MfaVerifyResult = MfaPostResult<LoginResponse>;
+
+type MfaResponseBody = {
+  readonly isSuccess?: boolean;
+  readonly error?: unknown;
+  readonly token?: string;
+  readonly user?: LoginResponse["user"];
+  readonly landingPath?: string;
+} & Partial<MfaSetupPreauthStart>;
+
+async function postMfa<T>(
   path: string,
   payload: Record<string, string>,
   fallbackReason: string,
-): Promise<MfaVerifyResult> {
+  dataOf: (body: MfaResponseBody) => T | null,
+): Promise<MfaPostResult<T>> {
   const res = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
@@ -35,27 +46,24 @@ async function postMfaLogin(
     return { kind: "failure", error: { reason: "rate_limited" } };
   }
   // @cast-boundary engine-payload — HTTP-API contract, server-side schema-validated
-  const body = (await res.json().catch(() => ({}))) as {
-    isSuccess?: boolean;
-    token?: string;
-    user?: LoginResponse["user"];
-    landingPath?: string;
-    error?: unknown;
-  };
-  if (body.isSuccess === true && body.token !== undefined && body.user !== undefined) {
-    return {
-      kind: "success",
-      data: toLoginResponse(body.token, body.user, body.landingPath),
-    };
-  }
-  return { kind: "failure", error: failureFromErrorField(body.error, fallbackReason) };
+  const body = (await res.json().catch(() => ({}))) as MfaResponseBody;
+  const data = body.isSuccess === true ? dataOf(body) : null;
+  return data === null
+    ? { kind: "failure", error: failureFromErrorField(body.error, fallbackReason) }
+    : { kind: "success", data };
+}
+
+function loginOf({ token, user, landingPath }: MfaResponseBody): LoginResponse | null {
+  return token !== undefined && user !== undefined
+    ? toLoginResponse(token, user, landingPath)
+    : null;
 }
 
 export async function verifyMfaChallenge(
   challengeToken: string,
   code: string,
 ): Promise<MfaVerifyResult> {
-  return postMfaLogin(VERIFY_PATH, { challengeToken, code }, "mfa_verify_failed");
+  return postMfa(VERIFY_PATH, { challengeToken, code }, "mfa_verify_failed", loginOf);
 }
 
 export type MfaSetupPreauthStart = {
@@ -64,9 +72,7 @@ export type MfaSetupPreauthStart = {
   readonly recoveryCodes: readonly string[];
 };
 
-export type MfaSetupPreauthStartResult =
-  | { readonly kind: "success"; readonly data: MfaSetupPreauthStart }
-  | { readonly kind: "failure"; readonly error: LoginFailure };
+export type MfaSetupPreauthStartResult = MfaPostResult<MfaSetupPreauthStart>;
 
 // Browser side of POST /api/auth/mfa/preauth-enable-start — lets a user
 // blocked at login by MFA enforcement generate a TOTP secret/QR without a
@@ -78,48 +84,24 @@ export async function startMfaSetupPreauth(
   preauthSetupToken: string,
   accountLabel: string,
 ): Promise<MfaSetupPreauthStartResult> {
-  const res = await fetch("/api/auth/mfa/preauth-enable-start", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ preauthSetupToken, accountLabel }),
-  });
-  if (res.status === 429) {
-    return { kind: "failure", error: { reason: "rate_limited" } };
-  }
-  // @cast-boundary engine-payload — HTTP-API contract, server-side schema-validated
-  const body = (await res.json().catch(() => ({}))) as {
-    isSuccess?: boolean;
-    setupToken?: string;
-    otpauthUri?: string;
-    recoveryCodes?: readonly string[];
-    error?: unknown;
-  };
-  if (
-    body.isSuccess === true &&
-    body.setupToken !== undefined &&
-    body.otpauthUri !== undefined &&
-    body.recoveryCodes !== undefined
-  ) {
-    return {
-      kind: "success",
-      data: {
-        setupToken: body.setupToken,
-        otpauthUri: body.otpauthUri,
-        recoveryCodes: body.recoveryCodes,
-      },
-    };
-  }
-  return { kind: "failure", error: failureFromErrorField(body.error, "setup_failed") };
+  return postMfa(
+    "/api/auth/mfa/preauth-enable-start",
+    { preauthSetupToken, accountLabel },
+    "setup_failed",
+    ({ setupToken, otpauthUri, recoveryCodes }) =>
+      setupToken !== undefined && otpauthUri !== undefined && recoveryCodes !== undefined
+        ? { setupToken, otpauthUri, recoveryCodes }
+        : null,
+  );
 }
 
 // Browser side of POST /api/auth/mfa/preauth-confirm — completes both the
 // enrollment started by startMfaSetupPreauth and the login
 // mfa-setup-required block. Its response mirrors /auth/mfa/verify's and is
-// minted via the same mintSessionAndRespond(), so both share postMfaLogin.
+// minted via the same mintSessionAndRespond(), so both share loginOf.
 export async function confirmMfaSetupPreauth(
   setupToken: string,
   code: string,
 ): Promise<MfaVerifyResult> {
-  return postMfaLogin(PREAUTH_CONFIRM_PATH, { setupToken, code }, "mfa_setup_confirm_failed");
+  return postMfa(PREAUTH_CONFIRM_PATH, { setupToken, code }, "mfa_setup_confirm_failed", loginOf);
 }

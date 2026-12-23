@@ -54,9 +54,7 @@ async function dispatchAnonymous<T>(
 }
 
 // guard:dup-ok same shape, other domain: each parser picks two string fields of its own wire payload; a shared helper would hide the field names the type checks rely on
-function parseResentChallenge(
-  data: unknown,
-): { readonly challengeToken: string; readonly maskedEmail: string } | null {
+function parseResentChallenge(data: unknown): MfaEmailResend | null {
   const challengeToken = propertyOf(data, "challengeToken");
   const maskedEmail = propertyOf(data, "maskedEmail");
   if (typeof challengeToken !== "string" || typeof maskedEmail !== "string") return null;
@@ -64,9 +62,7 @@ function parseResentChallenge(
 }
 
 // guard:dup-ok same shape, other domain: each parser picks two string fields of its own wire payload; a shared helper would hide the field names the type checks rely on
-function parseEmailSetupStart(
-  data: unknown,
-): { readonly setupToken: string; readonly maskedEmail: string } | null {
+function parseEmailSetupStart(data: unknown): MfaEmailSetupPreauthStart | null {
   const setupToken = propertyOf(data, "setupToken");
   const maskedEmail = propertyOf(data, "maskedEmail");
   if (typeof setupToken !== "string" || typeof maskedEmail !== "string") return null;
@@ -74,8 +70,7 @@ function parseEmailSetupStart(
 }
 
 function parseChallengeInfo(data: unknown): MfaChallengeInfo | null {
-  if (typeof data !== "object" || data === null) return null;
-  const method: unknown = Reflect.get(data, "method");
+  const method = propertyOf(data, "method");
   if (method === "totp") return { method };
   if (method === null) return { method };
   const maskedEmail = propertyOf(data, "maskedEmail");
@@ -87,8 +82,7 @@ function isMfaFactor(value: unknown): value is MfaFactor {
 }
 
 function parseMfaOptions(data: unknown): { factors: MfaFactor[] } | null {
-  if (typeof data !== "object" || data === null) return null;
-  const factors: unknown = Reflect.get(data, "factors");
+  const factors = propertyOf(data, "factors");
   if (!Array.isArray(factors) || !factors.every(isMfaFactor)) return null;
   return { factors };
 }

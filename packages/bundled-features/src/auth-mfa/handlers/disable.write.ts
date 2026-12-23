@@ -1,11 +1,10 @@
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
 import { findUserMfaRow } from "../db/queries.ts";
 import { invalidTotpCode, mfaNotEnabled } from "../errors.ts";
+import { redisMissing, revokeOtherCredentials } from "../handler-steps.ts";
 import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
 import { verifyMfaFactor } from "../verify-factor.ts";
 
@@ -37,38 +36,20 @@ export function createDisableHandler() {
       const row = await findUserMfaRow(ctx.db, event.user);
       if (!row) return mfaNotEnabled();
 
-      // Fail closed, matching verify.write.ts/enable-confirm-preauth.write.ts
-      // without ctx.services.redis, verifyMfaFactor's TOTP-replay burn is skipped, and
-      // a code observed once (phishing proxy/shoulder-surfing) could be
-      // replayed within the ±1-step window to disable MFA outright.
-      // "no ctx.services.redis means no one gets through MFA login" doesn't cover
-      // this route — it's session-authed, and JWTs issued before Redis was
-      // unwired stay valid until they expire.
-      if (!ctx.services.redis) {
-        return writeFailure(
-          new InternalError({
-            message: "disable (mfa) requires ctx.services.redis for TOTP replay protection",
-          }),
-        );
+      // Not optional here either: a code observed once could be replayed within its time window
+      // to turn MFA off.
+      const { redis } = ctx.services;
+      if (!redis) {
+        return redisMissing("disable (mfa) requires ctx.services.redis for TOTP replay protection");
       }
-      const replay = { redis: ctx.services.redis, userId: event.user.id };
-      const verify = await verifyMfaFactor(row, event.payload.code, replay);
-      if (!verify.ok) return invalidTotpCode();
+      const replay = { redis, userId: event.user.id };
+      const proof = await verifyMfaFactor(row, event.payload.code, replay);
+      if (!proof.ok) return invalidTotpCode();
 
       const result = await executor.delete({ id: row.id }, event.user, ctx.db);
       if (!result.isSuccess) return result;
 
-      // Disabling MFA is a security-relevant state change — same
-      // auto-revoke as enable, in case the person doing this isn't the
-      // legitimate account owner (attacker with a stolen-but-not-yet-
-      // MFA-locked session, or a recovery code obtained via social
-      // engineering).
-      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), event.user.id, {
-        keepSessionId: event.user.sid,
-        redis: ctx.services.redis,
-        afterCommit: ctx.lifecycle.afterCommit,
-      });
-
+      await revokeOtherCredentials(ctx, ctx.db.unsafeRawAllTenants(), event.user);
       return { isSuccess: true, data: { disabled: true } };
     },
   });

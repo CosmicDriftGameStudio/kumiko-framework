@@ -1,12 +1,10 @@
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { MFA_CREDENTIAL_REVOKE_REASON } from "../credential-revoke-reason.ts";
 import { findUserMfaEmailRow } from "../db/queries.ts";
-import { mfaEmailDisableCodes } from "../email-factor.ts";
-import { emailCodeExpired, invalidEmailCode, mfaNotEnabled } from "../errors.ts";
+import { mfaNotEnabled } from "../errors.ts";
+import { mailedCodeFailure, redisMissing, revokeOtherCredentials } from "../handler-steps.ts";
 import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
 
 const executor = createEventStoreExecutor(userMfaEmailTable, userMfaEmailEntity, {
@@ -29,33 +27,19 @@ export function createDisableEmailConfirmHandler() {
       "Turns off the caller's e-mail code two-factor factor for good after they enter the code mailed by disable-email-start, and signs their other sessions and access tokens out.",
     agent: { expose: false, risk: "high" },
     handler: async (event, ctx) => {
-      if (!ctx.services.redis) {
-        return writeFailure(
-          new InternalError({ message: "disable-email-confirm requires ctx.services.redis" }),
-        );
-      }
+      const { redis } = ctx.services;
+      if (!redis) return redisMissing("disable-email-confirm requires ctx.services.redis");
+
       const row = await findUserMfaEmailRow(ctx.db, event.user);
       if (!row) return mfaNotEnabled();
 
-      const verified = await mfaEmailDisableCodes.verify(
-        ctx.services.redis,
-        event.payload.requestId,
-        event.payload.code,
-      );
-      if (!verified.ok) {
-        return verified.reason === "expired" ? emailCodeExpired() : invalidEmailCode();
-      }
-      if (verified.subject !== event.user.id) return invalidEmailCode();
+      const codeFailure = await mailedCodeFailure(redis, event.user, "disable", event.payload);
+      if (codeFailure) return codeFailure;
 
       const result = await executor.delete({ id: row.id }, event.user, ctx.db);
       if (!result.isSuccess) return result;
 
-      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), event.user.id, {
-        keepSessionId: event.user.sid,
-        redis: ctx.services.redis,
-        afterCommit: ctx.lifecycle.afterCommit,
-      });
-
+      await revokeOtherCredentials(ctx, ctx.db.unsafeRawAllTenants(), event.user);
       return { isSuccess: true, data: { disabled: true } };
     },
   });
