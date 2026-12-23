@@ -123,7 +123,7 @@
     "packages/renderer/src/web/primitives/form.tsx": 8,
     "packages/renderer/src/web/primitives/input-text-kinds.tsx": 4,
     "packages/renderer/src/web/primitives/json-view.tsx": 1,
-    "packages/renderer/src/web/primitives/layout-elements.tsx": 24,
+    "packages/renderer/src/web/primitives/layout-elements.tsx": 11,
     "packages/renderer/src/web/primitives/layout.tsx": 2,
     "packages/renderer/src/web/primitives/lightbox.tsx": 1,
     "packages/renderer/src/web/primitives/metric.tsx": 5,

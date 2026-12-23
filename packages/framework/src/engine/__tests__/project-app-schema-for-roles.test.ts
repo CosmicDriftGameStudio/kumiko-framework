@@ -45,6 +45,9 @@ const navigate = (id: string, screen: string = SECRET_SCREEN_ID) =>
 const drawer = (id: string) =>
   ({ kind: "drawer", id, label: "Drawer", screen: "host-secret-form" }) as const;
 
+const bulkForm = (id: string, screen: string) =>
+  ({ id, label: "Bulk", screen, idsField: "note" }) as const;
+
 function noteForm(
   id: string,
   extra: Partial<ActionFormScreenDefinition>,
@@ -117,6 +120,11 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
           drawer("open-secret-drawer"),
         ],
         toolbarActions: [navigate("open-secret-tb"), drawer("open-secret-drawer-tb")],
+        bulkActions: [
+          bulkForm("bulk-secret", "host-secret-form"),
+          bulkForm("bulk-open", "host-action"),
+          { kind: "download", id: "bulk-download", label: "Zip", query: "host:query:record:zip" },
+        ],
         expandableRow: relatedListIntoSecret("ex", "Expanded"),
       }),
     );
@@ -177,7 +185,15 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
       banner: { field: "label", actions: [navigate("banner-nav")] },
       steps: { field: "label", actions: [navigate("steps-nav")] },
       // relatedList is only valid on projectionDetail, so this hosts its own site set.
-      layout: { sections: [{ fields: ["label"] }, relatedListIntoSecret("rl", "Related")] },
+      layout: {
+        sections: [
+          { fields: ["label"] },
+          {
+            ...relatedListIntoSecret("rl", "Related"),
+            bulkActions: [bulkForm("rl-bulk", SECRET_QN)],
+          },
+        ],
+      },
       actions: [navigate("detail-header-action")],
       metrics: [
         { field: "label", label: "host.metric.label", navigate: { screen: SECRET_SCREEN_ID } },
@@ -219,6 +235,7 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     const list = featureScreen(projected, "host", "list", "entityList");
     expect(list.createScreen).toBe("host-secret-form");
     expect([list.rowActions?.length, list.toolbarActions?.length]).toEqual([3, 2]);
+    expect(list.bulkActions).toHaveLength(3);
     const row = list.expandableRow;
     const counts = [row?.actions?.length, row?.rowActions?.length, row?.toolbarActions?.length];
     expect(counts).toEqual(THREE_SINGLES);
@@ -301,6 +318,8 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     const list = featureScreen(projected, "host", "list", "entityList");
     expect([list.rowActions, list.toolbarActions, list.createScreen]).toEqual(THREE_ABSENT);
     expect(list.createUnavailable).toBe(true);
+    // A selection keeps the form the role may open and the download, which opens no screen.
+    expect(list.bulkActions?.map((a) => a.id)).toEqual(["bulk-open", "bulk-download"]);
     // The sub-list stays (its query is no screen target); only its navigate sites go.
     const row = list.expandableRow;
     expect(row?.title).toBe("Expanded");
@@ -336,6 +355,7 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     const related = relatedListOf(projected);
     expect([related.actions, related.rowActions, related.toolbarActions]).toEqual(THREE_ABSENT);
     expect([related.rowClick, related.emptyState?.action]).toEqual([undefined, undefined]);
+    expect(related.bulkActions).toBeUndefined();
   });
 });
 

@@ -412,6 +412,8 @@ export async function runNextDestructionStage(
   const { completed, abandoned, attemptsByStage } = replayStageState(events);
 
   if (abandoned.size > 0) {
+    // The run that gave up may have died before its own status change.
+    await setTenantLifecycleStatus(args.db, args.tenantId, "destroyFailed");
     return { done: false, error: "pipeline_abandoned", halted: true };
   }
 

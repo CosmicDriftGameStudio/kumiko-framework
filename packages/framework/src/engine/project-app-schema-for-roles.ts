@@ -39,6 +39,7 @@
 //     resolves app-wide via a global short-id map, mirroring
 //     resolveRowActionNavigateTarget; kind:"drawer" resolves same-feature
 //     only, mirroring validateDrawerTargetAction)
+//   - bulkActions[].screen on entityList/projectionList/relatedList (resolveScreenTargetQn)
 //   - projectionDetail and dashboard header actions + projectionDetail metrics[].navigate
 //   - entityEdit/actionForm/secretMint redirect + actionForm successLinks and cancelTarget
 //     (resolveScreenTargetQn: same-feature short id or cross-feature QN)
@@ -89,6 +90,7 @@ import type {
   EntityEditScreenDefinition,
   EntityListExpandableRow,
   EntityListScreenDefinition,
+  ListBulkAction,
   MetricNavigate,
   MetricSpec,
   ProjectionDetailScreenDefinition,
@@ -403,6 +405,15 @@ function projectActionArray<TAction extends ScreenTargetAction>(
   return projectOrOmit(actions, (a) => (keepScreenTargetAction(a, view) ? a : undefined));
 }
 
+function projectBulkActions(
+  actions: readonly ListBulkAction[] | undefined,
+  view: FeatureView,
+): readonly ListBulkAction[] | undefined {
+  return projectOrOmit(actions, (a) =>
+    "screen" in a && !isScreenTargetKept(a.screen, view) ? undefined : a,
+  );
+}
+
 // --- EditLayout / EditSectionSpec projection ---
 
 function projectEmptyState(
@@ -437,7 +448,9 @@ function projectRelatedListSection(
 function projectEditSection(section: EditSectionSpec, view: FeatureView): EditSectionSpec {
   switch (section.kind) {
     case "relatedList":
-      return projectRelatedListSection(section, view);
+      return patched(projectRelatedListSection(section, view), {
+        bulkActions: projectBulkActions(section.bulkActions, view),
+      });
     case "stepList":
       return section;
     default:
@@ -537,6 +550,7 @@ function projectListScreen(
   const projected = patched(screen, {
     rowActions: projectActionArray(screen.rowActions, view),
     toolbarActions: projectActionArray(screen.toolbarActions, view),
+    bulkActions: projectBulkActions(screen.bulkActions, view),
   });
   if (projected.type !== "entityList" || projected.expandableRow === undefined) return projected;
   return patched(projected, {

@@ -5,10 +5,11 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   EXT_EXTERNAL_RESOURCE,
+  SYSTEM_TENANT_ID,
   type TenantDestroyHookResult,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { append, eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
@@ -191,5 +192,22 @@ describe("tenant-lifecycle :: pending destroy hook", () => {
       STAGE_MAX_ATTEMPTS,
     );
     expect(await externalStageEvents(TENANT_DESTRUCTION_STAGE_SUCCEEDED_EVENT_QN)).toHaveLength(0);
+  });
+
+  test("a sweep that died between giving up and the status change is caught up by the next one", async () => {
+    const { tenantId } = tenantAdmin;
+    const stream = await loadAggregate(stack.db, tenantId, SYSTEM_TENANT_ID);
+    await append(stack.db, {
+      aggregateId: tenantId,
+      aggregateType: "tenant",
+      tenantId: SYSTEM_TENANT_ID,
+      expectedVersion: stream.at(-1)?.version ?? 0,
+      type: TENANT_DESTRUCTION_STAGE_ABANDONED_EVENT_QN,
+      payload: { stage: EXTERNAL_STAGE, attempts: STAGE_MAX_ATTEMPTS, error: "gave up" },
+      metadata: { userId: "system", requestId: "test" },
+    });
+
+    expect(await sweepUntilSettled(() => afterGracePeriod())).toBe("destroyFailed");
+    expect(hookCalls).toBe(0);
   });
 });
