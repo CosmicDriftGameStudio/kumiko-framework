@@ -58,6 +58,10 @@ export function resolveDevDbMode(processEnv: Record<string, string | undefined>)
   return { devDbName, persistentDb, jobQueueNamePrefix, sseChannelPrefix };
 }
 
+// NOTIFY wakes the dispatcher, so the poll is only the safety net it is in production. The test
+// stack's 50 ms spent an eighth of an e2e server's CPU time on queries that found nothing.
+const DISPATCHER_SAFETY_POLL_MS = 1_000;
+
 function buildDevStackOptions(
   options: CreateKumikoServerOptions,
   dbMode: DevDbMode,
@@ -66,6 +70,7 @@ function buildDevStackOptions(
   return {
     features: options.features,
     sseBroker,
+    eventDispatcherPollIntervalMs: DISPATCHER_SAFETY_POLL_MS,
     ...(dbMode.persistentDb && { dbName: dbMode.devDbName, persistentDb: true }),
     ...(options.auth !== undefined && { authConfig: options.auth }),
     ...(options.extraContext !== undefined && { extraContext: options.extraContext }),
