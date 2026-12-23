@@ -23,7 +23,7 @@ const systemScopedFeature = defineFeature("ctxsystemdb-system", (r) => {
           dbOutsideTransactionThrows: false,
           outsideTransactionTenantIdMatches: false,
         };
-      // ctx.db is fail-closed for r.systemScope() handlers — dispatch-shared.ts
+      // ctx.db is fail-closed for r.systemScope() handlers — handler-context.ts
       // builds `as HandlerContext`, so a mis-wired property wouldn't be caught
       // by tsc. Prove it at runtime: assertTenantMatch must hand back a
       // working, correctly-scoped TenantDb, and touching ctx.db itself must

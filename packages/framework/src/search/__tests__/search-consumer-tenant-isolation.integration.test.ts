@@ -10,7 +10,7 @@ import { createEntity, createTextField, defineFeature } from "../../engine/index
 import type { TenantId } from "../../engine/types/index.ts";
 import { createEventDispatcher, type EventDispatcher } from "../../pipeline/event-dispatcher.ts";
 import { getConsumerState } from "../../pipeline/event-dispatcher-admin.ts";
-import { createSearchEventConsumer, SEARCH_CONSUMER_NAME } from "../../pipeline/system-hooks.ts";
+import { createSearchEventConsumer, SEARCH_CONSUMER_NAME } from "../../pipeline/search-consumer.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { createMeilisearchAdapter } from "../meilisearch-adapter.ts";
 import { meilisearchTenantIndex } from "../meilisearch-adapter-internals.ts";

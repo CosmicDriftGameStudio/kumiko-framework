@@ -14,7 +14,7 @@ import { MemberReadTimeoutError } from "../../errors/classes.ts";
 import { AccessDeniedError } from "../../errors/index.ts";
 
 import { testTenantId } from "../../seeding/seed-users.ts";
-import type { DispatchContext } from "../dispatch-shared.ts";
+import type { DispatchContext } from "../dispatch-context.ts";
 import { runInMemberReadOnlyTransaction } from "../member-read-only-transaction.ts";
 
 let testDb: TestDb;

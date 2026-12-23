@@ -17,6 +17,15 @@ export function errorCodeOf(error: unknown): string | undefined {
   return typeof error.code === "string" ? error.code : undefined;
 }
 
+/** Like `propertyOf`, but never answers with something inherited such as `constructor`; for keys that come from outside. */
+export function ownPropertyOf<T>(value: Readonly<Record<string, T>>, key: string): T | undefined;
+export function ownPropertyOf(value: unknown, key: PropertyKey): unknown;
+export function ownPropertyOf(value: unknown, key: PropertyKey): unknown {
+  return typeof value === "object" && value !== null && Object.hasOwn(value, key)
+    ? propertyOf(value, key)
+    : undefined;
+}
+
 /** Reads one property off an unknown value (object or function); undefined for primitives, null and absent keys. */
 export function propertyOf(value: unknown, key: PropertyKey): unknown {
   if ((typeof value !== "object" && typeof value !== "function") || value === null) {

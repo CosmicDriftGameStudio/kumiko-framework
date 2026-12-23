@@ -7,8 +7,8 @@ import type {
   RateLimitResolver,
 } from "../../rate-limit/index.ts";
 import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
-import type { DispatchContext } from "../dispatch-shared.ts";
-import { enforceRateLimit } from "../dispatch-shared.ts";
+import type { DispatchContext } from "../dispatch-context.ts";
+import { enforceRateLimit } from "../handler-rate-limits.ts";
 
 const TENANT = testTenantId(9001);
 
@@ -61,7 +61,12 @@ describe("enforceRateLimit — systemScope default", () => {
     const { resolver, calls } = fakeResolver();
     const user = createTestUser({ tenantId: TENANT });
 
-    await enforceRateLimit(fakeCtx(resolver), undefined, "some:write:handler", user, true);
+    await enforceRateLimit(fakeCtx(resolver), {
+      handlerName: "some:write:handler",
+      user,
+      rateLimit: undefined,
+      isSystemScope: true,
+    });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.bucket).toBe(`tenant+handler:${TENANT}:some:write:handler`);
@@ -72,7 +77,12 @@ describe("enforceRateLimit — systemScope default", () => {
     const { resolver, calls } = fakeResolver();
     const systemUser = createSystemUser(TENANT);
 
-    await enforceRateLimit(fakeCtx(resolver), undefined, "some:write:handler", systemUser, true);
+    await enforceRateLimit(fakeCtx(resolver), {
+      handlerName: "some:write:handler",
+      user: systemUser,
+      rateLimit: undefined,
+      isSystemScope: true,
+    });
 
     expect(calls).toHaveLength(0);
   });
@@ -81,7 +91,12 @@ describe("enforceRateLimit — systemScope default", () => {
     const user = createTestUser({ tenantId: TENANT });
 
     await expect(
-      enforceRateLimit(fakeCtx(undefined), undefined, "some:write:handler", user, true),
+      enforceRateLimit(fakeCtx(undefined), {
+        handlerName: "some:write:handler",
+        user,
+        rateLimit: undefined,
+        isSystemScope: true,
+      }),
     ).resolves.toBeUndefined();
   });
 
@@ -89,13 +104,12 @@ describe("enforceRateLimit — systemScope default", () => {
     const { resolver, calls } = fakeResolver();
     const user = createTestUser({ tenantId: TENANT });
 
-    await enforceRateLimit(
-      fakeCtx(resolver),
-      { per: "user", limit: 3, windowSeconds: 10 },
-      "some:write:handler",
+    await enforceRateLimit(fakeCtx(resolver), {
+      handlerName: "some:write:handler",
       user,
-      true,
-    );
+      rateLimit: { per: "user", limit: 3, windowSeconds: 10 },
+      isSystemScope: true,
+    });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.bucket).toBe(`user:${user.id}`);
@@ -107,13 +121,12 @@ describe("enforceRateLimit — systemScope default", () => {
     const user = createTestUser({ tenantId: TENANT });
 
     await expect(
-      enforceRateLimit(
-        fakeCtx(resolver),
-        { disabled: true, reason: "ops replay path" },
-        "some:write:handler",
+      enforceRateLimit(fakeCtx(resolver), {
+        handlerName: "some:write:handler",
         user,
-        true,
-      ),
+        rateLimit: { disabled: true, reason: "ops replay path" },
+        isSystemScope: true,
+      }),
     ).resolves.toBeUndefined();
     expect(calls).toHaveLength(0);
   });
@@ -122,7 +135,12 @@ describe("enforceRateLimit — systemScope default", () => {
     const { resolver, calls } = fakeResolver();
     const user = createTestUser({ tenantId: TENANT });
 
-    await enforceRateLimit(fakeCtx(resolver), undefined, "some:write:handler", user, false);
+    await enforceRateLimit(fakeCtx(resolver), {
+      handlerName: "some:write:handler",
+      user,
+      rateLimit: undefined,
+      isSystemScope: false,
+    });
 
     expect(calls).toHaveLength(0);
   });

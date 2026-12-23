@@ -151,7 +151,7 @@ export type EntityHookMap = {
 
 // Search-Payload-Extension — contributor function that adds flat
 // fields to an entity's search-document. Fires synchronously during
-// buildSearchDocument (in `system-hooks.ts`), receives current entity
+// buildSearchDocument (in `search-document.ts`), receives current entity
 // state, returns extra fields to merge into the search-index payload.
 //
 // Use-cases: custom-fields-bundle (merge customFields-jsonb-keys flat

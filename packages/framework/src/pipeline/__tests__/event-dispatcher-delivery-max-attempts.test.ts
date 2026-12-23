@@ -13,7 +13,7 @@ import {
   deliverEvents,
   type StoredEventRow,
 } from "../event-dispatcher-delivery.ts";
-import { createSearchEventConsumer } from "../system-hooks.ts";
+import { createSearchEventConsumer } from "../search-consumer.ts";
 
 beforeAll(async () => {
   await ensureTemporalPolyfill();

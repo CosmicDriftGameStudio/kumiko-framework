@@ -22,7 +22,7 @@ import {
 } from "../engine/index.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 import { loadEventsAfterVersion } from "../event-store/event-store.ts";
-import { createSearchEventConsumer } from "../pipeline/system-hooks.ts";
+import { createSearchEventConsumer } from "../pipeline/search-consumer.ts";
 import { createMeilisearchAdapter, listIndexUids } from "../search/meilisearch-adapter.ts";
 import { meilisearchTenantIndex } from "../search/meilisearch-adapter-internals.ts";
 import { createTestUser, TestUsers, testTenantId } from "../seeding/seed-users.ts";

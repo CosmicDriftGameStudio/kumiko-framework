@@ -3,7 +3,7 @@ import { buildEntityTable } from "../db/table-builder.ts";
 import type { TenantDb } from "../db/tenant-db.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
-import type { DispatchContext } from "./dispatch-shared.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
 
 // Narrowing helper: AppContext.db is DbConnection|TenantDb|undefined. The
 // dispatch paths need DbConnection (or DbTx from the caller scope) for

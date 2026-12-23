@@ -4,7 +4,7 @@ import {
   MAX_LIST_LIMIT,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { isPlainObject, ownPropertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { FILTER_OPS } from "../filter-ops.ts";
 import { codeSpan } from "./markdown.ts";
@@ -18,7 +18,7 @@ const LIST_PARAMETER_NAMES = Object.keys(LIST_INPUT_JSON_SCHEMA.properties ?? {}
 );
 
 export function listParameterText(texts: ApiDocsTexts, name: string): string | undefined {
-  const text = Object.entries(texts.listParameters).find(([key]) => key === name)?.[1];
+  const text = ownPropertyOf(texts.listParameters, name);
   return text === undefined
     ? undefined
     : formatApiDocsText(text, {

@@ -251,7 +251,7 @@ function outputMimeType(spec: VariantSpec, sourceMimeType: string): string {
 }
 
 // `deps.db` is whatever the caller passes through — in the write-handler
-// pipeline (dispatch-shared.ts) that's the handler's open DbTx. `variant()`
+// pipeline (handler-context.ts) that's the handler's open DbTx. `variant()`
 // then holds that transaction open across a full render (decode/resize/
 // encode) plus the storage read+write, not just the fetchOne/exists checks.
 // On a later rollback in the same handler, a variant already written to

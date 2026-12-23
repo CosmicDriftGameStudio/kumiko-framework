@@ -11,9 +11,10 @@ import { InternalError, type WriteErrorInfo, writeFailure } from "../errors/inde
 import { toWriteErrorInfo } from "../errors/write-error-info.ts";
 
 import { createFallbackLogger } from "../logging/utils.ts";
-import type { BatchCommand, DispatchContext } from "./dispatch-shared.ts";
-import { buildHandlerContext, isMemberResolutionPrincipal } from "./dispatch-shared.ts";
+import type { BatchCommand, DispatchContext } from "./dispatch-context.ts";
+import { isMemberResolutionPrincipal } from "./dispatch-context-helpers.ts";
 import { wrapToKumiko } from "./dispatcher-utils.ts";
+import { buildHandlerContext } from "./handler-context.ts";
 import { runPreHandlerGates } from "./pre-handler-gates.ts";
 import type { WriteOrigin } from "./write-origin.ts";
 import { effectiveWriteOrigin, rootWriteOrigin } from "./write-origin.ts";

@@ -197,7 +197,7 @@ export const TENANT_HEADER_NAME = "X-Tenant";
 // request-id-middleware.ts, before auth, so it reaches public routes
 // (e.g. signup-request) too. Falls back to Accept-Language, then the app's
 // boot-configured defaultLocale, when absent or malformed — see
-// request-locale.ts and dispatch-shared.ts's ctx.locale resolution.
+// request-locale.ts and handler-context.ts's ctx.locale resolution.
 export const LOCALE_HEADER_NAME = "X-Locale";
 
 // Internal-only signal set by buildServer's app.notFound() to mark "no

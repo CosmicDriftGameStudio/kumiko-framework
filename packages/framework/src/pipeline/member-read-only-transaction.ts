@@ -10,7 +10,10 @@ import { MemberReadTimeoutError } from "../errors/classes.ts";
 import { AccessDeniedError, InternalError } from "../errors/index.ts";
 import { memberResolutionReadOnlyDenied } from "../errors/member-resolution.ts";
 
-import { type DispatchContext, resolveDbSource } from "./dispatch-shared.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
+import { resolveDbSource } from "./dispatch-context-helpers.ts";
+
+export const DEFAULT_MEMBER_READ_TIMEOUT_MS = 10_000;
 
 const PG_READ_ONLY_SQLSTATE = "25006";
 const PG_QUERY_CANCELED_SQLSTATE = "57014";

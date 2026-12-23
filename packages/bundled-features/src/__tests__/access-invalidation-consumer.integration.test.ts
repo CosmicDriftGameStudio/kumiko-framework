@@ -16,7 +16,7 @@
 //
 // Every write below MUST go through the real write handlers (never a
 // hand-crafted StoredEvent) — that's what pins the hardcoded event-type
-// literals in system-hooks.ts to their actual bundled-features sources. A
+// literals in access-invalidation-consumer.ts to their actual bundled-features sources. A
 // future "simplification" to synthetic events would silently destroy that
 // guard.
 

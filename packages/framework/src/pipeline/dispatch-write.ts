@@ -14,16 +14,8 @@ import { disposeRemovedFileRefs } from "../files/dispose-removed-file-refs.ts";
 import { loadSaveFileRefs } from "../files/load-save-file-refs.ts";
 import { CACHE_SYNC_TOPICS, type TenantConfigSyncMessage } from "../redis/cache-sync-topics.ts";
 import { assertNoSecretLeak } from "../secrets/leak-guard.ts";
-import type { DispatchContext, WriteOrigin } from "./dispatch-shared.ts";
-import {
-  buildHandlerContext,
-  CONFIG_WRITE_RESET_TYPE,
-  CONFIG_WRITE_SET_TYPE,
-  isMemberResolutionPrincipal,
-  resolveDbSource,
-  runHandlerInstrumented,
-  TENANT_TIMEZONE_CONFIG_KEY,
-} from "./dispatch-shared.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
+import { isMemberResolutionPrincipal, resolveDbSource } from "./dispatch-context-helpers.ts";
 import {
   type AfterCommitHook,
   describeShape,
@@ -31,7 +23,9 @@ import {
   isWriteResultShape,
   wrapToKumiko,
 } from "./dispatcher-utils.ts";
+import { buildHandlerContext } from "./handler-context.ts";
 import { perCommandNestedDenied } from "./handler-context-phase-denials.ts";
+import { runHandlerInstrumented } from "./handler-instrumentation.ts";
 import { runPreHandlerGates } from "./pre-handler-gates.ts";
 import {
   type ConsumedReservation,
@@ -40,6 +34,12 @@ import {
   nestedPreTransactionDenial,
 } from "./pre-transaction-reservations.ts";
 import { runProjections } from "./projections-runner.ts";
+import {
+  CONFIG_WRITE_RESET_TYPE,
+  CONFIG_WRITE_SET_TYPE,
+  TENANT_TIMEZONE_CONFIG_KEY,
+} from "./tenant-timezone-config-key.ts";
+import type { WriteOrigin } from "./write-origin.ts";
 import { guardAutoTransitions, resolveTransitionGuardDb } from "./write-transition-guard.ts";
 
 // A successful config:write:set/reset returns { key, scope, ... } — see
@@ -50,7 +50,7 @@ function isConfigWriteResult(data: unknown): data is { key: string; scope?: stri
   return typeof data.key === "string";
 }
 
-// dispatch-shared.ts caches the resolved tenant:config:timezone
+// handler-context.ts caches the resolved tenant:config:timezone
 // value per tenant. A successful write to that key must drop the stale
 // entry — tenant/user scope only affects the writing tenant, system scope
 // changes the fallback every tenant without an override reads, so the
@@ -186,7 +186,7 @@ export async function executeWrite(
   tx: DbTx | undefined,
   afterCommitHooks: AfterCommitHook[],
 ): Promise<WriteResult> {
-  return runHandlerInstrumented(ctx, type, "write", user, () =>
+  return runHandlerInstrumented(ctx, { type, operation: "write", user }, () =>
     executeWriteInner(ctx, type, payload, user, origin, tx, afterCommitHooks),
   );
 }

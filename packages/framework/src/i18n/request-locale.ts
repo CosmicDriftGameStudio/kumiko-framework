@@ -96,7 +96,7 @@ export function rankPreferredLocales(options: {
  * Request-layer resolution: an explicit, validated X-Locale header wins;
  * otherwise the best Accept-Language tag; otherwise undefined — no signal
  * from this request, callers fall back further (the app's boot-configured
- * defaultLocale, then DEFAULT_LOCALE — see dispatch-shared.ts).
+ * defaultLocale, then DEFAULT_LOCALE — see handler-context.ts).
  */
 export function resolveHeaderLocale(options: {
   readonly headerLocale?: string;

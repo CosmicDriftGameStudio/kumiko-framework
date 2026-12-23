@@ -216,7 +216,7 @@ export function buildRegistryFacade(state: RegistryState): Registry {
     },
 
     // Search-Payload-Extension contributors for an entity. Used by
-    // `buildSearchDocument` in system-hooks.ts to enrich the indexed payload.
+    // `buildSearchDocument` in search-document.ts to enrich the indexed payload.
     // `effectiveFeatures` filters out contributors owned by feature-toggle-
     // disabled features (parallel to getEntityPostQueryHooks etc.).
     getSearchPayloadExtensions(

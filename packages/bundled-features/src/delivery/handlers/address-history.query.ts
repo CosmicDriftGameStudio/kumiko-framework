@@ -1,7 +1,8 @@
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { access, defineQueryHandler, hasAccess } from "@cosmicdrift/kumiko-framework/engine";
+import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { readableTenants } from "../readable-tenants.ts";
 import { deliveryAttemptsTable, notificationAddressBlocksTable } from "../tables.ts";
 import { type DeliveryLogRow, loadDisplayNames, toClientRow } from "./log.query.ts";
 
@@ -25,14 +26,12 @@ export function createAddressHistoryQuery(roles: readonly string[]) {
       "Returns the state of one mail address (reachable or blocked since when) with its shortened address from the latest attempt, for the caller's tenant or across all tenants for a SystemAdmin. Answers also when the log holds no attempt for the address any more; the attempts themselves come from the log query.",
     systemScope: true,
     handler: async (query, ctx) => {
-      const isSystemAdmin = hasAccess(query.user, { roles: access.systemAdmin });
-      const db = isSystemAdmin
-        ? ctx.systemDb.acknowledgeCrossTenant(
-            "SystemAdmin reads the state of a mail address across all tenants",
-          )
-        : ctx.systemDb.scopedTo(query.user.tenantId);
       const addressHash = query.payload.id;
-      const tenantFilter = isSystemAdmin ? {} : { tenantId: query.user.tenantId };
+      const { db, tenantFilter } = readableTenants(
+        query.user,
+        ctx.systemDb,
+        "SystemAdmin reads the state of a mail address across all tenants",
+      );
 
       const blocks = await selectMany<BlockRow>(
         db,

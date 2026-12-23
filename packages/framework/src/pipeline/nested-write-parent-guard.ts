@@ -5,8 +5,8 @@ import { createTenantDb, hasTenantColumn } from "../db/tenant-db.ts";
 import { checkWriteFieldOwnership } from "../engine/field-access.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 import { AccessDeniedError, FrameworkReasons, writeFailure } from "../errors/index.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
 import { getTable, resolveDbSource } from "./dispatch-context-helpers.ts";
-import type { DispatchContext } from "./dispatch-shared.ts";
 
 function isForeignTenantParentRow(
   parentRow: Readonly<Record<string, unknown>>,

@@ -1,3 +1,4 @@
+import { findKey } from "../../utils/find-key.ts";
 import { isFileField } from "../field-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
@@ -52,9 +53,7 @@ export function validateStreamRetention(
         message: `${subject} but has systemStream or idType "serial". The row cleanup matches rows to streams by tenant and uuid id.`,
       });
     }
-    const fileFieldName = Object.entries(entity.fields).find(([, field]) =>
-      isFileField(field),
-    )?.[0];
+    const fileFieldName = findKey(entity.fields, isFileField);
     if (fileFieldName !== undefined) {
       throw bootRuleError(ENTITY_DECLARATION_RULES.streamRetentionFileField, {
         message: `${subject} but field "${fileFieldName}" holds files. Pruning would leave the file bytes behind.`,

@@ -230,7 +230,7 @@ describe("read step runs", () => {
 });
 
 describe("read steps in a systemScope handler", () => {
-  // Mirrors createSystemScopedDbGuard (pipeline/dispatch-shared.ts) — a
+  // Mirrors createSystemScopedDbGuard (pipeline/dispatch-context-helpers.ts) — a
   // systemScope() handler's ctx.db is a Proxy that throws on first touch.
   const throwingDb = new Proxy({} as TenantDb, {
     get(_target, prop) {

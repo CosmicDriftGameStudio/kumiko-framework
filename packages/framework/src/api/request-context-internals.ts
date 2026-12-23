@@ -44,7 +44,7 @@ export type RequestContextData = {
   // Client-declared active UI locale (BCP-47), resolved once from
   // X-Locale / Accept-Language by requestIdMiddleware — see
   // request-locale.ts. Undefined when neither header carried a valid tag;
-  // callers fall back further (dispatch-shared.ts's ctx.locale chain).
+  // callers fall back further (handler-context.ts's ctx.locale chain).
   readonly locale?: string;
   // Attribution of the currently executing scope: the feature that
   // owns it and the qualified name of the handler / MSP-consumer / job

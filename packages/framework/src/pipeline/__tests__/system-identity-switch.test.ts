@@ -340,7 +340,7 @@ describe("createGatedProjectionReader", () => {
 
 type Reporting = Parameters<typeof createGatedIdentitySwitch>[4];
 
-// Mirrors the ctx dispatch-shared.ts's buildHandlerContext hands to a handler with/without a grant.
+// Mirrors the ctx handler-context.ts's buildHandlerContext hands to a handler with/without a grant.
 function handlerContext(hasGrant: boolean, reporting?: Reporting) {
   const mocks = makeUngated();
   const gated = createGatedIdentitySwitch(

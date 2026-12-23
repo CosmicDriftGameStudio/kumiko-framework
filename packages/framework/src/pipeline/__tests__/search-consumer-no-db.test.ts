@@ -10,7 +10,7 @@ import type { TenantId } from "../../engine/types/identifiers.ts";
 import type { StoredEvent } from "../../event-store/index.ts";
 import { createInMemorySearchAdapter } from "../../search/in-memory-adapter.ts";
 import type { SearchAdapter } from "../../search/types.ts";
-import { createSearchEventConsumer } from "../system-hooks.ts";
+import { createSearchEventConsumer } from "../search-consumer.ts";
 
 const noteEntity = createEntity({
   name: "note",

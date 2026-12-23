@@ -13,6 +13,7 @@ import { createTenantFileContext } from "../files/file-handle.ts";
 import type { Lifecycle } from "../lifecycle/index.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import type { ObservabilityProvider } from "../observability/index.ts";
+import { createAccessInvalidationEventConsumer } from "../pipeline/access-invalidation-consumer.ts";
 import {
   catchUpEventTypesOf,
   createCatchUpJobEventConsumer,
@@ -23,6 +24,10 @@ import {
   type EventDispatcher,
 } from "../pipeline/event-dispatcher.ts";
 import { createJobTriggerEventConsumer } from "../pipeline/job-trigger-consumer.ts";
+import {
+  createSearchIndexedPublisher,
+  createSseBroadcastEventConsumer,
+} from "../pipeline/live-signal-consumer.ts";
 import { pushSourceChanged } from "../pipeline/live-sources.ts";
 import {
   createCrossTenantApplyReporter,
@@ -31,12 +36,7 @@ import {
 } from "../pipeline/msp-cross-tenant.ts";
 import { createMultiStreamApplyContext } from "../pipeline/multi-stream-apply-context.ts";
 import { catchUpJobsOf } from "../pipeline/registry-consumer-names.ts";
-import {
-  createAccessInvalidationEventConsumer,
-  createSearchEventConsumer,
-  createSearchIndexedPublisher,
-  createSseBroadcastEventConsumer,
-} from "../pipeline/system-hooks.ts";
+import { createSearchEventConsumer } from "../pipeline/search-consumer.ts";
 import type { ResolvedCacheSyncBus } from "../redis/cache-sync-bus.ts";
 import { deriveSearchAdapterConfig } from "../search/derive-search-adapter-config.ts";
 import type { SearchAdapter } from "../search/types.ts";

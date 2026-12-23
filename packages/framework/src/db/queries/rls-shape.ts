@@ -13,13 +13,13 @@ export type RowLevelSecurityShape = {
   })[];
 };
 
-const COMMAND_BY_CODE = {
-  "*": "ALL",
-  r: "SELECT",
-  a: "INSERT",
-  w: "UPDATE",
-  d: "DELETE",
-} as const;
+const COMMAND_BY_CODE: ReadonlyMap<string, RowLevelSecurityPolicy["command"]> = new Map([
+  ["*", "ALL"],
+  ["r", "SELECT"],
+  ["a", "INSERT"],
+  ["w", "UPDATE"],
+  ["d", "DELETE"],
+]);
 
 type ShapeRow = {
   relname: string;
@@ -32,7 +32,7 @@ type ShapeRow = {
 };
 
 function commandOf(code: string): RowLevelSecurityPolicy["command"] {
-  const command = Object.entries(COMMAND_BY_CODE).find(([key]) => key === code)?.[1];
+  const command = COMMAND_BY_CODE.get(code);
   // Fail closed: a policy command this check does not know cannot be judged harmless.
   if (command === undefined) throw new Error(`unknown pg_policy.polcmd code "${code}"`);
   return command;

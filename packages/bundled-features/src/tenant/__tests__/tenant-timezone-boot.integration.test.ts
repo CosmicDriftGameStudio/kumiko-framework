@@ -1,4 +1,4 @@
-// Regression guard: dispatch-shared.ts hardcodes the literal
+// Regression guard: tenant-timezone-config-key.ts hardcodes the literal
 // "tenant:config:timezone" (TENANT_TIMEZONE_CONFIG_KEY) since framework/pipeline
 // can't import the bundled `tenant` feature. tz-resolution.integration.test.ts
 // exercises that literal against a standalone probe feature, which can't see a
@@ -66,7 +66,7 @@ describe("ctx.tz.tenant against the real tenant feature", () => {
   });
 });
 
-// dispatch-shared.ts now caches the resolved tenant:config:timezone
+// handler-context.ts now caches the resolved tenant:config:timezone
 // value per tenant instead of resolving it on every dispatch. These tests
 // prove the cache is actually consulted (config() isn't re-invoked on a
 // repeat read) and that config:write:set/reset correctly invalidate it —
@@ -82,7 +82,7 @@ describe("tenant:config:timezone dispatch cache", () => {
       extraContext: ({ registry }) => {
         const realFactory = createConfigAccessorFactory(registry, resolver);
         // Counts calls through the config accessor — a cache hit in
-        // dispatch-shared.ts's buildHandlerContext never reaches this
+        // handler-context.ts's buildHandlerContext never reaches this
         // wrapper, so the count is a direct proxy for "did we re-resolve
         // tenant:config:timezone instead of serving it from cache".
         const countingFactory: typeof realFactory = (args) => {

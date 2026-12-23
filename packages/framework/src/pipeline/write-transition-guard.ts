@@ -7,8 +7,8 @@ import { toSnakeCase } from "../db/table-builder.ts";
 import { tenantDbRunner } from "../db/tenant-db-runner.ts";
 import { defineTransitions, guardTransition } from "../engine/state-machine.ts";
 import type { HandlerContext } from "../engine/types/index.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
 import { getTable } from "./dispatch-context-helpers.ts";
-import type { DispatchContext } from "./dispatch-shared.ts";
 
 function getTransitions(
   ctx: DispatchContext,

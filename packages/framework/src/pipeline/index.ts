@@ -43,6 +43,7 @@ export { createIdempotencyGuard } from "./idempotency.ts";
 export { assertIrreversibleOperationAllowed } from "./irreversible-operation-gate.ts";
 export type { SystemHooks } from "./lifecycle-pipeline.ts";
 export { createLifecycleHooks } from "./lifecycle-pipeline.ts";
+export { SSE_BROADCAST_CONSUMER_NAME } from "./live-signal-consumer.ts";
 export { createLiveSources } from "./live-sources.ts";
 export { rebuildMultiStreamProjection } from "./msp-rebuild.ts";
 export type { MultiStreamApplyContext } from "./multi-stream-apply-context.ts";
@@ -59,8 +60,5 @@ export {
   projectionStateTable,
 } from "./projection-state.ts";
 export { runProjectionsForEvent } from "./projections-runner.ts";
-export {
-  SEARCH_CONSUMER_NAME,
-  SSE_BROADCAST_CONSUMER_NAME,
-} from "./system-hooks.ts";
+export { SEARCH_CONSUMER_NAME } from "./search-consumer.ts";
 export { TENANT_TIMEZONE_CONFIG_KEY } from "./tenant-timezone-config-key.ts";

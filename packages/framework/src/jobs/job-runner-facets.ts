@@ -165,7 +165,7 @@ export function buildJobServiceFacets(
   const { context, registry } = scope;
   const { input, systemUser, reportEscapeHatch } = facetInput;
   const { tenantId } = input;
-  // Mirror dispatch-shared.ts buildHandlerContext: ctx.services.files must resolve
+  // Mirror handler-context.ts buildHandlerContext: ctx.services.files must resolve
   // through the same _fileProviderResolver for jobs as for write-handlers,
   // otherwise event-triggered jobs silently get an unresolved ctx.services.files.
   const fileResolver = context._fileProviderResolver;
@@ -226,7 +226,7 @@ export function buildJobServiceFacets(
           return auditedAccessor;
         }
       : undefined;
-  // Mirror dispatch-shared.ts: ctx.services.derivatives needs files+db, same
+  // Mirror handler-context.ts: ctx.services.derivatives needs files+db, same
   // tenant-scoped db the config accessor above uses.
   const derivatives =
     files && tenantScopedDb

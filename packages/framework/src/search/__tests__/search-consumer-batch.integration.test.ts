@@ -11,7 +11,7 @@ import * as z from "zod";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import type { ConsumerStateRow, StoredEventRow } from "../../pipeline/event-dispatcher-delivery.ts";
 import { deliverEvents } from "../../pipeline/event-dispatcher-delivery.ts";
-import { createSearchEventConsumer } from "../../pipeline/system-hooks.ts";
+import { createSearchEventConsumer } from "../../pipeline/search-consumer.ts";
 import { createMeilisearchAdapter, listIndexUids } from "../meilisearch-adapter.ts";
 import { meilisearchTenantIndex } from "../meilisearch-adapter-internals.ts";
 
