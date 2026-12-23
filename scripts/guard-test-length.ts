@@ -13,7 +13,7 @@
 
 import { join } from "node:path";
 import { gitEnv } from "@cosmicdrift/kumiko-guards";
-import { Node, Project, type SourceFile } from "ts-morph";
+import { type Identifier, Node, Project, type SourceFile, SyntaxKind } from "ts-morph";
 import {
   canonicalCalleeText,
   declarationBaseCallee,
@@ -54,10 +54,27 @@ function unwrap(node: Node | undefined): Node | undefined {
 
 function tableRows(sf: SourceFile, table: Node | undefined): number {
   const rows = unwrap(table);
-  const literal = Node.isIdentifier(rows)
-    ? unwrap(sf.getVariableDeclaration(rows.getText())?.getInitializer())
-    : rows;
-  return Node.isArrayLiteralExpression(literal) ? literal.getElements().length : UNREADABLE_TABLE_ROWS;
+  if (!Node.isIdentifier(rows)) return literalRows(rows);
+  const declared = sf.getVariableDeclaration(rows.getText());
+  if (declared) return literalRows(unwrap(declared.getInitializer()));
+  return rowsOfHelperCalls(sf, rows) ?? UNREADABLE_TABLE_ROWS;
+}
+
+function literalRows(rows: Node | undefined): number {
+  return Node.isArrayLiteralExpression(rows) ? rows.getElements().length : UNREADABLE_TABLE_ROWS;
+}
+
+/** `test.each(rows)` inside a helper of the same file: the rows stand where the helper is called. */
+function rowsOfHelperCalls(sf: SourceFile, rows: Identifier): number | undefined {
+  for (const helper of sf.getFunctions()) {
+    const position = helper.getParameters().findIndex((parameter) => parameter.getName() === rows.getText());
+    if (position < 0 || !rows.getAncestors().includes(helper)) continue;
+    return sf
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((call) => call.getExpression().getText() === helper.getName())
+      .reduce((sum, call) => sum + literalRows(unwrap(call.getArguments()[position])), 0);
+  }
+  return undefined;
 }
 
 function countCases(sf: SourceFile): number {
