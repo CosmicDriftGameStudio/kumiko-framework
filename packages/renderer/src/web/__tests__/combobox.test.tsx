@@ -150,7 +150,7 @@ describe("ComboboxInput (Tier 2.1c)", () => {
 
   test("remote-mode: loading=true shows 'Loading…' in the empty state", async () => {
     renderSingle({ options: [], onSearchChange: () => {}, loading: true, defaultOpen: true });
-    expect(await screen.findByText("Loading…")).toBeTruthy();
+    await screen.findByText("Loading…");
   });
 
   test("hasError: Trigger hat aria-invalid=true", () => {
