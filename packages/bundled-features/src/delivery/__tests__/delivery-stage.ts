@@ -7,6 +7,7 @@ import {
   type FeatureDefinition,
   type JobContext,
   type NotificationCatalogEntry,
+  type NotifyJobDispatcher,
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -60,8 +61,9 @@ import {
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
 } from "../tables.ts";
-import { createDeliveryTestContext } from "../testing.ts";
+import { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
+import { createUnsubscribeRoutes } from "../unsubscribe.ts";
 import {
   createDeliveryJobContext,
   createRecordingJobRunner,
@@ -231,6 +233,7 @@ export const leaveTenant = (stack: TestStack, { id: userId, tenantId }: Person) 
 
 export type AttemptRow = {
   readonly id: string;
+  readonly channel: string;
   readonly status: string;
   readonly error: string | null;
   readonly recipientAddress: string | null;
@@ -241,15 +244,39 @@ export type AttemptRow = {
 export const outcomeOfAttempt = ({ status, error }: Pick<AttemptRow, "status" | "error">) =>
   error === null ? status : `${status}:${error}`;
 
+export const mailAddressOf = (userId: string) => `${userId}@mail.test`;
+
+export const UNSUBSCRIBE_SECRET = "fake fake fake fake unsubscribe key";
+
+export const configureStageBlindIndexKey = () =>
+  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
+
+type StackDeps = Parameters<typeof createDeliveryTestContext>[0];
+
 type SuiteOptions = {
   readonly features?: readonly FeatureDefinition[];
   /** Replaces the mail channel that writes to `transport`. */
   readonly mailChannel?: FeatureDefinition;
+  /** Replaces both channels. */
+  readonly channels?: readonly FeatureDefinition[];
+  /** The address of a person, `<id>@mail.test` by default. */
+  readonly resolveEmail?: (userId: string) => Promise<string>;
   readonly withUsers?: boolean;
   readonly collectedMailHours?: readonly number[];
+  /** Further options of the delivery feature. */
+  readonly delivery?: Parameters<typeof createDeliveryFeature>[0];
   readonly defaultLocale?: string;
+  /** Connections in each database pool, for tests that use all of them up. */
+  readonly poolMax?: number;
   /** Runs the jobs through the real job runner instead of recording them. */
   readonly realJobs?: boolean;
+  /**
+   * Which job runner `ctx.notify` finds on the stack instead of the recording one. With "none"
+   * every channel sends while `notify` runs, with "enqueueOnly" the jobs stay in the queue.
+   */
+  readonly jobs?: "none" | "enqueueOnly" | "worker";
+  /** Further options of the delivery service. */
+  readonly service?: (deps: StackDeps) => CreateDeliveryTestContextOptions;
 };
 
 const DEFAULT_SETTINGS: {
@@ -265,6 +292,7 @@ const DEFAULT_SETTINGS: {
 export function deliverySuite(options: SuiteOptions = {}) {
   const { collectedMailHours, defaultLocale } = options;
   const locale = defaultLocale !== undefined && { defaultLocale };
+  const worker = options.realJobs || options.jobs === "worker";
   const cipher = createTestEnvelopeCipher();
   const transport = createInMemoryTransport();
   const queued: DispatchedJob[] = [];
@@ -275,28 +303,39 @@ export function deliverySuite(options: SuiteOptions = {}) {
   let configFor: (tenantId: TenantId) => ConfigAccessor;
 
   const stack = setupTestStackForSuite(() => {
-    configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
+    configureStageBlindIndexKey();
     return {
       features: [
         createConfigFeature(),
         ...(options.withUsers === false ? [] : [createUserFeature()]),
         createTenantFeature(),
-        ...(options.realJobs ? [createJobsFeature()] : []),
-        createDeliveryFeature(collectedMailHours === undefined ? {} : { collectedMailHours }),
-        createChannelInAppFeature(),
-        options.mailChannel ??
-          createPlainFallbackEmailFeature({
-            transport,
-            resolveEmail: async (userId: string) => `${userId}@mail.test`,
-          }),
+        ...(worker ? [createJobsFeature()] : []),
+        createDeliveryFeature({
+          ...options.delivery,
+          ...(collectedMailHours !== undefined && { collectedMailHours }),
+        }),
+        ...(options.channels ?? [
+          createChannelInAppFeature(),
+          options.mailChannel ??
+            createPlainFallbackEmailFeature({
+              transport,
+              resolveEmail: options.resolveEmail ?? (async (userId) => mailAddressOf(userId)),
+            }),
+        ]),
         ...authMailRendererFeatures(),
         kinds,
         ...(options.features ?? []),
       ],
       ...locale,
-      ...(options.realJobs && {
+      ...(options.poolMax !== undefined && {
+        dbPoolMax: options.poolMax,
+        outsideTransactionPoolMax: options.poolMax,
+      }),
+      ...(options.jobs === "enqueueOnly" && { jobs: {} }),
+      ...(worker && {
         jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("delivery") },
       }),
+      extraRoutes: [...createUnsubscribeRoutes({ secret: UNSUBSCRIBE_SECRET })],
       extraContext: (deps) => {
         const configResolver = createConfigResolver();
         const configAccessorFactory = createConfigAccessorFactory(deps.registry, configResolver);
@@ -309,14 +348,19 @@ export function deliverySuite(options: SuiteOptions = {}) {
           dispatch: async (name: string, payload: Row) =>
             (await stack.jobRunner?.dispatch(name, payload)) ?? "none",
         };
+        const serviceOptions = options.service?.(deps);
         const context = createDeliveryTestContext(deps, {
           tenantConfigFor: configFor,
-          jobRunner: (options.realJobs ? throughRunner : createRecordingJobRunner(queued)) as never, // @cast-boundary test-seam — the service only calls dispatch()
+          ...(options.jobs === undefined && {
+            jobRunner: (options.realJobs
+              ? throughRunner
+              : createRecordingJobRunner(queued)) as never, // @cast-boundary test-seam — the service only calls dispatch()
+          }),
           idempotencyRedis: deps.redis,
           isChannelKilled,
           addressCipher: cipher,
           unsubscribeLinks: {
-            secret: "fake fake fake fake unsubscribe key",
+            secret: UNSUBSCRIBE_SECRET,
             baseUrl: "https://app.test",
             tenantOrigin: async () => settings.tenantOrigin,
             // A getter: a test may take the address away.
@@ -325,9 +369,15 @@ export function deliverySuite(options: SuiteOptions = {}) {
             },
           },
           ...locale,
+          ...serviceOptions,
         });
         service = scopedForTest(context.deliveryService);
-        return { ...context, configResolver, configAccessorFactory };
+        return {
+          ...context,
+          configResolver,
+          configAccessorFactory,
+          ...(serviceOptions?.secrets && { secrets: serviceOptions.secrets }),
+        };
       },
     };
   });
@@ -337,18 +387,28 @@ export function deliverySuite(options: SuiteOptions = {}) {
     setSystemTime();
     Object.assign(settings, DEFAULT_SETTINGS);
     transport.failNext = null;
+    queued.length = 0;
   });
   afterAll(resetBlindIndexKeyForTests);
 
-  type JobOptions = { readonly cipher?: EnvelopeCipher; readonly zone?: string };
+  type JobOptions = {
+    readonly cipher?: EnvelopeCipher;
+    readonly zone?: string;
+    readonly canDefer?: boolean;
+    readonly onDefer?: (delayMs: number) => void;
+  };
 
-  function jobContext(tenantId: TenantId, job: JobOptions = {}): JobContext {
+  function jobContext(
+    tenantId: TenantId,
+    { cipher: jobCipher = cipher, zone = "Europe/Berlin", ...deferral }: JobOptions = {},
+  ): JobContext {
     const systemUser = createSystemUser(tenantId);
     return {
       ...createDeliveryJobContext({
         stack,
         tenantId,
-        cipher: job.cipher ?? cipher,
+        cipher: jobCipher,
+        ...deferral,
         ...locale,
         extensions: { [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: isChannelKilled },
       }),
@@ -356,7 +416,7 @@ export function deliverySuite(options: SuiteOptions = {}) {
       config: configFor(tenantId),
       // Reads Date.now() so setSystemTime moves the tenant clock too.
       tz: createTzContext({
-        tenant: job.zone ?? "Europe/Berlin",
+        tenant: zone,
         clock: { now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()) },
       }),
       notify: (type: string, message: Parameters<DeliveryService["notify"]>[1]) =>
@@ -376,6 +436,14 @@ export function deliverySuite(options: SuiteOptions = {}) {
     return jobs.length;
   }
 
+  /** What app code sends in the name of the tenant. */
+  const send = (
+    tenantId: TenantId,
+    type: string,
+    message: Parameters<DeliveryService["notify"]>[1],
+    dispatcher?: NotifyJobDispatcher,
+  ) => service.notify(type, message, createSystemUser(tenantId), tenantId, dispatcher);
+
   type Message = {
     readonly type?: string;
     readonly at?: Date;
@@ -391,7 +459,7 @@ export function deliverySuite(options: SuiteOptions = {}) {
   ) {
     setSystemTime(at);
     queued.length = 0;
-    await service.notify(type, { to, data, ...message }, createSystemUser(tenantId), tenantId);
+    await send(tenantId, type, { to, data, ...message });
     return takeSendJobs().filter((job) => job["channelName"] === "email");
   }
 
@@ -443,7 +511,7 @@ export function deliverySuite(options: SuiteOptions = {}) {
   }
 
   const mailsTo = ({ id }: { readonly id: string }) =>
-    transport.sent.filter((mail) => mail.to === `${id}@mail.test`);
+    transport.sent.filter((mail) => mail.to === mailAddressOf(id));
   const waiting = ({ id }: { readonly id: string }) =>
     selectMany<{ content: string; deliveryAttemptId: string; mailKey: string | null }>(
       stack.db,
@@ -459,8 +527,19 @@ export function deliverySuite(options: SuiteOptions = {}) {
       { orderBy: { col: "createdAt", direction: "asc" } },
     );
 
+  /** The log rows of the tenant as "email sent" or "email skipped:expired", sorted. */
+  async function logOf(tenantId: TenantId, where: Row = {}): Promise<string[]> {
+    const rows = await selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, {
+      tenantId,
+      ...where,
+    });
+    return rows.map((row) => `${row.channel} ${outcomeOfAttempt(row)}`).sort();
+  }
+
   return {
     stack,
+    send,
+    logOf,
     cipher,
     transport,
     settings,

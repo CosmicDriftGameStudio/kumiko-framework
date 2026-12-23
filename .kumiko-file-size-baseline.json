@@ -1,7 +1,6 @@
 {
   "format": 1,
   "perFile": {
-    "packages/bundled-features/src/delivery/__tests__/delivery.integration.test.ts": 2108,
     "packages/framework/src/engine/__tests__/engine.test.ts": 1602,
     "packages/framework/src/jobs/__tests__/jobs.integration.test.ts": 1565,
     "packages/renderer/src/primitives.tsx": 1344,

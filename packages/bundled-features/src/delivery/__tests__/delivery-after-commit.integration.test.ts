@@ -1,56 +1,41 @@
-// ctx.notify in a write handler must not touch the app pool while the handler's
-// transaction holds a slot (pool exhaustion deadlock) and must not outlive a
-// rolled-back write. Deferred delivery runs after commit; immediate: true runs
-// inside the write on the outside-tx pool.
+// ctx.notify in a write handler must not touch the app pool while the transaction of the handler
+// holds a connection (deadlock once the pool is used up) and must not outlive a rolled-back write.
+// Delivery runs after the commit; with `immediate` inside the write, on the pool for work outside
+// the transaction.
 
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createSystemUser,
   defineFeature,
-  defineWriteHandler,
-  type NotifyFn,
   type NotifyResult,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  expectSuccess,
-  setupTestStackForSuite,
-  waitFor,
-} from "@cosmicdrift/kumiko-testing/helpers";
+import { outcomeOf, probeWriteHandler, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { storedTenant } from "../../__tests__/account-stage.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
-import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
-import { createDeliveryFeature } from "../feature.ts";
-import { createDeliveryTestContext } from "../testing.ts";
+import { DELIVERY_ATTEMPT_AGGREGATE_TYPE, DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
+import { adminOf, deliverySuite } from "./delivery-stage.ts";
 
 const POOL_MAX = 2;
-const TENANT_ID = "00000000-0000-4000-8000-000000000001";
-const tenantUsers = [10, 11, 12].map((id) => createTestUser({ id, roles: ["User"] }));
-const caller = TestUsers.admin;
+const NOTIFY = "app:write:notify";
 
-function createBarrier(parties: number): () => Promise<void> {
+/** Holds every caller until as many arrived as the pool has connections. */
+function createBarrier(): () => Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
   let arrived = 0;
-  let release!: () => void;
-  const allArrived = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   return () => {
     arrived += 1;
-    if (arrived === parties) release();
-    return allArrived;
+    if (arrived === POOL_MAX) resolve();
+    return promise;
   };
 }
+let waitForAllWrites = createBarrier();
 
-let waitForAllWrites = createBarrier(POOL_MAX);
 const queuedSends: string[] = [];
-
-const queuedChannelFeature = defineFeature("queued-probe", (r) => {
+const queuedChannel = defineFeature("queued-probe", (r) => {
   r.requires({ features: ["delivery"] });
   r.applyExtension({
     name: DELIVERY_CHANNEL_EXTENSION,
@@ -63,224 +48,113 @@ const queuedChannelFeature = defineFeature("queued-probe", (r) => {
   });
 });
 
-const probeFeature = defineFeature("after-commit-probe", (r) => {
+const appFeature = defineFeature("app", (r) => {
   r.requires({ features: ["delivery"] });
+  const call = z.object({
+    broadcastTo: z.string().optional(),
+    route: z.object({ queuedProbe: z.string() }).optional(),
+    immediate: z.boolean().optional(),
+    failAfterNotify: z.boolean().optional(),
+    holdTransaction: z.boolean().optional(),
+  });
   r.writeHandler(
-    defineWriteHandler({
-      name: "broadcast",
-      schema: z.object({
-        type: z.string(),
-        immediate: z.boolean().optional(),
-        failAfterNotify: z.boolean().optional(),
-        holdTransaction: z.boolean().optional(),
-        toTenant: z.string().optional(),
-      }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      handler: async (event, ctx) => {
-        if (event.payload.holdTransaction) await waitForAllWrites();
-        const notify = ctx.notify as NotifyFn;
-        const result = await notify(event.payload.type, {
-          to: { tenant: event.payload.toTenant ?? TENANT_ID },
-          data: { title: event.payload.type },
-          ...(event.payload.immediate && { immediate: true }),
-        });
-        if (event.payload.failAfterNotify) throw new Error("handler failed after notify");
-        return { isSuccess: true, data: result };
-      },
-    }),
-  );
-  r.writeHandler(
-    defineWriteHandler({
-      name: "notify-route",
-      schema: z.object({ type: z.string(), failAfterNotify: z.boolean() }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      handler: async (event, ctx) => {
-        const notify = ctx.notify as NotifyFn;
-        await notify(event.payload.type, {
-          route: { queuedProbe: event.payload.type },
-          data: { title: event.payload.type },
-        });
-        if (event.payload.failAfterNotify) throw new Error("handler failed after notify");
-        return { isSuccess: true, data: { done: true } };
-      },
+    probeWriteHandler("notify", call, async (ctx, payload) => {
+      const { broadcastTo, route = {}, immediate = false } = payload;
+      if (payload.holdTransaction) await waitForAllWrites();
+      const target = broadcastTo === undefined ? { route } : { to: { tenant: broadcastTo } };
+      const message = { ...target, data: { title: "Maintenance" }, immediate };
+      const result = await ctx.notify?.("app:notify:maintenance", message);
+      if (payload.failAfterNotify) throw new Error("handler failed after notify");
+      return result;
     }),
   );
 });
 
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    createConfigFeature(),
-    createTenantFeature(),
-    createDeliveryFeature(),
-    createChannelInAppFeature(),
-    queuedChannelFeature,
-    probeFeature,
-  ],
-  dbPoolMax: POOL_MAX,
-  outsideTransactionPoolMax: POOL_MAX,
-  jobs: { consumerLane: "worker" },
-  extraContext: (deps) =>
-    createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-}));
-
-beforeAll(async () => {
-  await stack.http.writeOk(
-    "tenant:write:create",
-    { key: "test", name: "Test Tenant" },
-    TestUsers.systemAdmin,
-  );
-  for (const user of tenantUsers) {
-    expectSuccess(
-      await stack.dispatcher.write(
-        "tenant:write:add-member",
-        { userId: user.id, tenantId: TENANT_ID, roles: ["User"] },
-        createSystemUser(TestUsers.systemAdmin.tenantId, ["SystemAdmin"]),
-      ),
-    );
-  }
+const { stack, member } = deliverySuite({
+  poolMax: POOL_MAX,
+  jobs: "worker",
+  channels: [createChannelInAppFeature(), queuedChannel],
+  features: [appFeature],
+  service: () => ({ tenantUserIdsQuery: TenantQueries.resolveUserIds }),
 });
 
-async function inboxTitlesOf(userId: string, type: string): Promise<string[]> {
-  const rows = await selectMany<{ title: string }>(stack.db, inAppMessagesTable, {
-    userId,
-    notificationType: type,
-  });
-  return rows.map((row) => row.title);
+/** A tenant with three members and an admin who is none of them. */
+async function team() {
+  const tenantId = await storedTenant(stack);
+  const members = [];
+  for (const _ of [1, 2, 3]) members.push((await member(undefined, { tenantId })).id);
+  return { tenantId, members: members.sort(), admin: adminOf({ tenantId }) };
 }
+type Team = Awaited<ReturnType<typeof team>>;
 
-async function attemptEventsFor(type: string) {
-  const events = await selectMany<{ payload: unknown }>(stack.db, eventsTable, {
-    aggregateType: "deliveryAttempt",
-  });
-  return events.filter((event) => JSON.stringify(event.payload).includes(type));
+/** The recipient of every message in the app inbox of the tenant, sorted. */
+async function inboxOf({ tenantId }: Team): Promise<string[]> {
+  const rows = await selectMany<{ userId: string }>(stack.db, inAppMessagesTable, { tenantId });
+  return rows.map(({ userId }) => userId).sort();
 }
+const attemptEventsOf = (tenantId: TenantId) =>
+  storedEvents(stack.db, { tenantId, aggregateType: DELIVERY_ATTEMPT_AGGREGATE_TYPE });
 
-describe("ctx.notify in write handlers with an exhausted app pool", () => {
-  test("deferred broadcasts from parallel writes all complete and reach every tenant user", async () => {
-    waitForAllWrites = createBarrier(POOL_MAX);
-    const type = "app:notify:pool-deferred";
-
-    const responses = await Promise.all(
-      Array.from({ length: POOL_MAX }, () =>
-        stack.http.write(
-          "after-commit-probe:write:broadcast",
-          { type, holdTransaction: true },
-          caller,
-        ),
-      ),
-    );
-
-    for (const res of responses) {
-      const body = (await res.json()) as { isSuccess: boolean; data: NotifyResult };
-      expect(body.isSuccess).toBe(true);
-      expect(body.data).toEqual({ kind: "deferred" });
-    }
-    for (const user of tenantUsers) {
-      expect(await inboxTitlesOf(user.id, type)).toEqual(Array(POOL_MAX).fill(type));
-    }
-  });
-
-  test("immediate broadcasts run on the outside-tx pool without hanging", async () => {
-    waitForAllWrites = createBarrier(POOL_MAX);
-    const type = "app:notify:pool-immediate";
-
-    const responses = await Promise.all(
-      Array.from({ length: POOL_MAX }, () =>
-        stack.http.write(
-          "after-commit-probe:write:broadcast",
-          { type, immediate: true, holdTransaction: true },
-          caller,
-        ),
-      ),
-    );
-
-    for (const res of responses) {
-      const body = (await res.json()) as { isSuccess: boolean; data: NotifyResult };
-      expect(body.isSuccess).toBe(true);
-      if (body.data.kind !== "dispatched") throw new Error("immediate notify must be dispatched");
-      expect(body.data.deliveries.map((d) => d.recipientId).sort()).toEqual(
-        tenantUsers.map((user) => user.id).sort(),
-      );
-      expect(body.data.deliveries.every((d) => d.status === "sent")).toBe(true);
-    }
-    for (const user of tenantUsers) {
-      expect(await inboxTitlesOf(user.id, type)).toEqual(Array(POOL_MAX).fill(type));
-    }
-  });
-});
-
-describe("ctx.notify tenant scope", () => {
-  const foreignTenant = "00000000-0000-4000-8000-0000000000ff";
-
+describe("writes that hold every connection of the pool", () => {
   test.each([
-    { mode: "deferred", immediate: false },
-    { mode: "immediate", immediate: true },
-  ])("a $mode broadcast to another tenant fails the write synchronously", async ({ immediate }) => {
-    const type = `app:notify:foreign-${immediate ? "immediate" : "deferred"}`;
-
-    const res = await stack.http.write(
-      "after-commit-probe:write:broadcast",
-      { type, immediate, toTenant: foreignTenant },
-      caller,
+    ["after the commit", false],
+    ["at once", true],
+  ])("all finish and reach everyone %s", async (_title, immediate) => {
+    waitForAllWrites = createBarrier();
+    const own = await team();
+    const call = { broadcastTo: own.tenantId, immediate, holdTransaction: true };
+    const results = await Promise.all(
+      Array.from({ length: POOL_MAX }, () =>
+        stack.http.writeOk<NotifyResult>(NOTIFY, call, own.admin),
+      ),
     );
 
-    expect(res.status).toBe(403);
-    expect(JSON.stringify(await res.json())).toContain("notify_foreign_tenant_broadcast");
-    expect(await attemptEventsFor(type)).toHaveLength(0);
-  });
-
-  test("a broadcast to the caller's own tenant is delivered", async () => {
-    const type = "app:notify:own-tenant";
-
-    await stack.http.writeOk(
-      "after-commit-probe:write:broadcast",
-      { type, toTenant: TENANT_ID },
-      caller,
+    const reached = results.map((result) =>
+      result.kind === "deferred"
+        ? ["deferred"]
+        : result.deliveries.map(({ recipientId, status }) => `${recipientId} ${status}`).sort(),
     );
-
-    for (const user of tenantUsers) {
-      expect(await inboxTitlesOf(user.id, type)).toEqual([type]);
-    }
+    const expected = immediate ? own.members.map((id) => `${id} sent`) : ["deferred"];
+    expect(reached).toEqual(Array.from({ length: POOL_MAX }, () => expected));
+    expect(await inboxOf(own)).toEqual(own.members.flatMap((id) => [id, id]));
   });
 });
 
-describe("ctx.notify and handler rollback", () => {
-  test("a rolled-back write leaves no attempt event or job, a committed one leaves both", async () => {
-    const rolledBackType = "app:notify:rolled-back";
-    const committedType = "app:notify:committed";
-    queuedSends.length = 0;
-
-    const res = await stack.http.write(
-      "after-commit-probe:write:notify-route",
-      { type: rolledBackType, failAfterNotify: true },
-      caller,
-    );
-    expect((await res.json()).isSuccess).toBe(false);
-    await stack.http.writeOk(
-      "after-commit-probe:write:notify-route",
-      { type: committedType, failAfterNotify: false },
-      caller,
-    );
-
-    expect(await attemptEventsFor(rolledBackType)).toHaveLength(0);
-    expect((await attemptEventsFor(committedType)).length).toBeGreaterThan(0);
-    // A job of the rolled-back write was enqueued first, so it would have run by now.
-    await waitFor(() => expect(queuedSends).toContain(committedType));
-    expect(queuedSends).not.toContain(rolledBackType);
-  });
-
-  test("a rolled-back broadcast writes no inbox message", async () => {
-    const type = "app:notify:rolled-back-broadcast";
-
-    const res = await stack.http.write(
-      "after-commit-probe:write:broadcast",
-      { type, failAfterNotify: true },
-      caller,
-    );
-    expect((await res.json()).isSuccess).toBe(false);
-
-    for (const user of tenantUsers) {
-      expect(await inboxTitlesOf(user.id, type)).not.toContain(type);
+test.each([[false], [true]])(
+  "a broadcast to another tenant fails the write itself, immediate %p",
+  async (immediate) => {
+    const own = await team();
+    const foreign = await team();
+    const call = { broadcastTo: foreign.tenantId, immediate };
+    const response = await stack.http.write(NOTIFY, call, own.admin);
+    expect(await outcomeOf(response)).toBe("403 notify_foreign_tenant_broadcast");
+    for (const { tenantId } of [own, foreign]) {
+      expect(await attemptEventsOf(tenantId)).toEqual([]);
     }
-  });
+  },
+);
+
+test("a rolled-back broadcast reaches nobody, the committed one everybody", async () => {
+  const own = await team();
+  const call = { broadcastTo: own.tenantId };
+  const failing = { ...call, failAfterNotify: true };
+  expect((await stack.http.write(NOTIFY, failing, own.admin)).ok).toBe(false);
+  expect(await inboxOf(own)).toEqual([]);
+
+  await stack.http.writeOk(NOTIFY, call, own.admin);
+  expect(await inboxOf(own)).toEqual(own.members);
+});
+
+test("a rolled-back write leaves neither event nor job, a committed one leaves both", async () => {
+  const rolledBack = await team();
+  const committed = await team();
+  const failing = { route: { queuedProbe: "rolled-back" }, failAfterNotify: true };
+  expect((await stack.http.write(NOTIFY, failing, rolledBack.admin)).ok).toBe(false);
+  const call = { route: { queuedProbe: "committed" } };
+  await stack.http.writeOk(NOTIFY, call, committed.admin);
+  await stack.drainJobs();
+
+  expect(await attemptEventsOf(rolledBack.tenantId)).toEqual([]);
+  expect((await attemptEventsOf(committed.tenantId)).length).toBeGreaterThan(0);
+  expect(queuedSends).toEqual(["committed"]);
 });

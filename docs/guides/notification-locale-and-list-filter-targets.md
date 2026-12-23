@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-12-13
-evidence: "packages/bundled-features/src/delivery/template-context.ts; packages/bundled-features/src/delivery/__tests__/delivery-template-locale.integration.test.ts; packages/renderer/src/app/__tests__/row-actions-navigate-filter.test.ts; packages/renderer/src/web/__tests__/row-action-confirm-fields.test.tsx; packages/renderer/src/web/__tests__/param-filter-chip.test.tsx; samples/recipes/screens-nav"
+evidence: "packages/bundled-features/src/delivery/template-context.ts; packages/bundled-features/src/delivery/__tests__/delivery-language.integration.test.ts; packages/renderer/src/app/__tests__/row-actions-navigate-filter.test.ts; packages/renderer/src/web/__tests__/row-action-confirm-fields.test.tsx; packages/renderer/src/web/__tests__/param-filter-chip.test.tsx; samples/recipes/screens-nav"
 ---
 
 # Notification language, filtered targets and row-aware confirm texts
