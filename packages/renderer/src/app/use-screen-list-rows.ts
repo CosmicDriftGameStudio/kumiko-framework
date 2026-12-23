@@ -387,7 +387,10 @@ export function useScreenListRows({
   const pageWithPatchedTotal = useMemo(() => withTotal(data, patch.total), [data, patch.total]);
   // Grouped rows are rebuilt on every render, so only a group refresh counts as a new answer.
   const answerToken = grouped ? aggregates.groupPages.refreshNonce : loadedRows;
-  const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey, !grouped);
+  const rows = useRowDecoration(rowDecoration, loadedRows, answerToken, resetKey, {
+    trackSwaps: !grouped,
+    unshownChanges: patch.unshownChanges,
+  });
 
   const held = grouped ? heldByGroups(aggregates, reloadAll) : patch;
   const { showNewData } = held;

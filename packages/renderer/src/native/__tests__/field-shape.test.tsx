@@ -6,6 +6,7 @@ import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeField } = await import("../field.tsx");
 const { NativeInput } = await import("../input.tsx");
+const { NativeText } = await import("../text.tsx");
 
 afterEach(cleanup);
 
@@ -40,6 +41,17 @@ describe("NativeField as a grouped row", () => {
       "Required",
     );
     expect(screen.queryByText("*")).toBeNull();
+  });
+
+  test("a text beside the control keeps the inset of the row", () => {
+    render(
+      <NativeField id="title" label="Titel">
+        <NativeInput kind="text" id="title" name="title" value="" onChange={noop} />
+        <NativeText variant="small">0 / 100</NativeText>
+      </NativeField>,
+    );
+    const box = screen.getByText("0 / 100").parentElement;
+    expect(box === null ? "" : getComputedStyle(box).paddingLeft).toBe("16px");
   });
 
   test("a changed line stays a row and carries the changed marker beside its name", () => {

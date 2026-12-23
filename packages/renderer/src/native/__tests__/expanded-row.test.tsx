@@ -52,6 +52,9 @@ describe("a native row with a status detail", () => {
       "Operational · 1 of 4 parts affected",
     );
     expect(screen.getByTestId("row-p2").textContent).toBe("ArchiveOperational");
+    // react-native-web: one line is `nowrap`, two lines wrap.
+    const line = screen.getByText("1 of 4 parts affected").parentElement;
+    expect(line === null ? "" : getComputedStyle(line).whiteSpace).not.toBe("nowrap");
   });
 
   test("a muted row does not lift its status detail above the rest", () => {
@@ -167,6 +170,16 @@ describe("an expandable native row", () => {
     await user.click(parts.getByTestId("list-section-down-more"));
     expect(onToggle).toHaveBeenCalledWith("done");
     expect(onLoadMore).toHaveBeenCalledWith("down");
+  });
+
+  test("an inner list without rows sets its empty text off from the card's edge", () => {
+    render(
+      <NativeDataTable
+        {...expandable(true, { rows: [], emptyState: <span>No parts yet</span> })}
+      />,
+    );
+    const box = screen.getByText("No parts yet").parentElement;
+    expect(box === null ? "" : getComputedStyle(box).padding).toBe("16px");
   });
 
   test("the inner list draws a replacement body instead of its rows", () => {

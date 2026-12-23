@@ -20,7 +20,8 @@ const embeddedStyles = createThemedStyles((colors) => {
       ...cardEdgeStyle(colors),
       overflow: "hidden",
     },
-    empty: { padding: 16, fontSize: 15, color: colors.mutedForeground, ...font },
+    emptyBox: { padding: 16, gap: 4 },
+    empty: { fontSize: 15, color: colors.mutedForeground, ...font },
   });
 });
 
@@ -37,9 +38,13 @@ export function EmbeddedRows({
   const styles = useThemedStyles(embeddedStyles);
   const t = useTranslation();
   const { hiding, visibleRows: rows } = useRowHiding(props.rows);
-  const empty = asText(
-    props.emptyState === undefined ? t("kumiko.list.no-entries") : props.emptyState,
-    styles.empty,
+  const empty = (
+    <View style={styles.emptyBox}>
+      {asText(
+        props.emptyState === undefined ? t("kumiko.list.no-entries") : props.emptyState,
+        styles.empty,
+      )}
+    </View>
   );
   const { serverGroups, bodyOverride } = props;
   const drawRows = (shown: DataTableProps["rows"]): ReactNode =>

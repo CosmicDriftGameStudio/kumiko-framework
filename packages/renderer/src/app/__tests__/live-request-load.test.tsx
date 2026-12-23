@@ -315,6 +315,37 @@ describe("live request load: one foreign update of one visible row", () => {
     expect(requestsOf(load)).toBe(2);
   });
 
+  test("a changed record that is no row of the list asks once for every row's decoration again", async () => {
+    const load = newLoad();
+    const feed = createLiveFeed();
+    const dispatcher = countingDispatcher(load, listAnswer);
+    await act(async () => {
+      rtlRender(
+        appShell({
+          load,
+          feed,
+          dispatcher,
+          features: [listSchema],
+          routeScreenId: "shop:order-list",
+          children: <KumikoScreen schema={listSchema} qn="shop:screen:order-list" />,
+        }),
+      );
+    });
+    await advance(SETTLE_MS);
+    clearLoad(load);
+
+    await act(async () => feed.emitUpdate(ENTITY, "elsewhere"));
+    await advance(SETTLE_MS);
+    const decorations = [...load.queries, ...load.batches.flat()].filter((call) =>
+      isPlainObject(call.payload) ? Array.isArray(call.payload["ids"]) : false,
+    );
+    expect(decorations.map((call) => call.payload)).toEqual([
+      expect.objectContaining({ ids: ORDER_ROWS.map((row) => row.id) }),
+    ]);
+    // The ids probe, the decoration, and one batch with every count and total.
+    expect(requestsOf(load)).toBe(3);
+  });
+
   test("projectionDetail, live, with two relatedList sections whose answers do not change", async () => {
     const load = newLoad();
     const feed = createLiveFeed();

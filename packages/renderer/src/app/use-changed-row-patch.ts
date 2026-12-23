@@ -35,6 +35,8 @@ export type ChangedRowPatch = {
   readonly total: number | undefined;
   /** The last quiet comparison failed: shown above the rows until one succeeds or a new answer arrives. */
   readonly error: DispatcherError | null;
+  /** Rises when records outside the shown rows changed (a part of a shown product). */
+  readonly unshownChanges: number;
 };
 
 type ChangedRowPatchInput = {
@@ -80,6 +82,7 @@ export function useChangedRowPatch(input: ChangedRowPatchInput): ChangedRowPatch
   const [newData, setNewData] = useState<NewDataState | null>(null);
   const [totalState, setTotalState] = useState<TotalState | null>(null);
   const [errorState, setErrorState] = useState<ErrorState | null>(null);
+  const [unshownChanges, setUnshownChanges] = useState(0);
 
   const replacements =
     replacementState.fieldsKey === fieldsKey ? replacementState.byId : NO_REPLACEMENTS;
@@ -130,6 +133,7 @@ export function useChangedRowPatch(input: ChangedRowPatchInput): ChangedRowPatch
         setNewData,
         setTotalState,
         setErrorState,
+        setUnshownChanges,
       },
     );
   }, [enabled, liveEntities, subscribeLive, searchesIndex]);
@@ -138,5 +142,5 @@ export function useChangedRowPatch(input: ChangedRowPatchInput): ChangedRowPatch
 
   const error = stillCurrent(errorState, latest)?.error ?? null;
 
-  return { rows: patchedRows, waiting, showNewData: input.reload, total, error };
+  return { rows: patchedRows, waiting, showNewData: input.reload, total, error, unshownChanges };
 }

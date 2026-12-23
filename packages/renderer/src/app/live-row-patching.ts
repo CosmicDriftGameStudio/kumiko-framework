@@ -48,6 +48,7 @@ type PatchTargets = {
   readonly setNewData: Dispatch<SetStateAction<NewDataState | null>>;
   readonly setTotalState: Dispatch<SetStateAction<TotalState | null>>;
   readonly setErrorState: Dispatch<SetStateAction<ErrorState | null>>;
+  readonly setUnshownChanges: Dispatch<SetStateAction<number>>;
 };
 
 type LiveSource = {
@@ -156,6 +157,7 @@ function createRunSink(
     showError: (error) => {
       targets.setErrorState(error === null ? null : { resetKey, answerToken, error });
     },
+    noteUnshownChange: () => targets.setUnshownChanges((count) => count + 1),
     showTotal: (total) => {
       if (total !== undefined) targets.setTotalState({ resetKey, answerToken, total });
     },

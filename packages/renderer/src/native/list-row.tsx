@@ -127,7 +127,8 @@ const rowStyles = createThemedStyles((colors) => {
     },
     ruleAtBottom: { bottom: 0 },
     ruleAtTop: { top: 0 },
-    expansionAction: { alignItems: "flex-start" },
+    // Takes back the button's own gap to the row text, so it lines up with the card above.
+    expansionAction: { alignItems: "flex-start", marginLeft: -8 },
     expansion: {
       backgroundColor: colors.secondary,
       padding: 12,
@@ -176,7 +177,11 @@ function MetaLine({
   const shown = parts.filter((part) => part.text !== "");
   if (shown.length === 0) return null;
   return (
-    <Text numberOfLines={1} style={[styles.meta, struck && styles.textStruck]}>
+    <Text
+      // The status detail is what the row is read for, so it may wrap instead of being cut.
+      numberOfLines={parts.some((part) => part.strong === true && part.text !== "") ? 2 : 1}
+      style={[styles.meta, struck && styles.textStruck]}
+    >
       {shown.map((part, index) => (
         <Text key={part.key}>
           {index > 0 ? " · " : ""}

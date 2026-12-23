@@ -1,4 +1,12 @@
-import { isValidElement, type ReactNode, useContext, useId, useLayoutEffect, useRef } from "react";
+import {
+  Children,
+  isValidElement,
+  type ReactNode,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import {
   MultiSelectCheckboxes,
@@ -26,6 +34,7 @@ import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-
 import { fontFamilyStyle } from "./palette.ts";
 import { useErrorRegistration } from "./scroll-to-first-error.ts";
 import { androidSectionHeading, iosSectionHeading } from "./section-heading.ts";
+import { NativeText } from "./text.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -83,6 +92,7 @@ const fieldStyles = createThemedStyles((colors) => {
     },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
+    textInRow: { paddingHorizontal: 16, paddingBottom: 10 },
     defaultNote: { fontSize: 13, color: colors.mutedForeground, ...font },
     // M3 supporting text: bodySmall, 4dp under the outline.
     defaultNoteOutlined: { fontSize: 12, color: colors.mutedForeground, ...font },
@@ -396,7 +406,16 @@ function FieldBody({
         {shape === "area" && !outlined && labelElement !== null && (
           <View style={styles.areaLabel}>{labelElement}</View>
         )}
-        {field.children}
+        {outlined
+          ? field.children
+          : Children.map(field.children, (node) =>
+              isValidElement(node) && node.type === NativeText ? (
+                // The control draws its own padding, a text beside it (the length counter) has none.
+                <View style={styles.textInRow}>{node}</View>
+              ) : (
+                node
+              ),
+            )}
       </>
     );
   }
