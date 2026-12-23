@@ -26,7 +26,12 @@ const SCREEN: EntityEditScreenDefinition = {
   layout: { sections: [{ title: "Offer", fields: ["title", "note"] }] },
 };
 
-describe("RenderEdit footer actions", () => {
+const failingWrite: MockWriteHandler = async () => ({
+  isSuccess: false,
+  error: { code: "boom", httpStatus: 500, i18nKey: "errors.internal", message: "Could not save" },
+});
+
+describe("RenderEdit footer", () => {
   test("actions sit in the footer and an align: start action is set apart on the left", () => {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher()}>
@@ -54,21 +59,8 @@ describe("RenderEdit footer actions", () => {
     expect(start.getAttribute("data-footer-align")).toBe("start");
     expect(screen.getByTestId("render-edit-action-discard").className).toContain("max-sm:flex-1");
   });
-});
 
-describe("RenderEdit form error banner", () => {
-  const failingWrite: MockWriteHandler = async () => ({
-    isSuccess: false,
-    error: {
-      code: "boom",
-      httpStatus: 500,
-      i18nKey: "errors.internal",
-      message: "Could not save",
-      details: {},
-    },
-  });
-
-  async function submitAndGetFormHtml(): Promise<string> {
+  test("the error banner sits between the fields and the buttons", async () => {
     render(
       <DispatcherProvider dispatcher={createMockDispatcher({ write: failingWrite })}>
         <RenderEdit
@@ -84,11 +76,7 @@ describe("RenderEdit form error banner", () => {
     await user.type(screen.getAllByRole("textbox")[0] as HTMLElement, "x");
     await user.click(screen.getByTestId("render-edit-submit"));
     await waitFor(() => screen.getByTestId("render-edit-form-error"));
-    return screen.getByTestId("render-edit-form").innerHTML;
-  }
-
-  test("the banner sits between the fields and the buttons", async () => {
-    const html = await submitAndGetFormHtml();
+    const html = screen.getByTestId("render-edit-form").innerHTML;
     const banner = html.indexOf("render-edit-form-error");
     expect(banner).toBeGreaterThan(html.indexOf("field-title"));
     expect(banner).toBeLessThan(html.indexOf("render-edit-submit"));
