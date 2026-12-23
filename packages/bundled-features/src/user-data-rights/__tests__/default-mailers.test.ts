@@ -1,7 +1,7 @@
 // Dispatch logic of the notify-based default mailers: right notification type,
 // recipient by userId, locale resolution, tenant-bound notify, delivery failure
 // surfaces as a throw. The real render + transport bridge is proven in
-// mail-default-bridge.integration.test.ts against the real cron.
+// forget-mails.integration.test.ts against the real cron.
 
 import { describe, expect, test } from "bun:test";
 import type { NotifyFn, NotifyOptions, TenantId } from "@cosmicdrift/kumiko-framework/engine";

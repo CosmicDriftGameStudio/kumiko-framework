@@ -9,8 +9,10 @@ import {
 import { createEventStoreExecutor, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   bridgeStub,
+  defineFeature,
   type FeatureDefinition,
   type JobContext,
+  type SessionUser,
   SYSTEM_TENANT_ID,
   SYSTEM_USER_ID,
   type TenantId,
@@ -21,7 +23,10 @@ import {
   fileRefEntity,
   fileRefsTable,
 } from "@cosmicdrift/kumiko-framework/files";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import {
+  createTenantDb,
+  runInSystemRowLevelSecurityScope,
+} from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import {
   emptyStackBeforeEachTest,
   outcomeOf,
@@ -30,6 +35,7 @@ import {
   setupTestStackForSuite,
   storedEvents,
   subjectKeysForEachTest,
+  updateRowViaEventStore,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
@@ -50,7 +56,11 @@ import {
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/index.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
+import {
+  createDeliveryFeature,
+  createDeliveryNotifyFactory,
+  createDeliveryTestContext,
+} from "../../delivery/index.ts";
 import {
   createFileFoundationFeature,
   makeTenantStorageProviderResolver,
@@ -60,14 +70,39 @@ import { USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import type { UserDataRightsOptions } from "../options.ts";
+import { type RunExportJobsArgs, runExportJobs } from "../run-export-jobs.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
-import { UserDataRightsJobs } from "../web/constants.ts";
-import { createTestFileProviderFeature } from "./forget-test-helpers.ts";
+import { exportDownloadTokenEntity, exportDownloadTokensTable } from "../schema/download-token.ts";
+import { exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { UserDataRightsHandlers, UserDataRightsJobs } from "../web/constants.ts";
 
+type JobServices = NonNullable<NonNullable<Parameters<typeof bridgeStub>[0]>["services"]>;
+type Changes = Readonly<Record<string, unknown>>;
 type ForgetArgs = Parameters<typeof runForgetCleanup>[0];
 type CallbackArgs<Name extends keyof UserDataRightsOptions> = Parameters<
   Extract<UserDataRightsOptions[Name], (args: never) => unknown>
 >[0];
+
+export type StoredExportJob = {
+  readonly id: string;
+  readonly userId: string;
+  readonly requestedFromTenantId: TenantId;
+  readonly status: string;
+  readonly startedAt: Temporal.Instant | null;
+  readonly downloadStorageKey: string | null;
+  readonly expiresAt: Temporal.Instant | null;
+  readonly bytesWritten: number | null;
+  readonly errorMessage: string | null;
+};
+export type StoredExportToken = {
+  readonly id: string;
+  readonly tokenHash: string;
+  readonly expiresAt: Temporal.Instant;
+  readonly lastUsedAt: Temporal.Instant | null;
+  readonly useCount: number | null;
+  readonly lastUsedFromIp: string | null;
+  readonly lastUsedUserAgent: string | null;
+};
 
 export type MemberOptions = {
   readonly id?: string;
@@ -89,15 +124,19 @@ export type DataRightsSuiteOptions = Omit<TestStackOptions, "features"> & {
   readonly config?: Readonly<Record<string, string>>;
   /** Mounts files with this store as the provider of every tenant, and the default hooks. */
   readonly fileStore?: FileStorageProvider;
+  /** Leaves out the default hooks: the account itself stays as it is when forgotten. */
+  readonly withoutDefaultHooks?: boolean;
   /** Mounts delivery and the email channel; `sent` has the mails. */
-  readonly delivery?: boolean | Pick<EmailChannelOptions, "tenantTransport">;
+  readonly delivery?:
+    | boolean
+    | Partial<Pick<EmailChannelOptions, "tenantTransport" | "resolveEmail">>;
 };
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const BLIND_INDEX_KEY = Buffer.alloc(32, 7).toString("base64");
-const FORGET_GRANT = {
-  reason: "executes overdue Art.17 forget requests across every tenant",
+const JOB_GRANT = {
+  reason: "the data rights jobs work across every tenant",
   grants: ["unsafeRaw"],
 } as const;
 
@@ -116,6 +155,13 @@ export function tokenOf(link: string | undefined, page: string): string {
   return token;
 }
 
+/** A store tenants can choose as `name` in `file-foundation:config:provider`. */
+export const storeFeature = (store: FileStorageProvider, name = "test") =>
+  defineFeature(`test-file-provider-${name}`, (r) => {
+    r.requires({ features: ["file-foundation"] });
+    r.applyExtension({ name: "fileProvider", entity: name, build: async () => store });
+  });
+
 const fileExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
@@ -128,6 +174,7 @@ export function dataRightsSuite(options: DataRightsSuiteOptions = {}) {
     features = [],
     config = {},
     fileStore,
+    withoutDefaultHooks,
     delivery,
     extraContext,
     ...stackOptions
@@ -149,6 +196,8 @@ export function dataRightsSuite(options: DataRightsSuiteOptions = {}) {
     sendExportFailedEmail: async (args) => void exportFailed.push(args),
   };
 
+  let notifyFactory: JobServices["_notifyFactory"];
+
   const stack = setupTestStackForSuite(() => ({
     ...stackOptions,
     features: [
@@ -159,8 +208,8 @@ export function dataRightsSuite(options: DataRightsSuiteOptions = {}) {
         ? [
             createFilesFeature(),
             createFileFoundationFeature(),
-            createTestFileProviderFeature(fileStore),
-            createUserDataRightsDefaultsFeature(),
+            storeFeature(fileStore),
+            ...(withoutDefaultHooks ? [] : [createUserDataRightsDefaultsFeature()]),
           ]
         : []),
       ...(delivery
@@ -176,12 +225,16 @@ export function dataRightsSuite(options: DataRightsSuiteOptions = {}) {
         : []),
       ...features,
     ],
-    extraContext: (deps) => ({
-      configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
-      ...(delivery && createDeliveryTestContext(deps)),
-      ...(typeof extraContext === "function" ? extraContext(deps) : extraContext),
-    }),
+    extraContext: (deps) => {
+      const mails = delivery ? createDeliveryTestContext(deps) : undefined;
+      if (mails) notifyFactory = createDeliveryNotifyFactory(mails.deliveryService);
+      return {
+        configResolver,
+        configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+        ...mails,
+        ...(typeof extraContext === "function" ? extraContext(deps) : extraContext),
+      };
+    },
   }));
   emptyStackBeforeEachTest(stack);
   beforeEach(async () => {
@@ -233,6 +286,59 @@ export function dataRightsSuite(options: DataRightsSuiteOptions = {}) {
       status,
       gracePeriodEnd: gracePeriodEnd?.toString() ?? null,
     };
+  }
+
+  const storageOf = (handlerName = "test-forget") =>
+    makeTenantStorageProviderResolver({
+      registry: stack.registry,
+      configResolver,
+      secrets: undefined,
+      db: stack.db,
+      userId: SYSTEM_USER_ID,
+      handlerName,
+    });
+
+  /** A registered job with a context of its own; returns the warnings of its log. */
+  async function runRegisteredJob(
+    name: string,
+    services: JobServices = {},
+  ): Promise<readonly string[]> {
+    const warnings: string[] = [];
+    const log: JobContext["obs"]["log"] = {
+      info() {},
+      warn: (message) => void warnings.push(message),
+      error() {},
+      debug() {},
+      child: () => log,
+    };
+    const job = stack.registry.getJob(name);
+    if (!job) throw new Error(`job "${name}" is not registered`);
+    const context: JobContext = {
+      db: createTenantDb({
+        db: stack.db,
+        tenantId: SYSTEM_TENANT_ID,
+        mode: "tenant",
+        grants: { unsafeRaw: JOB_GRANT },
+      }),
+      registry: stack.registry,
+      systemUser: { id: SYSTEM_USER_ID, tenantId: SYSTEM_TENANT_ID, roles: ["all"] },
+      triggeredBy: null,
+      attempt: 1,
+      finalAttempt: true,
+      defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
+      canDefer: false,
+      ...bridgeStub({ services: { configResolver, ...services }, log }),
+    };
+    await runInSystemRowLevelSecurityScope("test runs a job outside the job runner", async () =>
+      job.handler({}, context),
+    );
+    return warnings;
+  }
+
+  async function jobOf(jobId: string): Promise<StoredExportJob> {
+    const job = await fetchOne<StoredExportJob>(stack.db, exportJobsTable, { id: jobId });
+    if (!job) throw new Error(`no export job ${jobId}`);
+    return job;
   }
 
   return {
@@ -294,15 +400,8 @@ export function dataRightsSuite(options: DataRightsSuiteOptions = {}) {
         reason: "test",
         tenantId,
       }),
-    storageOf: (handlerName = "test-forget") =>
-      makeTenantStorageProviderResolver({
-        registry: stack.registry,
-        configResolver,
-        secrets: undefined,
-        db: stack.db,
-        userId: SYSTEM_USER_ID,
-        handlerName,
-      }),
+    storageOf,
+    runRegisteredJob,
 
     runForget: (overrides: Partial<ForgetArgs> = {}) =>
       runForgetCleanup({
@@ -312,39 +411,46 @@ export function dataRightsSuite(options: DataRightsSuiteOptions = {}) {
         ...overrides,
       }),
 
-    /** The registered job with a context of its own; returns the warnings of its log. */
-    async runForgetJob(resolver = configResolver): Promise<readonly string[]> {
-      const warnings: string[] = [];
-      const log: JobContext["obs"]["log"] = {
-        info() {},
-        warn: (message) => void warnings.push(message),
-        error() {},
-        debug() {},
-        child: () => log,
-      };
-      const job = stack.registry.getJob(UserDataRightsJobs.runForgetCleanup);
-      if (!job) throw new Error("the forget job is not registered");
-      await job.handler(
-        {},
+    runForgetJob: (resolver = configResolver) =>
+      runRegisteredJob(UserDataRightsJobs.runForgetCleanup, { configResolver: resolver }),
+
+    runExportJob: () =>
+      runRegisteredJob(UserDataRightsJobs.runExportJobs, { _notifyFactory: notifyFactory }),
+
+    requestExport: async (as: SessionUser) =>
+      (await stack.http.writeOk<{ jobId: string }>(UserDataRightsHandlers.requestExport, {}, as))
+        .jobId,
+    runExports: (overrides: Partial<RunExportJobsArgs> = {}) =>
+      runExportJobs({
+        db: stack.db,
+        registry: stack.registry,
+        buildStorageProvider: storageOf("test-export"),
+        now: Temporal.Now.instant(),
+        ...overrides,
+      }),
+    jobOf,
+    tokensOf: (jobId: string) =>
+      selectMany<StoredExportToken>(stack.db, exportDownloadTokensTable, { jobId }),
+    changeJob: async (jobId: string, changes: Changes) =>
+      updateRowViaEventStore(
+        stack.db,
+        { table: exportJobsTable, entity: exportJobEntity, entityName: "export-job" },
+        { id: jobId },
+        changes,
+        { tenantId: (await jobOf(jobId)).requestedFromTenantId },
+      ),
+    changeToken: async (jobId: string, changes: Changes) =>
+      updateRowViaEventStore(
+        stack.db,
         {
-          db: createTenantDb({
-            db: stack.db,
-            tenantId: SYSTEM_TENANT_ID,
-            mode: "tenant",
-            grants: { unsafeRaw: FORGET_GRANT },
-          }),
-          registry: stack.registry,
-          systemUser: { id: SYSTEM_USER_ID, tenantId: SYSTEM_TENANT_ID, roles: ["all"] },
-          triggeredBy: null,
-          attempt: 1,
-          finalAttempt: true,
-          defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
-          canDefer: false,
-          ...bridgeStub({ services: { configResolver: resolver }, log }),
+          table: exportDownloadTokensTable,
+          entity: exportDownloadTokenEntity,
+          entityName: "export-download-token",
         },
-      );
-      return warnings;
-    },
+        { jobId },
+        changes,
+        { tenantId: (await jobOf(jobId)).requestedFromTenantId },
+      ),
 
     /** Everything the event store holds, as text to search for plaintext. */
     async storedText(where = {}): Promise<string> {

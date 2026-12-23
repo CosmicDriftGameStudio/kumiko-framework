@@ -1,8 +1,9 @@
 // What the cleanup guarantees to the delete hooks of features: order, strategy, registry, and that
 // a hook which cannot erase is not taken for a success.
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { configuredPiiSubjectKms, KeyErasedError } from "@cosmicdrift/kumiko-framework/crypto";
 import {
+  asRawClient,
   buildEntityTable,
   createEventStoreExecutor,
   deleteMany,
@@ -17,10 +18,12 @@ import {
   createSystemUser,
   createTextField,
   defineFeature,
+  type EscapeHatchUseEvent,
   EXT_USER_DATA,
   EXT_USER_DATA_ORDER,
   type Registry,
   type SessionUser,
+  SYSTEM_USER_ID,
   type TenantId,
   type UserDataDeleteHook,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -31,6 +34,8 @@ import { ComplianceProfileHandlers } from "../../compliance-profiles/index.ts";
 import { resolveRetentionPolicyForTenant } from "../../data-retention/index.ts";
 import { collectErasureFailure, throwIfErasureFailed } from "../../shared/index.ts";
 import { USER_STATUS } from "../../user/index.ts";
+import { createUserDataRightsFeature } from "../feature.ts";
+import { UserDataRightsJobs } from "../web/constants.ts";
 import { dataRightsSuite, encryptedAccounts, newTenantId } from "./data-rights-stage.ts";
 
 const technical = { required: true, personal: false, reason: "technical_reference" } as const;
@@ -306,4 +311,90 @@ describe("a row that got its owner later", () => {
     const key = await keyAfterForgetting({ eraseOwnedRecordKeys: true });
     await expect(key()).rejects.toBeInstanceOf(KeyErasedError);
   });
+});
+
+describe("a hook that needs the database of every tenant", () => {
+  const reason = "test: the hook wipes a table without any filter";
+  /** Rows of the user's tenant and of a foreign one, wiped by a hook without a filter. */
+  function wipedRowsSuite(isDeclared: boolean) {
+    const wiper = defineFeature("wiper", (r) => {
+      r.applyExtension({
+        name: EXT_USER_DATA,
+        entity: "wiped",
+        export: async () => null,
+        delete: async ({ db }) => {
+          await asRawClient(db.unsafeRawAllTenants()).unsafe("DELETE FROM test_wiped");
+        },
+        ...(isDeclared && { escapeHatch: { reason } }),
+      });
+    });
+    const wiped = dataRightsSuite({ features: [wiper] });
+    const sql = (text: string, values: readonly string[] = []) =>
+      asRawClient(wiped.stack.db).unsafe(text, [...values]);
+    beforeAll(() => sql("CREATE TABLE test_wiped (tenant_id UUID NOT NULL)"));
+    return {
+      ...wiped,
+      rowsLeft: async () => (await sql("SELECT tenant_id FROM test_wiped")).length,
+      async dueMemberWithRows() {
+        const alice = await wiped.dueMember();
+        const tenants = [alice.tenantId, newTenantId()];
+        await sql("INSERT INTO test_wiped (tenant_id) VALUES ($1), ($2)", tenants);
+        return alice;
+      },
+    };
+  }
+
+  describe("with a declared reason", () => {
+    const { runForget, runRegisteredJob, rowsLeft, dueMemberWithRows } = wipedRowsSuite(true);
+
+    test("gets it unfiltered", async () => {
+      const alice = await dueMemberWithRows();
+      expect(await rowsLeft()).toBe(2);
+      expect(await runForget()).toMatchObject({ errors: [], processedUserIds: [alice.id] });
+      expect(await rowsLeft()).toBe(0);
+    });
+
+    test("is recorded by the registered job with its reason and the job's user", async () => {
+      const { tenantId } = await dueMemberWithRows();
+      const uses: EscapeHatchUseEvent[] = [];
+      await runRegisteredJob(UserDataRightsJobs.runForgetCleanup, {
+        _escapeHatchAuditSink: async (use) => void uses.push(use),
+      });
+      expect(uses.filter((use) => use.reason === reason)).toEqual([
+        {
+          reason,
+          handler: "userData:wiped",
+          kind: "unsafe-raw",
+          tenantId,
+          actor: SYSTEM_USER_ID,
+        },
+      ]);
+    });
+  });
+
+  describe("without a reason", () => {
+    const { runForget, rowsLeft, dueMemberWithRows } = wipedRowsSuite(false);
+
+    test("is refused: every row stays and the account keeps waiting", async () => {
+      const { id: userId } = await dueMemberWithRows();
+      const { errors, processedUserIds } = await runForget();
+      expect(processedUserIds).toEqual([]);
+      expect(errors).toMatchObject([{ entityName: "wiped", userId }]);
+      expect(errors[0]?.message).toContain("escapeHatch");
+      expect(await rowsLeft()).toBe(2);
+    });
+  });
+});
+
+test("the framework owns the hooks; the feature declares what else it needs", () => {
+  const { name, requires, usedApis, registrarExtensions } = createUserDataRightsFeature();
+  expect(stack.registry.getExtension(EXT_USER_DATA)).toBeDefined();
+  expect(registrarExtensions[EXT_USER_DATA]).toBeUndefined();
+  expect(name).toBe("user-data-rights");
+  expect([...requires]).toEqual(
+    expect.arrayContaining(["user", "data-retention", "compliance-profiles"]),
+  );
+  expect([...usedApis]).toEqual(
+    expect.arrayContaining(["compliance.forTenant", "retention.policyFor"]),
+  );
 });

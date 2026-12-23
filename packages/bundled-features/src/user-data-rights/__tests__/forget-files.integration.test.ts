@@ -7,6 +7,7 @@ import {
   createTextField,
   defineEntityCreateHandler,
   defineFeature,
+  type SessionUser,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createInMemoryFileProvider, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
@@ -15,6 +16,7 @@ import {
   patchFileInstanceofForBunTest,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { Account } from "../../__tests__/account-stage.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import { UserDataRightsHandlers } from "../web/constants.ts";
@@ -61,20 +63,30 @@ const { runForgetCleanup } = UserDataRightsHandlers;
 const forgetByCommand = () =>
   stack.http.writeOk<Outcome>(runForgetCleanup, {}, TestUsers.systemAdmin);
 
-/** Uploaded by a colleague of the owner and bound by saving the contract. */
-async function storedContract(owner: Account) {
-  const colleague = { ...userOfNewTenant(["Member"]), tenantId: owner.tenantId };
+async function uploaded(
+  { app, jwt }: TestStack,
+  as: SessionUser,
+  target: Readonly<Record<string, string>> = {},
+): Promise<{ id: string; storageKey: string }> {
   const form = new FormData();
-  form.append("entityType", "contract");
-  form.append("fieldName", "document");
+  for (const [name, value] of Object.entries(target)) form.append(name, value);
   const pdf = Buffer.from("%PDF-1.4 minimal");
   form.append("file", new File([pdf], "contract.pdf", { type: "application/pdf" }));
   const { body, contentType } = await buildMultipartBody(form);
-  const token = await stack.jwt.sign(colleague);
-  const headers = { Authorization: `Bearer ${token}`, "Content-Type": contentType };
-  const uploaded = await stack.app.request("/api/files", { method: "POST", headers, body });
-  expect(uploaded.status).toBe(201);
-  const { id } = await uploaded.json();
+  const headers = {
+    Authorization: `Bearer ${await jwt.sign(as)}`,
+    "Content-Type": contentType,
+  };
+  const response = await app.request("/api/files", { method: "POST", headers, body });
+  expect(response.status).toBe(201);
+  return response.json();
+}
+
+/** Uploaded by a colleague of the owner and bound by saving the contract. */
+async function storedContract(owner: Account) {
+  const colleague = { ...userOfNewTenant(["Member"]), tenantId: owner.tenantId };
+  const target = { entityType: "contract", fieldName: "document" };
+  const { id } = await uploaded(stack, colleague, target);
   const row = { ownerId: owner.id, document: id };
   await stack.http.writeOk("forget-files:write:contract:create", row, colleague);
   const [file] = await selectMany<{ storageKey: string; entityId: string | null }>(
@@ -83,7 +95,7 @@ async function storedContract(owner: Account) {
     { id },
   );
   if (!file?.entityId) throw new Error("the contract did not take the file");
-  return { id: String(id), storageKey: file.storageKey };
+  return { id, storageKey: file.storageKey };
 }
 
 type StoredFile = Awaited<ReturnType<typeof storedFile>>;
@@ -170,4 +182,18 @@ test("a tenant that has to keep files keeps them without the person, others do n
   expect((await storedFiles()).map(({ owner }) => owner)).toEqual([alice.id, alice.id]);
   expect((await forget()).processedUserIds).toEqual([alice.id]);
   expect(await storedFiles()).toEqual([{ id: kept.id, owner: null, isDeleted: false }]);
+});
+
+describe("a server that gets no store of its own for uploads", () => {
+  const production = dataRightsSuite({ fileStore: store });
+
+  test("uploads into the store forgetting deletes from", async () => {
+    const alice = await production.dueMember();
+    const { storageKey } = await uploaded(production.stack, alice);
+    expect(await store.exists(storageKey)).toBe(true);
+    const buildStorageProvider = production.storageOf();
+    const { processedUserIds } = await production.runForget({ buildStorageProvider });
+    expect(processedUserIds).toEqual([alice.id]);
+    expect(await store.exists(storageKey)).toBe(false);
+  });
 });

@@ -1,244 +1,189 @@
-// Integration test for the request-export.write and export-status.query user flows.
-//
-// Covers the async export pipeline's user touchpoints: triggering a request
-// and polling its status. Worker processing and download are tested separately.
-//
-// Required behaviours:
-//   - Happy path: a user click creates a pending job
-//   - App-side idempotency: a second click finds the existing job and returns
-//     isExisting=true without creating a new job or event
-//   - DB-constraint race protection: if a concurrent job appears between
-//     fetchOne and crud.create (simulated by direct-INSERT), the second click
-//     catches 23505 and returns the existing job
-//   - Cross-tenant access: Alice in two tenants sees the Tenant A job after
-//     clicking from Tenant B (the DB constraint matches only userId, while
-//     the app-side check uses ctx.db.raw for the cross-tenant lookup)
-//   - Status polling: users see their own jobs, with cross-user isolation and
-//     hasJob=false when no job exists
-
-import { beforeEach, describe, expect, test } from "bun:test";
+// Asking for one's own export: one active job per person whatever the tenant, its status, and
+// what the database itself guarantees about the jobs.
+import { describe, expect, test } from "bun:test";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
 import {
-  resetTestTables,
   seedRowViaEventStore,
-  setupTestStackForSuite,
+  storedEvents,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
-import { changeExportJob } from "./export-job-writes.ts";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { ACTIVE_JOB_CONSTRAINT, EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
+import { UserDataRightsHandlers, UserDataRightsQueries } from "../web/constants.ts";
+import { aMinuteAgo, dataRightsSuite, newTenantId } from "./data-rights-stage.ts";
 
-const REQUEST_EXPORT = "user-data-rights:write:request-export";
-const EXPORT_STATUS = "user-data-rights:query:export-status";
+const { Pending, Running, Done, Failed } = EXPORT_JOB_STATUS;
+const { stack, jobOf, changeJob, requestExport } = dataRightsSuite();
 
-const tenantA = testTenantId(1);
-const tenantB = testTenantId(2);
-const aliceUser = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
-const aliceFromB = createTestUser({ id: 42, tenantId: tenantB, roles: ["Member"] });
-const bobUser = createTestUser({ id: 43, tenantId: tenantA, roles: ["Member"] });
+const click = (user: SessionUser) =>
+  stack.http.writeOk<{ jobId: string; status: string; isExisting: boolean }>(
+    UserDataRightsHandlers.requestExport,
+    {},
+    user,
+  );
+const statusFor = (user: SessionUser) =>
+  stack.http.queryOk<{ hasJob: boolean; job?: object }>(
+    UserDataRightsQueries.exportStatus,
+    {},
+    user,
+  );
+const jobs = () =>
+  selectMany<{ id: string; userId: string; requestedFromTenantId: string; status: string }>(
+    stack.db,
+    exportJobsTable,
+  );
+const jobEventTypes = async () =>
+  (await storedEvents(stack.db, { aggregateType: "export-job" })).map(({ type }) => type);
 
-const stack = setupTestStackForSuite(() => ({
-  features: [createUserFeature(), ...userDataRightsFeatures()],
-}));
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [exportJobsTable, eventsTable]);
-});
-
-type RequestExportResponse = {
-  jobId: string;
-  status: string;
-  isExisting: boolean;
-};
-
-describe("request-export :: happy path", () => {
-  test("First click creates a pending job with requestedFromTenantId=Caller-Tenant", async () => {
-    const result = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser);
-
-    expect(result.isExisting).toBe(false);
-    expect(result.status).toBe(EXPORT_JOB_STATUS.Pending);
-    expect(result.jobId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/);
-
-    const rows = await selectMany(stack.db, exportJobsTable);
-    expect(rows).toHaveLength(1);
-    // biome-ignore lint/suspicious/noExplicitAny: drizzle-row typing
-    expect((rows[0] as any).userId).toBe(aliceUser.id);
-    // biome-ignore lint/suspicious/noExplicitAny: drizzle-row typing
-    expect((rows[0] as any).requestedFromTenantId).toBe(tenantA);
-    // biome-ignore lint/suspicious/noExplicitAny: drizzle-row typing
-    expect((rows[0] as any).status).toBe(EXPORT_JOB_STATUS.Pending);
+/** A job as it stands in the database, past the check of the handler. */
+async function storedJob({ id: userId, tenantId }: SessionUser, status: string, fields = {}) {
+  const id: string = crypto.randomUUID();
+  await seedRowViaEventStore(stack.db, exportJobsTable, {
+    id,
+    tenantId,
+    userId,
+    requestedFromTenantId: tenantId,
+    status,
+    requestedAt: Temporal.Now.instant(),
+    ...fields,
   });
+  return id;
+}
 
-  test("Event 'export-job.created' in the stream", async () => {
-    await stack.http.writeOk(REQUEST_EXPORT, {}, aliceUser);
-
-    const events = await asRawClient(stack.db).unsafe(`
-      SELECT type FROM kumiko_events WHERE aggregate_type = 'export-job'
-    `);
-    // biome-ignore lint/suspicious/noExplicitAny: drizzle-execute typing
-    const rows = ((events as any).rows ?? events) as Array<{ type: string }>;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.type).toBe("export-job.created");
-  });
-});
-
-describe("request-export :: App-side-Idempotency (primaerer Pfad)", () => {
-  test("2nd click sees the existing job → isExisting=true, no new job, no new event", async () => {
-    const first = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser);
-    expect(first.isExisting).toBe(false);
-
-    const second = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser);
-    expect(second.isExisting).toBe(true);
-    expect(second.jobId).toBe(first.jobId);
-    expect(second.status).toBe(EXPORT_JOB_STATUS.Pending);
-
-    const rows = await selectMany(stack.db, exportJobsTable);
-    expect(rows).toHaveLength(1);
-
-    const events = await asRawClient(stack.db).unsafe(`
-      SELECT type FROM kumiko_events WHERE aggregate_type = 'export-job'
-    `);
-    // biome-ignore lint/suspicious/noExplicitAny: drizzle-execute typing
-    const evRows = ((events as any).rows ?? events) as Array<{ type: string }>;
-    expect(evRows).toHaveLength(1); // 1 click = 1 event, not 2
-  });
-
-  test("Click after a done job creates a NEW job (audit history is not blocked)", async () => {
-    const first = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser);
-    // Simulate the worker by setting status to done; a direct update is acceptable in this test.
-    await changeExportJob(stack.db, first.jobId, { status: EXPORT_JOB_STATUS.Done }, tenantA);
-
-    const second = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser);
-    expect(second.isExisting).toBe(false);
-    expect(second.jobId).not.toBe(first.jobId);
-
-    const rows = await selectMany(stack.db, exportJobsTable);
-    expect(rows).toHaveLength(2);
-  });
-});
-
-describe("request-export :: Cross-Tenant (Plan-Doc-Pflicht-Test)", () => {
-  test("Alice clicks from Tenant A → a click from Tenant B sees the A job (no 2nd job)", async () => {
-    const fromA = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser);
-    expect(fromA.isExisting).toBe(false);
-
-    // Alice clicks from Tenant B (a different executorUser.tenantId with the same
-    // userId). The app-side pre-check via ctx.db.raw finds the Tenant A job.
-    const fromB = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceFromB);
-    expect(fromB.isExisting).toBe(true);
-    expect(fromB.jobId).toBe(fromA.jobId);
-
-    // Ensures that Tenant B does not receive a second job.
-    const rows = await selectMany(stack.db, exportJobsTable);
-    expect(rows).toHaveLength(1);
-    // requestedFromTenantId remains the tenant of the first click (= A), not B.
-    // biome-ignore lint/suspicious/noExplicitAny: drizzle-row typing
-    expect((rows[0] as any).requestedFromTenantId).toBe(tenantA);
-  });
-});
-
-describe("request-export :: Race-Schutz (Promise.all parallel)", () => {
-  test("zwei parallele Klicks → 1 Job, beide Caller sehen denselben jobId", async () => {
-    // Promise.all runs the handlers in parallel. The PG layer serializes them
-    // through transaction scheduling: one loses the crud.create race and
-    // takes the 23505 catch path, while the other wins.
-    // Which handler takes which path depends on DB scheduling and app-side
-    // pre-check timing; both outcomes are equivalent for correctness.
-    // The invariant is that two parallel clicks produce one row and both
-    // callers receive the same jobId.
-    const [a, b] = await Promise.all([
-      stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser),
-      stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser),
+describe("a click", () => {
+  test("creates one pending job; the next one gets the same, from any tenant", async () => {
+    const alice = userOfNewTenant(["Member"]);
+    const { jobId, ...first } = await click(alice);
+    expect(first).toEqual({ status: Pending, isExisting: false });
+    expect(jobId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/);
+    const existing = { jobId, status: Pending, isExisting: true };
+    expect(await click(alice)).toEqual(existing);
+    expect(await click({ ...alice, tenantId: newTenantId() })).toEqual(existing);
+    expect(await jobs()).toMatchObject([
+      { id: jobId, userId: alice.id, requestedFromTenantId: alice.tenantId, status: Pending },
     ]);
-
-    expect(a.jobId).toBe(b.jobId);
-    // Exactly one response has isExisting=false (the winner). The other may
-    // return isExisting=true through either the app-side check or the 23505
-    // race catch; both outcomes are functionally correct.
-    const winners = [a, b].filter((r) => r.isExisting === false);
-    expect(winners).toHaveLength(1);
-
-    const rows = await selectMany(stack.db, exportJobsTable);
-    expect(rows).toHaveLength(1);
+    expect(await jobEventTypes()).toEqual(["export-job.created"]);
   });
 
-  // 10+ parallel clicks are deliberately not tested: they trigger event-store
-  // stream version conflicts, a separate layer above the projection index.
-  // High-concurrency races are orthogonal to this app-side plus DB-constraint
-  // protection and belong in the framework's event-store tests. Two parallel
-  // clicks are enough to pin the race-protection invariant.
+  test("creates one job when it comes twice at the same time", async () => {
+    const alice = userOfNewTenant(["Member"]);
+    const answers = await Promise.all([click(alice), click(alice)]);
+    expect(new Set(answers.map(({ jobId }) => jobId)).size).toBe(1);
+    expect(answers.map(({ isExisting }) => isExisting).sort()).toEqual([false, true]);
+    expect(await jobs()).toHaveLength(1);
+  });
+
+  test("creates a new job once the last one is done", async () => {
+    const alice = userOfNewTenant(["Member"]);
+    const { jobId } = await click(alice);
+    await changeJob(jobId, { status: Done });
+    const next = await click(alice);
+    expect(next.isExisting).toBe(false);
+    expect(next.jobId).not.toBe(jobId);
+    expect(await jobs()).toHaveLength(2);
+  });
 });
 
-describe("export-status :: User-Polling", () => {
-  type StatusResponse =
-    | { hasJob: false }
-    | {
-        hasJob: true;
-        job: {
-          id: string;
-          status: string;
-          requestedAt: string | null;
-          completedAt: string | null;
-          expiresAt: string | null;
-          errorMessage: string | null;
-          bytesWritten: number | null;
-        };
-      };
+describe("the status", () => {
+  test("is that of the newest job, from every tenant, and only one's own", async () => {
+    const [alice, bob] = [userOfNewTenant(["Member"]), userOfNewTenant(["Member"])];
+    expect(await statusFor(alice)).toEqual({ hasJob: false });
+    await storedJob(alice, Done, { requestedAt: aMinuteAgo() });
+    const id = await requestExport(alice);
+    const pending = {
+      hasJob: true,
+      job: {
+        id,
+        status: Pending,
+        requestedAt: expect.any(String),
+        completedAt: null,
+        expiresAt: null,
+        errorMessage: null,
+      },
+    };
+    expect(await statusFor(alice)).toMatchObject(pending);
+    expect((await statusFor({ ...alice, tenantId: newTenantId() })).hasJob).toBe(true);
+    expect(await statusFor({ ...bob, tenantId: alice.tenantId })).toEqual({ hasJob: false });
+  });
+});
 
-  test("hasJob=false when the user has not requested anything yet", async () => {
-    const result = await stack.http.queryOk<StatusResponse>(EXPORT_STATUS, {}, aliceUser);
-    expect(result.hasJob).toBe(false);
+test("a SystemAdmin sees the jobs of every tenant, as a list and one by one", async () => {
+  const systemAdmin = userOfNewTenant(["SystemAdmin"]);
+  const ids = [
+    await requestExport(userOfNewTenant(["Member"])),
+    await requestExport(userOfNewTenant(["Member"])),
+  ];
+  const { rows } = await stack.http.queryOk<{ rows: { id: string }[] }>(
+    "user-data-rights:query:export-job:list",
+    {},
+    systemAdmin,
+  );
+  expect(rows.map(({ id }) => id).sort()).toEqual([...ids].sort());
+  const detail = "user-data-rights:query:export-job:detail";
+  for (const id of ids) {
+    expect(await stack.http.queryOk<object>(detail, { id }, systemAdmin)).toMatchObject({ id });
+  }
+});
+
+describe("the database", () => {
+  test.each([
+    [Pending, Pending],
+    [Pending, Running],
+    [Running, Pending],
+  ])("refuses next to a %s job a %s one of the same person", async (first, second) => {
+    const alice = userOfNewTenant(["Member"]);
+    await storedJob(alice, first);
+    await expect(storedJob(alice, second)).rejects.toThrow(
+      new RegExp(`failed: unique_violation .*"constraintName":"${ACTIVE_JOB_CONSTRAINT}"`),
+    );
+    expect(await jobs()).toHaveLength(1);
   });
 
-  test("hasJob=true with a pending job after request-export", async () => {
-    await stack.http.writeOk(REQUEST_EXPORT, {}, aliceUser);
-
-    const result = await stack.http.queryOk<StatusResponse>(EXPORT_STATUS, {}, aliceUser);
-    expect(result.hasJob).toBe(true);
-    if (!result.hasJob) throw new Error("expected job");
-    expect(result.job.status).toBe(EXPORT_JOB_STATUS.Pending);
-    expect(result.job.requestedAt).not.toBeNull();
-    expect(result.job.completedAt).toBeNull();
-    expect(result.job.expiresAt).toBeNull();
-    expect(result.job.errorMessage).toBeNull();
+  test.each([
+    [Done, Pending],
+    [Failed, Pending],
+    [Done, Done],
+  ])("keeps a %s job next to a %s one", async (first, second) => {
+    const alice = userOfNewTenant(["Member"]);
+    await storedJob(alice, first);
+    await storedJob(alice, second);
+    expect(await jobs()).toHaveLength(2);
   });
 
-  test("cross-user isolation: Bob does not see Alice's job", async () => {
-    await stack.http.writeOk(REQUEST_EXPORT, {}, aliceUser);
-
-    const bobResult = await stack.http.queryOk<StatusResponse>(EXPORT_STATUS, {}, bobUser);
-    expect(bobResult.hasJob).toBe(false);
+  test("lets others have a job meanwhile, and the person again once theirs is done", async () => {
+    const alice = userOfNewTenant(["Member"]);
+    const running = await storedJob(alice, Running);
+    await storedJob(userOfNewTenant(["Member"]), Pending);
+    await changeJob(running, { status: Done });
+    await storedJob(alice, Pending);
+    expect(await jobs()).toHaveLength(3);
   });
 
-  test("Returns the NEWEST job (orderBy desc requestedAt)", async () => {
-    const T = getTemporal();
-    const oldJobId = "11111111-1111-4111-8111-111111111111";
-    await seedRowViaEventStore(stack.db, exportJobsTable, {
-      id: oldJobId,
-      tenantId: tenantA,
-      userId: aliceUser.id,
-      requestedFromTenantId: tenantA,
-      status: EXPORT_JOB_STATUS.Done,
-      requestedAt: T.Instant.fromEpochMilliseconds(Date.now() - 60_000),
-    });
-
-    // 2. neuer pending-Job
-    const newJob = await stack.http.writeOk<RequestExportResponse>(REQUEST_EXPORT, {}, aliceUser);
-
-    const result = await stack.http.queryOk<StatusResponse>(EXPORT_STATUS, {}, aliceUser);
-    expect(result.hasJob).toBe(true);
-    if (!result.hasJob) throw new Error("expected job");
-    expect(result.job.id).toBe(newJob.jobId);
-    expect(result.job.status).toBe(EXPORT_JOB_STATUS.Pending);
+  test.each([[3_000_000_000], [2 ** 50]])("keeps a size of %d bytes exactly", async (size) => {
+    const id = await storedJob(userOfNewTenant(["Member"]), Done, { bytesWritten: size });
+    expect((await jobOf(id)).bytesWritten).toBe(size);
   });
 
-  test("Cross-Tenant: Polling from Tenant B sees the job from Tenant A", async () => {
-    await stack.http.writeOk(REQUEST_EXPORT, {}, aliceUser);
+  test("has a bigint column for the size", async () => {
+    const columns = await asRawClient(stack.db).unsafe(`
+      SELECT data_type FROM information_schema.columns
+      WHERE table_name = 'read_export_jobs' AND column_name = 'bytes_written'
+    `);
+    expect([...columns]).toEqual([{ data_type: "bigint" }]);
+  });
+});
 
-    const fromB = await stack.http.queryOk<StatusResponse>(EXPORT_STATUS, {}, aliceFromB);
-    expect(fromB.hasJob).toBe(true);
+describe("with a job worker", () => {
+  const worker = dataRightsSuite({
+    fileStore: createInMemoryFileProvider(),
+    jobs: { consumerLane: "worker" },
+  });
+
+  test("the export runs right after the request, without the maintenance run", async () => {
+    const jobId = await worker.requestExport(await worker.member({ tenants: [newTenantId()] }));
+    await worker.stack.drainJobs();
+    expect((await worker.jobOf(jobId)).status).toBe(Done);
   });
 });

@@ -1,44 +1,51 @@
-// Art. 20 + encrypted entity fields: export hooks read raw rows past the
-// executor's decrypt layer, so runUserExport must decrypt encrypted fields
-// centrally — plaintext with a configured cipher, an explicit marker
-// (never the raw ciphertext) without one.
-
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+// The export hooks read rows as they are stored; the person gets readable data nevertheless,
+// or a marker where it cannot be decrypted, but never the ciphertext.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  configurePiiSubjectKms,
+  InMemoryKmsAdapter,
+  isPiiCiphertext,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import {
   asRawClient,
   buildEntityTable,
   configureEntityFieldEncryption,
+  createEventStoreExecutor,
+  fetchOne,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
-  createRegistry,
+  createSystemUser,
   createTextField,
   defineFeature,
   EXT_USER_DATA,
-  type UserDataExportHook,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { createInMemoryFileProvider, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import {
   createTestEnvelopeCipher,
+  expectSuccess,
   resetEntityFieldEncryptionCacheForTests,
+  resetPiiSubjectKmsForTests,
   seedRowViaEventStore,
-  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature } from "../../user/index.ts";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import type { Account } from "../../__tests__/account-stage.ts";
+import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/index.ts";
+import { fileRefExportHook } from "../../user-data-rights-defaults/hooks/file-ref.userdata-hook.ts";
+import { tenantInvitationExportHook } from "../../user-data-rights-defaults/hooks/tenant-invitation.userdata-hook.ts";
 import { runUserExport } from "../run-user-export.ts";
+import { dataRightsSuite, encryptedAccounts, inDays, newTenantId } from "./data-rights-stage.ts";
 
-const TENANT = "00000000-0000-4000-8000-00000000000a";
-const USER_ID = "cccccccc-cccc-4ccc-8ccc-000000000001";
-const PLAINTEXT_NOTE = "my private vault note";
-const PLAINTEXT_API_KEY = "sk-live-export-secret-0001";
+const UNAVAILABLE = "[encrypted:unavailable]";
+const NOTE = "my private vault note";
+const API_KEY = "sk-live-export-secret-0001";
+/** The connections of the KMS client pool. */
+const KMS_POOL_SIZE = 4;
 
-const cipher = createTestEnvelopeCipher();
-
-const vaultNoteEntity = createEntity({
+const vaultEntity = createEntity({
   name: "vault-note",
   table: "read_vault_notes",
   fields: {
@@ -47,99 +54,148 @@ const vaultNoteEntity = createEntity({
     apiKey: createTextField({ personal: "tenant", find: "secret", writeOnly: true }),
   },
 });
-
-const vaultNotesTableRef = buildEntityTable(vaultNoteEntity);
-
-// Export hook mirrors real hooks (folders user-data-hooks pattern): raw select,
-// no decrypt of its own.
-const vaultExportHook: UserDataExportHook = async (ctx) => {
-  const rows = await selectMany<Record<string, unknown>>(ctx.db, vaultNotesTableRef, {
-    ownerId: ctx.userId,
-  });
-  if (rows.length === 0) return null;
-  return { entity: "vault-note", rows };
-};
-
-const vaultFeature = defineFeature("vault", (r) => {
-  const entity = r.entity(vaultNoteEntity);
+const vaultTable = buildEntityTable(vaultEntity);
+const vault = defineFeature("vault", (r) => {
   r.applyExtension({
     name: EXT_USER_DATA,
-    entity,
-    export: vaultExportHook,
+    entity: r.entity(vaultEntity),
+    export: async ({ db, userId: ownerId }) => ({
+      entity: "vault-note",
+      rows: await db.selectMany<Record<string, unknown>>(vaultTable, { ownerId }),
+    }),
     delete: async () => undefined,
   });
 });
 
-let registry: ReturnType<typeof createRegistry>;
-
-const stack = setupTestStackForSuite(() => ({ features: [] }));
-
-beforeAll(async () => {
-  // user-data-rights hosts EXT_USER_DATA — without it the vault feature's
-  // useExtension reference fails registry creation. Its hard requires
-  // (user/data-retention/compliance-profiles/sessions) come along.
-  registry = createRegistry([createUserFeature(), ...userDataRightsFeatures(), vaultFeature]);
-
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
-    tenantId: TENANT,
-    userId: USER_ID,
-    roles: "[]",
-  });
-
-  await asRawClient(stack.db).unsafe(`
-    CREATE TABLE IF NOT EXISTS read_vault_notes (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      tenant_id UUID NOT NULL,
-      version INTEGER NOT NULL DEFAULT 0,
-      inserted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      modified_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      inserted_by_id TEXT,
-      modified_by_id TEXT,
-      owner_id TEXT NOT NULL,
-      note TEXT,
-      api_key TEXT
-    )
-  `);
-  // The executor encrypts on write, so the cipher is on only for the seed.
-  configureEntityFieldEncryption(cipher);
-  await seedRowViaEventStore(stack.db, vaultNotesTableRef, {
-    tenantId: TENANT,
-    ownerId: USER_ID,
-    note: PLAINTEXT_NOTE,
-    apiKey: PLAINTEXT_API_KEY,
-  });
-  resetEntityFieldEncryptionCacheForTests();
+const { stack, member, rowOf, storedFile } = dataRightsSuite({
+  fileStore: createInMemoryFileProvider(),
+  features: [vault],
 });
+encryptedAccounts();
+beforeEach(() => configureEntityFieldEncryption(createTestEnvelopeCipher()));
+afterEach(() => resetEntityFieldEncryptionCacheForTests());
 
-afterEach(() => {
-  resetEntityFieldEncryptionCacheForTests();
+const invitations = createEventStoreExecutor(tenantInvitationsTable, tenantInvitationEntity, {
+  entityName: "tenant-invitation",
 });
-
-async function exportedNote(field = "note"): Promise<unknown> {
-  const bundle = await runUserExport({
+async function invite(email: string, tenantId: TenantId) {
+  const db = createTenantDb({
     db: stack.db,
-    registry,
-    userId: USER_ID,
-    now: getTemporal().Now.instant(),
+    tenantId,
+    mode: "system",
+    reason: "test invites into any tenant",
   });
-  const snippet = bundle.tenants.flatMap((t) => t.entities).find((e) => e.entity === "vault-note");
-  return snippet?.rows[0]?.[field];
+  const invitation = { email, role: "Member", status: "pending", expiresAt: inDays(7) };
+  const invitedBy = crypto.randomUUID();
+  const created = await invitations.create(
+    { ...invitation, invitedBy },
+    createSystemUser(tenantId),
+    db,
+  );
+  expectSuccess(created);
 }
 
-describe("user export with encrypted entity fields", () => {
-  test("decrypts encrypted fields when the cipher is configured", async () => {
-    configureEntityFieldEncryption(cipher);
-    expect(await exportedNote()).toBe(PLAINTEXT_NOTE);
-  });
+/** Alice in one tenant with a vault note, a file and invitations, all stored encrypted. */
+async function aliceWithSecrets(): Promise<Account> {
+  const tenantId = newTenantId();
+  const alice = await member({ displayName: "Alice KMS", tenants: [tenantId] });
+  const secrets = { ownerId: alice.id, note: NOTE, apiKey: API_KEY };
+  await seedRowViaEventStore(stack.db, vaultTable, { tenantId, ...secrets });
+  await storedFile(alice, tenantId, "alice-cv.pdf");
+  await invite(alice.email, tenantId);
+  await invite("bob.invite@example.com", tenantId);
+  await invite(alice.email, newTenantId());
+  return alice;
+}
 
-  test("a writeOnly field exports as true, never the decrypted plaintext", async () => {
-    configureEntityFieldEncryption(cipher);
-    expect(await exportedNote("apiKey")).toBe(true);
-  });
+async function exportOf({ id: userId }: Account) {
+  const { db, registry } = stack;
+  const now = Temporal.Now.instant();
+  const { tenants, fileRefs } = await runUserExport({ db, registry, userId, now });
+  expect(tenants).toHaveLength(1);
+  const rowsOf = (name: string) =>
+    tenants.flatMap(({ entities }) => entities).find(({ entity }) => entity === name)?.rows;
+  return {
+    text: JSON.stringify({ tenants, fileRefs }),
+    user: rowsOf("user"),
+    vault: rowsOf("vault-note"),
+    invitations: rowsOf("tenant-invitation"),
+    files: fileRefs.map(({ fileName, zipPath }) => ({ fileName, zipPath })),
+  };
+}
 
-  test("exports an explicit marker — never ciphertext — without a cipher", async () => {
-    const value = await exportedNote();
-    expect(value).toBe("[encrypted:unavailable]");
+test("the person gets plaintext, and of a write-only field only that it is set", async () => {
+  const alice = await aliceWithSecrets();
+  const { email, displayName } = await rowOf(alice);
+  const invited = await asRawClient(stack.db).unsafe<{ email: string; email_bidx: string }>(
+    "SELECT email, email_bidx FROM read_tenant_invitations",
+  );
+  expect(invited).toHaveLength(3);
+  const file = await fetchOne<{ fileName: string }>(stack.db, fileRefsTable, {});
+  const stored = [email, displayName, file?.fileName, ...invited.map((row) => row.email)];
+  expect(stored.filter((value) => !isPiiCiphertext(value))).toEqual([]);
+  for (const row of invited) expect(row.email_bidx).toStartWith("kumiko-bidx:v1:");
+  const secrets = JSON.stringify(await selectMany(stack.db, vaultTable));
+  expect(secrets).not.toContain(NOTE);
+  expect(secrets).not.toContain(API_KEY);
+
+  const { text, ...exported } = await exportOf(alice);
+  expect(exported).toMatchObject({
+    user: [{ email: alice.email, displayName: "Alice KMS" }],
+    vault: [{ note: NOTE, apiKey: true }],
+    invitations: [{ email: alice.email }],
+    files: [{ fileName: "alice-cv.pdf", zipPath: expect.stringContaining("alice-cv") }],
+  });
+  for (const hidden of ["kumiko-pii", API_KEY, "bob.invite@example.com"]) {
+    expect(text).not.toContain(hidden);
+  }
+});
+
+test("the file hook leaves the name encrypted in the export, the invitation hook does not", async () => {
+  const { id: userId, tenantId, email } = await aliceWithSecrets();
+  const db = createTenantDb({ db: stack.db, tenantId, mode: "tenant" });
+  const context = { db, registry: stack.registry, tenantId, userId };
+  const files = await fileRefExportHook(context);
+  expect(isPiiCiphertext(files?.fileRefs?.[0]?.fileName)).toBe(true);
+  expect((await tenantInvitationExportHook(context))?.rows).toMatchObject([{ email }]);
+});
+
+test("a marker stands where no key is configured", async () => {
+  const alice = await aliceWithSecrets();
+  resetPiiSubjectKmsForTests();
+  resetEntityFieldEncryptionCacheForTests();
+  const { text, user, vault: secrets } = await exportOf(alice);
+  expect(user).toMatchObject([{ email: UNAVAILABLE }]);
+  expect(secrets).toMatchObject([{ note: UNAVAILABLE }]);
+  expect(text).not.toContain("kumiko-pii");
+});
+
+describe("many encrypted files", () => {
+  class CountingKms extends InMemoryKmsAdapter {
+    inFlight = 0;
+    peak = 0;
+    override async getKey(...args: Parameters<InMemoryKmsAdapter["getKey"]>) {
+      this.inFlight += 1;
+      this.peak = Math.max(this.peak, this.inFlight);
+      try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return await super.getKey(...args);
+      } finally {
+        this.inFlight -= 1;
+      }
+    }
+  }
+
+  test("ask for no more keys at once than the KMS has connections", async () => {
+    const kms = new CountingKms();
+    configurePiiSubjectKms(kms);
+    const alice = await member({ tenants: [newTenantId()] });
+    const names = Array.from({ length: KMS_POOL_SIZE * 3 }, (_, index) => `pool-${index}.pdf`);
+    for (const name of names) await storedFile(alice, alice.tenantId, name);
+    kms.peak = 0;
+    const { files } = await exportOf(alice);
+    expect(files.map(({ fileName }) => fileName).sort()).toEqual([...names].sort());
+    expect(kms.peak).toBeGreaterThan(0);
+    expect(kms.peak).toBeLessThanOrEqual(KMS_POOL_SIZE);
   });
 });

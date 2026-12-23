@@ -1,372 +1,199 @@
-// my-audit-log + invalid-attempt-audit + list-download-attempts.
-
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+// What a person reads about their own account, and what an admin reads about failed downloads.
+import { describe, expect, test } from "bun:test";
+import { SYSTEM_TENANT_ID, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import {
-  resetTestTables,
+  colleagueOf,
+  outcomeOf,
   seedRows,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
+  userOfNewTenant,
+  withoutAmbientTemporal,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/index.ts";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userTable } from "../../user/index.ts";
 import { listDownloadAttemptsQuery } from "../handlers/list-download-attempts.query.ts";
 import { myAuditLogQuery } from "../handlers/my-audit-log.query.ts";
 import { downloadAttemptEntity, downloadAttemptsTable } from "../schema/download-attempt.ts";
+import { UserDataRightsQueries } from "../web/constants.ts";
+import { dataRightsSuite, newTenantId } from "./data-rights-stage.ts";
 
-const MY_AUDIT = "user-data-rights:query:my-audit-log";
-const LIST_ATTEMPTS = "user-data-rights:query:list-download-attempts";
+const { stack, member } = dataRightsSuite();
+const EVER = { limit: 50, from: "2020-01-01T00:00:00Z", to: "2100-01-01T00:00:00Z" };
 
-const tenantA = testTenantId(1);
-const alice = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] });
-const bob = createTestUser({ id: 43, tenantId: tenantA, roles: ["Member"] });
-const admin = createTestUser({ id: 1, tenantId: tenantA, roles: ["Admin"] });
-
-const stack = setupTestStackForSuite(() => ({
-  features: [createUserFeature(), ...userDataRightsFeatures()],
-}));
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
-
-beforeEach(async () => {
-  eventVersionByTenant.clear();
-  await resetTestTables(stack.db, [
-    userTable,
-    tenantComplianceProfileTable,
-    downloadAttemptsTable,
-    tenantMembershipsTable,
-    eventsTable,
-  ]);
-});
-
-async function seedMembership(userId: string, tenantId: string): Promise<void> {
-  await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
-    tenantId,
-    userId,
-    roles: '["Member"]',
-  });
-}
-
-async function seedUser(u: typeof alice, email: string): Promise<void> {
-  await seedRowViaEventStore(stack.db, userTable, {
-    id: u.id,
-    email,
-    passwordHash: "h",
-    displayName: email,
-    locale: "de",
-    emailVerified: true,
-    roles: '["Member"]',
-    status: USER_STATUS.Active,
-  });
-}
-
-const eventVersionByTenant = new Map<string, number>();
-async function seedEvent(
-  createdBy: string,
-  tenantId: string,
-  type: string,
-  payload: Record<string, unknown>,
-  aggregateId = "00000000-0000-4000-8000-00000000aaaa",
-): Promise<void> {
-  const expectedVersion = eventVersionByTenant.get(tenantId) ?? 0;
-  await append(stack.db, {
-    tenantId,
-    aggregateType: "test-aggregate",
-    aggregateId,
-    expectedVersion,
-    type,
-    payload,
-    metadata: { userId: createdBy },
-  });
-  eventVersionByTenant.set(tenantId, expectedVersion + 1);
-}
-
-describe("my-audit-log", () => {
-  test("user sees only their own events (cross-user isolation)", async () => {
-    await seedMembership(alice.id, tenantA);
-    await seedMembership(bob.id, tenantA);
-    await seedEvent(alice.id, tenantA, "user.requested-deletion", { foo: "alice" });
-    await seedEvent(bob.id, tenantA, "user.requested-deletion", { foo: "bob" });
-
-    const aliceLog = await stack.http.queryOk<{ rows: Array<{ payload: unknown }> }>(
-      MY_AUDIT,
-      {},
-      alice,
-    );
-    const bobLog = await stack.http.queryOk<{ rows: Array<{ payload: unknown }> }>(
-      MY_AUDIT,
-      {},
-      bob,
-    );
-    expect(aliceLog.rows.length).toBe(1);
-    expect(bobLog.rows.length).toBe(1);
-    // Checking the payloads confirms cross-user filtering: alice sees only
-    // her payload, and bob sees only his.
-    const aliceRow = aliceLog.rows[0];
-    const bobRow = bobLog.rows[0];
-    if (!aliceRow || !bobRow) throw new Error("expected audit rows");
-    expect((aliceRow.payload as { foo: string }).foo).toBe("alice");
-    expect((bobRow.payload as { foo: string }).foo).toBe("bob");
-  });
-
-  test("Account-wide view: User sees events from other tenants (GDPR Art. 15)", async () => {
-    const tenantB = testTenantId(2);
-    await seedMembership(alice.id, tenantA);
-    await seedMembership(alice.id, tenantB);
-    await seedEvent(alice.id, tenantA, "user.x", { from: "tenantA" });
-    await seedEvent(alice.id, tenantB, "user.y", { from: "tenantB" });
-
-    const log = await stack.http.queryOk<{
-      rows: Array<{ payload: { from: string } }>;
-    }>(MY_AUDIT, {}, alice);
-
-    expect(log.rows.length).toBe(2);
-    const fromTenants = log.rows.map((r) => r.payload.from).sort();
-    expect(fromTenants).toEqual(["tenantA", "tenantB"]);
-  });
-
-  test("a tenant the user is no longer a member of shows only type and time, no payload", async () => {
-    const formerTenant = testTenantId(2);
-    await seedMembership(alice.id, tenantA);
-    await seedEvent(alice.id, tenantA, "user.x", { from: "tenantA" });
-    await seedEvent(alice.id, formerTenant, "user.y", { secret: "former-tenant-data" });
-
-    const log = await stack.http.queryOk<{
-      rows: Array<{ type: string; createdAt: unknown; payload: { from: string } | null }>;
-    }>(MY_AUDIT, {}, alice);
-
-    expect(log.rows.length).toBe(2);
-    const active = log.rows.find((r) => r.type === "user.x");
-    const former = log.rows.find((r) => r.type === "user.y");
-    expect(active?.payload).toEqual({ from: "tenantA" });
-    expect(former?.payload).toBeNull();
-    expect(former?.createdAt).toBeDefined();
-    expect(JSON.stringify(log)).not.toContain("former-tenant-data");
-  });
-
-  test("a membership removed after the event hides that tenant's payload, an active one shows it", async () => {
-    const otherTenant = testTenantId(2);
-    await seedMembership(alice.id, tenantA);
-    await seedMembership(alice.id, otherTenant);
-    await seedEvent(alice.id, tenantA, "user.x", { from: "tenantA" });
-    await seedEvent(alice.id, otherTenant, "user.y", { secret: "other-tenant-data" });
-
-    type Log = { rows: Array<{ type: string; payload: unknown }> };
-    const before = await stack.http.queryOk<Log>(MY_AUDIT, {}, alice);
-    expect(before.rows.find((r) => r.type === "user.y")?.payload).toEqual({
-      secret: "other-tenant-data",
+describe("the log of one's own account", () => {
+  type LogRow = {
+    type: string;
+    aggregateId: string | null;
+    version: number | null;
+    payload: unknown;
+    createdAt: string | null;
+  };
+  async function record(
+    by: { readonly id: string },
+    tenantId: TenantId,
+    type: string,
+    payload: Record<string, unknown> = {},
+    aggregateId: string = crypto.randomUUID(),
+  ): Promise<string> {
+    await append(stack.db, {
+      tenantId,
+      aggregateType: "test-aggregate",
+      aggregateId,
+      expectedVersion: 0,
+      type,
+      payload,
+      metadata: { userId: by.id },
     });
+    return aggregateId;
+  }
+  /** Oldest first. */
+  async function logOf(user: Parameters<typeof stack.http.queryOk>[2], filter: object = {}) {
+    const query = UserDataRightsQueries.myAuditLog;
+    const { rows } = await stack.http.queryOk<{ rows: LogRow[] }>(query, filter, user);
+    return rows
+      .map(({ createdAt, type, aggregateId, version, payload }) => {
+        expect(createdAt).toBeTruthy();
+        return { type, aggregateId, version, payload };
+      })
+      .reverse();
+  }
+  const masked = (type: string) => ({ type, aggregateId: null, version: null, payload: null });
 
-    await deleteMembershipViaEventStore(stack.db, { userId: alice.id, tenantId: otherTenant });
-
-    const after = await stack.http.queryOk<Log>(MY_AUDIT, {}, alice);
-    expect(after.rows.find((r) => r.type === "user.x")?.payload).toEqual({ from: "tenantA" });
-    expect(after.rows.find((r) => r.type === "user.y")?.payload).toBeNull();
-    expect(JSON.stringify(after)).not.toContain("other-tenant-data");
+  test("has the events of all one's tenants and none of a colleague", async () => {
+    const [tenantA, tenantB] = [newTenantId(), newTenantId()];
+    const alice = await member({ tenants: [tenantA, tenantB] });
+    const bob = await member({ tenants: [tenantA] });
+    const inA = await record(alice, tenantA, "user.x", { of: "alice in A" });
+    const bobs = await record(bob, tenantA, "user.x", { of: "bob in A" });
+    const inB = await record(alice, tenantB, "user.y", { of: "alice in B" });
+    const row = { type: "user.x", version: 1 };
+    const aliceInB = { ...row, type: "user.y", aggregateId: inB, payload: { of: "alice in B" } };
+    expect(await logOf(alice)).toEqual([
+      { ...row, aggregateId: inA, payload: { of: "alice in A" } },
+      aliceInB,
+    ]);
+    expect(await logOf(bob)).toEqual([{ ...row, aggregateId: bobs, payload: { of: "bob in A" } }]);
+    expect(await logOf(alice, { eventType: "user.y" })).toEqual([aliceInB]);
   });
 
-  test("an event of the user's own tenant-agnostic account keeps its payload", async () => {
-    await seedMembership(alice.id, tenantA);
-    await seedEvent(
-      alice.id,
-      SYSTEM_TENANT_ID,
-      "user.profile-updated",
-      { displayName: "Alice" },
-      alice.id,
-    );
+  test("shows only type and time for a tenant one never joined or has left", async () => {
+    const [tenant, left, never] = [newTenantId(), newTenantId(), newTenantId()];
+    const alice = await member({ tenants: [tenant, left] });
+    await record(alice, tenant, "user.x", { of: "tenant" });
+    const aggregateId = await record(alice, left, "user.y", { of: "left" });
+    await record(alice, never, "user.z", { of: "never" });
+    const kept = expect.objectContaining({ type: "user.x", payload: { of: "tenant" } });
+    const readable = { type: "user.y", aggregateId, version: 1, payload: { of: "left" } };
+    expect(await logOf(alice)).toEqual([kept, readable, masked("user.z")]);
 
-    const log = await stack.http.queryOk<{
-      rows: Array<{ aggregateId: string | null; version: number | null; payload: unknown }>;
-    }>(MY_AUDIT, {}, alice);
-
-    expect(log.rows).toHaveLength(1);
-    expect(log.rows[0]?.payload).toEqual({ displayName: "Alice" });
-    expect(log.rows[0]?.aggregateId).not.toBeNull();
-    expect(log.rows[0]?.version).toBe(1);
+    await deleteMembershipViaEventStore(stack.db, { userId: alice.id, tenantId: left });
+    expect(await logOf(alice)).toEqual([kept, masked("user.y"), masked("user.z")]);
   });
 
-  test("a system-tenant aggregate of another account stays masked, even if the caller changed it", async () => {
-    await seedMembership(alice.id, tenantA);
-    await seedEvent(
-      alice.id,
-      SYSTEM_TENANT_ID,
-      "user.profile-updated",
-      { displayName: "Bob secret" },
-      bob.id,
-    );
-
-    const log = await stack.http.queryOk<{
-      rows: Array<{ aggregateId: string | null; version: number | null; payload: unknown }>;
-    }>(MY_AUDIT, {}, alice);
-
-    expect(log.rows).toHaveLength(1);
-    expect(log.rows[0]?.payload).toBeNull();
-    expect(log.rows[0]?.aggregateId).toBeNull();
-    expect(JSON.stringify(log)).not.toContain("Bob secret");
+  test("shows one's own global account, not that of somebody else one changed", async () => {
+    const tenants = [newTenantId()];
+    const [alice, bob] = [await member({ tenants }), await member({ tenants })];
+    const type = "user.profile-updated";
+    const own = { displayName: "Alice" };
+    // The accounts' own streams already have their first event, so these get another type.
+    const change = (id: string, payload: Record<string, unknown>) =>
+      append(stack.db, {
+        tenantId: SYSTEM_TENANT_ID,
+        aggregateType: "user",
+        aggregateId: id,
+        expectedVersion: 1,
+        type,
+        payload,
+        metadata: { userId: alice.id },
+      });
+    await change(alice.id, own);
+    await change(bob.id, { displayName: "Bob secret" });
+    expect(await logOf(alice)).toEqual([
+      { type, aggregateId: alice.id, version: 2, payload: own },
+      masked(type),
+    ]);
   });
 
-  test("filter by eventType + payload is included", async () => {
-    await seedEvent(alice.id, tenantA, "user.requested-deletion", { gracePeriodEnd: "2026-06-01" });
-    await seedEvent(alice.id, tenantA, "user.lifted-restriction", {});
-
-    const filtered = await stack.http.queryOk<{ rows: Array<{ type: string }> }>(
-      MY_AUDIT,
-      { eventType: "user.requested-deletion" },
-      alice,
+  test("filters by time where the runtime has no Temporal of its own", async () => {
+    const alice = await member({ tenants: [newTenantId()] });
+    await record(alice, alice.tenantId, "user.x");
+    type Handler = typeof myAuditLogQuery.handler;
+    const db = { unsafeRawAllTenants: () => stack.db };
+    const { rows } = await withoutAmbientTemporal(() =>
+      myAuditLogQuery.handler(
+        { type: UserDataRightsQueries.myAuditLog, payload: EVER, user: alice },
+        { db } as unknown as Parameters<Handler>[1],
+      ),
     );
-    expect(filtered.rows.length).toBe(1);
-    expect(filtered.rows[0]?.type).toBe("user.requested-deletion");
+    expect(rows.map(({ type }) => type)).toEqual(["user.x"]);
   });
 });
 
-describe("my-audit-log without an ambient Temporal global", () => {
-  test("from/to filter works without deleting globalThis.Temporal for handler-internal state", async () => {
-    // Seed with Temporal intact — only the handler call runs ambient-free,
-    // mirroring the audit feature's regression test (going through
-    // full HTTP dispatch would also break buildHandlerContext's unrelated
-    // ctx.tz setup, which isn't what this pins down).
-    await seedEvent(alice.id, tenantA, "user.x", { from: "range-test" });
+describe("failed downloads", () => {
+  const LIST = UserDataRightsQueries.listDownloadAttempts;
+  async function adminWithAttempts() {
+    const admin = userOfNewTenant(["Admin"]);
+    const attempt = {
+      tenantId: admin.tenantId,
+      via: "token",
+      tokenHash: "abc",
+      jobId: null,
+      attemptedByUserId: null,
+      ip: "1.2.3.4",
+      userAgent: "test",
+      attemptedAt: Temporal.Now.instant(),
+    };
+    const rows = ["notFound", "expired"].map((result) => ({
+      ...attempt,
+      id: crypto.randomUUID(),
+      result,
+    }));
+    await seedRows(stack.db, downloadAttemptsTable, rows, {
+      projectionOnly: "fixture plants a projection row without its event",
+    });
+    return admin;
+  }
 
-    const savedGlobal = (globalThis as { Temporal?: unknown }).Temporal;
-    delete (globalThis as { Temporal?: unknown }).Temporal;
-    try {
-      const res = await myAuditLogQuery.handler(
-        {
-          payload: { limit: 50, from: "2020-01-01T00:00:00Z", to: "2030-01-01T00:00:00Z" },
-          user: alice,
-        } as Parameters<typeof myAuditLogQuery.handler>[0],
-        { db: { unsafeRawAllTenants: () => stack.db } } as unknown as Parameters<
-          typeof myAuditLogQuery.handler
-        >[1],
+  test.each([
+    ["Admin", "200"],
+    ["TenantAdmin", "200"],
+    ["Member", "403 access_denied"],
+  ])("%s asking for them gets %s", async (role, outcome) => {
+    const user = colleagueOf(await adminWithAttempts(), [role]);
+    expect(await outcomeOf(await stack.http.query(LIST, {}, user))).toBe(outcome);
+  });
+
+  test("are filtered by result", async () => {
+    const admin = await adminWithAttempts();
+    const resultsFor = async (filter: object) => {
+      const { rows } = await stack.http.queryOk<{ rows: { result: string }[] }>(
+        LIST,
+        filter,
+        admin,
       );
-      expect(res.rows.length).toBeGreaterThanOrEqual(1);
-    } finally {
-      if (savedGlobal === undefined) delete (globalThis as { Temporal?: unknown }).Temporal;
-      else (globalThis as { Temporal?: unknown }).Temporal = savedGlobal;
-    }
-  });
-});
-
-describe("list-download-attempts without an ambient Temporal global", () => {
-  test("from/to filter works without relying on globalThis.Temporal", async () => {
-    const T = await import("@cosmicdrift/kumiko-framework/time");
-    const now = T.getTemporal().Now.instant();
-    await seedRows(
-      stack.db,
-      downloadAttemptsTable,
-      [
-        {
-          id: "33333333-3333-4333-8333-333333333333",
-          tenantId: tenantA,
-          result: "notFound",
-          via: "token",
-          tokenHash: "abc",
-          jobId: null,
-          attemptedByUserId: null,
-          ip: "1.2.3.4",
-          userAgent: "test",
-          attemptedAt: now,
-        },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
-    );
-
-    const savedGlobal = (globalThis as { Temporal?: unknown }).Temporal;
-    delete (globalThis as { Temporal?: unknown }).Temporal;
-    try {
-      const res = await listDownloadAttemptsQuery.handler(
-        {
-          payload: { limit: 50, from: "2020-01-01T00:00:00Z", to: "2030-01-01T00:00:00Z" },
-          user: admin,
-        } as Parameters<typeof listDownloadAttemptsQuery.handler>[0],
-        { db: stack.db } as unknown as Parameters<typeof listDownloadAttemptsQuery.handler>[1],
-      );
-      expect(res.rows.length).toBeGreaterThanOrEqual(1);
-    } finally {
-      if (savedGlobal === undefined) delete (globalThis as { Temporal?: unknown }).Temporal;
-      else (globalThis as { Temporal?: unknown }).Temporal = savedGlobal;
-    }
-  });
-});
-
-describe("download-attempt retention protects against disk bombs during brute force", () => {
-  test("Entity default is 90d hardDelete (no unbounded growth)", () => {
-    expect(downloadAttemptEntity.retention).toBeDefined();
-    expect(downloadAttemptEntity.retention?.keepFor).toBe("90d");
-    expect(downloadAttemptEntity.retention?.strategy).toBe("hardDelete");
-    expect(downloadAttemptEntity.retention?.reference).toBe("attemptedAt");
-  });
-});
-
-describe("list-download-attempts (DPO operator-query)", () => {
-  test("TenantAdmins and Admins can query; Members cannot", async () => {
-    await seedUser(alice, "alice@example.com");
-    // Admin allowed
-    const ok = await stack.http.queryOk<{ rows: unknown[] }>(LIST_ATTEMPTS, {}, admin);
-    expect(Array.isArray(ok.rows)).toBe(true);
-    const tenantAdminOnly = createTestUser({ id: 44, tenantId: tenantA, roles: ["TenantAdmin"] });
-    const byTenantAdmin = await stack.http.queryOk<{ rows: unknown[] }>(
-      LIST_ATTEMPTS,
-      {},
-      tenantAdminOnly,
-    );
-    expect(Array.isArray(byTenantAdmin.rows)).toBe(true);
-    // Member blocked
-    const res = await stack.http.query(LIST_ATTEMPTS, {}, alice);
-    expect([401, 403]).toContain(res.status);
+      return rows.map(({ result }) => result).sort();
+    };
+    expect(await resultsFor({})).toEqual(["expired", "notFound"]);
+    expect(await resultsFor({ result: "notFound" })).toEqual(["notFound"]);
   });
 
-  test("filter result=notFound", async () => {
-    // Direct-INSERT in attempts (simuliert was die download-handler schreiben).
-    const T = await import("@cosmicdrift/kumiko-framework/time");
-    const now = T.getTemporal().Now.instant();
-    await seedRows(
-      stack.db,
-      downloadAttemptsTable,
-      [
-        {
-          id: "11111111-1111-4111-8111-111111111111",
-          tenantId: tenantA,
-          result: "notFound",
-          via: "token",
-          tokenHash: "abc",
-          jobId: null,
-          attemptedByUserId: null,
-          ip: "1.2.3.4",
-          userAgent: "test",
-          attemptedAt: now,
-        },
-        {
-          id: "22222222-2222-4222-8222-222222222222",
-          tenantId: tenantA,
-          result: "expired",
-          via: "token",
-          tokenHash: "def",
-          jobId: null,
-          attemptedByUserId: null,
-          ip: "1.2.3.4",
-          userAgent: "test",
-          attemptedAt: now,
-        },
-      ],
-      { projectionOnly: "fixture plants a projection row without its event" },
+  test("are filtered by time where the runtime has no Temporal of its own", async () => {
+    const user = await adminWithAttempts();
+    type Handler = typeof listDownloadAttemptsQuery.handler;
+    const { rows } = await withoutAmbientTemporal(() =>
+      listDownloadAttemptsQuery.handler(
+        { payload: EVER, user } as Parameters<Handler>[0],
+        { db: stack.db } as unknown as Parameters<Handler>[1],
+      ),
     );
+    expect(rows).toHaveLength(2);
+  });
 
-    const filtered = await stack.http.queryOk<{ rows: Array<{ result: string }> }>(
-      LIST_ATTEMPTS,
-      { result: "notFound" },
-      admin,
-    );
-    expect(filtered.rows.length).toBe(1);
-    expect(filtered.rows[0]?.result).toBe("notFound");
+  test("go for good after 90 days, so guessing cannot fill the disk", () => {
+    expect(downloadAttemptEntity.retention).toEqual({
+      keepFor: "90d",
+      strategy: "hardDelete",
+      reference: "attemptedAt",
+    });
   });
 });

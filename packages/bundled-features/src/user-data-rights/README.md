@@ -90,21 +90,20 @@ weglassen wenn er Custom-Hooks registrieren will.
 
 ## Tests
 
-18 Testdateien, 188 Tests, alle grün:
+Ohne Endung: `<name>.integration.test.ts`, alle auf der gemeinsamen Bühne `data-rights-stage.ts`.
 
-| Datei                                                                                           | Pinst                                                                                                                               |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `audit-log.integration.test.ts`                                                                 | Cross-User-Isolation, Account-weite Sicht, eventType-Filter, Admin-only operator-query, download-attempt 90d-retention              |
-| `cross-data-matrix.integration.test.ts`                                                         | 3-Provider-Pipeline (user + fileRef + custom-domain), Cross-Tenant Forget mit user-anonymize, Other-User-Isolation                  |
-| `download.integration.test.ts`                                                                  | HTTP-e2e via `r.httpRoute`: Magic-Link, multi-use, expired, failed-job, storage-cleared, cross-tenant-same-user, malicious-filename |
-| `request-export.integration.test.ts`                                                            | Idempotency, active-job-constraint, cross-tenant-anyMember-userId-pattern                                                           |
-| `request-deletion-callback.integration.test.ts` + `request-cancel-deletion.integration.test.ts` | Grace + Cancel-Pfad + Email-Callback best-effort                                                                                    |
-| `restriction-flow.integration.test.ts`                                                          | Status-Flip + Auth-Middleware-Block + Lift                                                                                          |
-| `run-{export-jobs,forget-cleanup,user-export}.integration.test.ts`                              | Worker-Logic + Idempotency + Email-Callbacks                                                                                        |
-| `policy-to-strategy.test.ts`                                                                    | Retention.strategy → UserDataDeleteStrategy mapping                                                                                 |
-| `user-data-rights.integration.test.ts`                                                          | Boot-Smoke + Feature-Meta                                                                                                           |
-| `token-helpers.test.ts` + `zip-path.test.ts`                                                    | Token-Hashing + Path-Traversal-Schutz                                                                                               |
-| `export-job-{idempotency,schema}.test.ts`                                                       | Active-job-uniqueness + Schema-Constraints                                                                                          |
+| Datei                                                                | Pinst                                                                                            |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `audit-log`                                                          | Wer welche Einträge sieht, Filter, Aufbewahrung der Download-Versuche                            |
+| `run-user-export`, `export-encrypted-fields`                         | Inhalt der Auskunft: alle Mandanten der Person, nur ihre Daten, keine Geheimnisse, entschlüsselt |
+| `request-export`, `request-for-user`                                 | Anfordern durch die Person oder einen Admin, ein aktiver Auftrag je Person                       |
+| `run-export-jobs`, `export-bundle-forget`                            | Worker, Aufräumen, Mails; kein Export bleibt nach der Löschung                                   |
+| `download`                                                           | Link und angemeldete Person, Ablehnungen, Protokoll der Versuche, Begrenzung je Adresse          |
+| `anonymous-deletion`, `request-cancel-deletion`                      | Löschen anfordern, bestätigen, abbrechen                                                         |
+| `run-forget-cleanup`, `forget-hooks`, `forget-files`, `forget-mails` | Löschlauf: Konto, Hooks der Features, Dateien, Mails                                             |
+| `tenant-model-erasure`, `restriction-flow`, `self-service-off`       | Mandantenmodell, Einschränkung, Betrieb ohne Selbstbedienung                                     |
+| `policy-to-strategy.test.ts`, `export-job-schema.test.ts`            | Retention.strategy → UserDataDeleteStrategy, Schema-Constraints                                  |
+| `token-helpers.test.ts`, `zip-path.test.ts`                          | Token-Hashing + Path-Traversal-Schutz                                                            |
 
 ## Sample
 

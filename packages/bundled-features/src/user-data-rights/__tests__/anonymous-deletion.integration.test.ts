@@ -2,11 +2,11 @@
 // back for one whose pending deletion already blocks the login.
 import { describe, expect, test } from "bun:test";
 import { isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
-import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { type Account, postAnonymously } from "../../__tests__/account-stage.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
-import { USER_STATUS, userTable } from "../../user/index.ts";
+import { USER_STATUS } from "../../user/index.ts";
 import { signDeletionCancelToken, signDeletionToken } from "../deletion-token.ts";
 import { UserDataRightsHandlers } from "../web/constants.ts";
 import {
@@ -227,8 +227,12 @@ describe("with encrypted accounts", () => {
 
   test("the request finds the address by its blind index and mails it in plaintext", async () => {
     const alice = await member({ email: "alice.kms-deletion@example.com" });
-    const row = await fetchOne(stack.db, userTable, { id: alice.id });
-    expect(isPiiCiphertext(row?.["email"])).toBe(true);
+    const [row] = await asRawClient(stack.db).unsafe<{ email: string; email_bidx: string }>(
+      "SELECT email, email_bidx FROM read_users WHERE id = $1",
+      [alice.id],
+    );
+    expect(isPiiCiphertext(row?.email)).toBe(true);
+    expect(row?.email_bidx).toStartWith("kumiko-bidx:v1:");
 
     await requestByEmail(alice.email);
     expect(sent.map(({ to }) => to)).toEqual([alice.email]);
