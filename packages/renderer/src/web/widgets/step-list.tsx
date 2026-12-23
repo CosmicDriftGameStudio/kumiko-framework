@@ -76,15 +76,25 @@ export function StepList({
   testId = "step-list",
 }: StepListProps): ReactNode {
   const [expanded, setExpanded] = useState(false);
-  const { total, done } = countProgress(steps);
-  const { visibleSteps, hiddenCount, listRef } = useStepFolding({
-    steps,
+  const { foldAfter, listRef } = useStepFold({
+    stepIds: steps.map((step) => step.id),
     collapsedAfter,
     foldsOnOverflow: fill && collapseWhen === "overflow",
     expanded,
   });
-  const model = useSelectionModel(steps, selection, footerActions);
-  const { summary, footer, selectionFooterActive } = model;
+  const hiddenCount =
+    foldAfter !== undefined && !expanded ? Math.max(0, steps.length - foldAfter) : 0;
+  const t = useTranslation();
+  const summary =
+    selection === undefined ? undefined : resolveStepSelection(steps, selection.selectedIds);
+  // The selection's actions replace the plain footer once rows are picked; a compact list always shows them.
+  const selectionFooter =
+    selection !== undefined &&
+    summary !== undefined &&
+    (summary.selectedCount > 0 || selection.compact === true)
+      ? selectionFooterActions(selection, summary, t)
+      : undefined;
+  const compact = selection?.compact === true;
 
   return (
     <section
@@ -96,8 +106,7 @@ export function StepList({
         fill && "h-full",
         surface === "ai" && "bg-ai-surface",
         phoneCard && "max-md:rounded-md max-md:p-3",
-        selection?.compact === true &&
-          "overflow-hidden rounded-lg border border-border bg-card max-md:p-0",
+        compact && "overflow-hidden rounded-lg border border-border bg-card max-md:p-0",
       )}
     >
       <StepListHeader
@@ -105,24 +114,19 @@ export function StepList({
         subtitle={subtitle}
         status={status}
         progress={progress}
-        done={done}
-        total={total}
+        done={steps.filter((step) => step.status === "done").length}
+        total={steps.filter((step) => step.status !== "rejected").length}
         phoneCard={phoneCard}
-        compact={selection?.compact === true}
+        compact={compact}
         testId={testId}
       />
-      <SelectAllSection
-        steps={steps}
-        selection={selection}
-        summary={summary}
-        phoneCard={phoneCard}
-      />
+      <SelectAllRow steps={steps} selection={selection} summary={summary} phoneCard={phoneCard} />
       {steps.length === 0 ? (
         emptyContent
       ) : (
         <StepListRows
           steps={steps}
-          visibleSteps={visibleSteps}
+          visibleSteps={hiddenCount > 0 ? steps.slice(0, foldAfter) : steps}
           hiddenCount={hiddenCount}
           listRef={listRef}
           selection={selection}
@@ -133,73 +137,16 @@ export function StepList({
         />
       )}
       <StepListFooter
-        footer={footer}
+        footer={selectionFooter ?? footerActions ?? []}
         note={footerNote}
-        selectionActive={selectionFooterActive}
-        compact={selection?.compact === true}
+        selectionActive={selectionFooter !== undefined}
+        compact={compact}
       />
     </section>
   );
 }
 
-function countProgress(steps: readonly StepListItem[]): { total: number; done: number } {
-  return {
-    total: steps.filter((step) => step.status !== "rejected").length,
-    done: steps.filter((step) => step.status === "done").length,
-  };
-}
-
-function useStepFolding(input: {
-  readonly steps: readonly StepListItem[];
-  readonly collapsedAfter: number | undefined;
-  readonly foldsOnOverflow: boolean;
-  readonly expanded: boolean;
-}): {
-  visibleSteps: readonly StepListItem[];
-  hiddenCount: number;
-  listRef: RefObject<HTMLOListElement | null>;
-} {
-  const { steps, collapsedAfter, foldsOnOverflow, expanded } = input;
-  const fold = useStepFold({
-    stepIds: steps.map((step) => step.id),
-    collapsedAfter,
-    foldsOnOverflow,
-    expanded,
-  });
-  const foldAfter = fold.foldAfter;
-  const hiddenCount =
-    foldAfter !== undefined && !expanded ? Math.max(0, steps.length - foldAfter) : 0;
-  const visibleSteps = hiddenCount > 0 ? steps.slice(0, foldAfter) : steps;
-  return { visibleSteps, hiddenCount, listRef: fold.listRef };
-}
-
-function useSelectionModel(
-  steps: readonly StepListItem[],
-  selection: StepListSelection | undefined,
-  footerActions: readonly StepAction[] | undefined,
-): {
-  summary: StepSelectionSummary | undefined;
-  footer: readonly StepAction[];
-  selectionFooterActive: boolean;
-} {
-  const t = useTranslation();
-  const summary =
-    selection === undefined ? undefined : resolveStepSelection(steps, selection.selectedIds);
-  if (
-    selection !== undefined &&
-    summary !== undefined &&
-    (summary.selectedCount > 0 || selection.compact === true)
-  ) {
-    return {
-      summary,
-      footer: selectionFooterActions(selection, summary, t),
-      selectionFooterActive: true,
-    };
-  }
-  return { summary, footer: footerActions ?? [], selectionFooterActive: false };
-}
-
-function SelectAllSection({
+function SelectAllRow({
   steps,
   selection,
   summary,
@@ -210,16 +157,49 @@ function SelectAllSection({
   readonly summary: StepSelectionSummary | undefined;
   readonly phoneCard: boolean;
 }): ReactNode {
+  const t = useTranslation();
   if (selection === undefined || summary === undefined || steps.length === 0) return null;
   if (selection.compact === true) return null;
+  const countText =
+    summary.selectedCount === 0
+      ? t("kumiko.widget.step-list.selectionNone")
+      : t(pluralKey("kumiko.widget.step-list.selectionCount", summary.selectedCount), {
+          count: summary.selectedCount,
+        });
+  const missingText =
+    summary.missingInputCount > 0
+      ? `, ${t(
+          pluralKey("kumiko.widget.step-list.selectionMissingInput", summary.missingInputCount),
+          {
+            count: summary.missingInputCount,
+          },
+        )}`
+      : "";
+  const checked =
+    summary.allState === "all" ? true : summary.allState === "some" ? "indeterminate" : false;
   return (
-    <SelectAllRow
-      summary={summary}
-      phoneCard={phoneCard}
-      onToggle={() =>
-        selection.onSelectionChange(toggleAllStepSelection(steps, selection.selectedIds))
-      }
-    />
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-2.5 border-b border-border bg-card/60 px-4 py-2",
+        phoneCard &&
+          "max-md:rounded-t-md max-md:border max-md:border-b-0 max-md:bg-card max-md:px-3",
+      )}
+      data-testid="step-list-select-all"
+    >
+      <Checkbox
+        aria-label={t("kumiko.widget.step-list.selectAll")}
+        checked={checked}
+        disabled={!summary.hasSelectableSteps}
+        onCheckedChange={() =>
+          selection.onSelectionChange(toggleAllStepSelection(steps, selection.selectedIds))
+        }
+      />
+      <span className="text-[13px] font-medium">{t("kumiko.widget.step-list.selectAll")}</span>
+      <span className="grow text-right text-[13px] text-muted-foreground">
+        {countText}
+        {missingText}
+      </span>
+    </div>
   );
 }
 
@@ -354,57 +334,6 @@ function StepListFooter({
         />
       ))}
       {noteLine}
-    </div>
-  );
-}
-
-function SelectAllRow({
-  summary,
-  phoneCard,
-  onToggle,
-}: {
-  readonly summary: StepSelectionSummary;
-  readonly phoneCard: boolean;
-  readonly onToggle: () => void;
-}): ReactNode {
-  const t = useTranslation();
-  const countText =
-    summary.selectedCount === 0
-      ? t("kumiko.widget.step-list.selectionNone")
-      : t(pluralKey("kumiko.widget.step-list.selectionCount", summary.selectedCount), {
-          count: summary.selectedCount,
-        });
-  const missingText =
-    summary.missingInputCount > 0
-      ? `, ${t(
-          pluralKey("kumiko.widget.step-list.selectionMissingInput", summary.missingInputCount),
-          {
-            count: summary.missingInputCount,
-          },
-        )}`
-      : "";
-  const checked =
-    summary.allState === "all" ? true : summary.allState === "some" ? "indeterminate" : false;
-  return (
-    <div
-      className={cn(
-        "flex shrink-0 items-center gap-2.5 border-b border-border bg-card/60 px-4 py-2",
-        phoneCard &&
-          "max-md:rounded-t-md max-md:border max-md:border-b-0 max-md:bg-card max-md:px-3",
-      )}
-      data-testid="step-list-select-all"
-    >
-      <Checkbox
-        aria-label={t("kumiko.widget.step-list.selectAll")}
-        checked={checked}
-        disabled={!summary.hasSelectableSteps}
-        onCheckedChange={onToggle}
-      />
-      <span className="text-[13px] font-medium">{t("kumiko.widget.step-list.selectAll")}</span>
-      <span className="grow text-right text-[13px] text-muted-foreground">
-        {countText}
-        {missingText}
-      </span>
     </div>
   );
 }

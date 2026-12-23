@@ -90,115 +90,59 @@ function BannerText({
   const narrow = useIsBelowSmViewport();
   const title = narrow && narrowTitle !== undefined ? narrowTitle : fullTitle;
   const showsNarrowText = narrow && narrowText !== undefined;
-  const children = showsNarrowText ? narrowText : fullText;
-  const text = { title, children, showsNarrowText, titleTestId, parts, wrapsActions };
-  if (inline && !compact && title !== undefined) return <InlineTitledBannerText {...text} />;
-  if (compact || inline) return <CompactBannerText inline={inline} {...text} />;
-  return (
-    <div className="min-w-0 flex-1">
-      {title !== undefined && (
-        <div data-testid={titleTestId} className="font-semibold">
-          {title}
-        </div>
-      )}
-      {children}
+  const body = (
+    <>
+      {showsNarrowText ? narrowText : fullText}
       {!showsNarrowText && <BannerParts parts={parts} />}
-      {actionsBelow}
-    </div>
+    </>
   );
-}
-
-type ResolvedBannerText = Pick<BannerProps, "titleTestId" | "parts"> & {
-  readonly title: ReactNode;
-  readonly children: ReactNode;
-  readonly showsNarrowText: boolean;
-  readonly wrapsActions: boolean;
-};
-
-function InlineTitledBannerText({
-  title,
-  children,
-  showsNarrowText,
-  titleTestId,
-  parts,
-  wrapsActions,
-}: ResolvedBannerText): ReactNode {
-  return (
-    <div className={cn("min-w-0 grow", wrapsActions && "max-sm:min-w-[10rem] max-sm:basis-0")}>
-      <div
-        data-testid={titleTestId}
-        className={cn(
-          "text-xs text-muted-foreground",
-          !showsNarrowText && "max-sm:text-sm max-sm:font-semibold max-sm:text-foreground",
-        )}
-      >
-        {title}
-      </div>
-      <div className={cn(!showsNarrowText && "max-sm:hidden")}>
-        {children}
-        {!showsNarrowText && <BannerParts parts={parts} />}
-      </div>
-    </div>
-  );
-}
-
-function CompactBannerText({
-  inline,
-  title,
-  children,
-  showsNarrowText,
-  titleTestId,
-  parts,
-  wrapsActions,
-}: ResolvedBannerText & { readonly inline: boolean }): ReactNode {
-  return (
-    <div className={cn("min-w-0 grow", wrapsActions && "max-sm:min-w-[10rem] max-sm:basis-0")}>
-      {title !== undefined && (
-        <>
-          <strong data-testid={titleTestId} className="font-semibold">
+  if (!compact && !inline) {
+    return (
+      <div className="min-w-0 flex-1">
+        {title !== undefined && (
+          <div data-testid={titleTestId} className="font-semibold">
             {title}
-          </strong>{" "}
+          </div>
+        )}
+        {body}
+        {actionsBelow}
+      </div>
+    );
+  }
+  const hidesBodyOnPhone = inline && !showsNarrowText;
+  return (
+    // The key makes a switch from the stacked layout remount the text instead of reusing its wrapper.
+    <div
+      key="line"
+      className={cn("min-w-0 grow", wrapsActions && "max-sm:min-w-[10rem] max-sm:basis-0")}
+    >
+      {inline && !compact && title !== undefined ? (
+        <>
+          <div
+            data-testid={titleTestId}
+            className={cn(
+              "text-xs text-muted-foreground",
+              !showsNarrowText && "max-sm:text-sm max-sm:font-semibold max-sm:text-foreground",
+            )}
+          >
+            {title}
+          </div>
+          <div className={cn(hidesBodyOnPhone && "max-sm:hidden")}>{body}</div>
+        </>
+      ) : (
+        <>
+          {title !== undefined && (
+            <>
+              <strong data-testid={titleTestId} className="font-semibold">
+                {title}
+              </strong>{" "}
+            </>
+          )}
+          <span className={cn(hidesBodyOnPhone && "max-sm:hidden")}>{body}</span>
         </>
       )}
-      <span className={cn(inline && !showsNarrowText && "max-sm:hidden")}>
-        {children}
-        {!showsNarrowText && <BannerParts parts={parts} />}
-      </span>
     </div>
   );
-}
-
-function bannerLayoutClass(
-  variant: BannerVariant,
-  compact: boolean,
-  actionsBelow: boolean,
-  wrapsActions: boolean,
-  hasActions: boolean,
-  barred: boolean,
-): string {
-  return cn(
-    "relative flex w-full items-start border text-pretty",
-    compact ? "gap-2 rounded-md px-2.5 py-2 text-[13px]" : "gap-3 rounded-lg px-3.5 py-2.5 text-sm",
-    // Viewport breakpoint like the form footer bar; actions drop below the text on phones.
-    !compact &&
-      !actionsBelow &&
-      hasActions &&
-      variant === "primary" &&
-      "flex-col items-start sm:flex-row sm:items-center",
-    actionsBelow && "items-start",
-    wrapsActions && "max-sm:flex-wrap",
-    variantClass(variant, compact, barred),
-  );
-}
-
-// On phones the actions leave the text line and wrap below it instead of squeezing the text.
-function wrapsActionsOnPhone(
-  variant: BannerVariant,
-  compact: boolean,
-  actionsBelow: boolean,
-  hasActions: boolean,
-): boolean {
-  return !compact && !actionsBelow && hasActions && variant !== "primary";
 }
 
 // A form in a dashboard panel spans the panel; its notes keep the width of a form column.
@@ -239,29 +183,33 @@ export function DefaultBanner({
 }: BannerProps): ReactNode {
   const compact = density === "compact";
   // A compact banner is one line, so its actions always stay at the end.
-  const actionsBelow = actionsPlacement === "below" && !compact && actions !== undefined;
-  const wrapsActions = wrapsActionsOnPhone(variant, compact, actionsBelow, actions !== undefined);
-  // `id` is set when a <Field> wraps this Banner as its control (see
-  // BannerProps.id). A <div> isn't labelable, so a <label htmlFor> pointing
-  // at it is inert for screen readers — role="group" + aria-labelledby is
-  // the actual mechanism, pointed at the label id Field emits (fieldLabelId).
+  const hasActions = actions !== undefined;
+  const actionsBelow = actionsPlacement === "below" && !compact && hasActions;
+  // On phones the actions leave the text line and wrap below it instead of squeezing the text.
+  const wrapsActions = !compact && !actionsBelow && hasActions && variant !== "primary";
   const formColumnWidthClass = useFormColumnWidthClass();
   const banner = (
     <div
       role={bannerRole(id, variant, live)}
+      // A <div> is not labelable, so a wrapping <Field>'s <label htmlFor> stays inert; point at its label id instead.
       {...(id !== undefined && { "aria-labelledby": fieldLabelId(id) })}
       data-testid={testId}
       data-variant={variant}
       data-density={density}
       className={cn(
-        bannerLayoutClass(
-          variant,
-          compact,
-          actionsBelow,
-          wrapsActions,
-          actions !== undefined,
-          icon !== undefined,
-        ),
+        "relative flex w-full items-start border text-pretty",
+        compact
+          ? "gap-2 rounded-md px-2.5 py-2 text-[13px]"
+          : "gap-3 rounded-lg px-3.5 py-2.5 text-sm",
+        // Viewport breakpoint like the form footer bar; actions drop below the text on phones.
+        !compact &&
+          !actionsBelow &&
+          hasActions &&
+          variant === "primary" &&
+          "flex-col items-start sm:flex-row sm:items-center",
+        actionsBelow && "items-start",
+        wrapsActions && "max-sm:flex-wrap",
+        variantClass(variant, compact, icon !== undefined),
         formColumnWidthClass,
       )}
     >
@@ -294,7 +242,7 @@ export function DefaultBanner({
       >
         {children}
       </BannerText>
-      {!actionsBelow && actions !== undefined && (
+      {!actionsBelow && hasActions && (
         <div
           data-slot="actions"
           className={cn(

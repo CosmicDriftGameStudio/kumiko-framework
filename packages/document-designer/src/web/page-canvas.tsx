@@ -33,42 +33,10 @@ export type PageCanvasProps = {
   readonly resourceSrc?: (key: string) => string | undefined;
 };
 
-function RegionBlock({
-  html,
-  systemLabels,
-  resourceSrc,
-  caption,
-}: {
-  html: string;
-  systemLabels: Readonly<Record<string, string>>;
-  resourceSrc: PageCanvasProps["resourceSrc"];
-  caption: string;
-}): ReactNode {
-  if (html.trim() === "") return null;
-  return (
-    <div className="relative border border-dashed border-border bg-muted/40 p-2 pt-4 text-muted-foreground">
-      <span className="absolute left-2 top-0.5 text-[10px] uppercase tracking-wide">{caption}</span>
-      <LayoutHtml
-        html={html}
-        systemLabels={systemLabels}
-        {...(resourceSrc !== undefined && { resourceSrc })}
-      />
-    </div>
-  );
-}
+type BandProps = { readonly caption: string; readonly children: ReactNode };
 
 // The letterhead is a band across the whole paper, outside the page margins, like on printed letter paper.
-function HeaderBand({
-  html,
-  systemLabels,
-  resourceSrc,
-  caption,
-}: {
-  html: string;
-  systemLabels: Readonly<Record<string, string>>;
-  resourceSrc: PageCanvasProps["resourceSrc"];
-  caption: string;
-}): ReactNode {
+function HeaderBand({ caption, children }: BandProps): ReactNode {
   return (
     <div
       className="absolute inset-x-0 top-0 min-h-(--paper-margin-top) border-b border-border bg-muted pt-[calc(4*var(--paper-mm))] pr-(--paper-margin-right) pb-[calc(2*var(--paper-mm))] pl-(--paper-margin-left) text-(length:--paper-font-size) text-foreground [&_td]:border-0! [&_th]:border-0! [&_p]:text-[length:inherit] [&_p]:leading-[inherit] [&_td]:align-top [&_td:last-child]:whitespace-nowrap"
@@ -77,27 +45,13 @@ function HeaderBand({
       <span className="absolute right-(--paper-margin-right) top-0.5 text-[9px] leading-none uppercase tracking-wide text-muted-foreground">
         {caption}
       </span>
-      <LayoutHtml
-        html={html}
-        systemLabels={systemLabels}
-        {...(resourceSrc !== undefined && { resourceSrc })}
-      />
+      {children}
     </div>
   );
 }
 
 // Anchored to the bottom of page 1 (not the paper end: the sheet grows with long content), like the PDF footer region.
-function FooterBand({
-  html,
-  systemLabels,
-  resourceSrc,
-  caption,
-}: {
-  html: string;
-  systemLabels: Readonly<Record<string, string>>;
-  resourceSrc: PageCanvasProps["resourceSrc"];
-  caption: string;
-}): ReactNode {
+function FooterBand({ caption, children }: BandProps): ReactNode {
   return (
     <div
       className="absolute inset-x-0 top-(--paper-height) flex min-h-(--paper-margin-bottom) -translate-y-full flex-col border-t border-border bg-muted pt-[calc(1.5*var(--paper-mm))] pr-(--paper-margin-right) pb-[calc(2*var(--paper-mm))] pl-(--paper-margin-left) text-(length:--paper-font-size) text-foreground [&_td]:border-0! [&_th]:border-0! [&_p]:text-[length:inherit] [&_p]:leading-[inherit] [&_td]:align-top [&_td:last-child]:whitespace-nowrap"
@@ -106,26 +60,15 @@ function FooterBand({
       <span className="mb-[calc(1*var(--paper-mm))] block text-[10px] leading-none uppercase tracking-wide text-muted-foreground">
         {caption}
       </span>
-      <div className="mt-auto">
-        <LayoutHtml
-          html={html}
-          systemLabels={systemLabels}
-          {...(resourceSrc !== undefined && { resourceSrc })}
-        />
-      </div>
+      <div className="mt-auto">{children}</div>
     </div>
   );
 }
 
 export function PageCanvas(props: PageCanvasProps): ReactNode {
   const t = useTranslation();
-  const { meta } = props;
-  const { showRegions, hasHeader, hasFooter } = layoutRegionFlags(
-    meta.layoutHeaderFooter,
-    props.regions,
-  );
-  // The letterhead band overlays the top margin; it never pushes the content down.
-  const showLetterhead = hasHeader;
+  const { meta, regions } = props;
+  const { showRegions, hasHeader, hasFooter } = layoutRegionFlags(meta.layoutHeaderFooter, regions);
   const size = paperSizeMm(meta.pageFormat, meta.orientation);
   const margins = resolveMarginsMm({
     template: meta.margins,
@@ -136,6 +79,13 @@ export function PageCanvas(props: PageCanvasProps): ReactNode {
   const fromLayout = t("documentDesigner.canvas.fromLayout", { layout: props.layoutName });
   const regionCaption = (region: "header" | "signature" | "footer"): string =>
     `${t(`documentDesigner.editor.region.${region}`)} · ${fromLayout}`;
+  const regionHtml = (html: string): ReactNode => (
+    <LayoutHtml
+      html={html}
+      systemLabels={props.systemLabels}
+      {...(props.resourceSrc !== undefined && { resourceSrc: props.resourceSrc })}
+    />
+  );
 
   const renderPaper = (editable: ReactNode): ReactNode => (
     <div className="flex w-full flex-col items-center gap-2">
@@ -145,13 +95,9 @@ export function PageCanvas(props: PageCanvasProps): ReactNode {
         look={paperLookOf(pdfLayoutLookOf(props.layoutMeta))}
         testId="document-designer-page"
       >
-        {showLetterhead && props.regions !== null && (
-          <HeaderBand
-            html={props.regions.header}
-            systemLabels={props.systemLabels}
-            resourceSrc={props.resourceSrc}
-            caption={fromLayout}
-          />
+        {/* The letterhead band overlays the top margin; it never pushes the content down. */}
+        {hasHeader && regions !== null && (
+          <HeaderBand caption={fromLayout}>{regionHtml(regions.header)}</HeaderBand>
         )}
         <div className="flex min-h-0 flex-1 flex-col pt-(--paper-margin-top) pr-(--paper-margin-right) pb-(--paper-margin-bottom) pl-(--paper-margin-left)">
           {/* No border, padding or position here: frames resolve against the paper and reserve their flow area from the top margin. */}
@@ -164,22 +110,17 @@ export function PageCanvas(props: PageCanvasProps): ReactNode {
             </span>
             {editable}
           </div>
-          {showRegions && props.regions !== null && (
-            <RegionBlock
-              html={props.regions.signature}
-              systemLabels={props.systemLabels}
-              resourceSrc={props.resourceSrc}
-              caption={regionCaption("signature")}
-            />
+          {showRegions && regions !== null && regions.signature.trim() !== "" && (
+            <div className="relative border border-dashed border-border bg-muted/40 p-2 pt-4 text-muted-foreground">
+              <span className="absolute left-2 top-0.5 text-[10px] uppercase tracking-wide">
+                {regionCaption("signature")}
+              </span>
+              {regionHtml(regions.signature)}
+            </div>
           )}
         </div>
-        {hasFooter && props.regions !== null && (
-          <FooterBand
-            html={props.regions.footer}
-            systemLabels={props.systemLabels}
-            resourceSrc={props.resourceSrc}
-            caption={fromLayout}
-          />
+        {hasFooter && regions !== null && (
+          <FooterBand caption={fromLayout}>{regionHtml(regions.footer)}</FooterBand>
         )}
       </PaperSheet>
       <p className="text-xs text-muted-foreground">

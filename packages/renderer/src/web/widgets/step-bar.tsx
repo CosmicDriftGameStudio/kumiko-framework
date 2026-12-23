@@ -86,66 +86,6 @@ function StepRailRow({
   );
 }
 
-function RailHeading({
-  heading,
-  description,
-}: {
-  readonly heading: string;
-  readonly description: string | undefined;
-}): ReactNode {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-sm font-semibold text-foreground">{heading}</span>
-      {description !== undefined && (
-        <span className="text-[13px] text-foreground-secondary">{description}</span>
-      )}
-    </div>
-  );
-}
-
-function UpNextBox({
-  upNext,
-  testId,
-}: {
-  readonly upNext: { readonly heading: string; readonly title: string; readonly subtitle?: string };
-  readonly testId: string | undefined;
-}): ReactNode {
-  return (
-    <div
-      data-testid={testId !== undefined ? `${testId}-up-next` : undefined}
-      className="mt-2 flex flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5"
-    >
-      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {upNext.heading}
-      </span>
-      <span className="text-sm font-medium text-foreground">{upNext.title}</span>
-      {upNext.subtitle !== undefined && (
-        <span className="text-xs text-foreground-secondary">{upNext.subtitle}</span>
-      )}
-    </div>
-  );
-}
-
-// `selectable` is false without an onStepSelect handler, else the selectableSteps mode.
-function stepStateAt(
-  index: number,
-  {
-    currentIndex,
-    doneSteps,
-    selectable,
-  }: {
-    readonly currentIndex: number;
-    readonly doneSteps: readonly boolean[] | undefined;
-    readonly selectable: false | "done" | "all";
-  },
-): StepState {
-  const isCurrent = index === currentIndex;
-  const isDone =
-    !isCurrent && (doneSteps !== undefined ? doneSteps[index] === true : index < currentIndex);
-  const isSelectable = selectable !== false && !isCurrent && (selectable === "all" || isDone);
-  return { isCurrent, isDone, isSelectable };
-}
-
 function ChainMarker({ state }: { readonly state: StepState }): ReactNode {
   const { isCurrent, isDone } = state;
   return (
@@ -374,24 +314,27 @@ export function StepBar({
   readonly compactTestId?: string;
 }): ReactNode {
   const t = useTranslation();
-  const stepState = (i: number): StepState =>
-    stepStateAt(i, {
-      currentIndex,
-      doneSteps,
-      selectable: onStepSelect !== undefined && selectableSteps,
-    });
-  const compactPicker = onStepSelect !== undefined && selectableSteps === "all";
-  const pickerElement = compactPicker ? (
-    <CompactStepPicker
-      steps={steps}
-      compactLabel={compactLabel}
-      subtitles={subtitles}
-      stepState={stepState}
-      onStepSelect={onStepSelect}
-      compactTestId={compactTestId}
-      doneLabel={t("kumiko.widget.step-bar.done")}
-    />
-  ) : null;
+  const doneLabel = t("kumiko.widget.step-bar.done");
+  const stepState = (index: number): StepState => {
+    const isCurrent = index === currentIndex;
+    const isDone =
+      !isCurrent && (doneSteps !== undefined ? doneSteps[index] === true : index < currentIndex);
+    const isSelectable =
+      onStepSelect !== undefined && !isCurrent && (selectableSteps === "all" || isDone);
+    return { isCurrent, isDone, isSelectable };
+  };
+  const picker =
+    onStepSelect !== undefined && selectableSteps === "all" ? (
+      <CompactStepPicker
+        steps={steps}
+        compactLabel={compactLabel}
+        subtitles={subtitles}
+        stepState={stepState}
+        onStepSelect={onStepSelect}
+        compactTestId={compactTestId}
+        doneLabel={doneLabel}
+      />
+    ) : undefined;
   if (orientation === "stacked") {
     return (
       <StackedStageList
@@ -399,7 +342,7 @@ export function StepBar({
         subtitles={subtitles}
         stepState={stepState}
         onSelect={onStepSelect}
-        doneLabel={t("kumiko.widget.step-bar.done")}
+        doneLabel={doneLabel}
         testId={testId}
       />
     );
@@ -408,7 +351,14 @@ export function StepBar({
     return (
       <>
         <nav className="hidden w-[280px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border bg-muted px-6 py-7 lg:flex">
-          {heading !== undefined && <RailHeading heading={heading} description={description} />}
+          {heading !== undefined && (
+            <div className="flex flex-col gap-1">
+              <span className="text-sm font-semibold text-foreground">{heading}</span>
+              {description !== undefined && (
+                <span className="text-[13px] text-foreground-secondary">{description}</span>
+              )}
+            </div>
+          )}
           <ol data-testid={testId} className="m-0 flex list-none flex-col gap-0.5 p-0">
             {steps.map((label, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: steps is a static, positional list — index is stable identity, no reorder/DnD.
@@ -421,15 +371,28 @@ export function StepBar({
                   rowTestId={chipTestId(testId, i)}
                   state={stepState(i)}
                   onSelect={onStepSelect}
-                  doneLabel={t("kumiko.widget.step-bar.done")}
+                  doneLabel={doneLabel}
                 />
               </li>
             ))}
           </ol>
-          {upNext !== undefined && <UpNextBox upNext={upNext} testId={testId} />}
+          {upNext !== undefined && (
+            <div
+              data-testid={testId !== undefined ? `${testId}-up-next` : undefined}
+              className="mt-2 flex flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5"
+            >
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {upNext.heading}
+              </span>
+              <span className="text-sm font-medium text-foreground">{upNext.title}</span>
+              {upNext.subtitle !== undefined && (
+                <span className="text-xs text-foreground-secondary">{upNext.subtitle}</span>
+              )}
+            </div>
+          )}
         </nav>
-        {compactPicker ? (
-          <div className="px-4 pt-3 lg:hidden">{pickerElement}</div>
+        {picker !== undefined ? (
+          <div className="px-4 pt-3 lg:hidden">{picker}</div>
         ) : (
           <p
             data-testid={compactTestId}
@@ -441,6 +404,7 @@ export function StepBar({
       </>
     );
   }
+  const narrowOnlyClass = narrowLayout === "steps" ? "hidden" : "sm:hidden";
   return (
     <>
       <ol
@@ -452,6 +416,19 @@ export function StepBar({
       >
         {steps.map((label, i) => {
           const { isCurrent, isDone, isSelectable } = stepState(i);
+          const content = (
+            <>
+              {isDone ? (
+                <>
+                  <Check aria-hidden="true" className="size-3.5" />
+                  <span className="sr-only">{doneLabel}</span>
+                </>
+              ) : (
+                <span className="text-xs font-semibold">{i + 1}</span>
+              )}
+              {label}
+            </>
+          );
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: steps is a static, positional list — index is stable identity, no reorder/DnD.
             <li key={`${i}-${label}`} className="flex items-center gap-2">
@@ -467,15 +444,7 @@ export function StepBar({
                     "max-sm:min-h-11 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   )}
                 >
-                  {isDone ? (
-                    <>
-                      <Check aria-hidden="true" className="size-3.5" />
-                      <span className="sr-only">{t("kumiko.widget.step-bar.done")}</span>
-                    </>
-                  ) : (
-                    <span className="text-xs font-semibold">{i + 1}</span>
-                  )}
-                  {label}
+                  {content}
                 </button>
               ) : (
                 <span
@@ -488,30 +457,19 @@ export function StepBar({
                     !isCurrent && !isDone && "text-muted-foreground",
                   )}
                 >
-                  {isDone ? (
-                    <>
-                      <Check aria-hidden="true" className="size-3.5" />
-                      <span className="sr-only">{t("kumiko.widget.step-bar.done")}</span>
-                    </>
-                  ) : (
-                    <span className="text-xs font-semibold">{i + 1}</span>
-                  )}
-                  {label}
+                  {content}
                 </span>
               )}
             </li>
           );
         })}
       </ol>
-      {compactPicker ? (
-        <div className={narrowLayout === "steps" ? "hidden" : "sm:hidden"}>{pickerElement}</div>
+      {picker !== undefined ? (
+        <div className={narrowOnlyClass}>{picker}</div>
       ) : (
         <p
           data-testid={compactTestId}
-          className={cn(
-            "text-sm text-muted-foreground",
-            narrowLayout === "steps" ? "hidden" : "sm:hidden",
-          )}
+          className={cn("text-sm text-muted-foreground", narrowOnlyClass)}
         >
           {compactLabel}
         </p>
