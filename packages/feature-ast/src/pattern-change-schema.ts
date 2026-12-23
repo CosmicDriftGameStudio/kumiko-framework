@@ -32,6 +32,7 @@ import type {
   RunIn,
   TranslationKeys,
 } from "@cosmicdrift/kumiko-types/config";
+import { IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES } from "@cosmicdrift/kumiko-types/config";
 import type { MetricOptions, SecretOptions } from "@cosmicdrift/kumiko-types/feature";
 
 import type { AgentRisk, ClaimKeyType, RateLimitPer } from "@cosmicdrift/kumiko-types/handlers";
@@ -770,6 +771,7 @@ const multiStreamProjectionSchema = z
     errorMode: mspErrorModeSchema.optional(),
     runIn: runInSchema.optional(),
     delivery: mspDeliverySchema.optional(),
+    irreversibleWithoutEntryHandler: z.enum(IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES).optional(),
   })
   .strict();
 

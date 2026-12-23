@@ -22,55 +22,44 @@ const FIXTURE_PROJECT = projectOf(
 );
 FIXTURE_PROJECT.getProgram().compilerObject.getTypeChecker();
 
-function runFixture(name: string) {
-  const file = join(FIXTURES_DIR, `${name}.input.ts`);
-  const results = transformEntityNames(FIXTURE_PROJECT, [file]);
-  const result = results.get(resolve(file));
-  return {
-    input: readFileSync(file, "utf8"),
-    expected: readFileSync(join(FIXTURES_DIR, `${name}.expected.ts`), "utf8"),
-    result,
-  };
+function transform(file: string) {
+  return transformEntityNames(FIXTURE_PROJECT, [file]).get(resolve(file));
 }
 
-const FIXTURE_CASES: ReadonlyArray<{
-  readonly name: string;
-  readonly rewrites: number;
-  readonly manual: number;
-}> = [
-  { name: "same-file", rewrites: 4, manual: 0 },
-  { name: "second-name", rewrites: 3, manual: 0 },
-  { name: "crud-and-executor", rewrites: 6, manual: 0 },
-  { name: "inline-untouched", rewrites: 0, manual: 0 },
-  { name: "unresolved", rewrites: 1, manual: 2 },
-  { name: "inline-create-entity", rewrites: 16, manual: 0 },
-  { name: "name-expression", rewrites: 4, manual: 2 },
-  { name: "already-named", rewrites: 7, manual: 0 },
-  { name: "resolved-identifier", rewrites: 10, manual: 0 },
-  { name: "site-form", rewrites: 4, manual: 0 },
-  { name: "shared-helper", rewrites: 0, manual: 2 },
+const read = (...path: string[]) => readFileSync(join(FIXTURES_DIR, ...path), "utf8");
+
+// [fixture, rewrites, manual]
+const FIXTURE_CASES: [string, number, number][] = [
+  ["same-file", 4, 0],
+  ["second-name", 3, 0],
+  ["crud-and-executor", 6, 0],
+  ["inline-untouched", 0, 0],
+  ["unresolved", 1, 2],
+  ["inline-create-entity", 16, 0],
+  ["name-expression", 4, 2],
+  ["already-named", 7, 0],
+  ["resolved-identifier", 10, 0],
+  ["site-form", 4, 0],
+  ["shared-helper", 0, 2],
 ];
 
 describe("entity-name codemod fixtures", () => {
-  for (const { name, rewrites, manual } of FIXTURE_CASES) {
-    it(`${name}: output matches the expected file`, () => {
-      const { expected, result } = runFixture(name);
+  it.each(FIXTURE_CASES)("%s: output matches the expected file", (name, rewrites, manual) => {
+    const result = transform(join(FIXTURES_DIR, `${name}.input.ts`));
+    expect(result?.output).toBe(read(`${name}.expected.ts`));
+    expect(result?.rewrites ?? []).toHaveLength(rewrites);
+    expect(result?.manual ?? []).toHaveLength(manual);
+  });
 
-      expect(result?.output).toBe(expected);
-      expect(result?.rewrites ?? []).toHaveLength(rewrites);
-      expect(result?.manual ?? []).toHaveLength(manual);
-    });
-
-    it(`${name}: a second run on the expected file changes nothing`, () => {
-      const file = join(FIXTURES_DIR, `${name}.expected.ts`);
-      const results = transformEntityNames(FIXTURE_PROJECT, [file]);
-      const second = results.get(resolve(file));
-
-      expect(second?.output).toBe(readFileSync(file, "utf8"));
+  it.each(FIXTURE_CASES)(
+    "%s: a second run on the expected file changes nothing",
+    (name, _rewrites, manual) => {
+      const second = transform(join(FIXTURES_DIR, `${name}.expected.ts`));
+      expect(second?.output).toBe(read(`${name}.expected.ts`));
       expect(second?.rewrites ?? []).toHaveLength(0);
       expect(second?.manual ?? []).toHaveLength(manual);
-    });
-  }
+    },
+  );
 });
 
 describe("entity-name codemod across files", () => {
@@ -80,19 +69,17 @@ describe("entity-name codemod across files", () => {
 
   it("writes the name into the entity file and drops it at the use in another file", () => {
     const results = transformEntityNames(FIXTURE_PROJECT, [entityFile, featureFile]);
-
     expect(results.get(resolve(entityFile))?.output).toBe(
-      readFileSync(join(dir, "expected", "entity.ts"), "utf8"),
+      read("cross-file-entity", "expected", "entity.ts"),
     );
     expect(results.get(resolve(featureFile))?.output).toBe(
-      readFileSync(join(dir, "expected", "feature.ts"), "utf8"),
+      read("cross-file-entity", "expected", "feature.ts"),
     );
   });
 
   it("reports the unresolved cases with the reason", () => {
-    const { result } = runFixture("unresolved");
+    const result = transform(join(FIXTURES_DIR, "unresolved.input.ts"));
     const reasons = (result?.manual ?? []).map((site) => site.description);
-
     expect(reasons).toHaveLength(2);
     for (const reason of reasons) expect(reason).toContain("name is not a string literal");
   });

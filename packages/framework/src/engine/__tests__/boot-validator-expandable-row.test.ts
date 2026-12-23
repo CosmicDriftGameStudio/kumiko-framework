@@ -38,141 +38,80 @@ function campaignFeature(expandableRow: EntityListExpandableRow) {
   });
 }
 
+const markPosted = {
+  kind: "writeHandler",
+  id: "mark-posted",
+  label: "Mark posted",
+  handler: "campaigns:write:mark-posted",
+} as const;
+
 const validRow: EntityListExpandableRow = {
   kind: "relatedList",
   title: "Posts",
   query: "campaigns:query:post:list",
   parentParam: "campaign",
   columns: ["datum"],
-  rowActions: [
-    {
-      kind: "writeHandler",
-      id: "mark-posted",
-      label: "Mark posted",
-      handler: "campaigns:write:mark-posted",
-    },
-  ],
+  rowActions: [markPosted],
 };
 
+const boot = (override: Partial<EntityListExpandableRow>) => () =>
+  validateBoot([campaignFeature({ ...validRow, ...override })]);
+
 describe("validateBoot — entityList.expandableRow", () => {
-  test("a valid expandableRow boots", () => {
-    expect(() => validateBoot([campaignFeature(validRow)])).not.toThrow();
+  test.each<[string, Partial<EntityListExpandableRow>]>([
+    ["a valid expandableRow", {}],
+    [
+      "a toolbarAction visible condition on a derived field of the host entity",
+      { toolbarActions: [{ ...markPosted, visible: { field: "launched", eq: true } }] },
+    ],
+    ["an entity that resolves to a registered entity", { entity: "campaign" }],
+  ])("%s boots", (_name, override) => {
+    expect(boot(override)).not.toThrow();
   });
 
-  test("a dead query QN throws", () => {
-    expect(() =>
-      validateBoot([campaignFeature({ ...validRow, query: "campaigns:query:post:ghost" })]),
-    ).toThrow(/expandableRow "Posts" query "campaigns:query:post:ghost" is not a registered/);
-  });
-
-  test("a column missing from the sub-list query's row shape throws", () => {
-    expect(() =>
-      validateBoot([campaignFeature({ ...validRow, columns: ["ghost-column"] })]),
-    ).toThrow(
+  test.each<[string, Partial<EntityListExpandableRow>, RegExp]>([
+    [
+      "a dead query QN",
+      { query: "campaigns:query:post:ghost" },
+      /expandableRow "Posts" query "campaigns:query:post:ghost" is not a registered/,
+    ],
+    [
+      "a column missing from the sub-list query's row shape",
+      { columns: ["ghost-column"] },
       /expandableRow "Posts" column "ghost-column" is not present in query "campaigns:query:post:list"'s outputSchema/,
-    );
-  });
-
-  test("a rowAction handler that is not registered throws", () => {
-    expect(() =>
-      validateBoot([
-        campaignFeature({
-          ...validRow,
-          rowActions: [
-            {
-              kind: "writeHandler",
-              id: "mark-posted",
-              label: "Mark posted",
-              handler: "campaigns:write:ghost",
-            },
-          ],
-        }),
-      ]),
-    ).toThrow(/expandableRow "Posts" rowAction "mark-posted" handler "campaigns:write:ghost"/);
-  });
-
-  test("an entity navigate target without entityId throws (sub-list rows are query rows)", () => {
-    expect(() =>
-      validateBoot([
-        campaignFeature({
-          ...validRow,
-          rowActions: [{ kind: "navigate", id: "open", label: "Open", entity: "campaign" }],
-        }),
-      ]),
-    ).toThrow(/entityList expandableRow\) rowAction "open" navigate-target entity "campaign"/);
-  });
-
-  test("parentFilter together with parentParam throws", () => {
-    expect(() =>
-      validateBoot([
-        campaignFeature({
-          ...validRow,
-          parentFilter: { field: "campaign" },
-          parentParam: "campaign",
-        }),
-      ]),
-    ).toThrow(/expandableRow "Posts": declares both parentFilter and parentParam/);
-  });
-
-  test("a function column renderer throws", () => {
-    expect(() =>
-      validateBoot([
-        campaignFeature({
-          ...validRow,
-          // kumiko-lint-ignore as-cast intentional type violation under test
-          columns: [{ field: "datum", renderer: ((v: unknown) => String(v)) as never }],
-        }),
-      ]),
-    ).toThrow(/column "datum" renderer is a function/);
-  });
-
-  test("a toolbarAction visible condition on a field the host entity lacks throws", () => {
-    expect(() =>
-      validateBoot([
-        campaignFeature({
-          ...validRow,
-          toolbarActions: [
-            {
-              kind: "writeHandler",
-              id: "mark-posted",
-              label: "Mark posted",
-              handler: "campaigns:write:mark-posted",
-              visible: { field: "ghost", eq: "x" },
-            },
-          ],
-        }),
-      ]),
-    ).toThrow(/toolbarAction "mark-posted".*"ghost"/);
-  });
-
-  test("a toolbarAction visible condition on a derived field of the host entity boots", () => {
-    expect(() =>
-      validateBoot([
-        campaignFeature({
-          ...validRow,
-          toolbarActions: [
-            {
-              kind: "writeHandler",
-              id: "mark-posted",
-              label: "Mark posted",
-              handler: "campaigns:write:mark-posted",
-              visible: { field: "launched", eq: true },
-            },
-          ],
-        }),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("an entity that resolves to a registered entity boots", () => {
-    expect(() =>
-      validateBoot([campaignFeature({ ...validRow, entity: "campaign" })]),
-    ).not.toThrow();
-  });
-
-  test("an entity that is not registered throws", () => {
-    expect(() => validateBoot([campaignFeature({ ...validRow, entity: "ghost" })])).toThrow(
+    ],
+    [
+      "a rowAction handler that is not registered",
+      { rowActions: [{ ...markPosted, handler: "campaigns:write:ghost" }] },
+      /expandableRow "Posts" rowAction "mark-posted" handler "campaigns:write:ghost"/,
+    ],
+    [
+      "an entity navigate target without entityId (sub-list rows are query rows)",
+      { rowActions: [{ kind: "navigate", id: "open", label: "Open", entity: "campaign" }] },
+      /entityList expandableRow\) rowAction "open" navigate-target entity "campaign"/,
+    ],
+    [
+      "parentFilter together with parentParam",
+      { parentFilter: { field: "campaign" }, parentParam: "campaign" },
+      /expandableRow "Posts": declares both parentFilter and parentParam/,
+    ],
+    [
+      "a function column renderer",
+      // kumiko-lint-ignore as-cast intentional type violation under test
+      { columns: [{ field: "datum", renderer: ((v: unknown) => String(v)) as never }] },
+      /column "datum" renderer is a function/,
+    ],
+    [
+      "a toolbarAction visible condition on a field the host entity lacks",
+      { toolbarActions: [{ ...markPosted, visible: { field: "ghost", eq: "x" } }] },
+      /toolbarAction "mark-posted".*"ghost"/,
+    ],
+    [
+      "an entity that is not registered",
+      { entity: "ghost" },
       /expandableRow "Posts" entity targets entity "ghost"/,
-    );
+    ],
+  ])("%s throws", (_name, override, message) => {
+    expect(boot(override)).toThrow(message);
   });
 });

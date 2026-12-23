@@ -3,7 +3,7 @@ import type {
   NamedFilterFacetOptions,
   NamedListFilterRef,
 } from "@cosmicdrift/kumiko-types/named-list-filters";
-import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
+import type { EntityListScreenDefinition, ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
@@ -12,52 +12,56 @@ import type { DashboardStatPanel } from "../types/screen.ts";
 import { listScreen, stubQuery } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
 
-const ticketEntity = createEntity({
-  name: "ticket",
-  fields: {
-    status: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      filterable: true,
-      sortable: true,
-    }),
-  },
-  namedFilters: { open: { filters: () => [{ field: "status", op: "eq", value: "open" }] } },
+function namedTicket(fields: Parameters<typeof createEntity>[0]["fields"]) {
+  return createEntity({
+    name: "ticket",
+    fields,
+    namedFilters: { open: { filters: () => [{ field: "status", op: "eq", value: "open" }] } },
+  });
+}
+
+const PII = { personal: false, reason: "test_fixture" } as const;
+const ticketEntity = namedTicket({
+  status: createTextField({ ...PII, filterable: true, sortable: true }),
 });
 
-const LIST_QUERY = "shop:query:ticket:list";
+const CRUD_ACCESS = {
+  write: { access: { roles: ["Admin"] } },
+  read: { access: { openToAll: { reason: "test handler callable by any signed-in test user" } } },
+};
 
-function shopFeature(options: {
-  readonly listNamedFilters?: readonly { id: string; label: string }[];
-  readonly listDefaultNamedFilter?: string;
-  readonly listNamedFilterFacet?: NamedFilterFacetOptions;
-  readonly stat?: Partial<DashboardStatPanel>;
-  readonly listFilter?: { field: string; op: "eq"; value: string };
-}) {
+const LIST_QUERY = "shop:query:ticket:list";
+const OPEN_REF = [{ id: "open", label: "ticket.namedFilter.open" }];
+
+// The raw validateBoot rejects a feature whose titles and labels have no translation.
+const TRANSLATIONS = Object.fromEntries(
+  [
+    "screen:ticket-list.title",
+    "screen:overview.title",
+    "screen:schedule-list.title",
+    "shop:dashboard:open",
+    "shop:entity:ticket:field:status",
+    "shop:entity:ticket:field:note",
+    "ticket.namedFilter.open",
+  ].map((key) => [key, { de: key, en: key }]),
+);
+
+const boot = (feature: ReturnType<typeof defineFeature>) => () => validateBoot([feature]);
+
+function shopFeature(
+  list: Partial<EntityListScreenDefinition> = {},
+  stat?: Partial<DashboardStatPanel>,
+) {
   return defineFeature("shop", (r) => {
-    r.crud(ticketEntity, {
-      write: { access: { roles: ["Admin"] } },
-      read: {
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      },
-    });
+    r.crud(ticketEntity, CRUD_ACCESS);
     registerStubQueryHandler(r, "ticket:other");
-    r.screen({
-      id: "ticket-list",
-      type: "entityList",
-      entity: "ticket",
-      columns: ["status"],
-      defaultSort: { field: "status", dir: "asc" },
-      ...(options.listNamedFilters !== undefined && { namedFilters: options.listNamedFilters }),
-      ...(options.listFilter !== undefined && { filter: options.listFilter }),
-      ...(options.listDefaultNamedFilter !== undefined && {
-        defaultNamedFilter: options.listDefaultNamedFilter,
+    r.screen(
+      listScreen("ticket-list", "ticket", ["status"], {
+        defaultSort: { field: "status", dir: "asc" },
+        ...list,
       }),
-      ...(options.listNamedFilterFacet !== undefined && {
-        namedFilterFacet: options.listNamedFilterFacet,
-      }),
-    });
-    if (options.stat !== undefined) {
+    );
+    if (stat !== undefined) {
       r.screen({
         id: "overview",
         type: "dashboard",
@@ -70,139 +74,91 @@ function shopFeature(options: {
             valueField: "total",
             params: { namedFilter: "open", limit: 1, totalCount: true },
             navigate: { screen: "ticket-list", namedFilter: "open" },
-            ...options.stat,
+            ...stat,
           },
         ],
       });
     }
-    r.translations({
-      keys: {
-        "screen:ticket-list.title": { de: "Tickets", en: "Tickets" },
-        "screen:overview.title": { de: "Übersicht", en: "Overview" },
-        "shop:dashboard:open": { de: "Offen", en: "Open" },
-        "shop:entity:ticket:field:status": { de: "Status", en: "Status" },
-        "ticket.namedFilter.open": { de: "Offen", en: "Open" },
-      },
-    });
+    r.translations({ keys: TRANSLATIONS });
   });
 }
 
-const OPEN_REF = [{ id: "open", label: "ticket.namedFilter.open" }];
+type LedgerScreen = {
+  readonly columns?: readonly ListColumnSpec[];
+  readonly namedFilters?: readonly NamedListFilterRef[];
+  readonly namedFilterFacet?: NamedFilterFacetOptions;
+  readonly defaultNamedFilter?: string;
+  readonly defaultSort?: { readonly field: string; readonly dir: "asc" | "desc" };
+};
+
+function ledgerFeature(screen: LedgerScreen, querySchema: z.ZodType) {
+  return defineFeature("ledger", (r) => {
+    r.queryHandler(stubQuery("schedule:list", { schema: querySchema }));
+    r.screen({
+      id: "schedule-list",
+      type: "projectionList",
+      query: "ledger:query:schedule:list",
+      columns: ["description"],
+      ...screen,
+    });
+    r.translations({ keys: TRANSLATIONS });
+  });
+}
+
+const namedParam = { namedFilter: z.string().optional() };
+const plainQuery = z.object(namedParam);
+const sortingQuery = z.object({
+  ...namedParam,
+  sort: z.string().optional(),
+  sortDirection: z.string().optional(),
+});
+const countingQuery = z.object({
+  ...namedParam,
+  limit: z.number().optional(),
+  totalCount: z.boolean().optional(),
+});
+const sorted = (screen: LedgerScreen) =>
+  ledgerFeature({ defaultSort: { field: "description", dir: "asc" }, ...screen }, sortingQuery);
 
 describe("validateBoot — named list filters", () => {
   test("entityList rejects a namedFilters id the entity does not define", () => {
-    const feature = shopFeature({
-      listNamedFilters: [{ id: "ghost", label: "ticket.namedFilter.open" }],
-    });
-    expect(() => validateBoot([feature])).toThrow(/ghost/);
+    const namedFilters = [{ id: "ghost", label: "ticket.namedFilter.open" }];
+    expect(boot(shopFeature({ namedFilters }))).toThrow(/ghost/);
   });
 
   test("entityList accepts ids the entity defines", () => {
-    expect(() => validateBoot([shopFeature({ listNamedFilters: OPEN_REF })])).not.toThrow();
+    expect(boot(shopFeature({ namedFilters: OPEN_REF }))).not.toThrow();
   });
 
   test("entityList rejects a defaultNamedFilter that is not one of its namedFilters", () => {
-    const feature = shopFeature({ listNamedFilters: OPEN_REF, listDefaultNamedFilter: "gone" });
-    expect(() => validateBoot([feature])).toThrow(/defaultNamedFilter "gone"/);
+    const feature = shopFeature({ namedFilters: OPEN_REF, defaultNamedFilter: "gone" });
+    expect(boot(feature)).toThrow(/defaultNamedFilter "gone"/);
   });
 
   test("entityList accepts a defaultNamedFilter that names a declared filter", () => {
-    const feature = shopFeature({ listNamedFilters: OPEN_REF, listDefaultNamedFilter: "open" });
-    expect(() => validateBoot([feature])).not.toThrow();
+    const feature = shopFeature({ namedFilters: OPEN_REF, defaultNamedFilter: "open" });
+    expect(boot(feature)).not.toThrow();
   });
 
   test("entityList rejects allChip together with defaultNamedFilter", () => {
     const feature = shopFeature({
-      listNamedFilters: OPEN_REF,
-      listDefaultNamedFilter: "open",
-      listNamedFilterFacet: { display: "chips", allChip: true },
+      namedFilters: OPEN_REF,
+      defaultNamedFilter: "open",
+      namedFilterFacet: { display: "chips", allChip: true },
     });
-    expect(() => validateBoot([feature])).toThrow(/allChip together with defaultNamedFilter/);
+    expect(boot(feature)).toThrow(/allChip together with defaultNamedFilter/);
   });
 
   test("projectionList rejects a query schema without a namedFilter key", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler(stubQuery("schedule:list"));
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        namedFilters: OPEN_REF,
-      });
-      r.translations({
-        keys: {
-          "screen:schedule-list.title": { de: "Liste", en: "List" },
-          "ticket.namedFilter.open": { de: "Offen", en: "Open" },
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/namedFilter/);
+    const feature = ledgerFeature({ namedFilters: OPEN_REF }, z.object({}));
+    expect(boot(feature)).toThrow(/namedFilter/);
   });
 
   test("projectionList accepts a query schema with a namedFilter key", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler(
-        stubQuery("schedule:list", { schema: z.object({ namedFilter: z.string().optional() }) }),
-      );
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        namedFilters: OPEN_REF,
-      });
-      r.translations({
-        keys: {
-          "screen:schedule-list.title": { de: "Liste", en: "List" },
-          "ticket.namedFilter.open": { de: "Offen", en: "Open" },
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(boot(ledgerFeature({ namedFilters: OPEN_REF }, plainQuery))).not.toThrow();
   });
 
   describe("work-queue list options", () => {
-    const sortParams = { sort: z.string().optional(), sortDirection: z.string().optional() };
-    const countParams = { limit: z.number().optional(), totalCount: z.boolean().optional() };
-
-    function ledgerFeature(
-      screen: {
-        readonly columns?: readonly ListColumnSpec[];
-        readonly namedFilters?: readonly NamedListFilterRef[];
-        readonly namedFilterFacet?: NamedFilterFacetOptions;
-        readonly defaultNamedFilter?: string;
-      },
-      querySorts = false,
-      queryCounts = false,
-    ) {
-      return defineFeature("ledger", (r) => {
-        r.queryHandler(
-          stubQuery("schedule:list", {
-            schema: z.object({
-              namedFilter: z.string().optional(),
-              ...(querySorts && sortParams),
-              ...(queryCounts && countParams),
-            }),
-          }),
-        );
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["description"],
-          ...(querySorts && { defaultSort: { field: "description", dir: "asc" as const } }),
-          ...screen,
-        });
-        r.translations({
-          keys: {
-            "screen:schedule-list.title": { de: "Liste", en: "List" },
-            "ticket.namedFilter.open": { de: "Offen", en: "Open" },
-          },
-        });
-      });
-    }
-
     const SORTED_OPEN = [
       {
         id: "open",
@@ -210,132 +166,97 @@ describe("validateBoot — named list filters", () => {
         sort: { field: "urgency", dir: "desc" as const },
       },
     ];
+    const chipsWithAll = { display: "chips" as const, allChip: true };
 
     test("rejects a filter sort when the query takes no sort parameters", () => {
-      expect(() => validateBoot([ledgerFeature({ namedFilters: SORTED_OPEN })])).toThrow(
+      expect(boot(ledgerFeature({ namedFilters: SORTED_OPEN }, plainQuery))).toThrow(
         /namedFilters "open" sets sort but query .* has no "sort" and "sortDirection"/,
       );
     });
 
     test("accepts a filter sort on a query that takes sort and sortDirection", () => {
-      expect(() =>
-        validateBoot([ledgerFeature({ namedFilters: SORTED_OPEN }, true)]),
-      ).not.toThrow();
+      expect(boot(sorted({ namedFilters: SORTED_OPEN }))).not.toThrow();
     });
 
     test("rejects namedFilterFacet without namedFilters", () => {
-      const feature = ledgerFeature({ namedFilterFacet: { display: "select" } });
-      expect(() => validateBoot([feature])).toThrow(/sets namedFilterFacet without namedFilters/);
+      const feature = ledgerFeature({ namedFilterFacet: { display: "select" } }, plainQuery);
+      expect(boot(feature)).toThrow(/sets namedFilterFacet without namedFilters/);
     });
 
     test("rejects a defaultNamedFilter that is not one of the namedFilters", () => {
-      const feature = ledgerFeature({ namedFilters: SORTED_OPEN, defaultNamedFilter: "gone" });
-      expect(() => validateBoot([feature])).toThrow(/defaultNamedFilter "gone"/);
+      const screen = { namedFilters: SORTED_OPEN, defaultNamedFilter: "gone" };
+      expect(boot(ledgerFeature(screen, plainQuery))).toThrow(/defaultNamedFilter "gone"/);
     });
 
     test("accepts a defaultNamedFilter that names a declared filter", () => {
-      const feature = ledgerFeature(
-        { namedFilters: SORTED_OPEN, defaultNamedFilter: "open" },
-        true,
-      );
-      expect(() => validateBoot([feature])).not.toThrow();
+      const feature = sorted({ namedFilters: SORTED_OPEN, defaultNamedFilter: "open" });
+      expect(boot(feature)).not.toThrow();
     });
 
     test("rejects allChip together with defaultNamedFilter", () => {
-      const feature = ledgerFeature(
-        {
-          namedFilters: SORTED_OPEN,
-          namedFilterFacet: { display: "chips", allChip: true },
-          defaultNamedFilter: "open",
-        },
-        true,
-      );
-      expect(() => validateBoot([feature])).toThrow(/allChip together with defaultNamedFilter/);
+      const feature = sorted({
+        namedFilters: SORTED_OPEN,
+        namedFilterFacet: chipsWithAll,
+        defaultNamedFilter: "open",
+      });
+      expect(boot(feature)).toThrow(/allChip together with defaultNamedFilter/);
     });
 
     test("accepts allChip without defaultNamedFilter", () => {
-      const feature = ledgerFeature(
-        { namedFilters: SORTED_OPEN, namedFilterFacet: { display: "chips", allChip: true } },
-        true,
-      );
-      expect(() => validateBoot([feature])).not.toThrow();
+      const feature = sorted({ namedFilters: SORTED_OPEN, namedFilterFacet: chipsWithAll });
+      expect(boot(feature)).not.toThrow();
     });
 
+    const withEmptyState = (title: string) => [
+      { id: "open", label: "ticket.namedFilter.open", emptyState: { title } },
+    ];
+
     test("rejects a filter emptyState with a blank title", () => {
-      const feature = ledgerFeature({
-        namedFilters: [
-          { id: "open", label: "ticket.namedFilter.open", emptyState: { title: " " } },
-        ],
-      });
-      expect(() => validateBoot([feature])).toThrow(/empty title/);
+      const feature = ledgerFeature({ namedFilters: withEmptyState(" ") }, plainQuery);
+      expect(boot(feature)).toThrow(/empty title/);
     });
 
     test("accepts a facet with filters and a filter emptyState", () => {
-      const feature = ledgerFeature(
-        {
-          namedFilterFacet: { display: "select", showCounts: true },
-          namedFilters: [
-            {
-              id: "open",
-              label: "ticket.namedFilter.open",
-              emptyState: { title: "ticket.namedFilter.open" },
-            },
-          ],
-        },
-        false,
-        true,
-      );
-      expect(() => validateBoot([feature])).not.toThrow();
+      const screen = {
+        namedFilterFacet: { display: "select" as const, showCounts: true },
+        namedFilters: withEmptyState("ticket.namedFilter.open"),
+      };
+      expect(boot(ledgerFeature(screen, countingQuery))).not.toThrow();
     });
 
-    test("rejects showCounts when the query takes no limit and totalCount", () => {
-      const feature = ledgerFeature({
-        namedFilterFacet: { display: "select", showCounts: true },
-        namedFilters: OPEN_REF,
-      });
-      expect(() => validateBoot([feature])).toThrow(
-        /showCounts needs query .* to accept "limit" and "totalCount"/,
-      );
-    });
-
-    test("rejects hideEmpty when the query takes no limit and totalCount", () => {
-      const feature = ledgerFeature({
-        namedFilterFacet: { display: "select", hideEmpty: true },
-        namedFilters: OPEN_REF,
-      });
-      expect(() => validateBoot([feature])).toThrow(
-        /hideEmpty needs query .* to accept "limit" and "totalCount"/,
-      );
-    });
+    test.each(["showCounts", "hideEmpty"] as const)(
+      "rejects %s when the query takes no limit and totalCount",
+      (option) => {
+        const screen = {
+          namedFilterFacet: { display: "select" as const, [option]: true },
+          namedFilters: OPEN_REF,
+        };
+        expect(boot(ledgerFeature(screen, plainQuery))).toThrow(
+          new RegExp(`${option} needs query .* to accept "limit" and "totalCount"`),
+        );
+      },
+    );
 
     test("accepts showCounts on a query that takes limit and totalCount", () => {
-      const feature = ledgerFeature(
-        { namedFilterFacet: { display: "select", showCounts: true }, namedFilters: OPEN_REF },
-        false,
-        true,
-      );
-      expect(() => validateBoot([feature])).not.toThrow();
+      const screen = {
+        namedFilterFacet: { display: "select" as const, showCounts: true },
+        namedFilters: OPEN_REF,
+      };
+      expect(boot(ledgerFeature(screen, countingQuery))).not.toThrow();
     });
 
     test("rejects a button column in a list table, with or without a link option", () => {
-      for (const column of [
-        { field: "description", display: "button" },
-        { field: "description", display: "button", linkScreenField: "target" },
-      ] as const) {
-        const feature = ledgerFeature({ columns: [column] });
-        expect(() => validateBoot([feature])).toThrow(/only dashboard list panels draw/);
+      const plain = { field: "description", display: "button" } as const;
+      for (const column of [plain, { ...plain, linkScreenField: "target" }]) {
+        const feature = ledgerFeature({ columns: [column] }, plainQuery);
+        expect(boot(feature)).toThrow(/only dashboard list panels draw/);
       }
     });
 
     test("rejects a button column without a link option on a dashboard list panel", () => {
       const dashboardWith = (column: ListColumnSpec) =>
         defineFeature("shop", (r) => {
-          r.crud(ticketEntity, {
-            write: { access: { roles: ["Admin"] } },
-            read: {
-              access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-            },
-          });
+          r.crud(ticketEntity, CRUD_ACCESS);
           r.screen({
             id: "overview",
             type: "dashboard",
@@ -349,135 +270,74 @@ describe("validateBoot — named list filters", () => {
               },
             ],
           });
-          r.translations({
-            keys: {
-              "screen:overview.title": { de: "Übersicht", en: "Overview" },
-              "shop:dashboard:open": { de: "Offen", en: "Open" },
-              "shop:entity:ticket:field:status": { de: "Status", en: "Status" },
-            },
-          });
+          r.translations({ keys: TRANSLATIONS });
         });
-      expect(() => validateBoot([dashboardWith({ field: "status", display: "button" })])).toThrow(
-        /display "button" without linkScreenField/,
+      const button = { field: "status", display: "button" } as const;
+      expect(boot(dashboardWith(button))).toThrow(/display "button" without linkScreenField/);
+      expect(boot(dashboardWith({ ...button, linkScreenField: "target" }))).not.toThrow(
+        /display "button"/,
       );
-      expect(() =>
-        validateBoot([
-          dashboardWith({ field: "status", display: "button", linkScreenField: "target" }),
-        ]),
-      ).not.toThrow(/display "button"/);
     });
   });
 
+  const filterSortOn = (field: string) => [
+    { id: "open", label: "ticket.namedFilter.open", sort: { field, dir: "asc" as const } },
+  ];
+
   test("entityList rejects a filter sort on a column that is not listed", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.crud(ticketEntity, {
-        write: { access: { roles: ["Admin"] } },
-        read: {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        },
-      });
-      r.screen(
-        listScreen("ticket-list", "ticket", ["status"], {
-          defaultSort: { field: "status", dir: "asc" },
-          namedFilters: [
-            {
-              id: "open",
-              label: "ticket.namedFilter.open",
-              sort: { field: "ghost", dir: "asc" },
-            },
-          ],
-        }),
-      );
-      r.translations({
-        keys: {
-          "screen:ticket-list.title": { de: "Tickets", en: "Tickets" },
-          "shop:entity:ticket:field:status": { de: "Status", en: "Status" },
-          "ticket.namedFilter.open": { de: "Offen", en: "Open" },
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/namedFilters "open" sort\.field "ghost"/);
-    expect(() => validateBoot([feature])).toThrow(/list\/named-filter-sort-not-listed/);
+    const bootGhost = boot(shopFeature({ namedFilters: filterSortOn("ghost") }));
+    expect(bootGhost).toThrow(/namedFilters "open" sort\.field "ghost"/);
+    expect(bootGhost).toThrow(/list\/named-filter-sort-not-listed/);
   });
 
   test("entityList rejects a filter sort on a column that is listed but not sortable", () => {
-    const unsortable = createEntity({
-      name: "ticket",
-      fields: {
-        status: createTextField({ personal: false, reason: "test_fixture", sortable: true }),
-        note: createTextField({ personal: false, reason: "test_fixture" }),
-      },
-      namedFilters: { open: { filters: () => [{ field: "status", op: "eq", value: "open" }] } },
+    const unsortable = namedTicket({
+      status: createTextField({ ...PII, sortable: true }),
+      note: createTextField(PII),
     });
     const feature = defineFeature("shop", (r) => {
-      r.crud(unsortable, {
-        write: { access: { roles: ["Admin"] } },
-        read: {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        },
-      });
+      r.crud(unsortable, CRUD_ACCESS);
       r.screen(
         listScreen("ticket-list", "ticket", ["status", "note"], {
-          namedFilters: [
-            { id: "open", label: "ticket.namedFilter.open", sort: { field: "note", dir: "asc" } },
-          ],
+          namedFilters: filterSortOn("note"),
         }),
       );
-      r.translations({
-        keys: {
-          "screen:ticket-list.title": { de: "Tickets", en: "Tickets" },
-          "shop:entity:ticket:field:status": { de: "Status", en: "Status" },
-          "shop:entity:ticket:field:note": { de: "Notiz", en: "Note" },
-          "ticket.namedFilter.open": { de: "Offen", en: "Open" },
-        },
-      });
+      r.translations({ keys: TRANSLATIONS });
     });
-    expect(() => validateBoot([feature])).toThrow(/list\/named-filter-sort-not-sortable/);
+    expect(boot(feature)).toThrow(/list\/named-filter-sort-not-sortable/);
   });
 
   describe("dashboard stat navigate", () => {
+    const bootStat = (
+      stat: Partial<DashboardStatPanel> = {},
+      list: Partial<EntityListScreenDefinition> = { namedFilters: OPEN_REF },
+    ) => boot(shopFeature(list, stat));
+
     test("accepts a tile that counts with the target list's query and namedFilter", () => {
-      expect(() =>
-        validateBoot([shopFeature({ listNamedFilters: OPEN_REF, stat: {} })]),
-      ).not.toThrow();
+      expect(bootStat()).not.toThrow();
     });
 
     test("rejects a target screen that does not exist", () => {
-      const feature = shopFeature({
-        listNamedFilters: OPEN_REF,
-        stat: { navigate: { screen: "nowhere", namedFilter: "open" } },
-      });
-      expect(() => validateBoot([feature])).toThrow(/does not resolve/);
+      const navigate = { screen: "nowhere", namedFilter: "open" };
+      expect(bootStat({ navigate })).toThrow(/does not resolve/);
     });
 
     test("rejects a namedFilter the target screen does not declare", () => {
-      const feature = shopFeature({ stat: {} });
-      expect(() => validateBoot([feature])).toThrow(/not declared in namedFilters/);
+      expect(bootStat({}, {})).toThrow(/not declared in namedFilters/);
     });
 
     test("rejects a stat query that differs from the target list query", () => {
-      const feature = shopFeature({
-        listNamedFilters: OPEN_REF,
-        stat: { query: "shop:query:ticket:other" },
-      });
-      expect(() => validateBoot([feature])).toThrow(/list query/);
+      expect(bootStat({ query: "shop:query:ticket:other" })).toThrow(/list query/);
     });
 
     test("rejects params.namedFilter that differs from navigate.namedFilter", () => {
-      const feature = shopFeature({
-        listNamedFilters: OPEN_REF,
-        stat: { params: { limit: 1, totalCount: true } },
-      });
-      expect(() => validateBoot([feature])).toThrow(/params\.namedFilter/);
+      const params = { limit: 1, totalCount: true };
+      expect(bootStat({ params })).toThrow(/params\.namedFilter/);
     });
 
     test("rejects a target with a static filter the tile does not apply", () => {
-      const feature = shopFeature({
-        listNamedFilters: OPEN_REF,
-        listFilter: { field: "status", op: "eq", value: "open" },
-        stat: {},
-      });
-      expect(() => validateBoot([feature])).toThrow(/static filter/);
+      const filter = { field: "status", op: "eq" as const, value: "open" };
+      expect(bootStat({}, { namedFilters: OPEN_REF, filter })).toThrow(/static filter/);
     });
   });
 });

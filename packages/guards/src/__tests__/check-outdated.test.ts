@@ -1,7 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { InstalledPackage } from "../_lib/installed-packages";
 import {
   findMajorLagWarning,
@@ -10,6 +7,7 @@ import {
   type RegistryClient,
 } from "../_lib/npm-registry";
 import { findDeprecatedPackages, runOutdatedCheck } from "../check-outdated";
+import { useTempDirs } from "./source-fixtures";
 
 function fakeRegistry(
   deprecated: Record<string, string>,
@@ -40,17 +38,12 @@ describe("findMajorLagWarning", () => {
     });
   });
 
-  test("silent on the latest major and for a fresh release", () => {
-    expect(findMajorLagWarning("example", "5.1.0", release, 12, nowMs)).toBeNull();
-    expect(
-      findMajorLagWarning("example", "4.2.0", release, 12, Date.parse("2020-03-01T00:00:00Z")),
-    ).toBeNull();
-  });
-
-  test("an unparsable publish date is no finding", () => {
-    expect(
-      findMajorLagWarning("example", "4.2.0", { version: "5.0.0", publishedAt: "soon" }, 12, nowMs),
-    ).toBeNull();
+  test.each<[string, string, LatestRelease, number]>([
+    ["the latest major", "5.1.0", release, nowMs],
+    ["a fresh release", "4.2.0", release, Date.parse("2020-03-01T00:00:00Z")],
+    ["an unparsable publish date", "4.2.0", { version: "5.0.0", publishedAt: "soon" }, nowMs],
+  ])("silent for %s", (_name, current, latest, at) => {
+    expect(findMajorLagWarning("example", current, latest, 12, at)).toBeNull();
   });
 });
 
@@ -116,24 +109,14 @@ describe("runOutdatedCheck", () => {
   });
 
   describe("with direct dependencies the registry cannot answer", () => {
-    let repoRoot = "";
+    const tempDir = useTempDirs();
     const directInstalled: InstalledPackage[] = [
       { name: "alpha", version: "1.0.0", license: "MIT", path: "/nm/alpha/package.json" },
       { name: "beta", version: "2.0.0", license: "MIT", path: "/nm/beta/package.json" },
     ];
-
-    function writeRepo(): string {
-      repoRoot = mkdtempSync(join(tmpdir(), "outdated-unknown-"));
-      writeFileSync(
-        join(repoRoot, "package.json"),
-        JSON.stringify({ name: "fixture", dependencies: { alpha: "^1.0.0", beta: "^2.0.0" } }),
-      );
-      return repoRoot;
-    }
-
-    afterEach(() => {
-      if (repoRoot) rmSync(repoRoot, { recursive: true, force: true });
-      repoRoot = "";
+    const packageJson = JSON.stringify({
+      name: "fixture",
+      dependencies: { alpha: "^1.0.0", beta: "^2.0.0" },
     });
 
     async function runWithCapturedOutput(unreachable: readonly string[]) {
@@ -141,7 +124,7 @@ describe("runOutdatedCheck", () => {
       const error = spyOn(console, "error").mockImplementation(() => {});
       try {
         const exitCode = await runOutdatedCheck({
-          repoRoot: writeRepo(),
+          repoRoot: tempDir("outdated-unknown-", { "package.json": packageJson }),
           reportMode: false,
           installed: directInstalled,
           registry: fakeRegistry({}, {}, unreachable),

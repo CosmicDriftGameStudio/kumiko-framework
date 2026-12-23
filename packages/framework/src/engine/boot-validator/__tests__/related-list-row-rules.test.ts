@@ -44,98 +44,66 @@ function detailWithSection(extra: Record<string, unknown>) {
   });
 }
 
+const bootsWith = (extra: Record<string, unknown>) => () =>
+  validateBoot([detailWithSection(extra)]);
+
+const rule = (field: string, eq: string, tone: "bad" | "ok") => ({ field, eq, tone });
+const goAction = (active: Record<string, unknown>) => ({
+  rowActions: [{ id: "go", label: "Go", handler: "shop:write:go", active }],
+});
+
 describe("relatedList rowTone rules", () => {
-  test("a rule list over row fields boots", () => {
-    expect(() =>
-      validateBoot([
-        detailWithSection({
-          rowTone: [
-            { field: "status", eq: "lost", tone: "bad" },
-            { field: "status", eq: "edited", tone: "ok" },
-          ],
-        }),
-      ]),
-    ).not.toThrow();
+  test.each<[string, Record<string, unknown>]>([
+    [
+      "a rule list over row fields",
+      { rowTone: [rule("status", "lost", "bad"), rule("status", "edited", "ok")] },
+    ],
+    ["a rule with fill", { rowTone: [{ ...rule("status", "lost", "bad"), fill: true }] }],
+  ])("%s boots", (_case, extra) => {
+    expect(bootsWith(extra)).not.toThrow();
   });
 
-  test("a rule with fill boots", () => {
-    const rules = [{ field: "status", eq: "lost", tone: "bad", fill: true }] as const;
-    expect(() => validateBoot([detailWithSection({ rowTone: rules })])).not.toThrow();
-  });
-
-  test("an unknown field in a later rule is rejected", () => {
-    expect(() =>
-      validateBoot([
-        detailWithSection({
-          rowTone: [
-            { field: "status", eq: "lost", tone: "bad" },
-            { field: "ghost", eq: "x", tone: "ok" },
-          ],
-        }),
-      ]),
-    ).toThrow(/rowTone references field "ghost"/);
-  });
-
-  test("a single unknown-field rule is rejected as before", () => {
-    expect(() =>
-      validateBoot([detailWithSection({ rowTone: { field: "ghost", eq: "x", tone: "ok" } })]),
-    ).toThrow(/rowTone references field "ghost"/);
+  test.each<[string, Record<string, unknown>]>([
+    ["in a later rule", { rowTone: [rule("status", "lost", "bad"), rule("ghost", "x", "ok")] }],
+    ["in a single rule", { rowTone: rule("ghost", "x", "ok") }],
+  ])("an unknown field %s is rejected", (_case, extra) => {
+    expect(bootsWith(extra)).toThrow(/rowTone references field "ghost"/);
   });
 });
 
 describe("relatedList rowActionsWhen", () => {
+  const when = (field: string) => bootsWith({ rowActionsWhen: { field, eq: "open" } });
+
   test("a condition on a field of the parent record boots", () => {
-    expect(() =>
-      validateBoot([detailWithSection({ rowActionsWhen: { field: "phase", eq: "open" } })]),
-    ).not.toThrow();
+    expect(when("phase")).not.toThrow();
   });
 
-  test("a field the detail query does not return is rejected", () => {
-    expect(() =>
-      validateBoot([detailWithSection({ rowActionsWhen: { field: "ghost", eq: "open" } })]),
-    ).toThrow(/rowActionsWhen references field "ghost"/);
-  });
-
-  test("a row field that the parent record lacks is rejected", () => {
-    expect(() =>
-      validateBoot([detailWithSection({ rowActionsWhen: { field: "status", eq: "open" } })]),
-    ).toThrow(/rowActionsWhen references field "status"/);
+  test.each<[string, string, RegExp]>([
+    [
+      "a field the detail query does not return",
+      "ghost",
+      /rowActionsWhen references field "ghost"/,
+    ],
+    [
+      "a row field that the parent record lacks",
+      "status",
+      /rowActionsWhen references field "status"/,
+    ],
+  ])("%s is rejected", (_case, field, message) => {
+    expect(when(field)).toThrow(message);
   });
 });
 
 describe("rowAction active", () => {
   test("a condition on a row field of a relatedList action boots", () => {
-    expect(() =>
-      validateBoot([
-        detailWithSection({
-          rowActions: [
-            {
-              id: "go",
-              label: "Go",
-              handler: "shop:write:go",
-              active: { when: { field: "status", eq: "lost" }, style: "danger" },
-            },
-          ],
-        }),
-      ]),
-    ).not.toThrow();
+    const active = { when: { field: "status", eq: "lost" }, style: "danger" };
+    expect(bootsWith(goAction(active))).not.toThrow();
   });
 
   test("an unknown field in active.when of a relatedList action is rejected", () => {
-    expect(() =>
-      validateBoot([
-        detailWithSection({
-          rowActions: [
-            {
-              id: "go",
-              label: "Go",
-              handler: "shop:write:go",
-              active: { when: { field: "ghost", eq: "lost" } },
-            },
-          ],
-        }),
-      ]),
-    ).toThrow(/rowAction "go" active\.field references field "ghost"/);
+    expect(bootsWith(goAction({ when: { field: "ghost", eq: "lost" } }))).toThrow(
+      /rowAction "go" active\.field references field "ghost"/,
+    );
   });
 
   function entityListWithActive(field: string) {

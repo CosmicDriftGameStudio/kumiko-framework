@@ -17,16 +17,49 @@ import {
   createTextField,
 } from "../factories.ts";
 import { createRegistry, defineFeature } from "../index.ts";
+import type { EntityDefinition } from "../types/fields.ts";
+import type { FeatureDefinition } from "../types/index.ts";
 
 import { buildMinimalCtx } from "./_pipeline-test-utils.ts";
 import { stubQuery, stubWrite, textEntity } from "./boot-fixtures.ts";
+
+const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const PLAIN = { personal: false, reason: "test_fixture" } as const;
+
+type Setup = Parameters<typeof defineFeature>[1];
+
+const registryOf =
+  (...features: FeatureDefinition[]) =>
+  () =>
+    createRegistry(features);
+
+const registering = (setup: Setup) => registryOf(defineFeature("test", setup));
+
+function bootingApp(
+  feature: FeatureDefinition,
+  options: Partial<Parameters<typeof createApp>[0]> = {},
+) {
+  return () => createApp({ roles: ["Admin"], features: [feature], ...options });
+}
+
+function entityOf(
+  name: string,
+  fields: EntityDefinition["fields"],
+  extra: Partial<EntityDefinition> = {},
+): EntityDefinition {
+  return createEntity({ ...extra, name, table: `${name}s`, fields });
+}
+
+const withEntity = (entity: EntityDefinition) =>
+  defineFeature("test", (r) => {
+    r.entity(entity);
+  });
 
 // --- defineFeature ---
 
 describe("defineFeature", () => {
   test("creates a feature with name", () => {
-    const feature = defineFeature("test", () => {});
-    expect(feature.name).toBe("test");
+    expect(defineFeature("test", () => {}).name).toBe("test");
   });
 
   test("r.describe() flows into the definition, trimmed", () => {
@@ -36,28 +69,42 @@ describe("defineFeature", () => {
     expect(feature.description).toBe("Stores per-tenant widgets.");
   });
 
-  test("description is absent when r.describe() is not called", () => {
-    const feature = defineFeature("test", () => {});
-    expect("description" in feature).toBe(false);
+  test.each(["description", "uiHints"])("%s is absent when not declared", (key) => {
+    expect(key in defineFeature("test", () => {})).toBe(false);
   });
 
-  test("r.describe() throws when called twice", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.describe("first");
-        r.describe("second");
-      }),
-    ).toThrow(
+  const describeTwice: Setup = (r) => {
+    r.describe("first");
+    r.describe("second");
+  };
+  const describeBlank: Setup = (r) => {
+    r.describe("   ");
+  };
+  const uiHintsTwice: Setup = (r) => {
+    r.uiHints({ displayLabel: "A" });
+    r.uiHints({ displayLabel: "B" });
+  };
+  const toggleableTwice: Setup = (r) => {
+    r.toggleable({ default: true });
+    r.toggleable({ default: false });
+  };
+  const envSchemaTwice: Setup = (r) => {
+    r.envSchema(z.object({ FOO: z.string() }));
+    r.envSchema(z.object({ BAR: z.string() }));
+  };
+
+  test.each<[string, Setup, string | RegExp]>([
+    [
+      "r.describe() called twice",
+      describeTwice,
       "[Feature test] r.describe() called twice — a feature's description is declared once",
-    );
-  });
-
-  test("r.describe() throws on empty or whitespace-only text", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.describe("   ");
-      }),
-    ).toThrow(/non-empty string/);
+    ],
+    ["r.describe() with whitespace-only text", describeBlank, /non-empty string/],
+    ["r.uiHints() called twice", uiHintsTwice, /r\.uiHints\(\) called twice/],
+    ["r.toggleable() called twice", toggleableTwice, /r\.toggleable\(\) called twice/],
+    ["r.envSchema() called twice", envSchemaTwice, /r\.envSchema\(\) called twice/],
+  ])("%s throws", (_name, setup, message) => {
+    expect(() => defineFeature("test", setup)).toThrow(message);
   });
 
   test("collects entities", () => {
@@ -66,9 +113,7 @@ describe("defineFeature", () => {
         createEntity({
           name: "user",
           table: "Users",
-          fields: {
-            email: createTextField({ searchable: true, personal: false, reason: "test_fixture" }),
-          },
+          fields: { email: createTextField({ searchable: true, ...PLAIN }) },
         }),
       );
     });
@@ -79,22 +124,18 @@ describe("defineFeature", () => {
   });
 
   test("collects write handlers with inferred types", () => {
-    const schema = z.object({ email: z.email() });
-
     const feature = defineFeature("test", (r) => {
       r.writeHandler({
         name: "user:invite",
-        schema,
+        schema: z.object({ email: z.email() }),
         handler: async (event) => {
-          // event.payload.email is inferred as string
           const _email: string = event.payload.email;
           return { isSuccess: true, data: { id: 1 } };
         },
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+        access: OPEN,
       });
     });
 
-    expect(feature.writeHandlers["user:invite"]).toBeDefined();
     expect(feature.writeHandlers["user:invite"]?.name).toBe("user:invite");
   });
 
@@ -114,7 +155,7 @@ describe("defineFeature", () => {
     expect(ref?.name).toBe("order:list");
   });
 
-  test("streamHandler registers on feature.streamHandlers with schema/access/handler intact", async () => {
+  test("streamHandler registers with schema/access/handler intact", async () => {
     let ref: { name: string } | undefined;
     const feature = defineFeature("test", (r) => {
       ref = r.streamHandler({
@@ -123,15 +164,13 @@ describe("defineFeature", () => {
         handler: async function* (query) {
           yield `echo:${query.payload.prompt}`;
         },
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+        access: OPEN,
       });
     });
     expect(ref?.name).toBe("chat:complete");
 
     const stored = feature.streamHandlers["chat:complete"];
-    expect(stored?.access).toEqual({
-      openToAll: { reason: "test handler callable by any signed-in test user" },
-    });
+    expect(stored?.access).toEqual(OPEN);
 
     const chunks: string[] = [];
     for await (const chunk of stored!.handler(
@@ -143,7 +182,7 @@ describe("defineFeature", () => {
     expect(chunks).toEqual(["echo:hi"]);
   });
 
-  test("r.defineEvent returns typed EventDef and registers on feature", () => {
+  test("r.defineEvent returns a qualified EventDef and registers on the feature", () => {
     let eventRef: { name: string } | undefined;
     const feature = defineFeature("orders", (r) => {
       eventRef = r.defineEvent("order:created", z.object({ orderId: z.number() }), {
@@ -151,34 +190,26 @@ describe("defineFeature", () => {
       });
     });
 
-    // E.3: defineEvent returns the fully-qualified name so callers can
-    // pass it straight to ctx.events.append without building the qn manually.
+    // Qualified so callers can pass it straight to ctx.events.append.
     expect(eventRef?.name).toBe("orders:event:order:created");
-    expect(feature.events["order:created"]).toBeDefined();
     expect(feature.events["order:created"]?.schema).toBeDefined();
-    // The stored def carries the qualified name too (registry will confirm).
     expect(feature.events["order:created"]?.name).toBe("orders:event:order:created");
   });
 
   test("setup-callback return is exposed as feature.exports (cross-feature pull-down)", () => {
     const feature = defineFeature("invoicing", (r) => {
       const config = r.config({
-        keys: {
-          defaultVat: createTenantConfig("number", { default: 19 }),
-        },
+        keys: { defaultVat: createTenantConfig("number", { default: 19 }) },
       });
       return { config };
     });
-    // Type-narrow access — `feature.exports.config.defaultVat` is typed
-    // through the defineFeature<TExports> generic; if the generic regressed
-    // to void, .exports would be `unknown` and these reads wouldn't compile.
+    // Would not compile if the TExports generic regressed to void (.exports unknown).
     expect(feature.exports.config.defaultVat.name).toBe("invoicing:config:default-vat");
     expect(feature.exports.config.defaultVat.type).toBe("number");
   });
 
   test("setup with no return leaves exports undefined", () => {
-    const feature = defineFeature("noop", () => {});
-    expect(feature.exports).toBeUndefined();
+    expect(defineFeature("noop", () => {}).exports).toBeUndefined();
   });
 
   test("registry prefixes event names with feature name", () => {
@@ -195,32 +226,29 @@ describe("defineFeature", () => {
       name: "user:create",
       schema: z.object({ email: z.email() }),
       access: { roles: ["Admin"] },
-      handler: async (event) => {
-        return { isSuccess: true, data: { id: 1, email: event.payload.email } };
-      },
+      handler: async (event) => ({
+        isSuccess: true,
+        data: { id: 1, email: event.payload.email },
+      }),
     });
-
     const feature = defineFeature("test", (r) => {
       r.writeHandler(handler);
     });
 
-    expect(feature.writeHandlers["user:create"]).toBeDefined();
     expect(feature.writeHandlers["user:create"]?.name).toBe("user:create");
     expect(rolesOf(feature.writeHandlers["user:create"]?.access)).toEqual(["Admin"]);
   });
 
   test("collects query handlers with inferred types", () => {
-    const schema = z.object({ userId: z.number() });
-
     const feature = defineFeature("test", (r) => {
       r.queryHandler({
         name: "user:detail",
-        schema,
+        schema: z.object({ userId: z.number() }),
         handler: async (query) => {
           const _id: number = query.payload.userId;
           return { id: _id, email: "test@test.de" };
         },
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+        access: OPEN,
       });
     });
 
@@ -231,17 +259,13 @@ describe("defineFeature", () => {
     const handler = defineQueryHandler({
       name: "user:list",
       schema: z.object({ limit: z.number().optional() }),
-      handler: async () => {
-        return [{ id: 1, email: "test@test.de" }];
-      },
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      handler: async () => [{ id: 1, email: "test@test.de" }],
+      access: OPEN,
     });
-
     const feature = defineFeature("test", (r) => {
       r.queryHandler(handler);
     });
 
-    expect(feature.queryHandlers["user:list"]).toBeDefined();
     expect(feature.queryHandlers["user:list"]?.name).toBe("user:list");
   });
 
@@ -261,11 +285,7 @@ describe("defineFeature", () => {
   test("handlers can have access rules", () => {
     const feature = defineFeature("test", (r) => {
       r.writeHandler(
-        stubWrite("user:invite", {
-          schema: z.object({ email: z.string() }),
-          access: { roles: ["Admin", "SystemAdmin"] },
-          data: null,
-        }),
+        stubWrite("user:invite", { access: { roles: ["Admin", "SystemAdmin"] }, data: null }),
       );
     });
 
@@ -273,54 +293,25 @@ describe("defineFeature", () => {
   });
 
   test("r.uiHints() flows into the definition", () => {
+    const hints = {
+      displayLabel: "Test Feature",
+      category: "demo",
+      recommended: true,
+      configurableOptions: [
+        { key: "fancy", label: "Fancy mode", type: "boolean" as const, default: false },
+      ],
+    };
     const feature = defineFeature("test", (r) => {
-      r.uiHints({
-        displayLabel: "Test Feature",
-        category: "demo",
-        recommended: true,
-        configurableOptions: [
-          { key: "fancy", label: "Fancy mode", type: "boolean", default: false },
-        ],
-      });
+      r.uiHints(hints);
     });
-    expect(feature.uiHints?.displayLabel).toBe("Test Feature");
-    expect(feature.uiHints?.category).toBe("demo");
-    expect(feature.uiHints?.recommended).toBe(true);
+    expect(feature.uiHints).toMatchObject({
+      displayLabel: "Test Feature",
+      category: "demo",
+      recommended: true,
+    });
     expect(feature.uiHints?.configurableOptions).toEqual([
       { key: "fancy", label: "Fancy mode", type: "boolean", default: false },
     ]);
-  });
-
-  test("uiHints is absent when r.uiHints() is not called", () => {
-    const feature = defineFeature("test", () => {});
-    expect("uiHints" in feature).toBe(false);
-  });
-
-  test("r.uiHints() throws when called twice", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.uiHints({ displayLabel: "A" });
-        r.uiHints({ displayLabel: "B" });
-      }),
-    ).toThrow(/r\.uiHints\(\) called twice/);
-  });
-
-  test("r.toggleable() throws when called twice", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.toggleable({ default: true });
-        r.toggleable({ default: false });
-      }),
-    ).toThrow(/r\.toggleable\(\) called twice/);
-  });
-
-  test("r.envSchema() throws when called twice", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.envSchema(z.object({ FOO: z.string() }));
-        r.envSchema(z.object({ BAR: z.string() }));
-      }),
-    ).toThrow(/r\.envSchema\(\) called twice/);
   });
 });
 
@@ -328,30 +319,21 @@ describe("defineFeature", () => {
 
 describe("field factories", () => {
   test("createTextField has sensible defaults", () => {
-    const field = createTextField({ personal: false, reason: "test_fixture" });
-    expect(field.type).toBe("text");
-    expect(field.maxLength).toBe(200);
-    expect(field.searchable).toBe(false);
-    expect(field.required).toBe(false);
+    expect(createTextField(PLAIN)).toMatchObject({
+      type: "text",
+      maxLength: 200,
+      searchable: false,
+      required: false,
+    });
   });
 
   test("createTextField accepts overrides", () => {
-    const field = createTextField({
-      searchable: true,
-      maxLength: 500,
-      format: "email",
-      personal: false,
-      reason: "test_fixture",
-    });
-    expect(field.searchable).toBe(true);
-    expect(field.maxLength).toBe(500);
-    expect(field.format).toBe("email");
+    const field = createTextField({ searchable: true, maxLength: 500, format: "email", ...PLAIN });
+    expect(field).toMatchObject({ searchable: true, maxLength: 500, format: "email" });
   });
 
   test("createBooleanField has sensible defaults", () => {
-    const field = createBooleanField();
-    expect(field.type).toBe("boolean");
-    expect(field.default).toBe(false);
+    expect(createBooleanField()).toMatchObject({ type: "boolean", default: false });
   });
 
   test("createSelectField requires options", () => {
@@ -363,47 +345,54 @@ describe("field factories", () => {
 
 // --- createRegistry ---
 
+const salaryFeature = (access: { read?: string[]; write?: string[] }, setup: Setup) =>
+  defineFeature("hr", (r) => {
+    r.entity(entityOf("employee", { salary: createTextField({ access, ...PLAIN }) }));
+    setup(r);
+  });
+
+function reference(
+  entity: string,
+  options: { labelField?: string; searchable?: true; sortable?: true; multiple?: boolean },
+) {
+  return { type: "reference" as const, entity, ...options };
+}
+
+const crmWithReference = (target: EntityDefinition, field: ReturnType<typeof reference>) =>
+  defineFeature("crm", (r) => {
+    r.entity(target);
+    r.entity(entityOf("order", { targetId: field }));
+  });
+
 describe("createRegistry", () => {
   test("creates registry from features", () => {
-    const feature = defineFeature("admin", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: {
-            email: createTextField({ searchable: true, personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
-    });
-
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([defineFeature("admin", () => {})]);
     expect(registry.getFeature("admin")?.name).toBe("admin");
   });
 
   test("looks up entities across features", () => {
-    const f1 = defineFeature("admin", (r) => {
+    const admin = defineFeature("admin", (r) => {
       r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
     });
-    const f2 = defineFeature("blog", (r) => {
+    const blog = defineFeature("blog", (r) => {
       r.entity(createEntity({ name: "post", table: "Posts", fields: {} }));
     });
 
-    const registry = createRegistry([f1, f2]);
+    const registry = createRegistry([admin, blog]);
     expect(registry.getEntity("user")?.table).toBe("Users");
     expect(registry.getEntity("post")?.table).toBe("Posts");
     expect(registry.getEntity("nonexistent")).toBeUndefined();
   });
 
   test("looks up handlers across features", () => {
-    const f1 = defineFeature("admin", (r) => {
+    const admin = defineFeature("admin", (r) => {
       r.writeHandler(stubWrite("user:invite", { data: null }));
     });
-    const f2 = defineFeature("profile", (r) => {
+    const profile = defineFeature("profile", (r) => {
       r.queryHandler(stubQuery("profile:me", { result: { id: 1 } }));
     });
 
-    const registry = createRegistry([f1, f2]);
+    const registry = createRegistry([admin, profile]);
     expect(registry.getWriteHandler("admin:write:user:invite")?.name).toBe(
       "admin:write:user:invite",
     );
@@ -412,83 +401,71 @@ describe("createRegistry", () => {
     );
   });
 
-  test("throws on duplicate entity names (same feature name)", () => {
-    const f1 = defineFeature("shared", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-    });
-    const f2 = defineFeature("shared", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users2", fields: {} }));
+  const userIn = (featureName: string, table: string) =>
+    defineFeature(featureName, (r) => {
+      r.entity(createEntity({ name: "user", table, fields: {} }));
     });
 
-    // Duplicate feature name throws first
-    expect(() => createRegistry([f1, f2])).toThrow(/duplicate feature.*shared/i);
-  });
-
-  test("duplicate entity name across features throws", () => {
-    const f1 = defineFeature("a", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-    });
-    const f2 = defineFeature("b", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users2", fields: {} }));
-    });
-
-    expect(() => createRegistry([f1, f2])).toThrow(/duplicate entity.*user/i);
+  test.each<[string, FeatureDefinition, FeatureDefinition, RegExp]>([
+    [
+      "same feature name with same entity",
+      userIn("shared", "Users"),
+      userIn("shared", "Users2"),
+      /duplicate feature.*shared/i,
+    ],
+    [
+      "same entity name across features",
+      userIn("a", "Users"),
+      userIn("b", "Users2"),
+      /duplicate entity.*user/i,
+    ],
+    [
+      "same feature name",
+      defineFeature("admin", () => {}),
+      defineFeature("admin", () => {}),
+      /duplicate feature.*admin/i,
+    ],
+  ])("throws on duplicates: %s", (_name, first, second, message) => {
+    expect(registryOf(first, second)).toThrow(message);
   });
 
   test("different features can have same handler short name (prefixed differently)", () => {
-    const f1 = defineFeature("a", (r) => {
-      r.writeHandler(stubWrite("user:invite", { data: null }));
-    });
-    const f2 = defineFeature("b", (r) => {
-      r.writeHandler(stubWrite("user:invite", { data: null }));
-    });
+    const inviting = (featureName: string) =>
+      defineFeature(featureName, (r) => {
+        r.writeHandler(stubWrite("user:invite", { data: null }));
+      });
 
-    // No error — "a:write:user:invite" and "b:write:user:invite" are distinct
-    const registry = createRegistry([f1, f2]);
+    const registry = createRegistry([inviting("a"), inviting("b")]);
     expect(registry.getWriteHandler("a:write:user:invite")?.name).toBe("a:write:user:invite");
     expect(registry.getWriteHandler("b:write:user:invite")?.name).toBe("b:write:user:invite");
   });
 
-  test("throws on duplicate feature names", () => {
-    const f1 = defineFeature("admin", () => {});
-    const f2 = defineFeature("admin", () => {});
-
-    expect(() => createRegistry([f1, f2])).toThrow(/duplicate feature.*admin/i);
-  });
-
   test("merges translations with feature prefix (i18next namespace)", () => {
-    const f1 = defineFeature("admin", (r) => {
+    const admin = defineFeature("admin", (r) => {
       r.translations({ keys: { "nav.title": { de: "Admin", en: "Admin" } } });
     });
-    const f2 = defineFeature("profile", (r) => {
+    const profile = defineFeature("profile", (r) => {
       r.translations({ keys: { "nav.title": { de: "Profil", en: "Profile" } } });
     });
 
-    const registry = createRegistry([f1, f2]);
-    const all = registry.getAllTranslations();
-    // Keys prefixed with featureName: (colon = i18next namespace)
+    const all = createRegistry([admin, profile]).getAllTranslations();
     expect(all["admin:nav.title"]).toEqual({ de: "Admin", en: "Admin" });
     expect(all["profile:nav.title"]).toEqual({ de: "Profil", en: "Profile" });
   });
 
-  // A feature that already qualifies its own translation keys (nav
-  // labels referencing "featureName:..." verbatim, see cap-counter) must not
-  // be double-prefixed — else server-side t() can never resolve them.
-  test("does not double-prefix translation keys that already carry the feature's own namespace", () => {
-    const f = defineFeature("cap-counter", (r) => {
-      r.translations({
-        keys: { "cap-counter:nav.cap-list": { de: "Limits", en: "Caps" } },
-      });
+  // Nav labels may already carry "featureName:" (cap-counter); server t() cannot resolve a double.
+  test("does not double-prefix keys that already carry the feature's own namespace", () => {
+    const feature = defineFeature("cap-counter", (r) => {
+      r.translations({ keys: { "cap-counter:nav.cap-list": { de: "Limits", en: "Caps" } } });
     });
 
-    const registry = createRegistry([f]);
-    const all = registry.getAllTranslations();
+    const all = createRegistry([feature]).getAllTranslations();
     expect(all["cap-counter:nav.cap-list"]).toEqual({ de: "Limits", en: "Caps" });
     expect(all["cap-counter:cap-counter:nav.cap-list"]).toBeUndefined();
   });
 
   test("treats a full kebab-QN handler key of a camelCase feature as qualified", () => {
-    const f = defineFeature("channelTexts", (r) => {
+    const feature = defineFeature("channelTexts", (r) => {
       r.translations({
         keys: {
           "channel-texts:write:generate:title": { en: "Generate" },
@@ -497,408 +474,229 @@ describe("createRegistry", () => {
       });
     });
 
-    const all = createRegistry([f]).getAllTranslations();
+    const all = createRegistry([feature]).getAllTranslations();
     expect(all["channel-texts:write:generate:title"]).toEqual({ en: "Generate" });
     expect(all["channelTexts:channel-texts:write:generate:title"]).toBeUndefined();
     expect(all["channelTexts:write:generate:field:vehicleId"]).toEqual({ en: "Vehicle" });
   });
 
-  test("throws when write handler is not entity-mapped in feature with field-access", () => {
-    const feature = defineFeature("hr", (r) => {
-      r.entity(
-        createEntity({
-          name: "employee",
-          table: "employees",
-          fields: {
-            name: createTextField({ personal: false, reason: "test_fixture" }),
-            salary: createTextField({
-              access: { write: ["Admin"] },
-              personal: false,
-              reason: "test_fixture",
-            }),
-          },
-        }),
-      );
-      // Handler name "promote" has no entity prefix → can't be mapped
+  test("throws when a write handler has no entity prefix in a feature with field-access", () => {
+    const feature = salaryFeature({ write: ["Admin"] }, (r) => {
       r.writeHandler(stubWrite("promote", { data: null }));
     });
-
-    expect(() => createRegistry([feature])).toThrow(/hr:write:promote.*not mapped.*entity:verb/i);
+    expect(registryOf(feature)).toThrow(/hr:write:promote.*not mapped.*entity:verb/i);
   });
 
   test("allows unmapped write handlers when feature has no field-access rules", () => {
     const feature = defineFeature("admin", (r) => {
       r.entity(textEntity("setting", ["key"], "settings"));
-      // No field-access rules on entity → "reset" without entity prefix is fine
       r.writeHandler(stubWrite("reset", { data: null }));
     });
-
-    expect(() => createRegistry([feature])).not.toThrow();
+    expect(registryOf(feature)).not.toThrow();
   });
 
   test("entity-mapped handlers pass validation with field-access", () => {
-    const feature = defineFeature("hr", (r) => {
-      r.entity(
-        createEntity({
-          name: "employee",
-          table: "employees",
-          fields: {
-            name: createTextField({ personal: false, reason: "test_fixture" }),
-            salary: createTextField({
-              access: { write: ["Admin"] },
-              personal: false,
-              reason: "test_fixture",
-            }),
-          },
-        }),
-      );
-      // "employee:promote" follows convention → mapped to entity "employee"
+    const feature = salaryFeature({ write: ["Admin"] }, (r) => {
       r.writeHandler(stubWrite("employee:promote", { data: null }));
     });
-
-    expect(() => createRegistry([feature])).not.toThrow();
+    expect(registryOf(feature)).not.toThrow();
   });
 
   describe("custom queries in a feature with a writeOnly field", () => {
-    const openAccess = {
-      openToAll: { reason: "test handler callable by any signed-in test user" },
-    } as const;
-
-    function featureWithQuery(
+    function vault(
       queryExtras: { resultEntity?: string; unfilteredResult?: { reason: string } },
       handlerName = "overview",
     ) {
       return defineFeature("vault", (r) => {
         r.entity(
-          createEntity({
-            name: "secret",
-            table: "secrets",
-            fields: {
-              apiKey: createTextField({ personal: "tenant", find: "secret", writeOnly: true }),
-            },
+          entityOf("secret", {
+            apiKey: createTextField({ personal: "tenant", find: "secret", writeOnly: true }),
           }),
         );
         r.queryHandler({
           name: handlerName,
           schema: z.object({}),
           handler: async () => ({ rows: [] }),
-          access: openAccess,
+          access: OPEN,
           ...queryExtras,
         });
       });
     }
 
-    test("a query without resultEntity or unfilteredResult fails the boot", () => {
-      expect(() => createRegistry([featureWithQuery({})])).toThrow(
+    // Features are built inside expect: a placeholder reason already throws in defineFeature.
+    test.each<[string, Parameters<typeof vault>, RegExp]>([
+      [
+        "a query without resultEntity or unfilteredResult",
+        [{}],
         /vault:query:overview.*declares no resultEntity/i,
-      );
-    });
-
-    test("an unmapped colon query without resultEntity fails the boot", () => {
-      expect(() => createRegistry([featureWithQuery({}, "report:overview")])).toThrow(
+      ],
+      [
+        "an unmapped colon query without resultEntity",
+        [{}, "report:overview"],
         /vault:query:report:overview.*declares no resultEntity/i,
-      );
-    });
-
-    test("an entity-mapped colon query boots", () => {
-      expect(() => createRegistry([featureWithQuery({}, "secret:overview")])).not.toThrow();
-    });
-
-    test("resultEntity lets the feature boot", () => {
-      expect(() => createRegistry([featureWithQuery({ resultEntity: "secret" })])).not.toThrow();
-    });
-
-    test("a placeholder unfilteredResult reason fails the boot", () => {
-      expect(() =>
-        createRegistry([featureWithQuery({ unfilteredResult: { reason: "todo" } })]),
-      ).toThrow(/unfilteredResult/);
-    });
-
-    test("a resultEntity that is not registered fails the boot", () => {
-      expect(() => createRegistry([featureWithQuery({ resultEntity: "ghost" })])).toThrow(
+      ],
+      [
+        "a placeholder unfilteredResult reason",
+        [{ unfilteredResult: { reason: "todo" } }],
+        /unfilteredResult/,
+      ],
+      [
+        "a resultEntity that is not registered",
+        [{ resultEntity: "ghost" }],
         /resultEntity "ghost" is not a registered entity/,
-      );
-    });
-
-    test("resultEntity together with unfilteredResult fails the boot", () => {
-      expect(() =>
-        createRegistry([
-          featureWithQuery({
+      ],
+      [
+        "resultEntity together with unfilteredResult",
+        [
+          {
             resultEntity: "secret",
             unfilteredResult: { reason: "returns only a count, never secret rows" },
-          }),
-        ]),
-      ).toThrow(/both resultEntity and unfilteredResult/);
+          },
+        ],
+        /both resultEntity and unfilteredResult/,
+      ],
+    ])("%s fails the boot", (_name, args, message) => {
+      expect(() => createRegistry([vault(...args)])).toThrow(message);
+    });
+
+    test.each<[string, FeatureDefinition]>([
+      ["an entity-mapped colon query", vault({}, "secret:overview")],
+      ["resultEntity", vault({ resultEntity: "secret" })],
+    ])("%s lets the feature boot", (_name, feature) => {
+      expect(registryOf(feature)).not.toThrow();
     });
   });
 
   test("throws when dotted query handler references unknown entity (typo protection)", () => {
-    const feature = defineFeature("hr", (r) => {
-      r.entity(
-        createEntity({
-          name: "employee",
-          table: "employees",
-          fields: {
-            salary: createTextField({
-              access: { read: ["Admin"] },
-              personal: false,
-              reason: "test_fixture",
-            }),
-          },
-        }),
-      );
+    const feature = salaryFeature({ read: ["Admin"] }, (r) => {
       r.writeHandler(stubWrite("employee:create", { data: null }));
       // Typo: "emp" instead of "employee"
       r.queryHandler(stubQuery("emp:list", { result: [] }));
     });
-
-    expect(() => createRegistry([feature])).toThrow(/emp:list.*entity-bound.*no matching entity/i);
+    expect(registryOf(feature)).toThrow(/emp:list.*entity-bound.*no matching entity/i);
   });
 
-  test("allows standalone query handlers without dot in features with field-access", () => {
-    const feature = defineFeature("hr", (r) => {
-      r.entity(
-        createEntity({
-          name: "employee",
-          table: "employees",
-          fields: {
-            salary: createTextField({
-              access: { read: ["Admin"] },
-              personal: false,
-              reason: "test_fixture",
-            }),
-          },
-        }),
-      );
+  test("allows standalone query handlers without colon in features with field-access", () => {
+    const aggregate = {
+      unfilteredResult: { reason: "returns a fixed aggregate, no employee rows" },
+      schema: z.object({}),
+      access: OPEN,
+    };
+    const feature = salaryFeature({ read: ["Admin"] }, (r) => {
       r.writeHandler(stubWrite("employee:create", { data: null }));
-      // Standalone queries — no colon, intentionally not entity-bound; they declare that no employee rows leave
-      r.queryHandler({
-        name: "dashboard",
-        unfilteredResult: { reason: "returns a fixed aggregate, no employee rows" },
-        schema: z.object({}),
-        handler: async () => ({ total: 42 }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "orgChart",
-        unfilteredResult: { reason: "returns a fixed aggregate, no employee rows" },
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler({ ...aggregate, name: "dashboard", handler: async () => ({ total: 42 }) });
+      r.queryHandler({ ...aggregate, name: "orgChart", handler: async () => [] });
     });
-
-    expect(() => createRegistry([feature])).not.toThrow();
+    expect(registryOf(feature)).not.toThrow();
   });
 
   test("returns searchable fields for entity", () => {
-    const feature = defineFeature("admin", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: {
-            email: createTextField({ searchable: true, personal: false, reason: "test_fixture" }),
-            firstName: createTextField({ personal: false, reason: "test_fixture" }),
-            lastName: createTextField({
-              searchable: true,
-              personal: false,
-              reason: "test_fixture",
-            }),
-            isEnabled: createBooleanField(),
-          },
-        }),
-      );
+    const user = entityOf("user", {
+      email: createTextField({ searchable: true, ...PLAIN }),
+      firstName: createTextField(PLAIN),
+      lastName: createTextField({ searchable: true, ...PLAIN }),
+      isEnabled: createBooleanField(),
     });
 
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([withEntity(user)]);
     expect(registry.getSearchableFields("user")).toEqual(["email", "lastName"]);
     expect(registry.getSearchableFields("nonexistent")).toEqual([]);
   });
 
-  test("returns searchable reference fields for entity, without leaking them into getSearchableFields", () => {
+  const customer = textEntity("customer", ["name"], "Customers");
+  const tag = textEntity("tag", ["name"], "Tags");
+  const contact = (find: "exact" | "fuzzy") =>
+    entityOf("contact", { displayName: createTextField({ personal: "self", find }) });
+  const toCustomer = { targetEntityName: "customer", labelField: "name" };
+
+  test("returns searchable references without leaking them into getSearchableFields", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("customer", ["name"], "Customers"));
+      r.entity(customer);
       r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            note: createTextField({ searchable: true, personal: false, reason: "test_fixture" }),
-            customerId: {
-              type: "reference",
-              entity: "customer",
-              labelField: "name",
-              searchable: true,
-            },
-          },
+        entityOf("order", {
+          note: createTextField({ searchable: true, ...PLAIN }),
+          customerId: reference("customer", { labelField: "name", searchable: true }),
         }),
       );
     });
 
     const registry = createRegistry([feature]);
-    // Meili invariant: the search-index build reads getSearchableFields, and
-    // a reference field is never text-indexed there — it's resolved via a
-    // live DB lookup at query time instead (getSearchableReferences).
+    // The search index reads getSearchableFields; references resolve via live DB lookup instead.
     expect(registry.getSearchableFields("order")).toEqual(["note"]);
     expect(registry.getSearchableReferences("order")).toEqual([
-      { fieldName: "customerId", targetEntityName: "customer", labelField: "name" },
+      { fieldName: "customerId", ...toCustomer },
     ]);
     expect(registry.getSearchableReferences("nonexistent")).toEqual([]);
   });
 
-  test("throws at boot when a searchable reference field has no explicit labelField", () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("customer", ["name"], "Customers"));
-      r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            customerId: { type: "reference", entity: "customer", searchable: true },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/labelField/);
+  test.each<[string, EntityDefinition, ReturnType<typeof reference>, RegExp]>([
+    [
+      "searchable without explicit labelField",
+      customer,
+      reference("customer", { searchable: true }),
+      /labelField/,
+    ],
+    [
+      "searchable combined with multiple",
+      tag,
+      reference("tag", { labelField: "name", searchable: true, multiple: true }),
+      /multiple/,
+    ],
+    [
+      "searchable onto an encrypted labelField",
+      entityOf("customer", { name: createTextField({ ...PLAIN, encrypted: true }) }),
+      reference("customer", { labelField: "name", searchable: true }),
+      /encrypted\/PII/,
+    ],
+    [
+      'searchable onto a PII labelField without find: "fuzzy" (no plaintext index)',
+      contact("exact"),
+      reference("contact", { labelField: "displayName", searchable: true }),
+      /encrypted\/PII/,
+    ],
+    [
+      "sortable without explicit labelField",
+      customer,
+      reference("customer", { sortable: true }),
+      /labelField/,
+    ],
+    [
+      "sortable with labelField 'id'",
+      customer,
+      reference("customer", { labelField: "id", sortable: true }),
+      /labelField/,
+    ],
+    [
+      "sortable combined with multiple",
+      tag,
+      reference("tag", { labelField: "name", sortable: true, multiple: true }),
+      /multiple/,
+    ],
+  ])("throws at boot for a reference that is %s", (_name, target, field, message) => {
+    expect(registryOf(crmWithReference(target, field))).toThrow(message);
   });
 
-  test("throws at boot when searchable is combined with multiple on a reference field", () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("tag", ["name"], "Tags"));
-      r.entity(
-        createEntity({
-          name: "post",
-          table: "Posts",
-          fields: {
-            tagIds: {
-              type: "reference",
-              entity: "tag",
-              labelField: "name",
-              searchable: true,
-              multiple: true,
-            },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/multiple/);
+  test('allows a searchable reference to a PII labelField with find: "fuzzy"', () => {
+    const field = reference("contact", { labelField: "displayName", searchable: true });
+    expect(registryOf(crmWithReference(contact("fuzzy"), field))).not.toThrow();
   });
 
-  test("throws at boot when a searchable reference targets an encrypted labelField", () => {
+  test("returns sortable references without leaking them into getSortableFields", () => {
     const feature = defineFeature("crm", (r) => {
+      r.entity(customer);
       r.entity(
-        createEntity({
-          name: "customer",
-          table: "Customers",
-          fields: {
-            name: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
-          },
-        }),
-      );
-      r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            customerId: {
-              type: "reference",
-              entity: "customer",
-              labelField: "name",
-              searchable: true,
-            },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/encrypted\/PII/);
-  });
-
-  test('throws at boot when a searchable reference targets a PII labelField without find: "fuzzy" (no plaintext index)', () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "contact",
-          table: "Contacts",
-          fields: { displayName: createTextField({ personal: "self", find: "exact" }) },
-        }),
-      );
-      r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            contactId: {
-              type: "reference",
-              entity: "contact",
-              labelField: "displayName",
-              searchable: true,
-            },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/encrypted\/PII/);
-  });
-
-  test('does not throw when a searchable reference targets a PII labelField with find: "fuzzy" (derived search index)', () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "contact",
-          table: "Contacts",
-          fields: { displayName: createTextField({ personal: "self", find: "fuzzy" }) },
-        }),
-      );
-      r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            contactId: {
-              type: "reference",
-              entity: "contact",
-              labelField: "displayName",
-              searchable: true,
-            },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).not.toThrow();
-  });
-
-  test("returns sortable reference fields for entity, without leaking them into getSortableFields", () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("customer", ["name"], "Customers"));
-      r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            note: createTextField({ sortable: true, personal: false, reason: "test_fixture" }),
-            customerId: {
-              type: "reference",
-              entity: "customer",
-              labelField: "name",
-              sortable: true,
-            },
-          },
+        entityOf("order", {
+          note: createTextField({ sortable: true, ...PLAIN }),
+          customerId: reference("customer", { labelField: "name", sortable: true }),
         }),
       );
     });
 
     const registry = createRegistry([feature]);
-    // getSortableFields lists plain columns the read path can ORDER BY
-    // directly — a reference sorts through its target's label instead.
+    // Plain columns ORDER BY directly; a reference sorts through its target's label.
     expect(registry.getSortableFields("order")).toEqual(["note"]);
     expect(registry.getSortableReferences("order")).toEqual([
-      { fieldName: "customerId", targetEntityName: "customer", labelField: "name" },
+      { fieldName: "customerId", ...toCustomer },
     ]);
     expect(registry.getSortableReferences("nonexistent")).toEqual([]);
   });
@@ -908,31 +706,18 @@ describe("createRegistry", () => {
       r.entity(textEntity("user", ["email"], "Users"));
     });
     const crm = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "ticket",
-          table: "Tickets",
-          fields: {
-            ownerId: {
-              type: "reference",
-              entity: "users:user",
-              labelField: "email",
-              sortable: true,
-            },
-          },
-        }),
-      );
+      const ownerId = reference("users:user", { labelField: "email", sortable: true });
+      r.entity(entityOf("ticket", { ownerId }));
     });
 
-    const registry = createRegistry([users, crm]);
-    expect(registry.getSortableReferences("ticket")).toEqual([
+    expect(createRegistry([users, crm]).getSortableReferences("ticket")).toEqual([
       { fieldName: "ownerId", targetEntityName: "user", labelField: "email" },
     ]);
   });
 
   test("optionsQuery leaves searchable/sortable on the labelField column", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("customer", ["name"], "Customers"));
+      r.entity(customer);
       r.queryHandler(stubQuery("customer:options", { result: [] }));
       r.entity(
         createEntity({
@@ -953,74 +738,9 @@ describe("createRegistry", () => {
     });
 
     const registry = createRegistry([feature]);
-    expect(registry.getSortableReferences("order")).toEqual([
-      { fieldName: "customerId", targetEntityName: "customer", labelField: "name" },
-    ]);
-    expect(registry.getSearchableReferences("order")).toEqual([
-      { fieldName: "customerId", targetEntityName: "customer", labelField: "name" },
-    ]);
-  });
-
-  test("throws at boot when a sortable reference field has no explicit labelField", () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("customer", ["name"], "Customers"));
-      r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            customerId: { type: "reference", entity: "customer", sortable: true },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/labelField/);
-  });
-
-  test("throws at boot when a sortable reference field uses labelField: 'id'", () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("customer", ["name"], "Customers"));
-      r.entity(
-        createEntity({
-          name: "order",
-          table: "Orders",
-          fields: {
-            customerId: {
-              type: "reference",
-              entity: "customer",
-              labelField: "id",
-              sortable: true,
-            },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/labelField/);
-  });
-
-  test("throws at boot when sortable is combined with multiple on a reference field", () => {
-    const feature = defineFeature("crm", (r) => {
-      r.entity(textEntity("tag", ["name"], "Tags"));
-      r.entity(
-        createEntity({
-          name: "post",
-          table: "Posts",
-          fields: {
-            tagIds: {
-              type: "reference",
-              entity: "tag",
-              labelField: "name",
-              sortable: true,
-              multiple: true,
-            },
-          },
-        }),
-      );
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/multiple/);
+    const expected = [{ fieldName: "customerId", ...toCustomer }];
+    expect(registry.getSortableReferences("order")).toEqual(expected);
+    expect(registry.getSearchableReferences("order")).toEqual(expected);
   });
 });
 
@@ -1035,75 +755,43 @@ describe("hasAccess", () => {
     { userRoles: [], requiredRoles: ["Admin"], expected: false },
     // Empty required-roles list denies everyone under default-deny.
     { userRoles: ["Admin"], requiredRoles: [], expected: false },
-  ])(
-    "user $userRoles vs required $requiredRoles → $expected",
-    ({ userRoles, requiredRoles, expected }) => {
-      const user = createTestUser({ roles: userRoles });
-      expect(hasAccess(user, { roles: requiredRoles })).toBe(expected);
-    },
-  );
-
-  test("missing access rule denies access (default-deny)", () => {
-    const user = createTestUser({ roles: ["Employee"] });
-    expect(hasAccess(user, undefined)).toBe(false);
+  ])("user $userRoles vs required $requiredRoles → $expected", (row) => {
+    const user = createTestUser({ roles: row.userRoles });
+    expect(hasAccess(user, { roles: row.requiredRoles })).toBe(row.expected);
   });
 
-  test("openToAll grants access to any authenticated user", () => {
-    const user = createTestUser({ roles: ["Employee"] });
-    expect(
-      hasAccess(user, {
-        openToAll: { reason: "test handler callable by any signed-in test user" },
-      }),
-    ).toBe(true);
+  // The casts simulate JSON/Designer input that doesn't match the static union.
+  test.each<[string, string[], AccessRule | undefined, boolean]>([
+    ["missing access rule (default-deny)", ["Employee"], undefined, false],
+    ["openToAll, user with a role", ["Employee"], OPEN, true],
+    ["openToAll, user with no roles", [], OPEN, true],
+    [
+      "malformed openToAll false",
+      ["Employee"],
+      { openToAll: false } as unknown as AccessRule,
+      false,
+    ],
+    ["malformed openToAll {}", ["Employee"], { openToAll: {} } as unknown as AccessRule, false],
+  ])("%s", (_name, roles, access, expected) => {
+    expect(hasAccess(createTestUser({ roles }), access)).toBe(expected);
   });
 
-  test("openToAll grants access even to user with no roles", () => {
-    const user = createTestUser({ roles: [] });
-    expect(
-      hasAccess(user, {
-        openToAll: { reason: "test handler callable by any signed-in test user" },
-      }),
-    ).toBe(true);
-  });
-
-  test.each([{ openToAll: false }, { openToAll: {} }])(
-    "malformed openToAll %p denies access instead of crashing",
-    (access) => {
-      const user = createTestUser({ roles: ["Employee"] });
-      // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
-      expect(hasAccess(user, access as unknown as AccessRule)).toBe(false);
-    },
-  );
-
-  test.each([
-    {
-      userRoles: ["Hausmeister"],
-      rule: { roles: ["anonymous"], anySignedIn: true } as const,
-      expected: true,
-    },
-    {
-      userRoles: ["anonymous"],
-      rule: { roles: ["anonymous"], anySignedIn: true } as const,
-      expected: true,
-    },
-    // Without the anonymous role the flag is not a public rule and widens nothing.
-    {
-      userRoles: ["Hausmeister"],
-      rule: { roles: ["Admin"], anySignedIn: true } as const,
-      expected: false,
-    },
-    { userRoles: ["Hausmeister"], rule: { roles: ["anonymous"] } as const, expected: false },
-  ])("user $userRoles vs $rule → $expected", ({ userRoles, rule, expected }) => {
-    expect(hasAccess(createTestUser({ roles: userRoles }), rule)).toBe(expected);
+  // Without the anonymous role, anySignedIn is not a public rule and widens nothing.
+  test.each<[string, AccessRule, boolean]>([
+    ["Hausmeister", { roles: ["anonymous"], anySignedIn: true }, true],
+    ["anonymous", { roles: ["anonymous"], anySignedIn: true }, true],
+    ["Hausmeister", { roles: ["Admin"], anySignedIn: true }, false],
+    ["Hausmeister", { roles: ["anonymous"] }, false],
+  ])("user %s vs %j → %p", (role, rule, expected) => {
+    expect(hasAccess(createTestUser({ roles: [role] }), rule)).toBe(expected);
   });
 });
 
-// --- Entity with softDelete ---
+// --- Entity options & sortable fields ---
 
 describe("entity options", () => {
   test("softDelete defaults to false", () => {
-    const entity = createEntity({ name: "entity", table: "Users", fields: {} });
-    expect(entity.softDelete).toBe(false);
+    expect(createEntity({ name: "entity", table: "Users", fields: {} }).softDelete).toBe(false);
   });
 
   test("softDelete can be enabled", () => {
@@ -1112,205 +800,281 @@ describe("entity options", () => {
   });
 });
 
-// --- Sortable fields ---
-
 describe("sortable fields", () => {
   test("createTextField supports sortable property", () => {
-    const field = createTextField({ sortable: true, personal: false, reason: "test_fixture" });
-    expect(field.sortable).toBe(true);
+    expect(createTextField({ sortable: true, ...PLAIN }).sortable).toBe(true);
   });
 
   test("sortable defaults to false", () => {
-    const field = createTextField({ personal: false, reason: "test_fixture" });
-    expect(field.sortable).toBe(false);
+    expect(createTextField(PLAIN).sortable).toBe(false);
   });
 
   test("registry returns sortable fields for entity", () => {
-    const feature = defineFeature("sortTest", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: {
-            name: createTextField({ sortable: true, personal: false, reason: "test_fixture" }),
-            email: createTextField({ personal: false, reason: "test_fixture" }),
-            rank: createTextField({ sortable: true, personal: false, reason: "test_fixture" }),
-          },
-        }),
-      );
+    const item = entityOf("item", {
+      name: createTextField({ sortable: true, ...PLAIN }),
+      email: createTextField(PLAIN),
+      rank: createTextField({ sortable: true, ...PLAIN }),
     });
 
-    const registry = createRegistry([feature]);
+    const registry = createRegistry([withEntity(item)]);
     expect(registry.getSortableFields("item")).toEqual(["name", "rank"]);
     expect(registry.getSortableFields("nonexistent")).toEqual([]);
   });
 });
 
-// --- createApp with role validation ---
+// --- createApp ---
+
+const eur = { defaultCurrency: "EUR" };
+const literalCurrency = (code: string, kind = "literal") =>
+  entityOf("invoice", { total: { type: "money", currency: { kind, code } } } as never, eur);
 
 describe("createApp", () => {
-  test("validates feature roles against app-defined roles", () => {
-    const feature = defineFeature("admin", (r) => {
-      r.writeHandler(stubWrite("admin.action", { access: { roles: ["SuperAdmin"] }, data: null }));
+  const writeFeature = (role: string) =>
+    defineFeature("admin", (r) => {
+      r.writeHandler(stubWrite("admin.action", { access: { roles: [role] }, data: null }));
     });
-
-    expect(() =>
-      createApp({
-        roles: ["Admin", "User"] as const,
-        features: [feature],
-      }),
-    ).toThrow(/unknown role.*SuperAdmin/i);
-  });
-
-  test("passes when all roles are valid", () => {
-    const feature = defineFeature("admin", (r) => {
-      r.writeHandler(stubWrite("admin.action", { access: { roles: ["Admin"] }, data: null }));
-    });
-
-    expect(() =>
-      createApp({
-        roles: ["Admin", "User"] as const,
-        features: [feature],
-      }),
-    ).not.toThrow();
-  });
-
-  test("validates stream handler roles against app-defined roles", () => {
-    const feature = defineFeature("admin", (r) => {
+  const streamFeature = (role: string) =>
+    defineFeature("admin", (r) => {
       r.streamHandler({
         name: "admin.tail",
         schema: z.object({}),
         handler: async function* () {},
-        access: { roles: ["SuperAdmin"] },
+        access: { roles: [role] },
       });
     });
+  const userRoles = { roles: ["Admin", "User"] };
 
-    expect(() =>
-      createApp({
-        roles: ["Admin", "User"] as const,
-        features: [feature],
-      }),
-    ).toThrow(/unknown role.*SuperAdmin/i);
+  test.each<[string, FeatureDefinition]>([
+    ["write handler", writeFeature("SuperAdmin")],
+    ["stream handler", streamFeature("SuperAdmin")],
+  ])("rejects an unknown role on a %s", (_name, feature) => {
+    expect(bootingApp(feature, userRoles)).toThrow(/unknown role.*SuperAdmin/i);
   });
 
-  test("passes when stream handler roles are valid", () => {
-    const feature = defineFeature("admin", (r) => {
-      r.streamHandler({
-        name: "admin.tail",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { roles: ["Admin"] },
-      });
-    });
-
-    expect(() =>
-      createApp({
-        roles: ["Admin", "User"] as const,
-        features: [feature],
-      }),
-    ).not.toThrow();
+  test.each<[string, FeatureDefinition]>([
+    ["write handler", writeFeature("Admin")],
+    ["stream handler", streamFeature("Admin")],
+  ])("passes when %s roles are valid", (_name, feature) => {
+    expect(bootingApp(feature, userRoles)).not.toThrow();
   });
 
   test("createApp returns registry", () => {
-    const feature = defineFeature("test", () => {});
-    const app = createApp({ roles: ["Admin"] as const, features: [feature] });
+    const app = bootingApp(defineFeature("test", () => {}))();
     expect(app.registry.getFeature("test")?.name).toBe("test");
   });
 
   test("softDeleteDefault is true by default, configurable via softDelete", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(textEntity("item", ["name"], "Items"));
-    });
-
-    const app1 = createApp({ roles: ["Admin"], features: [feature] });
-    expect(app1.softDeleteDefault).toBe(true);
-
-    const app2 = createApp({ roles: ["Admin"], features: [feature], softDelete: false });
-    expect(app2.softDeleteDefault).toBe(false);
+    const feature = withEntity(textEntity("item", ["name"], "Items"));
+    expect(bootingApp(feature)().softDeleteDefault).toBe(true);
+    expect(bootingApp(feature, { softDelete: false })().softDeleteDefault).toBe(false);
   });
 
   test("currencies includes defaults and custom additions", () => {
     const feature = defineFeature("test", () => {});
-    const app = createApp({
-      roles: ["Admin"],
-      features: [feature],
-      currencies: ["BHD", "SAR"],
-    });
+    const app = bootingApp(feature, { currencies: ["BHD", "SAR"] })();
     expect(app.currencies).toContain("EUR");
     expect(app.currencies).toContain("BHD");
     expect(app.currencies).toContain("SAR");
   });
 
-  test("rejects money field without defaultCurrency on entity", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: { total: createMoneyField({ required: true }) },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
+  const requiredTotal = { total: createMoneyField({ required: true }) };
+  const textSchema = { type: "text" as const, allowPlaintext: "fixture" };
+  const doc = (fields: EntityDefinition["fields"]) => entityOf("doc", fields);
+  const embedded = (...args: Parameters<typeof createEmbeddedField>) =>
+    doc({ meta: createEmbeddedField(...args) });
+  const lines = (...args: Parameters<typeof createEmbeddedListField>) =>
+    doc({ lines: createEmbeddedListField(...args) });
+  const matching = (
+    fields: EntityDefinition["fields"],
+    ...args: Parameters<typeof createEmbeddedListField>
+  ) => entityOf("invoice", { ...fields, lines: createEmbeddedListField(...args) }, eur);
+  const select = (options: readonly string[]) => createSelectField({ options });
+  const withTransitions = (
+    fields: EntityDefinition["fields"],
+    transitions: EntityDefinition["transitions"],
+  ) => entityOf("invoice", fields, { transitions });
+  const title = { title: createTextField(PLAIN) };
+
+  test.each<[string, EntityDefinition, string | RegExp]>([
+    [
+      "money field without defaultCurrency",
+      entityOf("invoice", requiredTotal),
       "has money fields but no defaultCurrency",
-    );
-  });
-
-  // A literal currency source is only meaningful for a code the app
-  // knows — a typo would otherwise render and submit an unformattable amount.
-  function literalCurrencyFeature(code: string) {
-    return defineFeature("test", (r) => {
-      r.entity({
-        ...createEntity({
-          table: "Invoices",
-          defaultCurrency: "EUR",
-          fields: { total: { type: "money", currency: { kind: "literal", code } } },
-        } as never),
-        name: "invoice",
-      });
-    });
-  }
-
-  test("rejects currency: { kind: 'literal' } with a code outside the currencies list", () => {
-    expect(() =>
-      createApp({ roles: ["Admin"], features: [literalCurrencyFeature("EURO")] }),
-    ).toThrow(/code: "EURO" \} which is not in the currencies list/);
-  });
-
-  test("accepts currency: { kind: 'literal' } with a code from the currencies list", () => {
-    expect(() =>
-      createApp({ roles: ["Admin"], features: [literalCurrencyFeature("EUR")] }),
-    ).not.toThrow();
-  });
-
-  test("rejects a money currency source with an unknown kind", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity({
-        ...createEntity({
-          table: "Invoices",
-          defaultCurrency: "EUR",
-          fields: { total: { type: "money", currency: { kind: "literall", code: "CHF" } } },
-        } as never),
-        name: "invoice",
-      });
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
+    ],
+    [
+      "literal currency code outside the currencies list",
+      literalCurrency("EURO"),
+      /code: "EURO" \} which is not in the currencies list/,
+    ],
+    [
+      "unknown currency kind",
+      literalCurrency("CHF", "literall"),
       /unknown currency kind "literall"/,
-    );
+    ],
+    // hasMoneyField once saw only top-level fields; nested money then rendered as EUR.
+    [
+      "money only nested in an embedded list, no defaultCurrency",
+      entityOf("invoice", {
+        lines: createEmbeddedListField({ amount: { type: "money", required: true } }),
+      }),
+      "has money fields but no defaultCurrency",
+    ],
+    [
+      "unknown defaultCurrency",
+      entityOf("invoice", { total: createMoneyField() }, { defaultCurrency: "FAKE" }),
+      'defaultCurrency "FAKE" which is not in the currencies list',
+    ],
+    ["embedded field with empty schema", embedded({} as never), "empty schema"],
+    [
+      "embedded sub-field with invalid type",
+      embedded({ street: { type: "embedded" as never } }),
+      'invalid type "embedded"',
+    ],
+    [
+      "embedded sub-field with unknown type",
+      embedded({ street: { type: "uuid" as never } }),
+      'invalid type "uuid"',
+    ],
+    [
+      "embedded select sub-field with empty options",
+      lines({ status: { type: "select", options: [] } }),
+      "has empty options",
+    ],
+    [
+      "embedded-list minItems greater than maxItems",
+      lines({ accountId: textSchema }, { minItems: 3, maxItems: 1 }),
+      "greater than maxItems",
+    ],
+    [
+      "embedded-list required:true with minItems:0",
+      lines({ accountId: textSchema }, { required: true, minItems: 0 }),
+      "required:true and minItems:0",
+    ],
+    [
+      "derived cell reading an unknown sub-field",
+      lines(
+        { qty: { type: "number" }, price: { type: "number" }, total: { type: "number" } },
+        { derived: { total: { op: "multiply", from: ["qty", "unknownField"] } } },
+      ),
+      'derived cell "total" reading unknown sub-field "unknownField"',
+    ],
+    [
+      "totals naming a non-numeric sub-field",
+      lines({ label: textSchema, amount: { type: "number" } }, { totals: ["label"] }),
+      'lists "label" in totals, but it is not a number/money/decimal sub-field',
+    ],
+    [
+      "labelled totals entry with an empty from",
+      lines({ amount: { type: "number" } }, { totals: [{ label: "doc.net", from: [] }] }),
+      'totals entry "doc.net" with an empty "from"',
+    ],
+    [
+      "labelled totals entry naming an unknown sub-field",
+      lines(
+        { amount: { type: "number" } },
+        { totals: [{ label: "doc.gross", from: ["amount", "vatAmount"] }] },
+      ),
+      'lists "vatAmount" in totals, but it is not a number/money/decimal sub-field',
+    ],
+    [
+      "totalsMatch on a non-money sub-field",
+      matching(requiredTotal, { qty: { type: "number" } }, { totalsMatch: { qty: "total" } }),
+      'has a totalsMatch entry for "qty", which is not a money sub-field',
+    ],
+    [
+      "totalsMatch onto a non-money sibling field",
+      matching(title, { amount: { type: "money" } }, { totalsMatch: { amount: "title" } }),
+      'mapping "amount" to sibling field "title", which is not a money field on entity "invoice"',
+    ],
+    [
+      "totalsMatch onto a missing sibling field",
+      matching({}, { amount: { type: "money" } }, { totalsMatch: { amount: "ghostTotal" } }),
+      'mapping "amount" to sibling field "ghostTotal", which is not a money field on entity "invoice"',
+    ],
+    [
+      "totalsMatch on a plain (non-list) embedded field",
+      entityOf(
+        "invoice",
+        {
+          ...requiredTotal,
+          meta: createEmbeddedField(
+            { amount: { type: "money" } },
+            { totalsMatch: { amount: "total" } },
+          ),
+        },
+        eur,
+      ),
+      "which is only valid on an embedded LIST field (multiple: true)",
+    ],
+    [
+      "transitions on a non-select field",
+      withTransitions(title, { title: { a: ["b"] } }),
+      'type is "text" (must be "select")',
+    ],
+    [
+      "transitions to an unknown state",
+      withTransitions(
+        { status: select(["draft", "sent", "paid"]) },
+        { status: { draft: ["sent"], sent: ["paid"], paid: ["unknown_state"] } },
+      ),
+      '"unknown_state"',
+    ],
+    [
+      "transitions for an unknown field",
+      withTransitions(title, { nonExistent: { a: ["b"] } }),
+      'unknown field "nonExistent"',
+    ],
+  ])("rejects %s", (_name, entity, message) => {
+    expect(bootingApp(withEntity(entity))).toThrow(message);
   });
 
-  test("accepts currency: { kind: 'tenant' }", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity({
-        ...createEntity({
-          table: "Invoices",
-          defaultCurrency: "EUR",
-          fields: { total: { type: "money", currency: { kind: "tenant" } } },
-        } as never),
-        name: "invoice",
-      });
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).not.toThrow();
+  test.each<[string, EntityDefinition, string[]]>([
+    ["a literal currency code from the currencies list", literalCurrency("EUR"), []],
+    [
+      "currency kind 'tenant'",
+      entityOf("invoice", { total: { type: "money", currency: { kind: "tenant" } } } as never, eur),
+      [],
+    ],
+    ["a money field with valid defaultCurrency", entityOf("invoice", requiredTotal, eur), []],
+    [
+      "a custom currency added to app config",
+      entityOf("invoice", { total: createMoneyField() }, { defaultCurrency: "BHD" }),
+      ["BHD"],
+    ],
+    [
+      "an embedded field with all sub-field types",
+      entityOf(
+        "doc",
+        {
+          meta: createEmbeddedField({
+            label: { ...textSchema, required: true },
+            count: { type: "number" },
+            active: { type: "boolean" },
+            created: { type: "date" },
+            amount: { type: "money" },
+            qty: { type: "decimal", scale: 3 },
+          }),
+        },
+        // meta.amount is nested money, so it needs a defaultCurrency like a top-level one.
+        eur,
+      ),
+      [],
+    ],
+    [
+      "a valid totalsMatch entry",
+      matching(requiredTotal, { amount: { type: "money" } }, { totalsMatch: { amount: "total" } }),
+      [],
+    ],
+    [
+      "transitions matching the select options",
+      withTransitions(
+        { status: select(["draft", "sent", "paid", "cancelled"]) },
+        { status: { draft: ["sent"], sent: ["paid", "cancelled"], paid: [], cancelled: [] } },
+      ),
+      [],
+    ],
+  ])("accepts %s", (_name, entity, currencies) => {
+    expect(bootingApp(withEntity(entity), { currencies })).not.toThrow();
   });
 
   test("rejects an unknown literal code on an actionForm screen field too", () => {
@@ -1324,550 +1088,53 @@ describe("createApp", () => {
         layout: { sections: [{ title: "Pay", fields: ["amount"] }] } as never,
       });
     });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
+    expect(bootingApp(feature)).toThrow(
       /Screen "invoice-pay" in feature "test", money field "amount"/,
     );
   });
 
-  // hasMoneyField used to only look at top-level fields, so an entity whose
-  // only money lives inside an embedded-list sub-schema (e.g. invoice lines
-  // with no top-level money field) slipped past this check — its cells and
-  // totals would then silently render in entity.defaultCurrency ?? "EUR"
-  // regardless of the app's actual currency.
-  test("rejects an entity whose only money field is nested in an embedded list", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            lines: createEmbeddedListField({ amount: { type: "money", required: true } }),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      "has money fields but no defaultCurrency",
-    );
-  });
-
-  test("rejects unknown defaultCurrency", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: { total: createMoneyField() },
-          defaultCurrency: "FAKE",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'defaultCurrency "FAKE" which is not in the currencies list',
-    );
-  });
-
-  test("accepts money field with valid defaultCurrency", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: { total: createMoneyField({ required: true }) },
-          defaultCurrency: "EUR",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).not.toThrow();
-  });
-
-  test("accepts custom currency when added to app config", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: { total: createMoneyField() },
-          defaultCurrency: "BHD",
-        }),
-      );
-    });
-    expect(() =>
-      createApp({ roles: ["Admin"], features: [feature], currencies: ["BHD"] }),
-    ).not.toThrow();
-  });
-
-  test("rejects embedded field with empty schema", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            // biome-ignore lint/suspicious/noExplicitAny: testing invalid input
-            meta: createEmbeddedField({} as any),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow("empty schema");
-  });
-
-  test("rejects embedded sub-field with invalid type", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            address: createEmbeddedField({
-              // biome-ignore lint/suspicious/noExplicitAny: testing invalid input
-              street: { type: "embedded" as any },
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'invalid type "embedded"',
-    );
-  });
-
-  test("rejects embedded sub-field with unknown type", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            address: createEmbeddedField({
-              // biome-ignore lint/suspicious/noExplicitAny: testing invalid input
-              street: { type: "uuid" as any },
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'invalid type "uuid"',
-    );
-  });
-
   test("rejects decimal sub-field with invalid scale", () => {
-    const featureWithScale = (scale: number) =>
-      defineFeature("test", (r) => {
-        r.entity(
-          createEntity({
-            name: "doc",
-            table: "Docs",
-            fields: {
-              items: createEmbeddedField({
-                qty: { type: "decimal", scale },
-              }),
-            },
-          }),
-        );
-      });
+    const withScale = (scale: number) =>
+      bootingApp(withEntity(embedded({ qty: { type: "decimal", scale } })));
     for (const scale of [-1, 1.5, 16]) {
-      expect(() => createApp({ roles: ["Admin"], features: [featureWithScale(scale)] })).toThrow(
-        `invalid scale ${scale}`,
-      );
+      expect(withScale(scale)).toThrow(`invalid scale ${scale}`);
     }
-    expect(() => createApp({ roles: ["Admin"], features: [featureWithScale(3)] })).not.toThrow();
-  });
-
-  test("accepts valid embedded field with all sub-field types", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            meta: createEmbeddedField({
-              label: { type: "text", allowPlaintext: "fixture", required: true },
-              count: { type: "number" },
-              active: { type: "boolean" },
-              created: { type: "date" },
-              amount: { type: "money" },
-              qty: { type: "decimal", scale: 3 },
-            }),
-          },
-          // meta.amount is money nested in an embedded field — needs a
-          // defaultCurrency the same as a top-level money field would.
-          defaultCurrency: "EUR",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).not.toThrow();
-  });
-
-  test("rejects embedded select sub-field with empty options", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            lines: createEmbeddedListField({
-              status: { type: "select", options: [] },
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow("has empty options");
-  });
-
-  test("rejects embedded-list minItems greater than maxItems", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            lines: createEmbeddedListField(
-              { accountId: { type: "text", allowPlaintext: "fixture" } },
-              { minItems: 3, maxItems: 1 },
-            ),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      "greater than maxItems",
-    );
-  });
-
-  test("rejects embedded-list required:true combined with minItems:0", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            lines: createEmbeddedListField(
-              { accountId: { type: "text", allowPlaintext: "fixture" } },
-              { required: true, minItems: 0 },
-            ),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      "required:true and minItems:0",
-    );
-  });
-
-  test("rejects derived cell referencing an unknown sub-field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            lines: createEmbeddedListField(
-              { qty: { type: "number" }, price: { type: "number" }, total: { type: "number" } },
-              { derived: { total: { op: "multiply", from: ["qty", "unknownField"] } } },
-            ),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'derived cell "total" reading unknown sub-field "unknownField"',
-    );
-  });
-
-  test("rejects totals referencing a non-numeric sub-field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            lines: createEmbeddedListField(
-              { label: { type: "text", allowPlaintext: "fixture" }, amount: { type: "number" } },
-              { totals: ["label"] },
-            ),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'lists "label" in totals, but it is not a number/money/decimal sub-field',
-    );
-  });
-
-  test("rejects a labelled totals entry with an empty from", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            lines: createEmbeddedListField(
-              { amount: { type: "number" } },
-              { totals: [{ label: "doc.net", from: [] }] },
-            ),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'totals entry "doc.net" with an empty "from"',
-    );
-  });
-
-  test("rejects a labelled totals entry whose from names an unknown sub-field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: {
-            lines: createEmbeddedListField(
-              { amount: { type: "number" } },
-              { totals: [{ label: "doc.gross", from: ["amount", "vatAmount"] }] },
-            ),
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'lists "vatAmount" in totals, but it is not a number/money/decimal sub-field',
-    );
-  });
-
-  test("rejects totalsMatch entry whose sub-field is not a money sub-field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            total: createMoneyField({ required: true }),
-            lines: createEmbeddedListField(
-              { qty: { type: "number" } },
-              { totalsMatch: { qty: "total" } },
-            ),
-          },
-          defaultCurrency: "EUR",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'has a totalsMatch entry for "qty", which is not a money sub-field',
-    );
-  });
-
-  test("rejects totalsMatch entry whose sibling field is not a money field on the entity", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            title: createTextField({ personal: false, reason: "test_fixture" }),
-            lines: createEmbeddedListField(
-              { amount: { type: "money" } },
-              { totalsMatch: { amount: "title" } },
-            ),
-          },
-          defaultCurrency: "EUR",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'mapping "amount" to sibling field "title", which is not a money field on entity "invoice"',
-    );
-  });
-
-  test("rejects totalsMatch entry whose sibling field does not exist on the entity", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            lines: createEmbeddedListField(
-              { amount: { type: "money" } },
-              { totalsMatch: { amount: "ghostTotal" } },
-            ),
-          },
-          defaultCurrency: "EUR",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'mapping "amount" to sibling field "ghostTotal", which is not a money field on entity "invoice"',
-    );
-  });
-
-  test("accepts a valid totalsMatch entry", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            total: createMoneyField({ required: true }),
-            lines: createEmbeddedListField(
-              { amount: { type: "money" } },
-              { totalsMatch: { amount: "total" } },
-            ),
-          },
-          defaultCurrency: "EUR",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).not.toThrow();
-  });
-
-  test("rejects totalsMatch on a plain (non-list) embedded field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            total: createMoneyField({ required: true }),
-            meta: createEmbeddedField(
-              { amount: { type: "money" } },
-              { totalsMatch: { amount: "total" } },
-            ),
-          },
-          defaultCurrency: "EUR",
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      "which is only valid on an embedded LIST field (multiple: true)",
-    );
-  });
-
-  test("rejects transitions on non-select field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-          transitions: {
-            title: { a: ["b"] },
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'type is "text" (must be "select")',
-    );
-  });
-
-  test("rejects transitions with unknown state", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            status: createSelectField({ options: ["draft", "sent", "paid"] as const }),
-          },
-          transitions: {
-            status: {
-              draft: ["sent"],
-              sent: ["paid"],
-              paid: ["unknown_state"],
-            },
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow('"unknown_state"');
-  });
-
-  test("rejects transitions for unknown field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          table: "Docs",
-          fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-          transitions: {
-            nonExistent: { a: ["b"] },
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).toThrow(
-      'unknown field "nonExistent"',
-    );
-  });
-
-  test("accepts valid transitions matching select options", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          table: "Invoices",
-          fields: {
-            status: createSelectField({
-              options: ["draft", "sent", "paid", "cancelled"] as const,
-            }),
-          },
-          transitions: {
-            status: {
-              draft: ["sent"],
-              sent: ["paid", "cancelled"],
-              paid: [],
-              cancelled: [],
-            },
-          },
-        }),
-      );
-    });
-    expect(() => createApp({ roles: ["Admin"], features: [feature] })).not.toThrow();
+    expect(withScale(3)).not.toThrow();
   });
 });
 
 // --- r.requires() ---
 
+const requiring = (featureName: string, features: string[]) =>
+  defineFeature(featureName, (r) => {
+    r.requires({ features });
+  });
+
 describe("r.requires()", () => {
+  const config = defineFeature("config", () => {});
+
   test("feature with satisfied dependency boots fine", () => {
-    const config = defineFeature("config", () => {});
-    const invoicing = defineFeature("invoicing", (r) => {
-      r.requires({ features: ["config"] });
-    });
-
-    expect(() => createRegistry([config, invoicing])).not.toThrow();
+    expect(registryOf(config, requiring("invoicing", ["config"]))).not.toThrow();
   });
 
-  test("feature with missing dependency fails at boot", () => {
-    const invoicing = defineFeature("invoicing", (r) => {
-      r.requires({ features: ["config"] });
-    });
-
-    expect(() => createRegistry([invoicing])).toThrow(
+  test.each<[string, FeatureDefinition[], RegExp]>([
+    [
+      "missing dependency",
+      [requiring("invoicing", ["config"])],
       /feature "invoicing" requires feature "config" which is not registered/i,
-    );
-  });
-
-  test("multiple requires all validated", () => {
-    const invoicing = defineFeature("invoicing", (r) => {
-      r.requires({ features: ["config", "files"] });
-    });
-    const config = defineFeature("config", () => {});
-
-    expect(() => createRegistry([config, invoicing])).toThrow(
+    ],
+    [
+      "one of multiple requires missing",
+      [config, requiring("invoicing", ["config", "files"])],
       /feature "invoicing" requires feature "files" which is not registered/i,
-    );
+    ],
+    ["missing required feature", [requiring("a", ["nonexistent"])], /requires.*nonexistent/i],
+  ])("%s fails at boot", (_name, features, message) => {
+    expect(registryOf(...features)).toThrow(message);
   });
 
   test("requires stores dependency names on feature", () => {
-    const feature = defineFeature("invoicing", (r) => {
-      r.requires({ features: ["config", "files"] });
-    });
-
-    expect(feature.requires).toEqual(["config", "files"]);
+    expect(requiring("invoicing", ["config", "files"]).requires).toEqual(["config", "files"]);
   });
 
   test("optionalRequires stores optional dependency names", () => {
@@ -1881,125 +1148,65 @@ describe("r.requires()", () => {
   });
 
   test("missing optionalRequires does not throw in registry", () => {
-    const f1 = defineFeature("a", (r) => {
+    const feature = defineFeature("a", (r) => {
       r.optionalRequires({ features: ["nonexistent"] });
     });
-
-    // No error — optional dependency is not enforced
-    expect(() => createRegistry([f1])).not.toThrow();
-  });
-
-  test("missing required feature still throws in registry", () => {
-    const f1 = defineFeature("a", (r) => {
-      r.requires({ features: ["nonexistent"] });
-    });
-
-    expect(() => createRegistry([f1])).toThrow(/requires.*nonexistent/i);
+    expect(registryOf(feature)).not.toThrow();
   });
 });
 
 // --- r.config() ---
 
+const tenantNumber = (write: string) => ({
+  type: "number" as const,
+  default: 19,
+  scope: "tenant" as const,
+  access: { write: [write], read: ["all"] },
+});
+const userBoolean = {
+  type: "boolean" as const,
+  default: true,
+  scope: "user" as const,
+  access: { write: ["all"], read: ["all"] },
+};
+const configured = (featureName: string, keys: Record<string, ReturnType<typeof tenantNumber>>) =>
+  defineFeature(featureName, (r) => {
+    r.config({ keys });
+  });
+
 describe("r.config()", () => {
   test("registers config keys on feature", () => {
-    const feature = defineFeature("invoicing", (r) => {
-      r.config({
-        keys: {
-          defaultVat: {
-            type: "number",
-            default: 19,
-            scope: "tenant",
-            access: { write: ["Admin"], read: ["all"] },
-          },
-        },
-      });
-    });
-
-    expect(feature.configKeys["defaultVat"]).toBeDefined();
-    expect(feature.configKeys["defaultVat"]?.type).toBe("number");
-    expect(feature.configKeys["defaultVat"]?.scope).toBe("tenant");
+    const feature = configured("invoicing", { defaultVat: tenantNumber("Admin") });
+    expect(feature.configKeys["defaultVat"]).toMatchObject({ type: "number", scope: "tenant" });
   });
 
   test("registry stores config keys with feature prefix", () => {
     const feature = defineFeature("invoicing", (r) => {
-      r.config({
-        keys: {
-          defaultVat: {
-            type: "number",
-            default: 19,
-            scope: "tenant",
-            access: { write: ["Admin"], read: ["all"] },
-          },
-          showNetPrices: {
-            type: "boolean",
-            default: true,
-            scope: "user",
-            access: { write: ["all"], read: ["all"] },
-          },
-        },
-      });
+      r.config({ keys: { defaultVat: tenantNumber("Admin"), showNetPrices: userBoolean } });
     });
 
     const registry = createRegistry([feature]);
-    expect(registry.getConfigKey("invoicing:config:default-vat")).toBeDefined();
     expect(registry.getConfigKey("invoicing:config:default-vat")?.type).toBe("number");
     expect(registry.getConfigKey("invoicing:config:show-net-prices")?.scope).toBe("user");
     expect(registry.getConfigKey("nonexistent:config:key")).toBeUndefined();
   });
 
   test("getAllConfigKeys returns all keys across features", () => {
-    const f1 = defineFeature("invoicing", (r) => {
-      r.config({
-        keys: {
-          vat: {
-            type: "number",
-            default: 19,
-            scope: "tenant",
-            access: { write: ["Admin"], read: ["all"] },
-          },
-        },
-      });
+    const notifications = defineFeature("notifications", (r) => {
+      r.config({ keys: { push: userBoolean } });
     });
-    const f2 = defineFeature("notifications", (r) => {
-      r.config({
-        keys: {
-          push: {
-            type: "boolean",
-            default: true,
-            scope: "user",
-            access: { write: ["all"], read: ["all"] },
-          },
-        },
-      });
-    });
+    const invoicing = configured("invoicing", { vat: tenantNumber("Admin") });
 
-    const registry = createRegistry([f1, f2]);
-    const all = registry.getAllConfigKeys();
+    const all = createRegistry([invoicing, notifications]).getAllConfigKeys();
     expect(all.size).toBe(2);
     expect(all.has("invoicing:config:vat")).toBe(true);
     expect(all.has("notifications:config:push")).toBe(true);
   });
 
-  test("throws on duplicate config key across features", () => {
-    const f1 = defineFeature("a", (r) => {
-      r.config({
-        keys: {
-          key1: { type: "text", scope: "system", access: { write: ["Admin"], read: ["all"] } },
-        },
-      });
-    });
-    // Same feature name = duplicate feature error (already tested)
-    // Different feature name but same qualified key is impossible since prefix differs
-    // So this test verifies the same feature can't register twice
-    const f2 = defineFeature("a", (r) => {
-      r.config({
-        keys: {
-          key1: { type: "text", scope: "system", access: { write: ["Admin"], read: ["all"] } },
-        },
-      });
-    });
-
-    expect(() => createRegistry([f1, f2])).toThrow(/duplicate feature/i);
+  // The feature-name prefix makes cross-feature key clashes impossible, only duplicates of it.
+  test("throws on duplicate config key via a duplicate feature", () => {
+    const feature = () => configured("a", { key1: tenantNumber("Admin") });
+    expect(registryOf(feature(), feature())).toThrow(/duplicate feature/i);
   });
 
   test("encrypted config key is stored", () => {
@@ -2021,8 +1228,7 @@ describe("r.config()", () => {
   });
 
   test("returns typed handles with qualified names", () => {
-    // Capture in the setup closure — that's where the generic resolves
-    // to the literal key shape.
+    // Captured inside the setup closure, where the generic resolves to the literal key shape.
     let handles!: {
       readonly defaultVat: { readonly name: string; readonly type: "number" };
       readonly showNetPrices: { readonly name: string; readonly type: "boolean" };
@@ -2036,65 +1242,39 @@ describe("r.config()", () => {
       });
     });
 
-    expect(handles.defaultVat.name).toBe("invoicing:config:default-vat");
-    expect(handles.defaultVat.type).toBe("number");
-    expect(handles.showNetPrices.name).toBe("invoicing:config:show-net-prices");
-    expect(handles.showNetPrices.type).toBe("boolean");
+    expect(handles.defaultVat).toMatchObject({
+      name: "invoicing:config:default-vat",
+      type: "number",
+    });
+    expect(handles.showNetPrices).toMatchObject({
+      name: "invoicing:config:show-net-prices",
+      type: "boolean",
+    });
   });
 
   test("camelCase feature + key are kebab-cased in the handle name", () => {
     let handles!: { readonly monthlyTotalCents: { readonly name: string } };
     defineFeature("billingCore", (r) => {
       handles = r.config({
-        keys: {
-          monthlyTotalCents: createSystemConfig("number", { default: 0 }),
-        },
+        keys: { monthlyTotalCents: createSystemConfig("number", { default: 0 }) },
       });
     });
     expect(handles.monthlyTotalCents.name).toBe("billing-core:config:monthly-total-cents");
   });
 
   test("createApp validates config key roles", () => {
-    const feature = defineFeature("invoicing", (r) => {
-      r.config({
-        keys: {
-          vat: {
-            type: "number",
-            default: 19,
-            scope: "tenant",
-            access: { write: ["FakeRole"], read: ["all"] },
-          },
-        },
-      });
-    });
-
-    expect(() => createApp({ roles: ["Admin"] as const, features: [feature] })).toThrow(
-      /unknown role.*FakeRole/i,
-    );
+    const feature = configured("invoicing", { vat: tenantNumber("FakeRole") });
+    expect(bootingApp(feature)).toThrow(/unknown role.*FakeRole/i);
   });
 
   test("createApp allows 'all' and 'system' as special roles", () => {
-    const feature = defineFeature("invoicing", (r) => {
-      r.config({
-        keys: {
-          vat: {
-            type: "number",
-            default: 19,
-            scope: "tenant",
-            access: { write: ["system"], read: ["all"] },
-          },
-        },
-      });
-    });
-
-    expect(() => createApp({ roles: ["Admin"] as const, features: [feature] })).not.toThrow();
+    const feature = configured("invoicing", { vat: tenantNumber("system") });
+    expect(bootingApp(feature)).not.toThrow();
   });
 });
 
-// --- r.config() single-key overload ---
-
 describe("r.config() single-key overload", () => {
-  test("returns a bare handle with the same qualified name the multi-key form would produce", () => {
+  test("returns a bare handle with the qualified name the multi-key form would produce", () => {
     let viaSingleKey!: { readonly name: string; readonly type: "boolean" };
     let viaMultiKey!: { readonly defaultVat: { readonly name: string; readonly type: "number" } };
     defineFeature("invoicing", (r) => {
@@ -2110,9 +1290,6 @@ describe("r.config() single-key overload", () => {
 
     expect(viaSingleKey.name).toBe("invoicing:config:enabled");
     expect(viaSingleKey.type).toBe("boolean");
-    // Structural check: the single-key form's handle is exactly what
-    // {keys:{one}} would have produced for that single key — same shape,
-    // same qualification scheme.
     expect(viaMultiKey.defaultVat.name).toBe("invoicing2:config:default-vat");
   });
 
@@ -2120,12 +1297,8 @@ describe("r.config() single-key overload", () => {
     const feature = defineFeature("shop", (r) => {
       r.config({ keys: { maxItems: createTenantConfig("number", { default: 10 }) } }).maxItems;
     });
-    expect(feature.configKeys["maxItems"]).toBeDefined();
-    expect(feature.configKeys["maxItems"]?.type).toBe("number");
-    expect(feature.configKeys["maxItems"]?.scope).toBe("tenant");
-
-    const registry = createRegistry([feature]);
-    expect(registry.getConfigKey("shop:config:max-items")).toBeDefined();
+    expect(feature.configKeys["maxItems"]).toMatchObject({ type: "number", scope: "tenant" });
+    expect(createRegistry([feature]).getConfigKey("shop:config:max-items")).toBeDefined();
   });
 
   test("camelCase feature + key are kebab-cased in the handle name", () => {
@@ -2141,6 +1314,15 @@ describe("r.config() single-key overload", () => {
 
 // --- Relations ---
 
+const bare = (name: string, table: string) => createEntity({ name, table, fields: {} });
+const manyToMany = (table: string) => ({
+  entity: "user",
+  name: "roles",
+  type: "manyToMany" as const,
+  target: "role",
+  through: { table, sourceKey: "userId", targetKey: "roleId" },
+});
+
 describe("r.relation()", () => {
   test("registers belongsTo relation", () => {
     const feature = defineFeature("test", (r) => {
@@ -2155,34 +1337,26 @@ describe("r.relation()", () => {
       });
     });
 
-    expect(feature.relations["user"]).toBeDefined();
     expect(feature.relations["user"]?.["department"]?.type).toBe("belongsTo");
   });
 
   test("registers manyToMany relation", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
+      r.entity(bare("user", "Users"));
       r.entity(textEntity("role", ["name"], "Roles"));
-      r.relation({
-        entity: "user",
-        name: "roles",
-        type: "manyToMany",
-        target: "role",
-        through: { table: "UserRoles", sourceKey: "userId", targetKey: "roleId" },
-      });
+      r.relation(manyToMany("UserRoles"));
     });
 
-    const rel = feature.relations["user"]?.["roles"];
-    expect(rel?.type).toBe("manyToMany");
-    if (rel?.type === "manyToMany") {
-      expect(rel.through.table).toBe("UserRoles");
-    }
+    expect(feature.relations["user"]?.["roles"]).toMatchObject({
+      type: "manyToMany",
+      through: { table: "UserRoles" },
+    });
   });
 
   test("registers hasMany relation", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "department", table: "Departments", fields: {} }));
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
+      r.entity(bare("department", "Departments"));
+      r.entity(bare("user", "Users"));
       r.relation({
         entity: "department",
         name: "users",
@@ -2198,26 +1372,19 @@ describe("r.relation()", () => {
 
 describe("registry relations", () => {
   test("getRelations returns relations within same feature", () => {
-    const f1 = defineFeature("users", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
+    const feature = defineFeature("users", (r) => {
+      r.entity(bare("user", "Users"));
       r.entity(textEntity("role", ["name"], "Roles"));
-      r.relation({
-        entity: "user",
-        name: "roles",
-        type: "manyToMany",
-        target: "role",
-        through: { table: "UserRoles", sourceKey: "userId", targetKey: "roleId" },
-      });
+      r.relation(manyToMany("UserRoles"));
     });
 
-    const registry = createRegistry([f1]);
-    const rels = registry.getRelations("user");
-    expect(rels["roles"]).toMatchObject({ type: "manyToMany", target: "role" });
+    const relations = createRegistry([feature]).getRelations("user");
+    expect(relations["roles"]).toMatchObject({ type: "manyToMany", target: "role" });
   });
 
   test("throws on relation to non-existent entity", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
+    const setup: Setup = (r) => {
+      r.entity(bare("user", "Users"));
       r.relation({
         entity: "user",
         name: "ghost",
@@ -2225,52 +1392,30 @@ describe("registry relations", () => {
         target: "nonexistent",
         foreignKey: "ghostId",
       });
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/nonexistent.*does not exist/i);
+    };
+    expect(registering(setup)).toThrow(/nonexistent.*does not exist/i);
   });
 
-  test("second relation with same name on same entity overwrites in feature definition", () => {
-    // Within a single feature, the second r.relation() call overwrites the first
-    const f1 = defineFeature("a", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.entity(createEntity({ name: "role", table: "Roles", fields: {} }));
-      r.relation({
-        entity: "user",
-        name: "roles",
-        type: "manyToMany",
-        target: "role",
-        through: { table: "UR1", sourceKey: "userId", targetKey: "roleId" },
-      });
-      r.relation({
-        entity: "user",
-        name: "roles",
-        type: "manyToMany",
-        target: "role",
-        through: { table: "UR2", sourceKey: "userId", targetKey: "roleId" },
-      });
+  test("a second relation with the same name on the same entity wins", () => {
+    const feature = defineFeature("a", (r) => {
+      r.entity(bare("user", "Users"));
+      r.entity(bare("role", "Roles"));
+      r.relation(manyToMany("UR1"));
+      r.relation(manyToMany("UR2"));
     });
 
-    const registry = createRegistry([f1]);
-    const rels = registry.getRelations("user");
-    // Last write wins
-    expect((rels["roles"] as { through: { table: string } }).through.table).toBe("UR2");
+    const relations = createRegistry([feature]).getRelations("user");
+    expect(relations["roles"]).toMatchObject({ through: { table: "UR2" } });
   });
 
-  test("getRelations aggregates relations on the same entity from two different features", () => {
+  test("getRelations aggregates relations on one entity from two features", () => {
     const core = defineFeature("core", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.entity(createEntity({ name: "role", table: "Roles", fields: {} }));
-      r.relation({
-        entity: "user",
-        name: "roles",
-        type: "manyToMany",
-        target: "role",
-        through: { table: "UserRoles", sourceKey: "userId", targetKey: "roleId" },
-      });
+      r.entity(bare("user", "Users"));
+      r.entity(bare("role", "Roles"));
+      r.relation(manyToMany("UserRoles"));
     });
     const billing = defineFeature("billing", (r) => {
-      r.entity(createEntity({ name: "invoice", table: "Invoices", fields: {} }));
+      r.entity(bare("invoice", "Invoices"));
       r.relation({
         entity: "user",
         name: "invoices",
@@ -2280,66 +1425,58 @@ describe("registry relations", () => {
       });
     });
 
-    const registry = createRegistry([core, billing]);
-    const rels = registry.getRelations("user");
-    expect(Object.keys(rels).sort()).toEqual(["invoices", "roles"]);
+    const relations = createRegistry([core, billing]).getRelations("user");
+    expect(Object.keys(relations).sort()).toEqual(["invoices", "roles"]);
   });
 });
 
-// --- Global Search (new tenant-based API) ---
+// --- Global Search (tenant-based API) ---
 
 describe("global search", () => {
-  test("searches across entity types in same tenant", async () => {
+  const tenantId = "00000000-0000-4000-8000-000000000001";
+
+  async function searchIndex(
+    searchableFields: string[],
+    documents: [string, number, number, Record<string, string>][],
+  ) {
     const { createInMemorySearchAdapter } = await import("../../search/index.ts");
     const adapter = createInMemorySearchAdapter();
-    await adapter.configure("00000000-0000-4000-8000-000000000001", {
-      searchableFields: ["email", "name", "title"],
-    });
+    await adapter.configure(tenantId, { searchableFields });
+    for (const [entityType, entityId, weight, fields] of documents) {
+      await adapter.index(tenantId, { entityType, entityId, weight, fields });
+    }
+    return adapter;
+  }
 
-    await adapter.index("00000000-0000-4000-8000-000000000001", {
-      entityType: "user",
-      entityId: 1,
-      weight: 10,
-      fields: { email: "marc@test.de", name: "Marc" },
-    });
-    await adapter.index("00000000-0000-4000-8000-000000000001", {
-      entityType: "project",
-      entityId: 10,
-      weight: 5,
-      fields: { title: "Marc's Project" },
-    });
+  test("searches across entity types in same tenant, higher weight first", async () => {
+    const adapter = await searchIndex(
+      ["email", "name", "title"],
+      [
+        ["user", 1, 10, { email: "marc@test.de", name: "Marc" }],
+        ["project", 10, 5, { title: "Marc's Project" }],
+      ],
+    );
 
-    const results = await adapter.search("00000000-0000-4000-8000-000000000001", "marc");
+    const results = await adapter.search(tenantId, "marc");
     expect(results).toHaveLength(2);
-    expect(results[0]?.entityType).toBe("user"); // higher weight
+    expect(results[0]?.entityType).toBe("user");
     expect(results[1]?.entityType).toBe("project");
   });
 
   test("no filter = all types, filterType = one type", async () => {
-    const { createInMemorySearchAdapter } = await import("../../search/index.ts");
-    const adapter = createInMemorySearchAdapter();
-    await adapter.configure("00000000-0000-4000-8000-000000000001", { searchableFields: ["name"] });
+    const adapter = await searchIndex(
+      ["name"],
+      [
+        ["user", 1, 1, { name: "Marc" }],
+        ["project", 10, 1, { name: "Kumiko" }],
+      ],
+    );
 
-    await adapter.index("00000000-0000-4000-8000-000000000001", {
-      entityType: "user",
-      entityId: 1,
-      weight: 1,
-      fields: { name: "Marc" },
-    });
-    await adapter.index("00000000-0000-4000-8000-000000000001", {
-      entityType: "project",
-      entityId: 10,
-      weight: 1,
-      fields: { name: "Kumiko" },
-    });
-
-    const all = await adapter.search("00000000-0000-4000-8000-000000000001", "marc");
+    const all = await adapter.search(tenantId, "marc");
     expect(all).toHaveLength(1);
     expect(all[0]?.entityType).toBe("user");
 
-    const projects = await adapter.search("00000000-0000-4000-8000-000000000001", "kumiko", {
-      filterType: "project",
-    });
+    const projects = await adapter.search(tenantId, "kumiko", { filterType: "project" });
     expect(projects).toHaveLength(1);
     expect(projects[0]?.entityType).toBe("project");
   });
@@ -2348,138 +1485,118 @@ describe("global search", () => {
 // --- Boot Validation: dangling references ---
 
 describe("registry boot validation", () => {
-  test("throws for lifecycle hook targeting non-existent handler", () => {
-    const feature = defineFeature("test", (r) => {
-      r.hook({ type: "postSave", target: "nonexistent.handler", handler: async () => {} });
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/postSave.*nonexistent.*never fire/i);
-  });
-
-  test("throws for job event trigger targeting non-existent handler", () => {
-    const feature = defineFeature("test", (r) => {
-      r.job({ name: "myJob", trigger: { on: "ghost-handler" }, handler: async () => {} });
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/my-job.*ghost-handler.*no event/i);
+  test.each<[string, Setup, RegExp]>([
+    [
+      "lifecycle hook targeting a non-existent handler",
+      (r) => {
+        r.hook({ type: "postSave", target: "nonexistent.handler", handler: async () => {} });
+      },
+      /postSave.*nonexistent.*never fire/i,
+    ],
+    [
+      "job event trigger targeting a non-existent handler",
+      (r) => {
+        r.job({ name: "myJob", trigger: { on: "ghost-handler" }, handler: async () => {} });
+      },
+      /my-job.*ghost-handler.*no event/i,
+    ],
+    [
+      // order.created is an entity event; ghost.created names no entity.
+      "multi-trigger job with one missing target",
+      (r) => {
+        r.entity(bare("order", "Orders"));
+        r.writeHandler(stubWrite("order:create", { data: null }));
+        r.job({
+          name: "fanout",
+          trigger: { on: ["order.created", "ghost.created"] },
+          handler: async () => {},
+        });
+      },
+      /fanout.*ghost.*no event/i,
+    ],
+    [
+      "extension usage referencing a non-existent extension",
+      (r) => {
+        r.applyExtension({ name: "nonexistent", entity: "user" });
+      },
+      /nonexistent.*does not exist/i,
+    ],
+    // TS excludes "both" already; the runtime guard covers config-driven or cast-through paths.
+    [
+      "job with runIn='both' (lane queue would over-dispatch)",
+      (r) => {
+        r.job({
+          name: "bad",
+          trigger: { manual: true },
+          runIn: "both" as unknown as "api" | "worker",
+          handler: async () => {},
+        });
+      },
+      /runIn "both".*must be pinned to a single lane/i,
+    ],
+    [
+      "MSP runIn with an unknown literal",
+      (r) => {
+        r.multiStreamProjection({
+          name: "msp",
+          runIn: "everywhere" as unknown as "api",
+          // defineFeature refuses an empty apply-map.
+          apply: { "some:event": async () => {} },
+        });
+      },
+      /invalid runIn "everywhere"/i,
+    ],
+  ])("throws for %s", (_name, setup, message) => {
+    expect(registering(setup)).toThrow(message);
   });
 
   test("multi-trigger: r.job accepts an array of trigger refs", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(createEntity({ name: "order", table: "Orders", fields: {} }));
+      r.entity(bare("order", "Orders"));
       r.writeHandler(stubWrite("order:create", { data: null }));
       r.writeHandler(stubWrite("order:cancel", { data: null }));
-      // One job body, two triggers — a DRY pattern for fan-out cases.
       r.job({
         name: "fanout",
         trigger: { on: ["order.created", "order.deleted"] },
         handler: async () => {},
       });
     });
-    const registry = createRegistry([feature]);
-    const job = registry.getJob("shop:job:fanout");
+    const job = createRegistry([feature]).getJob("shop:job:fanout");
     expect(job).toBeDefined();
     if (job && "on" in job.trigger) {
       expect(job.trigger.on).toEqual(["order.created", "order.deleted"]);
     }
   });
 
-  test("multi-trigger: one of the targets is missing → boot rejection", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(createEntity({ name: "order", table: "Orders", fields: {} }));
-      r.writeHandler(stubWrite("order:create", { data: null }));
-      // order.created is an entity event, ghost.created names no entity — the second trigger is dangling
-      r.job({
-        name: "fanout",
-        trigger: { on: ["order.created", "ghost.created"] },
-        handler: async () => {},
-      });
-    });
-    expect(() => createRegistry([feature])).toThrow(/fanout.*ghost.*no event/i);
-  });
-
-  test("throws for extension usage referencing non-existent extension", () => {
-    const feature = defineFeature("test", (r) => {
-      r.applyExtension({ name: "nonexistent", entity: "user" });
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/nonexistent.*does not exist/i);
-  });
-
   test("allows valid hook targets", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "item", table: "Items", fields: {} }));
+    const setup: Setup = (r) => {
+      r.entity(bare("item", "Items"));
       r.writeHandler(stubWrite("item.create", { data: null }));
       r.hook({ type: "postSave", target: "item.create", handler: async () => {} });
-    });
-
-    expect(() => createRegistry([feature])).not.toThrow();
+    };
+    expect(registering(setup)).not.toThrow();
   });
 
   test("allows cron and manual job triggers (no handler reference)", () => {
-    const feature = defineFeature("test", (r) => {
+    const setup: Setup = (r) => {
       r.job({ name: "cleanup", trigger: { cron: "0 * * * *" }, handler: async () => {} });
       r.job({ name: "sync", trigger: { manual: true }, handler: async () => {} });
-    });
-
-    expect(() => createRegistry([feature])).not.toThrow();
+    };
+    expect(registering(setup)).not.toThrow();
   });
 
   test("runIn flows through r.job into the registry", () => {
+    const manual = { trigger: { manual: true as const }, handler: async () => {} };
     const feature = defineFeature("test", (r) => {
-      r.job({
-        name: "cleanup-api",
-        trigger: { manual: true },
-        runIn: "api",
-        handler: async () => {},
-      });
-      r.job({
-        name: "cleanup-worker",
-        trigger: { manual: true },
-        runIn: "worker",
-        handler: async () => {},
-      });
-      r.job({ name: "cleanup-default", trigger: { manual: true }, handler: async () => {} });
+      r.job({ ...manual, name: "cleanup-api", runIn: "api" });
+      r.job({ ...manual, name: "cleanup-worker", runIn: "worker" });
+      r.job({ ...manual, name: "cleanup-default" });
     });
 
-    const registry = createRegistry([feature]);
-    const jobs = registry.getAllJobs();
+    const jobs = createRegistry([feature]).getAllJobs();
     expect(jobs.get("test:job:cleanup-api")?.runIn).toBe("api");
     expect(jobs.get("test:job:cleanup-worker")?.runIn).toBe("worker");
-    // Omitted runIn stays undefined in the registry — the consumer (JobRunner)
-    // resolves the default to "worker" at dispatch time, not at registration.
+    // Stays undefined here; JobRunner resolves the "worker" default at dispatch time.
     expect(jobs.get("test:job:cleanup-default")?.runIn).toBeUndefined();
-  });
-
-  test("registry rejects job runIn='both' (Lane-Queue would over-dispatch)", () => {
-    // TS-level JobRunIn = Exclude<RunIn, "both"> already rejects this; the
-    // runtime guard exists for config-driven or cast-through paths.
-    const feature = defineFeature("test", (r) => {
-      r.job({
-        name: "bad",
-        trigger: { manual: true },
-        runIn: "both" as unknown as "api" | "worker",
-        handler: async () => {},
-      });
-    });
-
-    expect(() => createRegistry([feature])).toThrow(
-      /runIn "both".*must be pinned to a single lane/i,
-    );
-  });
-
-  test("registry rejects MSP runIn with an unknown literal", () => {
-    const feature = defineFeature("test", (r) => {
-      r.multiStreamProjection({
-        name: "msp",
-        runIn: "everywhere" as unknown as "api",
-        // defineFeature refuses an empty apply-map, so declare a dummy event
-        // handler — the test is about the runIn-literal guard in registry.ts,
-        // not about MSP-empty-apply.
-        apply: { "some:event": async () => {} },
-      });
-    });
-
-    expect(() => createRegistry([feature])).toThrow(/invalid runIn "everywhere"/i);
   });
 });

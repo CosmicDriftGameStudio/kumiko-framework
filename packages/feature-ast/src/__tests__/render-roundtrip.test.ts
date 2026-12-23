@@ -1,34 +1,21 @@
-// Roundtrip-Test: parse(file) → render(patterns) → parse(rendered) →
-// equivalent pattern set. Catches drift between extractors.ts and
-// render.ts — if a pattern's read & write paths disagree, the second
-// parse either errors or produces a different shape.
-//
-// Equality is defined on the structural pattern data, NOT on
-// SourceLocation: locations naturally shift between the original file
-// (where the pattern came from) and the rendered file (where it ends
-// up at canonical positions). We compare every other field.
+// parse → render → parse catches drift between extractors and render.ts. Equality ignores
+// SourceLocation, which naturally shifts between the original and the rendered file.
 
 import { describe, expect, test } from "bun:test";
-import { Project } from "ts-morph";
-import { parseSourceFile } from "../parse.ts";
+import type { FeaturePattern } from "../patterns.ts";
 import { renderFeatureFile, renderPattern } from "../render.ts";
 import {
   DEFINE_EVENT_WITH_MIGRATIONS_FEATURE,
   parse,
   STATIC_FEATURE,
 } from "./render-roundtrip-fixtures.ts";
+import { findPattern, parseSource, SAMPLE_LOC } from "./source-fixtures.ts";
 
-// Strip SourceLocation fields recursively for equality checks.
-//   - `source` (the whole-call location) is dropped entirely — its `.raw`
-//     is the literal call text, which changes when the renderer rewrites
-//     positional args into the canonical Object-Form.
-//   - Body locations (handlerBody / fnBody / schemaSource / opaqueProps)
-//     keep their `.raw` text, but whitespace is normalised (de-indented
-//     to relative-zero on continuation lines). The body's *code* must
-//     round-trip byte-for-byte; its *indentation* shifts because the
-//     surrounding object-form sits one nesting level deeper than the
-//     positional form, and the renderer reindents continuation lines
-//     to match the new context.
+// Locations naturally shift between the original and the rendered file:
+//   - `source` (the whole call) is dropped, its `.raw` changes when the renderer rewrites
+//     positional args into the canonical object form.
+//   - Body locations keep their `.raw`, with continuation lines de-indented: the code must
+//     round-trip byte-for-byte, its indentation follows the new nesting level.
 const BODY_LOC_KEYS = new Set([
   "schemaSource",
   "piiFields",
@@ -65,72 +52,69 @@ function normalizeBodyRaw(raw: string): string {
   return `${head}\n${tail}`;
 }
 
+function normalizeLocation(value: unknown): unknown {
+  if (value && typeof value === "object" && "raw" in value) {
+    return { raw: normalizeBodyRaw((value as { raw: string }).raw) };
+  }
+  return stripLocations(value);
+}
+
+function stripEntry(key: string, value: unknown): unknown {
+  if (BODY_LOC_KEYS.has(key)) return normalizeLocation(value);
+  if ((key === "opaqueProps" || key === "migrations") && value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([name, nested]) => [name, normalizeLocation(nested)]),
+    );
+  }
+  return stripLocations(value);
+}
+
 function stripLocations(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripLocations);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (k === "source") continue; // drop entirely
-      if (BODY_LOC_KEYS.has(k) && v && typeof v === "object" && "raw" in v) {
-        out[k] = { raw: normalizeBodyRaw((v as { raw: string }).raw) };
-        continue;
-      }
-      if ((k === "opaqueProps" || k === "migrations") && v && typeof v === "object") {
-        const op: Record<string, unknown> = {};
-        for (const [pk, pv] of Object.entries(v as Record<string, unknown>)) {
-          if (pv && typeof pv === "object" && "raw" in pv) {
-            op[pk] = { raw: normalizeBodyRaw((pv as { raw: string }).raw) };
-          } else {
-            op[pk] = stripLocations(pv);
-          }
-        }
-        out[k] = op;
-        continue;
-      }
-      out[k] = stripLocations(v);
-    }
-    return out;
-  }
-  return value;
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== "source")
+      .map(([key, nested]) => [key, stripEntry(key, nested)]),
+  );
+}
+
+type Parsed = ReturnType<typeof parse>;
+
+function render(parsed: Parsed, patterns = parsed.patterns): string {
+  return renderFeatureFile({ featureName: parsed.featureName ?? "", patterns });
+}
+
+function expectSameShapes(actual: Parsed, expected: Parsed): void {
+  expect(actual.patterns.map(stripLocations)).toEqual(expected.patterns.map(stripLocations));
+}
+
+// `preamble` restores declarations the renderer drops: it emits patterns only.
+function roundtrip(source: string, preamble = "") {
+  const initial = parse(source);
+  const rendered = render(initial);
+  const reparsed = parse(`${preamble}${rendered}`);
+  return { initial, rendered, reparsed };
 }
 
 describe("render → parse roundtrip — static patterns", () => {
-  const initial = parse(STATIC_FEATURE);
+  const { initial, rendered, reparsed } = roundtrip(STATIC_FEATURE);
 
   test("featureName roundtrips", () => {
     expect(initial.featureName).toBe("inventory");
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
     expect(reparsed.featureName).toBe("inventory");
   });
 
   test("rendered file emits version header", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
     expect(rendered.startsWith("// kumiko-feature-version: 1")).toBe(true);
   });
 
   test("pattern count is preserved", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
     expect(reparsed.patterns.length).toBe(initial.patterns.length);
   });
 
   test("pattern shapes are preserved (locations stripped)", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
+    expectSameShapes(reparsed, initial);
   });
 });
 
@@ -173,32 +157,20 @@ defineFeature("workflow", (r) => {
 `;
 
 describe("render → parse roundtrip — mixed patterns (header data + opaque bodies)", () => {
-  const initial = parse(MIXED_FEATURE);
+  const { initial, reparsed } = roundtrip(MIXED_FEATURE);
 
   test("opaque bodies (handler/fn/schema) round-trip byte-identical", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
+    expectSameShapes(reparsed, initial);
   });
 
   test("rendered file is parseable without errors and matches feature name", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
     expect(reparsed.featureName).toBe("workflow");
     expect(reparsed.patterns.length).toBe(initial.patterns.length);
   });
 });
 
-// Idempotence: render → parse → render should equal render-once. Stronger
-// guarantee than parse → render → parse, because it pins that the renderer
-// never depends on the input file's whitespace — its output is deterministic
-// from the parsed FeaturePattern shape alone.
+// Render → parse → render must equal render-once: the renderer never depends on the input
+// file's whitespace, only on the parsed FeaturePattern shape.
 const EVENT_ENTITY_DECLARATION = `const eventEntity = createEntity({
   name: "event",
   fields: { name: { type: "text", required: true } },
@@ -251,10 +223,7 @@ describe("render → parse roundtrip — unresolved references (raw-ref sentinel
   });
 
   test("rendered output re-emits references verbatim, never inlines them", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
+    const rendered = render(initial);
     expect(rendered).toContain("someFeature.name");
     expect(rendered).toContain("eventEntity");
     expect(rendered).toContain("...eventEntity, backingTable: eventsTable");
@@ -271,122 +240,102 @@ describe("render → parse roundtrip — unresolved references (raw-ref sentinel
   });
 
   test("pattern shape survives a full render → reparse cycle", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    // The renderer emits patterns only; the entity's name lives in its createEntity declaration.
-    const reparsed = parse(`${EVENT_ENTITY_DECLARATION}\n${rendered}`);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
+    // The entity's name lives in its createEntity declaration.
+    expectSameShapes(parse(`${EVENT_ENTITY_DECLARATION}\n${render(initial)}`), initial);
   });
 });
 
 describe("render → parse roundtrip — `{ ...ref, name }` entity override", () => {
-  const cases = [
-    { label: "name only", spread: `{ ...eventEntity, name: "other" }` },
-    {
-      label: "name and backingTable",
-      spread: `{ ...eventEntity, name: "other", backingTable: t }`,
-    },
-  ];
-
-  for (const { label, spread } of cases) {
-    test(`${label} renders as the same form and parses back identically`, () => {
-      const source = `${EVENT_ENTITY_DECLARATION}
+  test.each<[string, string]>([
+    ["name only", `{ ...eventEntity, name: "other" }`],
+    ["name and backingTable", `{ ...eventEntity, name: "other", backingTable: t }`],
+  ])("%s renders as the same form and parses back identically", (_label, spread) => {
+    const source = `${EVENT_ENTITY_DECLARATION}
 defineFeature("f", (r) => {
   r.entity(${spread});
 });
 `;
-      const initial = parse(source);
-      expect(initial.patterns[0]).toMatchObject({ kind: "entity", overridesName: true });
-      const rendered = renderFeatureFile({
-        featureName: initial.featureName ?? "",
-        patterns: initial.patterns,
-      });
-      expect(rendered).toContain(`r.entity(${spread});`);
-      const reparsed = parse(`${EVENT_ENTITY_DECLARATION}\n${rendered}`);
-      expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
-    });
-  }
+    const { initial, rendered, reparsed } = roundtrip(source, `${EVENT_ENTITY_DECLARATION}\n`);
+    expect(initial.patterns[0]).toMatchObject({ kind: "entity", overridesName: true });
+    expect(rendered).toContain(`r.entity(${spread});`);
+    expectSameShapes(reparsed, initial);
+  });
 });
 
 describe("render idempotence", () => {
   test("rendered file → parse → render === rendered file", () => {
-    const initial = parse(STATIC_FEATURE);
-    const rendered1 = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered1);
-    const rendered2 = renderFeatureFile({
-      featureName: reparsed.featureName ?? "",
-      patterns: reparsed.patterns,
-    });
-    expect(rendered2).toBe(rendered1);
+    const { rendered, reparsed } = roundtrip(STATIC_FEATURE);
+    expect(render(reparsed)).toBe(rendered);
   });
 });
 
+const location = (raw: string) => ({ ...SAMPLE_LOC, raw });
+const source = SAMPLE_LOC;
+const EXTENSION = { kind: "useExtension", source, extensionName: "tenant-data" } as const;
+
 describe("renderPattern — single-pattern shape", () => {
-  test("requires pattern emits canonical features-array (single-line for short input)", () => {
-    const out = renderPattern({
-      kind: "requires",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
-      featureNames: ["a", "b"],
-    });
-    expect(out).toBe('r.requires({ features: ["a", "b"] });');
+  test.each<[string, FeaturePattern, string]>([
+    [
+      "requires pattern emits canonical features-array (single-line for short input)",
+      { kind: "requires", source, featureNames: ["a", "b"] },
+      'r.requires({ features: ["a", "b"] });',
+    ],
+    [
+      "metric pattern flattens shortName into the object (single-line)",
+      { kind: "metric", source, shortName: "requests", options: { type: "counter" } as never },
+      'r.metric({ name: "requests", type: "counter" });',
+    ],
+    // A `*Raw` field re-emits the identifier verbatim; without it the name stays a literal.
+    [
+      "useExtension pattern re-emits extensionNameRaw verbatim over the resolved literal",
+      { ...EXTENSION, extensionNameRaw: "EXT_TENANT_DATA", entityName: "document" },
+      'r.applyExtension({ name: EXT_TENANT_DATA, entity: "document" });',
+    ],
+    [
+      "useExtension pattern falls back to the resolved literal when extensionNameRaw is absent",
+      { ...EXTENSION, entityName: "document" },
+      'r.applyExtension({ name: "tenant-data", entity: "document" });',
+    ],
+    [
+      "extendsRegistrar pattern re-emits extensionNameRaw verbatim over the resolved literal",
+      {
+        kind: "extendsRegistrar",
+        source,
+        extensionName: "tenant-data",
+        extensionNameRaw: "EXT_TENANT_DATA",
+        defBody: location("{}"),
+      },
+      "r.extendsRegistrar(EXT_TENANT_DATA, {});",
+    ],
+    [
+      "defineEvent pattern re-emits eventNameRaw verbatim over the resolved literal",
+      {
+        kind: "defineEvent",
+        source,
+        eventName: "docIngested",
+        eventNameRaw: "DOC_INGESTED_EVENT",
+        schemaSource: location("z.object({})"),
+        piiFields: location('"none"'),
+      },
+      'r.defineEvent(DOC_INGESTED_EVENT, z.object({}), {\n  piiFields: "none",\n});',
+    ],
+  ])("%s", (_title, pattern, expected) => {
+    expect(renderPattern(pattern)).toBe(expected);
   });
 
   test("entity pattern flattens name into the object", () => {
     const out = renderPattern({
       kind: "entity",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
+      source,
       entityName: "task",
-      definition: {
-        fields: { title: { type: "text", required: true } },
-      } as never,
+      definition: { fields: { title: { type: "text", required: true } } } as never,
     });
     expect(out).toMatch(/r\.entity\(\{\s+name: "task",\s+fields:/);
   });
 
-  test("metric pattern flattens shortName into the object (single-line)", () => {
-    const out = renderPattern({
-      kind: "metric",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
-      shortName: "requests",
-      options: { type: "counter" } as never,
-    });
-    expect(out).toBe('r.metric({ name: "requests", type: "counter" });');
-  });
-
-  // A name-carrying pattern with a `*Raw` field re-emits the
-  // identifier verbatim; without it, the name flattens to its resolved
-  // literal as before the fix.
-  test("useExtension pattern re-emits extensionNameRaw verbatim over the resolved literal", () => {
-    const out = renderPattern({
-      kind: "useExtension",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
-      extensionName: "tenant-data",
-      extensionNameRaw: "EXT_TENANT_DATA",
-      entityName: "document",
-    });
-    expect(out).toBe('r.applyExtension({ name: EXT_TENANT_DATA, entity: "document" });');
-  });
-
-  test("useExtension pattern falls back to the resolved literal when extensionNameRaw is absent", () => {
-    const out = renderPattern({
-      kind: "useExtension",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
-      extensionName: "tenant-data",
-      entityName: "document",
-    });
-    expect(out).toBe('r.applyExtension({ name: "tenant-data", entity: "document" });');
-  });
-
   test("useExtension pattern with extensionNameRaw indents a multi-line options object correctly", () => {
     const out = renderPattern({
-      kind: "useExtension",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
-      extensionName: "tenant-data",
+      ...EXTENSION,
       extensionNameRaw: "EXT_TENANT_DATA",
       entityName: "document",
       options: {
@@ -400,50 +349,10 @@ describe("renderPattern — single-pattern shape", () => {
     expect(out).toContain('scope: "tenant"');
     expect(out).toContain("exportable: true");
   });
-
-  test("extendsRegistrar pattern re-emits extensionNameRaw verbatim over the resolved literal", () => {
-    const out = renderPattern({
-      kind: "extendsRegistrar",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
-      extensionName: "tenant-data",
-      extensionNameRaw: "EXT_TENANT_DATA",
-      defBody: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "{}" },
-    });
-    expect(out).toBe("r.extendsRegistrar(EXT_TENANT_DATA, {});");
-  });
-
-  test("defineEvent pattern re-emits eventNameRaw verbatim over the resolved literal", () => {
-    const out = renderPattern({
-      kind: "defineEvent",
-      source: { file: "x", start: { line: 1, column: 1 }, end: { line: 1, column: 1 }, raw: "" },
-      eventName: "docIngested",
-      eventNameRaw: "DOC_INGESTED_EVENT",
-      schemaSource: {
-        file: "x",
-        start: { line: 1, column: 1 },
-        end: { line: 1, column: 1 },
-        raw: "z.object({})",
-      },
-      piiFields: {
-        file: "x",
-        start: { line: 1, column: 1 },
-        end: { line: 1, column: 1 },
-        raw: '"none"',
-      },
-    });
-    expect(out).toBe(
-      ["r.defineEvent(DOC_INGESTED_EVENT, z.object({}), {", '  piiFields: "none",', "});"].join(
-        "\n",
-      ),
-    );
-  });
 });
 
-// Registrar-call names authored as an imported/local constant
-// (`r.applyExtension({ name: EXT_TENANT_DATA, ... })`) must not get inlined into their
-// resolved string literal on a render → parse round-trip — the framework's own
-// bundled-features rely on the identifier reference surviving edits made
-// through the Designer to unrelated fields on the same pattern.
+// Names authored as constants must not get inlined on a render → parse round-trip: the bundled
+// features rely on the identifier surviving Designer edits to other fields of the same pattern.
 const NAME_CONST_FEATURE = `
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
@@ -458,6 +367,8 @@ defineFeature("user-data-rights", (r) => {
 });
 `;
 
+// No full reparse here: renderFeatureFile drops the top-level consts this fixture relies on.
+// The real edit path (replacePattern on the original SourceFile) is covered by patch.test.ts.
 describe("render → parse roundtrip — imported-constant registrar-call names", () => {
   const initial = parse(NAME_CONST_FEATURE);
 
@@ -478,10 +389,7 @@ describe("render → parse roundtrip — imported-constant registrar-call names"
   });
 
   test("rendering re-emits the identifier verbatim instead of the resolved literal", () => {
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
+    const rendered = render(initial);
     expect(rendered).toContain("r.extendsRegistrar(EXT_TENANT_DATA,");
     expect(rendered).toContain("r.applyExtension({ name: EXT_TENANT_DATA,");
     expect(rendered).toContain("r.defineEvent(DOC_INGESTED_EVENT,");
@@ -490,39 +398,20 @@ describe("render → parse roundtrip — imported-constant registrar-call names"
   });
 
   test("editing an unrelated field on the useExtension pattern still preserves the identifier name", () => {
-    // Simulates a Designer save: only `options` changes; `extensionName` /
-    // `extensionNameRaw` pass through untouched, as replacePattern callers
-    // are expected to do (see UseExtensionPattern.extensionNameRaw doc).
+    // A Designer save: only `options` changes, extensionName/extensionNameRaw pass through.
     const edited = initial.patterns.map((p) =>
       p.kind === "useExtension"
         ? { ...p, options: { ...p.options, description: "tenant-scoped" } }
         : p,
     );
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: edited,
-    });
+    const rendered = render(initial, edited);
     expect(rendered).toContain("r.applyExtension({ name: EXT_TENANT_DATA,");
     expect(rendered).toContain("tenant-scoped");
   });
-
-  // No "reparse the full renderFeatureFile output" case here, unlike the
-  // other roundtrip blocks in this file: renderFeatureFile only emits the
-  // version header + imports + defineFeature body (see its doc comment),
-  // so it drops the top-level `const EXT_TENANT_DATA = ...` this fixture
-  // relies on — reparsing would ParseError for an unrelated, pre-existing
-  // reason (the const is gone), not because the raw-preservation broke.
-  // The real edit path (`replacePattern` patching a single call in place
-  // on the *original* SourceFile, which keeps the const) is covered by
-  // patch.test.ts.
 });
 
-// Regression guard for the class of bug the r.exposesApi/r.usesApi fold
-// hit: a registrar-shape change must survive the Designer's parse→render→
-// parse cycle, not just a TS compile of the framework itself. r.hook()'s
-// `{ allOf: entity }` target (replacing r.entityHook) reuses HookPattern's
-// already-generic target field, so this is the cheap case — but proving it
-// beats assuming it.
+// Registrar-shape changes must survive the Designer's parse → render → parse cycle,
+// not just a TS compile of the framework.
 const HOOK_ALL_OF_FEATURE = `
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 
@@ -536,29 +425,12 @@ defineFeature("shop", (r) => {
 
 describe("render → parse roundtrip — r.hook({ allOf }) entity-wide target", () => {
   test("allOf target survives parse → render → parse unchanged", () => {
-    const initial = parse(HOOK_ALL_OF_FEATURE);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
-
-    const hookPattern = reparsed.patterns.find((p) => p.kind === "hook");
-    expect(hookPattern?.kind).toBe("hook");
-    if (hookPattern?.kind === "hook") {
-      expect(hookPattern.target).toEqual({ allOf: "product" });
-    }
+    const { initial, reparsed } = roundtrip(HOOK_ALL_OF_FEATURE);
+    expectSameShapes(reparsed, initial);
+    expect(findPattern(reparsed.patterns, "hook").target).toEqual({ allOf: "product" });
   });
 });
 
-// Regression guard for the class of bug the r.exposesApi/r.usesApi fold
-// hit: a registrar-shape change (there, removing a method; here, adding a
-// nested optional field) must survive the Designer's parse→render→parse
-// cycle, not just a TS compile of the framework itself. r.screen()'s `nav`
-// sugar is a generic nested object on an already-generic pattern (no
-// per-field extractor/renderer), so this is the cheap case — but proving
-// it beats assuming it.
 const SCREEN_WITH_NAV_FEATURE = `
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 
@@ -576,40 +448,21 @@ defineFeature("shop", (r) => {
 
 describe("render → parse roundtrip — r.screen({ nav }) inline sugar", () => {
   test("nested nav object survives parse → render → parse unchanged", () => {
-    const initial = parse(SCREEN_WITH_NAV_FEATURE);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
+    const { initial, reparsed } = roundtrip(SCREEN_WITH_NAV_FEATURE);
+    expectSameShapes(reparsed, initial);
+    expect(findPattern(reparsed.patterns, "screen").definition).toMatchObject({
+      nav: { label: "shop:nav.products", icon: "box", order: 5 },
     });
-    const reparsed = parse(rendered);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
-
-    const screenPattern = reparsed.patterns.find((p) => p.kind === "screen");
-    expect(screenPattern?.kind).toBe("screen");
-    if (screenPattern?.kind === "screen") {
-      expect(screenPattern.definition).toMatchObject({
-        nav: { label: "shop:nav.products", icon: "box", order: 5 },
-      });
-    }
   });
 });
 
 describe("render → parse roundtrip — r.defineEvent({ migrations }) fold", () => {
   test("migrations array survives parse → render → parse unchanged", () => {
-    const initial = parse(DEFINE_EVENT_WITH_MIGRATIONS_FEATURE);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
-
-    const eventPattern = reparsed.patterns.find((p) => p.kind === "defineEvent");
-    expect(eventPattern?.kind).toBe("defineEvent");
-    if (eventPattern?.kind === "defineEvent") {
-      expect(eventPattern.version).toBe(2);
-      expect(Object.keys(eventPattern.migrations ?? {})).toEqual(["1"]);
-    }
+    const { initial, reparsed } = roundtrip(DEFINE_EVENT_WITH_MIGRATIONS_FEATURE);
+    expectSameShapes(reparsed, initial);
+    const event = findPattern(reparsed.patterns, "defineEvent");
+    expect(event.version).toBe(2);
+    expect(Object.keys(event.migrations ?? {})).toEqual(["1"]);
   });
 });
 
@@ -626,33 +479,20 @@ defineFeature("mailer", (r) => {
 
 describe("render → parse roundtrip — r.defineEvent piiFields stance", () => {
   test('piiFields: "none" survives parse → render → parse unchanged', () => {
-    const initial = parse(DEFINE_EVENT_WITH_MIGRATIONS_FEATURE);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
+    const { initial, rendered, reparsed } = roundtrip(DEFINE_EVENT_WITH_MIGRATIONS_FEATURE);
     expect(rendered).toContain('piiFields: "none",');
-    const reparsed = parse(rendered);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
+    expectSameShapes(reparsed, initial);
   });
 
   test("an object-literal piiFields stance survives parse → render → parse unchanged", () => {
-    const initial = parse(DEFINE_EVENT_WITH_PII_FIELDS_FEATURE);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
+    const { initial, rendered, reparsed } = roundtrip(DEFINE_EVENT_WITH_PII_FIELDS_FEATURE);
     expect(rendered).toContain(
       'piiFields: { recipientAddress: { personal: { of: "recipientId" } } }',
     );
-    const reparsed = parse(rendered);
-    expect(reparsed.patterns.map(stripLocations)).toEqual(initial.patterns.map(stripLocations));
-
-    const eventPattern = reparsed.patterns.find((p) => p.kind === "defineEvent");
-    expect(eventPattern?.kind).toBe("defineEvent");
-    if (eventPattern?.kind === "defineEvent") {
-      expect(eventPattern.piiFields.raw).toContain("recipientAddress");
-    }
+    expectSameShapes(reparsed, initial);
+    expect(findPattern(reparsed.patterns, "defineEvent").piiFields.raw).toContain(
+      "recipientAddress",
+    );
   });
 });
 
@@ -669,22 +509,13 @@ defineFeature("hooks", (r) => {
 `;
 
   test("parses as secretNamespace (not unknown) and survives render → parse", () => {
-    const initial = parse(SOURCE);
+    const { initial, reparsed } = roundtrip(SOURCE);
     expect(initial.patterns.map((p) => p.kind)).toEqual(["secretNamespace"]);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
-    const reparsed = parse(rendered);
     expect(reparsed.patterns).toHaveLength(1);
     expect(reparsed.patterns[0]).toMatchObject({
       kind: "secretNamespace",
       shortName: "webhook-auth",
-      options: {
-        label: { en: "Webhook auth" },
-        scope: "tenant",
-        writeRoles: ["TenantAdmin"],
-      },
+      options: { label: { en: "Webhook auth" }, scope: "tenant", writeRoles: ["TenantAdmin"] },
     });
   });
 
@@ -701,10 +532,7 @@ defineFeature("hooks", (r) => {
 });
 `);
     expect(initial.patterns.map((p) => p.kind)).toEqual(["secretNamespace", "secretNamespace"]);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
+    const rendered = render(initial);
     expect(rendered).toContain("nameSchema: z.string().min(3)");
     expect(rendered).toContain('r.secretNamespace({ name: "other", ...OTHER_OPTIONS });');
   });
@@ -719,10 +547,7 @@ defineFeature("hooks", (r) => {
   r.secretNamespace({ name: "kept", label: { en: "Kept" }, scope: "tenant", writeRoles: ["TenantAdmin"] });
 });
 `);
-    const rendered = renderFeatureFile({
-      featureName: initial.featureName ?? "",
-      patterns: initial.patterns,
-    });
+    const rendered = render(initial);
     expect(rendered.match(/writeRoles/g)).toHaveLength(1);
     expect(rendered).toContain('writeRoles: ["TenantAdmin"]');
     expect(rendered).toContain('r.secret({ name: "api-key"');
@@ -745,12 +570,7 @@ defineFeature("legacy", (r) => {
   r.requires({ features: ["auth"] });
 });
 `;
-    const parsed = parseSourceFile(
-      new Project({
-        useInMemoryFileSystem: true,
-        skipAddingFilesFromTsConfig: true,
-      }).createSourceFile("legacy.ts", legacy),
-    );
+    const parsed = parseSource(legacy);
     expect(parsed.errors).toEqual([]);
     expect(parsed.patterns).toMatchObject([{ kind: "requires" }]);
   });

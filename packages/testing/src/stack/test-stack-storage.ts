@@ -14,6 +14,7 @@ import {
   createEventsTable,
 } from "@cosmicdrift/kumiko-framework/event-store";
 import {
+  unsafeCreateMissingTables,
   unsafePushTables,
   validateNavBootSubset,
   validateOwnershipBoot,
@@ -74,6 +75,7 @@ async function pushStackSchema(
   db: DbConnection,
   metas: readonly EntityTableMeta[],
   withFileTables: boolean,
+  freshDatabase: boolean,
 ): Promise<void> {
   // Every ES-entity writes events via createEventStoreExecutor in the
   // feature's write handlers. Auto-create the events table so every
@@ -103,6 +105,11 @@ async function pushStackSchema(
     await unsafePushTables(db, { fileRefsTable, fileUploadLedgerTable });
   }
 
+  if (freshDatabase) {
+    await unsafeCreateMissingTables(db, metas);
+    return;
+  }
+  // A kept database can see a parallel push or carry outdated policies.
   const { tableExists } = await import("@cosmicdrift/kumiko-framework/db");
   const missing: Record<string, unknown> = {};
   for (const meta of metas) {
@@ -114,6 +121,11 @@ async function pushStackSchema(
   }
 }
 
+// A kept or named database outlives the setup and can be shared with other setups.
+function isThrowawayDatabase(options: TestStackOptions): boolean {
+  return options.persistentDb !== true && options.dbName === undefined;
+}
+
 // Only inside an integration-runner run: the framework tables above are not part
 // of the fingerprint, which holds because one run never sees two framework versions.
 async function resolveTestDbTemplateName(
@@ -123,9 +135,7 @@ async function resolveTestDbTemplateName(
   rowLevelSecurity: RowLevelSecurityMode,
 ): Promise<string | undefined> {
   const runId = process.env[TEST_DB_TEMPLATE_RUN_ENV];
-  if (runId === undefined || options.persistentDb === true || options.dbName !== undefined) {
-    return undefined;
-  }
+  if (runId === undefined || !isThrowawayDatabase(options)) return undefined;
   const { renderTablesDdl } = await import("@cosmicdrift/kumiko-framework/db");
   const fingerprint = createHash("sha256")
     .update(
@@ -187,7 +197,7 @@ export async function provisionStackStorage(options: TestStackOptions): Promise<
   const stackTableMetas = await collectStackTableMetas(options);
   const withFileTables = options.files !== undefined;
   const buildStackSchema = (db: DbConnection): Promise<void> =>
-    pushStackSchema(db, stackTableMetas, withFileTables);
+    pushStackSchema(db, stackTableMetas, withFileTables, isThrowawayDatabase(options));
   const rowLevelSecurity = options.rowLevelSecurity ?? "on";
   const applicationRole = rowLevelSecurity === "on";
   const templateDbName = await resolveTestDbTemplateName(

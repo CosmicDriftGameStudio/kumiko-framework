@@ -24,53 +24,33 @@ function captureConsole(fn: () => void): string {
 }
 
 describe("runRepoChecks — the five verdicts", () => {
-  test("a violation fails the check", async () => {
-    const [result] = await runRepoChecks(
-      [
-        checkReturning({
-          violations: [{ file: "a.ts", line: 1, message: "nope" }],
-          matchedFiles: 1,
-          notApplicable: false,
-        }),
-      ],
-      [],
-    );
-    expect(result?.ok).toBe(false);
-    expect(result?.outcome?.violations).toHaveLength(1);
-  });
+  const found = { file: "a.ts", line: 1, message: "nope" };
+  const clean = { violations: [], matchedFiles: 1, notApplicable: false };
 
-  test("warnings-only (no violations) stays ok", async () => {
-    const [result] = await runRepoChecks(
-      [
-        checkReturning({
-          violations: [],
-          warnings: [{ file: "a.ts", line: 1, message: "hmm" }],
-          matchedFiles: 1,
-          notApplicable: false,
-        }),
-      ],
-      [],
-    );
-    expect(result?.ok).toBe(true);
-    expect(result?.warnings).toHaveLength(1);
-  });
-
-  test("vacuous (0 matched files despite being applicable) fails, with the generic message", async () => {
-    const [result] = await runRepoChecks(
-      [checkReturning({ violations: [], matchedFiles: 0, notApplicable: false })],
-      [],
-    );
-    expect(result?.ok).toBe(false);
-    expect(result?.message).toContain("0 files scanned");
-  });
-
-  test("notApplicable (target repo not in this checkout) stays ok, even with 0 matched files", async () => {
-    const [result] = await runRepoChecks(
-      [checkReturning({ violations: [], matchedFiles: 0, notApplicable: true })],
-      [],
-    );
-    expect(result?.ok).toBe(true);
-    expect(result?.notApplicable).toBe(true);
+  test.each<[string, RepoCheckOutcome, object]>([
+    [
+      "a violation fails the check",
+      { ...clean, violations: [found] },
+      { ok: false, outcome: { violations: [found] } },
+    ],
+    [
+      "warnings-only (no violations) stays ok",
+      { ...clean, warnings: [{ file: "a.ts", line: 1, message: "hmm" }] },
+      { ok: true, warnings: [{ file: "a.ts", line: 1, message: "hmm" }] },
+    ],
+    [
+      "vacuous (0 matched files despite being applicable) fails, with the generic message",
+      { ...clean, matchedFiles: 0 },
+      { ok: false, message: expect.stringContaining("0 files scanned") },
+    ],
+    [
+      "notApplicable (target repo not in this checkout) stays ok, even with 0 matched files",
+      { ...clean, matchedFiles: 0, notApplicable: true },
+      { ok: true, notApplicable: true },
+    ],
+  ])("%s", async (_name, outcome, expected) => {
+    const [result] = await runRepoChecks([checkReturning(outcome)], []);
+    expect(result).toMatchObject(expected);
   });
 
   test("a thrown error fails closed, with sibling checks unaffected", async () => {

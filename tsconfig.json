@@ -115,6 +115,9 @@
       "path": "./packages/framework/tsconfig.tests.json"
     },
     {
+      "path": "./packages/feature-ast/tsconfig.tests.json"
+    },
+    {
       "path": "./packages/testing/e2e"
     },
     {

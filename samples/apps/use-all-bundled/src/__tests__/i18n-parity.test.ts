@@ -1,15 +1,16 @@
-// The en-catalogs used to be hand-kept, so a registered key missing from them never failed any test. Everything here is held to the harvested English copy.
+// Every bundle is held to the English copy harvested from the real registrations, so no hand-kept key list can drift.
 
 import { beforeAll, describe, expect, test } from "bun:test";
+import type { TranslationValue } from "@cosmicdrift/kumiko-framework/ui-types";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
 import { localeEsBundle } from "@cosmicdrift/kumiko-locale-es";
 import { localeFrBundle } from "@cosmicdrift/kumiko-locale-fr";
 import { localeItBundle } from "@cosmicdrift/kumiko-locale-it";
-import { frameworkEnCatalog } from "../../../../../packages/locale-de/src/__tests__/en-catalog";
 import { type EnHarvest, harvestEnglish } from "./i18n-harvest";
 
-function placeholders(s: string): string[] {
-  return [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? "").sort();
+function placeholders(value: TranslationValue): string[] {
+  const text = typeof value === "string" ? value : Object.values(value).join(" ");
+  return [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? "").sort();
 }
 
 type Bundle = Readonly<Record<string, string>>;
@@ -74,24 +75,10 @@ describe("i18n parity", () => {
     expect(missing).toEqual([]);
   });
 
-  test("the en-catalog equals the registered English copy", () => {
-    const unregistered = Object.keys(frameworkEnCatalog)
-      .filter((key) => harvest.en[key] === undefined)
-      .map((key) => `${key} -> not registered by any feature`);
-    const uncatalogued = Object.keys(harvest.en)
-      .filter((key) => frameworkEnCatalog[key] === undefined)
-      .map((key) => `${key} -> missing from en-catalog`);
-    const changed = Object.keys(frameworkEnCatalog)
-      .filter((key) => harvest.en[key] !== undefined && harvest.en[key] !== frameworkEnCatalog[key])
-      .map((key) => `${key} -> en-catalog text differs from the registered text`);
-    const drift = [...unregistered, ...uncatalogued, ...changed];
-    expect(drift).toEqual([]);
-  });
-
-  test("no locale bundle carries keys outside the en-catalog", () => {
+  test("no locale bundle carries keys outside the registered English copy", () => {
     const extra = SUPPORTED_LOCALES.flatMap(({ locale, bundle }) =>
       Object.keys(bundle)
-        .filter((key) => frameworkEnCatalog[key] === undefined)
+        .filter((key) => harvest.en[key] === undefined)
         .map((key) => `${key} -> ${locale}`),
     );
     expect(extra).toEqual([]);
@@ -99,11 +86,10 @@ describe("i18n parity", () => {
 
   test("interpolation placeholders match English in every locale", () => {
     const mismatched = SUPPORTED_LOCALES.flatMap(({ locale, bundle }) =>
-      Object.keys(frameworkEnCatalog)
+      Object.keys(harvest.en)
         .filter(
           (key) =>
-            placeholders(bundle[key] ?? "").join() !==
-            placeholders(frameworkEnCatalog[key] ?? "").join(),
+            placeholders(bundle[key] ?? "").join() !== placeholders(harvest.en[key] ?? "").join(),
         )
         .map((key) => `${key} -> ${locale}`),
     );
@@ -118,5 +104,21 @@ describe("i18n parity", () => {
         .map(([key]) => `${key} -> ${locale}`),
     );
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("English copy", () => {
+  test("typeToConfirm quotes the value in curly quotation marks", () => {
+    expect(harvest.en["kumiko.dialog.typeToConfirm"]).toBe("Type “{value}” to confirm");
+  });
+
+  // The button label carries a price suffix after " · "; the hint names the button without it.
+  test.each(["de", "en"])("%s names the paid readiness button by its label", (locale) => {
+    const copy = locale === "en" ? harvest.en : localeDeBundle;
+    const label = copy["readiness.screen.action.run-paid"];
+    const buttonName = typeof label === "string" ? (label.split(" · ")[0] ?? "") : "";
+
+    expect(buttonName.length).toBeGreaterThan(0);
+    expect(copy["readiness.probe.paid-not-requested"]).toContain(buttonName);
   });
 });

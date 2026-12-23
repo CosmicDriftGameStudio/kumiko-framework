@@ -1,54 +1,82 @@
-// Tests for projectAppSchemaForRoles. Pins:
-//   1. LEAK INVARIANT — a role-gated screen disappears from EVERY reference
-//      site the projection file header claims to cover for a denied role,
-//      and survives — with the projection returning the exact input
-//      reference — for a granted one: the screen itself, nav.screen, a
-//      standalone nav's actions/createAction (TreeAction.screen), a content
-//      collection's nav and its separate nav-copy actions/createAction, a
-//      workspace's navMember + definition.nav, rowAction navigate by both
-//      `screen` and `entity` (detailFor), a drawer rowAction/toolbarAction
-//      (same-feature analog — see the comment on hostFeature below), a
-//      toolbar navigate, a projectionDetail's header actions/metrics.navigate/
-//      listScreenId, an entityEdit redirect, an actionForm redirect/
-//      cancelTarget/listScreenId, a dashboard screen-panel, and every
-//      relatedList-section field (actions/rowActions/toolbarActions/
-//      rowClick.entity/emptyState.action). The denied-role assertion checks
-//      this both structurally, per site, and by proving the secret screen
-//      id is absent from the full serialized {screens, navs,
-//      contentCollections} of every feature plus `workspaces` — not just
-//      from the sites this file happened to think to check.
-//   2. No mutation of the input schema.
-//   3. Settings-Hub-generated configEdit screens/navs are gated by their
-//      derived write-role access, same as author-registered ones.
-//   4. Empty-section drop: a parent nav whose every child got dropped is
-//      itself dropped.
-//   5. Default-workspace drop: a workspace with no surviving nav members
-//      is removed from the switcher list.
+// Leak invariant: a role-gated screen disappears from EVERY reference site of a denied
+// role's schema, proven per site and by the id being absent from the serialized schema.
+// A granted role gets the exact input reference back.
 import { describe, expect, test } from "bun:test";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { access, createSystemConfig, createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
 import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
-import { listScreen } from "./boot-fixtures.ts";
+import type { ActionFormScreenDefinition, ScreenDefinition } from "../types/screen.ts";
+import { listScreen, schemaOf, screenOf, textEntity } from "./boot-fixtures.ts";
 
 const SECRET_SCREEN_ID = "zz-secret-audit";
+const SECRET_QN = `audit:screen:${SECRET_SCREEN_ID}`;
 const ADMIN_ONLY = { roles: ["Admin"] } as const;
 
-function findFeature(app: ReturnType<typeof buildAppSchema>, featureName: string) {
-  const feature = app.features.find((f) => f.featureName === featureName);
+const THREE_ABSENT = [undefined, undefined, undefined];
+const THREE_SINGLES = [1, 1, 1];
+
+type AppSchema = ReturnType<typeof buildAppSchema>;
+
+function findFeature(app: AppSchema, featureName: string) {
+  const feature = app.features.find((candidate) => candidate.featureName === featureName);
   if (feature === undefined) throw new Error(`feature "${featureName}" missing from schema`);
   return feature;
 }
 
-describe("projectAppSchemaForRoles — leak invariant", () => {
-  const SECRET_QN = `audit:screen:${SECRET_SCREEN_ID}`;
+const featureScreen = <TType extends ScreenDefinition["type"]>(
+  app: AppSchema,
+  featureName: string,
+  id: string,
+  type: TType,
+) => screenOf(findFeature(app, featureName).screens, id, type);
 
+function relatedListOf(app: AppSchema) {
+  const { sections } = featureScreen(app, "host", "detail", "projectionDetail").layout;
+  const section = sections.find((candidate) => candidate.kind === "relatedList");
+  if (section?.kind !== "relatedList") throw new Error("relatedList section missing");
+  return section;
+}
+
+const navigate = (id: string, screen: string = SECRET_SCREEN_ID) =>
+  ({ kind: "navigate", id, label: "Open", screen }) as const;
+
+const drawer = (id: string) =>
+  ({ kind: "drawer", id, label: "Drawer", screen: "host-secret-form" }) as const;
+
+function noteForm(
+  id: string,
+  extra: Partial<ActionFormScreenDefinition>,
+): ActionFormScreenDefinition {
+  return {
+    id,
+    type: "actionForm",
+    handler: "host:write:noop",
+    fields: { note: { type: "text" } },
+    layout: { sections: [{ fields: ["note"] }] },
+    ...extra,
+  };
+}
+
+// Every relatedList site: actions, rowActions, toolbarActions, rowClick, emptyState.
+function relatedListIntoSecret(prefix: string, title: string) {
+  return {
+    kind: "relatedList",
+    title,
+    query: "host:query:record:related",
+    columns: ["label"],
+    rowClick: { entity: "record" },
+    actions: [navigate(`${prefix}-actions`)],
+    rowActions: [navigate(`${prefix}-row`)],
+    toolbarActions: [navigate(`${prefix}-tb`)],
+    emptyState: { title: "none", action: navigate(`${prefix}-empty`) },
+  } as const;
+}
+
+describe("projectAppSchemaForRoles — leak invariant", () => {
   const auditFeature = defineFeature("audit", (r) => {
-    r.entity({
-      name: "record",
-      fields: { label: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-    });
+    r.entity(textEntity("record", ["label"]));
     r.screen(
       listScreen(SECRET_SCREEN_ID, "record", ["label"], {
         detailFor: "record",
@@ -57,29 +85,18 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     );
   });
 
-  // "host-secret-form" is the drawer-action target below: RowActionDrawer/
-  // ToolbarAction "drawer" resolve same-feature-only (validateDrawerTargetAction),
-  // so SECRET_SCREEN_ID itself (a different feature) can never be a drawer
-  // target — this is the one site the header lists that a real app could
-  // never point cross-feature. Gating this screen the same way (ADMIN_ONLY)
-  // proves the drawer-stripping code path with the closest valid analog.
+  // Drawers resolve same-feature only, so "host-secret-form" (ADMIN_ONLY too) is the
+  // closest valid analog for a drawer into the secret screen.
   const hostFeature = defineFeature("host", (r) => {
-    r.entity({
-      name: "hostRecord",
-      fields: { label: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-    });
-
+    r.entity(textEntity("hostRecord", ["label"]));
     r.nav({ id: "secret-nav", label: "Secret", screen: SECRET_QN });
-    // Standalone grouping nav with no `.screen` of its own — isolates the
-    // TreeAction-array stripping (actions/createAction) from the
-    // whole-nav-drop path "secret-nav" above already exercises.
+    // No `.screen` of its own: isolates TreeAction stripping from dropping the whole nav.
     r.nav({
       id: "browse",
       label: "Browse",
       actions: [{ icon: "eye", label: "Open", screen: SECRET_QN }],
       createAction: { icon: "plus", label: "New", screen: SECRET_QN },
     });
-
     r.contentCollection({
       id: "docs",
       kind: "text-block",
@@ -89,53 +106,18 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
         createAction: { icon: "plus", label: "New", screen: SECRET_QN },
       },
     });
-
     r.workspace({ id: "audit-ws", label: "Audit WS", nav: ["host:nav:secret-nav"] });
-
-    r.screen({
-      id: "host-secret-form",
-      type: "actionForm",
-      handler: "host:write:noop",
-      fields: { note: { type: "text" } },
-      layout: { sections: [{ fields: ["note"] }] },
-      access: ADMIN_ONLY,
-    });
-
+    r.screen(noteForm("host-secret-form", { access: ADMIN_ONLY }));
     r.screen(
       listScreen("list", "hostRecord", ["label"], {
         createScreen: "host-secret-form",
         rowActions: [
-          { kind: "navigate", id: "open-secret", label: "Open", screen: SECRET_SCREEN_ID },
+          navigate("open-secret"),
           { kind: "navigate", id: "open-secret-by-entity", label: "Open2", entity: "record" },
-          { kind: "drawer", id: "open-secret-drawer", label: "Drawer", screen: "host-secret-form" },
+          drawer("open-secret-drawer"),
         ],
-        toolbarActions: [
-          { kind: "navigate", id: "open-secret-tb", label: "Open", screen: SECRET_SCREEN_ID },
-          {
-            kind: "drawer",
-            id: "open-secret-drawer-tb",
-            label: "DrawerTB",
-            screen: "host-secret-form",
-          },
-        ],
-        expandableRow: {
-          kind: "relatedList",
-          title: "Expanded",
-          query: "host:query:record:related",
-          columns: ["label"],
-          rowClick: { entity: "record" },
-          actions: [{ kind: "navigate", id: "ex-actions", label: "Ex", screen: SECRET_SCREEN_ID }],
-          rowActions: [
-            { kind: "navigate", id: "ex-row", label: "ExRow", screen: SECRET_SCREEN_ID },
-          ],
-          toolbarActions: [
-            { kind: "navigate", id: "ex-tb", label: "ExTb", screen: SECRET_SCREEN_ID },
-          ],
-          emptyState: {
-            title: "none",
-            action: { kind: "navigate", id: "ex-empty", label: "Empty", screen: SECRET_SCREEN_ID },
-          },
-        },
+        toolbarActions: [navigate("open-secret-tb"), drawer("open-secret-drawer-tb")],
+        expandableRow: relatedListIntoSecret("ex", "Expanded"),
       }),
     );
     r.screen({
@@ -149,9 +131,7 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
       id: "board",
       type: "dashboard",
       record: { param: "boardId" },
-      actions: [
-        { kind: "navigate", id: "open-secret-board", label: "Open", screen: SECRET_SCREEN_ID },
-      ],
+      actions: [navigate("open-secret-board")],
       panels: [
         { kind: "screen", id: "secret-panel", screen: SECRET_QN },
         {
@@ -163,31 +143,20 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
         },
       ],
     });
-    r.screen({
-      id: "host-action",
-      type: "actionForm",
-      handler: "host:write:noop",
-      fields: { note: { type: "text" } },
-      layout: { sections: [{ fields: ["note"] }] },
-      redirect: SECRET_QN,
-      cancelTarget: SECRET_QN,
-      listScreenId: SECRET_SCREEN_ID,
-    });
-    r.screen({
-      id: "host-links",
-      type: "actionForm",
-      handler: "host:write:noop",
-      fields: { note: { type: "text" } },
-      layout: { sections: [{ fields: ["note"] }] },
-      successLinks: [
-        { screen: SECRET_QN, idFrom: "id", label: "host.link.secret" },
-        { screen: "list", idFrom: "id", label: "host.link.list" },
-      ],
-      successItems: {
-        field: "results",
-        link: { screen: SECRET_QN, idFrom: "id", label: "host.link.secret" },
-      },
-    });
+    r.screen(
+      noteForm("host-action", {
+        redirect: SECRET_QN,
+        cancelTarget: SECRET_QN,
+        listScreenId: SECRET_SCREEN_ID,
+      }),
+    );
+    const secretLink = { screen: SECRET_QN, idFrom: "id", label: "host.link.secret" };
+    r.screen(
+      noteForm("host-links", {
+        successLinks: [secretLink, { screen: "list", idFrom: "id", label: "host.link.list" }],
+        successItems: { field: "results", link: secretLink },
+      }),
+    );
     r.screen({
       id: "host-mint",
       type: "secretMint",
@@ -198,68 +167,18 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
       confirm: {
         handler: "host:write:noop",
         fields: { proof: { type: "text" } },
-        layout: {
-          sections: [
-            {
-              fields: ["proof"],
-              actions: [
-                { kind: "navigate", id: "confirm-open", label: "Open", screen: SECRET_SCREEN_ID },
-              ],
-            },
-          ],
-        },
+        layout: { sections: [{ fields: ["proof"], actions: [navigate("confirm-open")] }] },
       },
     });
     r.screen({
       id: "detail",
       type: "projectionDetail",
       query: "host:query:record:detail",
-      banner: {
-        field: "label",
-        actions: [
-          { kind: "navigate", id: "banner-nav", label: "Banner", screen: SECRET_SCREEN_ID },
-        ],
-      },
-      steps: {
-        field: "label",
-        actions: [{ kind: "navigate", id: "steps-nav", label: "Steps", screen: SECRET_SCREEN_ID }],
-      },
-      layout: {
-        sections: [
-          { fields: ["label"] },
-          // relatedList is only valid on projectionDetail — the
-          // boot-validator rejects it on entityEdit/actionForm/configEdit,
-          // so this is the closest valid host for its own site set.
-          {
-            kind: "relatedList",
-            title: "Related",
-            query: "host:query:record:related",
-            columns: ["label"],
-            rowClick: { entity: "record" },
-            actions: [
-              { kind: "navigate", id: "rl-actions", label: "RL", screen: SECRET_SCREEN_ID },
-            ],
-            rowActions: [
-              { kind: "navigate", id: "rl-row", label: "RLRow", screen: SECRET_SCREEN_ID },
-            ],
-            toolbarActions: [
-              { kind: "navigate", id: "rl-tb", label: "RLTb", screen: SECRET_SCREEN_ID },
-            ],
-            emptyState: {
-              title: "none",
-              action: {
-                kind: "navigate",
-                id: "rl-empty",
-                label: "Empty",
-                screen: SECRET_SCREEN_ID,
-              },
-            },
-          },
-        ],
-      },
-      actions: [
-        { kind: "navigate", id: "detail-header-action", label: "Header", screen: SECRET_SCREEN_ID },
-      ],
+      banner: { field: "label", actions: [navigate("banner-nav")] },
+      steps: { field: "label", actions: [navigate("steps-nav")] },
+      // relatedList is only valid on projectionDetail, so this hosts its own site set.
+      layout: { sections: [{ fields: ["label"] }, relatedListIntoSecret("rl", "Related")] },
+      actions: [navigate("detail-header-action")],
       metrics: [
         { field: "label", label: "host.metric.label", navigate: { screen: SECRET_SCREEN_ID } },
       ],
@@ -271,84 +190,65 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     });
   });
 
-  const registry = createRegistry([auditFeature, hostFeature]);
-  const app = buildAppSchema(registry);
+  const app = buildAppSchema(createRegistry([auditFeature, hostFeature]));
 
-  // Sanity: the absence check below isn't vacuous — the unprojected schema
-  // really does repeat the id this many times across the wired sites.
   test("sanity: the unprojected schema contains the secret screen id many times", () => {
     const occurrences = JSON.stringify(app).split(SECRET_SCREEN_ID).length - 1;
     expect(occurrences).toBeGreaterThanOrEqual(15);
   });
 
   test("granted role returns the identical schema — every site survives untouched", () => {
-    const projected = projectAppSchemaForRoles(app, ["Admin"]);
-    expect(projected).toBe(app);
+    expect(projectAppSchemaForRoles(app, ["Admin"])).toBe(app);
   });
 
   test("granted role: per-site structural spot checks", () => {
     const projected = projectAppSchemaForRoles(app, ["Admin"]);
-    const audit = findFeature(projected, "audit");
-    expect(audit.screens.map((s) => s.id)).toContain(SECRET_SCREEN_ID);
+    expect(findFeature(projected, "audit").screens.map((s) => s.id)).toContain(SECRET_SCREEN_ID);
 
     const host = findFeature(projected, "host");
     expect(host.navs?.find((n) => n.id === "secret-nav")).toBeDefined();
     const browse = host.navs?.find((n) => n.id === "browse");
     expect(browse?.actions).toHaveLength(1);
     expect(browse?.createAction).toBeDefined();
-
     const docs = host.contentCollections?.find((c) => c.id === "docs");
     expect(docs?.nav.actions).toHaveLength(1);
     expect(docs?.nav.createAction).toBeDefined();
-
     expect(projected.workspaces?.some((w) => w.definition.id === "audit-ws")).toBe(true);
 
-    const list = host.screens.find((s) => s.id === "list");
-    expect(list?.type).toBe("entityList");
-    if (list?.type !== "entityList") throw new Error("unreachable");
-    expect(list.rowActions).toHaveLength(3);
-    expect(list.toolbarActions).toHaveLength(2);
+    // Explicit lengths: bun's toMatchObject with expect.anything() overwrites the shared schema.
+    const list = featureScreen(projected, "host", "list", "entityList");
     expect(list.createScreen).toBe("host-secret-form");
-    expect(list.expandableRow?.actions).toHaveLength(1);
-    expect(list.expandableRow?.rowActions).toHaveLength(1);
-    expect(list.expandableRow?.toolbarActions).toHaveLength(1);
+    expect([list.rowActions?.length, list.toolbarActions?.length]).toEqual([3, 2]);
+    const row = list.expandableRow;
+    const counts = [row?.actions?.length, row?.rowActions?.length, row?.toolbarActions?.length];
+    expect(counts).toEqual(THREE_SINGLES);
     expect(list.expandableRow?.rowClick).toEqual({ entity: "record" });
     expect(list.expandableRow?.emptyState?.action).toBeDefined();
 
-    const edit = host.screens.find((s) => s.id === "edit");
-    expect(edit?.type).toBe("entityEdit");
-    if (edit?.type !== "entityEdit") throw new Error("unreachable");
-    expect(edit.redirect).toBe(SECRET_QN);
+    expect(featureScreen(projected, "host", "edit", "entityEdit").redirect).toBe(SECRET_QN);
 
-    const board = host.screens.find((s) => s.id === "board");
-    expect(board?.type).toBe("dashboard");
-    if (board?.type !== "dashboard") throw new Error("unreachable");
+    const board = featureScreen(projected, "host", "board", "dashboard");
     expect(board.panels).toHaveLength(2);
     expect(board.panels[1]).toMatchObject({ id: "open-panel", fallback: SECRET_QN });
     expect(board.actions).toHaveLength(1);
 
-    const mint = host.screens.find((s) => s.id === "host-mint");
-    if (mint?.type !== "secretMint") throw new Error("unreachable");
+    const mint = featureScreen(projected, "host", "host-mint", "secretMint");
     expect(mint.confirm?.layout.sections[0]).toHaveProperty("actions");
 
-    const hostAction = host.screens.find((s) => s.id === "host-action");
-    expect(hostAction?.type).toBe("actionForm");
-    if (hostAction?.type !== "actionForm") throw new Error("unreachable");
-    expect(hostAction.redirect).toBe(SECRET_QN);
-    expect(hostAction.cancelTarget).toBe(SECRET_QN);
-    expect(hostAction.listScreenId).toBe(SECRET_SCREEN_ID);
+    expect(featureScreen(projected, "host", "host-action", "actionForm")).toMatchObject({
+      redirect: SECRET_QN,
+      cancelTarget: SECRET_QN,
+      listScreenId: SECRET_SCREEN_ID,
+    });
 
-    const hostLinks = host.screens.find((s) => s.id === "host-links");
-    if (hostLinks?.type !== "actionForm") throw new Error("unreachable");
-    expect(hostLinks.successLinks?.map((link) => link.label)).toEqual([
+    const links = featureScreen(projected, "host", "host-links", "actionForm");
+    expect(links.successLinks?.map((link) => link.label)).toEqual([
       "host.link.secret",
       "host.link.list",
     ]);
-    expect(hostLinks.successItems?.link?.label).toBe("host.link.secret");
+    expect(links.successItems?.link?.label).toBe("host.link.secret");
 
-    const detail = host.screens.find((s) => s.id === "detail");
-    expect(detail?.type).toBe("projectionDetail");
-    if (detail?.type !== "projectionDetail") throw new Error("unreachable");
+    const detail = featureScreen(projected, "host", "detail", "projectionDetail");
     expect(detail.metrics?.[0]).toEqual({
       field: "label",
       label: "host.metric.label",
@@ -357,28 +257,27 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     expect(detail.header?.subtitle).toEqual([
       { field: "label", navigate: { screen: SECRET_SCREEN_ID } },
     ]);
-    expect(detail.actions).toHaveLength(1);
     expect(detail.listScreenId).toBe(SECRET_SCREEN_ID);
-    expect(detail.banner?.actions).toHaveLength(1);
-    expect(detail.steps?.actions).toHaveLength(1);
-    const relatedList = detail.layout.sections.find((s) => s.kind === "relatedList");
-    expect(relatedList?.kind).toBe("relatedList");
-    if (relatedList?.kind !== "relatedList") throw new Error("unreachable");
-    expect(relatedList.actions).toHaveLength(1);
-    expect(relatedList.rowActions).toHaveLength(1);
-    expect(relatedList.toolbarActions).toHaveLength(1);
-    expect(relatedList.rowClick).toEqual({ entity: "record" });
-    expect(relatedList.emptyState?.action).toBeDefined();
+    expect([
+      detail.actions?.length,
+      detail.banner?.actions?.length,
+      detail.steps?.actions?.length,
+    ]).toEqual(THREE_SINGLES);
+
+    const related = relatedListOf(projected);
+    expect([
+      related.actions?.length,
+      related.rowActions?.length,
+      related.toolbarActions?.length,
+    ]).toEqual(THREE_SINGLES);
+    expect(related.rowClick).toEqual({ entity: "record" });
+    expect(related.emptyState?.action).toBeDefined();
   });
 
-  test("denied role: the secret screen id disappears from every projected feature and from workspaces", () => {
+  test("denied role: the secret screen id is gone from every feature and from workspaces", () => {
     const projected = projectAppSchemaForRoles(app, ["User"]);
-    for (const feature of projected.features) {
-      const featureJson = JSON.stringify({
-        screens: feature.screens,
-        navs: feature.navs,
-        contentCollections: feature.contentCollections,
-      });
+    for (const { screens, navs, contentCollections } of projected.features) {
+      const featureJson = JSON.stringify({ screens, navs, contentCollections });
       expect(featureJson).not.toContain(SECRET_SCREEN_ID);
     }
     expect(JSON.stringify(projected.workspaces ?? null)).not.toContain(SECRET_SCREEN_ID);
@@ -392,100 +291,63 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     const host = findFeature(projected, "host");
     expect(host.navs?.find((n) => n.id === "secret-nav")).toBeUndefined();
     const browse = host.navs?.find((n) => n.id === "browse");
-    expect(browse?.actions).toBeUndefined();
-    expect(browse?.createAction).toBeUndefined();
-
+    expect([browse?.actions, browse?.createAction]).toEqual([undefined, undefined]);
     const docs = host.contentCollections?.find((c) => c.id === "docs");
-    expect(docs?.nav.actions).toBeUndefined();
-    expect(docs?.nav.createAction).toBeUndefined();
-
-    // "audit-ws" was the only workspace, so losing its only member drops the
-    // workspace itself — omitted entirely (undefined), not an empty array.
+    expect([docs?.nav.actions, docs?.nav.createAction]).toEqual([undefined, undefined]);
+    // Losing its only member drops the workspace itself.
     expect(projected.workspaces?.some((w) => w.definition.id === "audit-ws") ?? false).toBe(false);
 
-    const list = host.screens.find((s) => s.id === "list");
-    expect(list?.type).toBe("entityList");
-    if (list?.type !== "entityList") throw new Error("unreachable");
-    // "open-secret-drawer"/"-tb" target "host-secret-form", itself
-    // ADMIN_ONLY — stripped for User too (same-feature drawer analog, see
-    // the comment on hostFeature above).
-    expect(list.rowActions).toBeUndefined();
-    expect(list.toolbarActions).toBeUndefined();
-    expect(list.createScreen).toBeUndefined();
+    // The drawers target ADMIN_ONLY "host-secret-form", so User loses them too.
+    const list = featureScreen(projected, "host", "list", "entityList");
+    expect([list.rowActions, list.toolbarActions, list.createScreen]).toEqual(THREE_ABSENT);
     expect(list.createUnavailable).toBe(true);
-    // The sub-list itself stays (its query is not a screen target); only the
-    // navigate sites into the denied screen are stripped.
-    expect(list.expandableRow?.title).toBe("Expanded");
-    expect(list.expandableRow?.actions).toBeUndefined();
-    expect(list.expandableRow?.rowActions).toBeUndefined();
-    expect(list.expandableRow?.toolbarActions).toBeUndefined();
-    expect(list.expandableRow?.rowClick).toBeUndefined();
-    expect(list.expandableRow?.emptyState?.action).toBeUndefined();
+    // The sub-list stays (its query is no screen target); only its navigate sites go.
+    const row = list.expandableRow;
+    expect(row?.title).toBe("Expanded");
+    expect([row?.actions, row?.rowActions, row?.toolbarActions]).toEqual(THREE_ABSENT);
+    expect([row?.rowClick, row?.emptyState?.action]).toEqual([undefined, undefined]);
 
-    const edit = host.screens.find((s) => s.id === "edit");
-    expect(edit?.type).toBe("entityEdit");
-    if (edit?.type !== "entityEdit") throw new Error("unreachable");
-    expect(edit.redirect).toBeUndefined();
+    expect(featureScreen(projected, "host", "edit", "entityEdit").redirect).toBeUndefined();
 
-    const mint = host.screens.find((s) => s.id === "host-mint");
-    if (mint?.type !== "secretMint") throw new Error("unreachable");
+    const mint = featureScreen(projected, "host", "host-mint", "secretMint");
     expect(mint.confirm?.layout.sections[0]).not.toHaveProperty("actions");
 
-    const board = host.screens.find((s) => s.id === "board");
-    expect(board?.type).toBe("dashboard");
-    if (board?.type !== "dashboard") throw new Error("unreachable");
-    // secret-panel is dropped; open-panel stays but loses the fallback the role cannot reach
+    // secret-panel is dropped; open-panel stays but loses the unreachable fallback.
+    const board = featureScreen(projected, "host", "board", "dashboard");
     expect(board.panels.map((p) => p.id)).toEqual(["open-panel"]);
     expect(board.panels[0]).not.toHaveProperty("fallback");
     expect(board.actions).toBeUndefined();
 
-    const hostAction = host.screens.find((s) => s.id === "host-action");
-    expect(hostAction?.type).toBe("actionForm");
-    if (hostAction?.type !== "actionForm") throw new Error("unreachable");
-    expect(hostAction.redirect).toBeUndefined();
-    expect(hostAction.cancelTarget).toBeUndefined();
-    expect(hostAction.listScreenId).toBeUndefined();
+    const action = featureScreen(projected, "host", "host-action", "actionForm");
+    expect([action.redirect, action.cancelTarget, action.listScreenId]).toEqual(THREE_ABSENT);
 
-    // the link into the denied screen is stripped, the reachable one stays
-    const hostLinks = host.screens.find((s) => s.id === "host-links");
-    if (hostLinks?.type !== "actionForm") throw new Error("unreachable");
-    expect(hostLinks.successLinks?.map((link) => link.label)).toEqual(["host.link.list"]);
-    // the hints stay, only their link into the denied screen goes
-    expect(hostLinks.successItems).toEqual({ field: "results" });
+    // The link into the denied screen is stripped; the reachable one and the hints stay.
+    const links = featureScreen(projected, "host", "host-links", "actionForm");
+    expect(links.successLinks?.map((link) => link.label)).toEqual(["host.link.list"]);
+    expect(links.successItems).toEqual({ field: "results" });
 
-    const detail = host.screens.find((s) => s.id === "detail");
-    expect(detail?.type).toBe("projectionDetail");
-    if (detail?.type !== "projectionDetail") throw new Error("unreachable");
+    const detail = featureScreen(projected, "host", "detail", "projectionDetail");
     expect(detail.metrics?.[0]).toEqual({ field: "label", label: "host.metric.label" });
     expect(detail.header?.subtitle).toEqual(["label"]);
-    expect(detail.actions).toBeUndefined();
-    expect(detail.listScreenId).toBeUndefined();
+    expect([detail.actions, detail.listScreenId]).toEqual([undefined, undefined]);
     expect(detail.banner).toEqual({ field: "label" });
     expect(detail.steps).toEqual({ field: "label" });
-    const relatedList = detail.layout.sections.find((s) => s.kind === "relatedList");
-    expect(relatedList?.kind).toBe("relatedList");
-    if (relatedList?.kind !== "relatedList") throw new Error("unreachable");
-    expect(relatedList.actions).toBeUndefined();
-    expect(relatedList.rowActions).toBeUndefined();
-    expect(relatedList.toolbarActions).toBeUndefined();
-    expect(relatedList.rowClick).toBeUndefined();
-    expect(relatedList.emptyState?.action).toBeUndefined();
+
+    const related = relatedListOf(projected);
+    expect([related.actions, related.rowActions, related.toolbarActions]).toEqual(THREE_ABSENT);
+    expect([related.rowClick, related.emptyState?.action]).toEqual([undefined, undefined]);
   });
 });
 
 describe("projectAppSchemaForRoles — no mutation", () => {
   test("never mutates the input schema", () => {
-    const feature = defineFeature("widgets", (r) => {
-      r.entity({
-        name: "widget",
-        fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-      });
+    const app = schemaOf("widgets", (r) => {
+      r.entity(textEntity("widget", ["name"]));
       r.screen(listScreen("secret", "widget", ["name"], { access: ADMIN_ONLY }));
-      r.screen({ id: "list", type: "entityList", entity: "widget", columns: ["name"] });
+      r.screen(listScreen("list", "widget", ["name"]));
       r.nav({ id: "secret", label: "Secret", screen: "secret" });
       r.nav({ id: "list", label: "List", screen: "list" });
-    });
-    const app = buildAppSchema(createRegistry([feature]));
+    }).schema;
     const before = JSON.stringify(app);
 
     projectAppSchemaForRoles(app, ["User"]);
@@ -495,22 +357,17 @@ describe("projectAppSchemaForRoles — no mutation", () => {
   });
 
   test("returns the identical reference when a fully-open role changes nothing", () => {
-    const feature = defineFeature("open-widgets", (r) => {
-      r.entity({
-        name: "widget",
-        fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-      });
-      r.screen({ id: "list", type: "entityList", entity: "widget", columns: ["name"] });
+    const app = schemaOf("open-widgets", (r) => {
+      r.entity(textEntity("widget", ["name"]));
+      r.screen(listScreen("list", "widget", ["name"]));
       r.nav({ id: "list", label: "List", screen: "list" });
-    });
-    const app = buildAppSchema(createRegistry([feature]));
-    const projected = projectAppSchemaForRoles(app, ["Whatever"]);
-    expect(projected).toBe(app);
+    }).schema;
+    expect(projectAppSchemaForRoles(app, ["Whatever"])).toBe(app);
   });
 });
 
 describe("projectAppSchemaForRoles — Settings-Hub visibility", () => {
-  const billing = defineFeature("billing", (r) => {
+  const app = schemaOf("billing", (r) => {
     r.config({
       keys: {
         stripeKey: createTenantConfig("text", { mask: { title: "billing.stripe-key" } }),
@@ -520,12 +377,12 @@ describe("projectAppSchemaForRoles — Settings-Hub visibility", () => {
         }),
       },
     });
-  });
-  const app = buildAppSchema(createRegistry([billing]));
+  }).schema;
+  const hubFor = (role: string) =>
+    projectAppSchemaForRoles(app, [role]).features.find((f) => f.featureName === "config");
 
   test("Admin sees the tenant-scoped hub screen but not the SystemAdmin-only one", () => {
-    const projected = projectAppSchemaForRoles(app, ["Admin"]);
-    const config = projected.features.find((f) => f.featureName === "config");
+    const config = hubFor("Admin");
     expect(config?.screens.map((s) => s.id)).toContain("billing-tenant");
     expect(config?.screens.map((s) => s.id)).not.toContain("billing-system");
     expect(config?.navs?.map((n) => n.id)).toContain("billing-tenant");
@@ -533,8 +390,7 @@ describe("projectAppSchemaForRoles — Settings-Hub visibility", () => {
   });
 
   test("plain User sees neither hub screen", () => {
-    const projected = projectAppSchemaForRoles(app, ["User"]);
-    const config = projected.features.find((f) => f.featureName === "config");
+    const config = hubFor("User");
     expect(config?.screens.map((s) => s.id)).not.toContain("billing-tenant");
     expect(config?.screens.map((s) => s.id)).not.toContain("billing-system");
   });
@@ -542,12 +398,9 @@ describe("projectAppSchemaForRoles — Settings-Hub visibility", () => {
 
 describe("projectAppSchemaForRoles — nav pruning", () => {
   test("a parent nav whose only child gets dropped is itself dropped (empty section)", () => {
-    const feature = defineFeature("menu", (r) => {
-      r.entity({
-        name: "widget",
-        fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-      });
-      r.nav({ id: "section", label: "Section" }); // pure grouping node, no screen
+    const app = schemaOf("menu", (r) => {
+      r.entity(textEntity("widget", ["name"]));
+      r.nav({ id: "section", label: "Section" });
       r.nav({
         id: "child",
         label: "Child",
@@ -556,24 +409,16 @@ describe("projectAppSchemaForRoles — nav pruning", () => {
         access: ADMIN_ONLY,
       });
       r.screen(listScreen("child-screen", "widget", ["name"], { access: ADMIN_ONLY }));
-    });
-    const app = buildAppSchema(createRegistry([feature]));
+    }).schema;
 
-    const forAdmin = projectAppSchemaForRoles(app, ["Admin"]);
-    const adminMenu = findFeature(forAdmin, "menu");
+    const adminMenu = findFeature(projectAppSchemaForRoles(app, ["Admin"]), "menu");
     expect(adminMenu.navs?.map((n) => n.id).sort()).toEqual(["child", "section"]);
-
-    const forUser = projectAppSchemaForRoles(app, ["User"]);
-    const userMenu = findFeature(forUser, "menu");
-    expect(userMenu.navs).toBeUndefined();
+    expect(findFeature(projectAppSchemaForRoles(app, ["User"]), "menu").navs).toBeUndefined();
   });
 
   test("a descendant three levels deep is dropped when its own access denies", () => {
-    const feature = defineFeature("tree", (r) => {
-      r.entity({
-        name: "widget",
-        fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-      });
+    const app = schemaOf("tree", (r) => {
+      r.entity(textEntity("widget", ["name"]));
       r.nav({ id: "root", label: "Root" });
       r.nav({ id: "mid", label: "Mid", parent: "tree:nav:root" });
       r.nav({
@@ -584,67 +429,51 @@ describe("projectAppSchemaForRoles — nav pruning", () => {
         access: ADMIN_ONLY,
       });
       r.screen(listScreen("leaf-screen", "widget", ["name"], { access: ADMIN_ONLY }));
-    });
-    const app = buildAppSchema(createRegistry([feature]));
-
-    const forUser = projectAppSchemaForRoles(app, ["User"]);
-    const userTree = findFeature(forUser, "tree");
-    expect(userTree.navs).toBeUndefined(); // root+mid become empty sections too
+    }).schema;
+    // root and mid become empty sections too
+    expect(findFeature(projectAppSchemaForRoles(app, ["User"]), "tree").navs).toBeUndefined();
   });
 });
 
 describe("projectAppSchemaForRoles — workspace pruning", () => {
-  test("drops the default workspace when its role loses every member, and keeps the other one", () => {
-    const feature = defineFeature("shell", (r) => {
-      r.entity({
-        name: "widget",
-        fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-      });
+  const workspaceIds = (app: AppSchema, role: string) =>
+    projectAppSchemaForRoles(app, [role])
+      .workspaces?.map((w) => w.definition.id)
+      .sort();
+
+  test("drops the default workspace when its role loses every member, keeps the other one", () => {
+    const app = schemaOf("shell", (r) => {
+      r.entity(textEntity("widget", ["name"]));
       r.screen(listScreen("admin-home", "widget", ["name"], { access: ADMIN_ONLY }));
-      r.screen({ id: "user-home", type: "entityList", entity: "widget", columns: ["name"] });
+      r.screen(listScreen("user-home", "widget", ["name"]));
       r.nav({ id: "admin-home", label: "Admin Home", screen: "admin-home" });
       r.nav({ id: "user-home", label: "User Home", screen: "user-home" });
       r.workspace({ id: "admin", label: "Admin", default: true, nav: ["shell:nav:admin-home"] });
       r.workspace({ id: "user", label: "User", nav: ["shell:nav:user-home"] });
-    });
-    const app = buildAppSchema(createRegistry([feature]));
+    }).schema;
 
-    const forUser = projectAppSchemaForRoles(app, ["User"]);
-    const ids = forUser.workspaces?.map((w) => w.definition.id);
-    expect(ids).toEqual(["user"]);
-
-    const forAdmin = projectAppSchemaForRoles(app, ["Admin"]);
-    expect(forAdmin.workspaces?.map((w) => w.definition.id).sort()).toEqual(["admin", "user"]);
+    expect(workspaceIds(app, "User")).toEqual(["user"]);
+    expect(workspaceIds(app, "Admin")).toEqual(["admin", "user"]);
   });
 
   test("keeps a workspace that was declared without members instead of treating it as emptied", () => {
-    const feature = defineFeature("shell", (r) => {
-      r.entity({
-        name: "widget",
-        fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-      });
-      r.screen({ id: "user-home", type: "entityList", entity: "widget", columns: ["name"] });
+    const app = schemaOf("shell", (r) => {
+      r.entity(textEntity("widget", ["name"]));
+      r.screen(listScreen("user-home", "widget", ["name"]));
       r.nav({ id: "user-home", label: "User Home", screen: "user-home" });
       r.workspace({ id: "work", label: "Work", nav: ["shell:nav:user-home"] });
       r.workspace({ id: "empty", label: "Empty" });
-    });
-    const app = buildAppSchema(createRegistry([feature]));
+    }).schema;
     expect(app.workspaces?.find((w) => w.definition.id === "empty")?.navMembers).toEqual([]);
-
-    const forUser = projectAppSchemaForRoles(app, ["User"]);
-
-    expect(forUser.workspaces?.map((w) => w.definition.id).sort()).toEqual(["empty", "work"]);
+    expect(workspaceIds(app, "User")).toEqual(["empty", "work"]);
   });
 });
 
 describe("projectAppSchemaForRoles — entityEdit action placement", () => {
   test("a projected entityEdit keeps placement on the actions that survive", () => {
-    const feature = defineFeature("shell", (r) => {
-      r.entity({
-        name: "widget",
-        fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
-      });
-      r.screen({ id: "open", type: "entityList", entity: "widget", columns: ["name"] });
+    const app = schemaOf("shell", (r) => {
+      r.entity(textEntity("widget", ["name"]));
+      r.screen(listScreen("open", "widget", ["name"]));
       r.screen(listScreen("admin-only", "widget", ["name"], { access: ADMIN_ONLY }));
       r.screen({
         id: "edit",
@@ -652,138 +481,89 @@ describe("projectAppSchemaForRoles — entityEdit action placement", () => {
         entity: "widget",
         layout: { sections: [{ fields: ["name"] }] },
         actions: [
-          { kind: "navigate", id: "to-open", label: "Open", screen: "open", placement: "menu" },
-          {
-            kind: "navigate",
-            id: "to-admin",
-            label: "Admin",
-            screen: "admin-only",
-            placement: "menu",
-          },
+          { ...navigate("to-open", "open"), placement: "menu" },
+          { ...navigate("to-admin", "admin-only"), placement: "menu" },
         ],
       });
-    });
-    const app = buildAppSchema(createRegistry([feature]));
+    }).schema;
 
-    const forUser = findFeature(projectAppSchemaForRoles(app, ["User"]), "shell");
-    const edit = forUser.screens.find((s) => s.id === "edit");
-    if (edit?.type !== "entityEdit") throw new Error("unreachable");
-
+    const projected = projectAppSchemaForRoles(app, ["User"]);
+    const edit = featureScreen(projected, "shell", "edit", "entityEdit");
     expect(edit.actions?.map((a) => [a.id, a.placement])).toEqual([["to-open", "menu"]]);
   });
 });
 
 describe("projectAppSchemaForRoles - qualified screen references", () => {
-  const listFeature = defineFeature("apps", (r) => {
-    r.entity({
-      name: "app",
-      fields: { name: { type: "text", allowPlaintext: "test fixture value, not personal data" } },
+  function featureWithList(featureName: string, id: string, access?: typeof ADMIN_ONLY) {
+    return defineFeature(featureName, (r) => {
+      r.entity(textEntity(`${featureName}-thing`, ["name"]));
+      r.screen(listScreen(id, `${featureName}-thing`, ["name"], { ...(access && { access }) }));
     });
-    r.screen({ id: "my-apps", type: "entityList", entity: "app", columns: ["name"] });
-    r.screen(listScreen("admin-apps", "app", ["name"], { access: ADMIN_ONLY }));
-  });
-  const detailFeature = defineFeature("studio", (r) => {
-    r.screen({
-      id: "detail",
-      type: "projectionDetail",
-      query: "studio:query:app:detail",
-      layout: { sections: [{ fields: ["name"] }] },
-      actions: [
-        { kind: "navigate", id: "to-list", label: "List", screen: "apps:screen:my-apps" },
-        { kind: "navigate", id: "to-admin", label: "Admin", screen: "apps:screen:admin-apps" },
-      ],
-      listScreenId: "apps:screen:my-apps",
-    });
-  });
-  const app = buildAppSchema(createRegistry([listFeature, detailFeature]));
+  }
 
-  test("keeps a qualified listScreenId and navigate target that stay reachable", () => {
-    const studio = findFeature(projectAppSchemaForRoles(app, ["User"]), "studio");
-    const detail = studio.screens.find((s) => s.id === "detail");
-    if (detail?.type !== "projectionDetail") throw new Error("unreachable");
-
-    expect(detail.listScreenId).toBe("apps:screen:my-apps");
-    expect(detail.actions?.map((a) => a.id)).toEqual(["to-list"]);
-  });
-
-  describe("two features with a same-named screen", () => {
-    function featureWithListScreen(featureName: string, access?: typeof ADMIN_ONLY) {
-      return defineFeature(featureName, (r) => {
-        r.entity({
-          name: `${featureName}-thing`,
-          fields: {
-            name: { type: "text", allowPlaintext: "test fixture value, not personal data" },
-          },
-        });
-        r.screen({
-          id: "list",
-          type: "entityList",
-          entity: `${featureName}-thing`,
-          columns: ["name"],
-          ...(access !== undefined && { access }),
-        });
-      });
-    }
-    const referrer = defineFeature("referrer", (r) => {
+  function detailInto(featureName: string, targets: string[], listScreenId: string) {
+    return defineFeature(featureName, (r) => {
       r.screen({
         id: "detail",
         type: "projectionDetail",
-        query: "referrer:query:thing:detail",
+        query: `${featureName}:query:thing:detail`,
         layout: { sections: [{ fields: ["name"] }] },
-        actions: [
-          { kind: "navigate", id: "to-visible", label: "Open", screen: "visible:screen:list" },
-          { kind: "navigate", id: "to-hidden", label: "Open", screen: "hidden:screen:list" },
-        ],
-        listScreenId: "hidden:screen:list",
+        actions: targets.map((target, index) => navigate(`to-${index}`, target)),
+        listScreenId,
       });
     });
-    const sameNamedApp = buildAppSchema(
-      createRegistry([
-        featureWithListScreen("visible"),
-        featureWithListScreen("hidden", ADMIN_ONLY),
-        referrer,
-      ]),
+  }
+
+  function projectedDetail(features: Parameters<typeof createRegistry>[0], referrer: string) {
+    const app = buildAppSchema(createRegistry(features));
+    const projected = projectAppSchemaForRoles(app, ["User"]);
+    return featureScreen(projected, referrer, "detail", "projectionDetail");
+  }
+
+  test("keeps a qualified listScreenId and navigate target that stay reachable", () => {
+    const apps = defineFeature("apps", (r) => {
+      r.entity(textEntity("app", ["name"]));
+      r.screen(listScreen("my-apps", "app", ["name"]));
+      r.screen(listScreen("admin-apps", "app", ["name"], { access: ADMIN_ONLY }));
+    });
+    const studio = detailInto(
+      "studio",
+      ["apps:screen:my-apps", "apps:screen:admin-apps"],
+      "apps:screen:my-apps",
+    );
+    const detail = projectedDetail([apps, studio], "studio");
+
+    expect(detail.listScreenId).toBe("apps:screen:my-apps");
+    expect(detail.actions?.map((a) => a.id)).toEqual(["to-0"]);
+  });
+
+  test("drops a qualified reference to the hidden screen although a same-named one stays", () => {
+    const referrer = detailInto(
+      "referrer",
+      ["visible:screen:list", "hidden:screen:list"],
+      "hidden:screen:list",
+    );
+    const detail = projectedDetail(
+      [featureWithList("visible", "list"), featureWithList("hidden", "list", ADMIN_ONLY), referrer],
+      "referrer",
     );
 
-    test("a qualified reference to the hidden screen is dropped even though the other feature's screen of that name stays", () => {
-      const detail = findFeature(
-        projectAppSchemaForRoles(sameNamedApp, ["User"]),
-        "referrer",
-      ).screens.find((s) => s.id === "detail");
-      if (detail?.type !== "projectionDetail") throw new Error("unreachable");
-
-      expect(detail.listScreenId).toBeUndefined();
-      expect(detail.actions?.map((a) => a.id)).toEqual(["to-visible"]);
-    });
+    expect(detail.listScreenId).toBeUndefined();
+    expect(detail.actions?.map((a) => a.id)).toEqual(["to-0"]);
   });
 });
 
 describe("projectAppSchemaForRoles — optional navigate row action", () => {
   test("an optional navigate to a screen that is not mounted is not in the client schema", () => {
-    const host = defineFeature("host", (r) => {
-      r.entity({
-        name: "item",
-        fields: {
-          label: { type: "text", allowPlaintext: "test fixture value, not personal data" },
-        },
-      });
+    const app = schemaOf("host", (r) => {
+      r.entity(textEntity("item", ["label"]));
       r.screen(
         listScreen("list", "item", ["label"], {
-          rowActions: [
-            {
-              kind: "navigate",
-              id: "log",
-              label: "Log",
-              screen: "absent:screen:log",
-              optional: true,
-            },
-          ],
+          rowActions: [{ ...navigate("log", "absent:screen:log"), optional: true }],
         }),
       );
-    });
-    const projected = projectAppSchemaForRoles(buildAppSchema(createRegistry([host])), ["User"]);
-    const list = findFeature(projected, "host").screens.find((s) => s.id === "list");
-    if (list?.type !== "entityList") throw new Error("unreachable");
-    expect(list.rowActions).toBeUndefined();
+    }).schema;
+    const projected = projectAppSchemaForRoles(app, ["User"]);
+    expect(featureScreen(projected, "host", "list", "entityList").rowActions).toBeUndefined();
   });
 });

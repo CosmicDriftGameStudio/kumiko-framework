@@ -1,6 +1,5 @@
-// r.extendEntityProjection — registrar/registry contracts. The
-// runtime rebuild-replay behaviour is proven in
-// custom-fields/__tests__/custom-fields.integration.test.ts.
+// r.extendEntityProjection — registrar/registry contracts. The runtime rebuild-replay
+// behaviour is proven in custom-fields/__tests__/custom-fields.integration.test.ts.
 
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
@@ -9,28 +8,37 @@ import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 import { textEntity } from "./boot-fixtures.ts";
 
-function exampleEntity(name = "unit") {
-  return textEntity("unit", ["name"], name);
-}
+type Registrar = Parameters<Parameters<typeof defineFeature>[1]>[0];
+type Extension = Parameters<Registrar["extendEntityProjection"]>[1];
 
+const exampleEntity = (table = "unit") => textEntity("unit", ["name"], table);
 const noopApply = async (): Promise<void> => {};
 const derivedRowId = (source: { readonly aggregateId: string }): string => source.aggregateId;
 const otherDerivedRowId = (source: { readonly aggregateId: string }): string => source.aggregateId;
 
+const defineEvent = (r: Registrar, name: string) =>
+  r.defineEvent(name, z.object({ fieldKey: z.string() }), { piiFields: "none" });
+
+type Options = Omit<Extension, "apply">;
+
+/** Extends "unit" with one apply handler for a fresh domain event. */
+function extend(r: Registrar, extension: Options = {}, event = "custom-field-set") {
+  const setEvent = defineEvent(r, event);
+  r.extendEntityProjection("unit", { ...extension, apply: { [setEvent.name]: noopApply } });
+}
+
+const withUnit = (setup: (r: Registrar) => void) =>
+  defineFeature("test", (r) => {
+    r.entity(exampleEntity());
+    setup(r);
+  });
+const unitProjection = (feature: ReturnType<typeof defineFeature>) =>
+  createRegistry([feature]).getAllProjections().get("test:projection:unit-entity");
+
 describe("r.extendEntityProjection — registration", () => {
   test("merges apply keys + extraSources into the implicit projection", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["field-definition"],
-        apply: { [setEvent.name]: noopApply },
-      });
-    });
-    const registry = createRegistry([feature]);
-    const projection = registry.getAllProjections().get("test:projection:unit-entity");
+    const feature = withUnit((r) => extend(r, { sources: ["field-definition"] }));
+    const projection = unitProjection(feature);
     expect(projection).toBeDefined();
     expect(projection?.apply["test:event:custom-field-set"]).toBe(noopApply);
     expect(projection?.apply["unit.created"]).toBeDefined();
@@ -39,230 +47,141 @@ describe("r.extendEntityProjection — registration", () => {
   });
 
   test("extension source equal to the entity name is not duplicated into extraSources", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["unit"],
-        apply: { [setEvent.name]: noopApply },
-      });
-    });
-    const registry = createRegistry([feature]);
-    const projection = registry.getAllProjections().get("test:projection:unit-entity");
-    expect(projection?.extraSources).toBeUndefined();
+    const feature = withUnit((r) => extend(r, { sources: ["unit"] }));
+    expect(unitProjection(feature)?.extraSources).toBeUndefined();
   });
 
   test("rowIdOf maps each of the extension's sources into extraSourceRowIds", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["field-definition", "other-stream"],
-        rowIdOf: derivedRowId,
-        apply: { [setEvent.name]: noopApply },
-      });
-    });
-    const projection = createRegistry([feature])
-      .getAllProjections()
-      .get("test:projection:unit-entity");
-    expect(projection?.extraSourceRowIds).toEqual({
+    const sources = ["field-definition", "other-stream"];
+    const feature = withUnit((r) => extend(r, { sources, rowIdOf: derivedRowId }));
+    expect(unitProjection(feature)?.extraSourceRowIds).toEqual({
       "field-definition": derivedRowId,
       "other-stream": derivedRowId,
     });
   });
 
   test("no extraSourceRowIds on the definition when no extension declares rowIdOf", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["field-definition"],
-        apply: { [setEvent.name]: noopApply },
-      });
-    });
-    const projection = createRegistry([feature])
-      .getAllProjections()
-      .get("test:projection:unit-entity");
-    expect(projection?.extraSourceRowIds).toBeUndefined();
+    const feature = withUnit((r) => extend(r, { sources: ["field-definition"] }));
+    expect(unitProjection(feature)?.extraSourceRowIds).toBeUndefined();
   });
 
   test("auto-verb of a registered extraSources entity is a valid apply-key", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
+    const feature = withUnit((r) => {
       r.entity({ ...exampleEntity("field_definitions"), name: "field-definition" });
       r.extendEntityProjection("unit", {
         sources: ["field-definition"],
         apply: { "field-definition.deleted": noopApply },
       });
     });
-    const registry = createRegistry([feature]);
-    const projection = registry.getAllProjections().get("test:projection:unit-entity");
-    expect(projection?.apply["field-definition.deleted"]).toBe(noopApply);
+    expect(unitProjection(feature)?.apply["field-definition.deleted"]).toBe(noopApply);
   });
 
   test("registration order is free: extension before r.entity in the same feature", () => {
     const feature = defineFeature("test", (r) => {
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", { apply: { [setEvent.name]: noopApply } });
+      extend(r);
       r.entity(exampleEntity());
     });
-    const registry = createRegistry([feature]);
-    const projection = registry.getAllProjections().get("test:projection:unit-entity");
-    expect(projection?.apply["test:event:custom-field-set"]).toBe(noopApply);
+    expect(unitProjection(feature)?.apply["test:event:custom-field-set"]).toBe(noopApply);
   });
 
   test("empty apply throws at registration time", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.entity(exampleEntity());
-        r.extendEntityProjection("unit", { apply: {} });
-      }),
-    ).toThrow(/no apply handlers/);
+    expect(() => withUnit((r) => r.extendEntityProjection("unit", { apply: {} }))).toThrow(
+      /no apply handlers/,
+    );
   });
 });
 
 describe("r.extendEntityProjection — registry-build validation", () => {
-  test("unknown entity fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("typo-entity", { apply: { [setEvent.name]: noopApply } });
-    });
-    expect(() => createRegistry([feature])).toThrow(/no r\.entity/);
-  });
+  const sources = ["field-definition"];
+  const applyKey = (r: Registrar, key: string) =>
+    r.extendEntityProjection("unit", { apply: { [key]: noopApply } });
 
-  test("apply-key collision with a lifecycle apply fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.extendEntityProjection("unit", { apply: { "unit.created": noopApply } });
-    });
-    expect(() => createRegistry([feature])).toThrow(/collides/);
-  });
-
-  test("apply-key collision between two extensions fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", { apply: { [setEvent.name]: noopApply } });
-      r.extendEntityProjection("unit", { apply: { [setEvent.name]: noopApply } });
-    });
-    expect(() => createRegistry([feature])).toThrow(/collides/);
-  });
-
-  test("unknown apply-key (neither auto-verb nor domain event) fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.extendEntityProjection("unit", { apply: { "customField.set": noopApply } });
-    });
-    expect(() => createRegistry([feature])).toThrow(/no such event/);
-  });
-
-  test("rowIdOf without sources fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        rowIdOf: derivedRowId,
-        apply: { [setEvent.name]: noopApply },
-      });
-    });
-    expect(() => createRegistry([feature])).toThrow(/rowIdOf without `sources`/);
-  });
-
-  test("rowIdOf on the entity's own stream fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const setEvent = r.defineEvent("custom-field-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["unit"],
-        rowIdOf: derivedRowId,
-        apply: { [setEvent.name]: noopApply },
-      });
-    });
-    expect(() => createRegistry([feature])).toThrow(/own stream "unit"/);
-  });
-
-  test("a source shared with a different rowIdOf fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const firstEvent = r.defineEvent("first-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      const secondEvent = r.defineEvent("second-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["field-definition"],
-        rowIdOf: derivedRowId,
-        apply: { [firstEvent.name]: noopApply },
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["field-definition"],
-        rowIdOf: otherDerivedRowId,
-        apply: { [secondEvent.name]: noopApply },
-      });
-    });
-    expect(() => createRegistry([feature])).toThrow(/ambiguous/);
-  });
-
-  test("a source shared with an extension lacking rowIdOf fails at registry build", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      const firstEvent = r.defineEvent("first-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      const secondEvent = r.defineEvent("second-set", z.object({ fieldKey: z.string() }), {
-        piiFields: "none",
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["field-definition"],
-        apply: { [firstEvent.name]: noopApply },
-      });
-      r.extendEntityProjection("unit", {
-        sources: ["field-definition"],
-        rowIdOf: derivedRowId,
-        apply: { [secondEvent.name]: noopApply },
-      });
-    });
-    expect(() => createRegistry([feature])).toThrow(/ambiguous/);
+  test.each<[string, (r: Registrar) => void, RegExp]>([
+    [
+      "unknown entity",
+      (r) => {
+        const setEvent = defineEvent(r, "custom-field-set");
+        r.extendEntityProjection("typo-entity", { apply: { [setEvent.name]: noopApply } });
+      },
+      /no r\.entity/,
+    ],
+    ["apply-key collision with a lifecycle apply", (r) => applyKey(r, "unit.created"), /collides/],
+    [
+      "apply-key collision between two extensions",
+      (r) => {
+        const setEvent = defineEvent(r, "custom-field-set");
+        applyKey(r, setEvent.name);
+        applyKey(r, setEvent.name);
+      },
+      /collides/,
+    ],
+    [
+      "unknown apply-key (neither auto-verb nor domain event)",
+      (r) => applyKey(r, "customField.set"),
+      /no such event/,
+    ],
+    [
+      "rowIdOf without sources",
+      (r) => extend(r, { rowIdOf: derivedRowId }),
+      /rowIdOf without `sources`/,
+    ],
+    [
+      "rowIdOf on the entity's own stream",
+      (r) => extend(r, { sources: ["unit"], rowIdOf: derivedRowId }),
+      /own stream "unit"/,
+    ],
+    [
+      "a source shared with a different rowIdOf",
+      (r) => {
+        extend(r, { sources, rowIdOf: derivedRowId }, "first-set");
+        extend(r, { sources, rowIdOf: otherDerivedRowId }, "second-set");
+      },
+      /ambiguous/,
+    ],
+    [
+      "a source shared with an extension lacking rowIdOf",
+      (r) => {
+        extend(r, { sources }, "first-set");
+        extend(r, { sources, rowIdOf: derivedRowId }, "second-set");
+      },
+      /ambiguous/,
+    ],
+  ])("%s fails at registry build", (_case, setup, message) => {
+    const feature = withUnit(setup);
+    expect(() => createRegistry([feature])).toThrow(message);
   });
 });
 
 describe("explicit r.projection on the entity table", () => {
   const unitEntity = exampleEntity();
   const unitTable = buildEntityTable(unitEntity);
+  type Apply = () => Promise<void>;
+
+  /** A projection of "unit-closed" next to the implicit one of the unit entity. */
+  function explicit(
+    apply: Record<string, Apply>,
+    extra?: (r: Registrar, closed: string) => void,
+    table = unitTable,
+    source: string | string[] = "unit",
+  ) {
+    return defineFeature("test", (r) => {
+      r.entity(unitEntity);
+      const closed = r.defineEvent("unit-closed", z.object({}), { piiFields: "none" }).name;
+      extra?.(r, closed);
+      for (const [name, fn] of Object.entries(apply)) {
+        r.projection({ name, source, table, apply: { [closed]: fn } });
+      }
+    });
+  }
+  const closedApply = (feature: ReturnType<typeof defineFeature>) =>
+    unitProjection(feature)?.apply["test:event:unit-closed"];
 
   test("merges apply and foreign sources into the implicit projection", () => {
     const fnA = async (): Promise<void> => {};
-    const feature = defineFeature("test", (r) => {
-      r.entity(unitEntity);
-      const closed = r.defineEvent("unit-closed", z.object({}), { piiFields: "none" });
-      r.projection({
-        name: "unit-status",
-        source: ["unit", "other-agg"],
-        table: unitTable,
-        apply: { [closed.name]: fnA },
-      });
-    });
-    const projection = createRegistry([feature])
-      .getAllProjections()
-      .get("test:projection:unit-entity");
+    const sources = ["unit", "other-agg"];
+    const projection = unitProjection(
+      explicit({ "unit-status": fnA }, undefined, unitTable, sources),
+    );
     expect(projection?.apply["test:event:unit-closed"]).toBe(fnA);
     expect(projection?.extraSources).toContain("other-agg");
     expect(projection?.extraSources).not.toContain("unit");
@@ -270,32 +189,12 @@ describe("explicit r.projection on the entity table", () => {
 
   test("same key on two explicit projections runs both in registration order", async () => {
     const calls: string[] = [];
-    const feature = defineFeature("test", (r) => {
-      r.entity(unitEntity);
-      const closed = r.defineEvent("unit-closed", z.object({}), { piiFields: "none" });
-      r.projection({
-        name: "unit-status-a",
-        source: "unit",
-        table: unitTable,
-        apply: {
-          [closed.name]: async () => {
-            calls.push("a");
-          },
-        },
-      });
-      r.projection({
-        name: "unit-status-b",
-        source: "unit",
-        table: unitTable,
-        apply: {
-          [closed.name]: async () => {
-            calls.push("b");
-          },
-        },
-      });
-    });
-    const merged = createRegistry([feature]).getAllProjections().get("test:projection:unit-entity")
-      ?.apply["test:event:unit-closed"];
+    const record = (call: string) => async () => {
+      calls.push(call);
+    };
+    const merged = closedApply(
+      explicit({ "unit-status-a": record("a"), "unit-status-b": record("b") }),
+    );
     expect(merged).toBeDefined();
     // The test applies ignore their arguments, so no event or transaction is needed.
     await Reflect.apply(merged ?? noopApply, undefined, []);
@@ -304,40 +203,15 @@ describe("explicit r.projection on the entity table", () => {
 
   test("an extendEntityProjection key wins over the same key on an explicit projection", () => {
     const extFn = async (): Promise<void> => {};
-    const fnA = async (): Promise<void> => {};
-    const feature = defineFeature("test", (r) => {
-      r.entity(unitEntity);
-      r.defineEvent("unit-closed", z.object({}), { piiFields: "none" });
-      r.extendEntityProjection("unit", { apply: { "test:event:unit-closed": extFn } });
-      r.projection({
-        name: "unit-status",
-        source: "unit",
-        table: unitTable,
-        apply: { "test:event:unit-closed": fnA },
-      });
-    });
-    const projection = createRegistry([feature])
-      .getAllProjections()
-      .get("test:projection:unit-entity");
-    expect(projection?.apply["test:event:unit-closed"]).toBe(extFn);
+    const feature = explicit({ "unit-status": async () => {} }, (r, closed) =>
+      r.extendEntityProjection("unit", { apply: { [closed]: extFn } }),
+    );
+    expect(closedApply(feature)).toBe(extFn);
   });
 
   test("a projection on another table is not merged", () => {
-    const fnA = async (): Promise<void> => {};
-    const otherEntity = exampleEntity("other_units");
-    const feature = defineFeature("test", (r) => {
-      r.entity(unitEntity);
-      const closed = r.defineEvent("unit-closed", z.object({}), { piiFields: "none" });
-      r.projection({
-        name: "other-status",
-        source: "unit",
-        table: buildEntityTable({ ...otherEntity, name: "other-unit" }),
-        apply: { [closed.name]: fnA },
-      });
-    });
-    const projection = createRegistry([feature])
-      .getAllProjections()
-      .get("test:projection:unit-entity");
-    expect(projection?.apply["test:event:unit-closed"]).toBeUndefined();
+    const otherTable = buildEntityTable({ ...exampleEntity("other_units"), name: "other-unit" });
+    const feature = explicit({ "other-status": async () => {} }, undefined, otherTable);
+    expect(closedApply(feature)).toBeUndefined();
   });
 });

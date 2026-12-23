@@ -1,404 +1,187 @@
 import { describe, expect, test } from "bun:test";
 import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
+import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 import { from } from "../../ownership.ts";
 
+type EntitySpec = Parameters<typeof createEntity>[0];
+
+const requiredText = createTextField({ required: true, personal: false, reason: "test_fixture" });
+const TEAM_FIELDS = { teamId: requiredText };
+const ASSIGNEE_FIELDS = { assigneeId: plaintextText };
+
+const teams = defineFeature("teams", (r) => {
+  r.claimKey({ name: "teamId", type: "string" });
+});
+
+function accounts(roles: string[]) {
+  return defineFeature("accounts", (r) => {
+    r.writeHandler(stubWrite("accounts:create", { access: { roles }, data: null }));
+  });
+}
+
+function orders(spec: Partial<EntitySpec>) {
+  return defineFeature("orders", (r) => {
+    r.entity(createEntity({ name: "order", table: "orders", fields: TEAM_FIELDS, ...spec }));
+  });
+}
+
+function contracts(claim: `claim:${string}:${string}`, write?: ReturnType<typeof from>) {
+  const rules = { TeamMember: from(claim) };
+  return defineFeature("contracts", (r) => {
+    r.entity(
+      createEntity({
+        name: "contract",
+        table: "contracts",
+        fields: {
+          ...TEAM_FIELDS,
+          propC: createTextField({
+            access: {
+              read: write ? { Admin: "all", ...rules } : rules,
+              ...(write && { write: { Admin: "all", TeamMember: write } }),
+            },
+            personal: false,
+            reason: "test_fixture",
+          }),
+        },
+      }),
+    );
+  });
+}
+
+const subqueryOrders = (column: (tableName: string) => string) =>
+  orders({
+    fields: { entityId: requiredText },
+    access: {
+      read: {
+        Auditor: {
+          kind: "where",
+          where: (_user, ctx) => ({
+            sqlText:
+              "EXISTS (SELECT 1 FROM teams t " +
+              `WHERE t.entity_id = ${column(ctx.tableName)} AND t.team_id = $${ctx.paramStart})`,
+            params: ["team-a"],
+          }),
+        },
+      },
+    },
+  });
+
 describe("ownership rules", () => {
-  test("passes for entity.access.read with claim-rule whose QN exists", () => {
-    const features = [
-      defineFeature("teams", (r) => {
-        r.claimKey({ name: "teamId", type: "string" });
-      }),
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
+  test.each([
+    [
+      "entity.access.read with a claim-rule whose QN exists",
+      [
+        teams,
+        orders({ access: { read: { Admin: "all", TeamMember: from("claim:teams:teamId") } } }),
+      ],
+    ],
+    [
+      "a field-level ownership rule with existing claim + column",
+      [teams, contracts("claim:teams:teamId", from("claim:teams:teamId"))],
+    ],
+    [
+      "a user-ref rule with a valid column",
+      [
+        orders({
+          fields: ASSIGNEE_FIELDS,
+          access: { read: { Driver: from("user:id", "assigneeId") } },
+        }),
+      ],
+    ],
+    [
+      "'all' and { where } rules (no ref to check)",
+      [
+        orders({
+          fields: ASSIGNEE_FIELDS,
+          access: {
+            read: {
+              Admin: "all",
+              Auditor: { kind: "where", where: () => ({ queryChunks: [] }) as never },
             },
-            access: {
-              read: { Admin: "all", TeamMember: from("claim:teams:teamId") },
-            },
-          }),
-        );
-      }),
-    ];
+          },
+        }),
+      ],
+    ],
+    [
+      "a where-rule with a correctly qualified column inside a subquery",
+      [subqueryOrders((tableName) => `${tableName}.entity_id`)],
+    ],
+    [
+      "a framework column (tenantId) as rule target",
+      [
+        teams,
+        orders({
+          fields: {},
+          access: { read: { TeamMember: from("claim:teams:teamId", "tenantId") } },
+        }),
+      ],
+    ],
+    [
+      "OwnershipMap roles that handler access rules reference too",
+      [
+        accounts(["Admin", "TeamMember"]),
+        orders({ access: { read: { Admin: "all", TeamMember: "all" } } }),
+      ],
+    ],
+    // Without any non-builtin handler role there is no corpus to validate role names against.
+    [
+      "any role name when no handler declares non-builtin roles",
+      [orders({ access: { read: { AnyRole: "all" } } })],
+    ],
+  ])("accepts %s", (_name, features) => {
     expect(() => validateBoot(features)).not.toThrow();
   });
 
-  test("detects claim-QN that no feature declared", () => {
-    const features = [
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-            access: {
-              // No "teams" feature registered — claim doesn't exist.
-              read: { TeamMember: from("claim:teams:teamId") },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
+  test.each([
+    [
+      "a claim-QN that no feature declared",
+      [orders({ access: { read: { TeamMember: from("claim:teams:teamId") } } })],
       /entity "order"\.access\.read.*references unknown claim "teams:teamId"/,
-    );
-  });
-
-  test("detects column name that doesn't exist on the entity", () => {
-    const features = [
-      defineFeature("teams", (r) => {
-        r.claimKey({ name: "teamId", type: "string" });
-      }),
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-            access: {
-              read: {
-                // column "nonExistentColumn" not on entity
-                TeamMember: from("claim:teams:teamId", "nonExistentColumn"),
-              },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
+    ],
+    [
+      "a column name that doesn't exist on the entity",
+      [
+        teams,
+        orders({
+          access: { read: { TeamMember: from("claim:teams:teamId", "nonExistentColumn") } },
+        }),
+      ],
       /references column "nonExistentColumn" which does not exist/,
-    );
-  });
-
-  test("passes for field-level ownership rule with existing claim + column", () => {
-    const features = [
-      defineFeature("teams", (r) => {
-        r.claimKey({ name: "teamId", type: "string" });
-      }),
-      defineFeature("contracts", (r) => {
-        r.entity(
-          createEntity({
-            name: "contract",
-            table: "contracts",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-              propC: createTextField({
-                access: {
-                  read: { Admin: "all", TeamMember: from("claim:teams:teamId") },
-                  write: { Admin: "all", TeamMember: from("claim:teams:teamId") },
-                },
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("detects unknown claim on field-level rule", () => {
-    const features = [
-      defineFeature("contracts", (r) => {
-        r.entity(
-          createEntity({
-            name: "contract",
-            table: "contracts",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-              propC: createTextField({
-                access: {
-                  // claim not declared anywhere
-                  read: { TeamMember: from("claim:nowhere:teamId") },
-                },
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
+    ],
+    [
+      "an unknown claim on a field-level rule",
+      [contracts("claim:nowhere:teamId")],
       /contract\.propC\.access\.read.*references unknown claim "nowhere:teamId"/,
-    );
-  });
-
-  test("user-ref rule with valid column passes", () => {
-    const features = [
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: { assigneeId: createTextField({ personal: false, reason: "test_fixture" }) },
-            access: {
-              read: { Driver: from("user:id", "assigneeId") },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("'all' rule and { where } rule bypass validation (no ref to check)", () => {
-    const features = [
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: { assigneeId: createTextField({ personal: false, reason: "test_fixture" }) },
-            access: {
-              read: {
-                Admin: "all",
-                Auditor: {
-                  kind: "where",
-                  where: () => ({ queryChunks: [] }) as never,
-                },
-              },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("a where-rule with an unqualified column inside a subquery fails boot", () => {
-    const features = [
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              entityId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-            access: {
-              read: {
-                Auditor: {
-                  kind: "where",
-                  where: (_user, ctx) => ({
-                    sqlText: `EXISTS (SELECT 1 FROM teams t WHERE t.entity_id = entity_id AND t.team_id = $${ctx.paramStart})`,
-                    params: ["team-a"],
-                  }),
-                },
-              },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(/unqualified/i);
-  });
-
-  test("the same where-rule, correctly qualified, passes boot", () => {
-    const features = [
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              entityId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-            access: {
-              read: {
-                Auditor: {
-                  kind: "where",
-                  where: (_user, ctx) => ({
-                    sqlText: `EXISTS (SELECT 1 FROM teams t WHERE t.entity_id = ${ctx.tableName}.entity_id AND t.team_id = $${ctx.paramStart})`,
-                    params: ["team-a"],
-                  }),
-                },
-              },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("framework columns (id, tenantId, version, ...) are acceptable targets", () => {
-    const features = [
-      defineFeature("teams", (r) => {
-        r.claimKey({ name: "teamId", type: "string" });
-      }),
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {},
-            access: {
-              read: {
-                // tenantId is framework-managed — boot-validator should not reject
-                TeamMember: from("claim:teams:teamId", "tenantId"),
-              },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  // --- Role-name validation ---
-
-  test("detects role-name typo in OwnershipMap when other handlers declare the real role", () => {
-    // One feature runs a handler that declares the real role "Admin"; a
-    // second feature has a typo "Admi" in its OwnershipMap. Validator
-    // sees "Admin" in the known-role corpus (from handler.access.roles)
-    // and flags "Admi" as unknown.
-    const features = [
-      defineFeature("accounts", (r) => {
-        r.writeHandler(stubWrite("accounts:create", { access: { roles: ["Admin"] }, data: null }));
-      }),
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-            access: {
-              read: { Admi: "all" },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
+    ],
+    [
+      "a where-rule with an unqualified column inside a subquery",
+      [subqueryOrders(() => "entity_id")],
+      /unqualified/i,
+    ],
+    [
+      "a role-name typo in an OwnershipMap when a handler declares the real role",
+      [accounts(["Admin"]), orders({ access: { read: { Admi: "all" } } })],
       /unknown role "Admi".*Known roles: Admin, all, system/,
-    );
-  });
-
-  test("detects role-name typo in legacy string[] field-access", () => {
-    const features = [
-      defineFeature("accounts", (r) => {
-        r.writeHandler(stubWrite("accounts:create", { access: { roles: ["Admin"] }, data: null }));
-      }),
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              secret: createTextField({
-                access: { read: ["Admni"] },
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).toThrow(
+    ],
+    [
+      "a role-name typo in legacy string[] field-access",
+      [
+        accounts(["Admin"]),
+        orders({
+          fields: {
+            secret: createTextField({
+              access: { read: ["Admni"] },
+              personal: false,
+              reason: "test_fixture",
+            }),
+          },
+        }),
+      ],
       /order\.secret\.access\.read.*unknown role "Admni"/,
-    );
-  });
-
-  test("passes when all OwnershipMap roles are referenced by handler access rules too", () => {
-    const features = [
-      defineFeature("accounts", (r) => {
-        r.writeHandler(
-          stubWrite("accounts:create", { access: { roles: ["Admin", "TeamMember"] }, data: null }),
-        );
-      }),
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-            access: {
-              read: { Admin: "all", TeamMember: "all" },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
-  });
-
-  test("skips role validation entirely when no handlers declare non-builtin roles", () => {
-    // Apps running only on openToAll / system handlers have no corpus
-    // of known roles beyond "all"/"system" — validator must not flag
-    // their OwnershipMap roles as unknown. This is the regression test
-    // for the canValidateRoles gate.
-    const features = [
-      defineFeature("orders", (r) => {
-        r.entity(
-          createEntity({
-            name: "order",
-            table: "orders",
-            fields: {
-              teamId: createTextField({
-                required: true,
-                personal: false,
-                reason: "test_fixture",
-              }),
-            },
-            access: {
-              read: { AnyRole: "all" },
-            },
-          }),
-        );
-      }),
-    ];
-    expect(() => validateBoot(features)).not.toThrow();
+    ],
+  ])("rejects %s", (_name, features, message) => {
+    expect(() => validateBoot(features)).toThrow(message);
   });
 });

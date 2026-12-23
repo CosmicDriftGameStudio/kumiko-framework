@@ -139,6 +139,7 @@ done
 for key in "${image_keys[@]}"; do
   images[$key]=$(<"$pull_dir/$key")
 done
+pull_seconds=$SECONDS
 
 run_label_args=(--label "kumiko-ci.run=$run_label")
 pg_port="" redis_port="" meili_port="" minio_port="" gm_imap_port="" gm_imaps_port="" gm_smtp_port="" gm_smtps_port=""
@@ -317,4 +318,4 @@ url_or_empty() {
   echo "object-storage-endpoint=$(url_or_empty http://localhost: "$minio_port" "")"
 } >>"$GITHUB_OUTPUT"
 
-echo "kumiko-services up: postgres=${pg_port:--} redis=${redis_port:--} meilisearch=${meili_port:--} object-storage=${minio_port:--} greenmail=${gm_imap_port:--} run=$run_label"
+echo "kumiko-services up: postgres=${pg_port:--} redis=${redis_port:--} meilisearch=${meili_port:--} object-storage=${minio_port:--} greenmail=${gm_imap_port:--} run=$run_label pull=${pull_seconds}s total=${SECONDS}s"

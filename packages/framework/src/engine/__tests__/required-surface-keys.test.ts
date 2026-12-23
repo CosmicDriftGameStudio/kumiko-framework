@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type {
   ConfigEditScreenDefinition,
+  EditLayout,
   EntityEditScreenDefinition,
   EntityListScreenDefinition,
+  ProjectionDetailScreenDefinition,
+  RowAction,
 } from "@cosmicdrift/kumiko-types/screen";
 import {
   ACTION_FORM_ENTITY,
@@ -19,133 +22,135 @@ import {
 import { defineFeature } from "../define-feature.ts";
 import { i18nKey } from "../i18n-key.ts";
 
-describe("requiredKeysFromScreen", () => {
-  test("entityList emits screen title + column field labels", () => {
-    const screen: EntityListScreenDefinition = {
-      id: "component-list",
-      type: "entityList",
-      entity: "component",
-      columns: ["name", { field: "status" }],
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain(screenTitleKey("component-list"));
-    expect(keys).toContain(fieldLabelKey("publicstatus", "component", "name"));
-    expect(keys).toContain(fieldLabelKey("publicstatus", "component", "status"));
-  });
+type Screen = Parameters<typeof requiredKeysFromScreen>[1];
+type Case = {
+  readonly name: string;
+  readonly screen: Screen;
+  readonly required?: string[];
+  readonly notRequired?: string[];
+  readonly dotForm?: true;
+};
 
-  test("actionForm uses ACTION_FORM_ENTITY namespace", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "incident-open-form",
-      type: "actionForm",
-      handler: "publicstatus:write:incident:open",
-      fields: {
-        title: { type: "text" },
-      },
-      layout: {
-        sections: [{ fields: ["title"] }],
-      },
-    });
-    expect(keys).toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "title"));
-  });
+const label = (entity: string, field: string) => fieldLabelKey("publicstatus", entity, field);
+const component = (field: string) => label("component", field);
+const actionField = (field: string) => label(ACTION_FORM_ENTITY, field);
 
-  test("actionForm honors a fieldLabels override, falls back to ACTION_FORM_ENTITY otherwise", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "reschedule-form",
-      type: "actionForm",
-      handler: "publicstatus:write:incident:reschedule",
-      fields: { dueAt: { type: "date" }, note: { type: "text" } },
-      fieldLabels: { dueAt: "publicstatus:override.dueAt" },
-      layout: {
-        sections: [{ fields: ["dueAt", "note"] }],
-      },
-    });
-    expect(keys).toContain("publicstatus:override.dueAt");
-    expect(keys).not.toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "dueAt"));
-    expect(keys).toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "note"));
-  });
+const list = (extra: Partial<EntityListScreenDefinition> = {}): EntityListScreenDefinition => ({
+  id: "component-list",
+  type: "entityList",
+  entity: "component",
+  columns: ["name"],
+  ...extra,
+});
+const edit = (
+  sections: EditLayout["sections"],
+  extra: Partial<EntityEditScreenDefinition> = {},
+): EntityEditScreenDefinition => ({
+  id: "component-edit",
+  type: "entityEdit",
+  entity: "component",
+  layout: { sections },
+  ...extra,
+});
+const configEdit = (
+  extra: Partial<ConfigEditScreenDefinition> = {},
+): ConfigEditScreenDefinition => ({
+  id: "settings-retention",
+  type: "configEdit",
+  scope: "tenant",
+  configKeys: { days: "publicstatus:config:retentionDays" },
+  fields: { days: { type: "number" } },
+  layout: { sections: [{ fields: ["days"] }] },
+  ...extra,
+});
+const actionForm = (
+  fields: Record<string, { type: "text" | "date" }>,
+  sections: EditLayout["sections"],
+  fieldLabels?: Record<string, string>,
+): Screen => ({
+  id: "incident-form",
+  type: "actionForm",
+  handler: "publicstatus:write:incident:open",
+  fields,
+  fieldLabels,
+  layout: { sections },
+});
+const detail = (
+  sections: EditLayout["sections"],
+  extra: Partial<ProjectionDetailScreenDefinition> = {},
+): ProjectionDetailScreenDefinition => ({
+  id: "incident-detail",
+  type: "projectionDetail",
+  query: "publicstatus:query:incident:detail",
+  layout: { sections },
+  ...extra,
+});
 
-  test("entityEdit emits submitLabel + section titles + field labels (override honored)", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "component-edit",
-      type: "entityEdit",
-      entity: "component",
+function expectKeys(keys: readonly string[], required: string[], notRequired: string[] = []) {
+  expect(keys).toEqual(expect.arrayContaining(required));
+  expect(keys.filter((key) => notRequired.includes(key))).toEqual([]);
+}
+
+const dotConfig: Partial<ConfigEditScreenDefinition> = {
+  fieldLabels: { days: "billing.api-key" },
+  layout: { sections: [{ title: "billing.settings", fields: ["days"] }] },
+};
+const groupedDot = configEdit({
+  layout: { sections: [{ groups: [{ title: "publicstatus.group.retention", fields: ["days"] }] }] },
+});
+const openAction = (text: string): RowAction[] => [
+  { id: "open", label: text, handler: "fw2313:write:widget:open" },
+];
+
+const cases: Case[] = [
+  {
+    name: "entityList: screen title + column field labels",
+    screen: list({ columns: ["name", { field: "status" }] }),
+    required: [screenTitleKey("component-list"), component("name"), component("status")],
+  },
+  {
+    name: "actionForm uses the ACTION_FORM_ENTITY namespace",
+    screen: actionForm({ title: { type: "text" } }, [{ fields: ["title"] }]),
+    required: [actionField("title")],
+  },
+  {
+    name: "actionForm honors a fieldLabels override, else ACTION_FORM_ENTITY",
+    screen: actionForm(
+      { dueAt: { type: "date" }, note: { type: "text" } },
+      [{ fields: ["dueAt", "note"] }],
+      { dueAt: "publicstatus:override.dueAt" },
+    ),
+    required: ["publicstatus:override.dueAt", actionField("note")],
+    notRequired: [actionField("dueAt")],
+  },
+  {
+    name: "entityEdit: submitLabel, section titles, field labels (override wins)",
+    screen: edit([{ title: "publicstatus:section.basics", fields: ["name", "status"] }], {
       submitLabel: "publicstatus:actions.saveComponent",
       fieldLabels: { name: "publicstatus:override.name" },
-      layout: {
-        sections: [{ title: "publicstatus:section.basics", fields: ["name", "status"] }],
-      },
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain("publicstatus:actions.saveComponent");
-    expect(keys).toContain("publicstatus:section.basics");
-    // override wins over the default entity:field convention
-    expect(keys).toContain("publicstatus:override.name");
-    expect(keys).not.toContain(fieldLabelKey("publicstatus", "component", "name"));
-    expect(keys).toContain(fieldLabelKey("publicstatus", "component", "status"));
-  });
-
-  test("entityEdit extension section pushes only the section title (no field labels)", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "component-edit",
-      type: "entityEdit",
-      entity: "component",
-      layout: {
-        sections: [
-          {
-            kind: "extension",
-            title: "publicstatus:section.customFields",
-            component: { react: {} },
-          },
-        ],
-      },
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toEqual([screenTitleKey("component-edit"), "publicstatus:section.customFields"]);
-  });
-
-  test("configEdit uses the CONFIG_EDIT_ENTITY namespace, honors fieldLabels override", () => {
-    const screen: ConfigEditScreenDefinition = {
-      id: "settings-retention",
-      type: "configEdit",
-      scope: "tenant",
-      configKeys: { days: "publicstatus:config:retentionDays" },
-      fieldLabels: { days: "publicstatus:override.retentionDays" },
-      fields: { days: { type: "number" } },
-      layout: { sections: [{ fields: ["days"] }] },
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain("publicstatus:override.retentionDays");
-    expect(keys).not.toContain(fieldLabelKey("publicstatus", CONFIG_EDIT_ENTITY, "days"));
-  });
-
-  test("configEdit without a fieldLabels override falls back to the CONFIG_EDIT_ENTITY convention", () => {
-    const screen: ConfigEditScreenDefinition = {
-      id: "settings-retention",
-      type: "configEdit",
-      scope: "tenant",
-      configKeys: { days: "publicstatus:config:retentionDays" },
-      fields: { days: { type: "number" } },
-      layout: { sections: [{ fields: ["days"] }] },
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain(fieldLabelKey("publicstatus", CONFIG_EDIT_ENTITY, "days"));
-  });
-
-  test("custom screen emits only the screen title — no field surface to validate", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "dashboard",
-      type: "custom",
-      renderer: { react: {} },
-    });
-    expect(keys).toEqual([screenTitleKey("dashboard")]);
-  });
-
-  test("entityList rowActions/toolbarActions emit label + confirm + confirmLabel", () => {
-    const screen: EntityListScreenDefinition = {
-      id: "component-list",
-      type: "entityList",
-      entity: "component",
-      columns: ["name"],
+    }),
+    required: [
+      "publicstatus:actions.saveComponent",
+      "publicstatus:section.basics",
+      "publicstatus:override.name",
+      component("status"),
+    ],
+    notRequired: [component("name")],
+  },
+  {
+    name: "configEdit uses the CONFIG_EDIT_ENTITY namespace, honors fieldLabels override",
+    screen: configEdit({ fieldLabels: { days: "publicstatus:override.retentionDays" } }),
+    required: ["publicstatus:override.retentionDays"],
+    notRequired: [label(CONFIG_EDIT_ENTITY, "days")],
+  },
+  {
+    name: "configEdit without override falls back to the CONFIG_EDIT_ENTITY convention",
+    screen: configEdit(),
+    required: [label(CONFIG_EDIT_ENTITY, "days")],
+  },
+  {
+    name: "entityList rowActions/toolbarActions: label + confirm + confirmLabel",
+    screen: list({
       rowActions: [
         {
           id: "delete",
@@ -166,14 +171,220 @@ describe("requiredKeysFromScreen", () => {
           confirmLabel: "publicstatus:confirm.syncAllButton",
         },
       ],
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain("publicstatus:actions.delete");
-    expect(keys).toContain("publicstatus:confirm.deleteComponent");
-    expect(keys).toContain("publicstatus:confirm.deleteComponentButton");
-    expect(keys).toContain("publicstatus:actions.syncAll");
-    expect(keys).toContain("publicstatus:confirm.syncAll");
-    expect(keys).toContain("publicstatus:confirm.syncAllButton");
+    }),
+    required: [
+      "publicstatus:actions.delete",
+      "publicstatus:confirm.deleteComponent",
+      "publicstatus:confirm.deleteComponentButton",
+      "publicstatus:actions.syncAll",
+      "publicstatus:confirm.syncAll",
+      "publicstatus:confirm.syncAllButton",
+    ],
+  },
+  // isI18nKey is colon-only: dot-form keys like the Settings-Hub's `${feature}.settings`
+  // count only with treatDotFormAsKey or an explicit i18nKey() mark.
+  {
+    name: "dot-form section title + fieldLabels override are dropped by default",
+    screen: configEdit(dotConfig),
+    notRequired: ["billing.settings", "billing.api-key"],
+  },
+  {
+    name: "treatDotFormAsKey surfaces dot-form section title + fieldLabels override",
+    screen: configEdit(dotConfig),
+    dotForm: true,
+    required: ["billing.settings", "billing.api-key"],
+  },
+  {
+    name: "colon-form keys stay required with treatDotFormAsKey",
+    screen: configEdit({
+      fieldLabels: { days: "billing:override.apiKey" },
+      layout: { sections: [{ title: "billing:section.basics", fields: ["days"] }] },
+    }),
+    dotForm: true,
+    required: ["billing:override.apiKey", "billing:section.basics"],
+  },
+  {
+    name: "unmarked dot-form label is not required (it may be literal display text)",
+    screen: list({ rowActions: openAction("actions.open") }),
+    notRequired: ["actions.open"],
+  },
+  {
+    name: "i18nKey()-marked dot-form label is required",
+    screen: list({ rowActions: openAction(i18nKey("fw2313.optin.col.alpha")) }),
+    required: ["fw2313.optin.col.alpha"],
+  },
+  {
+    name: "entityEdit groups: group fields and titles, override honored",
+    screen: edit(
+      [
+        {
+          title: "publicstatus:section.basics",
+          groups: [
+            { title: "publicstatus:group.identity", fields: ["name"] },
+            { title: "publicstatus:group.state", fields: [{ field: "status" }] },
+          ],
+        },
+      ],
+      { fieldLabels: { name: "publicstatus:override.name" } },
+    ),
+    required: [
+      "publicstatus:section.basics",
+      "publicstatus:group.identity",
+      "publicstatus:group.state",
+      "publicstatus:override.name",
+      component("status"),
+    ],
+    notRequired: [component("name")],
+  },
+  {
+    name: "a section with fields AND groups yields the union of both",
+    screen: edit([
+      { fields: ["name"], groups: [{ title: "publicstatus:group.state", fields: ["status"] }] },
+    ]),
+    required: [component("name"), component("status")],
+  },
+  {
+    name: "actionForm groups: group fields and titles",
+    screen: actionForm(
+      { title: { type: "text" }, note: { type: "text" } },
+      [{ groups: [{ title: "publicstatus:group.body", fields: ["title", "note"] }] }],
+      { title: "publicstatus:override.title" },
+    ),
+    required: ["publicstatus:group.body", "publicstatus:override.title", actionField("note")],
+  },
+  {
+    name: "secretMint groups in mint and confirm layout",
+    screen: {
+      id: "token-mint",
+      type: "secretMint",
+      handler: "publicstatus:write:token:mint",
+      fields: { label: { type: "text" } },
+      layout: {
+        sections: [{ groups: [{ title: "publicstatus:group.mint", fields: ["label"] }] }],
+      },
+      reveal: { fields: [{ field: "token", label: "publicstatus:reveal.token" }] },
+      confirm: {
+        handler: "publicstatus:write:token:confirm",
+        fields: { ack: { type: "boolean" } },
+        layout: {
+          sections: [{ groups: [{ title: "publicstatus:group.confirm", fields: ["ack"] }] }],
+        },
+      },
+    },
+    required: [
+      "publicstatus:group.mint",
+      actionField("label"),
+      "publicstatus:group.confirm",
+      actionField("ack"),
+    ],
+  },
+  {
+    name: "configEdit groups: group fields and titles, override honored",
+    screen: configEdit({
+      configKeys: { days: "publicstatus:config:retentionDays", mode: "publicstatus:config:mode" },
+      fieldLabels: { days: "publicstatus:override.retentionDays" },
+      fields: { days: { type: "number" }, mode: { type: "text" } },
+      layout: {
+        sections: [
+          { groups: [{ title: "publicstatus:group.retention", fields: ["days", "mode"] }] },
+        ],
+      },
+    }),
+    required: [
+      "publicstatus:group.retention",
+      "publicstatus:override.retentionDays",
+      label(CONFIG_EDIT_ENTITY, "mode"),
+    ],
+  },
+  {
+    name: "dot-form group title is dropped by default, like section titles",
+    screen: groupedDot,
+    notRequired: ["publicstatus.group.retention"],
+  },
+  {
+    name: "treatDotFormAsKey surfaces a dot-form group title",
+    screen: groupedDot,
+    dotForm: true,
+    required: ["publicstatus.group.retention"],
+  },
+  {
+    name: "projectionDetail groups: group fields and titles, override honored",
+    screen: detail(
+      [{ groups: [{ title: "publicstatus:group.facts", fields: ["severity", "openedAt"] }] }],
+      { fieldLabels: { severity: "publicstatus:override.severity" } },
+    ),
+    required: [
+      "publicstatus:group.facts",
+      "publicstatus:override.severity",
+      label(PROJECTION_DETAIL_ENTITY, "openedAt"),
+    ],
+  },
+  {
+    name: "projectionDetail metric labels are required",
+    screen: detail([], {
+      metrics: [{ field: "openedAt", label: "publicstatus:metric.openedAt" }],
+    }),
+    required: ["publicstatus:metric.openedAt"],
+  },
+  {
+    name: "projectionDetail writeForm sections keep the WRITE_FORM_SECTION_ENTITY namespace",
+    screen: detail([
+      {
+        kind: "writeForm",
+        title: "publicstatus:section.comment",
+        handler: "publicstatus:write:incident:comment",
+        fieldDefs: { body: { type: "text" } },
+        fields: ["body"],
+      },
+    ]),
+    required: [label(WRITE_FORM_SECTION_ENTITY, "body")],
+  },
+];
+
+describe("requiredKeysFromScreen", () => {
+  test.each(cases)("$name", ({ screen, required = [], notRequired, dotForm }) => {
+    const options = { treatDotFormAsKey: dotForm };
+    expectKeys(requiredKeysFromScreen("publicstatus", screen, options), required, notRequired);
+  });
+
+  test("entityEdit extension section pushes only the section title (no field labels)", () => {
+    const screen = edit([
+      { kind: "extension", title: "publicstatus:section.customFields", component: { react: {} } },
+    ]);
+    expect(requiredKeysFromScreen("publicstatus", screen)).toEqual([
+      screenTitleKey("component-edit"),
+      "publicstatus:section.customFields",
+    ]);
+  });
+
+  test("custom screen emits only the screen title — no field surface to validate", () => {
+    const screen: Screen = { id: "dashboard", type: "custom", renderer: { react: {} } };
+    expect(requiredKeysFromScreen("publicstatus", screen)).toEqual([screenTitleKey("dashboard")]);
+  });
+
+  test("actionForm byField fieldLabels/fieldDescriptions require every key plus otherwise", () => {
+    const ref = (prefix: string) => ({
+      byField: "kind",
+      keys: { domain: `shop:${prefix}.domain`, egress: `shop:${prefix}.egress` },
+      otherwise: `shop:${prefix}.other`,
+    });
+    const keys = requiredKeysFromScreen("shop", {
+      id: "set-host",
+      type: "actionForm",
+      handler: "shop:write:set-host",
+      fields: { kind: { type: "text" }, host: { type: "text" } },
+      fieldLabels: { host: ref("label") },
+      fieldDescriptions: { host: ref("hint") },
+      layout: { sections: [{ fields: ["kind", "host"] }] },
+    });
+    expectKeys(keys, [
+      "shop:label.domain",
+      "shop:label.egress",
+      "shop:label.other",
+      "shop:hint.domain",
+      "shop:hint.egress",
+      "shop:hint.other",
+    ]);
   });
 });
 
@@ -192,9 +403,7 @@ describe("requiredKeysFromNav / requiredKeysFromWorkspace", () => {
         nav: { label: "shop:nav.snippets", entryLabel: "shop:nav.snippet" },
       });
     });
-    const keys = requiredKeysFromFeature(feature);
-    expect(keys).toContain("shop:nav.snippets");
-    expect(keys).toContain("shop:nav.snippet");
+    expectKeys(requiredKeysFromFeature(feature), ["shop:nav.snippets", "shop:nav.snippet"]);
   });
 
   test("workspace label is a required key", () => {
@@ -202,319 +411,15 @@ describe("requiredKeysFromNav / requiredKeysFromWorkspace", () => {
       requiredKeysFromWorkspace({ id: "disposition", label: "bmc:workspace.disposition" }),
     ).toEqual(["bmc:workspace.disposition"]);
   });
-});
-
-// isI18nKey's colon-only check silently drops dot-form labels like
-// `${feature}.settings` — the Settings-Hub generator's own convention (see
-// buildConfigFeatureSchema). requiredKeysFromScreen/requiredKeysFromNav take
-// an opt-in `treatDotFormAsKey` option so the boot-validator can register
-// those generated keys directly instead of relying on isI18nKey to recognize
-// them.
-describe("dot-form labels + treatDotFormAsKey", () => {
-  const configScreen: ConfigEditScreenDefinition = {
-    id: "billing-tenant",
-    type: "configEdit",
-    scope: "tenant",
-    configKeys: { apiKey: "billing:config:api-key" },
-    fieldLabels: { apiKey: "billing.api-key" },
-    fields: { apiKey: { type: "text" } },
-    layout: { sections: [{ title: "billing.settings", fields: ["apiKey"] }] },
-  };
-
-  test("configEdit section title + fieldLabels override: dot-form is dropped by default", () => {
-    const keys = requiredKeysFromScreen("config", configScreen);
-    expect(keys).not.toContain("billing.settings");
-    expect(keys).not.toContain("billing.api-key");
-  });
-
-  test("configEdit section title + fieldLabels override: treatDotFormAsKey surfaces the dot-form keys", () => {
-    const keys = requiredKeysFromScreen("config", configScreen, { treatDotFormAsKey: true });
-    expect(keys).toContain("billing.settings");
-    expect(keys).toContain("billing.api-key");
-  });
-
-  test("colon-form keys are still required with treatDotFormAsKey (no regression for the normal path)", () => {
-    const screen: ConfigEditScreenDefinition = {
-      ...configScreen,
-      fieldLabels: { apiKey: "billing:override.apiKey" },
-      layout: { sections: [{ title: "billing:section.basics", fields: ["apiKey"] }] },
-    };
-    const keys = requiredKeysFromScreen("config", screen, { treatDotFormAsKey: true });
-    expect(keys).toContain("billing:override.apiKey");
-    expect(keys).toContain("billing:section.basics");
-  });
 
   test("nav label: dot-form is dropped by default, treatDotFormAsKey surfaces it", () => {
     const nav = { id: "billing-tenant", label: "billing.settings" };
     expect(requiredKeysFromNav(nav)).not.toContain("billing.settings");
     expect(requiredKeysFromNav(nav, { treatDotFormAsKey: true })).toContain("billing.settings");
   });
-});
-
-// A hand-written dot-form label ("sessions.list.col.id") is
-// indistinguishable from literal display text ("actions.open") — isI18nKey
-// only recognizes it once the author marks it explicitly via i18nKey().
-describe("dot-form label opt-in", () => {
-  test("unmarked dot-form label is not required (regression guard for literal display text)", () => {
-    const screen: EntityListScreenDefinition = {
-      id: "fw2313-list",
-      type: "entityList",
-      entity: "widget",
-      columns: ["name"],
-      rowActions: [
-        {
-          id: "open",
-          label: "actions.open",
-          handler: "fw2313:write:widget:open",
-        },
-      ],
-    };
-    const keys = requiredKeysFromScreen("fw2313", screen);
-    expect(keys).not.toContain("actions.open");
-  });
-
-  test("i18nKey()-marked dot-form label is required", () => {
-    const screen: EntityListScreenDefinition = {
-      id: "fw2313-list",
-      type: "entityList",
-      entity: "widget",
-      columns: ["name"],
-      rowActions: [
-        {
-          id: "open",
-          label: i18nKey("fw2313.optin.col.alpha"),
-          handler: "fw2313:write:widget:open",
-        },
-      ],
-    };
-    const keys = requiredKeysFromScreen("fw2313", screen);
-    expect(keys).toContain("fw2313.optin.col.alpha");
-  });
 
   test("i18nKey()-marked nav label is required", () => {
     const nav = { id: "fw2313-nav", label: i18nKey("fw2313.optin.nav.beta") };
     expect(requiredKeysFromNav(nav)).toContain("fw2313.optin.nav.beta");
-  });
-});
-
-describe("requiredKeysFromScreen reads section.groups", () => {
-  test("entityEdit: group fields and group titles, override honored", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "component-edit",
-      type: "entityEdit",
-      entity: "component",
-      fieldLabels: { name: "publicstatus:override.name" },
-      layout: {
-        sections: [
-          {
-            title: "publicstatus:section.basics",
-            groups: [
-              { title: "publicstatus:group.identity", fields: ["name"] },
-              { title: "publicstatus:group.state", fields: [{ field: "status" }] },
-            ],
-          },
-        ],
-      },
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain("publicstatus:section.basics");
-    expect(keys).toContain("publicstatus:group.identity");
-    expect(keys).toContain("publicstatus:group.state");
-    expect(keys).toContain("publicstatus:override.name");
-    expect(keys).not.toContain(fieldLabelKey("publicstatus", "component", "name"));
-    expect(keys).toContain(fieldLabelKey("publicstatus", "component", "status"));
-  });
-
-  test("entityEdit: a section with fields AND groups yields the union of both", () => {
-    const screen: EntityEditScreenDefinition = {
-      id: "component-edit",
-      type: "entityEdit",
-      entity: "component",
-      layout: {
-        sections: [
-          {
-            fields: ["name"],
-            groups: [{ title: "publicstatus:group.state", fields: ["status"] }],
-          },
-        ],
-      },
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain(fieldLabelKey("publicstatus", "component", "name"));
-    expect(keys).toContain(fieldLabelKey("publicstatus", "component", "status"));
-  });
-
-  test("actionForm: group fields and group titles", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "incident-open-form",
-      type: "actionForm",
-      handler: "publicstatus:write:incident:open",
-      fields: { title: { type: "text" }, note: { type: "text" } },
-      fieldLabels: { title: "publicstatus:override.title" },
-      layout: {
-        sections: [
-          {
-            groups: [{ title: "publicstatus:group.body", fields: ["title", "note"] }],
-          },
-        ],
-      },
-    });
-    expect(keys).toContain("publicstatus:group.body");
-    expect(keys).toContain("publicstatus:override.title");
-    expect(keys).toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "note"));
-  });
-
-  test("secretMint: group fields and group titles in mint and confirm layout", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "token-mint",
-      type: "secretMint",
-      handler: "publicstatus:write:token:mint",
-      fields: { label: { type: "text" } },
-      layout: {
-        sections: [
-          {
-            groups: [{ title: "publicstatus:group.mint", fields: ["label"] }],
-          },
-        ],
-      },
-      reveal: { fields: [{ field: "token", label: "publicstatus:reveal.token" }] },
-      confirm: {
-        handler: "publicstatus:write:token:confirm",
-        fields: { ack: { type: "boolean" } },
-        layout: {
-          sections: [
-            {
-              groups: [{ title: "publicstatus:group.confirm", fields: ["ack"] }],
-            },
-          ],
-        },
-      },
-    });
-    expect(keys).toContain("publicstatus:group.mint");
-    expect(keys).toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "label"));
-    expect(keys).toContain("publicstatus:group.confirm");
-    expect(keys).toContain(fieldLabelKey("publicstatus", ACTION_FORM_ENTITY, "ack"));
-  });
-
-  test("configEdit: group fields and group titles, override honored", () => {
-    const screen: ConfigEditScreenDefinition = {
-      id: "settings-retention",
-      type: "configEdit",
-      scope: "tenant",
-      configKeys: {
-        days: "publicstatus:config:retentionDays",
-        mode: "publicstatus:config:mode",
-      },
-      fieldLabels: { days: "publicstatus:override.retentionDays" },
-      fields: { days: { type: "number" }, mode: { type: "text" } },
-      layout: {
-        sections: [
-          {
-            groups: [{ title: "publicstatus:group.retention", fields: ["days", "mode"] }],
-          },
-        ],
-      },
-    };
-    const keys = requiredKeysFromScreen("publicstatus", screen);
-    expect(keys).toContain("publicstatus:group.retention");
-    expect(keys).toContain("publicstatus:override.retentionDays");
-    expect(keys).toContain(fieldLabelKey("publicstatus", CONFIG_EDIT_ENTITY, "mode"));
-  });
-
-  test("configEdit: dot-form group titles need treatDotFormAsKey, like section titles", () => {
-    const screen: ConfigEditScreenDefinition = {
-      id: "settings-retention",
-      type: "configEdit",
-      scope: "tenant",
-      configKeys: { days: "publicstatus:config:retentionDays" },
-      fields: { days: { type: "number" } },
-      layout: {
-        sections: [
-          {
-            groups: [{ title: "publicstatus.group.retention", fields: ["days"] }],
-          },
-        ],
-      },
-    };
-    expect(requiredKeysFromScreen("publicstatus", screen)).not.toContain(
-      "publicstatus.group.retention",
-    );
-    expect(requiredKeysFromScreen("publicstatus", screen, { treatDotFormAsKey: true })).toContain(
-      "publicstatus.group.retention",
-    );
-  });
-
-  test("projectionDetail: group fields and group titles, override honored", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "incident-detail",
-      type: "projectionDetail",
-      query: "publicstatus:query:incident:detail",
-      fieldLabels: { severity: "publicstatus:override.severity" },
-      layout: {
-        sections: [
-          {
-            groups: [{ title: "publicstatus:group.facts", fields: ["severity", "openedAt"] }],
-          },
-        ],
-      },
-    });
-    expect(keys).toContain("publicstatus:group.facts");
-    expect(keys).toContain("publicstatus:override.severity");
-    expect(keys).toContain(fieldLabelKey("publicstatus", PROJECTION_DETAIL_ENTITY, "openedAt"));
-  });
-
-  test("projectionDetail: metric labels are required keys", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "incident-detail",
-      type: "projectionDetail",
-      query: "publicstatus:query:incident:detail",
-      metrics: [{ field: "openedAt", label: "publicstatus:metric.openedAt" }],
-      layout: { sections: [] },
-    });
-    expect(keys).toContain("publicstatus:metric.openedAt");
-  });
-
-  test("projectionDetail: writeForm sections keep the WRITE_FORM_SECTION_ENTITY namespace", () => {
-    const keys = requiredKeysFromScreen("publicstatus", {
-      id: "incident-detail",
-      type: "projectionDetail",
-      query: "publicstatus:query:incident:detail",
-      layout: {
-        sections: [
-          {
-            kind: "writeForm",
-            title: "publicstatus:section.comment",
-            handler: "publicstatus:write:incident:comment",
-            fieldDefs: { body: { type: "text" } },
-            fields: ["body"],
-          },
-        ],
-      },
-    });
-    expect(keys).toContain(fieldLabelKey("publicstatus", WRITE_FORM_SECTION_ENTITY, "body"));
-  });
-});
-
-describe("requiredKeysFromScreen — FieldTextRef byField", () => {
-  test("actionForm fieldLabels and fieldDescriptions with byField require every key plus otherwise", () => {
-    const ref = (prefix: string) => ({
-      byField: "kind",
-      keys: { domain: `shop:${prefix}.domain`, egress: `shop:${prefix}.egress` },
-      otherwise: `shop:${prefix}.other`,
-    });
-    const keys = requiredKeysFromScreen("shop", {
-      id: "set-host",
-      type: "actionForm",
-      handler: "shop:write:set-host",
-      fields: { kind: { type: "text" }, host: { type: "text" } },
-      fieldLabels: { host: ref("label") },
-      fieldDescriptions: { host: ref("hint") },
-      layout: { sections: [{ fields: ["kind", "host"] }] },
-    });
-    for (const prefix of ["label", "hint"]) {
-      expect(keys).toContain(`shop:${prefix}.domain`);
-      expect(keys).toContain(`shop:${prefix}.egress`);
-      expect(keys).toContain(`shop:${prefix}.other`);
-    }
   });
 });

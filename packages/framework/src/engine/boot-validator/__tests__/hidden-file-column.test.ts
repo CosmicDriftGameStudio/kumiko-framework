@@ -4,7 +4,7 @@ import type {
   ListColumnSpec,
   RowAction,
 } from "@cosmicdrift/kumiko-types/screen";
-import { textEntity } from "../../__tests__/boot-fixtures.ts";
+import { editScreen, listScreen, textEntity } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEntity,
@@ -16,229 +16,140 @@ import {
 import type { BootWarning } from "../boot-warning.ts";
 import { warnOnUnreachableHiddenFileColumns } from "../card-meta-overflow.ts";
 
-const entity = createEntity({
+type Options = {
+  readonly rowActions?: readonly RowAction[];
+  readonly editScreenFields?: readonly string[];
+};
+
+const marker = { personal: false, reason: "test_fixture" } as const;
+const text = createTextField(marker);
+const statement = createEntity({
   name: "statement",
+  fields: { name: text, report: createFileField(), receiptId: text },
+});
+const filed = createEntity({
+  name: "filed-document",
+  fields: { title: text, file: createFileField() },
+});
+const bundle = createEntity({ name: "bundle", fields: { title: text, files: createFilesField() } });
+const toFiled = { entity: "documents:filed-document", ...marker };
+const offer = createEntity({
+  name: "offer",
   fields: {
-    name: createTextField({ personal: false, reason: "test_fixture" }),
-    report: createFileField(),
-    receiptId: createTextField({ personal: false, reason: "test_fixture" }),
+    name: text,
+    receipt: createReferenceField({ ...toFiled, labelField: "title" }),
+    receipts: createReferenceField({ ...toFiled, multiple: true }),
+    bundle: createReferenceField({ entity: "documents:bundle", ...marker }),
+    documentId: text,
   },
 });
+const documents = defineFeature("documents", (r) => {
+  r.entity(filed);
+  r.entity(bundle);
+});
+const opener: RowAction = {
+  kind: "navigate",
+  id: "open",
+  label: "Open",
+  screen: "x",
+  rowClick: true,
+};
 
-function statementFeature(
+function warningsFor(...features: ReturnType<typeof defineFeature>[]): readonly BootWarning[] {
+  const warnings: BootWarning[] = [];
+  warnOnUnreachableHiddenFileColumns((w) => warnings.push(w), features);
+  return warnings;
+}
+
+/** Feature `<name>s` with a list screen of `entity` and, on request, an edit screen. */
+function listFeature(
+  entity: typeof statement | typeof offer,
   columns: readonly ListColumnSpec[],
-  options: {
-    readonly rowActions?: readonly RowAction[];
-    readonly editScreenFields?: readonly string[];
-  } = {},
+  { rowActions, editScreenFields }: Options,
 ) {
-  return defineFeature("statements", (r) => {
+  const { name } = entity;
+  return defineFeature(`${name}s`, (r) => {
     r.entity(entity);
-    r.screen({
-      id: "statement-list",
-      type: "entityList",
-      entity: "statement",
-      columns,
-      ...(options.rowActions !== undefined && { rowActions: options.rowActions }),
-    });
-    if (options.editScreenFields !== undefined) {
-      r.screen({
-        id: "statement-edit",
-        type: "entityEdit",
-        entity: "statement",
-        layout: { sections: [{ fields: [...options.editScreenFields] }] },
-      });
+    r.screen(listScreen(`${name}-list`, name, columns, rowActions && { rowActions }));
+    if (editScreenFields !== undefined) {
+      r.screen(editScreen(`${name}-edit`, name, editScreenFields));
     }
   });
 }
+const statementWarnings = (columns: readonly ListColumnSpec[], options: Options = {}) =>
+  warningsFor(listFeature(statement, columns, options));
+const offerWarnings = (columns: readonly ListColumnSpec[], options: Options = {}) =>
+  warningsFor(documents, listFeature(offer, columns, options));
 
-function warningsFor(feature: ReturnType<typeof statementFeature>): readonly BootWarning[] {
-  const warnings: BootWarning[] = [];
-  warnOnUnreachableHiddenFileColumns((w) => warnings.push(w), [feature]);
-  return warnings;
-}
+const hidden = (field: string) => ({ field, hideOnNarrow: true });
+const hiddenReport = ["name", hidden("report")];
+const hiddenReceipt = ["name", hidden("receipt")];
+const hiddenFileWarning = (feature: string) => [
+  expect.objectContaining({ kind: "list/hidden-file-column", feature }),
+];
 
 describe("warnOnUnreachableHiddenFileColumns", () => {
   test("a file column hidden on narrow without a row opener or detail screen warns", () => {
-    const warnings = warningsFor(
-      statementFeature(["name", { field: "report", hideOnNarrow: true }]),
-    );
-    expect(warnings).toEqual([
-      expect.objectContaining({ kind: "list/hidden-file-column", feature: "statements" }),
-    ]);
+    const warnings = statementWarnings(hiddenReport);
+    expect(warnings).toEqual(hiddenFileWarning("statements"));
     expect(warnings[0]?.message).toContain('"statement-list"');
     expect(warnings[0]?.message).toContain("report");
-  });
-
-  test("the message names the app-wide onRowClick, which the boot check cannot see", () => {
-    const warnings = warningsFor(
-      statementFeature(["name", { field: "report", hideOnNarrow: true }]),
-    );
+    // The app-wide opener is invisible to the boot check, so the message has to name it.
     expect(warnings[0]?.message).toContain("onRowClick");
   });
 
-  test("an edit screen that does not show the file field still warns", () => {
-    const warnings = warningsFor(
-      statementFeature(["name", { field: "report", hideOnNarrow: true }], {
-        editScreenFields: ["name"],
-      }),
-    );
-    expect(warnings).toHaveLength(1);
+  test.each<[string, ListColumnSpec[], Options]>([
+    ["an edit screen not showing the file field", hiddenReport, { editScreenFields: ["name"] }],
+    [
+      "a FormatSpec file column",
+      ["name", { ...hidden("receiptId"), renderer: { format: "file" } }],
+      {},
+    ],
+  ])("%s still warns", (_case, columns, options) => {
+    expect(statementWarnings(columns, options)).toHaveLength(1);
   });
 
-  test("a FormatSpec file column counts like a file field", () => {
-    const warnings = warningsFor(
-      statementFeature([
-        "name",
-        { field: "receiptId", renderer: { format: "file" }, hideOnNarrow: true },
-      ]),
-    );
-    expect(warnings).toHaveLength(1);
-  });
-
-  test("a visible file column, a rowClick action or an edit screen keeps the file reachable", () => {
-    const hidden = { field: "report", hideOnNarrow: true } as const;
-    expect(warningsFor(statementFeature(["name", "report"]))).toEqual([]);
-    expect(
-      warningsFor(
-        statementFeature(["name", hidden], {
-          rowActions: [
-            { kind: "navigate", id: "open", label: "Open", screen: "x", rowClick: true },
-          ],
-        }),
-      ),
-    ).toEqual([]);
-    expect(
-      warningsFor(statementFeature(["name", hidden], { editScreenFields: ["name", "report"] })),
-    ).toEqual([]);
+  test.each<[string, ListColumnSpec[], Options]>([
+    ["a visible file column", ["name", "report"], {}],
+    ["a rowClick action", hiddenReport, { rowActions: [opener] }],
+    ["an edit screen", hiddenReport, { editScreenFields: ["name", "report"] }],
+  ])("%s keeps the file reachable", (_case, columns, options) => {
+    expect(statementWarnings(columns, options)).toEqual([]);
   });
 });
-
-const filedDocumentEntity = createEntity({
-  name: "filed-document",
-  fields: {
-    title: createTextField({ personal: false, reason: "test_fixture" }),
-    file: createFileField(),
-  },
-});
-
-const bundleEntity = createEntity({
-  name: "bundle",
-  fields: {
-    title: createTextField({ personal: false, reason: "test_fixture" }),
-    files: createFilesField(),
-  },
-});
-
-const documentsFeature = defineFeature("documents", (r) => {
-  r.entity(filedDocumentEntity);
-  r.entity(bundleEntity);
-});
-
-const offerEntity = createEntity({
-  name: "offer",
-  fields: {
-    name: createTextField({ personal: false, reason: "test_fixture" }),
-    receipt: createReferenceField({
-      entity: "documents:filed-document",
-      labelField: "title",
-      personal: false,
-      reason: "test_fixture",
-    }),
-    receipts: createReferenceField({
-      entity: "documents:filed-document",
-      multiple: true,
-      personal: false,
-      reason: "test_fixture",
-    }),
-    bundle: createReferenceField({
-      entity: "documents:bundle",
-      personal: false,
-      reason: "test_fixture",
-    }),
-    documentId: createTextField({ personal: false, reason: "test_fixture" }),
-  },
-});
-
-function offerWarnings(
-  columns: readonly ListColumnSpec[],
-  options: {
-    readonly rowActions?: readonly RowAction[];
-    readonly editScreenFields?: readonly string[];
-  } = {},
-): readonly BootWarning[] {
-  const offerFeature = defineFeature("offers", (r) => {
-    r.entity(offerEntity);
-    r.screen({
-      id: "offer-list",
-      type: "entityList",
-      entity: "offer",
-      columns,
-      ...(options.rowActions !== undefined && { rowActions: options.rowActions }),
-    });
-    if (options.editScreenFields !== undefined) {
-      r.screen({
-        id: "offer-edit",
-        type: "entityEdit",
-        entity: "offer",
-        layout: { sections: [{ fields: [...options.editScreenFields] }] },
-      });
-    }
-  });
-  const warnings: BootWarning[] = [];
-  warnOnUnreachableHiddenFileColumns((w) => warnings.push(w), [documentsFeature, offerFeature]);
-  return warnings;
-}
 
 describe("warnOnUnreachableHiddenFileColumns on reference columns", () => {
-  test("a hidden reference to an entity with one file field warns, its cell links that file", () => {
-    const warnings = offerWarnings(["name", { field: "receipt", hideOnNarrow: true }]);
-    expect(warnings).toEqual([
-      expect.objectContaining({ kind: "list/hidden-file-column", feature: "offers" }),
-    ]);
+  test("a hidden reference to an entity with one file field warns, its cell links the file", () => {
+    const warnings = offerWarnings(hiddenReceipt);
+    expect(warnings).toEqual(hiddenFileWarning("offers"));
     expect(warnings[0]?.message).toContain("receipt");
   });
 
   test("a declared refEntity on a text column counts like a stored reference", () => {
-    const warnings = offerWarnings([
-      "name",
-      { field: "documentId", refEntity: "documents:filed-document", hideOnNarrow: true },
-    ]);
-    expect(warnings).toHaveLength(1);
+    const column = { ...hidden("documentId"), refEntity: "documents:filed-document" };
+    expect(offerWarnings(["name", column])).toHaveLength(1);
   });
 
   test("a row opener keeps the referenced file reachable", () => {
-    expect(
-      offerWarnings(["name", { field: "receipt", hideOnNarrow: true }], {
-        rowActions: [{ kind: "navigate", id: "open", label: "Open", screen: "x", rowClick: true }],
-      }),
-    ).toEqual([]);
+    expect(offerWarnings(hiddenReceipt, { rowActions: [opener] })).toEqual([]);
   });
 
-  test("an edit screen showing the reference still warns, its form shows the picker, not the file", () => {
-    const warnings = offerWarnings(["name", { field: "receipt", hideOnNarrow: true }], {
-      editScreenFields: ["name", "receipt"],
-    });
-    expect(warnings).toHaveLength(1);
+  test("an edit screen showing the reference still warns, its form shows the picker only", () => {
+    const options = { editScreenFields: ["name", "receipt"] };
+    expect(offerWarnings(hiddenReceipt, options)).toHaveLength(1);
   });
 
   test("references whose cell shows text only never warn", () => {
-    expect(
-      offerWarnings([
-        "name",
-        { field: "receipts", hideOnNarrow: true },
-        { field: "bundle", hideOnNarrow: true },
-      ]),
-    ).toEqual([]);
+    expect(offerWarnings(["name", hidden("receipts"), hidden("bundle")])).toEqual([]);
   });
 });
 
-function relatedListWarnings(
-  screenType: "projectionDetail" | "entityEdit",
-  section: Pick<EditRelatedListSection, "columns" | "entity" | "rowClick" | "rowActions">,
-): readonly BootWarning[] {
-  const detailFeature = defineFeature("offers", (r) => {
-    r.entity(offerEntity);
+type ScreenType = "projectionDetail" | "entityEdit";
+type Section = Pick<EditRelatedListSection, "columns" | "entity" | "rowClick" | "rowActions">;
+
+function relatedListWarnings(section: Section, screenType: ScreenType = "projectionDetail") {
+  const feature = defineFeature("offers", (r) => {
+    r.entity(offer);
     r.entity(textEntity("job", ["name"]));
     const quotes: EditRelatedListSection = {
       id: "quotes",
@@ -266,52 +177,32 @@ function relatedListWarnings(
       });
     }
   });
-  const warnings: BootWarning[] = [];
-  warnOnUnreachableHiddenFileColumns((w) => warnings.push(w), [documentsFeature, detailFeature]);
-  return warnings;
+  return warningsFor(documents, feature);
 }
 
 describe("warnOnUnreachableHiddenFileColumns on relatedList sections", () => {
-  const hiddenReceipt = ["name", { field: "receipt", hideOnNarrow: true }] as const;
+  const offers = { entity: "offers:offer", columns: hiddenReceipt };
 
   test.each(["projectionDetail", "entityEdit"] as const)(
     "a hidden reference column in a %s relatedList without a row opener warns",
     (type) => {
-      const warnings = relatedListWarnings(type, {
-        entity: "offers:offer",
-        columns: hiddenReceipt,
-      });
-      expect(warnings).toEqual([
-        expect.objectContaining({ kind: "list/hidden-file-column", feature: "offers" }),
-      ]);
+      const warnings = relatedListWarnings(offers, type);
+      expect(warnings).toEqual(hiddenFileWarning("offers"));
       expect(warnings[0]?.message).toContain('section "Quotes"');
       expect(warnings[0]?.message).toContain("receipt");
     },
   );
 
   test("a hidden file column of the section entity warns", () => {
-    expect(
-      relatedListWarnings("projectionDetail", {
-        entity: "documents:filed-document",
-        columns: ["title", { field: "file", hideOnNarrow: true }],
-      }),
-    ).toHaveLength(1);
+    const columns = ["title", hidden("file")];
+    const section = { entity: "documents:filed-document", columns };
+    expect(relatedListWarnings(section)).toHaveLength(1);
   });
 
-  test("a section rowClick or a rowClick action keeps the file reachable", () => {
-    expect(
-      relatedListWarnings("projectionDetail", {
-        entity: "offers:offer",
-        columns: hiddenReceipt,
-        rowClick: { entity: "offers:offer" },
-      }),
-    ).toEqual([]);
-    expect(
-      relatedListWarnings("projectionDetail", {
-        entity: "offers:offer",
-        columns: hiddenReceipt,
-        rowActions: [{ kind: "navigate", id: "open", label: "Open", screen: "x", rowClick: true }],
-      }),
-    ).toEqual([]);
+  test.each<[string, Partial<Section>]>([
+    ["a section rowClick", { rowClick: { entity: "offers:offer" } }],
+    ["a rowClick action", { rowActions: [opener] }],
+  ])("%s keeps the file reachable", (_case, extra) => {
+    expect(relatedListWarnings({ ...offers, ...extra })).toEqual([]);
   });
 });

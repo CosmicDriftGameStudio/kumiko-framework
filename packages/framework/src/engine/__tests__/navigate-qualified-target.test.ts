@@ -18,63 +18,52 @@ const targetFeature = defineFeature("fleet", (r) => {
   });
 });
 
-function metricFeature(navigate: { screen: string; tab?: string }) {
-  return defineFeature("dash", (r) => {
-    r.queryHandler(stubQuery("summary", { result: { name: "x" } }));
-    r.screen({
-      id: "summary",
-      type: "projectionDetail",
-      query: "dash:query:summary",
-      layout: { sections: [{ title: "Summary", fields: ["name"] }] },
-      metrics: [{ field: "name", label: "dash.metrics.name", navigate }],
-    });
-  });
-}
+const metricBoot = (target: string, tab?: string) => () =>
+  validateBoot([
+    targetFeature,
+    defineFeature("dash", (r) => {
+      r.queryHandler(stubQuery("summary", { result: { name: "x" } }));
+      r.screen({
+        id: "summary",
+        type: "projectionDetail",
+        query: "dash:query:summary",
+        layout: { sections: [{ title: "Summary", fields: ["name"] }] },
+        metrics: [{ field: "name", label: "dash.metrics.name", navigate: { screen: target, tab } }],
+      });
+    }),
+  ]);
 
-function toolbarFeature(screen: string) {
-  return defineFeature("shop", (r) => {
-    r.entity(textEntity("product", ["name"]));
-    r.screen(
-      listScreen("product-list", "product", ["name"], {
-        toolbarActions: [{ kind: "navigate", id: "go", label: "shop.go", screen }],
-      }),
-    );
-  });
-}
+const toolbarBoot = (screen: string) => () =>
+  validateBoot([
+    targetFeature,
+    defineFeature("shop", (r) => {
+      r.entity(textEntity("product", ["name"]));
+      const toolbarActions = [{ kind: "navigate" as const, id: "go", label: "shop.go", screen }];
+      r.screen(listScreen("product-list", "product", ["name"], { toolbarActions }));
+    }),
+  ]);
 
 describe("validateBoot — fully qualified navigate targets of another feature", () => {
   test("a metric navigate with the QN of a foreign screen boots", () => {
-    expect(() =>
-      validateBoot([targetFeature, metricFeature({ screen: "fleet:screen:vehicle-detail" })]),
-    ).not.toThrow();
+    expect(metricBoot("fleet:screen:vehicle-detail")).not.toThrow();
   });
 
   test("the tab of a QN target is validated against the foreign screen", () => {
-    expect(() =>
-      validateBoot([
-        targetFeature,
-        metricFeature({ screen: "fleet:screen:vehicle-detail", tab: "channels" }),
-      ]),
-    ).not.toThrow();
-    expect(() =>
-      validateBoot([
-        targetFeature,
-        metricFeature({ screen: "fleet:screen:vehicle-detail", tab: "unknown" }),
-      ]),
-    ).toThrow(/navigates to tab "unknown", which is not a section id on target screen/);
+    expect(metricBoot("fleet:screen:vehicle-detail", "channels")).not.toThrow();
+    expect(metricBoot("fleet:screen:vehicle-detail", "unknown")).toThrow(
+      /navigates to tab "unknown", which is not a section id on target screen/,
+    );
   });
 
   test("an unknown QN target is still rejected", () => {
-    expect(() =>
-      validateBoot([targetFeature, metricFeature({ screen: "fleet:screen:ghost" })]),
-    ).toThrow(/navigate-target "fleet:screen:ghost" does not resolve/);
+    expect(metricBoot("fleet:screen:ghost")).toThrow(
+      /navigate-target "fleet:screen:ghost" does not resolve/,
+    );
   });
 
   test("an entityList toolbar navigate accepts a foreign QN and rejects an unknown one", () => {
-    expect(() =>
-      validateBoot([targetFeature, toolbarFeature("fleet:screen:vehicle-detail")]),
-    ).not.toThrow();
-    expect(() => validateBoot([targetFeature, toolbarFeature("fleet:screen:ghost")])).toThrow(
+    expect(toolbarBoot("fleet:screen:vehicle-detail")).not.toThrow();
+    expect(toolbarBoot("fleet:screen:ghost")).toThrow(
       /navigate-target "fleet:screen:ghost" does not resolve/,
     );
   });

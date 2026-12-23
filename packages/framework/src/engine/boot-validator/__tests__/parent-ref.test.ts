@@ -5,6 +5,7 @@
 // handler on a parentRef entity must fail boot rather than leak silently.
 
 import { describe, expect, test } from "bun:test";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import * as z from "zod";
 import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
@@ -62,21 +63,24 @@ function validate(feature: FeatureDefinition, extra: readonly FeatureDefinition[
   validateParentRefs(feature, featureMapOf(feature, defaultHosts, ...extra));
 }
 
+const openAccess = {
+  access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+};
+const joinsFeature = (setup: (r: FeatureRegistrar<"joins">) => void) =>
+  defineFeature("joins", setup);
+const joinsOf = (entity: ReturnType<typeof joinEntity>) =>
+  joinsFeature((r) => {
+    r.entity(entity);
+  });
+const idSchema = z.object({ id: z.uuid() });
+
 describe("validateParentRefs", () => {
   test("accepts a parentRef whose fields exist and whose list/detail are convention handlers", () => {
     const entity = joinEntity(validRef);
-    const feature = defineFeature("joins", (r) => {
+    const feature = joinsFeature((r) => {
       r.entity(entity);
-      r.queryHandler(
-        defineEntityListHandler("join", entity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
-      r.queryHandler(
-        defineEntityDetailHandler("join", entity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
+      r.queryHandler(defineEntityListHandler("join", entity, openAccess));
+      r.queryHandler(defineEntityDetailHandler("join", entity, openAccess));
     });
     expect(() => validate(feature)).not.toThrow();
   });
@@ -89,34 +93,30 @@ describe("validateParentRefs", () => {
     expect(() => validate(feature)).not.toThrow();
   });
 
-  test("rejects an entityTypeField that is not a declared field", () => {
-    const feature = defineFeature("joins", (r) => {
-      r.entity(joinEntity({ ...validRef, entityTypeField: "nope" }));
-    });
-    expect(() => validate(feature)).toThrow(/entityTypeField references "nope"/);
-  });
-
-  test("rejects an entityIdField that is not a declared field", () => {
-    const feature = defineFeature("joins", (r) => {
-      r.entity(joinEntity({ ...validRef, entityIdField: "nope" }));
-    });
-    expect(() => validate(feature)).toThrow(/entityIdField references "nope"/);
-  });
-
-  test("rejects an empty allowedTypes", () => {
-    const feature = defineFeature("joins", (r) => {
-      r.entity(joinEntity({ ...validRef, allowedTypes: [] }));
-    });
-    expect(() => validate(feature)).toThrow(
+  test.each<[string, Partial<Parameters<typeof joinEntity>[0]>, RegExp]>([
+    [
+      "an entityTypeField that is not a declared field",
+      { entityTypeField: "nope" },
+      /entityTypeField references "nope"/,
+    ],
+    [
+      "an entityIdField that is not a declared field",
+      { entityIdField: "nope" },
+      /entityIdField references "nope"/,
+    ],
+    [
+      "an empty allowedTypes",
+      { allowedTypes: [] },
       /parent-ref\/allowed-types-empty|allowedTypes is empty/,
-    );
-  });
-
-  test("rejects an allowedTypes entry that names no registered entity", () => {
-    const feature = defineFeature("joins", (r) => {
-      r.entity(joinEntity({ ...validRef, allowedTypes: ["ghost"] }));
-    });
-    expect(() => validate(feature)).toThrow(/names "ghost"/);
+    ],
+    [
+      "an allowedTypes entry naming no registered entity",
+      { allowedTypes: ["ghost"] },
+      /names "ghost"/,
+    ],
+  ])("rejects %s", (_case, override, message) => {
+    const feature = joinsOf(joinEntity({ ...validRef, ...override }));
+    expect(() => validate(feature)).toThrow(message);
   });
 
   test("accepts an allowedTypes entry registered by another feature", () => {
@@ -124,13 +124,9 @@ describe("validateParentRefs", () => {
       r.entity({ ...hostEntity, name: "foreign-host" });
     });
     const entity = joinEntity({ ...validRef, allowedTypes: ["foreign-host"] });
-    const feature = defineFeature("joins", (r) => {
+    const feature = joinsFeature((r) => {
       r.entity(entity);
-      r.queryHandler(
-        defineEntityListHandler("join", entity, {
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-      );
+      r.queryHandler(defineEntityListHandler("join", entity, openAccess));
     });
     expect(() => validate(feature, [hosts])).not.toThrow();
   });
@@ -139,66 +135,48 @@ describe("validateParentRefs", () => {
     const others = defineFeature("others", (r) => {
       r.entity({ ...joinEntity(validRef), name: "other" });
     });
-    const feature = defineFeature("joins", (r) => {
-      r.entity(joinEntity({ ...validRef, allowedTypes: ["other"] }));
-    });
+    const feature = joinsOf(joinEntity({ ...validRef, allowedTypes: ["other"] }));
     expect(() => validate(feature, [others])).toThrow(/itself declares a parentRef/);
   });
 
-  test("rejects a hand-written list handler, which would bypass the read gate", () => {
-    const feature = defineFeature("joins", (r) => {
+  test.each<["list" | "detail", Parameters<typeof stubQuery>[1]]>([
+    ["list", undefined],
+    ["detail", { schema: idSchema, result: null }],
+  ])("rejects a hand-written %s handler, which would bypass the read gate", (verb, stub) => {
+    const feature = joinsFeature((r) => {
       r.entity(joinEntity(validRef));
-      r.queryHandler(stubQuery("join:list"));
+      r.queryHandler(stubQuery(`join:${verb}`, stub));
     });
-    expect(() => validate(feature)).toThrow(/join:list/);
-  });
-
-  test("rejects a hand-written detail handler too", () => {
-    const feature = defineFeature("joins", (r) => {
-      r.entity(joinEntity(validRef));
-      r.queryHandler(
-        stubQuery("join:detail", { schema: z.object({ id: z.uuid() }), result: null }),
-      );
-    });
-    expect(() => validate(feature)).toThrow(/join:detail/);
+    expect(() => validate(feature)).toThrow(new RegExp(`join:${verb}`));
   });
 
   test("registering no list/detail handler at all is allowed", () => {
-    const feature = defineFeature("joins", (r) => {
-      r.entity(joinEntity(validRef));
-    });
-    expect(() => validate(feature)).not.toThrow();
+    expect(() => validate(joinsOf(joinEntity(validRef)))).not.toThrow();
   });
 
-  for (const verb of ["update", "delete", "restore"] as const) {
-    test(`rejects a hand-written ${verb} handler, which would bypass the parent visibility gate`, () => {
-      const feature = defineFeature("joins", (r) => {
+  test.each<["update" | "delete" | "restore"]>([["update"], ["delete"], ["restore"]])(
+    "rejects a hand-written %s handler, which would bypass the parent visibility gate",
+    (verb) => {
+      const feature = joinsFeature((r) => {
         r.entity(joinEntity(validRef));
-        r.writeHandler(stubWrite(`join:${verb}`, { schema: z.object({ id: z.uuid() }) }));
+        r.writeHandler(stubWrite(`join:${verb}`, { schema: idSchema }));
       });
       expect(() => validate(feature)).toThrow(new RegExp(`join:${verb}.*parentVisibilityFor`));
-    });
-  }
+    },
+  );
 
   test("accepts update/delete/restore registered through defineEntityWriteHandler", () => {
     const entity = createEntity({
       name: "join",
       table: "read_joins_soft",
       softDelete: true,
-      fields: {
-        entityType: textField(),
-        entityId: textField(),
-      },
+      fields: { entityType: textField(), entityId: textField() },
       parentRef: validRef,
     });
-    const feature = defineFeature("joins", (r) => {
+    const feature = joinsFeature((r) => {
       r.entity(entity);
       for (const verb of ["update", "delete", "restore"] as const) {
-        r.writeHandler(
-          defineEntityWriteHandler(`join:${verb}`, entity, {
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          }),
-        );
+        r.writeHandler(defineEntityWriteHandler(`join:${verb}`, entity, openAccess));
       }
     });
     expect(() => validate(feature)).not.toThrow();

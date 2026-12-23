@@ -1,7 +1,6 @@
-// Pipeline-engine unit tests — defineWriteHandler({ perform: stepsPipeline(...) })
-// boundary, run-pipeline runner contract, defineStep registry guards.
-// Sub-step-builders (branch, forEach) live in pipeline-sub-pipelines.test.ts;
-// boot-validator in validate-projection-allowlist.test.ts.
+// Pipeline-engine unit tests: the perform boundary, the runner contract, defineStep guards.
+// branch/forEach live in pipeline-sub-pipelines.test.ts, the boot-validator part in
+// validate-projection-allowlist.test.ts.
 
 import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -14,12 +13,28 @@ import { stepsPipeline } from "../pipeline.ts";
 import type { WriteEvent } from "../types/handlers.ts";
 import { buildMinimalCtx } from "./_pipeline-test-utils.ts";
 
+const access = { roles: ["User"] };
+type Empty = Record<string, never>;
+
+function invoke<TPayload, TResult>(
+  def: {
+    readonly name: string;
+    readonly handler: (
+      event: WriteEvent<TPayload>,
+      ctx: ReturnType<typeof buildMinimalCtx>,
+    ) => TResult;
+  },
+  payload: TPayload,
+): TResult {
+  return def.handler({ type: def.name, payload, user: TestUsers.admin }, buildMinimalCtx());
+}
+
 describe("pipeline engine (return / compute / registry guards)", () => {
-  it("compiles a perform-block into a callable handler that returns the resolver's WriteResult", async () => {
+  it("compiles a perform-block into a handler returning the resolver's WriteResult", async () => {
     const handlerDef = defineWriteHandler({
       name: "demo:noop",
       schema: z.object({ greeting: z.string() }),
-      access: { roles: ["User"] },
+      access,
       perform: stepsPipeline<{ greeting: string }, { echoed: string }>(({ event, r }) => [
         r.step.return(() => ({
           isSuccess: true as const,
@@ -31,42 +46,28 @@ describe("pipeline engine (return / compute / registry guards)", () => {
     expect(typeof handlerDef.handler).toBe("function");
     expect(handlerDef.perform).toBeDefined();
     expect(handlerDef.perform?.__kind).toBe("pipeline");
-
-    const event: WriteEvent<{ greeting: string }> = {
-      type: "demo:noop",
-      payload: { greeting: "hello" },
-      user: TestUsers.admin,
-    };
-
-    const result = await handlerDef.handler(event, buildMinimalCtx());
-    expect(result.isSuccess).toBe(true);
-    if (result.isSuccess) {
-      expect(result.data).toEqual({ echoed: "hello" });
-    }
+    const result = await invoke(handlerDef, { greeting: "hello" });
+    expect(result).toEqual({ isSuccess: true, data: { echoed: "hello" } });
   });
 
   it("supports a static (non-resolver) WriteResult passed to r.step.return", async () => {
     const handlerDef = defineWriteHandler({
       name: "demo:static",
       schema: z.object({}),
-      access: { roles: ["User"] },
-      perform: stepsPipeline<Record<string, never>, { ok: boolean }>(({ r }) => [
+      access,
+      perform: stepsPipeline<Empty, { ok: boolean }>(({ r }) => [
         r.step.return({ isSuccess: true as const, data: { ok: true } }),
       ]),
     });
 
-    const result = await handlerDef.handler(
-      { type: "demo:static", payload: {}, user: TestUsers.admin },
-      buildMinimalCtx(),
-    );
-    expect(result).toEqual({ isSuccess: true, data: { ok: true } });
+    expect(await invoke(handlerDef, {})).toEqual({ isSuccess: true, data: { ok: true } });
   });
 
   it("preserves the free-form handler path unchanged", async () => {
     const handlerDef = defineWriteHandler({
       name: "demo:freeform",
       schema: z.object({ n: z.number() }),
-      access: { roles: ["User"] },
+      access,
       handler: async (event) => ({
         isSuccess: true as const,
         data: { doubled: event.payload.n * 2 },
@@ -74,58 +75,38 @@ describe("pipeline engine (return / compute / registry guards)", () => {
     });
 
     expect(handlerDef.perform).toBeUndefined();
-
-    const result = await handlerDef.handler(
-      { type: "demo:freeform", payload: { n: 21 }, user: TestUsers.admin },
-      buildMinimalCtx(),
-    );
-    expect(result.isSuccess).toBe(true);
-    if (result.isSuccess) {
-      expect(result.data).toEqual({ doubled: 42 });
-    }
+    const result = await invoke(handlerDef, { n: 21 });
+    expect(result).toEqual({ isSuccess: true, data: { doubled: 42 } });
   });
 
   it("surfaces an explicit error when a pipeline ends without r.step.return", async () => {
     const handlerDef = defineWriteHandler({
       name: "demo:no-return",
       schema: z.object({}),
-      access: { roles: ["User"] },
-      perform: stepsPipeline<Record<string, never>, never>(() => []),
+      access,
+      perform: stepsPipeline<Empty, never>(() => []),
     });
 
-    await expect(
-      handlerDef.handler(
-        { type: "demo:no-return", payload: {}, user: TestUsers.admin },
-        buildMinimalCtx(),
-      ),
-    ).rejects.toThrow(/r\.step\.return/);
+    await expect(invoke(handlerDef, {})).rejects.toThrow(/r\.step\.return/);
   });
 
   it("threads compute results into subsequent step resolvers via steps.<name>", async () => {
     const handlerDef = defineWriteHandler({
       name: "demo:thread",
       schema: z.object({ base: z.number() }),
-      access: { roles: ["User"] },
+      access,
       perform: stepsPipeline<{ base: number }, { sum: number }>(({ event, r }) => [
         r.step.compute("offset", () => 10),
         r.step.compute("doubledBase", () => event.payload.base * 2),
         r.step.return(({ steps }) => ({
           isSuccess: true as const,
-          data: {
-            sum: (steps["offset"] as number) + (steps["doubledBase"] as number),
-          },
+          data: { sum: (steps["offset"] as number) + (steps["doubledBase"] as number) },
         })),
       ]),
     });
 
-    const result = await handlerDef.handler(
-      { type: "demo:thread", payload: { base: 5 }, user: TestUsers.admin },
-      buildMinimalCtx(),
-    );
-    expect(result.isSuccess).toBe(true);
-    if (result.isSuccess) {
-      expect(result.data).toEqual({ sum: 20 });
-    }
+    const result = await invoke(handlerDef, { base: 5 });
+    expect(result).toEqual({ isSuccess: true, data: { sum: 20 } });
   });
 
   it("re-evaluates compute resolvers per pipeline run (not at build time)", async () => {
@@ -133,8 +114,8 @@ describe("pipeline engine (return / compute / registry guards)", () => {
     const handlerDef = defineWriteHandler({
       name: "demo:fresh",
       schema: z.object({}),
-      access: { roles: ["User"] },
-      perform: stepsPipeline<Record<string, never>, { tick: number }>(({ r }) => [
+      access,
+      perform: stepsPipeline<Empty, { tick: number }>(({ r }) => [
         r.step.compute("tick", () => ++counter),
         r.step.return(({ steps }) => ({
           isSuccess: true as const,
@@ -143,55 +124,34 @@ describe("pipeline engine (return / compute / registry guards)", () => {
       ]),
     });
 
-    const a = await handlerDef.handler(
-      { type: "demo:fresh", payload: {}, user: TestUsers.admin },
-      buildMinimalCtx(),
-    );
-    const b = await handlerDef.handler(
-      { type: "demo:fresh", payload: {}, user: TestUsers.admin },
-      buildMinimalCtx(),
-    );
-    if (a.isSuccess && b.isSuccess) {
-      expect(a.data.tick).toBe(1);
-      expect(b.data.tick).toBe(2);
-    }
+    const first = await invoke(handlerDef, {});
+    const second = await invoke(handlerDef, {});
+    expect(first).toEqual({ isSuccess: true, data: { tick: 1 } });
+    expect(second).toEqual({ isSuccess: true, data: { tick: 2 } });
   });
 
   it("rejects a step with an unknown kind at runtime", async () => {
     const handlerDef = defineWriteHandler({
       name: "demo:unknown-kind",
       schema: z.object({}),
-      access: { roles: ["User"] },
-      perform: stepsPipeline<Record<string, never>, never>(() => [
-        // Hand-crafted instance with a kind that's never been registered —
-        // simulates a typo in a future step-builder factory.
-        { kind: "this-step-does-not-exist", args: {} },
-      ]),
+      access,
+      // A never-registered kind simulates a typo in a future step-builder factory.
+      perform: stepsPipeline<Empty, never>(() => [{ kind: "this-step-does-not-exist", args: {} }]),
     });
 
-    await expect(
-      handlerDef.handler(
-        { type: "demo:unknown-kind", payload: {}, user: TestUsers.admin },
-        buildMinimalCtx(),
-      ),
-    ).rejects.toThrow(/Unknown step kind "this-step-does-not-exist"/);
+    await expect(invoke(handlerDef, {})).rejects.toThrow(
+      /Unknown step kind "this-step-does-not-exist"/,
+    );
   });
 
   it("defineWriteHandler throws a clear runtime error when both handler+perform are set", () => {
-    // Type-system rejects this via discriminated union (handler?: never /
-    // perform?: never), but the error message ('Type X not assignable to
-    // undefined') is opaque. The runtime guard fires regardless of how
-    // the type-error was bypassed (any-cast, generated code, JS-call) and
-    // names BOTH fields explicitly.
-    // Deliberately bypass the discriminated union via `as never` so the
-    // runtime guard is what's under test (the type-system path already
-    // rejects the conflict).
+    // `as unknown as` bypasses the discriminated union so the runtime guard is under test.
     const conflictingDef = {
       name: "demo:both",
       schema: z.object({}),
-      access: { roles: ["User"] },
+      access,
       handler: async () => ({ isSuccess: true as const, data: {} }),
-      perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
+      perform: stepsPipeline<Empty, { ok: true }>(({ r }) => [
         r.step.return({ isSuccess: true as const, data: { ok: true } }),
       ]),
     } as unknown as Parameters<typeof defineWriteHandler>[0];
@@ -201,31 +161,27 @@ describe("pipeline engine (return / compute / registry guards)", () => {
   });
 
   it("defineStep throws when the same kind is registered with a different definition", () => {
-    // Unique-per-run kind so this test is safe under vitest --watch
-    // (where the file may re-execute in the same process). Without the
-    // unique-kind, the first defineStep call on the second run would
-    // already throw against the registration left from the first run.
+    // Unique per run: a re-executed file in the same process must not hit its own registration.
     const kind = `test-only:duplicate-guard:${randomUUID()}`;
-
     defineStep({ kind, run: () => undefined });
-
     expect(() => defineStep({ kind, run: () => "different" })).toThrow(/already registered/);
   });
 
-  it("rejects a return step whose resolver yields something that is not a WriteResult", async () => {
-    const handlerDef = defineWriteHandler({
-      name: "demo:bad-return",
+  // JSON.parse yields an untyped value, standing in for a JS caller that skipped the types.
+  const returning = (name: string, json: string) =>
+    defineWriteHandler({
+      name,
       schema: z.object({}),
-      access: { roles: ["User"] },
-      perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-        // JSON.parse yields an untyped value, which stands in for a JS caller that skipped the types.
-        r.step.return(() => JSON.parse('{"id":1}')),
+      access,
+      perform: stepsPipeline<Empty, { ok: true }>(({ r }) => [
+        r.step.return(() => JSON.parse(json)),
       ]),
     });
 
-    const failure = await handlerDef
-      .handler({ type: "demo:bad-return", payload: {}, user: TestUsers.admin }, buildMinimalCtx())
-      .catch((e: unknown) => e);
+  it("rejects a return step whose resolver yields a non-WriteResult", async () => {
+    const failure = await invoke(returning("demo:bad-return", '{"id":1}'), {}).catch(
+      (e: unknown) => e,
+    );
 
     expect(failure).toBeInstanceOf(InternalError);
     expect(failure).toMatchObject({
@@ -236,20 +192,8 @@ describe("pipeline engine (return / compute / registry guards)", () => {
   });
 
   it("accepts a return step whose resolver yields a failure WriteResult", async () => {
-    const handlerDef = defineWriteHandler({
-      name: "demo:failure-return",
-      schema: z.object({}),
-      access: { roles: ["User"] },
-      perform: stepsPipeline<Record<string, never>, { ok: true }>(({ r }) => [
-        r.step.return(() => JSON.parse('{"isSuccess":false,"error":{"code":"x"}}')),
-      ]),
-    });
-
-    const result = await handlerDef.handler(
-      { type: "demo:failure-return", payload: {}, user: TestUsers.admin },
-      buildMinimalCtx(),
-    );
-
+    const json = '{"isSuccess":false,"error":{"code":"x"}}';
+    const result = await invoke(returning("demo:failure-return", json), {});
     expect(result.isSuccess).toBe(false);
   });
 });

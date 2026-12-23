@@ -58,79 +58,73 @@ function listFeature(options: ListFeatureOptions) {
 const URGENCY_OPTION = { field: "urgency", dir: "desc", label: "shop:sort:urgency" };
 const SUMMARY_QUERY = "shop:query:order:summary";
 
+const SORT_RULE = "list/sort-option-not-sortable";
+const HIDDEN_OPTION = { field: "hidden", dir: "asc", label: "shop:sort:hidden" };
+
 describe("projectionList sortOptions", () => {
-  test("a query that sorts and lists the field boots", () => {
-    const ids = ruleIdsOf([listFeature({ screen: { sortOptions: [URGENCY_OPTION] } })]);
-    expect(ids).not.toContain("list/sort-option-not-sortable");
+  test.each<[string, ListFeatureOptions]>([
+    ["a query that sorts and lists the field boots", { screen: { sortOptions: [URGENCY_OPTION] } }],
+    [
+      "a field the query sorts by needs no column of its own",
+      { screen: { sortOptions: [HIDDEN_OPTION] } },
+    ],
+  ])("%s", (_case, options) => {
+    expect(ruleIdsOf([listFeature(options)])).not.toContain(SORT_RULE);
   });
 
-  test("a query without sort and sortDirection is list/sort-option-not-sortable", () => {
+  test(`a query without sort and sortDirection is ${SORT_RULE}`, () => {
     const feature = listFeature({
       listSchema: z.object({}),
       screen: { sortOptions: [URGENCY_OPTION], defaultSort: undefined },
     });
-    expect(ruleIdsOf([feature])).toContain("list/sort-option-not-sortable");
-  });
-
-  test("a field the query sorts by needs no column of its own", () => {
-    const feature = listFeature({
-      screen: { sortOptions: [{ field: "hidden", dir: "asc", label: "shop:sort:hidden" }] },
-    });
-    expect(ruleIdsOf([feature])).not.toContain("list/sort-option-not-sortable");
+    expect(ruleIdsOf([feature])).toContain(SORT_RULE);
   });
 });
 
 describe("table.summaryRow", () => {
   const withNamedFilter = { namedFilters: [{ id: "open", label: "shop:filter:open" }] };
+  const summaryRow = (query: string) => ({ table: { summaryRow: { query } } });
 
   test("a registered query that accepts the list keys boots", () => {
     const feature = listFeature({
       summarySchema: z.object({ namedFilter: z.string().optional() }),
-      screen: { ...withNamedFilter, table: { summaryRow: { query: SUMMARY_QUERY } } },
+      screen: { ...withNamedFilter, ...summaryRow(SUMMARY_QUERY) },
     });
     const ids = ruleIdsOf([feature]);
     expect(ids).not.toContain("list/summary-row-query-unknown");
     expect(ids).not.toContain("list/summary-row-query-accepts-list-keys");
   });
 
-  test("an unregistered query is list/summary-row-query-unknown", () => {
-    const feature = listFeature({
-      screen: { table: { summaryRow: { query: SUMMARY_QUERY } } },
-    });
-    expect(ruleIdsOf([feature])).toContain("list/summary-row-query-unknown");
-  });
-
-  test("a schema without the namedFilter key the list sends is list/summary-row-query-accepts-list-keys", () => {
-    const feature = listFeature({
-      summarySchema: z.object({}),
-      screen: { ...withNamedFilter, table: { summaryRow: { query: SUMMARY_QUERY } } },
-    });
-    expect(ruleIdsOf([feature])).toContain("list/summary-row-query-accepts-list-keys");
-  });
-
-  test("a summaryRow without a query is list/summary-row-shape", () => {
-    const feature = listFeature({ screen: { table: { summaryRow: { query: "" } } } });
-    expect(ruleIdsOf([feature])).toContain("list/summary-row-shape");
+  test.each<[string, ListFeatureOptions, string]>([
+    ["an unregistered query", { screen: summaryRow(SUMMARY_QUERY) }, "query-unknown"],
+    [
+      "a schema without the namedFilter key the list sends",
+      {
+        summarySchema: z.object({}),
+        screen: { ...withNamedFilter, ...summaryRow(SUMMARY_QUERY) },
+      },
+      "query-accepts-list-keys",
+    ],
+    ["a summaryRow without a query", { screen: summaryRow("") }, "shape"],
+  ])("%s is list/summary-row-%s", (_case, options, rule) => {
+    expect(ruleIdsOf([listFeature(options)])).toContain(`list/summary-row-${rule}`);
   });
 });
 
 describe("hint column width without table.resizing", () => {
-  const hint = { emptyLabel: "shop:nothing" };
+  const WIDTH_RULE = "list-table/column-width-without-resizing";
+  const column = (rest: Record<string, unknown>) =>
+    listFeature({
+      screen: { columns: [{ field: "number", label: "shop:col:number", width: 320, ...rest }] },
+    });
 
   test("a hint column may state width and minWidth", () => {
-    const feature = listFeature({
-      screen: {
-        columns: [{ field: "number", label: "shop:col:number", hint, width: 320, minWidth: 240 }],
-      },
-    });
-    expect(ruleIdsOf([feature])).not.toContain("list-table/column-width-without-resizing");
+    const feature = column({ hint: { emptyLabel: "shop:nothing" }, minWidth: 240 });
+    expect(ruleIdsOf([feature])).not.toContain(WIDTH_RULE);
   });
 
   test("any other column still needs table.resizing", () => {
-    const feature = listFeature({
-      screen: { columns: [{ field: "number", label: "shop:col:number", width: 320 }] },
-    });
-    expect(ruleIdsOf([feature])).toContain("list-table/column-width-without-resizing");
+    expect(ruleIdsOf([column({})])).toContain(WIDTH_RULE);
   });
 });
 
@@ -165,68 +159,52 @@ const STAT = {
   valueField: "total",
 };
 
+const LINK_RULE = "dashboard/panel-link-target";
+const footerLink = (screen: string, rest: Record<string, string> = {}) => ({
+  ...NOW_LIST,
+  footerLink: { label: "shop:today:all", screen, ...rest },
+});
+
 describe("dashboard list footerLink and stat-group link", () => {
   test("a footerLink to a list screen with its namedFilter boots", () => {
-    const ids = ruleIdsOf([
-      dashboardFeature([
-        {
-          ...NOW_LIST,
-          footerLink: { label: "shop:today:all", screen: "orders", namedFilter: "open" },
-        },
-      ]),
-    ]);
-    expect(ids).not.toContain("dashboard/panel-link-target");
+    const feature = dashboardFeature([footerLink("orders", { namedFilter: "open" })]);
+    expect(ruleIdsOf([feature])).not.toContain(LINK_RULE);
   });
 
-  test("a footerLink to an unknown screen is dashboard/panel-link-target", () => {
-    const ids = ruleIdsOf([
-      dashboardFeature([
-        { ...NOW_LIST, footerLink: { label: "shop:today:all", screen: "nowhere" } },
-      ]),
-    ]);
-    expect(ids).toContain("dashboard/panel-link-target");
-  });
-
-  test("a footerLink namedFilter the target does not declare is rejected", () => {
-    const ids = ruleIdsOf([
-      dashboardFeature([
-        {
-          ...NOW_LIST,
-          footerLink: { label: "shop:today:all", screen: "orders", namedFilter: "x" },
-        },
-      ]),
-    ]);
-    expect(ids).toContain("dashboard/panel-link-target");
-  });
-
-  test("a stat-group link to an unknown screen reuses the rule", () => {
-    const ids = ruleIdsOf([
-      dashboardFeature([
-        {
-          kind: "stat-group",
-          id: "inbox",
-          label: "shop:today:inbox",
-          layout: "strip",
-          link: { label: "shop:today:all", screen: "nowhere" },
-          stats: [STAT],
-        },
-      ]),
-    ]);
-    expect(ids).toContain("dashboard/panel-link-target");
+  test.each<[string, Record<string, unknown>]>([
+    ["a footerLink to an unknown screen", footerLink("nowhere")],
+    [
+      "a footerLink namedFilter the target does not declare",
+      footerLink("orders", { namedFilter: "x" }),
+    ],
+    [
+      "a stat-group link to an unknown screen",
+      {
+        kind: "stat-group",
+        id: "inbox",
+        label: "shop:today:inbox",
+        layout: "strip",
+        link: { label: "shop:today:all", screen: "nowhere" },
+        stats: [STAT],
+      },
+    ],
+  ])(`%s is ${LINK_RULE}`, (_case, panel) => {
+    expect(ruleIdsOf([dashboardFeature([panel])])).toContain(LINK_RULE);
   });
 });
 
 describe("dashboard stat navigate to a custom screen", () => {
+  const navigating = (navigate: Record<string, string>) =>
+    ruleIdsOf([dashboardFeature([{ ...STAT, navigate }])]);
+
   test("a stat may navigate to a custom screen", () => {
-    const ids = ruleIdsOf([dashboardFeature([{ ...STAT, navigate: { screen: "help" } }])]);
-    expect(ids.filter((id) => id.includes("stat-navigate"))).toEqual([]);
+    expect(navigating({ screen: "help" }).filter((id) => id.includes("stat-navigate"))).toEqual([]);
   });
 
   test("namedFilter on a custom screen target is dashboard/stat-navigate-custom-with-filter", () => {
-    const ids = ruleIdsOf([
-      dashboardFeature([{ ...STAT, navigate: { screen: "help", namedFilter: "open" } }]),
-    ]);
-    expect(ids).toContain("dashboard/stat-navigate-custom-with-filter");
+    expect(navigating({ screen: "help", namedFilter: "open" })).toContain(
+      "dashboard/stat-navigate-custom-with-filter",
+    );
   });
 });
 
@@ -262,17 +240,16 @@ describe("metrics subField", () => {
 });
 
 describe("list notice link", () => {
-  test("a link to a registered screen boots", () => {
-    const feature = listFeature({
-      screen: { notice: { text: "shop:notice", link: { label: "shop:go", screen: "orders" } } },
+  const noticeTo = (screen: string) =>
+    listFeature({
+      screen: { notice: { text: "shop:notice", link: { label: "shop:go", screen } } },
     });
-    expect(ruleIdsOf([feature])).not.toContain("dashboard/panel-link-target");
+
+  test("a link to a registered screen boots", () => {
+    expect(ruleIdsOf([noticeTo("orders")])).not.toContain("dashboard/panel-link-target");
   });
 
   test("a link to a screen that does not exist is dashboard/panel-link-target", () => {
-    const feature = listFeature({
-      screen: { notice: { text: "shop:notice", link: { label: "shop:go", screen: "nowhere" } } },
-    });
-    expect(ruleIdsOf([feature])).toContain("dashboard/panel-link-target");
+    expect(ruleIdsOf([noticeTo("nowhere")])).toContain("dashboard/panel-link-target");
   });
 });
