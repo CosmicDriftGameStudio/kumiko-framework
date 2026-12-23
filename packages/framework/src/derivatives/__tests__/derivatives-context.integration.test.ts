@@ -1,5 +1,5 @@
 // Proves ctx.services.derivatives actually arrives on BOTH context-building paths
-// this cut wires it into: the HTTP write-handler path (dispatch-shared.ts
+// this cut wires it into: the HTTP write-handler path (handler-context.ts
 // buildHandlerContext) and the job path (job-runner.ts handleJob). A unit
 // test on createDerivativesContext alone can't catch a forgotten wiring
 // point — this is that test.

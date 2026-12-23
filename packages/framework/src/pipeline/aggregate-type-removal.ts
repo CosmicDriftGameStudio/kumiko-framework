@@ -1,6 +1,5 @@
 import type { DbTx } from "@cosmicdrift/kumiko-types/db-connection";
 import type { EntityTableMeta } from "@cosmicdrift/kumiko-types/entity-table-meta-types";
-import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
 import { toKebab } from "@cosmicdrift/kumiko-types/kebab-case";
 import type { DbConnection } from "../db/connection.ts";
 import { enableEsMaintenance } from "../db/queries/es-maintenance.ts";
@@ -202,53 +201,28 @@ async function planRemoval(
   return { stats, wipedProjections: planProjections(registry, new Set(types)) };
 }
 
-async function deleteIfPresent(
-  tx: DbTx,
-  managed: ExecutorManagedRunner,
-  table: EntityTableMeta,
-  tableName: string,
-  types: readonly string[],
-): Promise<number> {
-  // Dead-letter and archive tables are created lazily, so a fresh database may not have them.
-  if (!(await tableExists(tx, tableName))) return 0;
-  return deleteMany(managed, table, { aggregateType: [...types] });
-}
-
 async function applyRemoval(
   tx: DbTx,
   plan: AggregateTypeRemovalPlan,
   types: readonly string[],
 ): Promise<AggregateTypeRemovalDeleted> {
-  const projectionRows: Record<string, number> = {};
   await enableEsMaintenance(tx);
   const managed = withExecutorManagedWrites(tx);
+  const ofRemovedTypes = { aggregateType: [...types] };
+  // Dead-letter and archive tables are created lazily, so a fresh database may not have them.
+  const deleteIfPresent = async (table: Parameters<typeof deleteMany>[1]): Promise<number> =>
+    (await tableExists(tx, tableNameOf(table))) ? deleteMany(managed, table, ofRemovedTypes) : 0;
+
+  const projectionRows: Record<string, number> = {};
   for (const { projection, table } of plan.wipedProjections) {
     projectionRows[projection] = await deleteMany(managed, table, {});
   }
   return {
-    events: await deleteMany(managed, eventsTable, { aggregateType: [...types] }),
-    snapshots: await deleteIfPresent(tx, managed, snapshotsTable, "kumiko_snapshots", types),
-    archivedStreams: await deleteIfPresent(
-      tx,
-      managed,
-      archivedStreamsTable,
-      "kumiko_archived_streams",
-      types,
-    ),
-    upcasterDeadLetters: await deleteIfPresent(
-      tx,
-      managed,
-      upcasterDeadLetterTable,
-      "kumiko_upcaster_dead_letters",
-      types,
-    ),
-    rebuildDeadLetters: await deleteIfPresent(
-      tx,
-      managed,
-      rebuildDeadLetterTable,
-      "kumiko_rebuild_dead_letters",
-      types,
-    ),
+    events: await deleteMany(managed, eventsTable, ofRemovedTypes),
+    snapshots: await deleteIfPresent(snapshotsTable),
+    archivedStreams: await deleteIfPresent(archivedStreamsTable),
+    upcasterDeadLetters: await deleteIfPresent(upcasterDeadLetterTable),
+    rebuildDeadLetters: await deleteIfPresent(rebuildDeadLetterTable),
     projectionRows,
   };
 }

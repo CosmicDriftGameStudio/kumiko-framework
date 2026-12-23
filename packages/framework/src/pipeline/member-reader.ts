@@ -14,8 +14,10 @@ import {
   resolveActiveMembershipFn,
   resolvePrincipalPlugin,
 } from "./active-membership.ts";
+import { resolveAuthClaimsFn } from "./auth-claims-context.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
+import { resolveDbSource } from "./dispatch-context-helpers.ts";
 import { executeQuery } from "./dispatch-query.ts";
-import { type DispatchContext, resolveAuthClaimsFn, resolveDbSource } from "./dispatch-shared.ts";
 import { isSystemIdentity } from "./system-identity-switch.ts";
 import { runInTxSavepoint } from "./tx-savepoint.ts";
 import { rootWriteOrigin } from "./write-origin.ts";

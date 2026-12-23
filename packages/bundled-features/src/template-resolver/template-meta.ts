@@ -1,3 +1,4 @@
+import { ownPropertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import {
   HEX_COLOR_PATTERN,
@@ -171,12 +172,7 @@ export type TemplateMetaIssue = {
 };
 
 function valueAt(raw: unknown, path: readonly PropertyKey[]): unknown {
-  let current: unknown = raw;
-  for (const key of path) {
-    if (typeof current !== "object" || current === null) return undefined;
-    current = Object.entries(current).find(([name]) => name === String(key))?.[1];
-  }
-  return current;
+  return path.reduce<unknown>((value, key) => ownPropertyOf(value, key), raw);
 }
 
 export type TemplateMetaResult =

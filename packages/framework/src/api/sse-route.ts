@@ -48,7 +48,7 @@ import { createWebSocketConnectionLimiter } from "./websocket-route.ts";
  */
 export const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
 
-// Entity events carry aggregateType in data (system-hooks.ts's SSE-broadcast
+// Entity events carry aggregateType in data (live-signal-consumer.ts's SSE-broadcast
 // consumer) — the wire frame is named after the entity so the client can
 // wire a single listener per entity instead of one per verb. Non-entity
 // events (e.g. channel-in-app:event:delivered) have no aggregateType and

@@ -69,7 +69,7 @@ function buildUncheckedSystemDb(
   // a rollback of the handler's own transaction. InternalError (not
   // AccessDeniedError) because this is a dispatch wiring fault, not a
   // tenant-access denial — mirrors the "no database connection configured"
-  // case in dispatch-shared.ts's appendDomainEvent.
+  // case in handler-context-events.ts's appendDomainEvent.
   function requireSystemOutsideTransactionDb(): TenantDb {
     if (!dbOutsideTransaction) {
       throw new InternalError({
@@ -191,7 +191,7 @@ function buildUncheckedSystemDb(
 }
 
 // Framework-private (not re-exported from db/index.ts): buildHandlerContext
-// (pipeline/dispatch-shared.ts) always builds "system" mode from the caller's
+// (pipeline/handler-context.ts) always builds "system" mode from the caller's
 // own tenantId, never a foreign one.
 //
 // dbOutsideTransaction is optional so every existing single-arg call site

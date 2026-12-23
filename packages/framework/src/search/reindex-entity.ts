@@ -1,6 +1,6 @@
 // One-time backfill for entities that only got `searchable: true` after rows
 // already existed. buildSearchDocument() only runs on the write path
-// (createSearchEventConsumer, system-hooks.ts) — pre-existing rows never
+// (createSearchEventConsumer, search-consumer.ts) — pre-existing rows never
 // pass through it, so they stay unfindable until their next write. This
 // re-derives a SearchDocument straight from the read-table row for every
 // existing row and indexes it, same as a live write would.
@@ -17,7 +17,7 @@ import {
   buildSearchDocument,
   decryptSearchableSubjectFields,
   hasErasedSearchableSubjectField,
-} from "../pipeline/system-hooks.ts";
+} from "../pipeline/search-document.ts";
 import { toSnakeCase } from "../utils/case.ts";
 import type { SearchAdapter, SearchDocument } from "./types.ts";
 
@@ -119,13 +119,13 @@ async function buildBatchDocs(
         batch.registry,
       );
       if (hasErasedSearchableSubjectField(batch.entityName, state, batch.registry)) continue;
-      const doc = await buildSearchDocument(
-        batch.entityName,
+      const doc = await buildSearchDocument({
+        registry: batch.registry,
+        db: batch.tenantDb,
+        entityName: batch.entityName,
         entityId,
         state,
-        batch.registry,
-        batch.tenantDb,
-      );
+      });
       if (doc) docs.push({ entityId, doc });
     } catch (e) {
       failures.push({ entityId, reason: e instanceof Error ? e.message : String(e) });

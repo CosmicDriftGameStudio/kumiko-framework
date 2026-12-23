@@ -3,7 +3,7 @@ import { consoleCallsMentioning } from "@cosmicdrift/kumiko-testing/helpers";
 import type { SearchPayloadContributorFn } from "@cosmicdrift/kumiko-types/hooks";
 import type { DbRunner } from "../../db/connection.ts";
 import { createTenantDb } from "../../db/tenant-db.ts";
-import { buildSearchDocument } from "../../pipeline/system-hooks.ts";
+import { buildSearchDocument } from "../../pipeline/search-document.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
 import { createEntity, createRegistry, createTextField, defineFeature } from "../index.ts";
 
@@ -40,8 +40,11 @@ function featureWith(entity: ReturnType<typeof thing>, ...fns: SearchPayloadCont
 const registryFor = (entity: ReturnType<typeof thing>, ...fns: SearchPayloadContributorFn[]) =>
   createRegistry([featureWith(entity, ...fns)]);
 
-const buildThing = (registry: ReturnType<typeof createRegistry>, name = "thing") =>
-  buildSearchDocument(name, "t1", { title: "real-value" }, registry, searchDb);
+const buildThing = (
+  registry: ReturnType<typeof createRegistry>,
+  entityName = "thing",
+  state: Record<string, unknown> = { title: "real-value" },
+) => buildSearchDocument({ registry, db: searchDb, entityName, entityId: "t1", state });
 
 describe("searchPayloadExtension registration", () => {
   test("r.searchPayloadExtension(entity, fn) lands in feature.searchPayloadExtensions", () => {
@@ -195,7 +198,7 @@ describe("buildSearchDocument — searchable embedded sub-fields", () => {
       },
     });
     const registry = createRegistry([defineFeature("test", (r) => void r.entity(invoice))]);
-    const doc = await buildSearchDocument("invoice", "i1", { lines }, registry, searchDb);
+    const doc = await buildThing(registry, "invoice", { lines });
     return doc?.fields["lines_description"];
   }
 

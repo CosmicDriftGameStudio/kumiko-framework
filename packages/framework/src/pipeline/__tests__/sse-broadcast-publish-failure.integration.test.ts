@@ -15,7 +15,7 @@ import { defineFeature } from "../../engine/index.ts";
 import { getConsumerState, SSE_BROADCAST_CONSUMER_NAME } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { createEventDispatcher } from "../event-dispatcher.ts";
-import { createSseBroadcastEventConsumer } from "../system-hooks.ts";
+import { createSseBroadcastEventConsumer } from "../live-signal-consumer.ts";
 
 const executor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
   entityName: "widget",

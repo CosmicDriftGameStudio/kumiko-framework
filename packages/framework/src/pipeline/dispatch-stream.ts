@@ -7,18 +7,15 @@ import { UnauthenticatedError } from "../errors/classes.ts";
 import { AccessDeniedError, NotFoundError, validationErrorFromZod } from "../errors/index.ts";
 import { memberResolutionReadOnlyDenied } from "../errors/member-resolution.ts";
 import { assertNoSecretLeak } from "../secrets/leak-guard.ts";
-
+import type { DispatchContext } from "./dispatch-context.ts";
+import { isMemberResolutionPrincipal } from "./dispatch-context-helpers.ts";
 import { dispatchRowLevelSecurityScope, streamInDispatchScope } from "./dispatch-scope.ts";
-import {
-  buildHandlerContext,
-  type DispatchContext,
-  enforceRateLimit,
-  ensureFeatureEnabled,
-  isMemberResolutionPrincipal,
-  runStreamInstrumented,
-  type WriteOrigin,
-} from "./dispatch-shared.ts";
+import { ensureFeatureEnabled } from "./feature-gate.ts";
 import { handlerAccessError } from "./handler-access-error.ts";
+import { buildHandlerContext } from "./handler-context.ts";
+import { runStreamInstrumented } from "./handler-instrumentation.ts";
+import { enforceRateLimit } from "./handler-rate-limits.ts";
+import type { WriteOrigin } from "./write-origin.ts";
 
 export type StreamOptions = {
   /** JWT exp (epoch seconds) the stream was opened with; the stream ends when it passes. */
@@ -68,7 +65,12 @@ async function* executeStreamInner(
 
   await ensureFeatureEnabled(ctx, type, user.tenantId);
 
-  await enforceRateLimit(ctx, handler.rateLimit, type, user, registry.isHandlerSystemScoped(type));
+  await enforceRateLimit(ctx, {
+    handlerName: type,
+    user,
+    rateLimit: handler.rateLimit,
+    isSystemScope: registry.isHandlerSystemScoped(type),
+  });
 
   if (!hasAccess(user, handler.access)) {
     throw handlerAccessError(user, type);

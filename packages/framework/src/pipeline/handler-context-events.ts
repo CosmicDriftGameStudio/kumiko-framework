@@ -46,8 +46,8 @@ import {
 } from "../event-store/snapshot.ts";
 import { makeUpcastCtx, upcastStoredEvent, upcastStoredEvents } from "../event-store/upcaster.ts";
 import { appendDomainEventCore } from "./append-event-core.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
 import { isMemberResolutionPrincipal, requireDbSource } from "./dispatch-context-helpers.ts";
-import type { DispatchContext } from "./dispatch-shared.ts";
 import type { HandlerContextScope } from "./handler-context-scope.ts";
 import { asTypedAppendEventFn } from "./typed-append-event.ts";
 

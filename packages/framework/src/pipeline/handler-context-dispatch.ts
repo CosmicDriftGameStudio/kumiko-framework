@@ -15,13 +15,13 @@ import {
 import { bindContractQuery, bindContractWrite } from "./contract-dispatch.ts";
 import { runBatch, unwrapSingle } from "./dispatch-batch.ts";
 import { executeQuery } from "./dispatch-query.ts";
-import type { HandlerTransactionScope } from "./dispatch-shared.ts";
 import { executeWrite } from "./dispatch-write.ts";
 import {
   type AfterCommitHook,
   isFailedWriteResult,
   NestedWriteRollback,
 } from "./dispatcher-utils.ts";
+import type { HandlerTransactionScope } from "./handler-context.ts";
 import { perCommandNestedDenied } from "./handler-context-phase-denials.ts";
 import type { HandlerContextScope } from "./handler-context-scope.ts";
 import { createGatedIdentitySwitch } from "./system-identity-switch.ts";

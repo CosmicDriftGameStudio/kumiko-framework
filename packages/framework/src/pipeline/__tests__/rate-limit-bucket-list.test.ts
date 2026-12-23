@@ -4,8 +4,8 @@ import { requestContext } from "../../api/request-context.ts";
 import { RateLimitError } from "../../errors/index.ts";
 import type { RateLimitBucketRequest, RateLimitResolver } from "../../rate-limit/index.ts";
 import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
-import type { DispatchContext } from "../dispatch-shared.ts";
-import { enforceRateLimit } from "../dispatch-shared.ts";
+import type { DispatchContext } from "../dispatch-context.ts";
+import { enforceRateLimit } from "../handler-rate-limits.ts";
 
 const TENANT = testTenantId(9002);
 const user = createTestUser({ tenantId: TENANT });
@@ -42,6 +42,17 @@ function ctxWith(resolver: RateLimitResolver | undefined): DispatchContext {
   return { appContext: { rateLimit: resolver } } as unknown as DispatchContext; // @cast-boundary test-fixture — enforceRateLimit only reads ctx.appContext
 }
 
+const enforce = (
+  resolver: RateLimitResolver | undefined,
+  rateLimit: Parameters<typeof enforceRateLimit>[1]["rateLimit"],
+) =>
+  enforceRateLimit(ctxWith(resolver), {
+    handlerName: HANDLER,
+    user,
+    rateLimit,
+    isSystemScope: false,
+  });
+
 function withRequest<T>(fn: () => T, charged: Set<string> = new Set()): T {
   return requestContext.run(
     {
@@ -64,13 +75,7 @@ describe("enforceRateLimit — bucket lists", () => {
   test("a list charges all buckets through one enforceAll call", async () => {
     const { resolver, calls } = recordingResolver();
 
-    await enforceRateLimit(
-      ctxWith(resolver),
-      [userLimit, tenantHandlerLimit],
-      HANDLER,
-      user,
-      false,
-    );
+    await enforce(resolver, [userLimit, tenantHandlerLimit]);
 
     expect(calls).toEqual([{ method: "enforceAll", buckets: [userBucket, tenantHandlerBucket] }]);
   });
@@ -78,7 +83,7 @@ describe("enforceRateLimit — bucket lists", () => {
   test("a single declaration keeps using enforce", async () => {
     const { resolver, calls } = recordingResolver();
 
-    await enforceRateLimit(ctxWith(resolver), userLimit, HANDLER, user, false);
+    await enforce(resolver, userLimit);
 
     expect(calls).toEqual([{ method: "enforce", buckets: [userBucket] }]);
   });
@@ -86,7 +91,7 @@ describe("enforceRateLimit — bucket lists", () => {
   test("a list of one behaves like a single declaration", async () => {
     const { resolver, calls } = recordingResolver();
 
-    await enforceRateLimit(ctxWith(resolver), [userLimit], HANDLER, user, false);
+    await enforce(resolver, [userLimit]);
 
     expect(calls.map(({ method }) => method)).toEqual(["enforce"]);
   });
@@ -94,20 +99,14 @@ describe("enforceRateLimit — bucket lists", () => {
   test("buckets without a client ip are skipped and the rest is enforced", async () => {
     const { resolver, calls } = recordingResolver();
 
-    await enforceRateLimit(ctxWith(resolver), [ipLimit, userLimit], HANDLER, user, false);
+    await enforce(resolver, [ipLimit, userLimit]);
 
     expect(calls).toEqual([{ method: "enforce", buckets: [userBucket] }]);
   });
 
   test("a list whose buckets are all skipped does not need a resolver", async () => {
     await expect(
-      enforceRateLimit(
-        ctxWith(undefined),
-        [ipLimit, { ...ipLimit, per: "ip+handler" }],
-        HANDLER,
-        user,
-        false,
-      ),
+      enforce(undefined, [ipLimit, { ...ipLimit, per: "ip+handler" }]),
     ).resolves.toBeUndefined();
   });
 
@@ -115,22 +114,9 @@ describe("enforceRateLimit — bucket lists", () => {
     const { resolver, calls } = recordingResolver();
     const charged = new Set<string>();
 
-    await withRequest(
-      () => enforceRateLimit(ctxWith(resolver), [userLimit], HANDLER, user, false),
-      charged,
-    );
+    await withRequest(() => enforce(resolver, [userLimit]), charged);
     calls.length = 0;
-    await withRequest(
-      () =>
-        enforceRateLimit(
-          ctxWith(resolver),
-          [userLimit, tenantHandlerLimit, ipLimit],
-          HANDLER,
-          user,
-          false,
-        ),
-      charged,
-    );
+    await withRequest(() => enforce(resolver, [userLimit, tenantHandlerLimit, ipLimit]), charged);
 
     expect(calls).toEqual([
       { method: "enforceAll", buckets: [tenantHandlerBucket, "ip:203.0.113.7"] },
@@ -155,17 +141,7 @@ describe("enforceRateLimit — bucket lists", () => {
     const charged = new Set<string>();
 
     await expect(
-      withRequest(
-        () =>
-          enforceRateLimit(
-            ctxWith(rejecting),
-            [userLimit, tenantHandlerLimit],
-            HANDLER,
-            user,
-            false,
-          ),
-        charged,
-      ),
+      withRequest(() => enforce(rejecting, [userLimit, tenantHandlerLimit]), charged),
     ).rejects.toBeInstanceOf(RateLimitError);
     expect(charged.size).toBe(0);
   });
@@ -179,8 +155,8 @@ describe("enforceRateLimit — bucket lists", () => {
       },
     };
 
-    await expect(
-      enforceRateLimit(ctxWith(down), [userLimit, tenantHandlerLimit], HANDLER, user, false),
-    ).rejects.toMatchObject({ code: "rate_limit_unavailable" });
+    await expect(enforce(down, [userLimit, tenantHandlerLimit])).rejects.toMatchObject({
+      code: "rate_limit_unavailable",
+    });
   });
 });

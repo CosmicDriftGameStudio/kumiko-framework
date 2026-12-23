@@ -18,10 +18,10 @@ import { toWriteErrorInfo } from "../errors/write-error-info.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { parseJsonSafe } from "../utils/safe-json.ts";
 import { flushAfterRollback } from "./after-rollback-sink.ts";
+import type { BatchCommand, BatchResult, DispatchContext } from "./dispatch-context.ts";
+import { resolveAppPoolDb } from "./dispatch-context-helpers.ts";
 import { executeNestedWrite } from "./dispatch-nested-write.ts";
 import { runInDispatchScope } from "./dispatch-scope.ts";
-import type { BatchCommand, BatchResult, DispatchContext } from "./dispatch-shared.ts";
-import { buildHandlerContext, resolveAppPoolDb } from "./dispatch-shared.ts";
 import { executeWrite } from "./dispatch-write.ts";
 import {
   type AfterCommitHook,
@@ -29,6 +29,7 @@ import {
   isLifecycleResult,
   wrapToKumiko,
 } from "./dispatcher-utils.ts";
+import { buildHandlerContext } from "./handler-context.ts";
 import {
   type PreTransactionReservations,
   reserveBeforeTransaction,

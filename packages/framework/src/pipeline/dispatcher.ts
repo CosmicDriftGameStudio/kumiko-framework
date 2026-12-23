@@ -30,20 +30,18 @@ import { registerStandardMetrics } from "../observability/standard-metrics.ts";
 
 import { CACHE_SYNC_TOPICS, isTenantConfigSyncMessage } from "../redis/cache-sync-topics.ts";
 import { INTERACTIVE_SIGN_IN_POLICY, resolveActiveMembershipFn } from "./active-membership.ts";
+import { resolveAuthClaimsFn } from "./auth-claims-context.ts";
 import { runBatch, unwrapSingle } from "./dispatch-batch.ts";
+import type { BatchCommand, BatchResult, DispatchContext } from "./dispatch-context.ts";
 import { executeQuery } from "./dispatch-query.ts";
-import type { BatchCommand, BatchResult, DispatchContext } from "./dispatch-shared.ts";
-import {
-  DEFAULT_MEMBER_READ_TIMEOUT_MS,
-  resolveAuthClaimsFn,
-  TENANT_TIMEZONE_CONFIG_KEY,
-} from "./dispatch-shared.ts";
 import { executeStream, type StreamOptions } from "./dispatch-stream.ts";
 import { type HandlerType, resolveType } from "./dispatcher-utils.ts";
 import type { IdempotencyGuard } from "./idempotency.ts";
 import type { LifecycleHooks } from "./lifecycle-pipeline.ts";
+import { DEFAULT_MEMBER_READ_TIMEOUT_MS } from "./member-read-only-transaction.ts";
 import { createMemberReaderFn } from "./member-reader.ts";
 import { createTenantTimezoneCache } from "./tenant-timezone-cache.ts";
+import { TENANT_TIMEZONE_CONFIG_KEY } from "./tenant-timezone-config-key.ts";
 import { effectiveWriteOrigin, isPersonalDataGated, rootWriteOrigin } from "./write-origin.ts";
 
 // Re-export for callers that reach for dispatcher-adjacent types (tests,
@@ -51,7 +49,7 @@ import { effectiveWriteOrigin, isPersonalDataGated, rootWriteOrigin } from "./wr
 // here keeps imports single-source.
 export type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 
-export type { BatchCommand, BatchResult } from "./dispatch-shared.ts";
+export type { BatchCommand, BatchResult } from "./dispatch-context.ts";
 
 export type DispatcherOptions = {
   idempotency?: IdempotencyGuard;

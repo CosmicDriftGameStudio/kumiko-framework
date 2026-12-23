@@ -6,7 +6,7 @@ import {
   bundleLiveSignalFrames,
   LIVE_SIGNAL_MAX_BUNDLED_IDS,
   LIVE_SIGNAL_MAX_IDS,
-} from "../system-hooks.ts";
+} from "../live-signal-consumer.ts";
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a" as TenantId;
 const TENANT_B = "00000000-0000-4000-8000-00000000000b" as TenantId;

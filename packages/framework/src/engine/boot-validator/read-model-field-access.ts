@@ -1,5 +1,6 @@
 import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
+import { findKey } from "../../utils/find-key.ts";
 import { isReadRestrictedField } from "../field-access.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
@@ -38,7 +39,7 @@ export function carriesOwnSourceEntity(
 
 function restrictedSubFieldOf(field: FieldDefinition): string | undefined {
   if (field.type !== "embedded") return undefined;
-  return Object.entries(field.schema).find(([, sub]) => sub.access?.read !== undefined)?.[0];
+  return findKey(field.schema, (sub) => sub.access?.read !== undefined);
 }
 
 // Dispatch strips unreadable fields only through the r.entity a handler belongs to. Any other

@@ -4,7 +4,7 @@ import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { filterReadFields } from "../engine/field-access.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 
-import type { BatchCommand, BatchResult, DispatchContext } from "./dispatch-shared.ts";
+import type { BatchCommand, BatchResult, DispatchContext } from "./dispatch-context.ts";
 import { isLifecycleResult } from "./dispatcher-utils.ts";
 
 type EntityLookup = Pick<DispatchContext["registry"], "getHandlerEntity" | "getEntity">;

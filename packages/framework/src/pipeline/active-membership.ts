@@ -17,8 +17,9 @@ import { createSystemUser } from "../engine/system-user.ts";
 import type { TenantId } from "../engine/types/identifiers.ts";
 import type { Registry } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
+import { resolveDbSource } from "./dispatch-context-helpers.ts";
 import { executeQuery } from "./dispatch-query.ts";
-import { type DispatchContext, resolveDbSource } from "./dispatch-shared.ts";
 import { runInTxSavepoint } from "./tx-savepoint.ts";
 import { rootWriteOrigin } from "./write-origin.ts";
 

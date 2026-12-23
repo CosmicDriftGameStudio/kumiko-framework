@@ -6,11 +6,9 @@ import {
   type WhereObject,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
-  access,
   DELIVERY_SKIP_REASONS,
   type DeliveryErrorCode,
   definePagedQueryHandler,
-  hasAccess,
   isDeliveryErrorCode,
   isUuid,
   MAX_LIST_LIMIT,
@@ -41,6 +39,7 @@ import {
   subjectKeyOf,
 } from "../notification-subject.ts";
 import { notificationTypeNames } from "../notification-type-aliases.ts";
+import { readableTenants } from "../readable-tenants.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
 import { FEEDBACK_FAILURE } from "../web/feedback-failure.ts";
 import { PROOF_STATUS_FILTER_NOT_ARRIVED, type ProofNote } from "../web/proof-names.ts";
@@ -509,15 +508,12 @@ export function createLogQuery(
       "Pages through recorded delivery attempts (notification type, channel, recipient, status, error, priority) for the caller's tenant, or across all tenants for a SystemAdmin; each row says whether its proof page can be opened (own workspace, email only). Use it to investigate whether and why a notification reached someone. A name search over more than 5000 recipients is refused until the period is narrowed.",
     systemScope: true,
     handler: async (query, ctx) => {
-      // SystemAdmin acknowledges the cross-tenant read (PII-bearing delivery logs across all
-      // tenants incl. SYSTEM_TENANT_ID); everyone else gets a tenant-filtered db via scopedTo, and
-      // the explicit `where` below still covers the SYSTEM_TENANT_ID rows that filter lets through.
-      const isSystemAdmin = hasAccess(query.user, { roles: access.systemAdmin });
-      const db = isSystemAdmin
-        ? ctx.systemDb.acknowledgeCrossTenant(
-            "SystemAdmin reads delivery attempts across all tenants including SYSTEM_TENANT_ID",
-          )
-        : ctx.systemDb.scopedTo(query.user.tenantId);
+      // Platform mails such as the waitlist confirmation live on SYSTEM_TENANT_ID.
+      const { db, tenantFilter } = readableTenants(
+        query.user,
+        ctx.systemDb,
+        "SystemAdmin reads delivery attempts across all tenants including SYSTEM_TENANT_ID",
+      );
 
       const requestedSort = query.payload.sort;
       const sortField: DeliveryLogSortField =
@@ -527,12 +523,10 @@ export function createLogQuery(
       const sortDirection = query.payload.sortDirection ?? "desc";
       const requestedColumn = DELIVERY_LOG_SORT_COLUMNS[sortField];
 
-      // TenantAdmin/Admin stay strictly tenant-scoped; SystemAdmin sees every
-      // tenant's attempts (platform waitlist confirmations live on SYSTEM_TENANT_ID).
       const typeLabel = createNotificationLabeller(ctx.registry, ctx.locale);
       const { where: filterWhere, createdAtRange } = logFilters(
         query.payload,
-        isSystemAdmin ? undefined : query.user.tenantId,
+        tenantFilter.tenantId,
       );
       const baseWhere = await searchedWhere(
         db,

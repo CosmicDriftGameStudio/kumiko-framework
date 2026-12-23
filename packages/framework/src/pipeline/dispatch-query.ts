@@ -16,21 +16,17 @@ import {
 } from "../errors/index.ts";
 import { reraiseAsKumikoError } from "../errors/write-error-info.ts";
 import { assertNoSecretLeak } from "../secrets/leak-guard.ts";
-
+import type { DispatchContext } from "./dispatch-context.ts";
+import { isMemberResolutionPrincipal } from "./dispatch-context-helpers.ts";
 import { runInDispatchScope } from "./dispatch-scope.ts";
-import {
-  buildHandlerContext,
-  type DispatchContext,
-  enforcePayloadRateLimits,
-  enforceRateLimit,
-  ensureFeatureEnabled,
-  isMemberResolutionPrincipal,
-  runHandlerInstrumented,
-  type WriteOrigin,
-} from "./dispatch-shared.ts";
 import { type AfterCommitHook, isFailedWriteResult } from "./dispatcher-utils.ts";
+import { ensureFeatureEnabled } from "./feature-gate.ts";
 import { handlerAccessError } from "./handler-access-error.ts";
+import { buildHandlerContext } from "./handler-context.ts";
+import { runHandlerInstrumented } from "./handler-instrumentation.ts";
+import { enforcePayloadRateLimits, enforceRateLimit } from "./handler-rate-limits.ts";
 import { runInMemberReadOnlyTransaction } from "./member-read-only-transaction.ts";
+import type { WriteOrigin } from "./write-origin.ts";
 
 // Standalone query execution — used by the public dispatcher.query() and
 // by ctx.dispatch.query/ctx.dispatch.queryAs inside handlers. Runs the handler, applies
@@ -45,7 +41,7 @@ export async function executeQuery(
   outerNotifySink?: AfterCommitHook[],
 ): Promise<unknown> {
   return runInDispatchScope(ctx.registry, [type], user, () =>
-    runHandlerInstrumented(ctx, type, "query", user, () =>
+    runHandlerInstrumented(ctx, { type, operation: "query", user }, () =>
       executeQueryInner(ctx, type, payload, user, origin, tx, outerNotifySink),
     ),
   );
@@ -78,7 +74,12 @@ async function executeQueryInner(
   // cost for non-systemScope handlers with no rateLimit declared;
   // systemScope handlers pay one isHandlerSystemScoped lookup to check
   // whether the default per-tenant limit applies.
-  await enforceRateLimit(ctx, handler.rateLimit, type, user, registry.isHandlerSystemScoped(type));
+  await enforceRateLimit(ctx, {
+    handlerName: type,
+    user,
+    rateLimit: handler.rateLimit,
+    isSystemScope: registry.isHandlerSystemScoped(type),
+  });
 
   // Default-deny: missing access rule is treated as "no one has access".
   // The registry boot-validator refuses to register handlers without one,
@@ -96,7 +97,12 @@ async function executeQueryInner(
   const overrideDenied = tenantOverrideDenied(user, parsed.data);
   if (overrideDenied) throw overrideDenied;
 
-  await enforcePayloadRateLimits(ctx, handler.additionalRateLimits, type, user, parsed.data);
+  await enforcePayloadRateLimits(ctx, {
+    handlerName: type,
+    user,
+    limits: handler.additionalRateLimits,
+    payload: parsed.data,
+  });
 
   // Trash opt-in rides the validated query payload: only the entity-list
   // schema (and custom query schemas that opt in) carries `includeDeleted`,

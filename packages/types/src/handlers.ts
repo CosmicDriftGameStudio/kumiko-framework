@@ -201,7 +201,7 @@ export type SessionUser = {
   readonly timezone?: string;
   // BCP-47 tag from user.locale, set at login. Absent → ctx.locale falls
   // back to the app's boot-configured defaultLocale, then "en"
-  // (dispatch-shared.ts). Stale until re-login — same tradeoff as
+  // (handler-context.ts). Stale until re-login — same tradeoff as
   // `timezone`.
   readonly locale?: string;
   // App-specific identity facts baked into the JWT at login time.
@@ -672,7 +672,7 @@ export type AppContext = SharedContextFields & {
    *  `effectiveFeatures(ctx.user.tenantId)` uses it at hook-filter points. */
   readonly _tenantId?: TenantId;
   /** Boot-configured default locale (BCP-47). Last fallback in ctx.locale's
-   *  Request-Locale → Boot-Default chain (dispatch-shared.ts) — used when
+   *  Request-Locale → Boot-Default chain (handler-context.ts) — used when
    *  the request carries no X-Locale header and no usable Accept-Language.
    *  Absent falls back to "en". */
   readonly defaultLocale?: string;
@@ -700,7 +700,7 @@ export type AppContext = SharedContextFields & {
 // type-map (runtime-pluggable events) uses `unsafeAppendEvent`.
 export type HandlerContext<TMap extends object = KumikoEventTypeMap> = {
   // Tenant-filtered for ordinary handlers. For r.systemScope() handlers this
-  // is fail-closed instead (dispatch-shared.ts hands back a guard that
+  // is fail-closed instead (handler-context.ts hands back a guard that
   // throws on first touch) — there's no type-level way to make `db` optional
   // only for system handlers (isSystem is a runtime-only registry lookup),
   // so a system handler must reach for `systemDb` below.
@@ -769,7 +769,7 @@ export type HandlerContext<TMap extends object = KumikoEventTypeMap> = {
   readonly tz: TzContext;
 
   // Resolved request locale (BCP-47): X-Locale header → Accept-Language →
-  // the app's boot-configured defaultLocale → "en" (dispatch-shared.ts).
+  // the app's boot-configured defaultLocale → "en" (handler-context.ts).
   // Always a concrete tag, never optional — mirrors ctx.tz's Request →
   // Boot-Default fallback chain, so handlers never need to check for
   // absence before using it.

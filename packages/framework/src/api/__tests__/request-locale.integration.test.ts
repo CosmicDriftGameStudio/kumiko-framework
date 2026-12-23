@@ -1,6 +1,6 @@
 // Regression guard for the request-locale wiring: X-Locale header (or, when
 // absent, Accept-Language) must reach ctx.locale on real HTTP calls — the
-// AsyncLocalStorage plumbing in request-id-middleware.ts / dispatch-shared.ts
+// AsyncLocalStorage plumbing in request-id-middleware.ts / handler-context.ts
 // can't be exercised via createTestDispatcher, which skips the HTTP layer
 // entirely.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

@@ -103,7 +103,6 @@ import type {
   ToolbarAction,
 } from "./types/screen.ts";
 import type { TreeAction } from "./types/tree-node.ts";
-import type { WorkspaceDefinition } from "./types/workspace.ts";
 
 type ScreenLocation = { readonly featureName: string; readonly screen: ScreenDefinition };
 
@@ -114,18 +113,20 @@ type IndexedSchema = {
 };
 
 type NavContext = {
-  readonly qn: string;
-  readonly featureName: string;
   readonly nav: NavDefinition;
-  readonly resolvedScreenQn: string | undefined;
-  readonly resolvedParentQn: string | undefined;
+  readonly qn: string;
+  readonly screenQn: string | undefined;
+  readonly parentQn: string | undefined;
 };
 
-type FeatureView = {
-  readonly featureName: string;
+type RoleView = {
+  readonly roles: readonly string[];
   readonly indices: IndexedSchema;
   readonly keptScreenQns: ReadonlySet<string>;
+  readonly keptNavQns: ReadonlySet<string>;
 };
+
+type FeatureView = RoleView & { readonly featureName: string };
 
 type Changes<T> = { readonly [K in keyof T]?: T[K] | undefined };
 
@@ -168,48 +169,51 @@ function projectOrOmit<T>(
   return next !== items && next.length === 0 ? undefined : next;
 }
 
+function filterOrOmit<T>(
+  items: readonly T[] | undefined,
+  isKept: (item: T) => boolean,
+): readonly T[] | undefined {
+  return projectOrOmit(items, (item) => (isKept(item) ? item : undefined));
+}
+
+function keepIf<T>(value: T | undefined, isKept: (value: T) => boolean): T | undefined {
+  return value !== undefined && isKept(value) ? value : undefined;
+}
+
 export function projectAppSchemaForRoles(schema: AppSchema, roles: readonly string[]): AppSchema {
-  const keptScreenQns = buildKeptScreenQns(schema, roles);
   const indices = buildScreenIndices(schema);
-  const navContexts = buildNavContexts(schema);
-  const droppedNavQns = buildDroppedNavQns(
-    navContexts,
-    indices.screenAccessByQn,
-    keptScreenQns,
-    roles,
-  );
-  const survivingNavQns = new Set(
-    navContexts.filter((ctx) => !droppedNavQns.has(ctx.qn)).map((ctx) => ctx.qn),
-  );
+  const keptScreenQns = buildKeptScreenQns(schema, roles);
+  const keptNavQns = buildKeptNavQns(schema, { roles, indices, keptScreenQns });
+  const view: RoleView = { roles, indices, keptScreenQns, keptNavQns };
 
   return patched(schema, {
     features: projectEach(schema.features, (feature) =>
-      projectFeature(
-        feature,
-        roles,
-        { featureName: feature.featureName, indices, keptScreenQns },
-        droppedNavQns,
-        survivingNavQns,
-      ),
+      projectFeature(feature, { ...view, featureName: feature.featureName }),
     ),
     // An empty result behaves like `undefined` on the client (WorkspaceShell requires
     // `.length > 0` either way).
-    workspaces: projectWorkspaces(schema.workspaces, roles, survivingNavQns),
+    workspaces: projectWorkspaces(schema.workspaces, view),
   });
 }
 
 // --- indices over the ORIGINAL (unprojected) schema ---
 
+const screenQnOf = (featureName: string, screenId: string): string =>
+  qualifyEntityName(featureName, "screen", screenId);
+
+const navQnOf = (featureName: string, navId: string): string =>
+  qualifyEntityName(featureName, "nav", navId);
+
+const qnsOf = (navs: readonly NavContext[]): Set<string> => new Set(navs.map((nav) => nav.qn));
+
 function buildKeptScreenQns(schema: AppSchema, roles: readonly string[]): ReadonlySet<string> {
-  const kept = new Set<string>();
-  for (const feature of schema.features) {
-    for (const screen of feature.screens) {
-      if (isUiAccessGranted(screen.access, roles)) {
-        kept.add(qualifyEntityName(feature.featureName, "screen", screen.id));
-      }
-    }
-  }
-  return kept;
+  return new Set(
+    schema.features.flatMap(({ featureName, screens }) =>
+      screens
+        .filter((screen) => isUiAccessGranted(screen.access, roles))
+        .map((screen) => screenQnOf(featureName, screen.id)),
+    ),
+  );
 }
 
 function buildScreenIndices(schema: AppSchema): IndexedSchema {
@@ -218,7 +222,7 @@ function buildScreenIndices(schema: AppSchema): IndexedSchema {
   const screenAccessByQn = new Map<string, AccessRule | undefined>();
   for (const { featureName, screens } of schema.features) {
     for (const screen of screens) {
-      screenAccessByQn.set(qualifyEntityName(featureName, "screen", screen.id), screen.access);
+      screenAccessByQn.set(screenQnOf(featureName, screen.id), screen.access);
       if (!screensByShortId.has(screen.id)) {
         screensByShortId.set(screen.id, { featureName, screen });
       }
@@ -236,90 +240,47 @@ function buildScreenIndices(schema: AppSchema): IndexedSchema {
 // resolution correct for both without needing to know which regime a given
 // nav came from.
 function resolveNavTargetQn(featureName: string, ref: string): string {
-  return isValidQn(ref) ? ref : qualifyEntityName(featureName, "nav", ref);
+  return isValidQn(ref) ? ref : navQnOf(featureName, ref);
 }
 
-function buildNavContexts(schema: AppSchema): readonly NavContext[] {
-  const contexts: NavContext[] = [];
-  for (const feature of schema.features) {
-    for (const nav of feature.navs ?? []) {
-      contexts.push({
-        qn: qualifyEntityName(feature.featureName, "nav", nav.id),
-        featureName: feature.featureName,
-        nav,
-        resolvedScreenQn:
-          nav.screen !== undefined
-            ? resolveScreenTargetQn(feature.featureName, nav.screen)
-            : undefined,
-        resolvedParentQn:
-          nav.parent !== undefined
-            ? resolveNavTargetQn(feature.featureName, nav.parent)
-            : undefined,
-      });
-    }
-  }
-  return contexts;
-}
-
-// Initial per-nav drop decision (access + dead screen target) followed by a
-// fixed-point propagation: a dropped parent drops its children, and a
-// screenless grouping node that loses every child (and isn't a runtime
-// `provider: true` node, whose children never come from other navs'
-// `.parent`) drops itself too — an empty section is not worth keeping.
-function buildDroppedNavQns(
-  navContexts: readonly NavContext[],
-  screenAccessByQn: ReadonlyMap<string, AccessRule | undefined>,
-  keptScreenQns: ReadonlySet<string>,
-  roles: readonly string[],
-): ReadonlySet<string> {
-  const childrenByParent = groupNavChildrenByParent(navContexts);
-  const dropped = new Set<string>(
-    navContexts
-      .filter((ctx) => isNavDeniedOrDead(ctx, screenAccessByQn, keptScreenQns, roles))
-      .map((ctx) => ctx.qn),
+function navContextsOf({ features }: AppSchema): readonly NavContext[] {
+  return features.flatMap(({ featureName, navs = [] }) =>
+    navs.map((nav) => ({
+      nav,
+      qn: navQnOf(featureName, nav.id),
+      screenQn: nav.screen && resolveScreenTargetQn(featureName, nav.screen),
+      parentQn: nav.parent && resolveNavTargetQn(featureName, nav.parent),
+    })),
   );
-
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const ctx of navContexts) {
-      if (dropped.has(ctx.qn)) continue;
-      if (isDroppedByPropagation(ctx, dropped, childrenByParent)) {
-        dropped.add(ctx.qn);
-        changed = true;
-      }
-    }
-  }
-  return dropped;
 }
 
-function groupNavChildrenByParent(
-  navContexts: readonly NavContext[],
-): ReadonlyMap<string, readonly NavContext[]> {
-  const childrenByParent = new Map<string, NavContext[]>();
-  for (const ctx of navContexts) {
-    if (ctx.resolvedParentQn === undefined) continue;
-    const siblings = childrenByParent.get(ctx.resolvedParentQn) ?? [];
-    siblings.push(ctx);
-    childrenByParent.set(ctx.resolvedParentQn, siblings);
-  }
-  return childrenByParent;
+// A nav goes when the role may not see it or its screen. That can take others with it, its children
+// or a section left without any, so the second step repeats until nothing changes any more.
+function buildKeptNavQns(
+  schema: AppSchema,
+  view: Omit<RoleView, "keptNavQns">,
+): ReadonlySet<string> {
+  const navs = navContextsOf(schema);
+  const childrenByParent = Map.groupBy(navs, (nav) => nav.parentQn);
+  const dropped = qnsOf(navs.filter((nav) => isNavDeniedOrDead(nav, view)));
+  let droppedBefore: number;
+  do {
+    droppedBefore = dropped.size;
+    for (const nav of navs) {
+      if (isUnreachable(nav, dropped, childrenByParent)) dropped.add(nav.qn);
+    }
+  } while (dropped.size > droppedBefore);
+  return qnsOf(navs.filter((nav) => !dropped.has(nav.qn)));
 }
 
 function isNavDeniedOrDead(
-  ctx: NavContext,
-  screenAccessByQn: ReadonlyMap<string, AccessRule | undefined>,
-  keptScreenQns: ReadonlySet<string>,
-  roles: readonly string[],
+  { nav, screenQn }: NavContext,
+  { roles, indices, keptScreenQns }: Omit<RoleView, "keptNavQns">,
 ): boolean {
-  // `nav.access` already carries `nav.access ?? collection.access` for a
-  // content-collection's synthesized nav entry (feature-ui-extensions.ts
-  // sets it at registration time) — no separate collection-access lookup
-  // needed here.
-  if (ctx.resolvedScreenQn === undefined) return !isUiAccessGranted(ctx.nav.access, roles);
-  if (!keptScreenQns.has(ctx.resolvedScreenQn)) return true;
-  const effectiveAccess = ctx.nav.access ?? screenAccessByQn.get(ctx.resolvedScreenQn);
-  return !isUiAccessGranted(effectiveAccess, roles);
+  // A nav made from a content collection already carries that collection's access.
+  if (screenQn === undefined) return !isUiAccessGranted(nav.access, roles);
+  if (!keptScreenQns.has(screenQn)) return true;
+  return !isUiAccessGranted(nav.access ?? indices.screenAccessByQn.get(screenQn), roles);
 }
 
 export function isPureGroupingNav(
@@ -328,14 +289,15 @@ export function isPureGroupingNav(
   return nav.screen === undefined && nav.target === undefined && nav.provider !== true;
 }
 
-function isDroppedByPropagation(
-  ctx: NavContext,
+function isUnreachable(
+  { nav, qn, parentQn }: NavContext,
   dropped: ReadonlySet<string>,
-  childrenByParent: ReadonlyMap<string, readonly NavContext[]>,
+  childrenByParent: ReadonlyMap<string | undefined, readonly NavContext[]>,
 ): boolean {
-  if (ctx.resolvedParentQn !== undefined && dropped.has(ctx.resolvedParentQn)) return true;
-  if (!isPureGroupingNav(ctx.nav)) return false;
-  const children = childrenByParent.get(ctx.qn) ?? [];
+  if (parentQn !== undefined && dropped.has(parentQn)) return true;
+  // The children of a `provider` nav appear at runtime and are not known here.
+  if (!isPureGroupingNav(nav)) return false;
+  const children = childrenByParent.get(qn) ?? [];
   return children.length > 0 && children.every((child) => dropped.has(child.qn));
 }
 
@@ -354,7 +316,7 @@ function isRedirectTargetKept(
 
 function isTargetKept(target: ScreenLocation | undefined, view: FeatureView): boolean {
   if (target === undefined) return false;
-  return view.keptScreenQns.has(qualifyEntityName(target.featureName, "screen", target.screen.id));
+  return view.keptScreenQns.has(screenQnOf(target.featureName, target.screen.id));
 }
 
 // A QN names exactly one screen; resolving it through the short-id index could land on another
@@ -390,7 +352,7 @@ type ScreenTargetAction = RowAction | RowActionDownload | ToolbarAction | Relate
 
 function keepScreenTargetAction(action: ScreenTargetAction, view: FeatureView): boolean {
   if (action.kind === "drawer") {
-    return view.keptScreenQns.has(qualifyEntityName(view.featureName, "screen", action.screen));
+    return view.keptScreenQns.has(screenQnOf(view.featureName, action.screen));
   }
   if (action.kind === "navigate") return isNavigateTargetKept(action, view);
   return true; // no screen target
@@ -400,15 +362,16 @@ function projectActionArray<TAction extends ScreenTargetAction>(
   actions: readonly TAction[] | undefined,
   view: FeatureView,
 ): readonly TAction[] | undefined {
-  return projectOrOmit(actions, (a) => (keepScreenTargetAction(a, view) ? a : undefined));
+  return filterOrOmit(actions, (action) => keepScreenTargetAction(action, view));
 }
 
 function projectBulkActions(
   actions: readonly ListBulkAction[] | undefined,
   view: FeatureView,
 ): readonly ListBulkAction[] | undefined {
-  return projectOrOmit(actions, (a) =>
-    "screen" in a && !isScreenTargetKept(a.screen, view) ? undefined : a,
+  return filterOrOmit(
+    actions,
+    (action) => !("screen" in action) || isScreenTargetKept(action.screen, view),
   );
 }
 
@@ -429,16 +392,13 @@ function projectRelatedListSection(
   section: EditRelatedListSection | EntityListExpandableRow,
   view: FeatureView,
 ): EditRelatedListSection | EntityListExpandableRow {
-  const { rowClick } = section;
   return patched(section, {
     actions: projectActionArray(section.actions, view),
     rowActions: projectActionArray(section.rowActions, view),
     toolbarActions: projectActionArray(section.toolbarActions, view),
-    rowClick:
-      rowClick === undefined ||
-      isTargetKept(view.indices.detailForScreens.get(rowClick.entity), view)
-        ? rowClick
-        : undefined,
+    rowClick: keepIf(section.rowClick, ({ entity }) =>
+      isTargetKept(view.indices.detailForScreens.get(entity), view),
+    ),
     emptyState: projectEmptyState(section.emptyState, view),
   });
 }
@@ -507,25 +467,21 @@ function projectListScreenId(
   listScreenId: string | undefined,
   view: FeatureView,
 ): string | undefined {
-  if (listScreenId === undefined) return undefined;
-  return isScreenRefKept(listScreenId, view) ? listScreenId : undefined;
+  return keepIf(listScreenId, (ref) => isScreenRefKept(ref, view));
 }
 
-// guard:dup-ok sibling of projectListScreenId for a different reference kind with its own keep check
 function projectRedirect<Redirect extends string | ActionFormRedirect>(
   redirect: Redirect | undefined,
   view: FeatureView,
 ): Redirect | undefined {
-  if (redirect === undefined) return undefined;
-  return isRedirectTargetKept(redirect, view) ? redirect : undefined;
+  return keepIf(redirect, (target) => isRedirectTargetKept(target, view));
 }
 
 function projectCancelTarget(
   cancelTarget: string | false | undefined,
   view: FeatureView,
 ): string | false | undefined {
-  if (cancelTarget === undefined || cancelTarget === false) return cancelTarget;
-  return isScreenTargetKept(cancelTarget, view) ? cancelTarget : undefined;
+  return keepIf(cancelTarget, (target) => target === false || isScreenTargetKept(target, view));
 }
 
 function dropUnreachableCreateScreen(
@@ -601,9 +557,7 @@ function projectActionFormScreen(
 ): ScreenDefinition {
   return patched(screen, {
     redirect: projectRedirect(screen.redirect, view),
-    successLinks: projectOrOmit(screen.successLinks, (link) =>
-      isRedirectTargetKept(link, view) ? link : undefined,
-    ),
+    successLinks: filterOrOmit(screen.successLinks, (link) => isRedirectTargetKept(link, view)),
     successItems: projectSuccessItems(screen.successItems, view),
     cancelTarget: projectCancelTarget(screen.cancelTarget, view),
     layout: projectEditLayout(screen.layout, view),
@@ -656,106 +610,58 @@ function projectScreen(screen: ScreenDefinition, view: FeatureView): ScreenDefin
 
 function projectTreeActions(
   nav: Pick<NavDefinition, "actions" | "createAction">,
-  keptScreenQns: ReadonlySet<string>,
+  { keptScreenQns }: RoleView,
 ): Pick<NavDefinition, "actions" | "createAction"> {
-  const keep = (action: TreeAction) => (keepTreeAction(action, keptScreenQns) ? action : undefined);
+  const isKept = (action: TreeAction) => keepTreeAction(action, keptScreenQns);
   return {
-    actions: projectOrOmit(nav.actions, keep),
-    createAction: nav.createAction && keep(nav.createAction),
+    actions: filterOrOmit(nav.actions, isKept),
+    createAction: keepIf(nav.createAction, isKept),
   };
 }
 
-function projectContentCollections(
-  collections: readonly QualifiedContentCollection[] | undefined,
-  roles: readonly string[],
-  survivingNavQns: ReadonlySet<string>,
-  keptScreenQns: ReadonlySet<string>,
-): readonly QualifiedContentCollection[] | undefined {
-  return projectOrOmit(collections, (collection) => {
-    if (!isUiAccessGranted(collection.access, roles) || !survivingNavQns.has(collection.navQn)) {
-      return undefined;
-    }
-    return patched(collection, {
-      nav: patched(collection.nav, projectTreeActions(collection.nav, keptScreenQns)),
-    });
+function projectContentCollection(
+  collection: QualifiedContentCollection,
+  view: RoleView,
+): QualifiedContentCollection | undefined {
+  const isVisible =
+    isUiAccessGranted(collection.access, view.roles) && view.keptNavQns.has(collection.navQn);
+  if (!isVisible) return undefined;
+  return patched(collection, {
+    nav: patched(collection.nav, projectTreeActions(collection.nav, view)),
   });
-}
-
-function projectWorkspaceMembership(
-  ws: WorkspaceSchema,
-  survivingNavQns: ReadonlySet<string>,
-): WorkspaceSchema | undefined {
-  const nextNavMembers = ws.navMembers.filter((qn) => survivingNavQns.has(qn));
-  // Only a workspace the projection emptied is dropped; one declared without
-  // members stays exactly as buildAppSchema produced it.
-  if (nextNavMembers.length === 0 && ws.navMembers.length > 0) return undefined;
-  const definitionNav: WorkspaceDefinition["nav"] = ws.definition.nav;
-  const nextDefinitionNav = definitionNav?.filter((qn) => survivingNavQns.has(qn));
-  const navMembersUnchanged = nextNavMembers.length === ws.navMembers.length;
-  const definitionNavUnchanged =
-    definitionNav === undefined || nextDefinitionNav?.length === definitionNav.length;
-  if (navMembersUnchanged && definitionNavUnchanged) return ws;
-  return {
-    ...ws,
-    navMembers: nextNavMembers,
-    definition: patched(ws.definition, {
-      nav: nextDefinitionNav?.length ? nextDefinitionNav : undefined,
-    }),
-  };
 }
 
 function projectWorkspaces(
   workspaces: readonly WorkspaceSchema[] | undefined,
-  roles: readonly string[],
-  survivingNavQns: ReadonlySet<string>,
+  { roles, keptNavQns }: RoleView,
 ): readonly WorkspaceSchema[] | undefined {
-  return projectOrOmit(workspaces, (ws) =>
-    isUiAccessGranted(ws.definition.access, roles)
-      ? projectWorkspaceMembership(ws, survivingNavQns)
-      : undefined,
-  );
+  const isNavKept = (qn: string) => keptNavQns.has(qn);
+  return projectOrOmit(workspaces, (workspace) => {
+    if (!isUiAccessGranted(workspace.definition.access, roles)) return undefined;
+    // Only a workspace the projection emptied goes; one declared without members stays.
+    const navMembers = filterOrOmit(workspace.navMembers, isNavKept);
+    if (navMembers === undefined) return undefined;
+    const nav = filterOrOmit(workspace.definition.nav, isNavKept);
+    return patched(workspace, { navMembers, definition: patched(workspace.definition, { nav }) });
+  });
 }
 
-function projectFeature(
-  feature: FeatureSchema,
-  roles: readonly string[],
-  view: FeatureView,
-  droppedNavQns: ReadonlySet<string>,
-  survivingNavQns: ReadonlySet<string>,
-): FeatureSchema {
-  const { featureName, keptScreenQns } = view;
-  const screens = projectEach(feature.screens, (s) =>
-    keptScreenQns.has(qualifyEntityName(featureName, "screen", s.id))
-      ? projectScreen(s, view)
-      : undefined,
-  );
-  const originalNavs = feature.navs ?? [];
-  const navs = projectEach(originalNavs, (nav) =>
-    droppedNavQns.has(qualifyEntityName(featureName, "nav", nav.id))
-      ? undefined
-      : patched(nav, projectTreeActions(nav, keptScreenQns)),
-  );
-  const contentCollections = projectContentCollections(
-    feature.contentCollections,
-    roles,
-    survivingNavQns,
-    keptScreenQns,
-  );
-  const workspaces = projectWorkspaces(feature.workspaces, roles, survivingNavQns);
-
-  // Checked before patching: an untouched feature keeps a declared `navs: []`.
-  if (
-    screens === feature.screens &&
-    navs === originalNavs &&
-    contentCollections === feature.contentCollections &&
-    workspaces === feature.workspaces
-  ) {
-    return feature;
-  }
+function projectFeature(feature: FeatureSchema, view: FeatureView): FeatureSchema {
+  const { featureName, keptScreenQns, keptNavQns } = view;
   return patched(feature, {
-    screens,
-    navs: navs.length > 0 ? navs : undefined,
-    contentCollections,
-    workspaces,
+    screens: projectEach(feature.screens, (screen) =>
+      keptScreenQns.has(screenQnOf(featureName, screen.id))
+        ? projectScreen(screen, view)
+        : undefined,
+    ),
+    navs: projectOrOmit(feature.navs, (nav) =>
+      keptNavQns.has(navQnOf(featureName, nav.id))
+        ? patched(nav, projectTreeActions(nav, view))
+        : undefined,
+    ),
+    contentCollections: projectOrOmit(feature.contentCollections, (collection) =>
+      projectContentCollection(collection, view),
+    ),
+    workspaces: projectWorkspaces(feature.workspaces, view),
   });
 }

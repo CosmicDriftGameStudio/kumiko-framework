@@ -3,7 +3,7 @@ import type { DbTx } from "../db/connection.ts";
 import { filterReadFields } from "../engine/field-access.ts";
 import type { SessionUser } from "../engine/types/index.ts";
 import { InternalError, ValidationError, writeFailure } from "../errors/index.ts";
-import type { DispatchContext, WriteOrigin } from "./dispatch-shared.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
 import { executeWrite } from "./dispatch-write.ts";
 import {
   type AfterCommitHook,
@@ -11,6 +11,7 @@ import {
   prefixValidationPath,
 } from "./dispatcher-utils.ts";
 import { rejectUnverifiedParent } from "./nested-write-parent-guard.ts";
+import type { WriteOrigin } from "./write-origin.ts";
 
 function collectNestedForeignKeyIssues(
   nested: NonNullable<ReturnType<typeof extractNestedSpecs>>,

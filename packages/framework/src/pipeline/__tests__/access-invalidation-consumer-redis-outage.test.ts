@@ -5,12 +5,12 @@ import type { SseBroker } from "../../api/sse-broker.ts";
 import { createRegistry } from "../../engine/registry.ts";
 import type { AppContext } from "../../engine/types/index.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
+import { createAccessInvalidationEventConsumer } from "../access-invalidation-consumer.ts";
 import {
   type ConsumerStateRow,
   deliverEvents,
   type StoredEventRow,
 } from "../event-dispatcher-delivery.ts";
-import { createAccessInvalidationEventConsumer } from "../system-hooks.ts";
 
 beforeAll(async () => {
   await ensureTemporalPolyfill();

@@ -4,3 +4,7 @@
 // this constant too; tenant-timezone-boot.integration.test.ts boots the real
 // createTenantFeature() and would catch a drift.
 export const TENANT_TIMEZONE_CONFIG_KEY = "tenant:config:timezone";
+
+// The writes that can change it. Same coupling by name, to the `config` feature this time.
+export const CONFIG_WRITE_SET_TYPE = "config:write:set";
+export const CONFIG_WRITE_RESET_TYPE = "config:write:reset";

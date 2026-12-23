@@ -16,13 +16,10 @@ import {
   type WriteFailure,
   writeFailure,
 } from "../errors/index.ts";
-import type { DispatchContext } from "./dispatch-shared.ts";
-import {
-  checkFeatureEnabled,
-  enforcePayloadRateLimits,
-  enforceRateLimit,
-} from "./dispatch-shared.ts";
+import type { DispatchContext } from "./dispatch-context.ts";
+import { checkFeatureEnabled } from "./feature-gate.ts";
 import { handlerAccessError } from "./handler-access-error.ts";
+import { enforcePayloadRateLimits, enforceRateLimit } from "./handler-rate-limits.ts";
 
 // "charge" is the first pass of a command and bills rate-limit buckets. "recheck" repeats the same
 // gates inside the transaction against the state the handler will see, without billing again.
@@ -51,15 +48,13 @@ async function rejectRateLimited(
   resolveCostOverride?: () => number,
 ): Promise<WriteFailure | undefined> {
   try {
-    const costOverride = resolveCostOverride?.();
-    await enforceRateLimit(
-      ctx,
-      handler.rateLimit,
-      type,
+    await enforceRateLimit(ctx, {
+      handlerName: type,
       user,
-      ctx.registry.isHandlerSystemScoped(type),
-      costOverride,
-    );
+      rateLimit: handler.rateLimit,
+      isSystemScope: ctx.registry.isHandlerSystemScoped(type),
+      cost: resolveCostOverride?.(),
+    });
   } catch (e) {
     if (isKumikoError(e)) return writeFailure(e);
     throw e;
@@ -84,7 +79,12 @@ async function rejectPayloadRateLimited(
   payload: unknown,
 ): Promise<WriteFailure | undefined> {
   try {
-    await enforcePayloadRateLimits(ctx, handler.additionalRateLimits, type, user, payload);
+    await enforcePayloadRateLimits(ctx, {
+      handlerName: type,
+      user,
+      limits: handler.additionalRateLimits,
+      payload,
+    });
   } catch (e) {
     if (isKumikoError(e)) return writeFailure(e);
     throw e;

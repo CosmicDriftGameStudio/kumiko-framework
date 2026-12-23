@@ -1542,7 +1542,7 @@ type RecordedSpan = {
 };
 ```
 
-## packages/framework/src/pipeline/dispatch-shared.ts
+## packages/framework/src/pipeline/dispatch-context.ts
 
 ```ts
 type BatchCommand = {

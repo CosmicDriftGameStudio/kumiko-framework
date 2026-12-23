@@ -626,7 +626,7 @@ export function defineEntityQueryHandler(
 
   // Preference order:
   //  1. ctx.systemDb — the feature declared r.systemScope() (whole-feature
-  //     cutover, dispatch-shared.ts), so ctx.db is fail-closed. This is
+  //     cutover, handler-context.ts), so ctx.db is fail-closed. This is
   //     behavior-preserving: ctx.db was already an unfiltered "system"-mode
   //     TenantDb for these handlers before that cutover.
   //  2. crossTenantReason (escapeHatch) — this
