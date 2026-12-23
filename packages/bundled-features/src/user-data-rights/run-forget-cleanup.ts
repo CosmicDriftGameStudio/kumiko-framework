@@ -28,7 +28,11 @@ import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 // collected and returned for operator visibility, while a user with failed
 // hooks remains in DeletionRequested for automatic retry.
 
-import { configuredPiiSubjectKms, type KmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
+import {
+  configuredPiiSubjectKms,
+  type KmsAdapter,
+  subjectIdToKey,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import {
   type DbRunner,
   entityEventName,
@@ -51,7 +55,10 @@ import {
   type UserDataStorageProvider,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { runInSystemRowLevelSecurityScope } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import type { SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
+import {
+  purgeSearchDocumentsAfterKeyErase,
+  type SearchAdapter,
+} from "@cosmicdrift/kumiko-framework/search";
 import type { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
@@ -498,6 +505,21 @@ async function forgetUserInTransaction(
     // The user's own erasure reaches every tenant, like the hooks above; pii/record-key-one-owner keeps these keys to the user's data.
     for (const { subject: recordSubject } of ownedRecordSubjects) {
       await kms.eraseKey(recordSubject, erasure);
+    }
+    if (run.searchAdapter) {
+      // eraseSubjectData purged while the key lived; a row the hooks left alone was indexable until now.
+      for (const subject of [
+        { kind: "user", userId } as const,
+        ...ownedRecordSubjects.map((owned) => owned.subject),
+      ]) {
+        await purgeSearchDocumentsAfterKeyErase(
+          tx,
+          registry.features,
+          run.searchAdapter,
+          subjectIdToKey(subject),
+          subject,
+        );
+      }
     }
   }
 

@@ -8,7 +8,15 @@ import {
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { executeRawQuery } from "@cosmicdrift/kumiko-framework/db";
 import { getConsumerState, restartConsumer } from "@cosmicdrift/kumiko-framework/pipeline";
-import { colleagueOf, resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createInMemorySearchAdapter,
+  type SearchAdapter,
+} from "@cosmicdrift/kumiko-framework/search";
+import {
+  colleagueOf,
+  resetPiiSubjectKmsForTests,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { SUBJECT_KEY_ERASER_CONSUMER_NAME, TARGET_TENANT_NOT_ADMIN_TENANT } from "../constants.ts";
 import {
   denied,
@@ -195,5 +203,54 @@ describe("forget-subject cleans up copies of the subject's data", () => {
     await forget(subject);
 
     expect(await snapshotOwners()).toEqual([other]);
+  });
+});
+
+describe("forget-subject while the search consumer writes a document it has decrypted", () => {
+  const memory = createInMemorySearchAdapter();
+  const reached = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  let removals = 0;
+  const heldIndex: SearchAdapter = {
+    configure: memory.configure,
+    search: memory.search,
+    index: async (tenantId, doc) => {
+      reached.resolve();
+      await released.promise;
+      await memory.index(tenantId, doc);
+    },
+    remove: async (...target) => {
+      removals += 1;
+      await memory.remove(...target);
+    },
+  };
+  const suite = forgetSuite({ extraContext: { searchAdapter: heldIndex } });
+  const runConsumers = () => suite.stack.eventDispatcher?.runOnce();
+
+  const someoneWaitsForALock = async () => {
+    const waiting = await executeRawQuery(
+      suite.stack.db,
+      `SELECT 1 FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      [],
+    );
+    return waiting.length > 0;
+  };
+
+  test("the document is gone once the key is erased", async () => {
+    const userNote = "UniqueInFlightNote2312";
+    await suite.create("message", { ownerId: subject.userId, userNote });
+    const indexing = runConsumers();
+    await reached.promise;
+    await suite.forget(subject);
+    const removalsOfTheForget = removals;
+
+    const erasing = runConsumers();
+    await waitFor(async () => removals > removalsOfTheForget || (await someoneWaitsForALock()));
+    released.resolve();
+    await Promise.all([indexing, erasing]);
+
+    expect(await suite.keyState(subject)).toBe("erased");
+    expect(await memory.search(dpo.tenantId, userNote, {})).toEqual([]);
   });
 });

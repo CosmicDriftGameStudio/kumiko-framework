@@ -14,12 +14,15 @@ import type { SubjectId } from "../crypto/kms-adapter.ts";
 import { collectSearchableSubjectFields, isRecordKeyedField } from "../crypto/subject-resolver.ts";
 import type { DbRunner } from "../db/connection.ts";
 import { resolveTableName } from "../db/entity-table-meta.ts";
+import { selectConsumerForUpdate } from "../db/queries/event-consumer.ts";
 import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
 import { columnNamesOf, tableExists } from "../db/schema-inspection.ts";
 import { quoteIdent } from "../db/sql-identifier.ts";
 import type { EntityDefinition } from "../engine/types/fields.ts";
 import type { EntityId } from "../engine/types/identifiers.ts";
 import type { FeatureDefinition } from "../engine/types/index.ts";
+import { SHARED_INSTANCE_SENTINEL } from "../pipeline/event-consumer-state.ts";
+import { SEARCH_CONSUMER_NAME } from "../pipeline/search-consumer.ts";
 import { toSnakeCase } from "../utils/case.ts";
 import type { SearchAdapter } from "./types.ts";
 
@@ -181,4 +184,16 @@ export async function purgeSearchDocumentsForSubject(
       }
     }
   }
+}
+
+/**
+ * The purge for after `eraseKey`. A turn of the search consumer that decrypted before the erase may
+ * still write plaintext, so this waits for it to end; a later turn finds the key erased.
+ */
+export async function purgeSearchDocumentsAfterKeyErase(
+  ...args: Parameters<typeof purgeSearchDocumentsForSubject>
+): Promise<void> {
+  const [db] = args;
+  await selectConsumerForUpdate(db, SEARCH_CONSUMER_NAME, SHARED_INSTANCE_SENTINEL);
+  await purgeSearchDocumentsForSubject(...args);
 }

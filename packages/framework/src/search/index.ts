@@ -6,7 +6,10 @@ export { buildSearchSnippet, type SearchSnippet } from "./build-search-snippet.t
 export { collectSearchableFieldNames } from "./configure-tenant-index.ts";
 export { createInMemorySearchAdapter } from "./in-memory-adapter.ts";
 export { isEntitySearchable } from "./is-entity-searchable.ts";
-export { purgeSearchDocumentsForSubject } from "./purge-subject.ts";
+export {
+  purgeSearchDocumentsAfterKeyErase,
+  purgeSearchDocumentsForSubject,
+} from "./purge-subject.ts";
 export { reindexEntity } from "./reindex-entity.ts";
 export {
   type ReindexTenantsSearchOptions,

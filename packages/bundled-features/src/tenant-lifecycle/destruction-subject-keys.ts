@@ -7,7 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { purgeSearchDocumentsForSubject } from "@cosmicdrift/kumiko-framework/search";
+import { purgeSearchDocumentsAfterKeyErase } from "@cosmicdrift/kumiko-framework/search";
 import { chunk } from "@cosmicdrift/kumiko-framework/utils";
 import { entitiesOf } from "../shared/index.ts";
 import {
@@ -129,7 +129,7 @@ export async function eraseSubjectKeys(ctx: DestructionStageCtx): Promise<StageR
     });
   }
   if (ctx.searchAdapter) {
-    await purgeSearchDocumentsForSubject(
+    await purgeSearchDocumentsAfterKeyErase(
       ctx.db,
       ctx.registry.features,
       ctx.searchAdapter,

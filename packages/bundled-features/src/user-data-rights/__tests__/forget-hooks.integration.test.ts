@@ -28,6 +28,7 @@ import {
   type UserDataDeleteHook,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
+import type { SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { ComplianceProfileHandlers } from "../../compliance-profiles/index.ts";
@@ -310,6 +311,36 @@ describe("a row that got its owner later", () => {
   test("loses it on request", async () => {
     const key = await keyAfterForgetting({ eraseOwnedRecordKeys: true });
     await expect(key()).rejects.toBeInstanceOf(KeyErasedError);
+  });
+});
+
+describe("with encrypted personal data", () => {
+  encryptedAccounts();
+
+  test("a search entry written again before the key erase goes, also of a row no hook reaches", async () => {
+    const alice = await dueMember();
+    const stranger = userOfNewTenant(["Member"]);
+    const { tenantId } = stranger;
+    const body = "UniqueReindexedBody";
+    const entityId = await create(notes, stranger, { authorId: alice.id, body });
+    const { search } = stack;
+    const indexNote = () =>
+      search.index(tenantId, { entityType: "note", entityId, weight: 1, fields: { body } });
+    let writtenAgain = false;
+    const reindexed: SearchAdapter = {
+      ...search,
+      removeBatch: async (removedFrom, items) => {
+        await search.removeBatch?.(removedFrom, items);
+        if (removedFrom !== tenantId || writtenAgain) return;
+        writtenAgain = true;
+        await indexNote();
+      },
+    };
+    await indexNote();
+    await forgets(alice, { searchAdapter: reindexed });
+    expect(writtenAgain).toBe(true);
+    expect(await selectMany(stack.db, noteTable)).toHaveLength(1);
+    expect(await search.search(tenantId, body, { filterType: "note" })).toEqual([]);
   });
 });
 

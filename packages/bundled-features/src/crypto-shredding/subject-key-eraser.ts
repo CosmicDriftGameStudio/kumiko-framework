@@ -2,7 +2,7 @@ import { configuredPiiSubjectKms } from "@cosmicdrift/kumiko-framework/crypto";
 import { nullBlindIndexesForSubject } from "@cosmicdrift/kumiko-framework/db";
 import { defineMspApply } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
-import { purgeSearchDocumentsForSubject } from "@cosmicdrift/kumiko-framework/search";
+import { purgeSearchDocumentsAfterKeyErase } from "@cosmicdrift/kumiko-framework/search";
 import { subjectIdFromKey } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { subjectForgottenSchema } from "./handlers/forget-subject.write.ts";
 
@@ -30,7 +30,7 @@ export const eraseForgottenSubjectKey = defineMspApply(async (event, tx, ctx) =>
   // The handler purged the index before the erase; a re-index in between (a write on a row of the
   // subject while the key lived) put plaintext back. Without a search adapter there is no index.
   if (ctx.searchAdapter) {
-    await purgeSearchDocumentsForSubject(
+    await purgeSearchDocumentsAfterKeyErase(
       tx,
       ctx.registry.features,
       ctx.searchAdapter,

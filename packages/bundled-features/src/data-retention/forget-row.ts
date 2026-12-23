@@ -20,7 +20,7 @@ import { deleteSnapshotsReachingSubject } from "@cosmicdrift/kumiko-framework/ev
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import {
-  purgeSearchDocumentsForSubject,
+  purgeSearchDocumentsAfterKeyErase,
   type SearchAdapter,
 } from "@cosmicdrift/kumiko-framework/search";
 import { errorKindOf, runInSubTransaction } from "../shared/index.ts";
@@ -73,7 +73,7 @@ async function eraseHardDeletedRowKeys(
     // Snapshots may hold decrypted state and search documents the plaintext of the erased subject.
     await deleteSnapshotsReachingSubject(tx, subjectKey);
     if (args.searchAdapter) {
-      await purgeSearchDocumentsForSubject(
+      await purgeSearchDocumentsAfterKeyErase(
         tx,
         args.registry.features,
         args.searchAdapter,
