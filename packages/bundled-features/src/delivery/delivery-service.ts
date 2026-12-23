@@ -3,7 +3,6 @@ import type {
   NotificationTemplateContext,
   NotifyOptions,
   NotifyPriority,
-  TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   assertNotificationVariables,
@@ -71,7 +70,6 @@ import {
   catalogPreferenceVerdict,
   IN_APP_CHANNEL_NAME,
   isChannelAllowedByCatalog,
-  overridesOptOut,
   preferenceTypeNamesFor,
 } from "./notification-catalog.ts";
 import { targetOf } from "./notification-link.ts";
@@ -381,10 +379,10 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     const { channel, channelCtx, address, recipientId, recipient } = attempt;
     const skipReason = await skipReasonBeforeSend(run, channel.name);
     if (skipReason !== undefined) {
-      // A direct route records the address for the rate limit only.
+      // Someone who withdrew leaves no address in the log.
       const extra =
-        recipient.kind === "address"
-          ? { recipientAddress: skipReason === "rate_limited" ? address : undefined }
+        recipient.kind === "address" && skipReason === "rate_limited"
+          ? { recipientAddress: address }
           : undefined;
       await logSkip(run, channel.name, recipientId, skipReason, extra);
       return;
