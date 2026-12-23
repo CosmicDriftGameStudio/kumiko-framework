@@ -1,228 +1,193 @@
-// Projection rebuild on a live table with row level security: flags and policies survive the swap.
+// Projection rebuild on a table with row level security: rows, flags and policies survive the swap,
+// for a superuser connection and for the application role that is itself bound by the policies.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  createTestDb,
-  type TestDb,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asProbe,
   createProbeRole,
   createRole,
   grantProbeDml,
+  pgCodeOf,
   visibleTenants,
 } from "../../db/__tests__/rls-probe.ts";
 import { integer, table as pgTable, uuid } from "../../db/dialect.ts";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { applyTableRowLevelSecurity } from "../../db/queries/ddl.ts";
-import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { readRowLevelSecurityState } from "../../db/queries/rls-catalog.ts";
-import { asRawClient } from "../../db/query.ts";
+import { asRawClient, insertOne, selectMany, transaction } from "../../db/query.ts";
+import type { RowLevelSecurityMode } from "../../db/render-rls-ddl.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { tableToMeta } from "../../db/table-push.ts";
-import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
-import {
-  createEntity,
-  createRegistry,
-  createSystemUser,
-  createTextField,
-  defineApply,
-  defineFeature,
-} from "../../engine/index.ts";
-
+import { createEntity, createSystemUser, defineApply, defineFeature } from "../../engine/index.ts";
 import { SYSTEM_TENANT_ID } from "../../engine/types/index.ts";
-import { createProjectionStateTable, rebuildProjection } from "../../pipeline/index.ts";
-import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
+import { TestUsers } from "../../seeding/seed-users.ts";
+import { entityWriter, pipelineStage, plainText } from "./pipeline-stage.ts";
 
-const LIVE_TABLE = "read_rebuild_rls_per_group";
+const LIVE_TABLE = "read_rebuild_rls_seen";
 const MIXED_ROLE = '"Kumiko RLS Mixed Role"';
+const LOCK_NOT_AVAILABLE = "55P03";
+const { admin, otherTenant } = TestUsers;
 
 const itemEntity = createEntity({
-  name: "rebuild-rls-item",
+  name: "item",
   table: "read_rebuild_rls_items",
-  fields: {
-    groupId: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    name: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-  softDelete: true,
+  fields: { name: plainText },
 });
-const itemTable = buildEntityTable(itemEntity);
-
-const perGroupTable = pgTable(LIVE_TABLE, {
-  groupId: uuid("group_id").primaryKey(),
+const seenTable = pgTable(LIVE_TABLE, {
+  id: uuid("id").primaryKey(),
   tenantId: uuid("tenant_id").notNull(),
-  itemCount: integer("item_count").notNull().default(0),
+  foreignItems: integer("foreign_items").notNull(),
 });
-
-type ItemCreated = { groupId: string };
-
-const perGroupProjection: ProjectionDefinition = {
-  name: "rls-per-group",
-  source: "rebuild-rls-item",
-  table: perGroupTable,
-  apply: {
-    "rebuild-rls-item.created": defineApply<ItemCreated>(async (event, tx) => {
-      await asRawClient(tx).unsafe(
-        `INSERT INTO "${LIVE_TABLE}" (group_id, tenant_id, item_count) VALUES ($1::uuid, $2::uuid, 1) ON CONFLICT (group_id) DO UPDATE SET item_count = "${LIVE_TABLE}".item_count + 1`,
-        [event.payload.groupId, event.tenantId],
-      );
-    }),
-  },
-};
 
 const feature = defineFeature("rebuildrls", (r) => {
   r.entity(itemEntity);
-  r.projection(perGroupProjection);
+  r.projection({
+    name: "seen",
+    source: "item",
+    table: seenTable,
+    apply: {
+      // Reads the items without a tenant filter: only row level security decides what it sees.
+      "item.created": defineApply(async ({ aggregateId: id, tenantId }, tx) => {
+        const items = await selectMany(tx, buildEntityTable(itemEntity));
+        const foreignItems = items.filter((item) => item["tenantId"] !== tenantId).length;
+        await insertOne(tx, seenTable, { id, tenantId, foreignItems });
+      }),
+    },
+  });
 });
 
-const admin = TestUsers.admin;
-const registry = createRegistry([feature]);
-const projectionName = "rebuildrls:projection:rls-per-group";
-const executor = createEventStoreExecutor(itemTable, itemEntity, {
-  entityName: "rebuild-rls-item",
-});
-const otherTenant = testTenantId(231);
-const group = "00000000-0000-4000-8000-000000000061";
-
-let testDb: TestDb;
-let tdb: TenantDb;
-
-const rlsStateOf = () => readRowLevelSecurityState(testDb.db, "public", LIVE_TABLE);
-const rebuild = () => rebuildProjection(projectionName, { db: testDb.db, registry });
-
-async function clearRowLevelSecurity(): Promise<void> {
-  const raw = asRawClient(testDb.db);
-  for (const policy of (await rlsStateOf())?.policies ?? []) {
-    await raw.unsafe(`DROP POLICY IF EXISTS "${policy.name}" ON "${LIVE_TABLE}"`);
-  }
-  await raw.unsafe(`ALTER TABLE "${LIVE_TABLE}" NO FORCE ROW LEVEL SECURITY`);
-  await raw.unsafe(`ALTER TABLE "${LIVE_TABLE}" DISABLE ROW LEVEL SECURITY`);
-}
-
-beforeAll(async () => {
-  testDb = await createTestDb();
-  await unsafeCreateEntityTable(testDb.db, itemEntity, "rebuild-rls-item");
-  await createProjectionStateTable(testDb.db);
-  await unsafePushTables(testDb.db, { perGroup: perGroupTable });
-  tdb = createTenantDb({ db: testDb.db, tenantId: admin.tenantId });
-  await createProbeRole(testDb.db);
-  await createRole(testDb.db, MIXED_ROLE);
-});
-
-afterAll(async () => {
-  await clearRowLevelSecurity();
-  await asRawClient(testDb.db).unsafe(`DROP ROLE IF EXISTS ${MIXED_ROLE}`);
-  await testDb.cleanup();
-});
-
-beforeEach(async () => {
-  await withEsMaintenance(testDb.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, read_rebuild_rls_items, ${LIVE_TABLE}, kumiko_projections, kumiko_archived_streams RESTART IDENTITY CASCADE`,
-    ),
-  );
-  await executor.create({ groupId: group, name: "item1" }, admin, tdb);
-});
-
-afterEach(clearRowLevelSecurity);
-
-async function rawCatalog() {
-  const raw = asRawClient(testDb.db);
-  const [flags] = await raw.unsafe<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
-    `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'public.${LIVE_TABLE}'::regclass`,
-  );
-  const policies = await raw.unsafe<{ polname: string }>(
-    `SELECT polname FROM pg_policy WHERE polrelid = 'public.${LIVE_TABLE}'::regclass ORDER BY polname COLLATE "C"`,
-  );
-  return { flags, policyNames: policies.map((p) => p.polname) };
-}
-
-describe("rebuildProjection keeps row level security", () => {
-  test("carries ENABLE, FORCE, kumiko and foreign permissive policies over and still enforces them", async () => {
-    await rebuild();
-    await applyTableRowLevelSecurity(testDb.db, tableToMeta(perGroupTable));
-    const raw = asRawClient(testDb.db);
-    await raw.unsafe(
-      `CREATE POLICY handwritten_permissive ON "${LIVE_TABLE}" AS PERMISSIVE FOR UPDATE TO PUBLIC USING (false)`,
-    );
-    await raw.unsafe(
-      `CREATE POLICY mixed_role_insert ON "${LIVE_TABLE}" AS PERMISSIVE FOR INSERT TO ${MIXED_ROLE} WITH CHECK (true)`,
-    );
-    const before = await rlsStateOf();
-    expect(before?.policies.find((p) => p.name === "mixed_role_insert")).toMatchObject({
-      rolesSql: MIXED_ROLE,
-      withCheck: "true",
-    });
-    expect(before?.policies.find((p) => p.name === "mixed_role_insert")?.using).toBeUndefined();
-
-    const result = await rebuild();
-
-    expect(result.eventsProcessed).toBe(1);
-    expect(await rlsStateOf()).toEqual(before);
-    const catalog = await rawCatalog();
-    expect(catalog.flags).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
-    expect(catalog.policyNames).toEqual([
-      "handwritten_permissive",
-      "kumiko_tenant_isolation",
-      "mixed_role_insert",
-    ]);
-
-    for (const [foreignGroup, tenantId] of [
-      ["00000000-0000-4000-8000-0000000000b2", otherTenant],
-      ["00000000-0000-4000-8000-0000000000c2", SYSTEM_TENANT_ID],
-    ] as const) {
-      const created = await executor.create(
-        { groupId: foreignGroup, name: "foreign" },
-        createSystemUser(tenantId),
-        createTenantDb({ db: testDb.db, tenantId }),
-      );
-      if (!created.isSuccess) throw new Error(`seed item failed: ${created.error.code}`);
+/** Every test starts with one item each of two tenants and of the system tenant. */
+function rebuildWorld(rowLevelSecurity: RowLevelSecurityMode) {
+  const stage = pipelineStage({ features: [feature], rowLevelSecurity });
+  const items = entityWriter(stage, itemEntity);
+  beforeEach(async () => {
+    for (const user of [admin, otherTenant, createSystemUser(SYSTEM_TENANT_ID)]) {
+      await items.create({ name: "item" }, user);
     }
-    await rebuild();
-    await grantProbeDml(testDb.db, [LIVE_TABLE]);
-    const visible = await asProbe(testDb.db, { tenantId: admin.tenantId }, (probe) =>
-      visibleTenants(probe, LIVE_TABLE),
+  });
+  return {
+    stage,
+    rebuild: (options?: Parameters<typeof stage.rebuild>[1]) =>
+      stage.rebuild("rebuildrls:projection:seen", options),
+    rows: () => stage.rows<{ tenantId: string; foreignItems: number }>(seenTable),
+    securityState: () => readRowLevelSecurityState(stage.db, "public", LIVE_TABLE),
+    sql: <TRow>(query: string) => asRawClient(stage.db).unsafe<TRow>(query),
+  };
+}
+
+describe("on a superuser connection", () => {
+  const { stage, rebuild, rows, securityState, sql } = rebuildWorld("off");
+
+  afterEach(async () => {
+    for (const { name } of (await securityState())?.policies ?? []) {
+      await sql(`DROP POLICY "${name}" ON "${LIVE_TABLE}"`);
+    }
+    await sql(
+      `ALTER TABLE "${LIVE_TABLE}" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY`,
     );
-    expect(visible).toEqual([admin.tenantId]);
-    expect(await asProbe(testDb.db, {}, (probe) => visibleTenants(probe, LIVE_TABLE))).toEqual([]);
+    await sql(`DROP ROLE IF EXISTS ${MIXED_ROLE}`);
   });
 
-  test("refuses a table with a RESTRICTIVE policy and leaves rows, flags and policies untouched", async () => {
-    await applyTableRowLevelSecurity(testDb.db, tableToMeta(perGroupTable));
-    const raw = asRawClient(testDb.db);
-    await rebuild();
-    await raw.unsafe(
-      `CREATE POLICY hidden_rows ON "${LIVE_TABLE}" AS RESTRICTIVE FOR SELECT TO PUBLIC USING (false)`,
+  test("flags and permissive policies of any origin are carried over and enforced", async () => {
+    await createProbeRole(stage.db);
+    await createRole(stage.db, MIXED_ROLE);
+    await applyTableRowLevelSecurity(stage.db, tableToMeta(seenTable));
+    await sql(`CREATE POLICY handwritten ON "${LIVE_TABLE}" FOR UPDATE TO PUBLIC USING (false)`);
+    await sql(
+      `CREATE POLICY mixed_role ON "${LIVE_TABLE}" FOR INSERT TO ${MIXED_ROLE} WITH CHECK (true)`,
     );
-    const stateBefore = await rlsStateOf();
-    const rowsBefore = await raw.unsafe(`SELECT * FROM "${LIVE_TABLE}" ORDER BY group_id`);
+    const before = await securityState();
+    const mixedRole = before?.policies.find(({ name }) => name === "mixed_role");
+    expect(mixedRole).toMatchObject({ rolesSql: MIXED_ROLE, withCheck: "true" });
+    expect(mixedRole?.using).toBeUndefined();
+
+    expect((await rebuild()).eventsProcessed).toBe(3);
+    expect(await securityState()).toEqual(before);
+    const [catalog] = await sql(
+      `SELECT relrowsecurity AS enabled, relforcerowsecurity AS forced,
+         (SELECT string_agg(polname, ' ' ORDER BY polname COLLATE "C")
+          FROM pg_policy WHERE polrelid = pg_class.oid) AS policies
+       FROM pg_class WHERE oid = 'public.${LIVE_TABLE}'::regclass`,
+    );
+    expect(catalog).toEqual({
+      enabled: true,
+      forced: true,
+      policies: "handwritten kumiko_tenant_isolation mixed_role",
+    });
+
+    await grantProbeDml(stage.db, [LIVE_TABLE]);
+    const visibleTo = (settings: { tenantId?: string }) =>
+      asProbe(stage.db, settings, (probe) => visibleTenants(probe, LIVE_TABLE));
+    expect(await rows()).toHaveLength(3);
+    expect(await visibleTo({ tenantId: admin.tenantId })).toEqual([admin.tenantId]);
+    expect(await visibleTo({})).toEqual([]);
+  });
+
+  test("a RESTRICTIVE policy is refused, rows, flags and policies stay untouched", async () => {
+    await applyTableRowLevelSecurity(stage.db, tableToMeta(seenTable));
+    await sql(
+      `CREATE POLICY hidden_rows ON "${LIVE_TABLE}" AS RESTRICTIVE FOR SELECT USING (false)`,
+    );
+    const before = [await securityState(), await rows()];
+    expect(await rows()).toHaveLength(3);
 
     await expect(rebuild()).rejects.toThrow(
       new RegExp(`public\\.${LIVE_TABLE}.*hidden_rows \\(RESTRICTIVE SELECT\\)`),
     );
-
-    expect(await rlsStateOf()).toEqual(stateBefore);
-    expect(await raw.unsafe(`SELECT * FROM "${LIVE_TABLE}" ORDER BY group_id`)).toEqual(rowsBefore);
+    expect([await securityState(), await rows()]).toEqual(before);
   });
 
-  test("keeps a policy that exists without ENABLE", async () => {
-    await asRawClient(testDb.db).unsafe(`CREATE POLICY rls_probe ON "${LIVE_TABLE}" USING (true)`);
-    const before = await rlsStateOf();
+  test("a policy without ENABLE is kept", async () => {
+    await sql(`CREATE POLICY rls_probe ON "${LIVE_TABLE}" USING (true)`);
+    const before = await securityState();
     expect(before).toMatchObject({ enabled: false, forced: false });
+    expect(before?.policies.map(({ name }) => name)).toEqual(["rls_probe"]);
 
     await rebuild();
-
-    expect(await rlsStateOf()).toEqual(before);
+    expect(await securityState()).toEqual(before);
   });
 
-  test("keeps FORCE without ENABLE", async () => {
-    await asRawClient(testDb.db).unsafe(`ALTER TABLE "${LIVE_TABLE}" FORCE ROW LEVEL SECURITY`);
-
+  test("FORCE without ENABLE is kept", async () => {
+    await sql(`ALTER TABLE "${LIVE_TABLE}" FORCE ROW LEVEL SECURITY`);
     await rebuild();
+    expect(await securityState()).toEqual({ enabled: false, forced: true, policies: [] });
+  });
+});
 
-    expect(await rlsStateOf()).toEqual({ enabled: false, forced: true, policies: [] });
+describe("as the application role", () => {
+  const { stage, rebuild, rows, securityState } = rebuildWorld("on");
+
+  test("rows of all tenants and the policies stay, an apply sees its event's tenant", async () => {
+    const before = [await securityState(), await rows()];
+    expect(await securityState()).toMatchObject({ enabled: true, forced: true });
+    const tenants = [admin.tenantId, otherTenant.tenantId, SYSTEM_TENANT_ID].toSorted();
+    expect((await rows()).map(({ tenantId }) => tenantId).toSorted()).toEqual(tenants);
+    // System scope would count the items of the other tenants (2).
+    expect((await rows()).map(({ foreignItems }) => foreignItems)).toEqual([0, 0, 0]);
+
+    expect((await rebuild()).eventsProcessed).toBe(3);
+    expect([await securityState(), await rows()]).toEqual(before);
+  });
+
+  test("another connection cannot change policies during the replay but can read", async () => {
+    // The rebuild's transaction holds one pooled connection, this one gets another.
+    const onSecondConnection = (statement: string) =>
+      transaction(stage.db, async (tx) => {
+        await asRawClient(tx).unsafe(`SET LOCAL lock_timeout = '200ms'`);
+        return asRawClient(tx).unsafe(statement);
+      });
+    const outcomes: unknown[] = [];
+    await rebuild({
+      __test_onBeforeFence: async () => {
+        const policyChange = `CREATE POLICY mid_rebuild ON "${LIVE_TABLE}" USING (false)`;
+        outcomes.push(
+          await pgCodeOf(onSecondConnection(policyChange)),
+          ...(await onSecondConnection(`SELECT count(*)::int AS rows FROM "${LIVE_TABLE}"`)),
+        );
+      },
+    });
+
+    expect(outcomes).toEqual([LOCK_NOT_AVAILABLE, { rows: 3 }]);
+    const policies = (await securityState())?.policies.map(({ name }) => name);
+    expect(policies).toEqual(["kumiko_tenant_isolation"]);
   });
 });

@@ -1,16 +1,26 @@
-import { beforeEach } from "bun:test";
+import { beforeAll, beforeEach } from "bun:test";
 import {
+  clearTables,
   createRecordingProvider,
+  emptyStackBeforeEachTest,
   setupTestStackForSuite,
   sharedWidgetEntity,
-  sharedWidgetTable,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, type TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
+import { type TestStackOptions, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import type { MspErrorMode } from "@cosmicdrift/kumiko-types/projection";
+import type { WhereObject } from "@cosmicdrift/kumiko-types/where-clause-types";
 import type { DbConnection, DbTx } from "../../db/connection.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { asRawClient, updateMany } from "../../db/query.ts";
+import { asRawClient, selectMany, updateMany } from "../../db/query.ts";
+import { buildEntityTable } from "../../db/table-builder.ts";
 import { createTenantDb } from "../../db/tenant-db.ts";
-import { defineFeature } from "../../engine/index.ts";
+import {
+  createTextField,
+  defineFeature,
+  type EntityDefinition,
+  type SessionUser,
+  type WriteResult,
+} from "../../engine/index.ts";
 import { append, type StoredEvent } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { generateId } from "../../utils/index.ts";
@@ -22,18 +32,68 @@ import {
   type EventDispatcherOptions,
 } from "../event-dispatcher.ts";
 import { getConsumerState } from "../event-dispatcher-admin.ts";
+import { rebuildMultiStreamProjection } from "../msp-rebuild.ts";
+import { type RebuildResult, rebuildProjection } from "../projection-rebuild.ts";
 
 type EventInput = Parameters<typeof append>[1];
 type StageOptions = Partial<Omit<TestStackOptions, "observability">> & {
   // Each becomes a multi-stream projection of the stage's own feature.
   observers?: readonly Observer[];
+  // Tables that no feature registers; emptied before every test like the registered ones.
+  extraTables?: readonly Parameters<typeof selectMany>[1][];
 };
 
-const widgets = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
-  entityName: "widget",
+type RebuildOptions = Partial<
+  Parameters<typeof rebuildProjection>[1] & Parameters<typeof rebuildMultiStreamProjection>[1]
+>;
+
+export const plainText = createTextField({
+  personal: false,
+  reason: "test_fixture",
+  required: true,
 });
 
+/** Writes `entity` through its executor (event and row), in the tenant of the given user. */
+export function entityWriter(stack: { readonly db: DbConnection }, entity: EntityDefinition) {
+  const entityName = String(entity.name);
+  const table = buildEntityTable(entity);
+  const executor = createEventStoreExecutor(table, entity, { entityName });
+  const { admin } = TestUsers;
+  const tenantDbOf = ({ tenantId }: SessionUser) => createTenantDb({ db: stack.db, tenantId });
+  async function written<T>(result: Promise<WriteResult<T>>): Promise<T> {
+    const outcome = await result;
+    if (!outcome.isSuccess) throw new Error(`${entityName}: ${outcome.error.message}`);
+    return outcome.data;
+  }
+  return {
+    table,
+    /** Answers with the new row's id. */
+    create: async (values: Record<string, unknown>, user: SessionUser = admin): Promise<string> =>
+      (await written(executor.create(values, user, tenantDbOf(user)))).id,
+    update: (id: string, changes: Record<string, unknown>, user: SessionUser = admin) =>
+      written(
+        executor.update({ id, changes }, user, tenantDbOf(user), { skipOptimisticLock: true }),
+      ),
+    delete: (id: string, user: SessionUser = admin) =>
+      written(executor.delete({ id }, user, tenantDbOf(user))),
+    restore: (id: string, user: SessionUser = admin) =>
+      written(executor.restore({ id }, user, tenantDbOf(user))),
+  };
+}
+
+/** The rows of a table in an order that only depends on their content. */
+export async function rowsOf<TRow = Record<string, unknown>>(
+  db: DbConnection,
+  table: Parameters<typeof selectMany>[1],
+  where: WhereObject = {},
+): Promise<readonly TRow[]> {
+  const rows = await selectMany<TRow>(db, table, where);
+  return rows.toSorted((a, b) => (Bun.inspect(a) < Bun.inspect(b) ? -1 : 1));
+}
+
 export type Observer = EventConsumer & {
+  // How the projection made of it treats a throwing delivery.
+  readonly errorMode?: MspErrorMode;
   // Delivered without an error, in delivery order.
   readonly events: StoredEvent[];
   readonly seen: readonly string[];
@@ -43,8 +103,10 @@ export type Observer = EventConsumer & {
   before: ((event: StoredEvent) => Promise<unknown>) | undefined;
 };
 
+type ObserverOptions = Partial<EventConsumer> & Pick<Observer, "errorMode">;
+
 /** An event consumer that records what it gets; also usable as a projection via `observers`. */
-export function observer(name: string, extra: Partial<EventConsumer> = {}): Observer {
+export function observer(name: string, extra: ObserverOptions = {}): Observer {
   const events: StoredEvent[] = [];
   const poison = new Set<string>();
   const self: Observer = {
@@ -67,29 +129,38 @@ export function observer(name: string, extra: Partial<EventConsumer> = {}): Obse
 }
 
 /** An observer registered as a projection, named like the consumer the engine derives from it. */
-export const projectionObserver = (name: string): Observer => observer(`stage:projection:${name}`);
+export const projectionObserver = (name: string, extra?: ObserverOptions): Observer =>
+  observer(`stage:projection:${name}`, extra);
 
 /** One stack for the enclosing file or describe block; every test starts with an empty store. */
-export function pipelineStage({ observers = [], ...options }: StageOptions = {}) {
+export function pipelineStage({
+  observers = [],
+  extraTables = [],
+  features = [],
+  ...options
+}: StageOptions = {}) {
   const metrics = createRecordingProvider();
   const widgetFeature = defineFeature("stage", (r) => {
     r.entity(sharedWidgetEntity);
-    for (const { name, handler } of observers) {
+    for (const { name, handler, errorMode } of observers) {
       r.multiStreamProjection({
         name: name.slice(name.lastIndexOf(":") + 1),
         apply: { "widget.created": (event) => handler(event, {}) },
+        ...(errorMode && { errorMode }),
       });
     }
   });
   const stack = setupTestStackForSuite(() => ({
-    features: [widgetFeature],
+    features: [widgetFeature, ...features],
     systemHooks: [],
     ...options,
     observability: metrics,
   }));
 
+  beforeAll(() => unsafePushTables(stack.db, Object.fromEntries(extraTables.entries())));
+  emptyStackBeforeEachTest(stack);
   beforeEach(async () => {
-    await resetEventStore(stack, options.features ? [] : ["read_widgets"]);
+    await clearTables(stack.db, extraTables);
     for (const registered of observers) {
       registered.events.length = 0;
       registered.poison.clear();
@@ -98,6 +169,7 @@ export function pipelineStage({ observers = [], ...options }: StageOptions = {})
     metrics.reset();
   });
 
+  const widgets = entityWriter(stack, sharedWidgetEntity);
   const stage = {
     stack,
     get db() {
@@ -109,23 +181,19 @@ export function pipelineStage({ observers = [], ...options }: StageOptions = {})
       return stack.eventDispatcher;
     },
 
-    async appendWidget(name: string, user = TestUsers.admin): Promise<string> {
-      const tenantDb = createTenantDb({ db: stack.db, tenantId: user.tenantId });
-      const created = await widgets.create({ name }, user, tenantDb);
-      if (!created.isSuccess) throw new Error(`widget "${name}" was not created`);
-      return String(created.data.id);
-    },
+    appendWidget: (name: string, user?: SessionUser): Promise<string> =>
+      widgets.create({ name }, user),
     async appendWidgets(...names: readonly string[]): Promise<void> {
       for (const name of names) await stage.appendWidget(name);
     },
-    // The aggregateType defaults to the event type's prefix ("widget.created" → "widget").
+    // The aggregateType defaults to the first part of the type ("widget.created" → "widget").
     append(
       type: string,
       { db, ...event }: Partial<EventInput> & { db?: DbConnection | DbTx } = {},
     ): Promise<StoredEvent> {
       return append(db ?? stack.db, {
         aggregateId: generateId(),
-        aggregateType: type.slice(0, type.indexOf(".")),
+        aggregateType: type.replace(/[.:].*/, ""),
         tenantId: TestUsers.admin.tenantId,
         expectedVersion: 0,
         type,
@@ -166,6 +234,19 @@ export function pipelineStage({ observers = [], ...options }: StageOptions = {})
       // A double-encoded write lands as a jsonb string scalar, not an array.
       if (row?.kind !== "array") throw new Error(`pending_gaps of ${name} is jsonb ${row?.kind}`);
       return row.gaps;
+    },
+
+    rows: <TRow = Record<string, unknown>>(
+      table: Parameters<typeof selectMany>[1],
+      where?: WhereObject,
+    ) => rowsOf<TRow>(stack.db, table, where),
+    // Single- and multi-stream projections alike.
+    rebuild(name: string, options: RebuildOptions = {}): Promise<RebuildResult> {
+      const rebuildOf = stack.registry.getAllMultiStreamProjections().has(name)
+        ? rebuildMultiStreamProjection
+        : rebuildProjection;
+      const { db, registry } = stack;
+      return rebuildOf(name, { db, registry, meter: metrics.meter, ...options });
     },
 
     metric: (name: string) => metrics.metricEvents.filter((event) => event.name === name),

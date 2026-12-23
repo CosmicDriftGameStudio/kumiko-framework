@@ -41,7 +41,6 @@
     "packages/framework/src/engine/boot-validator/__tests__/access-declarations.test.ts": 3,
     "packages/framework/src/engine/extensions/__tests__/hook-ctx-db-tenant-scoped.test.ts": 1,
     "packages/framework/src/files/__tests__/files-feature.integration.test.ts": 3,
-    "packages/framework/src/pipeline/__tests__/event-dispatcher-lifecycle.integration.test.ts": 1,
     "packages/framework/src/rate-limit/__tests__/resolver.integration.test.ts": 1,
     "packages/server-runtime/src/__tests__/boot-extra-context.test.ts": 2,
     "packages/server-runtime/src/boot-options/__tests__/resolve-boot-options.test.ts": 1,

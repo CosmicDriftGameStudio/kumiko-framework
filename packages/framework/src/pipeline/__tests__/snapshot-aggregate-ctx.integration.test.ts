@@ -1,31 +1,29 @@
-// ctx.events.snapshot + ctx.events.loadWithSnapshot over HTTP: the
-// snapshot short-circuits the replay, later events are folded on top, and
-// the stored snapshot never leaks across tenants.
+// ctx.events.snapshot + loadWithSnapshot: the snapshot short-circuits the replay, later events are
+// folded on top, and a stored snapshot never leaks across tenants.
 
-import { afterEach, describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { probeWriteHandler } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
-import { append, loadAggregate as loadAggregateRaw } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
+import { generateId } from "../../utils/index.ts";
+import { pipelineStage } from "./pipeline-stage.ts";
 
-const AGGREGATE_TYPE = "snap-counter";
+const { admin, otherTenant } = TestUsers;
+const COUNTER = "snap-counter";
+const TICKED = "snaptest:event:ticked";
+const INITIAL_STATE = { totalCents: 0, ticks: 0 };
+type CounterState = typeof INITIAL_STATE;
 
-const tickedPayload = z.object({ amountCents: z.number().int() });
+const ticked = z.object({ amountCents: z.number().int() });
 
-const counterStateSchema = z.object({ totalCents: z.number().int(), ticks: z.number().int() });
-type CounterState = z.infer<typeof counterStateSchema>;
-
-const INITIAL_STATE: CounterState = { totalCents: 0, ticks: 0 };
-
-function foldTick(state: CounterState, payload: unknown): CounterState {
-  const { amountCents } = tickedPayload.parse(payload);
+function foldTick(state: CounterState, { payload }: { payload: unknown }): CounterState {
+  const { amountCents } = ticked.parse(payload);
   return { totalCents: state.totalCents + amountCents, ticks: state.ticks + 1 };
 }
 
-const snapshotFeature = defineFeature("snaptest", (r) => {
-  const ticked = r.defineEvent("ticked", tickedPayload, {
+const feature = defineFeature("snaptest", (r) => {
+  r.defineEvent("ticked", ticked, {
     piiFields: "none",
     version: 2,
     migrations: [
@@ -39,197 +37,106 @@ const snapshotFeature = defineFeature("snaptest", (r) => {
       },
     ],
   });
-
-  r.writeHandler({
-    name: "counter:tick",
-    schema: z.object({ id: z.uuid(), amountCents: z.number().int() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: AGGREGATE_TYPE,
-        type: ticked.name,
-        payload: { amountCents: event.payload.amountCents },
-      });
-      return { isSuccess: true as const, data: { id: event.payload.id } };
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  r.writeHandler({
-    name: "counter:snapshot",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      const events = await ctx.events.load(event.payload.id);
-      const lastEvent = events.at(-1);
-      if (!lastEvent) throw new Error("nothing to snapshot");
-      const state = events.reduce((acc, evt) => foldTick(acc, evt.payload), INITIAL_STATE);
-      await ctx.events.snapshot({
-        aggregateId: event.payload.id,
-        aggregateType: AGGREGATE_TYPE,
-        version: lastEvent.version,
-        state,
-      });
-      return { isSuccess: true as const, data: { version: lastEvent.version } };
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  // Snapshots at a caller-chosen version and aggregate type, to exercise the version guards.
-  r.writeHandler({
-    name: "counter:snapshot-at",
-    schema: z.object({ id: z.uuid(), version: z.number(), aggregateType: z.string() }),
-    handler: async (event, ctx) => {
-      const events = await ctx.events.load(event.payload.id);
-      const state = events
-        .filter((evt) => evt.version <= event.payload.version)
-        .reduce((acc, evt) => foldTick(acc, evt.payload), INITIAL_STATE);
-      await ctx.events.snapshot({
-        aggregateId: event.payload.id,
-        aggregateType: event.payload.aggregateType,
-        version: event.payload.version,
-        state,
-      });
-      return { isSuccess: true as const, data: { version: event.payload.version } };
-    },
-    access: { roles: ["Admin"] },
-  });
-
+  // Version and aggregate type are the caller's, to reach the guards.
+  r.writeHandler(
+    probeWriteHandler(
+      "snapshot",
+      z.object({ aggregateId: z.uuid(), version: z.number(), aggregateType: z.string() }),
+      async (ctx, snapshot) => {
+        const events = await ctx.events.load(snapshot.aggregateId);
+        const covered = events.filter(({ version }) => version <= snapshot.version);
+        await ctx.events.snapshot({ ...snapshot, state: covered.reduce(foldTick, INITIAL_STATE) });
+      },
+      ["Admin"],
+    ),
+  );
   r.queryHandler({
-    name: "counter:state",
+    name: "state",
     schema: z.object({ id: z.uuid() }),
-    handler: async (query, ctx) =>
-      ctx.events.loadWithSnapshot<CounterState>(
-        query.payload.id,
-        (state, evt) => foldTick(state, evt.payload),
-        INITIAL_STATE,
-      ),
+    handler: async ({ payload }, ctx) =>
+      ctx.events.loadWithSnapshot<CounterState>(payload.id, foldTick, INITIAL_STATE),
     access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
   });
 });
 
-type StateResult = { state: CounterState; version: number; snapshotHit: boolean };
+const stage = pipelineStage({ features: [feature] });
+const { stack } = stage;
 
-const admin = TestUsers.admin;
-const otherTenantAdmin = TestUsers.otherTenant;
-const counterId = "00000000-0000-4000-8000-0000000000c1";
-
-const stack = setupTestStackForSuite(() => ({ features: [snapshotFeature], systemHooks: [] }));
-
-afterEach(async () => {
-  await resetEventStore(stack);
+let aggregateId: string;
+let version: number;
+beforeEach(() => {
+  aggregateId = generateId();
+  version = 0;
 });
 
-async function tick(amountCents: number): Promise<void> {
-  await stack.http.writeOk("snaptest:write:counter:tick", { id: counterId, amountCents }, admin);
+async function tick(payload: Record<string, unknown>, eventVersion = 2): Promise<void> {
+  const position = { aggregateId, aggregateType: COUNTER, expectedVersion: version };
+  await stage.append(TICKED, { ...position, eventVersion, payload });
+  version += 1;
 }
-
-function queryState(user: typeof admin | typeof otherTenantAdmin): Promise<StateResult> {
-  return stack.http.queryOk<StateResult>("snaptest:query:counter:state", { id: counterId }, user);
-}
+const snapshotAt = async (at: number, aggregateType = COUNTER) => {
+  const payload = { aggregateId, version: at, aggregateType };
+  return (await stack.http.write("snaptest:write:snapshot", payload, admin)).status;
+};
+const stateFor = (user = admin) =>
+  stack.http.queryOk("snaptest:query:state", { id: aggregateId }, user);
 
 describe("ctx.events.snapshot + ctx.events.loadWithSnapshot", () => {
-  test("starts from the snapshot and folds later events on top", async () => {
-    await tick(100);
-    await tick(250);
+  test.each([
+    ["the end", 2],
+    ["an earlier version", 1],
+  ])(
+    "starts from a snapshot at %s of the stream and folds later events once",
+    async (_name, at) => {
+      await tick({ amountCents: 100 });
+      await tick({ amountCents: 250 });
+      const beforeSnapshot = { totalCents: 350, ticks: 2 };
+      expect(await stateFor()).toEqual({ snapshotHit: false, version: 2, state: beforeSnapshot });
 
-    const beforeSnapshot = await queryState(admin);
-    expect(beforeSnapshot.snapshotHit).toBe(false);
-    expect(beforeSnapshot.state).toEqual({ totalCents: 350, ticks: 2 });
-
-    const snapshotted = await stack.http.writeOk<{ version: number }>(
-      "snaptest:write:counter:snapshot",
-      { id: counterId },
-      admin,
-    );
-    expect(snapshotted.version).toBe(2);
-
-    await tick(50);
-
-    const afterSnapshot = await queryState(admin);
-    expect(afterSnapshot.snapshotHit).toBe(true);
-    expect(afterSnapshot.version).toBe(3);
-    expect(afterSnapshot.state).toEqual({ totalCents: 400, ticks: 3 });
-  });
+      expect(await snapshotAt(at)).toBe(200);
+      expect(await stateFor()).toEqual({ snapshotHit: true, version: 2, state: beforeSnapshot });
+      await tick({ amountCents: 50 });
+      expect(await stateFor()).toEqual({
+        snapshotHit: true,
+        version: 3,
+        state: { totalCents: 400, ticks: 3 },
+      });
+    },
+  );
 
   test("a v1 event appended after the snapshot reaches the reducer upcasted", async () => {
-    await tick(100);
-    await stack.http.writeOk("snaptest:write:counter:snapshot", { id: counterId }, admin);
-
-    const existing = await loadAggregateRaw(stack.db, counterId, admin.tenantId);
-    await append(stack.db, {
-      aggregateId: counterId,
-      aggregateType: AGGREGATE_TYPE,
-      tenantId: admin.tenantId,
-      expectedVersion: existing.length,
-      type: "snaptest:event:ticked",
-      eventVersion: 1,
-      payload: { amount: "2.50" },
-      metadata: { userId: admin.id },
-    });
-
-    const result = await queryState(admin);
-    expect(result.snapshotHit).toBe(true);
-    expect(result.state).toEqual({ totalCents: 350, ticks: 2 });
-  });
-
-  test("another tenant does not see the snapshot or state of the first tenant", async () => {
-    await tick(100);
-    await stack.http.writeOk("snaptest:write:counter:snapshot", { id: counterId }, admin);
-
-    const own = await queryState(admin);
-    expect(own.snapshotHit).toBe(true);
-
-    const foreign = await queryState(otherTenantAdmin);
-    expect(foreign.snapshotHit).toBe(false);
-    expect(foreign.version).toBe(0);
-    expect(foreign.state).toEqual(INITIAL_STATE);
-  });
-
-  async function snapshotAt(version: number, aggregateType = AGGREGATE_TYPE): Promise<number> {
-    const res = await stack.http.write(
-      "snaptest:write:counter:snapshot-at",
-      { id: counterId, version, aggregateType },
-      admin,
-    );
-    return res.status;
-  }
-
-  test("a snapshot at an earlier version of the stream is accepted and later events fold on top once", async () => {
-    await tick(100);
-    await tick(250);
-
+    await tick({ amountCents: 100 });
     expect(await snapshotAt(1)).toBe(200);
-
-    const result = await queryState(admin);
-    expect(result.snapshotHit).toBe(true);
-    expect(result.version).toBe(2);
-    expect(result.state).toEqual({ totalCents: 350, ticks: 2 });
+    await tick({ amount: "2.50" }, 1);
+    expect(await stateFor()).toEqual({
+      snapshotHit: true,
+      version: 2,
+      state: { totalCents: 350, ticks: 2 },
+    });
   });
 
-  test("a snapshot beyond the end of the stream is rejected and stores nothing", async () => {
-    await tick(100);
-
-    expect(await snapshotAt(2)).toBe(500);
-
-    const result = await queryState(admin);
-    expect(result.snapshotHit).toBe(false);
-    expect(result.state).toEqual({ totalCents: 100, ticks: 1 });
+  test("another tenant sees neither the snapshot nor the state", async () => {
+    await tick({ amountCents: 100 });
+    expect(await snapshotAt(1)).toBe(200);
+    expect(await stateFor()).toMatchObject({ snapshotHit: true });
+    expect(await stateFor(otherTenant)).toEqual({
+      snapshotHit: false,
+      version: 0,
+      state: INITIAL_STATE,
+    });
   });
 
-  test("a snapshot at version 0 is rejected and stores nothing", async () => {
-    await tick(100);
-
-    expect(await snapshotAt(0)).toBe(500);
-
-    expect((await queryState(admin)).snapshotHit).toBe(false);
-  });
-
-  test("a snapshot naming another aggregate type than the stream is rejected and stores nothing", async () => {
-    await tick(100);
-
-    expect(await snapshotAt(1, "some-other-type")).toBe(500);
-
-    expect((await queryState(admin)).snapshotHit).toBe(false);
+  test.each<[string, number, string]>([
+    ["beyond the end of the stream", 2, COUNTER],
+    ["at version 0", 0, COUNTER],
+    ["naming another aggregate type than the stream", 1, "some-other-type"],
+  ])("a snapshot %s is rejected and stores nothing", async (_name, at, aggregateType) => {
+    await tick({ amountCents: 100 });
+    expect(await snapshotAt(at, aggregateType)).toBe(500);
+    expect(await stateFor()).toEqual({
+      snapshotHit: false,
+      version: 1,
+      state: { totalCents: 100, ticks: 1 },
+    });
   });
 });

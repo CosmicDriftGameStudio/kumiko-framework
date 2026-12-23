@@ -1,275 +1,275 @@
-// r.multiStreamProjection (Marten-aligned, async-only).
-//
-// The cross-aggregate read model. A single MSP reacts to events from many
-// streams, groups by an identity the apply handler extracts from the
-// payload, and materializes into one projection table. Runs async via the
-// event-dispatcher — at-least-once delivery, strictly ordered by events.id
-// per MSP consumer, dead-letters on repeated handler failures.
+// Live delivery to a multi-stream projection: upcast payloads, one transaction per apply, what a
+// throwing apply does to the rest, and follow-up events that carry on the chain of causes.
 
-import { afterEach, describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { probeWriteHandler, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { integer as pgInteger, table as pgTable, uuid as pgUuid } from "../../db/dialect.ts";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { asRawClient, selectMany } from "../../db/query.ts";
-import { buildEntityTable } from "../../db/table-builder.ts";
-import {
-  createEntity,
-  createTextField,
-  defineFeature,
-  type SessionUser,
-} from "../../engine/index.ts";
-import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
+import { table as pgTable, text, uuid } from "../../db/dialect.ts";
+import { insertOne } from "../../db/query.ts";
+import { createEntity, defineFeature } from "../../engine/index.ts";
+import { eventsTable, type StoredEvent } from "../../event-store/index.ts";
+import { TestUsers } from "../../seeding/seed-users.ts";
+import { generateId } from "../../utils/index.ts";
+import { passes, pipelineStage, plainText, projectionObserver } from "./pipeline-stage.ts";
 
-// --- Two aggregate types that feed one MSP ---
+// No unique key on eventId: a double apply shows up as two rows instead of a dead letter.
+const labelTable = pgTable("read_live_labels", {
+  id: uuid("id").primaryKey(),
+  eventId: text("event_id").notNull(),
+  label: text("label").notNull(),
+});
+const LABELS = { name: "live:projection:labels" };
+const NOTED = "live:event:noted";
+const NAMED = "live:event:named";
+const FLAKY = "live:event:flaky";
 
-function customerEntity(name: string, table: string) {
-  return createEntity({
-    name,
-    table,
-    fields: {
-      customer: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    },
-  });
-}
-
-const shipmentEntity = customerEntity("msp-shipment", "read_msp_shipments");
-const shipmentTable = buildEntityTable(shipmentEntity);
-const refundEntity = customerEntity("msp-refund", "read_msp_refunds");
-const refundTable = buildEntityTable(refundEntity);
-
-// Cross-cutting MSP: one row per customer, sums shipments − refunds. Key
-// differences from a single-stream projection:
-//   - feeds off TWO aggregate types (shipment + refund), no shared entity
-//   - identity key (customer UUID) lives in the event payload, not
-//     aggregate_id — extracted inside the apply handler
-const customerBalanceTable = pgTable("read_msp_customer_balance", {
-  customer: pgUuid("customer").primaryKey(),
-  tenantId: pgUuid("tenant_id").notNull(),
-  shipments: pgInteger("shipments").notNull().default(0),
-  refunds: pgInteger("refunds").notNull().default(0),
-  netCents: pgInteger("net_cents").notNull().default(0),
+let flakyCalls = 0;
+const notedPayloads: unknown[] = [];
+const loadedByConfirm: number[] = [];
+beforeEach(() => {
+  flakyCalls = 0;
+  notedPayloads.length = 0;
+  loadedByConfirm.length = 0;
 });
 
-type BalanceRow = {
-  readonly customer: string;
-  readonly tenantId: string;
-  readonly shipments: number;
-  readonly netCents: number;
-};
+const labelsFeature = defineFeature("live", (r) => {
+  const noted = z.object({ label: z.string(), source: z.string() });
+  r.defineEvent("noted", noted, {
+    piiFields: "none",
+    version: 2,
+    migrations: [
+      {
+        fromVersion: 1,
+        toVersion: 2,
+        transform: (payload) => ({ ...z.object({}).loose().parse(payload), source: "upcast" }),
+      },
+    ],
+  });
+  r.defineEvent("named", z.object({ label: z.string() }), {
+    piiFields: "none",
+    version: 2,
+    migrations: [{ fromVersion: 1, toVersion: 2, transform: { default: { label: "from-v1" } } }],
+  });
+  r.defineEvent("flaky", z.object({ label: z.string() }), { piiFields: "none" });
 
-const mspFeature = defineFeature("msptest", (r) => {
-  r.entity(shipmentEntity);
-  r.entity(refundEntity);
-
-  const billing = z.object({ customer: z.uuid(), cents: z.number().int() });
-  const shipmentBilled = r.defineEvent("shipment-billed", billing, { piiFields: "none" });
-  const refundIssued = r.defineEvent("refund-issued", billing, { piiFields: "none" });
-
+  const insertLabel = async (event: StoredEvent, tx: Parameters<typeof insertOne>[0]) => {
+    const label = String(event.payload["label"]);
+    await insertOne(tx, labelTable, { id: generateId(), eventId: String(event.id), label });
+  };
   r.multiStreamProjection({
-    name: "customer-balance",
-    table: customerBalanceTable,
+    name: "labels",
+    table: labelTable,
     apply: {
-      [shipmentBilled.name]: async (event, tx) => {
-        const p = event.payload as { customer: string; cents: number };
-        await asRawClient(tx).unsafe(
-          `INSERT INTO "read_msp_customer_balance" (customer, tenant_id, shipments, refunds, net_cents) VALUES ($1::uuid, $2::uuid, 1, 0, $3) ON CONFLICT (customer) DO UPDATE SET shipments = read_msp_customer_balance.shipments + 1, net_cents = read_msp_customer_balance.net_cents + $3`,
-          [p.customer, event.tenantId, p.cents],
-        );
+      [NOTED]: async (event, tx) => {
+        notedPayloads.push(event.payload);
+        await insertLabel(event, tx);
       },
-      [refundIssued.name]: async (event, tx) => {
-        const p = event.payload as { customer: string; cents: number };
-        // Without a cast, -$3 is ambiguous to the planner as "unary minus on unknown type";
-        // cast $3 explicitly to integer.
-        await asRawClient(tx).unsafe(
-          `INSERT INTO "read_msp_customer_balance" (customer, tenant_id, shipments, refunds, net_cents) VALUES ($1::uuid, $2::uuid, 0, 1, -$3::integer) ON CONFLICT (customer) DO UPDATE SET refunds = read_msp_customer_balance.refunds + 1, net_cents = read_msp_customer_balance.net_cents - $3::integer`,
-          [p.customer, event.tenantId, p.cents],
-        );
+      [NAMED]: insertLabel,
+      [FLAKY]: async (event, tx) => {
+        await insertLabel(event, tx);
+        flakyCalls += 1;
+        if (flakyCalls === 1) throw new Error("flaky once");
       },
     },
   });
+});
 
-  const shipmentExecutor = createEventStoreExecutor(shipmentTable, shipmentEntity, {
-    entityName: "msp-shipment",
+const ordersFeature = defineFeature("orders", (r) => {
+  const blindAppendReason = "test fixture appends an independent fact; ordering is not under test";
+  for (const name of ["opened", "placed", "confirmed", "shipped"]) {
+    r.defineEvent(name, z.object({}), { piiFields: "none" });
+  }
+  const eventOf = (name: string, aggregateId: string) => ({
+    aggregateId,
+    blindAppendReason,
+    aggregateType: "order",
+    type: `orders:event:${name}`,
+    payload: {},
   });
-  const refundExecutor = createEventStoreExecutor(refundTable, refundEntity, {
-    entityName: "msp-refund",
-  });
-
-  const billingHandler = (
-    name: string,
-    executor: typeof shipmentExecutor,
-    aggregateType: string,
-    eventType: string,
-  ) =>
-    r.writeHandler({
-      name,
-      schema: billing,
-      handler: async (event, ctx) => {
-        const res = await executor.create({ customer: event.payload.customer }, event.user, ctx.db);
-        if (!res.isSuccess) return res;
-        await ctx.events.unsafeAppend({
-          aggregateId: String(res.data.id),
-          blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-          aggregateType,
-          type: eventType,
-          payload: { customer: event.payload.customer, cents: event.payload.cents },
-        });
-        return res;
+  r.writeHandler(
+    probeWriteHandler(
+      "place",
+      z.object({}),
+      async (ctx) => {
+        const orderId = generateId();
+        await ctx.events.unsafeAppend(eventOf("opened", orderId));
+        await ctx.events.unsafeAppend(eventOf("placed", orderId));
       },
-      access: { roles: ["Admin"] },
-    });
-
-  billingHandler("shipment:bill", shipmentExecutor, "msp-shipment", shipmentBilled.name);
-  billingHandler("refund:issue", refundExecutor, "msp-refund", refundIssued.name);
+      TestUsers.admin.roles,
+    ),
+  );
+  r.multiStreamProjection({
+    name: "confirm",
+    apply: {
+      "orders:event:placed": async ({ aggregateId }, _tx, ctx) => {
+        loadedByConfirm.push((await ctx.loadAggregate(aggregateId)).length);
+        await ctx.unsafeAppendEvent(eventOf("confirmed", aggregateId));
+      },
+    },
+  });
+  r.multiStreamProjection({
+    name: "ship",
+    apply: {
+      "orders:event:confirmed": async ({ aggregateId }, _tx, ctx) => {
+        await ctx.unsafeAppendEvent(eventOf("shipped", aggregateId));
+      },
+    },
+  });
 });
 
-const admin = TestUsers.admin;
+const strict = projectionObserver("strict");
+const lenient = projectionObserver("lenient", {
+  errorMode: { continuous: { skipApplyErrors: true } },
+});
+const stage = pipelineStage({
+  observers: [strict, lenient],
+  features: [labelsFeature, ordersFeature],
+});
+const labels = async () =>
+  (await stage.rows<{ label: string }>(labelTable)).map(({ label }) => label);
 
-const stack = setupTestStackForSuite(() => ({ features: [mspFeature], systemHooks: [] }));
+describe("apply", () => {
+  test("gets a stored event of an older version upcast, once", async () => {
+    await stage.append(NAMED, { eventVersion: 1, payload: {} });
+    await stage.append(NOTED, { eventVersion: 1, payload: { label: "by-function" } });
 
-afterEach(async () => {
-  await resetEventStore(stack, [
-    "read_msp_shipments",
-    "read_msp_refunds",
-    "read_msp_customer_balance",
+    await waitFor(async () => {
+      await passes(stage.dispatcher, 1);
+      expect(await labels()).toEqual(expect.arrayContaining(["by-function", "from-v1"]));
+    });
+    expect((await labels()).toSorted()).toEqual(["by-function", "from-v1"]);
+    expect(notedPayloads).toEqual([{ label: "by-function", source: "upcast" }]);
+  });
+
+  // An old pod meets an event of the new release during a rolling deploy.
+  test("waits on an event above the known version without dying", async () => {
+    await stage.append(NOTED, { eventVersion: 3, payload: { label: "newer", source: "x" } });
+    await passes(stage.dispatcher, 15);
+
+    expect(notedPayloads).toEqual([]);
+    expect(await labels()).toEqual([]);
+    expect(await stage.stateOf(LABELS)).toMatchObject({
+      status: "idle",
+      attempts: 0,
+      lastError: expect.stringContaining("eventVersion 3"),
+      lastProcessedEventId: 0n,
+    });
+  });
+
+  test("leaves no row behind when it throws, the retry writes exactly one", async () => {
+    await stage.append(FLAKY, { payload: { label: "flaky" } });
+    await waitFor(async () => {
+      await passes(stage.dispatcher, 1);
+      expect(flakyCalls).toBe(2);
+    });
+    expect(await labels()).toEqual(["flaky"]);
+  });
+
+  test("sees each event once and skips what it does not subscribe to", async () => {
+    await stage.append("widget.renamed");
+    await stage.appendWidget("only");
+
+    const processed = async () =>
+      (await stage.dispatcher.runOnce()).byConsumer[strict.name]?.processed ?? 0;
+    expect(await processed()).toBeGreaterThanOrEqual(1);
+    expect(await processed()).toBe(0);
+    expect(strict.seen).toEqual(["only"]);
+  });
+});
+
+describe("a throwing apply", () => {
+  test("stops a projection by default, the event before it stays the last one seen", async () => {
+    strict.poison.add("poison");
+    await stage.appendWidgets("a", "poison", "c");
+    await passes(stage.dispatcher, 15);
+
+    expect(strict.seen).toEqual(["a"]);
+    expect(await stage.stateOf(strict)).toMatchObject({
+      status: "dead",
+      lastError: expect.stringContaining("poisoned: poison"),
+      lastProcessedEventId: 1n,
+    });
+  });
+
+  test.each([
+    ["between others", ["a", "poison", "c"], ["a", "c"]],
+    ["in a row", ["poison", "poison", "survivor"], ["survivor"]],
+  ])("is skipped with skipApplyErrors: %s", async (_position, names, delivered) => {
+    lenient.poison.add("poison");
+    await stage.appendWidgets(...names);
+    await passes(stage.dispatcher, 1);
+
+    expect(lenient.seen).toEqual(delivered);
+    expect(await stage.stateOf(lenient)).toMatchObject({
+      status: "idle",
+      lastProcessedEventId: 3n,
+    });
+  });
+});
+
+test("follow-up events keep tenant and correlation and name the event they answer", async () => {
+  const { admin } = TestUsers;
+  const response = await stage.stack.http.writeWithHeaders("orders:write:place", {}, admin, {
+    "X-Correlation-ID": "chain-xyz",
+  });
+  expect(response.status).toBe(200);
+  const chain = () => stage.rows<StoredEvent>(eventsTable, { aggregateType: "order" });
+
+  await passes(stage.dispatcher, 1);
+  expect((await chain()).map(({ type }) => type)).toContain("orders:event:confirmed");
+  await passes(stage.dispatcher, 5);
+
+  const [opened, placed, confirmed, shipped] = (await chain()).toSorted(
+    (a, b) => a.version - b.version,
+  );
+  const link = (name: string, cause?: StoredEvent) => ({
+    type: `orders:event:${name}`,
+    aggregateId: opened?.aggregateId,
+    tenantId: admin.tenantId,
+    correlationId: "chain-xyz",
+    causationId: cause && String(cause.id),
+  });
+  expect(
+    [opened, placed, confirmed, shipped].map((event) => ({
+      type: event?.type,
+      aggregateId: event?.aggregateId,
+      tenantId: event?.tenantId,
+      correlationId: event?.metadata.correlationId,
+      causationId: event?.metadata.causationId,
+    })),
+  ).toEqual([
+    link("opened"),
+    link("placed"),
+    link("confirmed", placed),
+    link("shipped", confirmed),
   ]);
+  expect(await chain()).toHaveLength(4);
+  // What the stream held when the trigger landed.
+  expect(loadedByConfirm).toEqual([2]);
 });
 
-function billShipment(customer: string, cents: number, user: SessionUser = admin) {
-  return stack.http.writeOk("msptest:write:shipment:bill", { customer, cents }, user);
-}
-
-function balanceRows(where?: { customer: string }) {
-  return selectMany<BalanceRow>(stack.db, customerBalanceTable, where);
-}
-
-describe("r.multiStreamProjection — Marten MultiStreamProjection equivalent", () => {
-  test("events from two aggregate types roll up into one customer row", async () => {
-    const customerA = "00000000-0000-4000-8000-000000000a11";
-    const customerB = "00000000-0000-4000-8000-000000000b22";
-
-    await billShipment(customerA, 1000);
-    await billShipment(customerA, 500);
-    await stack.http.writeOk(
-      "msptest:write:refund:issue",
-      { customer: customerA, cents: 200 },
-      admin,
-    );
-    await billShipment(customerB, 300);
-
-    // Drain the dispatcher — MSPs run async.
-    await stack.eventDispatcher?.runOnce();
-
-    const rows = await balanceRows();
-    const byCustomer = new Map(rows.map((r) => [r.customer, r]));
-
-    expect(byCustomer.get(customerA)).toMatchObject({
-      shipments: 2,
-      refunds: 1,
-      netCents: 1300, // 1000 + 500 - 200
-    });
-    expect(byCustomer.get(customerB)).toMatchObject({
-      shipments: 1,
-      refunds: 0,
-      netCents: 300,
-    });
+describe("registration rejects", () => {
+  const itemEntity = createEntity({
+    name: "item",
+    table: "read_live_items",
+    fields: { name: plainText },
   });
+  const apply = { "item.created": async () => {} };
 
-  test("MSP consumer owns a cursor — second runOnce is a no-op when caught up", async () => {
-    const cust = "00000000-0000-4000-8000-000000000c33";
-    await billShipment(cust, 42);
-
-    const pass1 = await stack.eventDispatcher?.runOnce();
-    const pass2 = await stack.eventDispatcher?.runOnce();
-
-    // The MSP consumer processed the single event once; the cursor then
-    // holds it, so pass2 sees zero events for that consumer.
-    const mspName = "msptest:projection:customer-balance";
-    expect(pass1?.byConsumer[mspName]?.processed).toBeGreaterThanOrEqual(1);
-    expect(pass2?.byConsumer[mspName]?.processed ?? 0).toBe(0);
-
-    // Row state is stable across the no-op pass.
-    const [row] = await balanceRows({ customer: cust });
-    expect(row?.shipments).toBe(1);
-    expect(row?.netCents).toBe(42);
-  });
-
-  test("MSP apply receives event.tenantId correctly across tenants (isolation pin)", async () => {
-    // Regression pin: MSP apply does NOT get a tenant-scoped TenantDb (the
-    // old r.postEvent wrap). Instead the apply handler reads event.tenantId
-    // and writes it into the projection row. Verify that two tenants feeding
-    // the same MSP land in distinct rows carrying their own tenantId — not
-    // cross-tenant leaks, not hardcoded wrong tenant.
-    const otherAdmin = createTestUser({
-      id: 77,
-      roles: ["Admin"],
-      tenantId: "00000000-0000-4000-8000-000000000099",
-    });
-    const customerAlpha = "00000000-0000-4000-8000-000000000aa1";
-    const customerBeta = "00000000-0000-4000-8000-000000000bb2";
-
-    await billShipment(customerAlpha, 1000);
-    await billShipment(customerBeta, 2000, otherAdmin);
-    await stack.eventDispatcher?.runOnce();
-
-    const rows = await balanceRows();
-    const alpha = rows.find((r) => r.customer === customerAlpha);
-    const beta = rows.find((r) => r.customer === customerBeta);
-
-    expect(alpha).toBeDefined();
-    expect(beta).toBeDefined();
-    expect(alpha?.tenantId).toBe(admin.tenantId);
-    expect(beta?.tenantId).toBe(otherAdmin.tenantId);
-    expect(alpha?.netCents).toBe(1000);
-    expect(beta?.netCents).toBe(2000);
-  });
-
-  test("events the MSP does not subscribe to pass through untouched", async () => {
-    // A pure CRUD create (mspShipment.created) is not in the MSP's apply
-    // map — the handler should ignore it without throwing, even though the
-    // dispatcher still routes it past the consumer.
-    const cust = "00000000-0000-4000-8000-000000000d44";
-    await billShipment(cust, 77);
-    await stack.eventDispatcher?.runOnce();
-
-    // Only the shipment-billed event was folded in; the auto "created"
-    // event was silently skipped.
-    const [row] = await balanceRows({ customer: cust });
-    expect(row?.shipments).toBe(1);
-  });
-});
-
-describe("r.multiStreamProjection — registrar validation", () => {
-  test("empty apply map is rejected", () => {
+  test("a projection without any apply", () => {
     expect(() =>
-      defineFeature("mspbad", (r) => {
-        r.entity(shipmentEntity);
-        r.multiStreamProjection({
-          name: "empty",
-          table: customerBalanceTable,
-          apply: {},
-        });
+      defineFeature("empty", (r) => {
+        r.multiStreamProjection({ name: "empty", table: labelTable, apply: {} });
       }),
     ).toThrow(/no apply handlers/);
   });
 
-  test("name collision with single-stream projection is rejected", () => {
+  test("the name of a single-stream projection", () => {
     expect(() =>
-      defineFeature("mspcollision", (r) => {
-        r.entity(shipmentEntity);
-        r.projection({
-          name: "shared",
-          source: "msp-shipment",
-          table: customerBalanceTable,
-          apply: { "msp-shipment.created": async () => {} },
-        });
-        r.multiStreamProjection({
-          name: "shared",
-          table: customerBalanceTable,
-          apply: { "msptest:event:shipment-billed": async () => {} },
-        });
+      defineFeature("collision", (r) => {
+        r.entity(itemEntity);
+        r.projection({ name: "shared", source: "item", table: labelTable, apply });
+        r.multiStreamProjection({ name: "shared", table: labelTable, apply });
       }),
     ).toThrow(/already registered/);
   });

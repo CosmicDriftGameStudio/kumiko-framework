@@ -13,7 +13,7 @@
 // observable via `requestContext.get()` inside the apply — the wrap carries
 // the right values even when the apply doesn't call ctx.events.append.
 // The active propagation into cascaded writes is covered by
-// msp-multi-hop.integration.ts.
+// multi-stream-projection.integration.test.ts.
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
