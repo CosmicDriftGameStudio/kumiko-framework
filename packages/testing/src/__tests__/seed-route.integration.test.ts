@@ -60,6 +60,7 @@ import {
   provideSeedTenant,
   type SeedTenantFixture,
 } from "../e2e/seeded-tenant-fixture";
+import { freeLoopbackPort } from "../helpers/free-loopback-port.ts";
 import { NOTE_CREATE, NOTE_LIST, noteFeature } from "./note-feature";
 
 const TOKEN = "seed-route-test-token";
@@ -108,7 +109,12 @@ async function boot(
 ) {
   const extraRoutes: NonNullable<CreateKumikoServerOptions["extraRoutes"]> =
     createE2eSeedRoutes(seedOptions);
-  handle = await runDevApp({ features, port: 0, auth: { admin: ADMIN }, extraRoutes });
+  handle = await runDevApp({
+    features,
+    port: await freeLoopbackPort(),
+    auth: { admin: ADMIN },
+    extraRoutes,
+  });
   return handle;
 }
 

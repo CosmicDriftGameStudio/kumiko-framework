@@ -34,7 +34,7 @@ test("reserved connection rejects with ERR_POSTGRES_CONNECTION_CLOSED instead of
     socket.on("error", () => upstream.destroy());
     upstream.on("error", () => socket.destroy());
   });
-  await new Promise<void>((resolve) => proxy.listen(0, resolve));
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   const address = proxy.address();
   if (address === null || typeof address === "string") {
     throw new Error("proxy did not bind to a TCP port");

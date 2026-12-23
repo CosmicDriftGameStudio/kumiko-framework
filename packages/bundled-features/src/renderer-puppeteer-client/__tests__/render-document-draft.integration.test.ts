@@ -47,6 +47,7 @@ const LAYOUT_HEAD_MARKER = "Kopfzeile des Layouts";
 
 const printedRequests: string[] = [];
 const stubService = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const { pathname } = new URL(request.url);

@@ -13,7 +13,7 @@ import { createConfigAccessorFactory, createConfigResolver } from "../../config/
 import { createRendererFoundationFeature } from "../../renderer-foundation/index.ts";
 import { createRendererPuppeteerClientFeature } from "../../renderer-puppeteer-client/feature.ts";
 import { readableEventsOf } from "../../shared/__tests__/readable-events.ts";
-import { leaseHostFeature } from "../../signature/__tests__/lease-host.ts";
+import { leaseFeature } from "../../signature/__tests__/signature-stage.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/index.ts";
 import { ungatedDocumentDraftExecutor } from "../entity.ts";
 import { createDocumentDraftFeature } from "../feature.ts";
@@ -29,7 +29,7 @@ const stack = setupTestStackForSuite(() => {
       ...identityFeatures(),
       ...userDataRightsFeatures(),
       createFilesFeature(),
-      leaseHostFeature,
+      leaseFeature,
       createTemplateResolverFeature(),
       createRendererFoundationFeature(),
       createRendererPuppeteerClientFeature(),

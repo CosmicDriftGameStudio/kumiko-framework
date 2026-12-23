@@ -40,6 +40,7 @@ import {
 } from "../e2e/constants";
 import { seedTenantResponseSchema } from "../e2e/seed-contract";
 import type { E2eExtraSeeder } from "../e2e/seed-route";
+import { freeLoopbackPort } from "../helpers/free-loopback-port.ts";
 import { drainEventConsumers } from "../stack/index.ts";
 
 const TOKEN = "seed-created-at-test-token";
@@ -130,7 +131,7 @@ async function boot() {
   });
   handle = await runDevApp({
     features: [noteFeature],
-    port: 0,
+    port: await freeLoopbackPort(),
     auth: { admin: ADMIN },
     extraRoutes,
   });
@@ -318,7 +319,11 @@ describe("seed-mode boundary", () => {
     process.env["NODE_ENV"] = "production";
 
     await expect(
-      runDevApp({ features: [noteFeature], port: 0, auth: { admin: ADMIN } }),
+      runDevApp({
+        features: [noteFeature],
+        port: await freeLoopbackPort(),
+        auth: { admin: ADMIN },
+      }),
     ).rejects.toBeInstanceOf(SeedModeDisabledError);
   });
 

@@ -15,6 +15,7 @@ import {
 } from "../e2e/constants";
 import { seedTenantResponseSchema } from "../e2e/seed-contract";
 import { type ProvideSeedTenantDeps, provideSeedTenant } from "../e2e/seeded-tenant-fixture";
+import { freeLoopbackPort } from "../helpers/free-loopback-port.ts";
 import { NOTE_CREATE, NOTE_LIST, noteFeature } from "./note-feature";
 
 const TOKEN = "mfa-required-test-token";
@@ -59,7 +60,7 @@ beforeAll(async () => {
         requiredPolicy: "admins",
       }),
     ],
-    port: 0,
+    port: await freeLoopbackPort(),
     auth: { admin: ADMIN },
     extraRoutes: createE2eSeedRoutes(),
   });

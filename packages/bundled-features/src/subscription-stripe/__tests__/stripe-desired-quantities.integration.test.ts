@@ -103,6 +103,7 @@ function subscriptionObject(subscriptionId: string, tenantNumber: number, status
 }
 
 const fixtureApi = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch: async (request) => {
     const url = new URL(request.url);

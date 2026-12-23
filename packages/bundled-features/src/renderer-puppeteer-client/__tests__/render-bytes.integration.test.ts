@@ -34,6 +34,7 @@ const STUB_PDF = new TextEncoder().encode(
 );
 
 const stubService = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(request) {
     const { pathname } = new URL(request.url);

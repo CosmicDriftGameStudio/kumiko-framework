@@ -24,6 +24,7 @@ import {
   createProjectionStateTable,
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import {
+  freeLoopbackPort,
   readSseFrames,
   type SseFrame,
   waitFor,
@@ -181,9 +182,10 @@ export function bootSuite({ entities = [], tables, prepare }: BootSuiteOptions =
     env: BootEnv | undefined,
     boot: (envSource: { envSource?: Record<string, string | undefined> }) => Promise<H>,
   ): Promise<H> {
+    const bootEnv = { ...baseEnv(), PORT: String(await freeLoopbackPort()) };
     const handle = await (env === undefined
-      ? withEnv(baseEnv(), () => boot({}))
-      : boot({ envSource: { ...baseEnv(), ...env } }));
+      ? withEnv(bootEnv, () => boot({}))
+      : boot({ envSource: { ...bootEnv, ...env } }));
     running.push(handle);
     return handle;
   }

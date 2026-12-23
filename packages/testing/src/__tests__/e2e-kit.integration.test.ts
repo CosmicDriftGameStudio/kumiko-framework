@@ -23,6 +23,7 @@ import {
 } from "../e2e/constants";
 import { waitForProjection } from "../e2e/poll";
 import { seedTenantResponseSchema } from "../e2e/seed-contract";
+import { freeLoopbackPort } from "../helpers/free-loopback-port.ts";
 import type { SeededTenant, SeedPart } from "../index";
 import { withSession } from "../seed-types";
 import { NOTE_CREATE, NOTE_LIST, noteFeature } from "./note-feature";
@@ -57,7 +58,7 @@ beforeAll(async () => {
   process.env[SEED_TOKEN_ENV] = TOKEN;
   handle = await runDevApp({
     features: [noteFeature],
-    port: 0,
+    port: await freeLoopbackPort(),
     auth: { admin: ADMIN },
     extraRoutes: createE2eSeedRoutes(),
   });

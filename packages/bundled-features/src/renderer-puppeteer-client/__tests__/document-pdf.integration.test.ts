@@ -106,6 +106,7 @@ const STUB_PAGES = [1, 2].map((width) => ({
   heightPx: 1,
 }));
 const stubService = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const { pathname } = new URL(request.url);
@@ -588,7 +589,7 @@ describe("document-pdf through renderPdfBeforeTransaction and storeRenderedPdf",
   });
 
   test("with the service down the handler answers 503 puppeteer_unavailable and stores nothing", async () => {
-    const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") });
     const closedUrl = `http://127.0.0.1:${closed.port}`;
     await closed.stop(true);
     pointClientAt(closedUrl);
@@ -612,7 +613,7 @@ describe("document-pdf through renderPdfBeforeTransaction and storeRenderedPdf",
     );
     expect(up).toEqual({ available: true });
 
-    const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") });
     const closedUrl = `http://127.0.0.1:${closed.port}`;
     await closed.stop(true);
     pointClientAt(closedUrl);
@@ -877,7 +878,7 @@ describe("preview-pdf", () => {
   });
 
   test("with the service down it answers 503 puppeteer_unavailable", async () => {
-    const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") });
     const closedUrl = `http://127.0.0.1:${closed.port}`;
     await closed.stop(true);
     pointClientAt(closedUrl);
@@ -1028,7 +1029,7 @@ describe("document-pdf preview", () => {
   });
 
   test("the preview works while the print service is down", async () => {
-    const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") });
     const closedUrl = `http://127.0.0.1:${closed.port}`;
     await closed.stop(true);
     pointClientAt(closedUrl);

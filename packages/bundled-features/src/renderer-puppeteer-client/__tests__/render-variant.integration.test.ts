@@ -37,6 +37,7 @@ const SYSTEM_VARIANT = `${BASE}:long`;
 const FOREIGN_BASE_VARIANT = "other-agreement:short";
 
 const stubService = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(request) {
     const { pathname } = new URL(request.url);

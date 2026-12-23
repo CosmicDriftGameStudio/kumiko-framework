@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-server-runtime": patch
+"@cosmicdrift/kumiko-framework": patch
 ---
 
 The dev server runs the jobs of an app without the `jobs` feature.

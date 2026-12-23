@@ -60,6 +60,7 @@ let stubReceived = 0;
 const heldRequests: Array<() => void> = [];
 
 const stubService = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     const { pathname } = new URL(request.url);

@@ -12,7 +12,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/api";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { outcomeOf, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  freeLoopbackPort,
+  outcomeOf,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
 import { buildBunServeOptions } from "../bun-serve-options.ts";
 
@@ -170,9 +174,9 @@ function serveForSuite(
   let received = 0;
   const receivedWaiters: { readonly count: number; readonly resolve: () => void }[] = [];
 
-  beforeAll(() => {
+  beforeAll(async () => {
     const options = buildBunServeOptions(
-      0,
+      await freeLoopbackPort(),
       (req, socketAddress) => stack.app.fetch(req, socketAddress),
       undefined,
       { upgradeFetch: (req, serveEnv) => stack.app.fetch(req, serveEnv), ...heartbeat },
