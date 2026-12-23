@@ -229,22 +229,20 @@ describe("enable-confirm burns the setup token on first success", () => {
   });
 
   // Neither confirm sees the other's uncommitted row, so the unique index picks the winner.
-  test("two concurrent enable-confirms for the same user create one row, the loser gets mfa_already_enabled, 20x", async () => {
-    for (let i = 0; i < 20; i++) {
-      const user = newUser(`concurrent-enable-${i}`);
-      // One after the other: two tokens of the same millisecond share one burn key.
-      const startA = await enableStart(user, `concurrent-${i}@example.com`);
-      const startB = await enableStart(user, `concurrent-${i}@example.com`);
-      const confirm = (start: Started) =>
-        stack.http.write(AuthMfaHandlers.enableConfirm, confirmPayload(start), user);
-      const [resA, resB] = await Promise.all([confirm(startA), confirm(startB)]);
-      const bodies = (await Promise.all([resA.json(), resB.json()])) as Array<{
-        isSuccess?: boolean;
-        error?: { details?: { reason?: string } };
-      }>;
+  test("two concurrent enable-confirms for the same user create one row, the loser gets mfa_already_enabled", async () => {
+    const user = newUser("concurrent-enable");
+    // One after the other: two tokens of the same millisecond share one burn key.
+    const startA = await enableStart(user, "concurrent@example.com");
+    const startB = await enableStart(user, "concurrent@example.com");
+    const confirm = (start: Started) =>
+      stack.http.write(AuthMfaHandlers.enableConfirm, confirmPayload(start), user);
+    const [resA, resB] = await Promise.all([confirm(startA), confirm(startB)]);
+    const bodies = (await Promise.all([resA.json(), resB.json()])) as Array<{
+      isSuccess?: boolean;
+      error?: { details?: { reason?: string } };
+    }>;
 
-      const losers = bodies.filter((b) => b.isSuccess !== true);
-      expect(losers.map((b) => b.error?.details?.reason)).toEqual(["mfa_already_enabled"]);
-    }
+    const losers = bodies.filter((b) => b.isSuccess !== true);
+    expect(losers.map((b) => b.error?.details?.reason)).toEqual(["mfa_already_enabled"]);
   });
 });

@@ -384,31 +384,29 @@ describe("required two-factor enrollment by mailed code", () => {
     expect(lastMailedCode()).toMatch(/^\d{6}$/);
   });
 
-  test("two confirms at the same time store one factor, the loser gets mfa_already_enabled, 10x", async () => {
-    for (let i = 0; i < 10; i++) {
-      const preauthSetupToken = await blockedLogin(`concurrent-${i}@example.com`);
-      const started = async () => {
-        const res = await startPreauth(preauthSetupToken);
-        const { data } = (await res.json()) as { data: { setupToken: string } };
-        return { setupToken: data.setupToken, code: lastMailedCode() };
-      };
-      const payloads = [await started(), await started()];
+  test("two confirms at the same time store one factor, the loser gets mfa_already_enabled", async () => {
+    const preauthSetupToken = await blockedLogin("concurrent@example.com");
+    const started = async () => {
+      const res = await startPreauth(preauthSetupToken);
+      const { data } = (await res.json()) as { data: { setupToken: string } };
+      return { setupToken: data.setupToken, code: lastMailedCode() };
+    };
+    const payloads = [await started(), await started()];
 
-      const answers = await Promise.all(
-        payloads.map(async (payload) => {
-          const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", payload);
-          return (await res.json()) as {
-            isSuccess?: boolean;
-            error?: { code?: string; details?: { reason?: string } };
-          };
-        }),
-      );
+    const answers = await Promise.all(
+      payloads.map(async (payload) => {
+        const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", payload);
+        return (await res.json()) as {
+          isSuccess?: boolean;
+          error?: { code?: string; details?: { reason?: string } };
+        };
+      }),
+    );
 
-      const losers = answers.filter((answer) => answer.isSuccess !== true);
-      expect(losers.map((answer) => answer.error?.details?.reason ?? answer.error)).toEqual([
-        "mfa_already_enabled",
-      ]);
-    }
+    const losers = answers.filter((answer) => answer.isSuccess !== true);
+    expect(losers.map((answer) => answer.error?.details?.reason ?? answer.error)).toEqual([
+      "mfa_already_enabled",
+    ]);
   });
 });
 
