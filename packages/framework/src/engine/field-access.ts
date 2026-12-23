@@ -15,12 +15,14 @@ import {
 import { isUnchangedValue } from "./screen-helpers.ts";
 import type { SessionUser } from "./types/index.ts";
 
+function isWriteOnlyTextField(field: FieldDefinition): boolean {
+  return field.type === "text" && field.writeOnly === true;
+}
+
 function writeOnlyFieldNames(entity: EntityDefinition): readonly string[] {
-  const names: string[] = [];
-  for (const [name, field] of Object.entries(entity.fields)) {
-    if (field.type === "text" && field.writeOnly === true) names.push(name);
-  }
-  return names;
+  return Object.entries(entity.fields)
+    .filter(([, field]) => isWriteOnlyTextField(field))
+    .map(([name]) => name);
 }
 
 function maskWriteOnlyValue(value: unknown): true | null {
@@ -61,7 +63,7 @@ export function dropEmptyWriteOnlyValues<T extends Readonly<Record<string, unkno
  *  `access.read`. */
 export function isReadRestrictedField(field: FieldDefinition): boolean {
   if (field.access?.read !== undefined) return true;
-  if (field.type === "text" && field.writeOnly === true) return true;
+  if (isWriteOnlyTextField(field)) return true;
   return (
     field.type === "embedded" &&
     Object.values(field.schema).some((subField) => subField.access?.read !== undefined)
@@ -78,9 +80,26 @@ export function userMayReadFieldInBulk(
 ): boolean {
   const field = entity.fields[fieldName];
   if (!field) return false;
-  if (field.type === "text" && field.writeOnly === true) return false;
+  if (isWriteOnlyTextField(field)) return false;
   const accessMap = normalizeAccessEntry(field.access?.read);
   return accessMap === undefined || user.roles.some((role) => accessMap[role] !== undefined);
+}
+
+// A list-embedded value is an array of rows — each row is filtered on its own, so a
+// sub-field rule can reference the row it sits in. Filtering the array as if it were
+// one object would turn it into `{0: …, 1: …}`.
+function readableValue(field: FieldDefinition, value: unknown, user: SessionUser): unknown {
+  if (isWriteOnlyTextField(field)) return maskWriteOnlyValue(value);
+  if (field.type !== "embedded" || !value || typeof value !== "object") return value;
+  const readableRow = (row: DbRow): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(row).filter(([subKey]) => {
+        const subAccess = normalizeAccessEntry(field.schema[subKey]?.access?.read);
+        return userCanReadFieldRow(user, subAccess, row);
+      }),
+    );
+  if (!Array.isArray(value)) return readableRow(value as DbRow);
+  return value.map((row) => (row && typeof row === "object" ? readableRow(row as DbRow) : row));
 }
 
 // Field-level read filtering. Returns a copy of `data` with fields stripped
@@ -112,36 +131,8 @@ export function filterReadFields(
     }
 
     const accessMap = normalizeAccessEntry(field.access?.read);
-    if (!userCanReadFieldRow(user, accessMap, ruleRow)) {
-      continue; // entire field stripped
-    }
-
-    if (field.type === "text" && field.writeOnly === true) {
-      result[key] = maskWriteOnlyValue(value);
-      continue;
-    }
-
-    // For embedded fields: filter sub-fields with access restrictions.
-    // A list-embedded value is an array of rows — each row is filtered on its
-    // own, so a sub-field rule can reference the row it sits in. Filtering the
-    // array as if it were one object would turn it into `{0: …, 1: …}`.
-    if (field.type === "embedded" && value && typeof value === "object") {
-      const filterRow = (row: DbRow): Record<string, unknown> => {
-        const filtered: Record<string, unknown> = {};
-        for (const [subKey, subValue] of Object.entries(row)) {
-          const subField = field.schema[subKey];
-          const subAccess = normalizeAccessEntry(subField?.access?.read);
-          if (!userCanReadFieldRow(user, subAccess, row)) continue;
-          filtered[subKey] = subValue;
-        }
-        return filtered;
-      };
-      result[key] = Array.isArray(value)
-        ? value.map((row) => (row && typeof row === "object" ? filterRow(row as DbRow) : row))
-        : filterRow(value as DbRow);
-    } else {
-      result[key] = value;
-    }
+    if (!userCanReadFieldRow(user, accessMap, ruleRow)) continue;
+    result[key] = readableValue(field, value, user);
   }
 
   return result;
@@ -162,18 +153,12 @@ export function checkWriteFieldRoles(
   changes: Readonly<Record<string, unknown>>,
   user: SessionUser,
 ): string | null {
-  for (const key of Object.keys(changes)) {
-    const field = entity.fields[key];
-    if (!field) continue;
-
-    const accessMap = normalizeAccessEntry(field.access?.write);
-    if (!accessMap) continue; // public write
-
-    // Pure role-in-map check — ownership-rule evaluation is deferred.
-    const hasRole = user.roles.some((role) => accessMap[role] !== undefined);
-    if (!hasRole) return key;
-  }
-  return null;
+  // Pure role-in-map check — ownership-rule evaluation is deferred. No map = public write.
+  const denied = Object.keys(changes).find((key) => {
+    const accessMap = normalizeAccessEntry(entity.fields[key]?.access?.write);
+    return accessMap && !userHasWriteRole(user, accessMap);
+  });
+  return denied ?? null;
 }
 
 // Full ownership-aware field-write check. Called from the executor after
@@ -288,12 +273,8 @@ export function restrictsAccess(accessMap: OwnershipMap | undefined): accessMap 
 }
 
 function isEmptySubFieldValue(value: unknown): boolean {
-  return (
-    value === undefined ||
-    value === null ||
-    value === "" ||
-    (Array.isArray(value) && value.length === 0)
-  );
+  if (Array.isArray(value)) return value.length === 0;
+  return value === undefined || value === null || value === "";
 }
 
 type SubFieldReadRule = readonly [subKey: string, readMap: OwnershipMap];
@@ -321,15 +302,28 @@ function isDerivedCell(field: EmbeddedFieldDef, subKey: string): boolean {
   return field.derived?.[subKey] !== undefined;
 }
 
+// One embedded field as a writer sends it back, next to the rows it replaces.
+type EmbeddedEdit = {
+  readonly field: EmbeddedFieldDef;
+  readonly rules: readonly SubFieldReadRule[];
+  readonly value: unknown;
+  readonly previousRows: readonly (Readonly<Record<string, unknown>> | undefined)[];
+  readonly user: SessionUser;
+};
+
 // A derived cell is recomputed from its sources on every save, so it holds no value of its own.
-function holdsHiddenValue(
-  field: EmbeddedFieldDef,
-  rules: readonly SubFieldReadRule[],
-  row: Readonly<Record<string, unknown>>,
-  user: SessionUser,
-): boolean {
-  return subFieldsHiddenInRow(rules, row, user).some(
-    (subKey) => !isDerivedCell(field, subKey) && !isEmptySubFieldValue(row[subKey]),
+function holdsHiddenValue(edit: EmbeddedEdit, row: Readonly<Record<string, unknown>>): boolean {
+  return subFieldsHiddenInRow(edit.rules, row, edit.user).some(
+    (subKey) => !isDerivedCell(edit.field, subKey) && !isEmptySubFieldValue(row[subKey]),
+  );
+}
+
+function dropsRowWithHiddenValue(edit: EmbeddedEdit): boolean {
+  // A sent row that is no object is kept as sent, so it drops the row at its index.
+  const sentRows = embeddedRows(edit.value);
+  return edit.previousRows.some(
+    (row, index) =>
+      sentRows[index] === undefined && row !== undefined && holdsHiddenValue(edit, row),
   );
 }
 
@@ -348,13 +342,8 @@ function withValuesOfPreviousRow(
 
 // The payload parse computed the derived cells without the hidden sources; with them back in
 // the row they are computed again.
-function keptEmbeddedValue(
-  field: EmbeddedFieldDef,
-  value: unknown,
-  previousRows: readonly (Readonly<Record<string, unknown>> | undefined)[],
-  rules: readonly SubFieldReadRule[],
-  user: SessionUser,
-): unknown {
+function keptEmbeddedValue(edit: EmbeddedEdit): unknown {
+  const { field, rules, value, previousRows, user } = edit;
   const keepRow = (row: unknown, index: number): unknown => {
     const previousRow = previousRows[index];
     if (!isRecord(row) || previousRow === undefined) return row;
@@ -370,48 +359,49 @@ function keptEmbeddedValue(
   return Array.isArray(value) ? value.map(keepRow) : keepRow(value, 0);
 }
 
-// A row rule reads columns the writer may rewrite: a kept value must not land in a row he reads.
-function revealsHiddenValue(
-  keptValue: unknown,
-  previousRows: readonly (Readonly<Record<string, unknown>> | undefined)[],
-  rules: readonly SubFieldReadRule[],
-  user: SessionUser,
+// Asks `test` for every sub-field hidden in the previous row at the index of a row in `value`.
+function someHiddenCell(
+  edit: EmbeddedEdit,
+  value: unknown,
+  test: (
+    subKey: string,
+    row: Readonly<Record<string, unknown>>,
+    previousRow: Readonly<Record<string, unknown>>,
+  ) => boolean,
 ): boolean {
-  return embeddedRows(keptValue).some((row, index) => {
-    const previousRow = previousRows[index];
+  return embeddedRows(value).some((row, index) => {
+    const previousRow = edit.previousRows[index];
     if (row === undefined || previousRow === undefined) return false;
-    const stillHidden = subFieldsHiddenInRow(rules, row, user);
-    return subFieldsHiddenInRow(rules, previousRow, user).some(
-      (subKey) => !isEmptySubFieldValue(previousRow[subKey]) && !stillHidden.includes(subKey),
+    return subFieldsHiddenInRow(edit.rules, previousRow, edit.user).some((subKey) =>
+      test(subKey, row, previousRow),
     );
   });
+}
+
+// A row rule reads columns the writer may rewrite: a kept value must not land in a row he reads.
+function revealsHiddenValue(edit: EmbeddedEdit, keptValue: unknown): boolean {
+  return someHiddenCell(
+    edit,
+    keptValue,
+    (subKey, row, previousRow) =>
+      !isEmptySubFieldValue(previousRow[subKey]) &&
+      !subFieldsHiddenInRow(edit.rules, row, edit.user).includes(subKey),
+  );
 }
 
 // An empty or missing value is what a client sends for a sub-field it never got. Any other value
 // is refused even when it equals the hidden one, so a save cannot confirm a guess; only unchanged
 // file ids pass, since a random id cannot be guessed and a client may name the file it holds.
-function sendsValueAtHiddenPlace(
-  field: EmbeddedFieldDef,
-  value: unknown,
-  previousRows: readonly (Readonly<Record<string, unknown>> | undefined)[],
-  rules: readonly SubFieldReadRule[],
-  user: SessionUser,
-): boolean {
-  const sendsValue = (subKey: string, sent: unknown, previousValue: unknown): boolean => {
-    if (isEmptySubFieldValue(sent) || isDerivedCell(field, subKey)) return false;
-    const subField = field.schema[subKey];
-    return !(
+function sendsValueAtHiddenPlace(edit: EmbeddedEdit): boolean {
+  return someHiddenCell(edit, edit.value, (subKey, row, previousRow) => {
+    const sent = row[subKey];
+    if (isEmptySubFieldValue(sent) || isDerivedCell(edit.field, subKey)) return false;
+    const subField = edit.field.schema[subKey];
+    const namesHeldFile =
       subField !== undefined &&
       isFileSubField(subField) &&
-      isUnchangedValue(sent, previousValue)
-    );
-  };
-  return embeddedRows(value).some((row, index) => {
-    const previousRow = previousRows[index];
-    if (row === undefined || previousRow === undefined) return false;
-    return subFieldsHiddenInRow(rules, previousRow, user).some((subKey) =>
-      sendsValue(subKey, row[subKey], previousRow[subKey]),
-    );
+      isUnchangedValue(sent, previousRow[subKey]);
+    return !namesHeldFile;
   });
 }
 
@@ -436,13 +426,8 @@ function hasSameVisibleContent(
 // content turns up at another index, in a row that did not stay in place, was moved. Derived
 // cells are left out of the comparison, the payload parse recomputed them without hidden sources.
 // ponytail: quadratic in the row count, run only for rows holding a value the writer may not read.
-function movesRowWithHiddenValue(
-  field: EmbeddedFieldDef,
-  value: unknown,
-  previousRows: readonly (Readonly<Record<string, unknown>> | undefined)[],
-  rules: readonly SubFieldReadRule[],
-  user: SessionUser,
-): boolean {
+function movesRowWithHiddenValue(edit: EmbeddedEdit): boolean {
+  const { field, rules, value, previousRows, user } = edit;
   const sentRows = embeddedRows(value);
   const derivedCells = Object.keys(field.derived ?? {});
   const ignoredSubKeys = (previousRow: Readonly<Record<string, unknown>>) => [
@@ -467,7 +452,7 @@ function movesRowWithHiddenValue(
   return previousRows.some(
     (previousRow, index) =>
       previousRow !== undefined &&
-      holdsHiddenValue(field, rules, previousRow, user) &&
+      holdsHiddenValue(edit, previousRow) &&
       wasMovedAway(previousRow, index),
   );
 }
@@ -493,22 +478,13 @@ export function keepHiddenEmbeddedSubFields(
     const rules = subFieldReadRules(field);
     if (rules.length === 0) continue;
     const previousRows = embeddedRows(previous[fieldName]);
-    // A sent row that is no object is kept as sent, so it drops the row at its index.
-    const sentRows = embeddedRows(value);
-    const droppedRows = previousRows.filter((_, index) => sentRows[index] === undefined);
-    if (droppedRows.some((row) => row !== undefined && holdsHiddenValue(field, rules, row, user))) {
-      return { kind: "hiddenRowDropped", fieldName };
-    }
-    if (movesRowWithHiddenValue(field, value, previousRows, rules, user)) {
+    const edit: EmbeddedEdit = { field, rules, value, previousRows, user };
+    if (dropsRowWithHiddenValue(edit)) return { kind: "hiddenRowDropped", fieldName };
+    if (movesRowWithHiddenValue(edit) || sendsValueAtHiddenPlace(edit)) {
       return { kind: "hiddenRowChanged", fieldName };
     }
-    if (sendsValueAtHiddenPlace(field, value, previousRows, rules, user)) {
-      return { kind: "hiddenRowChanged", fieldName };
-    }
-    const keptValue = keptEmbeddedValue(field, value, previousRows, rules, user);
-    if (revealsHiddenValue(keptValue, previousRows, rules, user)) {
-      return { kind: "hiddenRowChanged", fieldName };
-    }
+    const keptValue = keptEmbeddedValue(edit);
+    if (revealsHiddenValue(edit, keptValue)) return { kind: "hiddenRowChanged", fieldName };
     kept[fieldName] = keptValue;
   }
   return { kind: "kept", changes: kept };

@@ -67,12 +67,11 @@ function buildAad(subject: SubjectId, field: string, isJson: boolean): Buffer {
 }
 
 function encryptValue(
-  subject: SubjectId,
   dek: SubjectDek,
   plaintext: string,
-  field: string,
-  isJson = false,
+  slot: { readonly subject: SubjectId; readonly field: string; readonly isJson?: boolean },
 ): string {
+  const { subject, field, isJson = false } = slot;
   const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv("aes-256-gcm", dek, iv);
   cipher.setAAD(buildAad(subject, field, isJson));
@@ -90,13 +89,9 @@ interface ParsedCiphertext {
 }
 
 function parseCiphertext(value: string): ParsedCiphertext {
-  const isJson = value.startsWith(PII_CIPHERTEXT_PREFIX_JSON);
-  const hasAad = isJson || value.startsWith(PII_CIPHERTEXT_PREFIX);
-  const prefix = isJson
-    ? PII_CIPHERTEXT_PREFIX_JSON
-    : hasAad
-      ? PII_CIPHERTEXT_PREFIX
-      : PII_CIPHERTEXT_PREFIX_V1;
+  const prefix =
+    [PII_CIPHERTEXT_PREFIX_JSON, PII_CIPHERTEXT_PREFIX].find((p) => value.startsWith(p)) ??
+    PII_CIPHERTEXT_PREFIX_V1;
   const rest = value.slice(prefix.length);
   // subjectKey itself contains ":" ("user:<id>") — base64 never does, so the
   // last ":" is always the key/blob separator.
@@ -105,26 +100,28 @@ function parseCiphertext(value: string): ParsedCiphertext {
   return {
     subject: subjectIdFromKey(rest.slice(0, sep)),
     blob: Buffer.from(rest.slice(sep + 1), "base64"),
-    hasAad,
-    isJson,
+    hasAad: prefix !== PII_CIPHERTEXT_PREFIX_V1,
+    isJson: prefix === PII_CIPHERTEXT_PREFIX_JSON,
   };
 }
 
-function decryptValue(
-  dek: SubjectDek,
-  blob: Buffer,
-  subject: SubjectId,
-  field: string,
-  hasAad: boolean,
-  isJson: boolean,
-): string {
+function corruptOnError<T>(field: string, read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw new PiiCiphertextCorruptError(field, e instanceof Error ? e : undefined);
+  }
+}
+
+function decryptValue(dek: SubjectDek, parsed: ParsedCiphertext, field: string): string {
   // A wrong-sized DEK is a key-store fault, not a damaged ciphertext: scrub/export must not wipe intact values for it.
   if (dek.length !== DEK_LENGTH) {
     throw new EncryptionUnavailableError(
       new Error(`DEK has ${dek.length} bytes, expected ${DEK_LENGTH}`),
     );
   }
-  try {
+  return corruptOnError(field, () => {
+    const { subject, blob, hasAad, isJson } = parsed;
     const iv = blob.subarray(0, IV_LENGTH);
     const tag = blob.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
     const ciphertext = blob.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
@@ -132,24 +129,40 @@ function decryptValue(
     if (hasAad) decipher.setAAD(buildAad(subject, field, isJson));
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-  } catch (e) {
-    throw new PiiCiphertextCorruptError(field, e instanceof Error ? e : undefined);
-  }
+  });
 }
 
 function parseCiphertextOf(value: string, field: string): ParsedCiphertext {
-  try {
-    return parseCiphertext(value);
-  } catch (e) {
-    throw new PiiCiphertextCorruptError(field, e instanceof Error ? e : undefined);
-  }
+  return corruptOnError(field, () => parseCiphertext(value));
 }
 
-function parseDecryptedJson(plain: string, field: string): unknown {
+function parseStringCiphertext(value: string, field: string): ParsedCiphertext {
+  const parsed = parseCiphertextOf(value, field);
+  if (parsed.isJson) {
+    throw new Error(
+      `PII field "${field}" holds a jsonb ciphertext — decrypt it via decryptPiiFieldValues`,
+    );
+  }
+  return parsed;
+}
+
+// Ciphertext and the erased sentinel stay as they are: encrypting is idempotent.
+function isAlreadySealed(value: unknown): boolean {
+  return isPiiCiphertext(value) || value === PII_ERASED_SENTINEL;
+}
+
+// null = the subject is erased. KeyNotFound deliberately propagates: ciphertext
+// without a key row means the key store is wrong (not shredded) — fail loud.
+async function readDekUnlessErased(
+  kms: SubjectKeyReader,
+  subject: SubjectId,
+  kmsCtx: KmsContext,
+): Promise<SubjectDek | null> {
   try {
-    return JSON.parse(plain);
+    return await kms.getKey(subject, kmsCtx);
   } catch (e) {
-    throw new PiiCiphertextCorruptError(field, e instanceof Error ? e : undefined);
+    if (!(e instanceof KeyErasedError)) throw e;
+    return null;
   }
 }
 
@@ -182,8 +195,7 @@ export function piiCiphertextSubject(value: string): SubjectId {
 }
 
 // Single-value encrypt for callers that resolve the subject themselves
-// (event-pii catalog, backfill). Ciphertext/sentinel inputs pass through —
-// idempotent like the field-map variant. `field` names the value's storage
+// (event-pii catalog, backfill). `field` names the value's storage
 // slot (payload field / config key) — part of the AAD, so it must match the
 // `field` passed to decryptPiiValueForSubject for the same value.
 export async function encryptPiiValueForSubject(
@@ -193,9 +205,9 @@ export async function encryptPiiValueForSubject(
   kmsCtx: KmsContext,
   field: string,
 ): Promise<string> {
-  if (isPiiCiphertext(value) || value === PII_ERASED_SENTINEL) return value;
+  if (isAlreadySealed(value)) return value;
   const dek = await getOrCreateDek(kms, subject, kmsCtx);
-  return encryptValue(subject, dek, value, field);
+  return encryptValue(dek, value, { subject, field });
 }
 
 // Event-payload variant for non-string values (jsonb-typed payload fields):
@@ -208,7 +220,7 @@ export async function encryptPiiJsonValueForSubject(
   field: string,
 ): Promise<string> {
   const dek = await getOrCreateDek(kms, subject, kmsCtx);
-  return encryptValue(subject, dek, serializeJsonbValue(field, value), field, true);
+  return encryptValue(dek, serializeJsonbValue(field, value), { subject, field, isJson: true });
 }
 
 // Single-value decrypt for callers that don't have an entity/field-map to
@@ -223,18 +235,9 @@ export async function decryptPiiValueForSubject(
   field: string,
 ): Promise<string> {
   if (!isPiiCiphertext(value)) return value;
-  const { subject, blob, hasAad, isJson } = parseCiphertextOf(value, field);
-  if (isJson) {
-    throw new Error(
-      `PII field "${field}" holds a jsonb ciphertext — decrypt it via decryptPiiFieldValues`,
-    );
-  }
-  try {
-    return decryptValue(await kms.getKey(subject, kmsCtx), blob, subject, field, hasAad, false);
-  } catch (e) {
-    if (!(e instanceof KeyErasedError)) throw e;
-    return PII_ERASED_SENTINEL;
-  }
+  const parsed = parseStringCiphertext(value, field);
+  const dek = await readDekUnlessErased(kms, parsed.subject, kmsCtx);
+  return dek ? decryptValue(dek, parsed, field) : PII_ERASED_SENTINEL;
 }
 
 // One key lookup for the whole batch instead of one per value.
@@ -245,12 +248,10 @@ export async function encryptPiiValuesForSubject(
   kmsCtx: KmsContext,
   field: string,
 ): Promise<string[]> {
-  const needsEncryption = (value: string): boolean =>
-    !isPiiCiphertext(value) && value !== PII_ERASED_SENTINEL;
-  if (!values.some(needsEncryption)) return [...values];
+  if (values.every(isAlreadySealed)) return [...values];
   const dek = await getOrCreateDek(kms, subject, kmsCtx);
   return values.map((value) =>
-    needsEncryption(value) ? encryptValue(subject, dek, value, field) : value,
+    isAlreadySealed(value) ? value : encryptValue(dek, value, { subject, field }),
   );
 }
 
@@ -262,34 +263,19 @@ export async function decryptPiiValues(
   kmsCtx: KmsContext,
   field: string,
 ): Promise<string[]> {
-  const parsedValues = values.map((value) => {
-    if (!isPiiCiphertext(value)) return null;
-    const parsed = parseCiphertextOf(value, field);
-    if (parsed.isJson) {
-      throw new Error(
-        `PII field "${field}" holds a jsonb ciphertext — decrypt it via decryptPiiFieldValues`,
-      );
-    }
-    return parsed;
-  });
-  const deks = new Map<string, SubjectDek | null>();
+  const parsedValues = values.map((value) =>
+    isPiiCiphertext(value) ? parseStringCiphertext(value, field) : null,
+  );
+  const keys = readEachSubjectKeyOnce(kms);
+  const deks: (SubjectDek | null)[] = [];
   for (const parsed of parsedValues) {
-    if (parsed === null) continue;
-    const key = subjectIdToKey(parsed.subject);
-    if (deks.has(key)) continue;
-    try {
-      deks.set(key, await kms.getKey(parsed.subject, kmsCtx));
-    } catch (e) {
-      if (!(e instanceof KeyErasedError)) throw e;
-      deks.set(key, null);
-    }
+    deks.push(parsed && (await readDekUnlessErased(keys, parsed.subject, kmsCtx)));
   }
   return values.map((value, index) => {
     const parsed = parsedValues[index];
-    if (parsed === null || parsed === undefined) return value;
-    const dek = deks.get(subjectIdToKey(parsed.subject));
-    if (dek === null || dek === undefined) return PII_ERASED_SENTINEL;
-    return decryptValue(dek, parsed.blob, parsed.subject, field, parsed.hasAad, false);
+    if (!parsed) return value;
+    const dek = deks[index];
+    return dek ? decryptValue(dek, parsed, field) : PII_ERASED_SENTINEL;
   });
 }
 
@@ -344,10 +330,8 @@ export async function encryptPiiFieldValues(
     if (only && !only.has(name)) continue;
     if (!(name in out)) continue;
     const value = out[name];
-    if (value === null || value === undefined) continue;
-    // Re-encrypt paths (update previous, detail cache) may see values that
-    // are already ciphertext or the erased sentinel — both stay as-is.
-    if (isPiiCiphertext(value) || value === PII_ERASED_SENTINEL) continue;
+    // Re-encrypt paths (update previous, detail cache) may see sealed values.
+    if (value === null || value === undefined || isAlreadySealed(value)) continue;
     const isJsonbField = entity.fields[name]?.type === "jsonb";
     if (!isJsonbField && typeof value !== "string") {
       throw new Error(`PII field "${name}" must be a string, got ${typeof value}`);
@@ -362,13 +346,10 @@ export async function encryptPiiFieldValues(
     if (subject === null) continue;
     try {
       const dek = await getOrCreateDek(kms, subject, kmsCtx);
-      out[name] = encryptValue(subject, dek, plaintext, name, isJsonbField);
+      out[name] = encryptValue(dek, plaintext, { subject, field: name, isJson: isJsonbField });
     } catch (e) {
-      if (
-        !(e instanceof KeyErasedError) ||
-        opts.onErasedSubject !== ErasedSubjectHandlings.sentinel
-      )
-        throw e;
+      const writesSentinel = opts.onErasedSubject === ErasedSubjectHandlings.sentinel;
+      if (!(e instanceof KeyErasedError && writesSentinel)) throw e;
       out[name] = PII_ERASED_SENTINEL;
     }
   }
@@ -412,31 +393,22 @@ export async function decryptPiiFieldValues(
 ): Promise<Record<string, unknown>> {
   if (piiFields.length === 0) return row;
   const out = { ...row };
-  const deks = new Map<string, SubjectDek | null>();
+  const keys = readEachSubjectKeyOnce(kms);
   for (const name of piiFields) {
     const value = out[name];
     // Pre-engine plaintext rows pass through unchanged (mixed-state reads
     // work during rollout).
     if (!isPiiCiphertext(value)) continue;
-    const { subject, blob, hasAad, isJson } = parseCiphertextOf(value, name);
-    const subjectKey = subjectIdToKey(subject);
-    if (!deks.has(subjectKey)) {
-      try {
-        deks.set(subjectKey, await kms.getKey(subject, kmsCtx));
-      } catch (e) {
-        // KeyNotFound deliberately propagates: ciphertext without a key row
-        // means the key store is wrong (not shredded) — fail loud.
-        if (!(e instanceof KeyErasedError)) throw e;
-        deks.set(subjectKey, null);
-      }
-    }
-    const key = deks.get(subjectKey);
-    if (key === null || key === undefined) {
+    const parsed = parseCiphertextOf(value, name);
+    const dek = await readDekUnlessErased(keys, parsed.subject, kmsCtx);
+    if (!dek) {
       out[name] = PII_ERASED_SENTINEL;
       continue;
     }
-    const plain = decryptValue(key, blob, subject, name, hasAad, isJson);
-    out[name] = isJson ? parseDecryptedJson(plain, name) : plain;
+    const plain = decryptValue(dek, parsed, name);
+    out[name] = parsed.isJson
+      ? corruptOnError(name, (): unknown => JSON.parse(plain))
+      : plain;
   }
   return out;
 }

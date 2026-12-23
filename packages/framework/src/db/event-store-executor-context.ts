@@ -2,63 +2,31 @@ import type { ParentVisibilityOption } from "@cosmicdrift/kumiko-types/event-sto
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 import { requestContext } from "../api/request-context.ts";
-import {
-  collectPiiEncryptedFields,
-  collectPiiSubjectFields,
-  configuredPiiSubjectKms,
-  decryptPiiFieldValues,
-  encryptPiiFieldValues,
-  KeyErasedError,
-  type KmsContext,
-  type LocalKeyKmsAdapter,
-} from "../crypto/index.ts";
-import { personalFieldsRekeyedOnOwnerTransition } from "../crypto/owner-transition-rekey.ts";
-import {
-  type ErasedSubjectHandling,
-  readEachSubjectKeyOnce,
-  type SubjectKeyReader,
-} from "../crypto/pii-field-encryption.ts";
-import { executeRawQueryRead } from "../db/queries/raw-sql.ts";
+import type { ErasedSubjectHandling, SubjectKeyReader } from "../crypto/pii-field-encryption.ts";
 import type { WhereObject } from "../db/query.ts";
 import { scalarFieldDefault } from "../engine/field-approval.ts";
-import { shiftParams } from "../engine/ownership.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
 
 import {
   AccessDeniedError,
   InternalError,
-  subjectErasedConflict,
   UniqueViolationError,
   type WriteFailure,
   writeFailure,
 } from "../errors/index.ts";
-import { ArchivedStreamError } from "../event-store/errors.ts";
-import { type EventMetadata, getStreamVersion, isStreamArchived } from "../event-store/index.ts";
+import type { EventMetadata } from "../event-store/index.ts";
 
 import type { SearchAdapter } from "../search/types.ts";
-import type { EnvelopeCipher } from "../secrets/envelope-cipher.ts";
 import { assertUnreachable } from "../utils/index.ts";
 import type { TableColumns } from "./dialect.ts";
-import {
-  collectEncryptedFieldNames,
-  decryptEntityFieldValues,
-  encryptEntityFieldValues,
-  logUndecryptableField,
-  resolveEntityFieldEncryption,
-} from "./entity-field-encryption.ts";
+import { executorFieldCrypto } from "./event-store-executor-field-crypto.ts";
+import { executorRowLoading } from "./event-store-executor-load-row.ts";
 import type { EventStoreExecutorOptions } from "./event-store-executor.ts";
-import { coerceAndRehydrateRow } from "./event-store-executor-read-rows.ts";
-import { isFrameworkSystemUser } from "./lock-guard.ts";
-import { withGlobalParentHosts } from "./parent-ref-global-hosts.ts";
 import { constraintOf, isUniqueViolation } from "./pg-error.ts";
-import { resolveReadOwnership } from "./read-ownership.ts";
-import { quoteIdent } from "./sql-identifier.ts";
 import { toSnakeCase } from "./table-builder.ts";
-import { extractTableInfo } from "./table-info.ts";
-import { columnHandleName, schemaTableName } from "./table-introspection.ts";
+import { columnHandleName } from "./table-introspection.ts";
 import type { TenantDb } from "./tenant-db.ts";
-import { isGlobalTenancyTable, tenantDbRunnerForTable } from "./tenant-db-runner.ts";
 
 // Shared context-building for the event-store-executor CRUD verbs (create/
 // update/delete/forget/restore/list/detail — see event-store-executor-write.ts
@@ -81,15 +49,11 @@ export function buildFilterWhere(
     case "eq":
       return { [field]: value };
     case "ne":
-      return { [field]: { ne: value } };
     case "lt":
-      return { [field]: { lt: value } };
     case "gt":
-      return { [field]: { gt: value } };
     case "lte":
-      return { [field]: { lte: value } };
     case "gte":
-      return { [field]: { gte: value } };
+      return { [field]: { [op]: value } };
     case "in":
       if (Array.isArray(value) && value.length > 0) {
         return { [field]: value };
@@ -111,10 +75,6 @@ export function ownershipSubject(
   return streamTenantId === undefined ? user : { ...user, tenantId: streamTenantId };
 }
 
-// Returns the scalar default of a field, or undefined if the field's type
-// doesn't carry a default or no default was declared. Only scalar types
-// (text/number/boolean/select) support creation-time defaults — money/date/
-// file/embedded fields don't.
 // A "global" entity's stream must live on SYSTEM_TENANT_ID — otherwise the
 // projection row and event stream would disagree on which tenant "owns" it.
 export function isForeignTenantOnGlobalEntity(
@@ -262,14 +222,7 @@ export type ExecutorContext = {
   ) => Record<string, unknown>;
 };
 
-export function buildExecutorContext(
-  table: Table,
-  entity: EntityDefinition,
-  options: EventStoreExecutorOptions,
-): ExecutorContext {
-  const { searchAdapter, entityName } = options;
-  const softDelete = entity.softDelete ?? false;
-
+function assertEventSourcedEntity(entity: EntityDefinition, entityName: string): void {
   // Without systemStream: true, a "global" entity would silently fork one event stream per creating tenant.
   if (entity.tenancy === "global" && entity.systemStream !== true) {
     throw new Error(
@@ -279,6 +232,24 @@ export function buildExecutorContext(
     );
   }
 
+  // idType default (undefined) is now "uuid" — the ES-pivot made UUID the
+  // only valid aggregate-id type. Explicit `idType: "serial"` is the only
+  // shape that's incompatible with the event-store and still rejected.
+  if (entity.idType !== undefined && entity.idType !== "uuid") {
+    throw new Error(
+      `event-store-executor requires entity "${entityName}" to declare idType: "uuid" — ` +
+        `got idType: "${entity.idType}". ` +
+        `The events-table keys aggregates by uuid(aggregate_id); non-UUID PKs would ` +
+        `require a schema split the framework does not currently support. ` +
+        `Fix: remove the \`idType\`-override from createEntity({...}) for "${entityName}" ` +
+        `(the default is "uuid"). The framework auto-assigns UUIDs on create — ` +
+        `you do not need to generate them yourself. ` +
+        `See docs/plans/architecture/event-sourcing-pivot.md (section "UUID-only aggregate IDs") for the full rationale.`,
+    );
+  }
+}
+
+function streamTenantRules(entity: EntityDefinition, entityName: string) {
   // Stream-tenant choke-point. A systemStream entity (tenant-independent, e.g.
   // user) lives on SYSTEM_TENANT_ID deterministically — every op addresses it
   // there. Everything else stays on the caller's tenant (byte-identical to the
@@ -324,174 +295,35 @@ export function buildExecutorContext(
       requestedStreamTenantId,
     );
 
-  // idType default (undefined) is now "uuid" — the ES-pivot made UUID the
-  // only valid aggregate-id type. Explicit `idType: "serial"` is the only
-  // shape that's incompatible with the event-store and still rejected.
-  if (entity.idType !== undefined && entity.idType !== "uuid") {
-    throw new Error(
-      `event-store-executor requires entity "${entityName}" to declare idType: "uuid" — ` +
-        `got idType: "${entity.idType}". ` +
-        `The events-table keys aggregates by uuid(aggregate_id); non-UUID PKs would ` +
-        `require a schema split the framework does not currently support. ` +
-        `Fix: remove the \`idType\`-override from createEntity({...}) for "${entityName}" ` +
-        `(the default is "uuid"). The framework auto-assigns UUIDs on create — ` +
-        `you do not need to generate them yourself. ` +
-        `See docs/plans/architecture/event-sourcing-pivot.md (section "UUID-only aggregate IDs") for the full rationale.`,
-    );
-  }
+  return { streamTenantFor, streamTenantOverrideFailure, streamTenantCreateFailure };
+}
+
+export function buildExecutorContext(
+  table: Table,
+  entity: EntityDefinition,
+  options: EventStoreExecutorOptions,
+): ExecutorContext {
+  const { searchAdapter, entityName } = options;
+  assertEventSourcedEntity(entity, entityName);
+  const { isStoredEncrypted, ...fieldCrypto } = executorFieldCrypto(entity, options);
 
   // Pre-compute defaults once so create() doesn't loop the entity every call.
-  const fieldDefaults: Record<string, unknown> = {};
-  for (const [name, field] of Object.entries(entity.fields)) {
+  const fieldDefaults = Object.entries(entity.fields).flatMap(([name, field]) => {
     const def = scalarFieldDefault(field);
-    if (def !== undefined) fieldDefaults[name] = def;
-  }
+    return def === undefined ? [] : [{ name, def }];
+  });
 
-  // Pre-compute the set of sensitive field names once. The event log stores
-  // these fields as table ciphertext (boot validates sensitive ⇒ pii |
-  // encrypted) — the set only strips the caller-facing event echo so
-  // responses never carry the value.
-  const sensitiveFields = new Set<string>();
-  for (const [name, field] of Object.entries(entity.fields)) {
-    if ("sensitive" in field && field.sensitive === true) {
-      sensitiveFields.add(name);
-    }
-  }
-
-  const encryptedFields = collectEncryptedFieldNames(entity);
-  const hasEncryptedFields = encryptedFields.size > 0;
-
-  const piiSubjectFields = collectPiiEncryptedFields(entity);
-  const hasPiiFields = piiSubjectFields.length > 0;
-  // Decrypt keeps file-reference fields: rows and event payloads written by
-  // the old backfill may hold ciphertext there, and decrypt passes plaintext
-  // through untouched.
-  const piiDecryptFields = collectPiiSubjectFields(entity);
-  const hasPiiDecryptFields = piiDecryptFields.length > 0;
-
-  function fieldCipher(): EnvelopeCipher {
-    if (options.encryption) return options.encryption;
-    return resolveEntityFieldEncryption();
-  }
-
-  // No adapter configured = crypto-shredding off; pii fields stay plaintext
-  // (previous behavior). The hard boot gate ships with the prod-grade
-  // PgKmsAdapter.
-  function piiKms(): LocalKeyKmsAdapter | undefined {
-    return options.kms ?? configuredPiiSubjectKms();
-  }
-
-  function subjectKeysForOneRead(): Pick<DecryptForReadOptions, "subjectKeys"> {
-    const kms = piiKms();
-    return kms ? { subjectKeys: readEachSubjectKeyOnce(kms) } : {};
-  }
-
-  function kmsContextFor(user?: SessionUser, keyTenantId?: TenantId): KmsContext {
-    return {
-      requestId: requestContext.get()?.requestId ?? "event-store-executor",
-      ...(user && { tenantId: keyTenantId ?? user.tenantId, userId: String(user.id) }),
-    };
-  }
-
-  // Async on purpose: the envelope cipher wraps/unwraps DEKs via the
-  // MasterKeyProvider. Callers MUST await — a missed await here writes
-  // "[object Promise]" into the projection, which the Promise return
-  // types turn into a compile error at every call site.
-  async function encryptForStorage(
-    row: Record<string, unknown>,
-    user: SessionUser,
-    opts?: {
-      onlyKeys?: Iterable<string>;
-      subjectSource?: Record<string, unknown>;
-      keyTenantId?: TenantId | undefined;
-      ownerFallback?: Record<string, unknown>;
-      onErasedSubject?: ErasedSubjectHandling;
-    },
-  ): Promise<Record<string, unknown>> {
-    let out = row;
-    if (hasEncryptedFields) {
-      out = await encryptEntityFieldValues(out, encryptedFields, fieldCipher(), {
-        ...(opts?.onlyKeys !== undefined && { onlyKeys: opts.onlyKeys }),
-      });
-    }
-    const kms = piiKms();
-    if (hasPiiFields && kms) {
-      try {
-        out = await encryptPiiFieldValues(
-          out,
-          entity,
-          piiSubjectFields,
-          kms,
-          kmsContextFor(user, opts?.keyTenantId),
-          {
-            tenantId: opts?.keyTenantId ?? user.tenantId,
-            entityName,
-            ...(opts?.onlyKeys !== undefined && { onlyKeys: opts.onlyKeys }),
-            ...(opts?.subjectSource !== undefined && { subjectSource: opts.subjectSource }),
-            ...(opts?.ownerFallback !== undefined && { ownerFallback: opts.ownerFallback }),
-            ...(opts?.onErasedSubject !== undefined && { onErasedSubject: opts.onErasedSubject }),
-          },
-        );
-      } catch (e) {
-        if (e instanceof KeyErasedError) throw subjectErasedConflict(e);
-        throw e;
-      }
-    }
-    return out;
-  }
-
-  // Mirror of encryptForStorage IN REVERSE — a field that carries both
-  // `encrypted: true` and a subject marker (userOwned/tenantOwned/pii) is
-  // written as PII(envelope(plaintext)) (envelope wraps first, PII wraps
-  // that as its outer layer). Decrypt must peel the OUTER layer first: PII
-  // unwrap before envelope decrypt, or the envelope cipher chokes on a
-  // still-PII-wrapped string (auth-mfa.totpSecret/recoveryCodes combine both
-  // markers; see pii-subject-encryption.integration.test.ts).
-  async function decryptForRead(
-    row: Record<string, unknown>,
-    opts?: DecryptForReadOptions,
-  ): Promise<Record<string, unknown>> {
-    let out = row;
-    const kms = piiKms();
-    if (hasPiiDecryptFields && kms) {
-      out = await decryptPiiFieldValues(
-        out,
-        piiDecryptFields,
-        opts?.subjectKeys ?? kms,
-        kmsContextFor(),
-      );
-    }
-    if (hasEncryptedFields) {
-      out = await decryptEntityFieldValues(
-        out,
-        encryptedFields,
-        fieldCipher(),
-        opts?.degradeUndecryptable
-          ? {
-              onFieldError: (field, error) => {
-                logUndecryptableField({ entityName, rowId: row["id"], field, error });
-                opts.degradeUndecryptable?.(field);
-              },
-            }
-          : undefined,
-      );
-    }
-    return out;
-  }
-
-  function ownerTransitionRekeys(
-    previous: Record<string, unknown>,
-    mergedNew: Record<string, unknown>,
-    submittedChanges: Record<string, unknown>,
-  ): Record<string, unknown> {
-    if (!hasPiiFields || !piiKms()) return {};
-    return personalFieldsRekeyedOnOwnerTransition(entity, previous, mergedNew, submittedChanges);
-  }
+  // The event log stores sensitive fields as table ciphertext (boot validates
+  // sensitive ⇒ pii | encrypted) — this list only strips the caller-facing
+  // event echo so responses never carry the value.
+  const sensitiveFields = Object.entries(entity.fields)
+    .filter(([, field]) => "sensitive" in field && field.sensitive === true)
+    .map(([name]) => name);
 
   function applyDefaults(payload: Record<string, unknown>): Record<string, unknown> {
-    if (Object.keys(fieldDefaults).length === 0) return payload;
+    if (fieldDefaults.length === 0) return payload;
     const result: Record<string, unknown> = { ...payload };
-    for (const [name, def] of Object.entries(fieldDefaults)) {
+    for (const { name, def } of fieldDefaults) {
       if (result[name] === undefined) result[name] = def;
     }
     return result;
@@ -499,142 +331,10 @@ export function buildExecutorContext(
 
   function stripSensitive(payload: Record<string, unknown> | undefined): Record<string, unknown> {
     if (!payload) return {};
-    if (sensitiveFields.size === 0) return payload;
-    const result: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(payload)) {
-      if (sensitiveFields.has(key)) continue;
-      result[key] = value;
-    }
-    return result;
-  }
-
-  function idFilter(id: EntityId): WhereObject {
-    const filter: WhereObject = { id };
-    if (softDelete && table["isDeleted"]) filter["isDeleted"] = false;
-    return filter;
-  }
-
-  // Archive guard for the CRUD write paths. Archived streams are read-only —
-  // ctx.events.append (append-event-core) already enforces this, but the
-  // executor appends directly via append() and getStreamVersion() ignores
-  // the archive flag, so without this check a PATCH/DELETE on an archived
-  // entity would silently land an event and break the read-only contract
-  // (loadAggregate returns [] for the same stream). Throws ArchivedStreamError
-  // to mirror the appendEvent path exactly — same 500 + rolled-back tx.
-  // Creates skip this: a fresh UUID can't be archived, and a deterministic-id
-  // re-create onto an archived stream collides on the unique index →
-  // version_conflict, which already blocks the write.
-  async function assertStreamWritable(
-    db: TenantDb,
-    id: EntityId,
-    tenantId: TenantId,
-  ): Promise<void> {
-    if (await isStreamArchived(tenantDbRunnerForTable(db, table), tenantId, String(id))) {
-      throw new ArchivedStreamError(tenantId, String(id));
-    }
-  }
-
-  // Tenant filter + idFilter + ownership predicate as raw SQL, mirroring what
-  // TenantDb.fetchOne/readWhere add. idFilter only yields `id` and a boolean
-  // `isDeleted`, so no null/IS NULL branch is needed.
-  function buildRawIdWhere(
-    db: TenantDb,
-    idWhere: WhereObject,
-    ownership: { kind: "pass" } | { kind: "sql"; sqlText: string; params: readonly unknown[] },
-  ): { whereParts: string[]; params: unknown[] } {
-    const colSql = (field: string): string =>
-      quoteIdent(columnHandleName(table, field) ?? toSnakeCase(field));
-    const whereParts: string[] = [];
-    const params: unknown[] = [];
-    if (table["tenantId"] !== undefined && db.mode === "tenant") {
-      params.push(db.tenantId, SYSTEM_TENANT_ID);
-      whereParts.push(`${colSql("tenantId")} IN ($${params.length - 1}, $${params.length})`);
-    }
-    for (const [field, value] of Object.entries(idWhere)) {
-      if (typeof value === "boolean") {
-        whereParts.push(`${colSql(field)} = ${value ? "TRUE" : "FALSE"}`);
-      } else {
-        params.push(value);
-        whereParts.push(`${colSql(field)} = $${params.length}`);
-      }
-    }
-    if (ownership.kind === "sql") {
-      const shifted = shiftParams(ownership, params.length);
-      whereParts.push(shifted.sqlText);
-      for (const p of shifted.params) params.push(p);
-    }
-    return { whereParts, params };
-  }
-
-  function streamVersionSubquerySql(aggregateIdParam: number, tenantIdParam: number): string {
-    return (
-      `(SELECT MAX("version") FROM "kumiko_events" WHERE "aggregate_id" = $${aggregateIdParam} ` +
-      `AND "tenant_id" = $${tenantIdParam}) AS "__streamVersion"`
+    if (sensitiveFields.length === 0) return payload;
+    return Object.fromEntries(
+      Object.entries(payload).filter(([key]) => !sensitiveFields.includes(key)),
     );
-  }
-
-  async function resolveRowOwnership(
-    id: EntityId,
-    user: SessionUser,
-    db: TenantDb,
-    parentVisibility: ParentVisibilityOption | undefined,
-  ) {
-    const gate = { includeDeleted: false, narrowTypes: undefined };
-    return resolveReadOwnership(
-      { entity, table },
-      String(schemaTableName(table)),
-      user,
-      db,
-      await withGlobalParentHosts({ entity, table }, user, db, parentVisibility, gate, {
-        kind: "row",
-        rowId: id,
-      }),
-      gate,
-    );
-  }
-
-  // Same read predicate detail applies (access.read plus the parent-ref gate), evaluated
-  // for one row. The row's own isDeleted is not filtered because restore targets a
-  // soft-deleted row; includeDeleted below only concerns the parent host. Writers use it
-  // to treat an unreadable row as nonexistent.
-  async function isRowReadable(
-    id: EntityId,
-    user: SessionUser,
-    db: TenantDb,
-    parentVisibility: ParentVisibilityOption | undefined,
-  ): Promise<boolean> {
-    const tableName = String(schemaTableName(table));
-    const ownership = await resolveRowOwnership(id, user, db, parentVisibility);
-    if (ownership.kind === "pass") return true;
-    if (ownership.kind === "empty") return false;
-    const { whereParts, params } = buildRawIdWhere(db, { id }, ownership);
-    const rows = await executeRawQueryRead<Record<string, unknown>>(
-      tenantDbRunnerForTable(db, table),
-      `SELECT 1 AS "__readable" FROM ${quoteIdent(tableName)} WHERE ${whereParts.join(" AND ")} LIMIT 1`,
-      params,
-    );
-    return rows.length > 0;
-  }
-
-  // One row read; row.version follows the stream, unlike the write snapshot, which also covers rows seeded without events.
-  async function loadDetailRow(
-    db: TenantDb,
-    idWhere: WhereObject,
-    ownership:
-      | { kind: "pass" }
-      | { kind: "empty" }
-      | { kind: "sql"; sqlText: string; params: readonly unknown[] },
-  ): Promise<Record<string, unknown> | null> {
-    if (ownership.kind === "empty") return null;
-    const tableName = String(schemaTableName(table));
-    const { whereParts, params } = buildRawIdWhere(db, idWhere, ownership);
-    const sqlText = `SELECT * FROM ${quoteIdent(tableName)} WHERE ${whereParts.join(" AND ")} LIMIT 1`;
-    const rows = await executeRawQueryRead<Record<string, unknown>>(
-      tenantDbRunnerForTable(db, table),
-      sqlText,
-      params,
-    );
-    return rows[0] ?? null;
   }
 
   function expectColumnOf(field: string): string {
@@ -649,7 +349,7 @@ export function buildExecutorContext(
           message: `expect: "${key}" is not a column of entity "${entityName}"`,
         });
       }
-      if (encryptedFields.has(key) || piiSubjectFields.includes(key)) {
+      if (isStoredEncrypted(key)) {
         throw new InternalError({
           message: `expect: "${key}" on entity "${entityName}" is stored encrypted and cannot be compared as plaintext`,
         });
@@ -657,88 +357,17 @@ export function buildExecutorContext(
     }
   }
 
-  // Row, MAX(version) and the archive flag in ONE statement: separate reads let a writer
-  // commit in between, so the append would run on a stale row and a version read after
-  // preSave. row.version can't stand in for MAX(version) — raw-seeded/legacy rows carry a
-  // default version with no matching events.
-  async function loadWriteSnapshot(
-    db: TenantDb,
-    id: EntityId,
-    user: SessionUser,
-    options: {
-      readonly includeDeleted?: boolean;
-      readonly streamTenant: TenantId;
-      readonly parentVisibility?: ParentVisibilityOption | undefined;
-    },
-  ): Promise<WriteSnapshot> {
-    let ownership: Awaited<ReturnType<typeof resolveRowOwnership>> = { kind: "pass" };
-    if (!isFrameworkSystemUser(user)) {
-      ownership = await resolveRowOwnership(id, user, db, options.parentVisibility);
-      if (ownership.kind === "empty") return { row: null };
-    }
-    const runner = tenantDbRunnerForTable(db, table);
-    const tableName = String(schemaTableName(table));
-    const { whereParts, params } = buildRawIdWhere(
-      db,
-      options.includeDeleted ? { id } : idFilter(id),
-      ownership,
-    );
-    // kumiko_events has no system-read policy: a tenant-scope statement cannot see the
-    // system-tenant events of a systemStream entity on a non-global table.
-    const inlineStreamState = !(entity.systemStream === true && !isGlobalTenancyTable(table));
-    let selectList = "*";
-    if (inlineStreamState) {
-      params.push(String(id), options.streamTenant);
-      const aggregateIdx = params.length - 1;
-      const tenantIdx = params.length;
-      selectList =
-        `*, ${streamVersionSubquerySql(aggregateIdx, tenantIdx)}, ` +
-        `EXISTS(SELECT 1 FROM "kumiko_archived_streams" a WHERE a."tenant_id" = $${tenantIdx} ` +
-        `AND a."aggregate_id" = $${aggregateIdx}) AS "__streamArchived"`;
-    }
-    const rows = await executeRawQueryRead<Record<string, unknown>>(
-      runner,
-      `SELECT ${selectList} FROM ${quoteIdent(tableName)} WHERE ${whereParts.join(" AND ")} LIMIT 1`,
-      params,
-    );
-    const first = rows[0];
-    if (!first) return { row: null };
-    const { __streamVersion, __streamArchived, ...rawRow } = first;
-    let streamVersion: number;
-    let archived: boolean;
-    if (inlineStreamState) {
-      streamVersion = Number(__streamVersion ?? 0);
-      archived = typeof __streamArchived === "boolean" ? __streamArchived : false;
-    } else {
-      streamVersion = await getStreamVersion(runner, String(id), options.streamTenant);
-      archived = await isStreamArchived(runner, options.streamTenant, String(id));
-    }
-    const row = await decryptForRead(
-      coerceAndRehydrateRow(rawRow, extractTableInfo(table), entity),
-    );
-    return { row, rawRow, streamVersion, archived };
-  }
-
   return {
     table,
     entity,
     entityName,
     searchAdapter,
-    softDelete,
-    streamTenantFor,
-    streamTenantOverrideFailure,
-    streamTenantCreateFailure,
-    idFilter,
-    assertStreamWritable,
-    isRowReadable,
-    loadDetailRow,
-    loadWriteSnapshot,
+    softDelete: entity.softDelete ?? false,
+    ...streamTenantRules(entity, entityName),
+    ...executorRowLoading(table, entity, fieldCrypto.decryptForRead),
+    ...fieldCrypto,
     assertExpectKeysComparable,
     expectColumnOf,
-    encryptForStorage,
-    decryptForRead,
-    subjectKeysForOneRead,
-    ownerTransitionRekeys,
     applyDefaults,
     stripSensitive,
   };
