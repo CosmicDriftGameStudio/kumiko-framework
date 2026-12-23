@@ -1,11 +1,10 @@
 import type { ToolbarAction } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { ToolbarActionButton } from "../components/render-list.tsx";
 import type { Dispatcher, Translate } from "../headless/index.ts";
+import { toolbarButton } from "./action-parts.ts";
 import type { TextFileSaver, UrlDownloader } from "./text-file-saver-context.tsx";
-import { toolbarDisabledProps } from "./toolbar-disabled-props.ts";
-import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
+import { successOrThrow } from "./write-failed-error.ts";
 
 /** What an exportCsv toolbar action needs from its list; a toolbar without a list (relatedList, dashboard) passes none and drops the action. */
 export type ExportCsvSource = {
@@ -52,21 +51,9 @@ export function buildExportCsvToolbarAction(
   listPayload: Readonly<Record<string, unknown>>,
   saveTextFile: TextFileSaver,
 ): ToolbarActionButton {
-  const actionIcon = resolveActionIcon(action.id, action.icon);
-  return {
-    id: action.id,
-    label: translate(action.label),
-    ...(action.style !== undefined && { style: action.style }),
-    confirmRequired: false,
-    icon: actionIcon ?? "download",
-    ...toolbarDisabledProps(action, translate),
-    onTrigger: async () => {
-      const result = await dispatcher.query(action.query, exportCsvPayloadOf(listPayload));
-      if (!result.isSuccess) {
-        throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
-      }
-      const { fileName, csv } = csvFileOf(result.data);
-      saveTextFile(fileName, csv);
-    },
-  };
+  return toolbarButton(action, translate, async () => {
+    const query = dispatcher.query(action.query, exportCsvPayloadOf(listPayload));
+    const { fileName, csv } = csvFileOf(successOrThrow(await query, translate).data);
+    saveTextFile(fileName, csv);
+  });
 }

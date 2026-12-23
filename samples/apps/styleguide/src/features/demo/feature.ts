@@ -177,7 +177,6 @@ export const demoFeature = defineFeature("styleguide", (r) => {
     type: "entityList",
     entity: "item",
     columns: ["name", "status", "isActive", "quantity", "publishedAt"],
-    pagination: "pages",
     pageSize: 25,
     defaultSort: { field: "name", dir: "asc" },
     searchable: true,
@@ -233,7 +232,6 @@ export const demoFeature = defineFeature("styleguide", (r) => {
       { field: "publishedAt", hideOnNarrow: true },
       { field: "price", hideOnNarrow: true },
     ],
-    pagination: "pages",
     pageSize: 25,
     defaultSort: { field: "name", dir: "asc" },
     rowActions: [

@@ -63,3 +63,15 @@ export function dispatcherErrorTextWithFieldIssues(
   });
   return issues.length === 0 ? headline : `${headline} ${issues.join(" ")}`;
 }
+
+type DispatcherOutcome<TSuccess> =
+  TSuccess | { readonly isSuccess: false; readonly error: DispatcherError };
+
+/** A failed result must throw: an unthrown one closes the confirm dialog silently. */
+export function successOrThrow<TSuccess extends { readonly isSuccess: true }>(
+  result: DispatcherOutcome<TSuccess>,
+  translate: (key: string, params?: Readonly<Record<string, unknown>>) => string,
+): TSuccess {
+  if (result.isSuccess) return result;
+  throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
+}

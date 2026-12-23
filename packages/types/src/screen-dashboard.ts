@@ -1,14 +1,12 @@
 import type { SelectOptionTone } from "./fields.ts";
-import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type { NavIconKey } from "./nav-icon.ts";
-import type { PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
+import type { PlatformComponent, ScreenFrame, ScreenSlots } from "./screen.ts";
 import type {
   ListBadgeTone,
   ListColumnSpec,
   RowAction,
   ToolbarAction,
 } from "./screen-entity-list.ts";
-import type { ScreenFallback } from "./screen-fallback.ts";
 
 // --- dashboard ---
 
@@ -733,22 +731,10 @@ export type DashboardHeaderSubtitle = {
   readonly field: string;
 };
 
-export type DashboardScreenDefinition = {
-  readonly id: string;
+export type DashboardScreenDefinition = ScreenFrame & {
   readonly type: "dashboard";
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
   /** Subtitle under the title from a query, e.g. "Accepted quotes from Lantek · November 2026". `query` (QN) gets the screen filter, time range and record params; `field` of its answer is a string or DashboardI18nText. Nothing shows while it loads, fails or answers empty. Independent of the static `description`, which still shows too. */
   readonly headerSubtitle?: DashboardHeaderSubtitle;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
   readonly panels: readonly DashboardPanelDefinition[];
   /** Panel arrangement, see DashboardLayout. */
   readonly layout?: DashboardLayout;
@@ -778,5 +764,4 @@ export type DashboardScreenDefinition = {
   /** Show the screen title (`screen:<id>.title`) as the page heading, with `headerSubtitle` directly below it. Default false. */
   readonly showTitle?: boolean;
   readonly slots?: ScreenSlots;
-  readonly access?: AccessRule;
 };

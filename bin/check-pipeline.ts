@@ -263,6 +263,10 @@ const FAST_CHECK_STEPS: ReadonlyArray<{ readonly name: string; readonly cmd: str
     name: "Test-Length Guard",
     cmd: `bun "${join(FRAMEWORK_REPO_ROOT, "scripts/guard-test-length.ts")}"`,
   });
+  steps.push({
+    name: "New-Screen-Options Guard",
+    cmd: `bun "${join(FRAMEWORK_REPO_ROOT, "scripts/guard-new-screen-options.ts")}"`,
+  });
   // The platform docs build rejects bare ts blocks in guides it copies from here.
   steps.push({
     name: "Guide-Code-Blocks Guard",

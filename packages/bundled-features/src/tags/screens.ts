@@ -37,7 +37,6 @@ export function createTagListScreen(
         id: "delete",
         label: i18nKey("kumiko.actions.delete"),
         handler: TagsHandlers.deleteTag,
-        payload: { pick: ["id"] },
         confirm: i18nKey("kumiko.actions.delete-confirm"),
         style: "danger",
       },

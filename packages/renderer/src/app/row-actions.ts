@@ -3,7 +3,6 @@ import type {
   ListRowAction,
   RowAction,
   RowActionActive,
-  RowActionClientAction,
   RowActionDownload,
   RowActionDrawer,
   RowActionNavigate,
@@ -13,22 +12,24 @@ import type {
   TypeToConfirm,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
 import { rendererError, rendererWarn } from "../dev-console.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import { listFilterSearchParams } from "../hooks/use-list-url-state.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
 import {
-  type ActionNotifier,
-  type ClientActionRuntime,
-  runClientAction,
-} from "./client-actions.tsx";
+  actionConfirm,
+  actionFace,
+  actionIconOf,
+  isConfirmableAction,
+  resolveRowText,
+} from "./action-parts.ts";
+import { type ClientActionRuntime, runClientAction } from "./client-actions.tsx";
 import { runDownloadQuery } from "./download-actions.ts";
 import type { NavApi, ScreenTarget } from "./nav.tsx";
 import { lastSegment } from "./qn.ts";
 import { navigateWithReturnTo, type ReturnHost } from "./return-to.tsx";
 import type { UrlDownloader } from "./text-file-saver-context.tsx";
-import { dispatcherErrorText, WriteFailedError } from "./write-failed-error.ts";
+import { successOrThrow } from "./write-failed-error.ts";
 
 // entityId is explicit: the edit screen may live in another feature than
 // the row source, where the same-feature fallback would miss it.
@@ -161,23 +162,6 @@ export function runProjectionRowNavigate(
   navigateWithReturnTo(nav, target, host, navigateActionSearchParams(action, row.values));
 }
 
-function rowParamText(value: unknown): string {
-  if (Array.isArray(value)) return value.map(String).join(", ");
-  return value === undefined || value === null ? "" : String(value);
-}
-
-export function resolveRowText(
-  text: string | RowI18nRef,
-  translate: Translate,
-  values: Readonly<Record<string, unknown>>,
-): string {
-  if (typeof text === "string") return translate(text);
-  const params = Object.fromEntries(
-    Object.entries(text.params).map(([name, field]) => [name, rowParamText(values[field])]),
-  );
-  return translate(text.key, params);
-}
-
 // A plain key is translated once; a key with row params needs the row, so it becomes a function of it.
 function rowText(
   text: string | RowI18nRef,
@@ -236,40 +220,9 @@ export function rowActivePredicate(active: RowActionActive | undefined): {
   };
 }
 
-function navigationRowActionBase(
-  action: RowActionNavigate | RowActionDrawer,
-  translate: Translate,
-) {
-  const actionIcon = resolveActionIcon(action.id, action.icon);
-  return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, {}),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    confirmRequired: false as const,
-    ...(action.rowClick === true && { rowClick: true as const }),
-    ...(action.inMenu !== undefined && { inMenu: action.inMenu }),
-    ...(actionIcon !== undefined && { icon: actionIcon }),
-  };
-}
-
 function rowVisibility(visible: RowAction["visible"]): Pick<DataTableRowAction, "isVisible"> {
   if (visible === undefined) return {};
   return { isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values) };
-}
-
-function buildNavigateRowAction(
-  action: RowActionNavigate,
-  translate: Translate,
-  nav: NavApi,
-  host: ReturnHost | undefined,
-): DataTableRowAction {
-  return {
-    ...navigationRowActionBase(action, translate),
-    onTrigger: (row: ListRowViewModel) => runProjectionRowNavigate(nav, action, row, host),
-    ...rowVisibility(action.visible),
-    ...rowDisabledPredicate(action, translate),
-  };
 }
 
 export type OpenDrawer = (
@@ -343,20 +296,6 @@ export function findRowClickAction(
   );
 }
 
-export function buildDrawerRowAction(
-  action: RowActionDrawer,
-  translate: Translate,
-  openDrawer: OpenDrawer,
-): DataTableRowAction {
-  return {
-    ...navigationRowActionBase(action, translate),
-    onTrigger: (row: ListRowViewModel) => runDrawerRowAction(action, openDrawer, row),
-    ...rowVisibility(action.visible),
-    ...rowDisabledPredicate(action, translate),
-    ...rowActivePredicate(action.active),
-  };
-}
-
 // Prepends defaultEditRowAction unless a declared action already claims id
 // "edit" — declared wins.
 function mergeDefaultEditAction(
@@ -389,162 +328,134 @@ export function writeRowAction(
   );
 }
 
-function confirmableRowAction(
-  action: RowActionWriteHandler | RowActionClientAction,
-  translate: Translate,
-) {
-  return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, {}),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    icon: resolveActionIcon(action.id, action.icon),
-    ...(action.confirm !== undefined && { confirm: rowText(action.confirm, translate) }),
-    ...(action.confirmLabel !== undefined && { confirmLabel: translate(action.confirmLabel) }),
-    ...(action.confirmTitle !== undefined && {
-      confirmTitle: rowText(action.confirmTitle, translate),
-    }),
-  };
-}
-
-export function buildWriteHandlerRowAction(
-  action: RowActionWriteHandler,
-  translate: Translate,
-  refetch: () => Promise<unknown>,
-  dispatcher: Dispatcher,
-  notify?: ActionNotifier,
-): DataTableRowAction {
-  return {
-    ...confirmableRowAction(action, translate),
-    onTrigger: async (row: ListRowViewModel) => {
-      const result = await writeRowAction(action, row, dispatcher);
-      // write() does not throw: an unthrown failure would close the confirm dialog silently.
-      if (!result.isSuccess) {
-        throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
-      }
-      if (action.successMessage !== undefined) {
-        // The row is read after the write, so a placeholder still gets the values the row had when it was clicked.
-        notify?.({
-          tone: "success",
-          text: resolveRowText(action.successMessage, translate, row.values),
-        });
-      }
-      await refetchAfterWrite(refetch);
-    },
-    ...rowVisibility(action.visible),
-    ...rowDisabledPredicate(action, translate),
-    ...rowTypeToConfirm(action.typeToConfirm),
-    ...rowActivePredicate(action.active),
-  };
-}
-
-export function buildClientActionRowAction(
-  action: RowActionClientAction,
-  translate: Translate,
-  runtime: ClientActionRuntime | undefined,
-  refetch: () => Promise<unknown>,
-): DataTableRowAction {
-  return {
-    ...confirmableRowAction(action, translate),
-    onTrigger: async (row: ListRowViewModel) => {
-      const succeeded = await runClientAction({
-        action,
-        payload: actionPayload(action.payload, row.values, row.values["id"]),
-        runtime,
-        translate,
-      });
-      if (succeeded) await refetchAfterWrite(refetch);
-    },
-    ...rowVisibility(action.visible),
-    ...rowDisabledPredicate(action, translate),
-    ...rowTypeToConfirm(action.typeToConfirm),
-  };
-}
-
-/** A list row's download: the same query contract as a bulk download, with the row's id as the only selected id. A failure rejects, so the row-action trigger toasts it. */
-export function buildDownloadRowAction(
-  action: RowActionDownload,
-  translate: Translate,
-  dispatcher: Dispatcher,
-  downloadUrl: UrlDownloader,
-): DataTableRowAction {
-  return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, {}),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    icon: resolveActionIcon(action.id, action.icon) ?? "download",
-    onTrigger: (row: ListRowViewModel) =>
-      runDownloadQuery(
-        dispatcher,
-        action.query,
-        action.payload !== undefined
-          ? evalRowExtractor(action.payload, row.values)
-          : { ids: [row.id] },
-        translate,
-        downloadUrl,
-      ),
-    ...rowVisibility(action.visible),
-    ...rowDisabledPredicate(action, translate),
-  };
-}
-
-type ProjectionRowActionsOptions = {
-  readonly rowActions: readonly ListRowAction[] | undefined;
+export type RowActionBuild = {
+  readonly translate: Translate;
+  readonly refetch: () => Promise<unknown>;
+  /** Without it writeHandler and download actions are dropped. */
+  readonly dispatcher: Dispatcher | undefined;
+  /** How a navigate action leaves the list; the default record id differs per list kind. */
+  readonly navigate: (action: RowActionNavigate, row: ListRowViewModel) => void;
+  /** Opens the drawer-kind action's target actionForm, prefilled from the clicked row. Omitted
+   *  callers (a RelatedListSection without onOpenDrawer) drop drawer actions and get a dev warning. */
+  readonly openDrawer?: OpenDrawer;
+  readonly clientActions?: ClientActionRuntime;
   /** Saves a download row action's file; without it (native) download actions are dropped. */
   readonly downloadUrl?: UrlDownloader;
-  readonly translate: Translate;
-  readonly dispatcher: Dispatcher | undefined;
-  readonly nav: NavApi;
-  readonly refetch: () => Promise<unknown>;
-  /** Opens the drawer-kind action's target actionForm, prefilled from the
-   *  clicked row. Omitted callers (e.g. RelatedListSection embedded directly
-   *  without onOpenDrawer) drop drawer actions and get a dev warning —
-   *  mirrors the `dispatcher === undefined` skip for writeHandler. */
-  readonly openDrawer?: OpenDrawer;
-  /** Prepended unless a declared action already has id "edit" — declared wins. */
-  readonly defaultEditRowAction?: RowActionNavigate;
-  readonly host: ReturnHost | undefined;
-  readonly clientActions?: ClientActionRuntime;
 };
 
-function buildProjectionRowAction(
-  action: ListRowAction,
-  options: ProjectionRowActionsOptions,
-): DataTableRowAction | undefined {
-  const { translate, dispatcher, refetch, openDrawer, clientActions, downloadUrl } = options;
-  if (action.kind === "navigate") {
-    return buildNavigateRowAction(action, translate, options.nav, options.host);
-  }
-  if (action.kind === "drawer") {
-    if (openDrawer !== undefined) return buildDrawerRowAction(action, translate, openDrawer);
-    warnDrawerActionDropped("rowAction", action.id);
-    return undefined;
-  }
-  if (action.kind === "clientAction") {
-    return buildClientActionRowAction(action, translate, clientActions, refetch);
-  }
-  if (action.kind === "download") {
-    if (dispatcher === undefined || downloadUrl === undefined) return undefined;
-    return buildDownloadRowAction(action, translate, dispatcher, downloadUrl);
-  }
-  // writeHandler (default-kind) — a swallowed failure result must become a
-  // thrown error (fw prod-bug 2026-06-07), same as every other write path.
-  if (dispatcher === undefined) return undefined;
-  return buildWriteHandlerRowAction(action, translate, refetch, dispatcher, clientActions?.notify);
+function writeTrigger(
+  action: RowActionWriteHandler,
+  dispatcher: Dispatcher,
+  { translate, refetch, clientActions }: RowActionBuild,
+): DataTableRowAction["onTrigger"] {
+  return async (row) => {
+    successOrThrow(await writeRowAction(action, row, dispatcher), translate);
+    if (action.successMessage !== undefined) {
+      // The row is read after the write, so a placeholder still gets the values the row had when it was clicked.
+      clientActions?.notify?.({
+        tone: "success",
+        text: resolveRowText(action.successMessage, translate, row.values),
+      });
+    }
+    await refetchAfterWrite(refetch);
+  };
 }
 
-// Builds the DataTable-ready row-action set for a query-driven row source
-// (projectionList, relatedList) — navigate dispatches through
-// runProjectionRowNavigate, writeHandler dispatches through the shared
-// Dispatcher and refetches `refetch` on success. Single implementation so
-// projectionList's rowActions and a projectionDetail relatedList section's
-// rowActions can't drift apart (fw editable-detail-screens).
-export function buildProjectionRowActions(
-  options: ProjectionRowActionsOptions,
+// A download sends the same payload as a bulk download, with the row's id as the only selected id.
+function downloadPayload(action: RowActionDownload, row: ListRowViewModel) {
+  return action.payload === undefined
+    ? { ids: [row.id] }
+    : evalRowExtractor(action.payload, row.values);
+}
+
+function rowTrigger(
+  action: ListRowAction,
+  build: RowActionBuild,
+): DataTableRowAction["onTrigger"] | undefined {
+  const { translate, refetch, dispatcher, navigate, openDrawer, clientActions, downloadUrl } =
+    build;
+  switch (action.kind) {
+    case "navigate":
+      return (row) => navigate(action, row);
+    case "drawer":
+      if (openDrawer !== undefined) return (row) => runDrawerRowAction(action, openDrawer, row);
+      warnDrawerActionDropped("rowAction", action.id);
+      return undefined;
+    case "clientAction":
+      return async (row) => {
+        const payload = actionPayload(action.payload, row.values, row.values["id"]);
+        const succeeded = await runClientAction({
+          action,
+          payload,
+          runtime: clientActions,
+          translate,
+        });
+        if (succeeded) await refetchAfterWrite(refetch);
+      };
+    case "download":
+      if (dispatcher === undefined || downloadUrl === undefined) return undefined;
+      return (row) =>
+        runDownloadQuery(
+          dispatcher,
+          action.query,
+          downloadPayload(action, row),
+          translate,
+          downloadUrl,
+        );
+    default:
+      return dispatcher === undefined ? undefined : writeTrigger(action, dispatcher, build);
+  }
+}
+
+export function buildRowAction(
+  action: ListRowAction,
+  build: RowActionBuild,
+): DataTableRowAction | undefined {
+  const onTrigger = rowTrigger(action, build);
+  if (onTrigger === undefined) return undefined;
+  const { translate } = build;
+  const opensRecord = action.kind === "navigate" || action.kind === "drawer";
+  return {
+    ...actionFace(action, resolveRowText(action.label, translate, {}), actionIconOf(action)),
+    ...(isConfirmableAction(action) && {
+      ...actionConfirm(action, translate, (text) => rowText(text, translate)),
+      ...rowTypeToConfirm(action.typeToConfirm),
+    }),
+    ...(opensRecord && action.rowClick === true && { rowClick: true as const }),
+    ...(opensRecord && action.inMenu !== undefined && { inMenu: action.inMenu }),
+    onTrigger,
+    ...rowVisibility(action.visible),
+    ...rowDisabledPredicate(action, translate),
+    ...("active" in action && rowActivePredicate(action.active)),
+  };
+}
+
+export type RowActionsOptions = RowActionBuild & {
+  readonly rowActions: readonly ListRowAction[] | undefined;
+  /** Prepended unless a declared action already has id "edit" — declared wins. */
+  readonly defaultEditRowAction?: RowActionNavigate;
+};
+
+export function buildRowActions(
+  options: RowActionsOptions,
 ): readonly DataTableRowAction[] | undefined {
   const built = mergeDefaultEditAction(options.rowActions, options.defaultEditRowAction).flatMap(
-    (action) => buildProjectionRowAction(action, options) ?? [],
+    (action) => buildRowAction(action, options) ?? [],
   );
   return built.length > 0 ? built : undefined;
+}
+
+/** The row actions of a query-driven list (projectionList, relatedList). */
+export function buildProjectionRowActions({
+  nav,
+  host,
+  ...options
+}: Omit<RowActionsOptions, "navigate"> & {
+  readonly nav: NavApi;
+  readonly host: ReturnHost | undefined;
+}): readonly DataTableRowAction[] | undefined {
+  return buildRowActions({
+    ...options,
+    navigate: (action, row) => runProjectionRowNavigate(nav, action, row, host),
+  });
 }

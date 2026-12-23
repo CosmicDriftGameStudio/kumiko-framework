@@ -48,7 +48,6 @@ export const pageListScreen: EntityListScreenDefinition = {
       id: "delete",
       label: "managed-pages:actions.delete",
       handler: "managed-pages:write:page:delete",
-      payload: { pick: ["id"] },
       confirm: "managed-pages:confirms.page-delete",
       style: "danger",
     },

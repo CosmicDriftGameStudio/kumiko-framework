@@ -83,7 +83,6 @@ const noteListScreen: EntityListScreenDefinition = {
       id: "delete",
       label: "notes-demo:actions.delete",
       handler: "notes-demo:write:note:delete",
-      payload: { pick: ["id"] },
       confirm: "notes-demo:confirms.note-delete",
       style: "danger",
     },

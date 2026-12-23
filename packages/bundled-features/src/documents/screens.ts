@@ -54,7 +54,6 @@ export function createDocumentListScreen(
         renderer: { format: "file", viewInDrawer: true },
       },
     ],
-    pagination: "pages",
     defaultSort: { field: "validUntil", dir: "asc" },
     searchable: true,
     facets: [
@@ -80,7 +79,6 @@ export function createDocumentListScreen(
         id: "delete",
         label: i18nKey("kumiko.actions.delete"),
         handler: DocumentsHandlers.deleteDocument,
-        payload: { pick: ["id"] },
         confirm: i18nKey("kumiko.actions.delete-confirm"),
         style: "danger",
       },
