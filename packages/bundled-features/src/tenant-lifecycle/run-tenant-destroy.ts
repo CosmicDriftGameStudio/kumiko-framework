@@ -6,7 +6,7 @@ import type { StoredEvent } from "@cosmicdrift/kumiko-framework/event-store";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { tenantHasBlockDeleteRows } from "../data-retention/index.ts";
-import type { TenantDestructionHoldProvider } from "../shared/index.ts";
+import { runInSubTransaction, type TenantDestructionHoldProvider } from "../shared/index.ts";
 import { tenantTable } from "../tenant/index.ts";
 import {
   DESTRUCTION_STAGE_MAX_PENDING_MS,
@@ -342,20 +342,23 @@ async function startDueDestruction(
   // tenant stream, so an unguarded overwrite here would silently revert the
   // cancellation. A version conflict means we lost that race — skip, the
   // tenant is no longer due and the next tick re-evaluates it.
-  const result = await updateTenantRow(args.db, tenantId, {
-    id: tenantId,
-    version,
-    changes: { status: "destroying", destroyStartedAt: now },
+  const started = await runInSubTransaction(args.db, async (tx) => {
+    const result = await updateTenantRow(tx, tenantId, {
+      id: tenantId,
+      version,
+      changes: { status: "destroying", destroyStartedAt: now },
+    });
+    if (!result.isSuccess) return false;
+    await appendTenantStageEvent(
+      { ...args, db: tx, tenantId },
+      qualified(TENANT_DESTRUCTION_STARTED_EVENT_SHORT),
+      { startedAt: now.toString() },
+      version + 1,
+    );
+    return true;
   });
-  if (!result.isSuccess) return false;
-  invalidateTenantLifecycleGate(tenantId);
-  await appendTenantStageEvent(
-    { ...args, tenantId },
-    qualified(TENANT_DESTRUCTION_STARTED_EVENT_SHORT),
-    { startedAt: now.toString() },
-    version + 1,
-  );
-  return true;
+  if (started) invalidateTenantLifecycleGate(tenantId);
+  return started;
 }
 
 async function advanceDestroyingTenants(

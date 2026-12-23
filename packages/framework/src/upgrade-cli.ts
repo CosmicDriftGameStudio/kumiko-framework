@@ -1,13 +1,5 @@
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { getFlag, getStringFlag, type ParsedArgs, parseArgs } from "./arg-parser.ts";
 import { type ChangelogEntry, parseFeatureChangelog } from "./engine/index.ts";
 
@@ -15,21 +7,18 @@ import { ensureTemporalPolyfill } from "./time/index.ts";
 import type { AffectsDetectors } from "./upgrade-affects.ts";
 import { applyPlannedUpgrade, type CodemodLocation } from "./upgrade-apply.ts";
 import {
-  CODEMOD_SUBDIR,
   findCodemodScriptsRoot,
   findFeatureChangelogFiles,
+  readMarker,
+  resolveCodemodScriptAt,
   type UpgradeCliOut,
 } from "./upgrade-cli-internals.ts";
-import { parseStoredMarker } from "./upgrade-marker-parse.ts";
 import {
-  type MarkerRead,
   type Planned,
   pendingEntries,
   planError,
   resolveUpgradeBaseline,
   SEMVER_CORE_RE,
-  type UpgradeFiles,
-  type UpgradeMarker,
   type UpgradePlan,
 } from "./upgrade-plan.ts";
 import { failUpgrade, reportUpgradeJson, reportUpgradeText } from "./upgrade-report.ts";
@@ -209,42 +198,6 @@ export function findFeaturesDirs(cwd: string): string[] {
   return hoisted === undefined ? dirs : [...dirs, hoisted];
 }
 
-function isOutside(relativePath: string): boolean {
-  return relativePath.startsWith("..") || isAbsolute(relativePath);
-}
-
-// Consumer-facing codemod scripts ship inside the published
-// @cosmicdrift/kumiko-feature-ast package (src/scripts/codemod), not at the
-// git repo root — only the installed package path exists in a consumer's
-// node_modules after a plain npm/bun install.
-// Resolves a changes.json `codemod` field to an absolute script path,
-// refusing anything that would escape scripts/codemod/ (path traversal,
-// absolute paths, symlinks pointing outward) or that isn't a real .ts file.
-function resolveCodemodScriptAt(
-  codemodScriptsRoot: string,
-  codemodField: string | undefined,
-): string | null {
-  if (!codemodField) return null;
-  if (codemodField.includes("\0") || codemodField.startsWith("/") || !codemodField.endsWith(".ts"))
-    return null;
-
-  const scriptsRoot = join(codemodScriptsRoot, CODEMOD_SUBDIR);
-  const resolved = join(codemodScriptsRoot, codemodField);
-  const rel = relative(scriptsRoot, resolved);
-  if (rel === "" || isOutside(rel)) return null;
-  if (!existsSync(resolved)) return null;
-
-  try {
-    const realResolved = realpathSync(resolved);
-    const realScriptsRoot = realpathSync(scriptsRoot);
-    if (isOutside(relative(realScriptsRoot, realResolved))) return null;
-  } catch {
-    return null;
-  }
-
-  return resolved;
-}
-
 // First arg is the consumer repo root (same as findCodemodScriptsRoot) —
 // not the scripts root — so out-of-tree callers keep compiling against the
 // public upgrade-cli subpath without silently resolving to null.
@@ -255,46 +208,6 @@ export function resolveCodemodScript(
   const scriptsRoot = findCodemodScriptsRoot(repoRoot);
   if (!scriptsRoot) return null;
   return resolveCodemodScriptAt(scriptsRoot, codemodField);
-}
-
-function writeUpgradeMarker(targetDir: string, marker: UpgradeMarker): void {
-  const dir = join(targetDir, ".kumiko");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "upgrade-state.json"), `${JSON.stringify(marker, null, 2)}\n`, "utf-8");
-}
-
-// A missing marker is a bootstrap app that never ran `--apply`; an
-// existing but unreadable one must not silently fall back to the installed
-// version, or a bare `--apply` would skip every codemod in between.
-function readMarker(targetDir: string): MarkerRead {
-  const markerPath = join(targetDir, ".kumiko", "upgrade-state.json");
-  if (!existsSync(markerPath)) return { kind: "missing" };
-  try {
-    const marker = parseStoredMarker(JSON.parse(readFileSync(markerPath, "utf-8")));
-    return marker === null ? { kind: "invalid" } : { kind: "ok", version: marker.version, marker };
-  } catch {
-    return { kind: "invalid" };
-  }
-}
-
-function upgradeFilesOf(targetDir: string): UpgradeFiles {
-  const changelogPath = join(targetDir, "CHANGELOG.md");
-  return {
-    readMarker: () => readMarker(targetDir),
-    writeMarker: (marker) => writeUpgradeMarker(targetDir, marker),
-    rewriteChangelog: (rewrite) => {
-      const content = rewrite(
-        existsSync(changelogPath) ? readFileSync(changelogPath, "utf-8") : undefined,
-      );
-      if (content !== undefined) writeFileSync(changelogPath, content, "utf-8");
-    },
-    findCodemodScripts: ({ repoRoot, resolveFrom }) => {
-      const own = resolveFrom === undefined ? null : findCodemodScriptsRoot(resolveFrom);
-      const scriptsRoot = own ?? findCodemodScriptsRoot(repoRoot);
-      if (scriptsRoot === null) return null;
-      return (codemodField) => resolveCodemodScriptAt(scriptsRoot, codemodField);
-    },
-  };
 }
 
 const UPGRADE_USAGE = `kumiko-upgrade [--from <version>] [--dir <path>] [--json] [--verbose] [--apply [--dry-run]]
@@ -381,9 +294,8 @@ export async function runUpgradeCli(
     return failUpgrade(out, `--dir path is not a directory: ${targetDir}`);
   }
 
-  const files = upgradeFilesOf(targetDir);
   if (args.flags.has("resolve")) {
-    return resolveManualMigrations(out, args, targetDir, files);
+    return resolveManualMigrations(out, args, targetDir);
   }
 
   const planned = planUpgrade(args, cwd, targetDir);
@@ -394,7 +306,7 @@ export async function runUpgradeCli(
       resolveFrom: options?.codemodResolveFrom,
       affectsDetectors: options?.affectsDetectors,
     };
-    return applyPlannedUpgrade(args, { out, targetDir, plan: planned.value, location, files });
+    return applyPlannedUpgrade(args, { out, targetDir, plan: planned.value, location });
   }
   if (getFlag(args, "json")) return reportUpgradeJson(out, planned.value);
   return reportUpgradeText(out, planned.value, getFlag(args, "verbose"));

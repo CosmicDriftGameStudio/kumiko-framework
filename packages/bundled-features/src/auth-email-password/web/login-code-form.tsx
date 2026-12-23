@@ -30,6 +30,7 @@ import {
 } from "./login-code-request-memory.ts";
 import { reasonToKey } from "./login-reason-key.ts";
 import { keepsAppMountedAfterLogin, useSession } from "./session.tsx";
+import { STATIC_NETWORK_REASON } from "./static-client.ts";
 import { useIncompleteCodeFeedback } from "./use-incomplete-code-feedback.ts";
 
 export type LoginCodeFormProps = {
@@ -172,8 +173,11 @@ export function LoginCodeForm({
       setError({ reason: "mfa_setup_required" });
       return;
     }
-    setCode("");
-    setCodeInputGeneration((generation) => generation + 1);
+    // A network failure says nothing about the code, so it stays for the retry.
+    if (res.error.reason !== STATIC_NETWORK_REASON) {
+      setCode("");
+      setCodeInputGeneration((generation) => generation + 1);
+    }
     setError(res.error);
   };
 

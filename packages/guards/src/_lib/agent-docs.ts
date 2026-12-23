@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ExportedDeclarations, type JSDocableNode, Node, type Project } from "ts-morph";
 import { renderApiDocs } from "./agent-docs-api";
 import { renderBootRules } from "./agent-docs-boot-rules";
@@ -18,7 +19,6 @@ import {
   createAgentDocsProject,
   finishFile,
   firstSentence,
-  isRecord,
   parseJsonFile,
   table,
 } from "./agent-docs-shared";
@@ -124,7 +124,7 @@ function readRecipes(repoRoot: string): readonly Recipe[] {
       `${RECIPES_REL}/${entry.name}/package.json`,
       readFileSync(packageJsonPath, "utf-8"),
     );
-    const description = isRecord(parsed) ? parsed["description"] : undefined;
+    const description = isPlainObject(parsed) ? parsed["description"] : undefined;
     recipes.push({
       slug: entry.name,
       dir,

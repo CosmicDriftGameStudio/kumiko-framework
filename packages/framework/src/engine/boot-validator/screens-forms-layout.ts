@@ -334,7 +334,7 @@ export function validateFormLayoutSections(
   }
 }
 
-function assertExtensionHasComponent(where: string, section: EditExtensionSection): void {
+export function assertExtensionHasComponent(where: string, section: EditExtensionSection): void {
   if (section.component?.react === undefined && section.component?.native === undefined) {
     throw bootRuleError(FORM_LAYOUT_RULES.extensionSectionNoComponent, {
       message:

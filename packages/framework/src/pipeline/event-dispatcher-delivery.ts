@@ -66,9 +66,9 @@ export type StoredEventRow = {
 };
 
 // `pendingRanges` are id ranges below `cursor` the consumer is still
-// watching as gaps (invisible on an earlier turn — see event-dispatcher.ts's
-// processConsumer). Fetching them alongside the plain `id > cursor` window
-// means a row that committed late becomes visible and deliverable the next
+// watching as gaps (invisible on an earlier turn — see
+// event-dispatcher-consumer-pass.ts's processConsumer). Fetching them alongside the plain
+// `id > cursor` window means a row that committed late becomes visible and deliverable the next
 // time this consumer's turn runs, instead of being permanently skipped.
 export async function fetchPendingEvents(
   tx: DbTx,

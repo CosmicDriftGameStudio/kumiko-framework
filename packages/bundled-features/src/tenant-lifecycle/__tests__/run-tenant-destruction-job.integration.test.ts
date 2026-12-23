@@ -169,6 +169,11 @@ describe("run-tenant-destruction cron", () => {
     const healthy = dueTenants.find((id) => id !== brokenTenant) ?? DUE_TENANT;
     const events = await loadAggregate(stack.db, healthy, SYSTEM_TENANT_ID);
     expect(events.some((e) => e.type.includes("destruction-stage"))).toBe(true);
+    const broken = dueTenants.find((id) => id === brokenTenant) ?? DUE_TENANT;
+    const brokenRows = await selectMany<{ status: string }>(stack.db, tenantTable, { id: broken });
+    expect(brokenRows.map((row) => row.status)).toEqual(["destroyRequested"]);
+    const brokenEvents = await loadAggregate(stack.db, broken, SYSTEM_TENANT_ID);
+    expect(brokenEvents.map((e) => e.type)).not.toContain(TENANT_DESTRUCTION_STARTED_EVENT_QN);
   });
 
   test("a destroyRequested tenant still within its grace period reports no unsafe-raw", async () => {

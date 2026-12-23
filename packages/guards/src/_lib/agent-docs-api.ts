@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { Node, type Project, type SourceFile, type VariableDeclaration } from "ts-morph";
 import {
   type ApiTypeDeclaration,
@@ -8,7 +9,7 @@ import {
   referencedTypeNodes,
 } from "./agent-docs-api-nodes";
 import { renderApiDeclaration } from "./agent-docs-api-render";
-import { compareCodepoint, finishFile, isRecord, parseJsonFile, table } from "./agent-docs-shared";
+import { compareCodepoint, finishFile, parseJsonFile, table } from "./agent-docs-shared";
 
 type ApiEntry = { readonly packageDir: string; readonly subpath: string };
 
@@ -38,7 +39,7 @@ type ResolvedEntry = {
 };
 
 function fieldOf(value: unknown, key: string): unknown {
-  return isRecord(value) ? value[key] : undefined;
+  return isPlainObject(value) ? value[key] : undefined;
 }
 
 function resolveEntry(repoRoot: string, project: Project, entry: ApiEntry): ResolvedEntry {

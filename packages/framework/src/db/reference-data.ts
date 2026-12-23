@@ -1,4 +1,6 @@
 import type { ReferenceDataDef } from "@cosmicdrift/kumiko-types/config";
+import type { EntityDefinition, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { fetchOne } from "../db/query.ts";
 import type { Registry } from "../engine/index.ts";
 import { isUnchangedValue } from "../engine/screen-helpers.ts";
@@ -6,6 +8,7 @@ import { createSystemUser } from "../engine/system-user.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { reraiseAsKumikoError } from "../errors/index.ts";
 import { getStreamVersion } from "../event-store/event-store.ts";
+import { flattenCompoundTypes, rehydrateCompoundTypes } from "./compound-types.ts";
 import type { DbConnection } from "./connection.ts";
 import { entityTableFromRegistry } from "./entity-table-from-registry.ts";
 import { createEventStoreExecutor } from "./event-store-executor.ts";
@@ -14,10 +17,39 @@ import { createTenantDb } from "./tenant-db.ts";
 
 type ExistingRow = Record<string, unknown> & { id: string; version: number };
 
-// Money columns read as bigint, which the structural comparison cannot serialize.
-function isSameValue(stored: unknown, seeded: unknown): boolean {
-  if (typeof seeded !== "object" || typeof stored === "bigint") return stored === seeded;
-  return isUnchangedValue(stored, seeded);
+// The structural comparison cannot serialize bigint.
+function toComparable(value: unknown): unknown {
+  return typeof value === "bigint" ? Number(value) : value;
+}
+
+function isSameValue(
+  field: FieldDefinition | undefined,
+  stored: unknown,
+  seeded: unknown,
+): boolean {
+  // One instant has many spellings, so timestamps compare as points in time.
+  if (field?.type === "timestamp" && stored && seeded) {
+    return Temporal.Instant.from(String(stored)).equals(String(seeded));
+  }
+  if (typeof seeded !== "object") return toComparable(stored) === toComparable(seeded);
+  return isUnchangedValue(toComparable(stored), seeded);
+}
+
+// The row is in DB form and the seed in API form, so both go through the read shape first.
+function changedSeedValues(
+  entity: EntityDefinition,
+  existing: Record<string, unknown>,
+  row: Record<string, unknown>,
+  upsertKey: string,
+): Record<string, unknown> {
+  const stored = rehydrateCompoundTypes(existing, entity);
+  const seeded = rehydrateCompoundTypes(flattenCompoundTypes(row, entity), entity);
+  return Object.fromEntries(
+    Object.entries(row).filter(
+      ([field]) =>
+        field !== upsertKey && !isSameValue(entity.fields[field], stored[field], seeded[field]),
+    ),
+  );
 }
 
 /**
@@ -71,11 +103,7 @@ export async function seedReferenceData(
         existing !== undefined && (await getStreamVersion(db, existing.id, SYSTEM_TENANT_ID)) === 0;
 
       if (existing && !hasNoStream) {
-        const changes = Object.fromEntries(
-          Object.entries(row).filter(
-            ([field, value]) => field !== upsertKey && !isSameValue(existing[field], value),
-          ),
-        );
+        const changes = changedSeedValues(entity, existing, row, upsertKey);
         if (Object.keys(changes).length === 0) continue;
         const result = await executor.update(
           { id: existing.id, version: existing.version, changes },

@@ -1,5 +1,5 @@
 import { type CallExpression, SyntaxKind } from "ts-morph";
-import { findPropertyByKey, readNameLiteral, readNameOrRef } from "./extractors/shared.ts";
+import { readAssignedInitializer, readNameLiteral, readNameOrRef } from "./extractors/shared.ts";
 import type { PatternId } from "./patch.ts";
 import type { MembersByKind } from "./patterns.ts";
 
@@ -171,9 +171,7 @@ function matchFirstArgString(call: CallExpression, expected: string): boolean {
 function matchObjectProperty(call: CallExpression, propName: string, expected: string): boolean {
   const obj = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
   if (!obj) return false;
-  const init = findPropertyByKey(obj, propName)
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const init = readAssignedInitializer(obj, propName);
   if (!init) return false;
   return readNameOrRef(init) === expected;
 }
@@ -184,13 +182,9 @@ function matchObjectAllOfProperty(
   expectedEntity: string,
 ): boolean {
   const obj = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
-  const propInit = findPropertyByKey(obj, propName)
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const propInit = readAssignedInitializer(obj, propName);
   const propObject = propInit?.asKind(SyntaxKind.ObjectLiteralExpression);
-  const allOf = findPropertyByKey(propObject, "allOf")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const allOf = readAssignedInitializer(propObject, "allOf");
   if (!allOf) return false;
   return readNameOrRef(allOf) === expectedEntity;
 }

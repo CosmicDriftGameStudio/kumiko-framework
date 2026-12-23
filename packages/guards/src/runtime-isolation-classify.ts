@@ -13,6 +13,7 @@
 
 import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
 import * as path from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { toEffectivePath } from "./runtime-isolation-imports";
 
 const RUNTIME_KINDS = ["runtime", "client", "prod", "dev", "tooling", "test"] as const;
@@ -117,10 +118,6 @@ export function isClientEntryPath(
   return declaredEntries.has(rel) || /^src\/client(-[a-z][a-z0-9-]*)?\.tsx?$/.test(rel);
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Parses `kumiko.clientEntry` / `kumiko.clientEntries[].sourceFile` out of a
  * package.json value into repo-relative paths. Parsed locally instead of
@@ -129,13 +126,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  * rejecting it.
  */
 export function parseDeclaredClientEntries(packageJson: unknown): ReadonlySet<string> {
-  const kumiko = isRecord(packageJson) ? packageJson["kumiko"] : undefined;
-  if (!isRecord(kumiko)) return new Set();
+  const kumiko = isPlainObject(packageJson) ? packageJson["kumiko"] : undefined;
+  if (!isPlainObject(kumiko)) return new Set();
   const multi = kumiko["clientEntries"];
   const sources: unknown[] = [
     kumiko["clientEntry"],
     ...(Array.isArray(multi)
-      ? multi.map((entry) => (isRecord(entry) ? entry["sourceFile"] : undefined))
+      ? multi.map((entry) => (isPlainObject(entry) ? entry["sourceFile"] : undefined))
       : []),
   ];
   return new Set(
@@ -252,8 +249,8 @@ export function findWorkspaceRuntime(
 }
 
 export function declaredRuntime(packageJson: unknown): Runtime | null {
-  const kumiko = isRecord(packageJson) ? packageJson["kumiko"] : undefined;
-  const runtime = isRecord(kumiko) ? kumiko["runtime"] : undefined;
+  const kumiko = isPlainObject(packageJson) ? packageJson["kumiko"] : undefined;
+  const runtime = isPlainObject(kumiko) ? kumiko["runtime"] : undefined;
   return isRuntime(runtime) ? runtime : null;
 }
 

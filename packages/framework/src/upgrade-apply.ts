@@ -7,7 +7,12 @@ import {
   syncResolvedManualStatuses,
   type UpgradeChangelogManual,
 } from "./upgrade-changelog.ts";
-import type { UpgradeCliOut } from "./upgrade-cli-internals.ts";
+import {
+  codemodResolverFor,
+  rewriteUpgradeChangelog,
+  type UpgradeCliOut,
+  writeUpgradeMarker,
+} from "./upgrade-cli-internals.ts";
 import {
   type MarkerCarry,
   manualEntryId,
@@ -19,7 +24,6 @@ import {
   hasCodemod,
   needsManualMigration,
   toMarkerManual,
-  type UpgradeFiles,
   type UpgradePlan,
 } from "./upgrade-plan.ts";
 import {
@@ -115,7 +119,6 @@ type ApplyRun = {
   readonly targetDir: string;
   readonly plan: UpgradePlan;
   readonly location: CodemodLocation;
-  readonly files: UpgradeFiles;
   readonly dryRun: boolean;
   // Installed version for the zero-pending bootstrap marker — never a
   // `--from` filter override (that would permanently skip real pending
@@ -135,7 +138,7 @@ function writePartialMarker(
     readonly ran: readonly UpgradeMarkerCodemod[];
   },
 ): void {
-  const { out, files, plan, previous } = run;
+  const { out, targetDir, plan, previous } = run;
   const { failedVersion, manualEntries, ran } = failure;
   // skip: no codemod wrote files before the failure, nothing to resume after
   if (ran.length === 0) return;
@@ -146,7 +149,7 @@ function writePartialMarker(
     .at(0);
   // skip: no pending entry completed before the failure, so no marker version to record
   if (version === undefined) return;
-  files.writeMarker({
+  writeUpgradeMarker(targetDir, {
     version,
     appliedAt: Temporal.Now.instant().toString(),
     // The marker keeps every codemod ever applied, so the CI guard and a resumed run see the whole history.
@@ -169,7 +172,7 @@ function recordUpgrade(
     readonly bumpedFrom: string | undefined;
   },
 ): void {
-  const { out, targetDir, files, plan, markerVersion } = run;
+  const { out, targetDir, plan, markerVersion } = run;
   const { manualEntries, ran, codemods, bumpedFrom } = applied;
   const afterAffectsScan = autoResolveUnaffected(
     out,
@@ -181,13 +184,14 @@ function recordUpgrade(
     run.location.affectsDetectors,
   );
   const carried = carryOverManual(afterAffectsScan, manualEntries.map(toMarkerManual));
-  files.writeMarker({
+  writeUpgradeMarker(targetDir, {
     version: markerVersion,
     appliedAt: Temporal.Now.instant().toString(),
     codemods,
     ...carried,
   });
-  files.rewriteChangelog(
+  rewriteUpgradeChangelog(
+    targetDir,
     bumpedFrom === undefined
       ? syncedChangelog(afterAffectsScan.resolvedManual)
       : (existing) =>
@@ -213,9 +217,9 @@ async function runCodemods(
   codemodEntries: readonly (ChangelogEntry & { readonly codemod: string })[],
   manualEntries: readonly ChangelogEntry[],
 ): Promise<UpgradeMarkerCodemod[] | null> {
-  const { out, targetDir, files, dryRun } = run;
+  const { out, targetDir, dryRun } = run;
   const { repoRoot, resolveFrom } = run.location;
-  const resolveScript = files.findCodemodScripts(run.location);
+  const resolveScript = codemodResolverFor(run.location);
   if (resolveScript === null) {
     const searched = resolveFrom === undefined ? repoRoot : `${resolveFrom} and ${repoRoot}`;
     out.err(
@@ -328,7 +332,7 @@ async function applyCodemods(run: ApplyRun): Promise<number> {
 
 export async function applyPlannedUpgrade(
   args: ParsedArgs,
-  target: Pick<ApplyRun, "out" | "targetDir" | "plan" | "location" | "files">,
+  target: Pick<ApplyRun, "out" | "targetDir" | "plan" | "location">,
 ): Promise<number> {
   const { out, targetDir, plan } = target;
   // Marker must reflect what is actually installed under the target (or

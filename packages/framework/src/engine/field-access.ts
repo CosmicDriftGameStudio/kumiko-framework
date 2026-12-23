@@ -9,6 +9,7 @@ import { withDerivedCells } from "./embedded-derived.ts";
 import {
   normalizeAccessEntry,
   type OwnershipMap,
+  restrictsAccess,
   userCanReadFieldRow,
   userCanWriteFieldRow,
 } from "./ownership.ts";
@@ -265,11 +266,6 @@ function deniedEmbeddedSubField(
     }
   }
   return null;
-}
-
-// userCanReadFieldRow reads an empty map (and `read: []`, which normalizes to none) as public.
-export function restrictsAccess(accessMap: OwnershipMap | undefined): accessMap is OwnershipMap {
-  return accessMap !== undefined && Object.keys(accessMap).length > 0;
 }
 
 function isEmptySubFieldValue(value: unknown): boolean {

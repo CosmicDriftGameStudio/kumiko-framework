@@ -4,6 +4,7 @@ import { LIST_ROW_META_REFERENCES } from "../ui-types/list-row-meta.ts";
 import { hasSearchablePlaintext, isSensitiveLabelField } from "./entity-field-encryption.ts";
 import { bindPlaceholders } from "./event-store-executor-read-filter.ts";
 import {
+  isSoftDeletedTargetHidden,
   type ReferenceMatch,
   type ReferenceSearchOption,
   type SearchTarget,
@@ -75,7 +76,6 @@ async function matchLabelByIlike(
     select: `"id"`,
     where: `(${labelColumn})::text ILIKE $1`,
     params: [`%${escapeLikePattern(request.searchTerm)}%`],
-    hideSoftDeleted: true,
     suffix: ` LIMIT ${MAX_REFERENCE_SEARCH_IDS + 1}`,
   });
   if (rows.length > MAX_REFERENCE_SEARCH_IDS) return undefined;
@@ -101,16 +101,19 @@ async function matchLabelBySearchIndex(
 
   const candidateIds = results.map((r) => String(r.entityId));
   // The index is only trusted to name candidates: a stale or foreign-tenant document must
-  // never become a filter value, so tenant-scoped targets are always re-read from the DB.
+  // never become a filter value, so tenant-scoped and soft-deletable targets are re-read from the DB.
   const tenantScoped = target.table["tenantId"] !== undefined && request.db.mode === "tenant";
-  if (ownership.kind === "pass" && !tenantScoped) return candidateIds;
+  const trustsIndex =
+    ownership.kind === "pass" &&
+    !tenantScoped &&
+    !isSoftDeletedTargetHidden(target.entity, target.table);
+  if (trustsIndex) return candidateIds;
 
   const params: unknown[] = [];
   const rows = await selectScopedTargetRows<{ id: string }>(target, request.db, ownership, {
     select: `"id"`,
     where: `"id" IN (${bindPlaceholders(params, candidateIds)})`,
     params,
-    hideSoftDeleted: false,
   });
   return rows.map((r) => r.id);
 }

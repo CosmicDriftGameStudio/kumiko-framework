@@ -62,7 +62,7 @@ export function findPropertyByKey(obj: ObjectLiteralExpression | undefined, key:
 
 /** The initializer of a `key: value` property; shorthand and method properties have none. */
 export function readAssignedInitializer(
-  obj: ObjectLiteralExpression,
+  obj: ObjectLiteralExpression | undefined,
   propertyName: string,
 ): Expression | undefined {
   return findPropertyByKey(obj, propertyName)

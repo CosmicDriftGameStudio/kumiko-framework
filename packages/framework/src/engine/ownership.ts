@@ -159,9 +159,9 @@ function resolveUserValue(rule: FromRule, user: SessionUser): unknown {
   return user.claims?.[rule.refPath];
 }
 
-// An absent or empty map restricts nobody.
-function isRestricting(accessMap: OwnershipMap | undefined): accessMap is OwnershipMap {
-  return !!accessMap && Object.keys(accessMap).length > 0;
+// userCanReadFieldRow reads an empty map (and `read: []`, which normalizes to none) as public.
+export function restrictsAccess(accessMap: OwnershipMap | undefined): accessMap is OwnershipMap {
+  return accessMap !== undefined && Object.keys(accessMap).length > 0;
 }
 
 // One entry per role of the user that the map names; undefined for a map that restricts nobody.
@@ -169,7 +169,7 @@ function rulesHeldBy(
   user: SessionUser,
   accessMap: OwnershipMap | undefined,
 ): readonly { readonly role: string; readonly rule: OwnershipRule }[] | undefined {
-  if (!isRestricting(accessMap)) return undefined;
+  if (!restrictsAccess(accessMap)) return undefined;
   return user.roles.flatMap((role) => {
     const rule = accessMap[role];
     return rule ? [{ role, rule }] : [];
@@ -369,7 +369,7 @@ export function parentRuleOfRole(
   accessMap: OwnershipMap | undefined,
   role: string,
 ): OwnershipRule | undefined {
-  if (!isRestricting(accessMap)) return "all";
+  if (!restrictsAccess(accessMap)) return "all";
   return accessMap[role];
 }
 

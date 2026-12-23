@@ -29,9 +29,9 @@ import type { ScreenValidationContext } from "./screens-kind-shared.ts";
 import { validateColumnRendererForm } from "./screens-lists.ts";
 import {
   assertRefTargetRegistered,
+  findScreenByQn,
   resolveScreenTargetQn,
   type ScreenSite,
-  screenSite,
 } from "./screens-nav-targets.ts";
 
 export function validateDashboardTextPanel(
@@ -72,8 +72,7 @@ function validateDashboardTextLinkBlock(
   featureMap: ReadonlyMap<string, FeatureDefinition>,
 ): void {
   const targetQn = resolveScreenTargetQn(featureName, block.screen);
-  const [targetFeatureName = "", , targetShortId = ""] = targetQn.split(":");
-  if (featureMap.get(targetFeatureName)?.screens[targetShortId] === undefined) {
+  if (findScreenByQn(featureMap, targetQn) === undefined) {
     throw bootRuleError(DASHBOARD_RULES.textLinkUnresolved, {
       message:
         `${context} link block screen "${block.screen}" does not resolve to a registered screen ` +
@@ -115,7 +114,6 @@ export function validateDashboardQueryPanel(
   site: ScreenSite<"dashboard">,
   panel: DashboardQueryPanel,
 ): void {
-  const { featureName, screenId } = site;
   const { where } = site;
   const panelWhere = `${where} panel "${panel.id}"`;
   if (!panel.query || typeof panel.query !== "string") {
@@ -127,8 +125,7 @@ export function validateDashboardQueryPanel(
   if (panel.kind === "stat") validateStatPanel(where, panel);
   validateDashboardPanelVisibleWhen(panelWhere, panel.visibleWhen);
   if (panel.kind === "chart") validateDashboardChartDisplay(site, panel);
-  if (panel.kind === "list")
-    validateListPanel(screenSite(featureName, screenId, "dashboard"), panel, ctx.featureMap);
+  if (panel.kind === "list") validateListPanel(site, panel, ctx.featureMap);
 }
 
 function validateStatPanel(

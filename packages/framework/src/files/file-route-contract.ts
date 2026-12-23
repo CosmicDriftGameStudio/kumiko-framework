@@ -43,10 +43,9 @@ export type FileRef = {
 };
 
 // fileRef is a standard ES entity: upload/delete go through the entity
-// executor (executor.create/delete below), which emits `fileRef.created` /
-// `fileRef.deleted` and materialises file_refs via applyEntityEvent in one
-// tx. Downstream MSPs (e.g. storage-tracking) subscribe on those entity
-// event types — there is no bespoke files:event:* anymore.
+// executor (create-file-ref.ts, mountDeleteRoute in file-routes.ts), which emits
+// `fileRef.created` / `fileRef.deleted` and materialises file_refs via applyEntityEvent in one tx.
+// Downstream MSPs (e.g. storage-tracking) subscribe on those entity event types — there is no bespoke files:event:* anymore.
 
 // Checks whether `user` may read/delete the given file. The default guard
 // approves uploaders, any role in privilegedRoles and, for reads, everyone who
@@ -89,7 +88,7 @@ export type FileRoutesOptions = {
   readonly registry?: Registry;
   readonly maxUploadSize?: string; // global default, e.g. "10mb"
   // Roles that bypass the default owner-check on entity-attached files.
-  // Defaults to ["Admin", "SystemAdmin"]; override to match your app's roles.
+  // Defaults to DEFAULT_PRIVILEGED_ROLES (default-file-guard.ts).
   readonly privilegedRoles?: readonly string[];
   // Roles that may read uploads without a target field (entityType and entityId null, e.g.
   // inbox or dropzone files). Such files belong to no record, so the app decides declaratively

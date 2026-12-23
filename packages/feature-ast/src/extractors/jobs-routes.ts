@@ -11,6 +11,7 @@ import {
   findPropertyByKey,
   isPlainObject,
   ok,
+  readAssignedInitializer,
   readBooleanProperty,
   readDataLiteralNode,
   readNameLiteral,
@@ -41,10 +42,7 @@ export function extractJob(
 
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj && args.length === 1) {
-    const nameInit = findPropertyByKey(obj, "name")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer()
-      ?.asKind(SyntaxKind.StringLiteral);
+    const nameInit = readAssignedInitializer(obj, "name")?.asKind(SyntaxKind.StringLiteral);
     if (!nameInit) {
       return fail(
         "job",
@@ -52,9 +50,7 @@ export function extractJob(
         "object form requires a string-literal `name` property",
       );
     }
-    const handlerInit = findPropertyByKey(obj, "handler")
-      ?.asKind(SyntaxKind.PropertyAssignment)
-      ?.getInitializer();
+    const handlerInit = readAssignedInitializer(obj, "handler");
     if (!handlerInit) {
       return fail(
         "job",
@@ -158,10 +154,7 @@ export function extractHttpRoute(
       "argument must be an inline HttpRouteDefinition object",
     );
   }
-  const methodLiteral = findPropertyByKey(arg, "method")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
+  const methodLiteral = readAssignedInitializer(arg, "method")?.asKind(SyntaxKind.StringLiteral);
   if (!methodLiteral) {
     return fail(
       "httpRoute",
@@ -177,10 +170,7 @@ export function extractHttpRoute(
       `method must be one of GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS (got "${methodValue}")`,
     );
   }
-  const pathLiteral = findPropertyByKey(arg, "path")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
+  const pathLiteral = readAssignedInitializer(arg, "path")?.asKind(SyntaxKind.StringLiteral);
   if (!pathLiteral) {
     return fail(
       "httpRoute",
@@ -188,9 +178,7 @@ export function extractHttpRoute(
       "path must be a string literal",
     );
   }
-  const handlerInit = findPropertyByKey(arg, "handler")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const handlerInit = readAssignedInitializer(arg, "handler");
   if (!handlerInit) {
     return fail(
       "httpRoute",

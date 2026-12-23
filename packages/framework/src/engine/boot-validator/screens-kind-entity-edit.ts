@@ -15,10 +15,13 @@ import {
   validateNoWidgetRequiredField,
 } from "./screens-forms-entity-fields.ts";
 import { validateFieldFormRefs, validateFillActionTarget } from "./screens-forms-field-extras.ts";
-import { validateFieldsXorGroups, validateWizardLayout } from "./screens-forms-layout.ts";
+import {
+  assertExtensionHasComponent,
+  validateFieldsXorGroups,
+  validateWizardLayout,
+} from "./screens-forms-layout.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
-  assertExtensionSectionHasComponent,
   buildUnknownFieldMessage,
   rejectEmptySections,
   rejectProjectionDetailOnlyCardsOptions,
@@ -61,7 +64,7 @@ function validateEntityEditSection(
 ): void {
   validateRecordSectionActions(ctx, site, section);
   if (isExtensionEditSection(section)) {
-    assertExtensionSectionHasComponent(site, section);
+    assertExtensionHasComponent(site.where, section);
   } else {
     rejectProjectionDetailOnlySection(site, section);
     validateFieldsXorGroups(site.where, section);

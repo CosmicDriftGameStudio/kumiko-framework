@@ -278,10 +278,7 @@ function dateOnlyWhenOlderThan(
   // An unparsable or out-of-range value falls back to the plain cell text.
   if (Number.isNaN(new Date(atMs).getTime())) return undefined;
   if (serverNowMs() - atMs <= days * MS_PER_DAY) return undefined;
-  const zone =
-    renderer !== null && typeof renderer === "object"
-      ? propertyOf(renderer, "timeZone")
-      : undefined;
+  const zone = propertyOf(renderer, "timeZone");
   return applyFormatSpec(
     {
       format: "date",

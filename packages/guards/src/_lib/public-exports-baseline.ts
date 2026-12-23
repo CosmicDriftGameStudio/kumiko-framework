@@ -2,6 +2,7 @@
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 export const BASELINE_FILE = ".kumiko-public-exports-baseline.json";
 export const BASELINE_FORMAT_VERSION = 1;
@@ -16,20 +17,16 @@ export type BaselinePayload = {
   readonly packages: PackageExportsMap;
 };
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((v) => typeof v === "string");
 }
 
 function isExportsByKey(value: unknown): value is ExportsByKey {
-  return isRecord(value) && Object.values(value).every(isStringArray);
+  return isPlainObject(value) && Object.values(value).every(isStringArray);
 }
 
 function isPackageExportsMap(value: unknown): value is PackageExportsMap {
-  return isRecord(value) && Object.values(value).every(isExportsByKey);
+  return isPlainObject(value) && Object.values(value).every(isExportsByKey);
 }
 
 type BaselineParse =
@@ -38,7 +35,7 @@ type BaselineParse =
   | { readonly kind: "format-drift"; readonly detail: string };
 
 function parseBaseline(raw: unknown): BaselineParse {
-  if (!isRecord(raw)) return { kind: "format-drift", detail: "not a JSON object" };
+  if (!isPlainObject(raw)) return { kind: "format-drift", detail: "not a JSON object" };
   const { format, generated, asOfVersion, packages } = raw;
   if (format !== BASELINE_FORMAT_VERSION) {
     return {

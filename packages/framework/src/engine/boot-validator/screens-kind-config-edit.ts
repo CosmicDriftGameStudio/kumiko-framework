@@ -18,10 +18,13 @@ import {
   validateConfigEditSecretField,
   validateFormSelectOptions,
 } from "./screens-forms-fields.ts";
-import { validateFieldsXorGroups, validateWizardLayout } from "./screens-forms-layout.ts";
+import {
+  assertExtensionHasComponent,
+  validateFieldsXorGroups,
+  validateWizardLayout,
+} from "./screens-forms-layout.ts";
 import { SCREEN_KIND_RULES } from "./screens-kind-rules.ts";
 import {
-  assertExtensionSectionHasComponent,
   rejectEmptySections,
   rejectProjectionDetailOnlyCardsOptions,
   rejectProjectionDetailOnlySection,
@@ -173,7 +176,7 @@ export function validateConfigEditScreen(
   rejectProjectionDetailOnlyCardsOptions(site, screen.layout);
   for (const section of screen.layout.sections) {
     if (isExtensionEditSection(section)) {
-      assertExtensionSectionHasComponent(site, section);
+      assertExtensionHasComponent(site.where, section);
     } else {
       validateConfigEditFieldsSection(site, fieldNames, section);
     }

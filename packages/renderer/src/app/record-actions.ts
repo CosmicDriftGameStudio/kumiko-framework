@@ -195,7 +195,7 @@ function buildDownloadRecordAction(
 }
 
 // Entity delete handler QN: `<feature>:write:<entity>:delete` (see
-// entityWriteCommand in kumiko-screen.tsx).
+// entityWriteCommand in screen-shared.tsx).
 const ENTITY_DELETE_HANDLER_PATTERN = /:write:[^:]+:delete$/;
 
 export function deletesShownRecord(

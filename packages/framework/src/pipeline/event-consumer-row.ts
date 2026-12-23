@@ -97,7 +97,7 @@ export async function selectConsumerCursorForUpdate(
 }
 
 // Read-only pre-check run once per doPass, before any consumer's turn opens
-// a transaction (event-dispatcher.ts's doPass/runConsumerTurn). Keyed like
+// a transaction (event-dispatcher-turns.ts's doPass/isGated). Keyed like
 // consumerBackoff/inFlightTurns: `${name}:${instanceId}`. Consumers not
 // provably idle (missing row, dead, pending gaps, or an event past cursor)
 // simply don't appear in the result — the caller falls through to the

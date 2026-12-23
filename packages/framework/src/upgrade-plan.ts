@@ -43,21 +43,6 @@ export type UpgradePlan = UpgradeBaseline & {
   readonly pending: readonly ChangelogEntry[];
 };
 
-// The file access of the apply and resolve commands: only upgrade-cli.ts may import node:fs.
-export type UpgradeFiles = {
-  readonly readMarker: () => MarkerRead;
-  readonly writeMarker: (marker: UpgradeMarker) => void;
-  // Writes what `rewrite` returns for the current CHANGELOG.md; undefined leaves it alone.
-  readonly rewriteChangelog: (
-    rewrite: (existing: string | undefined) => string | undefined,
-  ) => void;
-  // null when no installed feature-ast ships the codemod scripts.
-  readonly findCodemodScripts: (from: {
-    readonly repoRoot: string;
-    readonly resolveFrom?: string | undefined;
-  }) => ((codemodField: string) => string | null) | null;
-};
-
 export type Planned<T> =
   | { readonly kind: "ok"; readonly value: T }
   | { readonly kind: "error"; readonly lines: readonly string[] };

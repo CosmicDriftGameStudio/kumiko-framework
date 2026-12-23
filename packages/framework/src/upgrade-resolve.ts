@@ -1,6 +1,11 @@
 import { getFlag, getStringFlag, type ParsedArgs } from "./arg-parser.ts";
 import { syncResolvedManualStatuses } from "./upgrade-changelog.ts";
-import type { UpgradeCliOut } from "./upgrade-cli-internals.ts";
+import {
+  readMarker,
+  rewriteUpgradeChangelog,
+  type UpgradeCliOut,
+  writeUpgradeMarker,
+} from "./upgrade-cli-internals.ts";
 import {
   dedupeManualById,
   MAX_RESOLVE_REASON_LENGTH,
@@ -8,7 +13,6 @@ import {
   type UpgradeMarkerManual,
   type UpgradeMarkerResolvedManual,
 } from "./upgrade-marker-parse.ts";
-import type { UpgradeFiles } from "./upgrade-plan.ts";
 import { failUpgrade, logOpenManual, printable } from "./upgrade-report.ts";
 
 // An app that never ran a bump has no CHANGELOG.md to keep in step.
@@ -63,11 +67,10 @@ export function resolveManualMigrations(
   out: UpgradeCliOut,
   args: ParsedArgs,
   targetDir: string,
-  files: UpgradeFiles,
 ): number {
   const input = parseResolveInput(args);
   if ("error" in input) return failUpgrade(out, input.error);
-  const read = files.readMarker();
+  const read = readMarker(targetDir);
   if (read.kind === "missing") {
     return failUpgrade(
       out,
@@ -91,14 +94,14 @@ export function resolveManualMigrations(
     .map((entry): UpgradeMarkerResolvedManual => ({ ...entry, resolution, reason, resolvedAt }));
   const remaining = open.filter((entry) => !resolvedIds.has(entry.id));
   const resolvedManual = dedupeManualById([...read.marker.resolvedManual, ...newlyResolved]);
-  files.writeMarker({
+  writeUpgradeMarker(targetDir, {
     version: read.marker.version,
     appliedAt: read.marker.appliedAt,
     codemods: read.marker.codemods,
     ...(remaining.length > 0 && { pendingManual: remaining }),
     resolvedManual,
   });
-  files.rewriteChangelog(syncedChangelog(resolvedManual));
+  rewriteUpgradeChangelog(targetDir, syncedChangelog(resolvedManual));
   out.log("");
   out.log(`  ✓ Marked ${newlyResolved.length} manual migration(s) as ${resolution}:`);
   for (const entry of newlyResolved) {

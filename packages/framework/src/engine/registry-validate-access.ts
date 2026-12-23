@@ -1,5 +1,6 @@
 import { assertCrossTenantFilesCarryNoReadRule } from "./boot-validator/cross-tenant-file-read.ts";
 import { isReadRestrictedField } from "./field-access.ts";
+import { normalizeAccessEntry, restrictsAccess } from "./ownership.ts";
 import { qualify, type RegistryState } from "./registry-state.ts";
 import type { FeatureDefinition } from "./types/index.ts";
 
@@ -69,8 +70,10 @@ export function validateFieldAccessHandlersAreEntityMapped(
 
 function hasFieldAccessRules(feature: FeatureDefinition): boolean {
   return Object.values(feature.entities ?? {}).some((entity) =>
-    Object.values(entity.fields).some((field) =>
-      Boolean(field.access?.read?.length || field.access?.write?.length),
+    Object.values(entity.fields).some(
+      (field) =>
+        restrictsAccess(normalizeAccessEntry(field.access?.read)) ||
+        restrictsAccess(normalizeAccessEntry(field.access?.write)),
     ),
   );
 }

@@ -414,18 +414,6 @@ function nodeModulesSourceEntries(cssAbsPath: string, css: string): NodeModulesS
   });
 }
 
-function groupByPackage(
-  entries: readonly NodeModulesSourceEntry[],
-): Map<string, NodeModulesSourceEntry[]> {
-  const byPackage = new Map<string, NodeModulesSourceEntry[]>();
-  for (const entry of entries) {
-    const list = byPackage.get(entry.packageName) ?? [];
-    list.push(entry);
-    byPackage.set(entry.packageName, list);
-  }
-  return byPackage;
-}
-
 function unpublishedEntries(
   file: string,
   packageName: string,
@@ -454,9 +442,9 @@ export function scanPublishedScanSurface(
   roots: readonly RepoRoot[],
 ): PublishedScanSurfaceFinding[] {
   return appStylesheets(roots).flatMap(({ stylesAbs, css, file }) =>
-    [...groupByPackage(nodeModulesSourceEntries(stylesAbs, css))].flatMap(
-      ([packageName, entries]) => unpublishedEntries(file, packageName, entries),
-    ),
+    [
+      ...Map.groupBy(nodeModulesSourceEntries(stylesAbs, css), (entry) => entry.packageName),
+    ].flatMap(([packageName, entries]) => unpublishedEntries(file, packageName, entries)),
   );
 }
 

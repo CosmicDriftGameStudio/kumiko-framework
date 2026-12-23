@@ -90,7 +90,6 @@ async function resolveChildMatch(
       select: `DISTINCT ${foreignKey} AS "parentId"`,
       where: `"id" IN (${bindPlaceholders(params, candidateIds)})`,
       params,
-      hideSoftDeleted: true,
     },
   );
   const ids = rows.flatMap((row) => (row.parentId === null ? [] : [String(row.parentId)]));

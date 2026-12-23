@@ -1,5 +1,4 @@
 import type { DashboardStatPanel } from "@cosmicdrift/kumiko-framework/ui-types";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect } from "react";
 import { countedLabelOf } from "../../app/counted-label.ts";
 import { readStatTone as readTone, statToneOf } from "../../app/dashboard-stat-tone.ts";
@@ -39,7 +38,7 @@ import {
 function isSparkPoint(
   value: unknown,
 ): value is { readonly atMs: number; readonly value: number | null } {
-  if (!isPlainObject(value)) return false;
+  if (!isRecord(value)) return false;
   return typeof value["value"] === "number" || value["value"] === null;
 }
 

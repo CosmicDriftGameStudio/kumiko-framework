@@ -528,4 +528,45 @@ describe("quoted property keys", () => {
     const { rendered } = roundtrip(input);
     expect(rendered).toContain('access: { roles: ["Admin"] }');
   });
+
+  test("quoted `name`, `entity` and option keys of applyExtension are read without quotes", () => {
+    const input = source(
+      '  r.applyExtension({ "name": "audit", "entity": "task", "mode": "verbose" });',
+    );
+    const expected = { extensionName: "audit", entityName: "task", options: { mode: "verbose" } };
+
+    expect(parsedPattern(input, "useExtension")).toMatchObject(expected);
+    expect(findPattern(roundtrip(input).patterns, "useExtension")).toMatchObject(expected);
+  });
+
+  test("the object-form hook keeps its phase next to an inline handler", () => {
+    const input = source(
+      '  r.hook({ type: "postSave", target: "task", handler: () => {}, phase: "afterCommit" });',
+    );
+
+    expect(parsedPattern(input, "hook")).toMatchObject({ phase: "afterCommit" });
+    expect(findPattern(roundtrip(input).patterns, "hook")).toMatchObject({ phase: "afterCommit" });
+  });
+
+  test("a quoted `backingTable` key next to an entity spread keeps the table wiring", () => {
+    const input = source(
+      '  r.entity({ ...taskEntity, "backingTable": tasksTable });',
+      'const taskEntity = createEntity({ name: "task", fields: {} });',
+    );
+
+    expect(parsedPattern(input, "entity")).toMatchObject({
+      entityName: "task",
+      definition: { __raw: "taskEntity" },
+      backingTable: { __raw: "tasksTable" },
+    });
+  });
+
+  test("a quoted `name` key next to a spread keeps the options reference", () => {
+    const input = source('  r.secretNamespace({ "name": "x", ...REF });');
+
+    expect(parsedPattern(input, "secretNamespace")).toMatchObject({
+      shortName: "x",
+      options: { __raw: "REF" },
+    });
+  });
 });

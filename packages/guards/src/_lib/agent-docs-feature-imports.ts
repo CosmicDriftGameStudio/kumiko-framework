@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   type ConditionalExpression,
   type FunctionDeclaration,
@@ -9,7 +10,7 @@ import {
   SyntaxKind,
 } from "ts-morph";
 import { exportedFunctions, importedVariable } from "./agent-docs-module-walk";
-import { compareCodepoint, isRecord, parseJsonFile } from "./agent-docs-shared";
+import { compareCodepoint, parseJsonFile } from "./agent-docs-shared";
 import { callExpressionsOf } from "./descendants-of-kind";
 
 const PACKAGES_DIR = "packages";
@@ -110,13 +111,13 @@ type ExportEntry = { readonly importPath: string; readonly file: SourceFile };
 function exportEntries(repoRoot: string, project: Project, site: FeatureDefinitionSite) {
   const rel = `${site.packageDir}/package.json`;
   const parsed = parseJsonFile(rel, readFileSync(join(repoRoot, rel), "utf-8"));
-  const name = isRecord(parsed) ? parsed["name"] : undefined;
-  const exportsField = isRecord(parsed) ? parsed["exports"] : undefined;
-  if (typeof name !== "string" || !isRecord(exportsField)) return [];
+  const name = isPlainObject(parsed) ? parsed["name"] : undefined;
+  const exportsField = isPlainObject(parsed) ? parsed["exports"] : undefined;
+  if (typeof name !== "string" || !isPlainObject(exportsField)) return [];
   const subpaths = [`./${site.srcSegment.replace(SOURCE_FILE_RE, "")}`, "."];
   return subpaths.flatMap((subpath): ExportEntry[] => {
     const target = exportsField[subpath];
-    const path = isRecord(target) ? target["types"] : target;
+    const path = isPlainObject(target) ? target["types"] : target;
     if (typeof path !== "string" || !SOURCE_FILE_RE.test(path)) return [];
     const importPath = subpath === "." ? name : `${name}/${subpath.slice(2)}`;
     const file = project.addSourceFileAtPath(join(repoRoot, site.packageDir, path));

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Project } from "ts-morph";
 import { createFeatureImportResolver, type FeatureImport } from "./agent-docs-feature-imports";
 import {
@@ -7,7 +8,6 @@ import {
   compareCodepoint,
   finishFile,
   firstSentence,
-  isRecord,
   parseJsonFile,
   table,
 } from "./agent-docs-shared";
@@ -48,7 +48,7 @@ function isNullableString(value: unknown): value is string | null {
 }
 
 function isConfigKeyDoc(value: unknown): value is ManifestConfigKeyDoc {
-  if (!isRecord(value)) return false;
+  if (!isPlainObject(value)) return false;
   const fallback = value["default"];
   return (
     typeof value["key"] === "string" &&
@@ -63,7 +63,7 @@ function isConfigKeyDoc(value: unknown): value is ManifestConfigKeyDoc {
 
 function isSecretDoc(value: unknown): value is ManifestSecretDoc {
   return (
-    isRecord(value) &&
+    isPlainObject(value) &&
     typeof value["qualifiedName"] === "string" &&
     typeof value["scope"] === "string" &&
     isNullableString(value["label"])
@@ -71,12 +71,12 @@ function isSecretDoc(value: unknown): value is ManifestSecretDoc {
 }
 
 function parseFeatureDoc(value: unknown): ManifestFeatureDoc | undefined {
-  if (!isRecord(value) || typeof value["name"] !== "string") return undefined;
+  if (!isPlainObject(value) || typeof value["name"] !== "string") return undefined;
   const description = value["description"];
   const configKeys = value["configKeys"];
   const secrets = value["secrets"];
   const uiHints = value["uiHints"];
-  const category = isRecord(uiHints) ? uiHints["category"] : undefined;
+  const category = isPlainObject(uiHints) ? uiHints["category"] : undefined;
   if (
     !isNullableString(description) ||
     !isStringArray(value["requires"]) ||
@@ -106,7 +106,7 @@ function parseFeatureDoc(value: unknown): ManifestFeatureDoc | undefined {
 function readFeatureManifest(repoRoot: string): readonly ManifestFeatureDoc[] {
   const raw = readFileSync(join(repoRoot, FEATURE_MANIFEST_REL), "utf-8");
   const parsed = parseJsonFile(FEATURE_MANIFEST_REL, raw);
-  const features = isRecord(parsed) ? parsed["features"] : undefined;
+  const features = isPlainObject(parsed) ? parsed["features"] : undefined;
   if (!Array.isArray(features)) {
     throw new Error(`${FEATURE_MANIFEST_REL}: "features" must be an array`);
   }

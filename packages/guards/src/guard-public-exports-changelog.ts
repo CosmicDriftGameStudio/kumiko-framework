@@ -25,6 +25,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { Project } from "ts-morph";
 import { cliFlagsError, type GuardViolation, reportResults } from "./_lib/guard-kit";
 import {
@@ -32,7 +33,6 @@ import {
   BASELINE_FORMAT_VERSION,
   type BaselinePayload,
   type ExportsByKey,
-  isRecord,
   type PackageExportsMap,
   readBaseBaseline,
   readBaselineFile,
@@ -126,7 +126,7 @@ export function diffExports(
 // ── Package scan (fs + ts-morph) ─────────────────────────────────────────
 
 function entryRelPathForExportValue(value: unknown): string | null {
-  const entry = isRecord(value) ? value["default"] : value;
+  const entry = isPlainObject(value) ? value["default"] : value;
   return typeof entry === "string" && entry.endsWith(".ts") ? entry : null;
 }
 
@@ -146,10 +146,10 @@ function scanPackage(cwd: string, project: Project, pkg: PackageName): PackageSc
     );
     return null;
   }
-  const manifest = isRecord(pkgJson) ? pkgJson : {};
+  const manifest = isPlainObject(pkgJson) ? pkgJson : {};
   const version = typeof manifest["version"] === "string" ? manifest["version"] : "0.0.0";
   const exportsField = manifest["exports"];
-  const exportsObj = isRecord(exportsField) ? exportsField : {};
+  const exportsObj = isPlainObject(exportsField) ? exportsField : {};
 
   const exportsMap = Object.fromEntries(
     Object.entries(exportsObj).flatMap(([key, value]) => {

@@ -4,9 +4,11 @@
  * same name in each given root (the scanned repo's root, plus any ancestor
  * whose installation the scan read packages or a lockfile from).
  */
+
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BUNDLED_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,10 +59,6 @@ export function matchesPackageName(pattern: string, name: string): boolean {
   return prefix.length > 0 && name.startsWith(prefix);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 class MissingFieldError extends Error {
   constructor(readonly field: string) {
     super(`missing or blank "${field}"`);
@@ -91,7 +89,7 @@ function readExceptionEntries(source: ExceptionSource, filename: string): unknow
     );
     return [];
   }
-  const entries = isRecord(parsed) ? parsed["exceptions"] : undefined;
+  const entries = isPlainObject(parsed) ? parsed["exceptions"] : undefined;
   if (!Array.isArray(entries)) {
     console.warn(`  WARN: ${source.origin} ${filename} has no "exceptions" array — ignored.`);
     return [];
@@ -115,7 +113,7 @@ export function loadExceptionEntries<T>(options: {
   for (const source of exceptionSources(options.filename, options.roots, options.bundledDir)) {
     for (const entry of readExceptionEntries(source, options.filename)) {
       try {
-        if (!isRecord(entry)) throw new MissingFieldError("(entry is not an object)");
+        if (!isPlainObject(entry)) throw new MissingFieldError("(entry is not an object)");
         merged.push(
           options.parse((key) => {
             const value = entry[key];

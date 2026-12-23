@@ -361,10 +361,9 @@ async function encryptRows(scope: BackfillBatchScope, rows: readonly EventRow[])
   return { result, updatedRows, firstFailedEventId };
 }
 
-// Snapshots may cache the plaintext state of touched aggregates, and dead letters hold copies
-// of the plaintext payload too. Returns the number of deleted snapshots.
-// Part of the batch itself: an abort between two batches must not leave a snapshot that still
-// holds plaintext for an already encrypted stream. Dead letters copy the payload too.
+// Snapshots and dead letters may still hold the plaintext payload of the touched aggregates. Runs
+// inside the batch, so an abort leaves no plaintext snapshot behind an already encrypted stream.
+// Returns the number of deleted snapshots.
 async function dropPlaintextCopies(db: DbRunner, aggregateIds: readonly string[]): Promise<number> {
   const deleted = await withEsMaintenance(db, (tx) =>
     asRawClient(tx).unsafe(

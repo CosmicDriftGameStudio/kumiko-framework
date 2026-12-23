@@ -29,9 +29,11 @@ import {
   ok,
   type RawRefSentinel,
   type ReadDataLiteralOptions,
+  readAssignedInitializer,
   readDataLiteralNode,
   readNameLiteralRef,
   readNameOrRef,
+  readPropertyKey,
 } from "./shared.ts";
 
 export type NamedOptionsResult =
@@ -40,9 +42,8 @@ export type NamedOptionsResult =
 
 // `{ name: "x", ...REF }`: the options stay an unresolved reference and render back as the same spread.
 function readSpreadOnlyReference(obj: ObjectLiteralExpression): RawRefSentinel | undefined {
-  const rest = obj
-    .getProperties()
-    .filter((property) => property.asKind(SyntaxKind.PropertyAssignment)?.getName() !== "name");
+  const nameProperty = findPropertyByKey(obj, "name");
+  const rest = obj.getProperties().filter((property) => property !== nameProperty);
   const spread = rest.length === 1 ? rest[0]?.asKind(SyntaxKind.SpreadAssignment) : undefined;
   if (!spread) return undefined;
   const reference = readDataLiteralNode(spread.getExpression());
@@ -74,10 +75,7 @@ export function readNamedOptions(
       "expected a single options object",
     );
   }
-  const nameInit = findPropertyByKey(obj, "name")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
+  const nameInit = readAssignedInitializer(obj, "name")?.asKind(SyntaxKind.StringLiteral);
   if (!nameInit) {
     return fail(
       methodName,
@@ -259,9 +257,7 @@ export function extractReferenceData(
       "expected a single options object",
     );
   }
-  const entityInit = findPropertyByKey(obj, "entity")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const entityInit = readAssignedInitializer(obj, "entity");
   if (!entityInit) {
     return fail(
       "referenceData",
@@ -277,9 +273,7 @@ export function extractReferenceData(
       '`entity` must be a string literal or `{ name: "..." }` ref',
     );
   }
-  const dataInit = findPropertyByKey(obj, "data")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const dataInit = readAssignedInitializer(obj, "data");
   if (!dataInit) {
     return fail(
       "referenceData",
@@ -295,10 +289,7 @@ export function extractReferenceData(
       "data must be an array of plain objects",
     );
   }
-  const upsertKeyInit = findPropertyByKey(obj, "upsertKey")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer()
-    ?.asKind(SyntaxKind.StringLiteral);
+  const upsertKeyInit = readAssignedInitializer(obj, "upsertKey")?.asKind(SyntaxKind.StringLiteral);
   return ok({
     kind: "referenceData",
     source: sourceLocationFromNode(call, sourceFile),
@@ -315,7 +306,8 @@ function readApplyExtensionOptions(
   obj: ObjectLiteralExpression,
 ): Readonly<Record<string, unknown>> | { readonly __raw: string } | undefined | "unreadable" {
   const extras = obj.getProperties().filter((property) => {
-    const propertyName = property.asKind(SyntaxKind.PropertyAssignment)?.getName();
+    const keyed = property.asKind(SyntaxKind.PropertyAssignment);
+    const propertyName = keyed && readPropertyKey(keyed);
     return propertyName !== "name" && propertyName !== "entity";
   });
   if (extras.length === 0) return undefined;
@@ -327,7 +319,7 @@ function readApplyExtensionOptions(
     const assignment = property.asKind(SyntaxKind.PropertyAssignment);
     const init = assignment?.getInitializer();
     if (assignment === undefined || init === undefined) return "unreadable";
-    options[assignment.getName()] = readDataLiteralNode(init, USE_EXTENSION_READ_OPTIONS);
+    options[readPropertyKey(assignment)] = readDataLiteralNode(init, USE_EXTENSION_READ_OPTIONS);
   }
   return options;
 }
@@ -345,9 +337,7 @@ export function extractUseExtension(
       "expected a single options object",
     );
   }
-  const nameInit = findPropertyByKey(obj, "name")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const nameInit = readAssignedInitializer(obj, "name");
   const extensionNameRef = nameInit === undefined ? undefined : readNameLiteralRef(nameInit);
   if (extensionNameRef === undefined) {
     return fail(
@@ -356,9 +346,7 @@ export function extractUseExtension(
       "options object requires a `name` that is a string literal or an identifier resolving to one",
     );
   }
-  const entityInit = findPropertyByKey(obj, "entity")
-    ?.asKind(SyntaxKind.PropertyAssignment)
-    ?.getInitializer();
+  const entityInit = readAssignedInitializer(obj, "entity");
   const entityName = entityInit === undefined ? undefined : readNameOrRef(entityInit);
   if (entityName === undefined) {
     return fail(

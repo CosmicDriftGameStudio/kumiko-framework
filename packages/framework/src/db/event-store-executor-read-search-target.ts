@@ -111,7 +111,6 @@ export function selectScopedTargetRows<TRow>(
     readonly select: string;
     readonly where: string;
     readonly params: readonly unknown[];
-    readonly hideSoftDeleted: boolean;
     readonly suffix?: string;
   },
 ): Promise<readonly TRow[]> {
@@ -130,7 +129,7 @@ export function selectScopedTargetRows<TRow>(
     params.push(...shifted.params);
     bounds += ` AND ${shifted.sqlText}`;
   }
-  if (query.hideSoftDeleted && isSoftDeletedTargetHidden(entity, table)) {
+  if (isSoftDeletedTargetHidden(entity, table)) {
     bounds += ` AND ${quoteIdent(physicalColumnName(table, "isDeleted"))} = FALSE`;
   }
   return executeRawQueryRead<TRow>(

@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { isRecord } from "./public-exports-baseline";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 export type PackageName = "framework" | "bundled-features";
 
@@ -70,7 +70,7 @@ export function isCoveredByChangelog(
 }
 
 function toChangelogEntry(e: unknown): ChangelogEntryShape[] {
-  if (!isRecord(e)) return [];
+  if (!isPlainObject(e)) return [];
   const { type, version, title, detail } = e;
   if (typeof type !== "string" || typeof version !== "string") return [];
   return [
@@ -115,7 +115,7 @@ export async function loadChangesetParser(frameworkRootAbsPath: string): Promise
       `changeset parser not found: ${parserPath}. Run the guard from a complete kumiko-framework checkout.`,
     );
   const loaded: unknown = await import(pathToFileURL(parserPath).href);
-  const parse = isRecord(loaded) ? loaded["parseChangesetChanges"] : undefined;
+  const parse = isPlainObject(loaded) ? loaded["parseChangesetChanges"] : undefined;
   if (!isChangesetParser(parse)) {
     throw new Error(
       `${parserPath} does not export parseChangesetChanges as a function. Export it from that file.`,
@@ -134,7 +134,7 @@ function textField(record: Record<string, unknown>, key: string): string {
 }
 
 function breakingChangeOf(change: unknown): { feature: string; text: string } | undefined {
-  if (!isRecord(change) || change["type"] !== "breaking") return undefined;
+  if (!isPlainObject(change) || change["type"] !== "breaking") return undefined;
   const feature = change["feature"];
   if (typeof feature !== "string") return undefined;
   const text = ["title", "detail", "migration"].map((key) => textField(change, key)).join(" ");

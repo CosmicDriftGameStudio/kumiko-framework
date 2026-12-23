@@ -3,6 +3,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { type CompilerOptions, Project, type SourceFile } from "ts-morph";
 import {
   COMPAT,
@@ -11,7 +12,6 @@ import {
   createDirectiveClassifier,
   type DirectiveClassifier,
   declaredRuntime,
-  isRecord,
   type Runtime,
 } from "./runtime-isolation-classify";
 import {
@@ -32,11 +32,11 @@ type KumikoPackage = {
 function readKumikoPackage(dir: string): KumikoPackage | null {
   try {
     const pkg: unknown = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
-    if (!isRecord(pkg) || typeof pkg["name"] !== "string") return null;
+    if (!isPlainObject(pkg) || typeof pkg["name"] !== "string") return null;
     const runtime = declaredRuntime(pkg);
     if (!runtime) return null;
     const repository = pkg["repository"];
-    const directory = isRecord(repository) ? repository["directory"] : undefined;
+    const directory = isPlainObject(repository) ? repository["directory"] : undefined;
     return {
       root: dir,
       name: pkg["name"],
@@ -80,9 +80,9 @@ function classifyInPackage(
 }
 
 function listClientEntries(pkg: KumikoPackage, directiveOf: DirectiveClassifier): ClientEntry[] {
-  if (!isRecord(pkg.exports)) return [];
+  if (!isPlainObject(pkg.exports)) return [];
   return Object.entries(pkg.exports).flatMap(([subpath, target]) => {
-    const relFile = isRecord(target)
+    const relFile = isPlainObject(target)
       ? (target["types"] ?? target["default"] ?? target["import"])
       : target;
     if (typeof relFile !== "string" || !/\.tsx?$/.test(relFile)) return [];

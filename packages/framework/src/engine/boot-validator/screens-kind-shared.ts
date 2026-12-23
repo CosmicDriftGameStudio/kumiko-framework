@@ -164,19 +164,6 @@ export function rejectEmptySections(
   }
 }
 
-export function assertExtensionSectionHasComponent(
-  site: ScreenSite<"projectionDetail" | "configEdit" | "entityEdit">,
-  section: EditExtensionSection,
-): void {
-  if (section.component?.react === undefined && section.component?.native === undefined) {
-    throw bootRuleError(FORM_LAYOUT_RULES.extensionSectionNoComponent, {
-      message:
-        `${site.where} extension section ` +
-        `"${section.title}" has no component — declare a react/native component marker.`,
-    });
-  }
-}
-
 // relatedList and writeForm sections exist on projectionDetail only; what
 // remains afterwards is a plain fields/groups section.
 export function rejectProjectionDetailOnlySection(

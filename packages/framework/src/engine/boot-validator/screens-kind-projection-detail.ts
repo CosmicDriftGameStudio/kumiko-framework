@@ -21,7 +21,11 @@ import { bootRuleError } from "./boot-rule.ts";
 import { validateRelativeTimeFormat } from "./relative-time-format.ts";
 import { validateActionHasIcon, validatePrimaryActionTarget } from "./screens-actions.ts";
 import { validateDetailChartSection } from "./screens-dashboard-chart.ts";
-import { validateFieldsXorGroups, validateTabSections } from "./screens-forms-layout.ts";
+import {
+  assertExtensionHasComponent,
+  validateFieldsXorGroups,
+  validateTabSections,
+} from "./screens-forms-layout.ts";
 import { validateProjectionDetailGuidance } from "./screens-kind-projection-detail-guidance.ts";
 import { PROJECTION_DETAIL_RULES } from "./screens-kind-projection-detail-rules.ts";
 import {
@@ -34,7 +38,6 @@ import {
   validateSubmitWithSection,
 } from "./screens-kind-projection-detail-write-form.ts";
 import {
-  assertExtensionSectionHasComponent,
   editSectionLabel,
   navigateActionFromLink,
   rejectEmptySections,
@@ -369,7 +372,7 @@ function validateProjectionDetailExtensionSection(
         `persist through the extension's own dispatcher writes instead.`,
     });
   }
-  assertExtensionSectionHasComponent(site, section);
+  assertExtensionHasComponent(site.where, section);
   // The host-derived entity name on projectionDetail is an internal
   // placeholder (no real entity backs this screen) — a self-
   // persisting extension needs the real domain entity name declared

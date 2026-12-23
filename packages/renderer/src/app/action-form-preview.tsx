@@ -274,12 +274,12 @@ function PreviewResultView({
   );
 }
 
-/** Shows what the submit would do, from a query over the live form values. A failed query is a hint only. */
 function parsePayload(serialized: string): FormValueMap {
   const parsed: unknown = JSON.parse(serialized);
   return isPlainObject(parsed) ? parsed : {};
 }
 
+/** Shows what the submit would do, from a query over the live form values. A failed query is a hint only. */
 export function ActionFormPreviewPanel({
   preview,
   schema,

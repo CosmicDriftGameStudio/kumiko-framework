@@ -202,10 +202,8 @@ export async function subjectRowExistsInTenant(
   tenantId: string,
 ): Promise<boolean> {
   return runInSystemRowLevelSecurityScope("subject existence check spans tenants", async () => {
-    // Prefetch which self-PII projection tables actually exist — probing a
-    // missing relation used to throw (and get swallowed), which both hid
-    // real schema bugs and risked poisoning the driver connection for the
-    // rest of the forget TX.
+    // Existence is checked first: probing a missing relation throws (swallowing that would hide
+    // real schema bugs) and risks poisoning the driver connection for the rest of the forget TX.
     const candidateTables = allEntities(features)
       // Subject ids are uuids; comparing one to a serial id column makes
       // postgres throw (invalid input syntax for integer) mid forget-TX.
@@ -214,17 +212,13 @@ export async function subjectRowExistsInTenant(
           entity.idType !== "serial" && Object.values(entity.fields).some(isSelfPiiField),
       )
       .map(([entityName, entity]) => resolveTableName(entityName, entity, undefined));
-    const existingTables: string[] = [];
     for (const tableName of candidateTables) {
-      const rows = await executeRawQueryRead<{ exists: boolean }>(
-        db,
-        `SELECT to_regclass(quote_ident($1)) IS NOT NULL AS exists`,
-        [tableName],
-      );
-      if (rows[0]?.exists === true) existingTables.push(tableName);
-    }
-    for (const tableName of existingTables) {
-      if (await tableHoldsRow(db, tableName, subjectId, tenantId)) return true;
+      if (
+        (await tableExists(db, tableName)) &&
+        (await tableHoldsRow(db, tableName, subjectId, tenantId))
+      ) {
+        return true;
+      }
     }
     return false;
   });
