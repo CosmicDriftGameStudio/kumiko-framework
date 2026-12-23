@@ -26,6 +26,6 @@ describe("setupTestStackForSuite", () => {
 describe("after the block", () => {
   test("the stack is cleaned up", async () => {
     await expect(asRawClient(dbOfFirstBlock).unsafe("SELECT 1")).rejects.toThrow();
-    expect(() => stackOfFirstBlock.db).toThrow("after it was cleaned up");
+    expect(() => stackOfFirstBlock.db).toThrow('TestStack: "db" was read after cleanup()');
   });
 });
