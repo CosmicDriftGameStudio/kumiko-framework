@@ -90,8 +90,8 @@ describe("renderTestSetup", () => {
 
   test("the e2e config reads the port from kumiko.config.ts and the server uses the template entry points", () => {
     const config = setup.files["playwright.config.ts"] ?? "";
-    expect(config).toContain('import appConfig from "./kumiko.config";');
-    expect(config).toContain("defineAppE2eConfig({ port: appConfig.ports.e2e })");
+    expect(config).not.toContain('from "./kumiko.config"');
+    expect(config).toContain("defineAppE2eConfig({ port: readAppE2ePort() })");
     const server = setup.files["e2e/server.ts"] ?? "";
     expect(server).toContain("createE2eSeedRoutes()");
     expect(server).toContain('"admin@my-shop.local"');
