@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { Project } from "ts-morph";
-import { baselineRatchet } from "../_lib/guard-kit";
+import { baselineRatchet } from "../_lib/baseline-ratchet";
 import { analyse, HARD_COMPLEXITY_CAP } from "../check-complexity";
 import { fixtureRoot } from "./parent-workspace-fixture";
 

@@ -17,6 +17,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type LockPackage, readLockfilePackages } from "./_lib/bun-lock-packages";
 import { type RepoCheck, reportResults, runRepoChecks } from "./_lib/guard-kit";
 import { type RepoRoot, resolveRepoRoots } from "./_lib/roots";
@@ -31,29 +32,26 @@ function isKumikoPackage(name: string): boolean {
 }
 
 // Node-style lookup: the parent workspace hoists installs above the repo root.
-function readRuntimeMarker(rootAbsPath: string, packageName: string): string | undefined {
+function findInstalledManifest(rootAbsPath: string, packageName: string): string | undefined {
   let dir = rootAbsPath;
   for (;;) {
     const pkgPath = join(dir, "node_modules", packageName, "package.json");
-    if (existsSync(pkgPath)) {
-      try {
-        const manifest: unknown = JSON.parse(readFileSync(pkgPath, "utf8"));
-        const kumikoBlock =
-          typeof manifest === "object" && manifest !== null && "kumiko" in manifest
-            ? manifest.kumiko
-            : undefined;
-        const marker =
-          typeof kumikoBlock === "object" && kumikoBlock !== null && "runtime" in kumikoBlock
-            ? kumikoBlock.runtime
-            : undefined;
-        return typeof marker === "string" && ALL_RUNTIMES.has(marker) ? marker : undefined;
-      } catch {
-        return undefined;
-      }
-    }
+    if (existsSync(pkgPath)) return pkgPath;
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
+  }
+}
+
+function readRuntimeMarker(rootAbsPath: string, packageName: string): string | undefined {
+  const pkgPath = findInstalledManifest(rootAbsPath, packageName);
+  if (pkgPath === undefined) return undefined;
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(pkgPath, "utf8"));
+    const marker = propertyOf(propertyOf(manifest, "kumiko"), "runtime");
+    return typeof marker === "string" && ALL_RUNTIMES.has(marker) ? marker : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -84,6 +82,31 @@ function groupByName(packages: readonly LockPackage[]): Map<string, LockPackage[
   return byName;
 }
 
+function versionDrift(root: RepoRoot, packages: readonly LockPackage[]) {
+  const markerCache = new Map<string, string | undefined>();
+  const markerOf = (name: string): string | undefined => {
+    if (!markerCache.has(name)) markerCache.set(name, readRuntimeMarker(root.absPath, name));
+    return markerCache.get(name);
+  };
+  const isExempt = (name: string): boolean => EXEMPT_MARKERS.has(markerOf(name) ?? "");
+
+  return [...groupByName(packages)].flatMap(([name, allEntries]) => {
+    if (isExempt(name)) return [];
+    const entries = allEntries.filter((e) => !lockKeyAncestors(e.lockKey).some(isExempt));
+    const versionCount = new Set(entries.map((e) => e.version)).size;
+    if (versionCount < 2) return [];
+    const nested = entries.filter((e) => e.lockKey !== name);
+    const versions = entries.map((e) => `${e.version} (${e.lockKey})`).join(", ");
+    return [
+      {
+        file: "bun.lock",
+        line: Math.min(...(nested.length > 0 ? nested : entries).map((e) => e.line)),
+        message: `${name} [${markerOf(name) ?? "no kumiko.runtime marker"}] resolves at ${versionCount} versions in ${root.name}: ${versions}`,
+      },
+    ];
+  });
+}
+
 export const check: RepoCheck = {
   name: "Single-Runtime-Instance Guard",
   hint:
@@ -92,45 +115,16 @@ export const check: RepoCheck = {
     'dependents, or pin it via root `overrides`. Packages marked kumiko.runtime "dev", "tooling" ' +
     'or "test", and copies nested under such a package, are exempt.',
   run(roots: readonly RepoRoot[]) {
-    const violations: { file: string; line: number; message: string }[] = [];
-    let matchedFiles = 0;
-    for (const root of roots) {
-      const markerCache = new Map<string, string | undefined>();
-      const markerOf = (name: string): string | undefined => {
-        if (!markerCache.has(name)) markerCache.set(name, readRuntimeMarker(root.absPath, name));
-        return markerCache.get(name);
-      };
-      const isUnderExemptAncestor = (lockKey: string): boolean =>
-        lockKeyAncestors(lockKey).some((ancestor) => EXEMPT_MARKERS.has(markerOf(ancestor) ?? ""));
+    const locks = roots.flatMap((root) => {
       const lock = readLockfilePackages(root.absPath);
-      if (lock === undefined) continue;
-      matchedFiles++;
-      if (!lock.ok) {
-        violations.push({
-          file: "bun.lock",
-          line: 1,
-          message: `bun.lock could not be parsed (${root.name}): ${lock.detail}. Regenerate bun.lock with bun install.`,
-        });
-        continue;
-      }
-      for (const [name, allEntries] of groupByName(lock.packages)) {
-        const marker = markerOf(name);
-        if (marker !== undefined && EXEMPT_MARKERS.has(marker)) continue;
-        const entries = allEntries.filter((e) => !isUnderExemptAncestor(e.lockKey));
-        if (new Set(entries.map((e) => e.version)).size < 2) continue;
-        const nested = entries.filter((e) => e.lockKey !== name);
-        const firstNestedLine = Math.min(
-          ...(nested.length > 0 ? nested : entries).map((e) => e.line),
-        );
-        const versions = entries.map((e) => `${e.version} (${e.lockKey})`).join(", ");
-        violations.push({
-          file: "bun.lock",
-          line: firstNestedLine,
-          message: `${name} [${marker ?? "no kumiko.runtime marker"}] resolves at ${new Set(entries.map((e) => e.version)).size} versions in ${root.name}: ${versions}`,
-        });
-      }
-    }
-    return { violations, matchedFiles, notApplicable: matchedFiles === 0 };
+      return lock === undefined ? [] : [{ root, lock }];
+    });
+    const violations = locks.flatMap(({ root, lock }) => {
+      if (lock.ok) return versionDrift(root, lock.packages);
+      const message = `bun.lock could not be parsed (${root.name}): ${lock.detail}. Regenerate bun.lock with bun install.`;
+      return [{ file: "bun.lock", line: 1, message }];
+    });
+    return { violations, matchedFiles: locks.length, notApplicable: locks.length === 0 };
   },
 };
 

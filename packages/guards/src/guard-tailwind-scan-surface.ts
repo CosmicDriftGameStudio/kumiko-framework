@@ -34,9 +34,9 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import * as path from "node:path";
 import { Glob } from "bun";
 import { type SourceFile, SyntaxKind } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import {
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   type GuardOutcome,
@@ -68,6 +68,10 @@ const SCAN: ScanSpec = {
 const EXCLUDE = /(__tests__|\.test\.tsx?$|\.integration\.tsx?$|\.d\.tsx?$)/;
 const IGNORE_TAG = "kumiko-lint-ignore tailwind-scan-surface";
 
+function classTokens(text: string): string[] {
+  return text.split(/\s+/).filter((token) => token.length > 0);
+}
+
 // The allow-set mirrors what Tailwind's own scanner sees over the real
 // @source surface: every string/template-literal text in the file, not
 // just JSX className attributes — cn(...) calls, variant maps and shared
@@ -76,26 +80,17 @@ const IGNORE_TAG = "kumiko-lint-ignore tailwind-scan-surface";
 // themselves scan __tests__/*.test.tsx just the same, so excluding them
 // from the allow-set would manufacture false positives.
 function allStringLikeTokens(sf: SourceFile): Set<string> {
-  const tokens = new Set<string>();
-  const add = (text: string): void => {
-    for (const t of text.split(/\s+/)) if (t.length > 0) tokens.add(t);
-  };
-  for (const s of sf.getDescendantsOfKind(SyntaxKind.StringLiteral)) {
-    add(s.getLiteralText());
-  }
-  for (const s of sf.getDescendantsOfKind(SyntaxKind.NoSubstitutionTemplateLiteral)) {
-    add(s.getLiteralText());
-  }
-  for (const kind of [
+  const literalTexts = [SyntaxKind.StringLiteral, SyntaxKind.NoSubstitutionTemplateLiteral].flatMap(
+    (kind) => sf.getDescendantsOfKind(kind).map((s) => s.getLiteralText()),
+  );
+  const templatePartTexts = [
     SyntaxKind.TemplateHead,
     SyntaxKind.TemplateMiddle,
     SyntaxKind.TemplateTail,
-  ]) {
-    for (const s of sf.getDescendantsOfKind(kind)) {
-      add(s.getText().replace(/^[`}]|[`$]{?$/g, ""));
-    }
-  }
-  return tokens;
+  ].flatMap((kind) =>
+    sf.getDescendantsOfKind(kind).map((s) => s.getText().replace(/^[`}]|[`$]{?$/g, "")),
+  );
+  return new Set([...literalTexts, ...templatePartTexts].flatMap(classTokens));
 }
 
 export interface Finding {
@@ -108,54 +103,35 @@ function isTargetFile(sf: SourceFile, roots: readonly RepoRoot[]): boolean {
   return relFromRepoRoot(sf.getFilePath(), roots).startsWith(TARGET_DIR);
 }
 
-function scan(
-  files: readonly SourceFile[],
-  roots: readonly RepoRoot[],
-): {
-  findings: Finding[];
-  scanned: number;
-} {
-  const allowed = new Set<string>();
-  const targets: SourceFile[] = [];
-  let scanned = 0;
-
-  for (const sf of files) {
-    if (isTargetFile(sf, roots)) {
-      if (EXCLUDE.test(sf.getFilePath())) continue;
-      targets.push(sf);
-      scanned++;
-      continue;
-    }
-    for (const t of allStringLikeTokens(sf)) allowed.add(t);
-    scanned++;
-  }
-
-  const findings: Finding[] = [];
-  for (const sf of targets) {
-    const file = path.relative(ROOT, sf.getFilePath());
-    for (const attr of sf.getDescendantsOfKind(SyntaxKind.JsxAttribute)) {
-      if (attr.getNameNode().getText() !== "className") continue;
-      const init = attr.getInitializer();
-      if (init === undefined || init.getKind() !== SyntaxKind.StringLiteral) continue;
-      const text = init.asKindOrThrow(SyntaxKind.StringLiteral).getLiteralText();
-      const line = init.getStartLineNumber();
-      const offending = text
-        .split(/\s+/)
-        .filter((token) => token.length > 0 && !allowed.has(token));
-      if (offending.length === 0) continue;
-      if (hasIgnoreTag(attr, IGNORE_TAG)) continue;
-      for (const token of offending) {
-        findings.push({ file, line, token });
-        console.warn(
-          `  [tailwind-scan-surface WARN] ${file}:${line}  class "${token}" is outside the Tailwind scan surface (renderer/src, samples/**/src)`,
-        );
-      }
-    }
-  }
-  return { findings, scanned };
+function unreachableClasses(sf: SourceFile, allowed: ReadonlySet<string>): Finding[] {
+  const file = path.relative(ROOT, sf.getFilePath());
+  return sf.getDescendantsOfKind(SyntaxKind.JsxAttribute).flatMap((attr) => {
+    if (attr.getNameNode().getText() !== "className") return [];
+    const literal = attr.getInitializer()?.asKind(SyntaxKind.StringLiteral);
+    if (literal === undefined) return [];
+    const offending = classTokens(literal.getLiteralText()).filter((token) => !allowed.has(token));
+    if (offending.length === 0 || hasIgnoreTag(attr, IGNORE_TAG)) return [];
+    const line = literal.getStartLineNumber();
+    return offending.map((token) => ({ file, line, token }));
+  });
 }
 
-function countByFile(findings: readonly Finding[]): Record<string, number> {
+function scan(files: readonly SourceFile[], roots: readonly RepoRoot[]): Finding[] {
+  const allowed = new Set(
+    files.filter((sf) => !isTargetFile(sf, roots)).flatMap((sf) => [...allStringLikeTokens(sf)]),
+  );
+  const findings = files
+    .filter((sf) => isTargetFile(sf, roots) && !EXCLUDE.test(sf.getFilePath()))
+    .flatMap((sf) => unreachableClasses(sf, allowed));
+  for (const { file, line, token } of findings) {
+    console.warn(
+      `  [tailwind-scan-surface WARN] ${file}:${line}  class "${token}" is outside the Tailwind scan surface (renderer/src, samples/**/src)`,
+    );
+  }
+  return findings;
+}
+
+function countByFile(findings: readonly { readonly file: string }[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const f of findings) counts[f.file] = (counts[f.file] ?? 0) + 1;
   return counts;
@@ -205,21 +181,17 @@ function readJsonSafe(absPath: string): Record<string, unknown> | undefined {
 }
 
 function dependencyNames(pkg: Record<string, unknown>): string[] {
-  const names = new Set<string>();
-  for (const field of ["dependencies", "devDependencies"]) {
+  const names = ["dependencies", "devDependencies"].flatMap((field) => {
     const deps = pkg[field];
-    if (typeof deps !== "object" || deps === null) continue;
-    for (const name of Object.keys(deps)) names.add(name);
-  }
-  return [...names].filter((name) => PACKAGE_SCOPE.test(name));
+    return typeof deps === "object" && deps !== null ? Object.keys(deps) : [];
+  });
+  return [...new Set(names)].filter((name) => PACKAGE_SCOPE.test(name));
 }
 
 function resolvePackageDir(appRoot: string, pkgName: string): string | undefined {
-  for (const hop of NODE_MODULES_HOPS) {
-    const candidate = path.join(appRoot, hop, "node_modules", pkgName);
-    if (existsSync(candidate)) return candidate;
-  }
-  return undefined;
+  return NODE_MODULES_HOPS.map((hop) => path.join(appRoot, hop, "node_modules", pkgName)).find(
+    (candidate) => existsSync(candidate),
+  );
 }
 
 // Proof the package actually needs a scan entry: at least one shipped .tsx
@@ -263,24 +235,28 @@ function resolveThroughPackageExports(appRoot: string, spec: string): string | u
   return existsSync(abs) ? abs : undefined;
 }
 
-function resolveCssImports(cssAbsPath: string, css: string, appRoot: string): string[] {
-  const specifiers = [...css.matchAll(/@import\s+["']([^"']+)["']/g)].map((m) => m[1]);
-  const resolved: string[] = [];
-  for (const spec of specifiers) {
-    if (spec === undefined) continue;
-    if (spec.startsWith(".")) {
-      const candidate = path.resolve(path.dirname(cssAbsPath), spec);
-      if (existsSync(candidate)) resolved.push(candidate);
-      continue;
-    }
-    // Package-style specifier including its subpath (e.g. "@scope/name/
-    // styles.css") — resolvePackageDir's node_modules hop search works
-    // unchanged since it only checks existence, file or directory alike.
-    const candidate =
-      resolvePackageDir(appRoot, spec) ?? resolveThroughPackageExports(appRoot, spec);
-    if (candidate !== undefined) resolved.push(candidate);
+function cssDirectives(css: string, directive: "import" | "source") {
+  const pattern = new RegExp(`@${directive}\\s+["']([^"']+)["']`, "g");
+  return [...css.matchAll(pattern)].flatMap(({ 1: raw, index }) =>
+    raw === undefined || index === undefined ? [] : [{ raw, index }],
+  );
+}
+
+function resolveCssImport(spec: string, cssDir: string, appRoot: string): string | undefined {
+  // Package-style specifier including its subpath (e.g. "@scope/name/
+  // styles.css") — resolvePackageDir's node_modules hop search works
+  // unchanged since it only checks existence, file or directory alike.
+  if (!spec.startsWith(".")) {
+    return resolvePackageDir(appRoot, spec) ?? resolveThroughPackageExports(appRoot, spec);
   }
-  return resolved;
+  const candidate = path.resolve(cssDir, spec);
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+function resolveCssImports(cssAbsPath: string, css: string, appRoot: string): string[] {
+  return cssDirectives(css, "import").flatMap(
+    ({ raw }) => resolveCssImport(raw, path.dirname(cssAbsPath), appRoot) ?? [],
+  );
 }
 
 // The static (non-glob) directory an `@source` entry names, resolved
@@ -290,18 +266,10 @@ function resolveCssImports(cssAbsPath: string, css: string, appRoot: string): st
 // consumer) is dropped: it names nothing here, so it covers nothing here.
 function sourceStaticDirsFromCss(cssAbsPath: string): string[] {
   if (!existsSync(cssAbsPath)) return [];
-  const css = readFileSync(cssAbsPath, "utf-8");
   const dir = path.dirname(cssAbsPath);
-  const dirs: string[] = [];
-  for (const m of css.matchAll(/@source\s+["']([^"']+)["']/g)) {
-    const raw = m[1];
-    if (raw === undefined) continue;
-    const starIdx = raw.indexOf("*");
-    const staticPart = (starIdx === -1 ? raw : raw.slice(0, starIdx)).replace(/\/$/, "");
-    const abs = path.resolve(dir, staticPart || ".");
-    if (existsSync(abs)) dirs.push(abs);
-  }
-  return dirs;
+  return cssDirectives(readFileSync(cssAbsPath, "utf-8"), "source")
+    .map(({ raw }) => path.resolve(dir, raw.replace(/\*.*$/s, "").replace(/\/$/, "") || "."))
+    .filter((abs) => existsSync(abs));
 }
 
 function realpathOrSelf(p: string): string {
@@ -326,6 +294,10 @@ function resolveCssImportsTransitively(cssAbsPath: string, css: string, appRoot:
   return [...seen];
 }
 
+function isSameBranch(a: string, b: string): boolean {
+  return a === b || a.startsWith(`${b}${path.sep}`) || b.startsWith(`${a}${path.sep}`);
+}
+
 // A package is covered if an `@source` entry — in the app's own styles.css
 // OR in a CSS file it `@import`s (e.g. the renderer's web stylesheet, which ships its own
 // @source lines for the framework's scan surface) — resolves, in THIS
@@ -343,19 +315,11 @@ function isCoveredByImportChain(
   pkgDir: string,
 ): boolean {
   const realPkgDir = realpathOrSelf(pkgDir);
-  for (const imported of resolveCssImportsTransitively(stylesAbs, css, appRoot)) {
-    for (const staticDir of sourceStaticDirsFromCss(imported)) {
-      const realStaticDir = realpathOrSelf(staticDir);
-      if (
-        realPkgDir === realStaticDir ||
-        realPkgDir.startsWith(`${realStaticDir}${path.sep}`) ||
-        realStaticDir.startsWith(`${realPkgDir}${path.sep}`)
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return resolveCssImportsTransitively(stylesAbs, css, appRoot).some((imported) =>
+    sourceStaticDirsFromCss(imported).some((staticDir) =>
+      isSameBranch(realPkgDir, realpathOrSelf(staticDir)),
+    ),
+  );
 }
 
 function isRendererWebStylesheetImport(css: string): boolean {
@@ -364,30 +328,35 @@ function isRendererWebStylesheetImport(css: string): boolean {
   );
 }
 
+function appStylesheets(roots: readonly RepoRoot[]) {
+  return roots
+    .filter((root) => isFlatSrcLayout(root))
+    .flatMap((root) => {
+      const stylesAbs = path.join(root.absPath, APP_STYLES_REL);
+      if (!existsSync(stylesAbs)) return [];
+      const css = readFileSync(stylesAbs, "utf-8");
+      const file = path.relative(ROOT, stylesAbs);
+      return [{ appRoot: root.absPath, stylesAbs, css, file }];
+    });
+}
+
 export function scanSourceCoverage(roots: readonly RepoRoot[]): SourceCoverageFinding[] {
-  const findings: SourceCoverageFinding[] = [];
-  for (const root of roots) {
-    if (!isFlatSrcLayout(root)) continue;
-    const stylesAbs = path.join(root.absPath, APP_STYLES_REL);
-    if (!existsSync(stylesAbs)) continue;
-    const css = readFileSync(stylesAbs, "utf-8");
+  return appStylesheets(roots).flatMap(({ appRoot, stylesAbs, css, file }) => {
     // Only apps on the renderer web @source convention are in scope — an
     // app without that @import never had a scan surface to extend.
-    if (!isRendererWebStylesheetImport(css)) continue;
-    const pkg = readJsonSafe(path.join(root.absPath, "package.json"));
-    if (!pkg) continue;
-    const file = path.relative(ROOT, stylesAbs);
-    for (const name of dependencyNames(pkg)) {
-      if (css.includes(name)) continue; // already @source'd (or @import'd, e.g. the renderer's web stylesheet itself)
-      const dir = resolvePackageDir(root.absPath, name);
-      if (dir === undefined) continue;
+    if (!isRendererWebStylesheetImport(css)) return [];
+    const pkg = readJsonSafe(path.join(appRoot, "package.json"));
+    if (!pkg) return [];
+    return dependencyNames(pkg).flatMap((name) => {
+      if (css.includes(name)) return []; // already @source'd (or @import'd, e.g. the renderer's web stylesheet itself)
+      const dir = resolvePackageDir(appRoot, name);
+      if (dir === undefined) return [];
       const example = classNameExampleIn(dir);
-      if (example === undefined) continue;
-      if (isCoveredByImportChain(stylesAbs, css, root.absPath, dir)) continue;
-      findings.push({ file, line: 1, packageName: name, example });
-    }
-  }
-  return findings;
+      if (example === undefined) return [];
+      if (isCoveredByImportChain(stylesAbs, css, appRoot, dir)) return [];
+      return [{ file, line: 1, packageName: name, example }];
+    });
+  });
 }
 
 // Third, independent rule: an `@source` glob that is already present and
@@ -434,67 +403,61 @@ function filesFieldCoversSegment(filesField: readonly string[], segment: string)
 // layout names nothing here, same tolerance as the rest of the guard).
 function nodeModulesSourceEntries(cssAbsPath: string, css: string): NodeModulesSourceEntry[] {
   const dir = path.dirname(cssAbsPath);
-  const entries: NodeModulesSourceEntry[] = [];
-  for (const m of css.matchAll(/@source\s+["']([^"']+)["']/g)) {
-    const raw = m[1];
-    if (raw === undefined || m.index === undefined) continue;
-    const nm = NODE_MODULES_PKG_SEGMENT.exec(raw);
-    if (nm === null) continue;
-    const packageName = nm[1];
-    const segment = nm[2];
-    if (packageName === undefined || segment === undefined) continue;
-    const nmIndex = raw.indexOf("node_modules/");
-    const packagePathPrefix = `${raw.slice(0, nmIndex)}node_modules/${packageName}`;
-    const packageDir = path.resolve(dir, packagePathPrefix);
-    if (!existsSync(packageDir)) continue;
-    const line = css.slice(0, m.index).split("\n").length;
-    entries.push({ raw, line, packageName, segment, packageDir });
+  return cssDirectives(css, "source").flatMap(({ raw, index }) => {
+    const [, packageName, segment] = NODE_MODULES_PKG_SEGMENT.exec(raw) ?? [];
+    if (packageName === undefined || segment === undefined) return [];
+    const pathBeforeNodeModules = raw.slice(0, raw.indexOf("node_modules/"));
+    const packageDir = path.resolve(dir, `${pathBeforeNodeModules}node_modules/${packageName}`);
+    if (!existsSync(packageDir)) return [];
+    const line = css.slice(0, index).split("\n").length;
+    return [{ raw, line, packageName, segment, packageDir }];
+  });
+}
+
+function groupByPackage(
+  entries: readonly NodeModulesSourceEntry[],
+): Map<string, NodeModulesSourceEntry[]> {
+  const byPackage = new Map<string, NodeModulesSourceEntry[]>();
+  for (const entry of entries) {
+    const list = byPackage.get(entry.packageName) ?? [];
+    list.push(entry);
+    byPackage.set(entry.packageName, list);
   }
-  return entries;
+  return byPackage;
+}
+
+function unpublishedEntries(
+  file: string,
+  packageName: string,
+  entries: readonly NodeModulesSourceEntry[],
+): PublishedScanSurfaceFinding[] {
+  const pkg = readJsonSafe(path.join(entries[0]?.packageDir ?? "", "package.json"));
+  if (pkg === undefined) return [];
+  const files = pkg["files"];
+  if (!Array.isArray(files)) return [];
+  const filesField = files.filter((f): f is string => typeof f === "string");
+  // Legit second glob: another @source of the same package already
+  // hits a published path (e.g. dist/**/*.js) — the dead one is only
+  // a harmless workspace-flow convenience, not a coverage gap.
+  if (entries.some((e) => filesFieldCoversSegment(filesField, e.segment))) return [];
+  return entries.map(({ line, raw, segment }) => ({
+    file,
+    line,
+    glob: raw,
+    packageName,
+    segment,
+    filesField,
+  }));
 }
 
 export function scanPublishedScanSurface(
   roots: readonly RepoRoot[],
 ): PublishedScanSurfaceFinding[] {
-  const findings: PublishedScanSurfaceFinding[] = [];
-  for (const root of roots) {
-    if (!isFlatSrcLayout(root)) continue;
-    const stylesAbs = path.join(root.absPath, APP_STYLES_REL);
-    if (!existsSync(stylesAbs)) continue;
-    const css = readFileSync(stylesAbs, "utf-8");
-    const file = path.relative(ROOT, stylesAbs);
-
-    const byPackage = new Map<string, NodeModulesSourceEntry[]>();
-    for (const entry of nodeModulesSourceEntries(stylesAbs, css)) {
-      const list = byPackage.get(entry.packageName) ?? [];
-      list.push(entry);
-      byPackage.set(entry.packageName, list);
-    }
-
-    for (const [packageName, entries] of byPackage) {
-      const pkg = readJsonSafe(path.join(entries[0]?.packageDir ?? "", "package.json"));
-      if (pkg === undefined) continue;
-      const filesField = pkg["files"];
-      if (!Array.isArray(filesField)) continue;
-      const filesList = filesField.filter((f): f is string => typeof f === "string");
-      // Legit second glob: another @source of the same package already
-      // hits a published path (e.g. dist/**/*.js) — the dead one is only
-      // a harmless workspace-flow convenience, not a coverage gap.
-      const coveredElsewhere = entries.some((e) => filesFieldCoversSegment(filesList, e.segment));
-      if (coveredElsewhere) continue;
-      for (const e of entries) {
-        findings.push({
-          file,
-          line: e.line,
-          glob: e.raw,
-          packageName,
-          segment: e.segment,
-          filesField: filesList,
-        });
-      }
-    }
-  }
-  return findings;
+  return appStylesheets(roots).flatMap(({ stylesAbs, css, file }) =>
+    [...groupByPackage(nodeModulesSourceEntries(stylesAbs, css))].flatMap(
+      ([packageName, entries]) => unpublishedEntries(file, packageName, entries),
+    ),
+  );
 }
 
 function formatPublishedScanSurfaceMessage(f: PublishedScanSurfaceFinding): string {
@@ -514,16 +477,6 @@ function publishedScanSurfaceViolations(
   }));
 }
 
-function reportPublishedScanSurfaceFindings(
-  findings: readonly PublishedScanSurfaceFinding[],
-): void {
-  for (const f of findings) {
-    console.warn(
-      `  [tailwind-scan-surface WARN] ${f.file}:${f.line}  ${formatPublishedScanSurfaceMessage(f)}`,
-    );
-  }
-}
-
 const SOURCE_COVERAGE_BASELINE_FILE = ".kumiko-tailwind-source-coverage-baseline.json";
 const sourceCoverageBaseline = (baselineRoot: string) =>
   baselineRatchet({
@@ -532,47 +485,23 @@ const sourceCoverageBaseline = (baselineRoot: string) =>
     unit: "missing @source entry/entries",
   });
 
-export function sourceCoverageBaselineCounts(
-  findings: readonly SourceCoverageFinding[],
-): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const f of findings) counts[f.file] = (counts[f.file] ?? 0) + 1;
-  return counts;
-}
-
-function checkSourceCoverageBaseline(
-  findings: readonly SourceCoverageFinding[],
-  baselineRoot: string,
-): GuardViolation[] {
-  const resolveLine = (file: string): number => findings.find((f) => f.file === file)?.line ?? 1;
-  return sourceCoverageBaseline(baselineRoot).check(
-    sourceCoverageBaselineCounts(findings),
-    "Package delivers Tailwind classes without @source coverage in this app — add an @source entry for both install layouts (pattern: existing bundled-features entries).",
-    {
-      formatDriftRemediation:
-        "Run `bun guards/guard-tailwind-scan-surface.ts --write-baseline` once.",
-      resolveLine,
-    },
-  );
-}
-
 // One place for "what goes into the baseline", used by both the compare and
 // the write path.
-export function baselineCounts(findings: readonly Finding[]): Record<string, number> {
-  return countByFile(findings);
-}
+export const baselineCounts: (findings: readonly Finding[]) => Record<string, number> = countByFile;
+export const sourceCoverageBaselineCounts: (
+  findings: readonly SourceCoverageFinding[],
+) => Record<string, number> = countByFile;
 
-function checkBaseline(findings: readonly Finding[], baselineRoot: string): GuardViolation[] {
-  const resolveLine = (file: string): number => findings.find((f) => f.file === file)?.line ?? 1;
-  return tailwindScanSurfaceBaseline(baselineRoot).check(
-    baselineCounts(findings),
-    "Class outside the @source scan surface (renderer/src, samples/**/src) — reuse a class already emitted there, or move the styling into renderer/src/web.",
-    {
-      formatDriftRemediation:
-        "Run `bun guards/guard-tailwind-scan-surface.ts --write-baseline` once.",
-      resolveLine,
-    },
-  );
+function ratchetViolations(
+  baseline: ReturnType<typeof baselineRatchet>,
+  findings: readonly { readonly file: string; readonly line: number }[],
+  message: string,
+): GuardViolation[] {
+  return baseline.check(countByFile(findings), message, {
+    formatDriftRemediation:
+      "Run `bun guards/guard-tailwind-scan-surface.ts --write-baseline` once.",
+    resolveLine: (file) => findings.find((f) => f.file === file)?.line ?? 1,
+  });
 }
 
 export function analyse(
@@ -581,19 +510,29 @@ export function analyse(
   roots: readonly RepoRoot[] = resolveRepoRoots(),
   baselineRoot: string = BASELINE_ROOT,
 ): GuardOutcome {
-  const { findings } = scan(files, roots);
+  const findings = scan(files, roots);
   const coverageFindings = scanSourceCoverage(roots);
-  const publishedSurfaceFindings = scanPublishedScanSurface(roots);
-  reportPublishedScanSurfaceFindings(publishedSurfaceFindings);
+  const publishedViolations = publishedScanSurfaceViolations(scanPublishedScanSurface(roots));
+  for (const { file, line, message } of publishedViolations) {
+    console.warn(`  [tailwind-scan-surface WARN] ${file}:${line}  ${message}`);
+  }
   if (!compareBaseline) {
     console.log("  Baseline comparison skipped (--no-baseline).");
     return { violations: [] };
   }
   return {
     violations: [
-      ...checkBaseline(findings, baselineRoot),
-      ...checkSourceCoverageBaseline(coverageFindings, baselineRoot),
-      ...publishedScanSurfaceViolations(publishedSurfaceFindings),
+      ...ratchetViolations(
+        tailwindScanSurfaceBaseline(baselineRoot),
+        findings,
+        "Class outside the @source scan surface (renderer/src, samples/**/src) — reuse a class already emitted there, or move the styling into renderer/src/web.",
+      ),
+      ...ratchetViolations(
+        sourceCoverageBaseline(baselineRoot),
+        coverageFindings,
+        "Package delivers Tailwind classes without @source coverage in this app — add an @source entry for both install layouts (pattern: existing bundled-features entries).",
+      ),
+      ...publishedViolations,
     ],
   };
 }
@@ -622,7 +561,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.includes("--write-baseline")) {
     const project = buildSharedProject([guard]);
-    const { findings } = scan(filesForGuard(project, guard), resolveRepoRoots());
+    const findings = scan(filesForGuard(project, guard), resolveRepoRoots());
     tailwindScanSurfaceBaseline(BASELINE_ROOT).write(baselineCounts(findings));
     sourceCoverageBaseline(BASELINE_ROOT).write(
       sourceCoverageBaselineCounts(scanSourceCoverage(resolveRepoRoots())),

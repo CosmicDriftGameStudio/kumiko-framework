@@ -90,12 +90,9 @@ function germanCommentSite(
 }
 
 export function scanGermanComments(fullText: string, file: string): Site[] {
-  const sites: Site[] = [];
-  for (const comment of scanCommentTrivia(fullText)) {
-    const site = germanCommentSite(fullText, file, comment.start, comment.text);
-    if (site) sites.push(site);
-  }
-  return sites;
+  return scanCommentTrivia(fullText).flatMap(
+    (comment) => germanCommentSite(fullText, file, comment.start, comment.text) ?? [],
+  );
 }
 
 // `--unified=0` hunks carry only changed lines, so `+newStart,newLines` alone
@@ -152,16 +149,18 @@ function gitOrFail(args: readonly string[], cwd: string, message: string): strin
 
 const REWRITE_HINT = `Translate new German comments to English (why, not what), or if deliberate:\n    // ${IGNORE_TAG} <reason>`;
 
+function gitPaths(args: readonly string[], cwd: string, message: string): string[] {
+  return gitOrFail(args, cwd, message).split("\0").filter(Boolean);
+}
+
 // A path-limited diff cannot pair a rename, so every comment of a moved file would read as added.
 function readRenamedFrom(gitToplevel: string, mergeBase: string): Map<string, readonly string[]> {
   const renamedFrom = new Map<string, readonly string[]>();
-  const fields = gitOrFail(
+  const fields = gitPaths(
     ["diff", "--name-status", "-z", "-M", "--diff-filter=R", mergeBase, "HEAD"],
     gitToplevel,
     "Touched mode: git diff --name-status failed. Check the git error below.",
-  )
-    .split("\0")
-    .filter(Boolean);
+  );
   for (let i = 0; i + 2 < fields.length; i += 3) {
     const [, oldPath, newPath] = fields.slice(i, i + 3);
     if (oldPath !== undefined && newPath !== undefined) renamedFrom.set(newPath, [oldPath]);
@@ -169,11 +168,7 @@ function readRenamedFrom(gitToplevel: string, mergeBase: string): Map<string, re
   return renamedFrom;
 }
 
-function runTouchedMode(
-  argv: readonly string[],
-  root: string,
-  repoLocalScannedFiles: ReadonlySet<string>,
-): number {
+function baseRefFrom(argv: readonly string[]): string {
   const baseArg = argv.find((arg) => arg.startsWith(BASE_FLAG_PREFIX));
   const baseRef = baseArg ? baseArg.slice(BASE_FLAG_PREFIX.length) : "origin/main";
   if (baseRef.startsWith("-")) {
@@ -181,13 +176,11 @@ function runTouchedMode(
       `--base must not start with "-" (${baseRef}): it would be read as a git option, not a ref. Pass a ref name such as origin/main.`,
     );
   }
+  return baseRef;
+}
 
-  // No repo-local file scanned at all must not read as clean (vacuous pass).
-  if (repoLocalScannedFiles.size === 0) {
-    console.log("  Touched mode: 0 repo-local files scanned — not applicable, no failure.");
-    return 0;
-  }
-
+// The commits being pushed: `mergeBase..HEAD`.
+function readPushedRange(baseRef: string, root: string) {
   const gitToplevel = gitOrFail(
     ["rev-parse", "--show-toplevel"],
     root,
@@ -198,56 +191,78 @@ function runTouchedMode(
     gitToplevel,
     `Touched mode: git merge-base ${baseRef} HEAD failed — is ${baseRef} known locally? On shallow checkouts fetch the full history or the ref.`,
   ).trim();
-  // -z: NUL-terminated and unquoted, so non-ASCII paths still match the lookup below.
-  const touchedFiles = gitOrFail(
+  // -z: NUL-terminated and unquoted, so non-ASCII paths still match the scanned set.
+  const touchedFiles = gitPaths(
     ["diff", "--name-only", "-z", "--diff-filter=ACMR", mergeBase, "HEAD"],
     gitToplevel,
     "Touched mode: git diff --name-only failed. Check the git error below and that the base ref is reachable.",
-  )
-    .split("\0")
-    .filter(Boolean);
+  );
+  return {
+    gitToplevel,
+    mergeBase,
+    touchedFiles,
+    renamedFrom: readRenamedFrom(gitToplevel, mergeBase),
+  };
+}
 
-  const renamedFrom = readRenamedFrom(gitToplevel, mergeBase);
+// Contents come from HEAD, not the working tree, so line numbers match the range's diff.
+function addedGermanSites(
+  range: ReturnType<typeof readPushedRange>,
+  file: string,
+  rootRelFile: string,
+): Site[] {
+  // --literal-pathspecs: filenames with glob magic must match themselves.
+  const headContent = gitOrFail(
+    ["--literal-pathspecs", "show", `HEAD:${file}`],
+    range.gitToplevel,
+    `Touched mode: git show HEAD:${file} failed. Check the git error below.`,
+  );
+  const candidates = scanGermanComments(headContent, rootRelFile);
+  if (candidates.length === 0) return [];
+  const diffText = gitOrFail(
+    [
+      "--literal-pathspecs",
+      "diff",
+      "-M",
+      "--unified=0",
+      range.mergeBase,
+      "HEAD",
+      "--",
+      file,
+      ...(range.renamedFrom.get(file) ?? []),
+    ],
+    range.gitToplevel,
+    `Touched mode: git diff --unified=0 failed for ${file}. Check the git error below.`,
+  );
+  return sitesTouchedByAddedLines(candidates, parseAddedLineRanges(diffText));
+}
 
-  // The commits being pushed are checked, not the working tree: contents come from
-  // HEAD so line numbers match the `mergeBase..HEAD` diff. Scan scope is keyed
-  // relative to root, git output relative to the toplevel.
+function runTouchedMode(
+  argv: readonly string[],
+  root: string,
+  repoLocalScannedFiles: ReadonlySet<string>,
+): number {
+  const baseRef = baseRefFrom(argv);
+
+  // No repo-local file scanned at all must not read as clean (vacuous pass).
+  if (repoLocalScannedFiles.size === 0) {
+    console.log("  Touched mode: 0 repo-local files scanned — not applicable, no failure.");
+    return 0;
+  }
+
+  const range = readPushedRange(baseRef, root);
   const violations: Array<{ file: string; sites: Site[] }> = [];
-  for (const file of touchedFiles) {
-    const rootRelFile = path.relative(root, path.resolve(gitToplevel, file));
+  for (const file of range.touchedFiles) {
+    // Scan scope is keyed relative to root, git output relative to the toplevel.
+    const rootRelFile = path.relative(root, path.resolve(range.gitToplevel, file));
     if (!repoLocalScannedFiles.has(rootRelFile)) continue;
-    // --literal-pathspecs: filenames with glob magic must match themselves.
-    const headContent = gitOrFail(
-      ["--literal-pathspecs", "show", `HEAD:${file}`],
-      gitToplevel,
-      `Touched mode: git show HEAD:${file} failed. Check the git error below.`,
-    );
-    const candidates = scanGermanComments(headContent, rootRelFile);
-    if (candidates.length === 0) continue;
-    const addedLines = parseAddedLineRanges(
-      gitOrFail(
-        [
-          "--literal-pathspecs",
-          "diff",
-          "-M",
-          "--unified=0",
-          mergeBase,
-          "HEAD",
-          "--",
-          file,
-          ...(renamedFrom.get(file) ?? []),
-        ],
-        gitToplevel,
-        `Touched mode: git diff --unified=0 failed for ${file}. Check the git error below.`,
-      ),
-    );
-    const touchedSites = sitesTouchedByAddedLines(candidates, addedLines);
-    if (touchedSites.length > 0) violations.push({ file: rootRelFile, sites: touchedSites });
+    const sites = addedGermanSites(range, file, rootRelFile);
+    if (sites.length > 0) violations.push({ file: rootRelFile, sites });
   }
 
   if (violations.length === 0) {
     console.log(
-      `  ✓ Touched mode: no new German comments in ${touchedFiles.length} changed file(s) since ${baseRef}.`,
+      `  ✓ Touched mode: no new German comments in ${range.touchedFiles.length} changed file(s) since ${baseRef}.`,
     );
     return 0;
   }
@@ -399,6 +414,34 @@ function runBaselineMode(all: readonly Site[], argv: readonly string[], root: st
   return 0;
 }
 
+function scanRepo(root: string) {
+  const all: Site[] = [];
+  let scanned = 0;
+  const repoLocalScanned = new Set<string>();
+  for (const absPath of scanFiles(SCAN, resolveRepoRoots(root))) {
+    if (EXCLUDE.test(absPath)) continue;
+    scanned++;
+    const file = path.relative(root, absPath);
+    if (isLocalFinding({ file })) repoLocalScanned.add(file);
+    all.push(...scanGermanComments(readFileSync(absPath, "utf-8"), file));
+  }
+
+  // Zero scanned files must not read as a clean pass (misresolved root, empty scope).
+  if (scanned === 0) {
+    throw new CommentLangFailure(
+      "Scanned 0 files — repo root or scan scope did not resolve. Run it from inside a repo checkout whose kumiko.json declares the source roots.",
+    );
+  }
+  return { all, scanned, repoLocalScanned };
+}
+
+function printSiteList(all: readonly Site[]): void {
+  for (const site of all.slice(0, LIST_LIMIT)) {
+    console.log(`  ${site.file}:${site.line}  ${site.snippet}`);
+  }
+  if (all.length > LIST_LIMIT) console.log(`  ... (${all.length - LIST_LIMIT} more)`);
+}
+
 // `cwd` resolves the repo to scan and the baseline path; KUMIKO_PUSH_REPO_ROOT
 // overrides it because the pre-push hook cds into the parent workspace first.
 export function runCommentLangCli(
@@ -417,34 +460,14 @@ export function runCommentLangCli(
   const root = pushRoot && existsSync(pushRoot) ? pushRoot : cwd;
 
   try {
-    const all: Site[] = [];
-    let scanned = 0;
-    const repoLocalScanned = new Set<string>();
-    for (const absPath of scanFiles(SCAN, resolveRepoRoots(root))) {
-      if (EXCLUDE.test(absPath)) continue;
-      scanned++;
-      const file = path.relative(root, absPath);
-      if (isLocalFinding({ file })) repoLocalScanned.add(file);
-      all.push(...scanGermanComments(readFileSync(absPath, "utf-8"), file));
-    }
-
-    // Zero scanned files must not read as a clean pass (misresolved root, empty scope).
-    if (scanned === 0) {
-      throw new CommentLangFailure(
-        "Scanned 0 files — repo root or scan scope did not resolve. Run it from inside a repo checkout whose kumiko.json declares the source roots.",
-      );
-    }
-
+    const { all, scanned, repoLocalScanned } = scanRepo(root);
     console.log(
       `Comment-Language Audit: ${scanned} files checked, ${all.length} German comment(s) found.`,
     );
 
     if (argv.includes("--touched")) return runTouchedMode(argv, root, repoLocalScanned);
     if (argv.includes("--list")) {
-      for (const site of all.slice(0, LIST_LIMIT)) {
-        console.log(`  ${site.file}:${site.line}  ${site.snippet}`);
-      }
-      if (all.length > LIST_LIMIT) console.log(`  ... (${all.length - LIST_LIMIT} more)`);
+      printSiteList(all);
       return 0;
     }
     return runBaselineMode(all, argv, root);

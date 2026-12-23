@@ -12,11 +12,11 @@
  * kumiko.json manifest instead of hardcoded repo-kind globs.
  */
 
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, relative as pathRelative, resolve, sep } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { relative as pathRelative, resolve, sep } from "node:path";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { Project, type SourceFile } from "ts-morph";
-import { type BaselineRegression, compareToBaseline, findRepoRootFor } from "./baseline-compare";
+import { findRepoRootFor } from "./baseline-compare";
 import { resetIgnoreTagUses } from "./ignore-tag";
 import {
   explainRepoRoots,
@@ -127,28 +127,24 @@ export function buildSharedProject(
   roots: readonly RepoRoot[] = resolveRepoRoots(),
 ): Project {
   const tsConfigFilePath = frameworkTsConfigPath();
-  const project =
-    tsConfigFilePath !== undefined
-      ? new Project({
-          tsConfigFilePath,
-          skipAddingFilesFromTsConfig: true,
-          skipFileDependencyResolution: true,
-        })
-      : new Project({ skipAddingFilesFromTsConfig: true, skipFileDependencyResolution: true });
+  const project = new Project({
+    ...(tsConfigFilePath !== undefined && { tsConfigFilePath }),
+    skipAddingFilesFromTsConfig: true,
+    skipFileDependencyResolution: true,
+  });
   // A single guard's undecidable scan must not crash the whole shared
   // project (this runs outside runGuards' per-guard try/catch) — swallow
   // here so runGuards' own scan(guard, roots) call fails just that guard.
-  const union = [
-    ...new Set(
-      guards.flatMap((guard) => {
-        try {
-          return scanFiles(guard.scan, roots, scanOptionsFor(guard));
-        } catch {
-          return [];
-        }
-      }),
-    ),
-  ].filter((path) => roots.some((root) => !isOutsideRepoRoot(path, root.absPath)));
+  const filesOrNone = (guard: AstGuard): readonly string[] => {
+    try {
+      return scanFiles(guard.scan, roots, scanOptionsFor(guard));
+    } catch {
+      return [];
+    }
+  };
+  const union = [...new Set(guards.flatMap(filesOrNone))].filter((path) =>
+    roots.some((root) => !isOutsideRepoRoot(path, root.absPath)),
+  );
   // Exact paths, never re-glob: filenames like `[id].tsx` are literal here.
   for (const path of union) project.addSourceFileAtPath(path);
   return project;
@@ -172,11 +168,7 @@ export function relFromRepoRoot(
   if (matched) {
     return pathRelative(matched.absPath, filePath);
   }
-  const marker = filePath.includes("packages/")
-    ? "packages/"
-    : filePath.includes("samples/")
-      ? "samples/"
-      : undefined;
+  const marker = ["packages/", "samples/"].find((segment) => filePath.includes(segment));
   if (marker === undefined) {
     throw new Error(
       `relFromRepoRoot: cannot classify path (no repo root / packages|samples marker): ${filePath}`,
@@ -198,139 +190,6 @@ export function isAllowlisted(relPath: string, allowlist: readonly RegExp[]): bo
 // refactor locally while CI (no sibling checked out there) never sees it.
 export function isLocalFinding<T extends { readonly file: string }>(item: T): boolean {
   return !item.file.startsWith("../");
-}
-
-// No generated/total fields: parallel PRs that freeze different files must not collide on them.
-// Older files that still carry them load fine, the extra fields are ignored.
-type BaselinePayload = {
-  readonly format: number;
-  readonly perFile: Record<string, number>;
-};
-
-export function baselineRatchet(args: {
-  readonly file: string;
-  readonly formatVersion: number;
-  readonly unit: string;
-}): {
-  write(current: Readonly<Record<string, number>>): void;
-  check(
-    current: Readonly<Record<string, number>>,
-    remediation: string,
-    opts?: {
-      readonly formatDriftRemediation?: string;
-      readonly resolveLine?: (file: string) => number;
-      // No console output; the violations are the same as in a normal run.
-      readonly silent?: boolean;
-    },
-  ): GuardViolation[];
-  handleCli(current: Readonly<Record<string, number>>): boolean;
-} {
-  const write = (current: Readonly<Record<string, number>>): void => {
-    const perFile = Object.fromEntries(
-      Object.entries(current).sort(([a], [b]) => a.localeCompare(b)),
-    );
-    const total = Object.values(perFile).reduce((sum, count) => sum + count, 0);
-    const payload: BaselinePayload = { format: args.formatVersion, perFile };
-    writeFileSync(args.file, `${JSON.stringify(payload, null, 2)}\n`);
-    console.log(`  Baseline written: ${args.file} (total ${total})`);
-  };
-  const regressionViolations = (
-    regressions: readonly BaselineRegression[],
-    message: (regression: BaselineRegression) => string,
-    resolveLine: ((file: string) => number) | undefined,
-    kind: "headroom" | "regression" = "regression",
-  ): GuardViolation[] =>
-    regressions.map((regression) => ({
-      file: regression.file,
-      line: resolveLine?.(regression.file) ?? 1,
-      message: message(regression),
-      kind,
-    }));
-  const baselineProblem = (message: string): GuardViolation[] => [
-    { file: args.file, line: 1, message },
-  ];
-  const driftMessage = (raw: Partial<BaselinePayload>, driftHint: string): string | undefined => {
-    if (raw.format !== args.formatVersion) {
-      return `Baseline format drift: expected format=${args.formatVersion}, read format=${raw.format ?? "<missing>"}. ${driftHint}`;
-    }
-    if (typeof raw.perFile !== "object" || raw.perFile === null) {
-      return `Baseline file has no valid "perFile" object. ${driftHint}`;
-    }
-    return undefined;
-  };
-  const checkMissingBaseline = (
-    current: Readonly<Record<string, number>>,
-    remediation: string,
-    resolveLine: ((file: string) => number) | undefined,
-  ): GuardViolation[] =>
-    regressionViolations(
-      compareToBaseline(current, {}).regressions,
-      (regression) =>
-        `${args.unit} without a baseline file (${args.file}): ${regression.current} not frozen. Freeze the current state once with \`--write-baseline\`. ${remediation}`,
-      resolveLine,
-    );
-  const check = (
-    current: Readonly<Record<string, number>>,
-    remediation: string,
-    opts?: {
-      readonly formatDriftRemediation?: string;
-      readonly resolveLine?: (file: string) => number;
-      // No console output; the violations are the same as in a normal run.
-      readonly silent?: boolean;
-    },
-  ): GuardViolation[] => {
-    if (!existsSync(args.file)) {
-      return checkMissingBaseline(current, remediation, opts?.resolveLine);
-    }
-    const driftHint = opts?.formatDriftRemediation ?? remediation;
-    let raw: Partial<BaselinePayload>;
-    try {
-      raw = JSON.parse(readFileSync(args.file, "utf-8"));
-    } catch (e) {
-      return baselineProblem(
-        `Baseline file unreadable (broken JSON, merge marker, aborted write): ${e instanceof Error ? e.message : String(e)}. ${driftHint}`,
-      );
-    }
-    const drift = driftMessage(raw, driftHint);
-    if (drift !== undefined) return baselineProblem(drift);
-    const baseline = raw as BaselinePayload;
-    const { regressions, reductions } = compareToBaseline(current, baseline.perFile);
-    const violations = [
-      ...regressionViolations(
-        regressions,
-        (regression) =>
-          `${args.unit} over baseline: baseline=${regression.baseline} current=${regression.current} (+${regression.current - regression.baseline}). ${remediation}`,
-        opts?.resolveLine,
-      ),
-      ...regressionViolations(
-        reductions,
-        (reduction) =>
-          `${args.unit} under baseline: baseline=${reduction.baseline} current=${reduction.current}. The baseline ${basename(args.file)} has headroom that would let new findings in unnoticed; tighten it with \`--write-baseline\` and commit it.`,
-        opts?.resolveLine,
-        "headroom",
-      ),
-    ];
-    if (violations.length === 0 && !opts?.silent) {
-      const frozen = Object.values(baseline.perFile).reduce((sum, count) => sum + count, 0);
-      const total = Object.values(current).reduce((sum, count) => sum + count, 0);
-      console.log(`  ✓ Baseline (${frozen}) — current ${total}`);
-    }
-    return violations;
-  };
-
-  const handleCli = (current: Readonly<Record<string, number>>): boolean => {
-    const cliArgs = process.argv.slice(2);
-    if (cliArgs.includes("--write-baseline")) {
-      write(current);
-      return true;
-    }
-    if (cliArgs.includes("--no-baseline")) {
-      console.log("  Baseline comparison skipped (--no-baseline).");
-      return true;
-    }
-    return false;
-  };
-  return { write, check, handleCli };
 }
 
 export type RunResult = {
@@ -390,6 +249,14 @@ function errorText(e: unknown): string {
   return e instanceof Error ? (e.stack ?? e.message) : String(e);
 }
 
+function msSince(start: number): number {
+  return Math.round(performance.now() - start);
+}
+
+function scanGuardRoots(guard: AstGuard, roots: readonly RepoRoot[]): readonly RootScan[] {
+  return scanRoots(guard.scan, roots, scanOptionsFor(guard));
+}
+
 function applySecurityBaselineFor(
   guard: AstGuard,
   outcome: GuardOutcome,
@@ -398,51 +265,48 @@ function applySecurityBaselineFor(
 ): ReturnType<typeof applySecurityBaseline> | undefined {
   // Security guards get no skip flag: every finding must clear the baseline.
   if (!isSecurityGuard(guard)) return undefined;
+  const loadFromRepo = (repo: string): SecurityBaselineLoad => {
+    const root = roots.find((r) => r.name === repo);
+    return loadSecurityBaseline(repo, root?.absPath ?? process.cwd());
+  };
   return applySecurityBaseline({
     guardName: guard.name,
     violations: outcome.violations,
     roots,
     cwd: process.cwd(),
-    load:
-      deps.securityBaseline ??
-      ((repo) => {
-        const root = roots.find((r) => r.name === repo);
-        return loadSecurityBaseline(repo, root?.absPath ?? process.cwd());
-      }),
+    load: deps.securityBaseline ?? loadFromRepo,
     strict: deps.strictSecurityBaseline === true,
   });
 }
 
 function runOneGuard(
   guard: AstGuard,
-  project: Project,
-  roots: readonly RepoRoot[],
-  scan: (guard: AstGuard, roots: readonly RepoRoot[]) => readonly RootScan[],
-  deps: RunGuardsDeps,
+  run: {
+    readonly project: Project;
+    readonly roots: readonly RepoRoot[];
+    readonly deps: RunGuardsDeps;
+  },
   start: number,
 ): { readonly result: RunResult; readonly files: readonly SourceFile[] } {
-  const scans = scan(guard, roots);
+  const { project, roots, deps } = run;
+  const scans = (deps.scan ?? scanGuardRoots)(guard, roots);
   const paths = [...new Set(scans.flatMap((s) => s.files))].sort(compareByCodepoint);
   const files = paths.map((p) => project.getSourceFile(p) ?? project.addSourceFileAtPath(p));
   const outcome = guard.run(files, roots);
   const securityResult = applySecurityBaselineFor(guard, outcome, roots, deps);
-  const effectiveOutcome: GuardOutcome = securityResult
-    ? { violations: securityResult.blocking }
-    : outcome;
+  const effectiveOutcome = securityResult ? { violations: securityResult.blocking } : outcome;
   const { violatingRoots } = checkRootFloor(guard, scans);
   const notApplicable = scans.length === 0;
+  let skipReason: RunResult["skipReason"];
+  if (notApplicable) skipReason = roots.length === 0 ? "repos-missing" : "outside-kinds";
   const result: RunResult = {
     name: guard.name,
     ok: effectiveOutcome.violations.length === 0 && violatingRoots.length === 0,
-    ms: Math.round(performance.now() - start),
+    ms: msSince(start),
     outcome: effectiveOutcome,
     hint: guard.hint,
     notApplicable,
-    skipReason: notApplicable
-      ? roots.length === 0
-        ? "repos-missing"
-        : "outside-kinds"
-      : undefined,
+    skipReason,
     scanKinds: notApplicable ? guard.scan.kinds : undefined,
     matchedFiles: files.length,
     violatingRoots: violatingRoots.length > 0 ? violatingRoots : undefined,
@@ -450,6 +314,19 @@ function runOneGuard(
     security: securityResult !== undefined ? true : undefined,
   };
   return { result, files };
+}
+
+function unusedIgnoreTagsResult(checkedTags: readonly CheckedIgnoreTag[]): RunResult {
+  const start = performance.now();
+  const violations = unusedIgnoreTagViolations(checkedTags);
+  return {
+    name: UNUSED_IGNORE_TAGS_CHECK,
+    ok: violations.length === 0,
+    ms: msSince(start),
+    outcome: { violations },
+    hint: "Delete markers that suppress nothing: a kumiko-lint-ignore marker only belongs where its guard would report a finding.",
+    matchedFiles: new Set(checkedTags.flatMap((c) => c.files)).size,
+  };
 }
 
 // `project` is injectable so the run/catch wiring can be unit-tested with an
@@ -461,40 +338,22 @@ export function runGuards(
   deps: RunGuardsDeps = {},
 ): RunResult[] {
   const results: RunResult[] = [];
-  const scan =
-    deps.scan ??
-    ((guard: AstGuard, roots: readonly RepoRoot[]) =>
-      scanRoots(guard.scan, roots, scanOptionsFor(guard)));
-  const roots = deps.roots ?? resolveRepoRoots();
+  const run = { project, roots: deps.roots ?? resolveRepoRoots(), deps };
   resetIgnoreTagUses();
   const checkedTags: CheckedIgnoreTag[] = [];
 
   for (const guard of guards) {
     const start = performance.now();
     try {
-      const { result, files } = runOneGuard(guard, project, roots, scan, deps, start);
+      const { result, files } = runOneGuard(guard, run, start);
       results.push(result);
       if (guard.ignoreTag !== undefined) checkedTags.push({ tag: guard.ignoreTag, files });
     } catch (e) {
-      results.push({
-        name: guard.name,
-        ok: false,
-        ms: Math.round(performance.now() - start),
-        error: errorText(e),
-      });
+      results.push({ name: guard.name, ok: false, ms: msSince(start), error: errorText(e) });
     }
   }
   if (guards.some((g) => g.ignoreTag !== undefined)) {
-    const start = performance.now();
-    const violations = unusedIgnoreTagViolations(checkedTags);
-    results.push({
-      name: UNUSED_IGNORE_TAGS_CHECK,
-      ok: violations.length === 0,
-      ms: Math.round(performance.now() - start),
-      outcome: { violations },
-      hint: "Delete markers that suppress nothing: a kumiko-lint-ignore marker only belongs where its guard would report a finding.",
-      matchedFiles: new Set(checkedTags.flatMap((c) => c.files)).size,
-    });
+    results.push(unusedIgnoreTagsResult(checkedTags));
   }
   return results;
 }
@@ -532,7 +391,7 @@ export async function runRepoChecks(
       results.push({
         name: check.name,
         ok: outcome.violations.length === 0 && !vacuous,
-        ms: Math.round(performance.now() - start),
+        ms: msSince(start),
         outcome: { violations: outcome.violations },
         warnings: outcome.warnings,
         hint: check.hint,
@@ -541,12 +400,7 @@ export async function runRepoChecks(
         message: vacuous ? VACUOUS_MESSAGE : undefined,
       });
     } catch (e) {
-      results.push({
-        name: check.name,
-        ok: false,
-        ms: Math.round(performance.now() - start),
-        error: e instanceof Error ? (e.stack ?? e.message) : String(e),
-      });
+      results.push({ name: check.name, ok: false, ms: msSince(start), error: errorText(e) });
     }
   }
   return results;
@@ -576,10 +430,7 @@ export function explainGuards(
   project: Project,
   deps: ExplainGuardsDeps = {},
 ): string[] {
-  const scan =
-    deps.scan ??
-    ((guard: AstGuard, roots: readonly RepoRoot[]) =>
-      scanRoots(guard.scan, roots, scanOptionsFor(guard)));
+  const scan = deps.scan ?? scanGuardRoots;
   const { roots } = deps.resolution ?? explainRepoRoots();
   const lines = [
     `Repo: ${roots[0]?.root.absPath ?? "— none found (no package.json with kumiko.json/src layout above cwd)"}`,
@@ -612,12 +463,9 @@ function guardKitVersion(): string {
   // The version only decorates the banner; it must never abort a guard run.
   try {
     const pkg: unknown = JSON.parse(readFileSync(pkgPath, "utf-8"));
-    return typeof pkg === "object" &&
-      pkg !== null &&
-      "version" in pkg &&
-      typeof pkg.version === "string"
-      ? pkg.version
-      : "unknown";
+    const version =
+      typeof pkg === "object" && pkg !== null && "version" in pkg ? pkg.version : undefined;
+    return typeof version === "string" ? version : "unknown";
   } catch {
     return "unknown";
   }
@@ -768,19 +616,22 @@ export function classifyRun(args: {
   return { notApplicable, vacuous };
 }
 
+// Not applicable does not mean checked — that must stay visible,
+// otherwise a standalone run reads like a complete one.
+function scopeNote(r: RunResult): string {
+  if (!r.notApplicable) return ` (${r.matchedFiles ?? 0} files)`;
+  if (r.skipReason === "outside-kinds") {
+    return ` — skipped, repo kind outside guard kinds (${(r.scanKinds ?? []).join(", ")})`;
+  }
+  return " — skipped, target repos not in checkout";
+}
+
 function printPassedResult(r: RunResult): void {
-  // Not applicable does not mean checked — that must stay visible,
-  // otherwise a standalone run reads like a complete one.
-  const scope = r.notApplicable
-    ? r.skipReason === "outside-kinds"
-      ? ` — skipped, repo kind outside guard kinds (${(r.scanKinds ?? []).join(", ")})`
-      : " — skipped, target repos not in checkout"
-    : ` (${r.matchedFiles ?? 0} files)`;
   const frozen =
     r.frozenFindings && r.frozenFindings > 0
       ? ` — ${r.frozenFindings} frozen security findings (baseline)`
       : "";
-  console.log(`  ✓ ${r.name} (${r.ms}ms)${scope}${frozen}`);
+  console.log(`  ✓ ${r.name} (${r.ms}ms)${scopeNote(r)}${frozen}`);
   for (const w of r.warnings ?? []) {
     console.log(`    ! ${w.file}:${w.line}  ${w.message}`);
   }

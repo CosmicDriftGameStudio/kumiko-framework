@@ -75,6 +75,21 @@ export function isDeclaredInstall(installedVersion: string, declaredSpec: string
   return Bun.semver.satisfies(installedVersion, declaredSpec);
 }
 
+function instancesToKeep<T extends NameAndVersion>(
+  group: readonly T[],
+  specs: readonly string[],
+  override: string | undefined,
+): readonly T[] {
+  const matching = group.filter((pkg) =>
+    specs.some((spec) => isDeclaredInstall(pkg.version, spec)),
+  );
+  if (matching.length > 0) return matching;
+  // A root `overrides` block can pin a direct dependency outside its declared range; keep the instances matching the pin, or all of them (fail-safe) if there is no pin or nothing satisfies it.
+  const pinned =
+    override === undefined ? [] : group.filter((pkg) => isDeclaredInstall(pkg.version, override));
+  return pinned.length > 0 ? pinned : group;
+}
+
 export function selectDirectInstalledPackages<T extends NameAndVersion>(
   installed: readonly T[],
   declaredSpecs: ReadonlyMap<string, readonly string[]>,
@@ -88,23 +103,11 @@ export function selectDirectInstalledPackages<T extends NameAndVersion>(
     else byName.set(pkg.name, [pkg]);
   }
 
-  const keep = new Set<T>();
-  for (const [name, group] of byName) {
-    const specs = declaredSpecs.get(name) ?? [];
-    const matching = group.filter((pkg) =>
-      specs.some((spec) => isDeclaredInstall(pkg.version, spec)),
-    );
-    if (matching.length > 0) {
-      for (const pkg of matching) keep.add(pkg);
-      continue;
-    }
-    // A root `overrides` block can pin a direct dependency outside its declared range; keep the instances matching the pin, or all of them (fail-safe) if there is no pin or nothing satisfies it.
-    const override = overrides.get(name);
-    const pinned =
-      override === undefined ? [] : group.filter((pkg) => isDeclaredInstall(pkg.version, override));
-    for (const pkg of pinned.length > 0 ? pinned : group) keep.add(pkg);
-  }
-
+  const keep = new Set(
+    [...byName].flatMap(([name, group]) =>
+      instancesToKeep(group, declaredSpecs.get(name) ?? [], overrides.get(name)),
+    ),
+  );
   return installed.filter((pkg) => keep.has(pkg));
 }
 

@@ -37,23 +37,26 @@ type ResolvedEntry = {
   readonly sourceFile: SourceFile;
 };
 
+function fieldOf(value: unknown, key: string): unknown {
+  return isRecord(value) ? value[key] : undefined;
+}
+
 function resolveEntry(repoRoot: string, project: Project, entry: ApiEntry): ResolvedEntry {
   const packageJsonRel = `${entry.packageDir}/package.json`;
   const parsed = parseJsonFile(
     packageJsonRel,
     readFileSync(join(repoRoot, packageJsonRel), "utf-8"),
   );
-  const name = isRecord(parsed) ? parsed["name"] : undefined;
-  const exportsField = isRecord(parsed) ? parsed["exports"] : undefined;
-  const target = isRecord(exportsField) ? exportsField[entry.subpath] : undefined;
-  const typesPath = isRecord(target) ? target["types"] : undefined;
+  const name = fieldOf(parsed, "name");
+  const typesPath = fieldOf(fieldOf(fieldOf(parsed, "exports"), entry.subpath), "types");
   if (typeof name !== "string" || typeof typesPath !== "string") {
     throw new Error(`${packageJsonRel}: needs a name and exports["${entry.subpath}"].types`);
   }
   const sourceRel = join(entry.packageDir, typesPath).split(sep).join("/");
-  const slug = `${name.replace(PACKAGE_SCOPE_PREFIX, "")}-${entry.subpath.replace(/^\.\//, "").replace(/\//g, "-")}`;
+  const subpath = entry.subpath.replace(/^\.\//, "");
+  const slug = `${name.replace(PACKAGE_SCOPE_PREFIX, "")}-${subpath.replace(/\//g, "-")}`;
   return {
-    importPath: `${name}/${entry.subpath.replace(/^\.\//, "")}`,
+    importPath: `${name}/${subpath}`,
     file: `api/${slug}.md`,
     sourceRel,
     sourceFile: project.addSourceFileAtPath(join(repoRoot, sourceRel)),
@@ -133,37 +136,82 @@ function isInsideInternalMember(node: Node): boolean {
 
 type ReferencedDeclaration = ApiTypeDeclaration | VariableDeclaration;
 
+function isReferencedDeclaration(node: Node): node is ReferencedDeclaration {
+  return isApiTypeDeclaration(node) || Node.isVariableDeclaration(node);
+}
+
+function referencedNameOf(reference: Node): Node | undefined {
+  if (Node.isTypeReference(reference)) return reference.getTypeName();
+  if (Node.isExpressionWithTypeArguments(reference)) return reference.getExpression();
+  return Node.isTypeQuery(reference) ? reference.getExprName() : undefined;
+}
+
 function referencedDeclarations(
   node: Node,
   isRepoSource: (file: SourceFile) => boolean,
 ): ReferencedDeclaration[] {
-  const found: ReferencedDeclaration[] = [];
-  for (const reference of referencedTypeNodes(node)) {
-    if (isInsideInternalMember(reference)) continue;
-    const nameNode = Node.isTypeReference(reference)
-      ? reference.getTypeName()
-      : Node.isExpressionWithTypeArguments(reference)
-        ? reference.getExpression()
-        : Node.isTypeQuery(reference)
-          ? reference.getExprName()
-          : undefined;
-    const symbol = nameNode?.getSymbol();
-    const target = symbol?.getAliasedSymbol() ?? symbol;
-    for (const declaration of target?.getDeclarations() ?? []) {
-      if (
-        (isApiTypeDeclaration(declaration) || Node.isVariableDeclaration(declaration)) &&
-        !isInternalApi(declaration) &&
-        isRepoSource(declaration.getSourceFile())
-      ) {
-        found.push(declaration);
-      }
-    }
-  }
-  return found;
+  return referencedTypeNodes(node)
+    .filter((reference) => !isInsideInternalMember(reference))
+    .flatMap((reference) => {
+      const symbol = referencedNameOf(reference)?.getSymbol();
+      const target = symbol?.getAliasedSymbol() ?? symbol;
+      return (target?.getDeclarations() ?? [])
+        .filter(isReferencedDeclaration)
+        .filter((found) => !isInternalApi(found) && isRepoSource(found.getSourceFile()));
+    });
 }
 
 function declarationName(node: ReferencedDeclaration): string {
   return node.getName() ?? "default";
+}
+
+type EntryApi = ResolvedEntry & { readonly exports: readonly ExportedApi[] };
+
+// A declaration exported by several entry points is documented in the first one.
+function documentingFiles(apis: readonly EntryApi[]): ReadonlyMap<Node, string> {
+  const documentedIn = new Map<Node, string>();
+  for (const api of apis) {
+    for (const { node } of api.exports) {
+      if (!documentedIn.has(node)) documentedIn.set(node, api.file);
+    }
+  }
+  return documentedIn;
+}
+
+function renderEntryFile(api: EntryApi, documentedIn: ReadonlyMap<Node, string>): string {
+  const own = api.exports.filter(({ node }) => documentedIn.get(node) === api.file);
+  const sections = EXPORT_GROUP_ORDER.flatMap((group) => {
+    const lines = own
+      .filter((exported) => exported.group === group)
+      .flatMap(({ name, node }) => renderApiDeclaration(name, node) ?? []);
+    return lines.length === 0 ? [] : [`## ${group}\n\n${codeBlock(lines)}`];
+  });
+  const elsewhere = api.exports.filter(({ node }) => documentedIn.get(node) !== api.file);
+  const ownerOf = (exported: ExportedApi): string => documentedIn.get(exported.node) ?? "";
+  for (const owner of [...new Set(elsewhere.map(ownerOf))].sort(compareCodepoint)) {
+    const names = elsewhere
+      .filter((exported) => ownerOf(exported) === owner)
+      .map((exported) => `\`${exported.name}\``);
+    sections.push(`Also exported here, documented in \`${owner}\`: ${names.join(", ")}`);
+  }
+  const body = `# ${api.importPath}\n\nImport from \`${api.importPath}\`. Types used here but not exported by any entry point are in \`${TYPES_FILE}\`.\n\n${sections.join("\n\n")}`;
+  return finishFile(api.sourceRel, body);
+}
+
+function referencedClosure(
+  documentedIn: ReadonlyMap<Node, string>,
+  isRepoSource: (file: SourceFile) => boolean,
+): ReadonlySet<ReferencedDeclaration> {
+  const referenced = new Set<ReferencedDeclaration>();
+  const pending: Node[] = [...documentedIn.keys()];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const declaration of referencedDeclarations(node, isRepoSource)) {
+      if (documentedIn.has(declaration) || referenced.has(declaration)) continue;
+      referenced.add(declaration);
+      pending.push(declaration);
+    }
+  }
+  return referenced;
 }
 
 export function renderApiDocs(repoRoot: string, project: Project): ReadonlyMap<string, string> {
@@ -177,73 +225,23 @@ export function renderApiDocs(repoRoot: string, project: Project): ReadonlyMap<s
   };
   const entries = API_ENTRIES.map((entry) => resolveEntry(repoRoot, project, entry));
   assertReExportsResolve(entries.map((entry) => entry.sourceFile));
+  const apis = entries.map((entry) => ({ ...entry, exports: publicExportsOf(entry.sourceFile) }));
+  const documentedIn = documentingFiles(apis);
 
-  const documentedIn = new Map<Node, string>();
-  const exportsByEntry = entries.map((entry) => publicExportsOf(entry.sourceFile));
-  entries.forEach((entry, index) => {
-    for (const exported of exportsByEntry[index] ?? []) {
-      if (!documentedIn.has(exported.node)) documentedIn.set(exported.node, entry.file);
-    }
-  });
-
-  const files = new Map<string, string>();
-  const pending: Node[] = [];
-  entries.forEach((entry, index) => {
-    const grouped = new Map<ExportGroup, string[]>(EXPORT_GROUP_ORDER.map((group) => [group, []]));
-    const elsewhere = new Map<string, string[]>();
-    for (const exported of exportsByEntry[index] ?? []) {
-      const owner = documentedIn.get(exported.node);
-      if (owner !== entry.file) {
-        const names = elsewhere.get(owner ?? "") ?? [];
-        names.push(`\`${exported.name}\``);
-        elsewhere.set(owner ?? "", names);
-        continue;
-      }
-      grouped
-        .get(exported.group)
-        ?.push(...(renderApiDeclaration(exported.name, exported.node) ?? []));
-      pending.push(exported.node);
-    }
-    const sections = EXPORT_GROUP_ORDER.flatMap((group) => {
-      const lines = grouped.get(group) ?? [];
-      return lines.length === 0 ? [] : [`## ${group}\n\n${codeBlock(lines)}`];
-    });
-    for (const [owner, names] of [...elsewhere].sort(([a], [b]) => compareCodepoint(a, b))) {
-      sections.push(`Also exported here, documented in \`${owner}\`: ${names.join(", ")}`);
-    }
-    const body = `# ${entry.importPath}\n\nImport from \`${entry.importPath}\`. Types used here but not exported by any entry point are in \`${TYPES_FILE}\`.\n\n${sections.join("\n\n")}`;
-    files.set(entry.file, finishFile(entry.sourceRel, body));
-  });
-
-  const referenced = new Set<ReferencedDeclaration>();
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (node === undefined) break;
-    for (const declaration of referencedDeclarations(node, isRepoSource)) {
-      if (documentedIn.has(declaration) || referenced.has(declaration)) continue;
-      referenced.add(declaration);
-      pending.push(declaration);
-    }
-  }
-  files.set(TYPES_FILE, renderReferencedTypes(repoRoot, referenced));
-  files.set(
-    "api.md",
-    renderApiIndex(
-      entries,
-      exportsByEntry.map((list) => list.length),
-    ),
-  );
+  const files = new Map(apis.map((api) => [api.file, renderEntryFile(api, documentedIn)]));
+  const referenced = referencedClosure(documentedIn, isRepoSource);
+  files.set(TYPES_FILE, renderReferencedTypes(realRoot, referenced));
+  files.set("api.md", renderApiIndex(apis));
   return files;
 }
 
 function renderReferencedTypes(
-  repoRoot: string,
+  realRoot: string,
   referenced: ReadonlySet<ReferencedDeclaration>,
 ): string {
-  const root = realpathSync(repoRoot);
   const byModule = new Map<string, ReferencedDeclaration[]>();
   for (const declaration of referenced) {
-    const moduleRel = relative(root, realFilePath(declaration.getSourceFile()))
+    const moduleRel = relative(realRoot, realFilePath(declaration.getSourceFile()))
       .split(sep)
       .join("/");
     const list = byModule.get(moduleRel) ?? [];
@@ -268,14 +266,11 @@ function renderReferencedTypes(
   );
 }
 
-function renderApiIndex(
-  entries: readonly ResolvedEntry[],
-  exportCounts: readonly number[],
-): string {
-  const rows = entries.map((entry, index) => [
-    `\`${entry.importPath}\``,
-    `\`${entry.file}\``,
-    String(exportCounts[index] ?? 0),
+function renderApiIndex(apis: readonly EntryApi[]): string {
+  const rows = apis.map((api) => [
+    `\`${api.importPath}\``,
+    `\`${api.file}\``,
+    String(api.exports.length),
   ]);
   const intro = [
     "Public signatures of the entry points an app imports, generated from their sources. Read these instead of `dist/*.d.ts`.",

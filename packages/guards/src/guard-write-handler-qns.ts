@@ -46,40 +46,40 @@ interface ManifestEntry {
   readonly known: Set<string>;
 }
 
+const MANIFEST_CANDIDATES = [
+  "feature-manifest.json",
+  "samples/apps/use-all-bundled/feature-manifest.json",
+];
+
+function readKnownQns(manifestPath: string): Set<string> {
+  try {
+    const raw = readFileSync(manifestPath, "utf-8");
+    const manifest = JSON.parse(raw) as {
+      readonly features?: ReadonlyArray<{
+        readonly writeHandlers?: readonly string[];
+      }>;
+    };
+    const known = new Set<string>();
+    for (const f of manifest.features || []) {
+      for (const qn of f.writeHandlers || []) known.add(qn);
+    }
+    return known;
+  } catch (err) {
+    console.warn(`[WARN] Manifest ${manifestPath} not readable: ${err}`);
+    return new Set();
+  }
+}
+
 function loadKnownQnsByRepo(roots: ReadonlyArray<RepoRoot>): Map<string, ManifestEntry[]> {
   const byRepo = new Map<string, ManifestEntry[]>();
-
-  const manifestCandidates = [
-    "feature-manifest.json",
-    "samples/apps/use-all-bundled/feature-manifest.json",
-  ];
-
   for (const repo of roots) {
-    const entries: ManifestEntry[] = [];
-    for (const rel of manifestCandidates) {
-      const manifestPath = path.join(repo.absPath, rel);
-      if (!existsSync(manifestPath)) continue;
-      try {
-        const raw = readFileSync(manifestPath, "utf-8");
-        const manifest = JSON.parse(raw) as {
-          readonly features?: ReadonlyArray<{
-            readonly writeHandlers?: readonly string[];
-          }>;
-        };
-        if (!manifest.features) continue;
-        const known = new Set<string>();
-        for (const f of manifest.features) {
-          if (f.writeHandlers) {
-            for (const qn of f.writeHandlers) known.add(qn);
-          }
-        }
-        if (known.size > 0) {
-          entries.push({ baseDir: path.dirname(manifestPath), known });
-        }
-      } catch (err) {
-        console.warn(`[WARN] Manifest ${manifestPath} not readable: ${err}`);
-      }
-    }
+    const entries = MANIFEST_CANDIDATES.map((rel) => path.join(repo.absPath, rel))
+      .filter((manifestPath) => existsSync(manifestPath))
+      .map((manifestPath) => ({
+        baseDir: path.dirname(manifestPath),
+        known: readKnownQns(manifestPath),
+      }))
+      .filter((entry) => entry.known.size > 0);
     if (entries.length > 0) byRepo.set(repo.absPath, entries);
   }
   return byRepo;
@@ -87,11 +87,9 @@ function loadKnownQnsByRepo(roots: ReadonlyArray<RepoRoot>): Map<string, Manifes
 
 /** Picks the manifest whose base directory is the longest prefix of `filePath`. */
 function findKnownQns(filePath: string, entries: ReadonlyArray<ManifestEntry>): Set<string> {
-  let best: ManifestEntry | undefined;
-  for (const entry of entries) {
-    if (filePath !== entry.baseDir && !filePath.startsWith(`${entry.baseDir}${path.sep}`)) continue;
-    if (!best || entry.baseDir.length > best.baseDir.length) best = entry;
-  }
+  const [best] = entries
+    .filter((e) => filePath === e.baseDir || filePath.startsWith(`${e.baseDir}${path.sep}`))
+    .sort((a, b) => b.baseDir.length - a.baseDir.length);
   return best?.known ?? new Set<string>();
 }
 
@@ -145,40 +143,44 @@ export function resolveWriteQnFromArg(node: Node): string | undefined {
 export function scanDispatcherWriteCalls(
   sf: SourceFile,
 ): Array<{ line: number; qn: string; snippet: string }> {
-  const hits: Array<{ line: number; qn: string; snippet: string }> = [];
-  for (const call of callExpressionsOf(sf)) {
-    const expr = call.getExpression();
-    const exprText = expr.getText();
+  return callExpressionsOf(sf).flatMap((call) => {
+    const exprText = call.getExpression().getText();
 
     // `dispatcher.write(...)` or any `<obj>.write(...)` (an aliased
     // dispatcher is not necessarily named "dispatcher").
     const isDispatcherCall = exprText === "dispatcher.write";
-    if (!isDispatcherCall && !exprText.endsWith(".write")) continue;
+    if (!isDispatcherCall && !exprText.endsWith(".write")) return [];
 
     // The first parameter must be a string literal — dynamic QNs (handler
     // constants, template literals) are not validated (they are either
     // type-safe or not checkable).
-    const args = call.getArguments();
-    const first = args[0];
-    if (!first) continue;
-
-    const qn = resolveWriteQnFromArg(first);
-    if (qn === undefined) continue;
+    const first = call.getArguments()[0];
+    const qn = first ? resolveWriteQnFromArg(first) : undefined;
+    if (qn === undefined) return [];
 
     // `.endsWith(".write")` also matches non-dispatcher writes:
     // `res.write(...)`, `stream.write(...)`, SSE `res.write("data: …")`.
     // Their argument is not a QN → it would otherwise be reported as an
     // "invalid QN format" false positive. Outside an explicit `dispatcher.write`
     // only check when the literal is a write QN (contains ":write:").
-    if (!isDispatcherCall && !qn.includes(":write:")) continue;
+    if (!isDispatcherCall && !qn.includes(":write:")) return [];
 
-    hits.push({
-      line: call.getStartLineNumber(),
-      qn,
-      snippet: call.getText().slice(0, 120),
-    });
+    return [{ line: call.getStartLineNumber(), qn, snippet: call.getText().slice(0, 120) }];
+  });
+}
+
+function qnProblem(qn: string, knownQns: ReadonlySet<string>): string | undefined {
+  // Stage 1: structural validation
+  if (!VALID_QN_RE.test(qn)) {
+    return `invalid QN format: "${qn}" — must match "<feature>:write:<handler>"`;
   }
-  return hits;
+  // Stage 2: match against the manifest (if present).
+  // The QN is normalized to kebab-case before the match, so that
+  // camelCase and kebab-case inputs are treated the same.
+  if (knownQns.size > 0 && !knownQns.has(toKebab(qn))) {
+    return `unknown write handler: "${qn}" — not found in feature-manifest.json`;
+  }
+  return undefined;
 }
 
 export const guard: AstGuard = {
@@ -188,45 +190,18 @@ export const guard: AstGuard = {
   run(files, roots: readonly RepoRoot[] = resolveRepoRoots()) {
     const knownQnsByRepo = loadKnownQnsByRepo(roots);
 
-    const violations: Array<{
-      file: string;
-      line: number;
-      message: string;
-    }> = [];
-
-    for (const sf of files) {
-      const filePath = sf.getFilePath();
-      if (EXCLUDE.test(filePath)) continue;
-
-      const repo = roots.find((r) => filePath.startsWith(`${r.absPath}${path.sep}`));
-      const knownQns = repo
-        ? findKnownQns(filePath, knownQnsByRepo.get(repo.absPath) ?? [])
-        : new Set<string>();
-
-      for (const hit of scanDispatcherWriteCalls(sf)) {
-        // Stufe 1: strukturelle Validierung
-        if (!VALID_QN_RE.test(hit.qn)) {
-          violations.push({
-            file: path.relative(ROOT, filePath),
-            line: hit.line,
-            message: `invalid QN format: "${hit.qn}" — must match "<feature>:write:<handler>"`,
-          });
-          continue;
-        }
-
-        // Stage 2: match against the manifest (if present).
-        // The QN is normalized to kebab-case before the match, so that
-        // camelCase and kebab-case inputs are treated the same.
-        const normalizedQn = toKebab(hit.qn);
-        if (knownQns.size > 0 && !knownQns.has(normalizedQn)) {
-          violations.push({
-            file: path.relative(ROOT, filePath),
-            line: hit.line,
-            message: `unknown write handler: "${hit.qn}" — not found in feature-manifest.json`,
-          });
-        }
-      }
-    }
+    const violations = files
+      .filter((sf) => !EXCLUDE.test(sf.getFilePath()))
+      .flatMap((sf) => {
+        const filePath = sf.getFilePath();
+        const repo = roots.find((r) => filePath.startsWith(`${r.absPath}${path.sep}`));
+        const knownQns = findKnownQns(filePath, knownQnsByRepo.get(repo?.absPath ?? "") ?? []);
+        return scanDispatcherWriteCalls(sf).flatMap((hit) => {
+          const message = qnProblem(hit.qn, knownQns);
+          if (message === undefined) return [];
+          return [{ file: path.relative(ROOT, filePath), line: hit.line, message }];
+        });
+      });
 
     // Info log when no manifest was loaded — not an error, but
     // the guard then runs with the structural check only.

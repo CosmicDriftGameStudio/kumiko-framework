@@ -212,13 +212,14 @@ function violatesImportRules(file: string, line: string): boolean {
 }
 
 function lineRuleNames(line: string): string[] {
-  const rules: string[] = [];
-  for (const pattern of FORBIDDEN_SYMBOLS) {
-    if (pattern.test(line)) rules.push("forbidden-symbol");
-  }
-  for (const jsxMatch of line.replace(DOUBLE_QUOTED_STRING, '""').matchAll(FORBIDDEN_JSX_TAG)) {
-    rules.push(`forbidden-jsx-tag (<${jsxMatch[2]}>)`);
-  }
+  const unquoted = line.replace(DOUBLE_QUOTED_STRING, '""');
+  const rules = [
+    ...FORBIDDEN_SYMBOLS.filter((pattern) => pattern.test(line)).map(() => "forbidden-symbol"),
+    ...Array.from(
+      unquoted.matchAll(FORBIDDEN_JSX_TAG),
+      (match) => `forbidden-jsx-tag (<${match[2]}>)`,
+    ),
+  ];
   if (HERMES_MISSING_ARRAY_METHODS.test(line)) {
     rules.push(
       "hermes-missing-array-method (ES2023 array method; use a spread copy with sort/reverse/splice, or find on a reversed copy)",
@@ -234,31 +235,26 @@ function lineRuleNames(line: string): string[] {
 
 export function findViolations(file: string, root: string, importRulesOnly = false): Violation[] {
   const text = fs.readFileSync(file, "utf-8");
-  const lines = text.split("\n");
-  const violations: Violation[] = [];
   const relativeFile = path.relative(root, file);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
+  return text.split("\n").flatMap((line, index) => {
     // Skip comments. Pure heuristic — multi-line block comments aren't
     // caught. Good enough for source that doesn't jsdoc-block-paste 'window.*' as prose.
     const trimmed = line.trim();
-    if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+    if (trimmed.startsWith("//") || trimmed.startsWith("*")) return [];
 
     const rules = violatesImportRules(file, line) ? ["forbidden-import"] : [];
     if (!importRulesOnly) rules.push(...lineRuleNames(line));
-    for (const rule of rules) {
-      violations.push({ file: relativeFile, line: i + 1, rule, excerpt: trimmed });
-    }
-  }
-  return violations;
+    return rules.map((rule) => ({
+      file: relativeFile,
+      line: index + 1,
+      rule,
+      excerpt: trimmed,
+    }));
+  });
 }
 
 function isImportRulesOnly(file: string): boolean {
-  return IMPORT_RULES_ONLY_DIRS.some((dir) =>
-    file.includes(
-      `${path.sep}packages${path.sep}renderer${path.sep}src${path.sep}${dir}${path.sep}`,
-    ),
-  );
+  return IMPORT_RULES_ONLY_DIRS.some((dir) => rendererSrcSubdir(file, dir) !== "");
 }
 
 export const check: RepoCheck = {
@@ -272,8 +268,7 @@ export const check: RepoCheck = {
     if (scanDirs.length === 0) {
       return { violations: [], matchedFiles: 0, notApplicable: true };
     }
-    const files: string[] = [];
-    for (const dir of scanDirs) files.push(...walk(dir, UNSCANNED_TOP_LEVEL_DIRS));
+    const files = scanDirs.flatMap((dir) => walk(dir, UNSCANNED_TOP_LEVEL_DIRS));
     const root = frameworkRoots[0]?.absPath ?? process.cwd();
     const violations = files.flatMap((file) =>
       findViolations(file, root, isImportRulesOnly(file)).map((v) => ({

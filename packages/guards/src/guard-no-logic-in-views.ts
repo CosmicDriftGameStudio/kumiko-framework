@@ -19,13 +19,7 @@ import {
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
-import {
-  type AstGuard,
-  type GuardViolation,
-  relativeToCwd,
-  runStandalone,
-  type ScanSpec,
-} from "./_lib/guard-kit";
+import { type AstGuard, relativeToCwd, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 import { hasIgnoreTag } from "./_lib/ignore-tag";
 
 const SCAN: ScanSpec = {
@@ -66,14 +60,13 @@ function isComponentName(name: string): boolean {
 // "decision" is the signal.
 function isPredicate(fn: Callable): boolean {
   const rt = fn.getReturnTypeNode();
-  if (rt?.getKind() === SyntaxKind.TypePredicate) return true;
-  if (rt?.getKind() === SyntaxKind.BooleanKeyword) return true;
   // No explicit `: boolean` — check the inferred return type instead,
   // otherwise unannotated predicates with a primitive method in the return
   // (e.g. `function isReady(d) { return d.name.trim().length > 0 }`) fall
   // through and get flagged as view logic incorrectly.
   if (rt === undefined) return fn.getReturnType().isBoolean();
-  return false;
+  const kind = rt.getKind();
+  return kind === SyntaxKind.TypePredicate || kind === SyntaxKind.BooleanKeyword;
 }
 
 // A call in the return distinguishes the delegator/computation (summarize →
@@ -111,19 +104,16 @@ function isViewLogic(name: string, fn: Callable): boolean {
 }
 
 function topLevelCallables(sf: SourceFile): { name: string; fn: Callable }[] {
-  const out: { name: string; fn: Callable }[] = [];
-  for (const fd of sf.getFunctions()) {
-    out.push({ name: fd.getName() ?? "", fn: fd });
-  }
-  for (const vs of sf.getVariableStatements()) {
-    for (const decl of vs.getDeclarations()) {
+  const functions = sf.getFunctions().map((fn) => ({ name: fn.getName() ?? "", fn }));
+  const constants = sf
+    .getVariableStatements()
+    .flatMap((statement) => statement.getDeclarations())
+    .flatMap((decl) => {
       const init = decl.getInitializer();
-      if (init !== undefined && (Node.isArrowFunction(init) || Node.isFunctionExpression(init))) {
-        out.push({ name: decl.getName(), fn: init });
-      }
-    }
-  }
-  return out;
+      if (!Node.isArrowFunction(init) && !Node.isFunctionExpression(init)) return [];
+      return [{ name: decl.getName(), fn: init }];
+    });
+  return [...functions, ...constants];
 }
 
 export const guard: AstGuard = {
@@ -134,19 +124,17 @@ export const guard: AstGuard = {
     "Computation/parsing/aggregation belongs in lib/ (with a test) — web/ holds only " +
     `components and hooks. Justified exception: // ${IGNORE_TAG} <reason>`,
   run(files: readonly SourceFile[]) {
-    const violations: GuardViolation[] = [];
-    for (const sf of files) {
-      if (EXCLUDE.test(sf.getFilePath())) continue;
-      for (const { name, fn } of topLevelCallables(sf)) {
-        if (name === "" || !isViewLogic(name, fn)) continue;
-        if (hasIgnoreTag(fn, IGNORE_TAG)) continue;
-        violations.push({
-          file: relativeToCwd(sf.getFilePath()),
-          line: fn.getStartLineNumber(),
-          message: `View logic "${name}" belongs in lib/ (with a test) — web/ only components/hooks`,
-        });
-      }
-    }
+    const violations = files
+      .filter((sf) => !EXCLUDE.test(sf.getFilePath()))
+      .flatMap(topLevelCallables)
+      .filter(
+        ({ name, fn }) => name !== "" && isViewLogic(name, fn) && !hasIgnoreTag(fn, IGNORE_TAG),
+      )
+      .map(({ name, fn }) => ({
+        file: relativeToCwd(fn.getSourceFile().getFilePath()),
+        line: fn.getStartLineNumber(),
+        message: `View logic "${name}" belongs in lib/ (with a test) — web/ only components/hooks`,
+      }));
     return { violations };
   },
 };

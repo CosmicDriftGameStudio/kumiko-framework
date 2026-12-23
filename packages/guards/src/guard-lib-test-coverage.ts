@@ -62,22 +62,21 @@ function isTestSupportFile(path: string): boolean {
 // `= function () {}`. Pure values (`export const X = 5`), types and interfaces
 // do not count — they carry no logic a behavior test could check.
 function exportedCallables(sf: SourceFile): Export[] {
-  const out: Export[] = [];
-  for (const fd of sf.getFunctions()) {
+  const functions = sf.getFunctions().flatMap((fd) => {
     const name = fd.getName();
-    if (name !== undefined && (fd.isExported() || fd.isDefaultExport()))
-      out.push({ name, node: fd });
-  }
-  for (const vs of sf.getVariableStatements()) {
-    if (!vs.isExported()) continue;
-    for (const decl of vs.getDeclarations()) {
+    if (name === undefined || !(fd.isExported() || fd.isDefaultExport())) return [];
+    return [{ name, node: fd }];
+  });
+  const constants = sf
+    .getVariableStatements()
+    .filter((vs) => vs.isExported())
+    .flatMap((vs) => vs.getDeclarations())
+    .flatMap((decl) => {
       const init = decl.getInitializer();
-      if (init !== undefined && (Node.isArrowFunction(init) || Node.isFunctionExpression(init))) {
-        out.push({ name: decl.getName(), node: decl });
-      }
-    }
-  }
-  return out;
+      if (!Node.isArrowFunction(init) && !Node.isFunctionExpression(init)) return [];
+      return [{ name: decl.getName(), node: decl }];
+    });
+  return [...functions, ...constants];
 }
 
 // NodeNext imports write ".js"/".jsx" although the source is ".ts"/".tsx"
@@ -95,12 +94,10 @@ function stripExt(path: string): string {
 // counting as a reference.
 function testImportsLib(testSf: SourceFile, libPathNoExt: string): boolean {
   const testDir = dirname(testSf.getFilePath());
-  for (const imp of testSf.getImportDeclarations()) {
+  return testSf.getImportDeclarations().some((imp) => {
     const spec = imp.getModuleSpecifierValue();
-    if (!spec.startsWith(".")) continue;
-    if (stripExt(resolve(testDir, spec)) === libPathNoExt) return true;
-  }
-  return false;
+    return spec.startsWith(".") && stripExt(resolve(testDir, spec)) === libPathNoExt;
+  });
 }
 
 // Exclude import declarations: a named import without any usage
@@ -161,35 +158,19 @@ function exceptionViolation(
   };
 }
 
-function splitTestAndLibFiles(files: readonly SourceFile[]): {
-  testFiles: SourceFile[];
-  libFiles: SourceFile[];
-} {
-  const testFiles: SourceFile[] = [];
-  const libFiles: SourceFile[] = [];
-  for (const sf of files) {
-    if (isTestFile(sf.getFilePath())) testFiles.push(sf);
-    else if (!sf.getFilePath().endsWith(".d.ts") && !isTestSupportFile(sf.getFilePath()))
-      libFiles.push(sf);
-  }
-  return { testFiles, libFiles };
+function isLibSource(path: string): boolean {
+  return !isTestFile(path) && !path.endsWith(".d.ts") && !isTestSupportFile(path);
 }
 
-function scanLibFile(
-  sf: SourceFile,
-  testFiles: readonly SourceFile[],
-  violations: GuardViolation[],
-): void {
+function libFileViolations(sf: SourceFile, testFiles: readonly SourceFile[]): GuardViolation[] {
   const fileTag = fileIgnoreTagLine(sf, GUARD_SLUG);
   if (fileTag !== undefined) {
     const fileProblem = citationProblem(fileTag, testFiles);
-    if (fileProblem !== undefined) {
-      violations.push(exceptionViolation(sf, 1, "this file", fileProblem));
-    }
-    return;
+    return fileProblem === undefined ? [] : [exceptionViolation(sf, 1, "this file", fileProblem)];
   }
   const libPathNoExt = stripExt(sf.getFilePath());
   const linked = testFiles.filter((t) => testImportsLib(t, libPathNoExt));
+  const violations: GuardViolation[] = [];
   const untested: Export[] = [];
   for (const e of exportedCallables(sf)) {
     if (linked.some((t) => referencesName(t, e.name))) continue;
@@ -202,23 +183,16 @@ function scanLibFile(
     if (problem === undefined) continue;
     violations.push(exceptionViolation(sf, e.node.getStartLineNumber(), `"${e.name}"`, problem));
   }
-  if (untested.length === 0) return;
-  if (linked.length === 0) {
-    violations.push({
-      file: sf.getFilePath(),
-      line: 1,
-      message: `No test imports this lib module (${untested.length} exported function(s) untested)`,
-    });
-    return;
+  if (untested.length > 0 && linked.length === 0) {
+    const message = `No test imports this lib module (${untested.length} exported function(s) untested)`;
+    return [...violations, { file: sf.getFilePath(), line: 1, message }];
   }
-
-  for (const e of untested) {
-    violations.push({
-      file: sf.getFilePath(),
-      line: e.node.getStartLineNumber(),
-      message: `Exported function "${e.name}" is not referenced by name in any linked test`,
-    });
-  }
+  const unreferenced = untested.map((e) => ({
+    file: sf.getFilePath(),
+    line: e.node.getStartLineNumber(),
+    message: `Exported function "${e.name}" is not referenced by name in any linked test`,
+  }));
+  return [...violations, ...unreferenced];
 }
 
 export const guard: AstGuard = {
@@ -231,9 +205,10 @@ export const guard: AstGuard = {
     `integration test covers: // ${IGNORE_TAG} integration-covered via <path/to/x.integration.test.ts> (the cited test file must exist). ` +
     `A whole file: // ${FILE_IGNORE_TAG_PREFIX} ${GUARD_SLUG} integration-covered via <path/to/x.test.ts> in the leading comment`,
   run(files: readonly SourceFile[]) {
-    const violations: GuardViolation[] = [];
-    const { testFiles, libFiles } = splitTestAndLibFiles(files);
-    for (const sf of libFiles) scanLibFile(sf, testFiles, violations);
+    const testFiles = files.filter((sf) => isTestFile(sf.getFilePath()));
+    const violations = files
+      .filter((sf) => isLibSource(sf.getFilePath()))
+      .flatMap((sf) => libFileViolations(sf, testFiles));
     return { violations };
   },
 };

@@ -64,31 +64,27 @@ function tableLiteralOf(initializer: Node | undefined): ObjectLiteralExpression 
 
 function readRulesOfFile(project: Project, repoRoot: string, absPath: string): DocumentedRule[] {
   const source = relative(repoRoot, absPath).split("\\").join("/");
-  const rules: DocumentedRule[] = [];
-  for (const declaration of project.addSourceFileAtPath(absPath).getVariableDeclarations()) {
-    if (!declaration.isExported()) continue;
+  const declarations = project.addSourceFileAtPath(absPath).getVariableDeclarations();
+  return declarations.flatMap((declaration) => {
+    if (!declaration.isExported()) return [];
     const literal = tableLiteralOf(declaration.getInitializer());
-    if (literal === undefined) continue;
-    for (const property of literal.getProperties()) {
+    if (literal === undefined) return [];
+    return literal.getProperties().flatMap((property) => {
       if (!Node.isPropertyAssignment(property)) {
         throw new Error(`${source}: ${declaration.getName()} may only hold plain properties`);
       }
       const initializer = property.getInitializer();
-      if (initializer === undefined) continue;
-      rules.push(readRule(source, property.getName(), initializer));
-    }
-  }
-  return rules;
+      if (initializer === undefined) return [];
+      return [readRule(source, property.getName(), initializer)];
+    });
+  });
 }
 
 function ruleFilesOf(repoRoot: string): string[] {
-  const found = new Set<string>();
-  for (const pattern of RULE_FILE_GLOBS) {
-    for (const rel of new Glob(pattern).scanSync({ cwd: repoRoot, onlyFiles: true })) {
-      found.add(`${repoRoot}/${rel}`);
-    }
-  }
-  return [...found].sort(compareCodepoint);
+  const found = RULE_FILE_GLOBS.flatMap((pattern) => [
+    ...new Glob(pattern).scanSync({ cwd: repoRoot, onlyFiles: true }),
+  ]);
+  return [...new Set(found)].map((rel) => `${repoRoot}/${rel}`).sort(compareCodepoint);
 }
 
 function assertUnique(rules: readonly DocumentedRule[]): void {
@@ -127,13 +123,10 @@ export function renderBootRules(repoRoot: string, project: Project): string {
   if (rules.length === 0) {
     return finishFile(source, `# Boot rules\n\n${INTRO}\n\nNo boot rules are registered yet.`);
   }
-  const byArea = new Map<string, DocumentedRule[]>();
-  for (const rule of rules) {
-    const area = rule.id.split("/", 1)[0] ?? rule.id;
-    byArea.set(area, [...(byArea.get(area) ?? []), rule]);
-  }
-  const sections = [...byArea.keys()].sort(compareCodepoint).map((area) => {
-    const rows = (byArea.get(area) ?? [])
+  const areaOf = (rule: DocumentedRule): string => rule.id.split("/", 1)[0] ?? rule.id;
+  const sections = [...new Set(rules.map(areaOf))].sort(compareCodepoint).map((area) => {
+    const rows = rules
+      .filter((rule) => areaOf(rule) === area)
       .sort((left, right) => compareCodepoint(left.id, right.id))
       .map((rule) => [ruleCell(rule.id), rule.summary, rule.fix, `\`${rule.source}\``]);
     return `## ${area}\n\n${table(["Rule", "Summary", "Fix", "Source"], rows)}`;

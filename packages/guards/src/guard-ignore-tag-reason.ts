@@ -9,12 +9,12 @@
 
 import path from "node:path";
 import type { SourceFile } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import { commentLines } from "./_lib/comment-lines";
 import { isGenericReason } from "./_lib/generic-reason";
 import {
   ALL_REPO_KINDS,
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   isLocalFinding,

@@ -55,26 +55,27 @@ function scanGlob(rootAbsPath: string, pattern: string): readonly string[] {
   const cached = globScanCache.get(key);
   if (cached) return cached;
   const rootReal = realpathSync(rootAbsPath);
-  const hits: string[] = [];
-  for (const rel of new Glob(pattern).scanSync({
+  const scanned = new Glob(pattern).scanSync({
     cwd: rootAbsPath,
     onlyFiles: true,
     followSymlinks: false,
     dot: false,
-  })) {
-    let real: string;
-    try {
-      real = realpathSync(join(rootAbsPath, rel));
-    } catch {
-      continue;
-    }
-    // A symlinked file pointing outside the repo is never scanned — the same
-    // escape a symlinked directory would give if followSymlinks allowed it.
-    if (real !== rootReal && !real.startsWith(rootReal + sep)) continue;
-    hits.push(rel);
-  }
+  });
+  const hits = [...scanned].filter((rel) => resolvesInside(rootReal, join(rootAbsPath, rel)));
   globScanCache.set(key, hits);
   return hits;
+}
+
+// A symlinked file pointing outside the repo is never scanned — the same
+// escape a symlinked directory would give if followSymlinks allowed it.
+function resolvesInside(rootReal: string, path: string): boolean {
+  let real: string;
+  try {
+    real = realpathSync(path);
+  } catch {
+    return false;
+  }
+  return real === rootReal || real.startsWith(rootReal + sep);
 }
 
 function matchesAny(repoRel: string, patterns: readonly string[]): boolean {
@@ -106,23 +107,9 @@ function sourceHits(root: RepoRoot): Hit[] {
   return [...byRepoRel.values()];
 }
 
-function testHits(root: RepoRoot): Hit[] {
-  const byRepoRel = new Map<string, Hit>();
-  for (const testGlob of root.manifest.testGlobs) {
-    for (const repoRel of scanGlob(root.absPath, testGlob)) {
-      if (byRepoRel.has(repoRel)) continue;
-      byRepoRel.set(repoRel, { repoRel });
-    }
-  }
-  return [...byRepoRel.values()];
-}
-
-function extraHits(root: RepoRoot, globs: readonly string[] | undefined): Hit[] {
-  const byRepoRel = new Map<string, Hit>();
-  for (const glob of globs ?? []) {
-    for (const repoRel of scanGlob(root.absPath, glob)) byRepoRel.set(repoRel, { repoRel });
-  }
-  return [...byRepoRel.values()];
+function globHits(root: RepoRoot, globs: readonly string[]): Hit[] {
+  const repoRels = new Set(globs.flatMap((glob) => scanGlob(root.absPath, glob)));
+  return [...repoRels].map((repoRel) => ({ repoRel }));
 }
 
 // Security guards honour only these: a repo manifest must not be able to switch a security scan off for its own files.
@@ -166,24 +153,32 @@ function keepForSpec(hit: Hit, root: RepoRoot, spec: ScanSpec): boolean {
   return true;
 }
 
-function scanRoot(spec: ScanSpec, root: RepoRoot, options?: ScanOptions): RootScan {
-  const excludes = effectiveExcludes(root, options);
-  const sourceSurfaceHits = afterExcludes(sourceHits(root), excludes);
-  const testSurfaceHits = () => afterExcludes(testHits(root), excludes);
-  const scopeHits =
-    spec.scope === "source"
-      ? sourceSurfaceHits
-      : spec.scope === "tests"
-        ? testSurfaceHits()
-        : [...sourceSurfaceHits, ...testSurfaceHits()];
+function scopeHitsOf(
+  scope: ScanSpec["scope"],
+  sourceSurfaceHits: readonly Hit[],
+  testSurfaceHits: () => readonly Hit[],
+): readonly Hit[] {
+  if (scope === "source") return sourceSurfaceHits;
+  if (scope === "tests") return testSurfaceHits();
+  return [...sourceSurfaceHits, ...testSurfaceHits()];
+}
+
+function firstPerRepoRel(hits: readonly Hit[]): Hit[] {
   const seen = new Set<string>();
-  const uniqueScopeHits = scopeHits.filter((hit) => {
+  return hits.filter((hit) => {
     if (seen.has(hit.repoRel)) return false;
     seen.add(hit.repoRel);
     return true;
   });
-  const additionalHits = afterExcludes(extraHits(root, spec.extraGlobs), excludes);
-  const files = [...uniqueScopeHits, ...additionalHits.filter((hit) => !seen.has(hit.repoRel))]
+}
+
+function scanRoot(spec: ScanSpec, root: RepoRoot, options?: ScanOptions): RootScan {
+  const excludes = effectiveExcludes(root, options);
+  const sourceSurfaceHits = afterExcludes(sourceHits(root), excludes);
+  const testSurfaceHits = () => afterExcludes(globHits(root, root.manifest.testGlobs), excludes);
+  const scopeHits = scopeHitsOf(spec.scope, sourceSurfaceHits, testSurfaceHits);
+  const extraHits = afterExcludes(globHits(root, spec.extraGlobs ?? []), excludes);
+  const files = firstPerRepoRel([...scopeHits, ...extraHits])
     .filter((hit) => keepForSpec(hit, root, spec))
     .map((hit) => join(root.absPath, hit.repoRel))
     .sort(compareByCodepoint);

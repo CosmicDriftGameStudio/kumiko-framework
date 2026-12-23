@@ -15,10 +15,10 @@
 
 import path from "node:path";
 import { type CallExpression, type Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   isLocalFinding,

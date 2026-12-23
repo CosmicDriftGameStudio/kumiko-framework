@@ -18,8 +18,8 @@
  */
 
 import path from "node:path";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import {
-  baselineRatchet,
   type GuardViolation,
   type RepoCheck,
   reportResults,

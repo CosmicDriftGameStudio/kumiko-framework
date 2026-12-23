@@ -28,44 +28,49 @@ function readPublishedExportKeys(pkgDir: string): ReadonlySet<string> | undefine
   return new Set(isPlainObject(exportsMap) ? Object.keys(exportsMap) : []);
 }
 
+// `undefined`: not a published package with sources, so there is nothing to check.
+function missingSubpathExports(repoPath: string, entry: string) {
+  const pkgDir = join(repoPath, "packages", entry);
+  if (!statSync(pkgDir).isDirectory()) return undefined;
+  const exportKeys = readPublishedExportKeys(pkgDir);
+  const srcDir = join(pkgDir, "src");
+  if (exportKeys === undefined || !existsSync(srcDir)) return undefined;
+  // An unpublished feature folder needs no subpath exports either.
+  const publishedFeatures = readdirSync(srcDir).filter(
+    (feature) =>
+      !feature.startsWith("_") &&
+      statSync(join(srcDir, feature)).isDirectory() &&
+      exportKeys.has(`./${feature}`),
+  );
+  return publishedFeatures.flatMap((feature) =>
+    SUBPATH_NAMES.filter((sub) => !exportKeys.has(`./${feature}/${sub}`))
+      .map((sub) => ({
+        file: `packages/${entry}/src/${feature}/${sub}.ts`,
+        line: 1,
+        message: `"./${feature}/${sub}" is missing in packages/${entry}/package.json exports`,
+      }))
+      .filter(({ file }) => existsSync(join(repoPath, file))),
+  );
+}
+
 export const check: RepoCheck = {
   name: "Subpath Exports",
   hint:
     "Add the missing subpath key to the package.json `exports` field, otherwise every " +
     'standalone app build fails with "Could not resolve" on that import.',
   run(roots: readonly RepoRoot[]) {
-    const violations: { file: string; line: number; message: string }[] = [];
-    let matchedFiles = 0;
-    for (const root of roots) {
-      const packagesDir = join(root.absPath, "packages");
-      if (!existsSync(packagesDir)) continue;
-      for (const entry of readdirSync(packagesDir)) {
-        const pkgDir = join(packagesDir, entry);
-        if (!statSync(pkgDir).isDirectory()) continue;
-        const exportKeys = readPublishedExportKeys(pkgDir);
-        const srcDir = join(pkgDir, "src");
-        if (exportKeys === undefined || !existsSync(srcDir)) continue;
-        matchedFiles++;
-        for (const feature of readdirSync(srcDir)) {
-          if (feature.startsWith("_")) continue;
-          // An unpublished feature folder needs no subpath exports either.
-          if (!statSync(join(srcDir, feature)).isDirectory()) continue;
-          if (!exportKeys.has(`./${feature}`)) continue;
-          for (const sub of SUBPATH_NAMES) {
-            const file = `packages/${entry}/src/${feature}/${sub}.ts`;
-            if (!existsSync(join(root.absPath, file)) || exportKeys.has(`./${feature}/${sub}`)) {
-              continue;
-            }
-            violations.push({
-              file,
-              line: 1,
-              message: `"./${feature}/${sub}" is missing in packages/${entry}/package.json exports`,
-            });
-          }
-        }
-      }
-    }
-    return { violations, matchedFiles, notApplicable: matchedFiles === 0 };
+    const published = roots
+      .flatMap((root) => {
+        const packagesDir = join(root.absPath, "packages");
+        if (!existsSync(packagesDir)) return [];
+        return readdirSync(packagesDir).map((entry) => missingSubpathExports(root.absPath, entry));
+      })
+      .filter((missing) => missing !== undefined);
+    return {
+      violations: published.flat(),
+      matchedFiles: published.length,
+      notApplicable: published.length === 0,
+    };
   },
 };
 

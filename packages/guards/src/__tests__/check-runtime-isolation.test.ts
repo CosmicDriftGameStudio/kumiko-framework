@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { check } from "../check-runtime-isolation";
-import {
-  createDirectiveClassifier,
-  createKumikoPackageClassifier,
-} from "../runtime-isolation-classify";
+import { createDirectiveClassifier } from "../runtime-isolation-classify";
+import { createKumikoPackageClassifier } from "../runtime-isolation-violations";
 import { fixtureRoot } from "./parent-workspace-fixture";
 import { useTempDirs } from "./source-fixtures";
 

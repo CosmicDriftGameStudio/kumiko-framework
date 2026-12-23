@@ -16,6 +16,7 @@
  */
 
 import {
+  type CallExpression,
   type ExportDeclaration,
   type ImportDeclaration,
   Node,
@@ -79,10 +80,6 @@ function mayMention(sf: SourceFile, names: readonly string[]): boolean {
   return mayContainEscapedLiteral(text) || names.some((name) => text.includes(name));
 }
 
-function isInternalSpecifier(specifier: string): boolean {
-  return specifier.startsWith(INTERNAL_PREFIX);
-}
-
 // Literal text of a string argument; for a template with substitutions only its static head.
 function staticSpecifierHead(arg: Node): string | undefined {
   const kind = arg.getKind();
@@ -102,39 +99,33 @@ function requireSpecifierOf(reference: Node): string | undefined {
   return expression === undefined ? undefined : staticSpecifierHead(expression);
 }
 
+// `import("x")` and `require("x")`
+function loadedSpecifierOf(call: CallExpression): string | undefined {
+  const callee = call.getExpression();
+  const isDynamicImport = callee.getKind() === SyntaxKind.ImportKeyword;
+  const isRequire = callee.getKind() === SyntaxKind.Identifier && callee.getText() === "require";
+  if (!isDynamicImport && !isRequire) return undefined;
+  const arg = call.getArguments()[0];
+  return arg === undefined ? undefined : staticSpecifierHead(arg);
+}
+
 function findInternalImports(sf: SourceFile): Finding[] {
-  const findings: Finding[] = [];
-  const report = (line: number, specifier: string): void => {
-    findings.push({
-      line,
-      message: `[internal-import] "${specifier}" is framework-internal; consumer code must not import it`,
-    });
-  };
-  for (const decl of [...sf.getImportDeclarations(), ...sf.getExportDeclarations()]) {
-    const specifier = decl.getModuleSpecifierValue();
-    if (specifier !== undefined && isInternalSpecifier(specifier)) {
-      report(decl.getStartLineNumber(), specifier);
-    }
-  }
-  for (const decl of sf.getDescendantsOfKind(SyntaxKind.ImportEqualsDeclaration)) {
-    const specifier = requireSpecifierOf(decl.getModuleReference());
-    if (specifier !== undefined && isInternalSpecifier(specifier)) {
-      report(decl.getStartLineNumber(), specifier);
-    }
-  }
-  for (const call of callExpressionsOf(sf)) {
-    const callee = call.getExpression();
-    const isDynamicImport = callee.getKind() === SyntaxKind.ImportKeyword;
-    const isRequire = callee.getKind() === SyntaxKind.Identifier && callee.getText() === "require";
-    if (!isDynamicImport && !isRequire) continue;
-    const arg = call.getArguments()[0];
-    if (arg === undefined) continue;
-    const specifier = staticSpecifierHead(arg);
-    if (specifier !== undefined && isInternalSpecifier(specifier)) {
-      report(call.getStartLineNumber(), specifier);
-    }
-  }
-  return findings;
+  const references = [
+    ...[...sf.getImportDeclarations(), ...sf.getExportDeclarations()].map((decl) => ({
+      node: decl,
+      specifier: decl.getModuleSpecifierValue(),
+    })),
+    ...sf.getDescendantsOfKind(SyntaxKind.ImportEqualsDeclaration).map((decl) => ({
+      node: decl,
+      specifier: requireSpecifierOf(decl.getModuleReference()),
+    })),
+    ...callExpressionsOf(sf).map((call) => ({ node: call, specifier: loadedSpecifierOf(call) })),
+  ];
+  return references.flatMap(({ node, specifier }) => {
+    if (!specifier?.startsWith(INTERNAL_PREFIX)) return [];
+    const message = `[internal-import] "${specifier}" is framework-internal; consumer code must not import it`;
+    return [{ line: node.getStartLineNumber(), message }];
+  });
 }
 
 // `export * from` / `export * as ns from`: no named exports to inspect.
@@ -142,50 +133,41 @@ function isStarReexport(decl: ImportDeclaration | ExportDeclaration): boolean {
   return !("getNamedImports" in decl) && decl.getNamedExports().length === 0;
 }
 
+function testOnlySymbolFinding(node: Node, name: string): Finding {
+  return {
+    line: node.getStartLineNumber(),
+    message: `[test-only-scope] ${name} from ${TESTING_HELPERS} is allowed in test files only`,
+  };
+}
+
 function findTestOnlyScopeImports(sf: SourceFile): Finding[] {
-  const findings: Finding[] = [];
-  const decls = [
-    ...sf.getImportDeclarations(),
-    ...sf.getExportDeclarations().filter((d) => d.getModuleSpecifier() !== undefined),
-  ];
-  for (const decl of decls) {
-    if (decl.getModuleSpecifierValue() !== TESTING_HELPERS) continue;
-    if (isStarReexport(decl)) {
-      findings.push({
-        line: decl.getStartLineNumber(),
-        message: `[test-only-scope] export * from ${TESTING_HELPERS} re-exports the test-only scope helpers; allowed in test files only`,
-      });
-    }
-    const named =
-      "getNamedImports" in decl
-        ? decl.getNamedImports().map((n) => n.getName())
-        : decl.getNamedExports().map((n) => n.getName());
-    for (const name of named) {
-      if (!TEST_ONLY_SCOPE_SYMBOLS.has(name)) continue;
-      findings.push({
-        line: decl.getStartLineNumber(),
-        message: `[test-only-scope] ${name} from ${TESTING_HELPERS} is allowed in test files only`,
-      });
-    }
-  }
-  const namespaces = new Set<string>();
-  for (const decl of sf.getImportDeclarations()) {
-    if (decl.getModuleSpecifierValue() !== TESTING_HELPERS) continue;
-    const ns = decl.getNamespaceImport();
-    if (ns !== undefined) namespaces.add(ns.getText());
-  }
-  if (namespaces.size > 0) {
-    for (const access of sf.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)) {
-      const name = access.getName();
-      if (!TEST_ONLY_SCOPE_SYMBOLS.has(name)) continue;
-      if (!namespaces.has(access.getExpression().getText())) continue;
-      findings.push({
-        line: access.getStartLineNumber(),
-        message: `[test-only-scope] ${name} from ${TESTING_HELPERS} is allowed in test files only`,
-      });
-    }
-  }
-  return findings;
+  const declared = [...sf.getImportDeclarations(), ...sf.getExportDeclarations()]
+    .filter((decl) => decl.getModuleSpecifierValue() === TESTING_HELPERS)
+    .flatMap((decl) => {
+      const named =
+        "getNamedImports" in decl
+          ? decl.getNamedImports().map((n) => n.getName())
+          : decl.getNamedExports().map((n) => n.getName());
+      const found = named
+        .filter((name) => TEST_ONLY_SCOPE_SYMBOLS.has(name))
+        .map((name) => testOnlySymbolFinding(decl, name));
+      if (!isStarReexport(decl)) return found;
+      const message = `[test-only-scope] export * from ${TESTING_HELPERS} re-exports the test-only scope helpers; allowed in test files only`;
+      return [{ line: decl.getStartLineNumber(), message }, ...found];
+    });
+  const namespaces = new Set(
+    sf
+      .getImportDeclarations()
+      .filter((decl) => decl.getModuleSpecifierValue() === TESTING_HELPERS)
+      .flatMap((decl) => decl.getNamespaceImport()?.getText() ?? []),
+  );
+  if (namespaces.size === 0) return declared;
+  const accessed = sf
+    .getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)
+    .filter((access) => TEST_ONLY_SCOPE_SYMBOLS.has(access.getName()))
+    .filter((access) => namespaces.has(access.getExpression().getText()))
+    .map((access) => testOnlySymbolFinding(access, access.getName()));
+  return [...declared, ...accessed];
 }
 
 // Maps local binding names (aliases included) to the symbol they import.
@@ -222,21 +204,17 @@ function reasonSymbolOf(callee: Node, locals: ReadonlyMap<string, string>): stri
 }
 
 function findReasonViolations(sf: SourceFile): Finding[] {
-  const findings: Finding[] = [];
-  if (!mayMention(sf, Object.keys(REASON_ARG_INDEX))) return findings;
+  if (!mayMention(sf, Object.keys(REASON_ARG_INDEX))) return [];
   const locals = localNamesOf(sf, new Set(Object.keys(REASON_ARG_INDEX)));
-  for (const call of callExpressionsOf(sf)) {
-    const callee = call.getExpression();
-    const symbol = reasonSymbolOf(callee, locals);
-    if (symbol === undefined) continue;
-    const reasonArg = call.getArguments()[REASON_ARG_INDEX[symbol] ?? 0];
-    if (reasonArg !== undefined && isNonEmptyStringLiteral(reasonArg)) continue;
-    findings.push({
-      line: call.getStartLineNumber(),
-      message: `[system-scope-reason] ${symbol} needs a non-empty string literal reason as argument ${(REASON_ARG_INDEX[symbol] ?? 0) + 1}`,
-    });
-  }
-  return findings;
+  return callExpressionsOf(sf).flatMap((call) => {
+    const symbol = reasonSymbolOf(call.getExpression(), locals);
+    if (symbol === undefined) return [];
+    const position = REASON_ARG_INDEX[symbol] ?? 0;
+    const reasonArg = call.getArguments()[position];
+    if (reasonArg !== undefined && isNonEmptyStringLiteral(reasonArg)) return [];
+    const message = `[system-scope-reason] ${symbol} needs a non-empty string literal reason as argument ${position + 1}`;
+    return [{ line: call.getStartLineNumber(), message }];
+  });
 }
 
 function isSystemModeProperty(prop: Node): boolean {
@@ -245,28 +223,27 @@ function isSystemModeProperty(prop: Node): boolean {
   return assignment.getName() === "mode" && assignment.getInitializer()?.getText() === '"system"';
 }
 
+function isSystemTenantDbWithoutReason(call: CallExpression): boolean {
+  const callee = call.getExpression();
+  const calleeName =
+    callee.asKind(SyntaxKind.PropertyAccessExpression)?.getName() ?? callee.getText();
+  if (calleeName !== "createTenantDb") return false;
+  const options = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
+  if (options === undefined || !options.getProperties().some(isSystemModeProperty)) return false;
+  const reason = options.getProperty("reason")?.asKind(SyntaxKind.PropertyAssignment);
+  const initializer = reason?.getInitializer();
+  return initializer === undefined || !isNonEmptyStringLiteral(initializer);
+}
+
 function findTenantDbReasonViolations(sf: SourceFile): Finding[] {
-  const findings: Finding[] = [];
-  if (!mayMention(sf, ["createTenantDb"])) return findings;
-  for (const call of callExpressionsOf(sf)) {
-    const callee = call.getExpression();
-    const calleeName =
-      callee.getKind() === SyntaxKind.PropertyAccessExpression
-        ? callee.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getName()
-        : callee.getText();
-    if (calleeName !== "createTenantDb") continue;
-    const options = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
-    if (options === undefined || !options.getProperties().some(isSystemModeProperty)) continue;
-    const reason = options.getProperty("reason")?.asKind(SyntaxKind.PropertyAssignment);
-    const initializer = reason?.getInitializer();
-    if (initializer !== undefined && isNonEmptyStringLiteral(initializer)) continue;
-    findings.push({
+  if (!mayMention(sf, ["createTenantDb"])) return [];
+  return callExpressionsOf(sf)
+    .filter(isSystemTenantDbWithoutReason)
+    .map((call) => ({
       line: call.getStartLineNumber(),
       message:
         '[tenant-db-system-reason] createTenantDb({ mode: "system" }) needs a non-empty string literal `reason`',
-    });
-  }
-  return findings;
+    }));
 }
 
 export const guard: AstGuard = {
@@ -274,21 +251,20 @@ export const guard: AstGuard = {
   scan: SCAN,
   hint: "Consumer repos use the public subpaths only; `@cosmicdrift/kumiko-framework/internal/*` is for framework packages. Scope helpers from kumiko-testing/helpers belong in tests. The full createTenantDb (system mode, grants) from kumiko-testing/helpers is test-only; production code uses the tenant-only createTenantDb from the db subpath. Every system-scope entry, including createTenantDb with mode system, passes a specific string-literal reason (why it needs cross-tenant access).",
   run(files, roots = resolveRepoRoots()) {
-    const violations: Array<{ file: string; line: number; message: string }> = [];
-
-    for (const sf of files) {
+    const violations = files.flatMap((sf) => {
       const file = sf.getFilePath();
       const rel = relFromRepoRoot(file, roots);
       const isFrameworkRepo = findRepoRootFor(file, roots)?.kind === "framework";
-      const findings: Finding[] = [];
-      if (!isFrameworkRepo) findings.push(...findInternalImports(sf));
-      if (!isTestFilePath(rel)) findings.push(...findTestOnlyScopeImports(sf));
-      if (!isAllowlisted(rel, REASON_RULE_EXEMPT)) findings.push(...findReasonViolations(sf));
-      if (!isAllowlisted(rel, FORWARDED_TENANT_DB_REASON_ALLOWLIST)) {
-        findings.push(...findTenantDbReasonViolations(sf));
-      }
-      for (const f of findings) violations.push({ file: rel, ...f });
-    }
+      const findings = [
+        ...(isFrameworkRepo ? [] : findInternalImports(sf)),
+        ...(isTestFilePath(rel) ? [] : findTestOnlyScopeImports(sf)),
+        ...(isAllowlisted(rel, REASON_RULE_EXEMPT) ? [] : findReasonViolations(sf)),
+        ...(isAllowlisted(rel, FORWARDED_TENANT_DB_REASON_ALLOWLIST)
+          ? []
+          : findTenantDbReasonViolations(sf)),
+      ];
+      return findings.map((finding) => ({ file: rel, ...finding }));
+    });
 
     return { violations };
   },

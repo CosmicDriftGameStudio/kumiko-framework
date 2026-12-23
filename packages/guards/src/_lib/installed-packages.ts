@@ -32,30 +32,27 @@ export function readPackageJson(file: string): Record<string, unknown> | undefin
   }
 }
 
+function workspacePatterns(repoRoot: string): string[] {
+  const declared = readPackageJson(join(repoRoot, "package.json"))?.["workspaces"];
+  // Both package.json spellings: the pattern array itself, or `{ packages: [...] }`.
+  const patterns = isRecord(declared) ? declared["packages"] : declared;
+  if (!Array.isArray(patterns)) return [];
+  return patterns.filter((pattern): pattern is string => typeof pattern === "string");
+}
+
 /** Workspace member directories declared by the repo's package.json `workspaces`. */
 export function workspaceMemberDirs(repoRoot: string): string[] {
-  const workspaces = readPackageJson(join(repoRoot, "package.json"))?.["workspaces"];
-  const patterns = Array.isArray(workspaces)
-    ? workspaces
-    : isRecord(workspaces) && Array.isArray(workspaces["packages"])
-      ? workspaces["packages"]
-      : [];
-  const stringPatterns = patterns.filter(
-    (pattern): pattern is string => typeof pattern === "string",
-  );
-  const excluded = stringPatterns
+  const patterns = workspacePatterns(repoRoot);
+  const excluded = patterns
     .filter((pattern) => pattern.startsWith("!"))
     .map((pattern) => new Bun.Glob(pattern.slice(1)));
-  const dirs = new Set<string>();
-  for (const pattern of stringPatterns) {
-    if (pattern.startsWith("!")) continue;
-    for (const match of new Bun.Glob(pattern).scanSync({ cwd: repoRoot, onlyFiles: false })) {
-      if (excluded.some((glob) => glob.match(match))) continue;
-      const dir = join(repoRoot, match);
-      if (existsSync(join(dir, "package.json"))) dirs.add(dir);
-    }
-  }
-  return [...dirs];
+  const members = patterns
+    .filter((pattern) => !pattern.startsWith("!"))
+    .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: repoRoot, onlyFiles: false })])
+    .filter((match) => !excluded.some((glob) => glob.match(match)))
+    .map((match) => join(repoRoot, match))
+    .filter((dir) => existsSync(join(dir, "package.json")));
+  return [...new Set(members)];
 }
 
 function normalizedDir(dir: string): string {

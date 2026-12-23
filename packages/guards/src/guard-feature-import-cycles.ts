@@ -11,9 +11,9 @@
 
 import path from "node:path";
 import { Node, type SourceFile } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import {
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   isLocalFinding,

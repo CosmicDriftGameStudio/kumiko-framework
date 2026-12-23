@@ -52,10 +52,10 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { type AsExpression, type Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { type AsExpression, Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import {
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   type GuardOutcome,
@@ -95,21 +95,17 @@ interface Site {
   boundaryReason?: string;
 }
 
-function isStringLiteralLike(node: Node): boolean {
-  const k = node.getKind();
-  return (
-    k === SyntaxKind.StringLiteral ||
-    k === SyntaxKind.NoSubstitutionTemplateLiteral ||
-    k === SyntaxKind.TemplateExpression ||
-    k === SyntaxKind.NumericLiteral ||
-    k === SyntaxKind.TrueKeyword ||
-    k === SyntaxKind.FalseKeyword
-  );
-}
+const LITERAL_KINDS: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+  SyntaxKind.TemplateExpression,
+  SyntaxKind.NumericLiteral,
+  SyntaxKind.TrueKeyword,
+  SyntaxKind.FalseKeyword,
+]);
 
 export function isConstAssertion(cast: AsExpression): boolean {
-  const t = cast.getTypeNode();
-  return !!t && t.getText() === "const";
+  return cast.getTypeNode()?.getText() === "const";
 }
 
 // Matches `x as unknown as Y` — the inner cast is to `unknown`, the outer
@@ -167,7 +163,7 @@ export function looksLikeBrandConstruction(cast: AsExpression): boolean {
   if (!BRANDED_TARGET_RE.test(target)) return false;
 
   const expr = cast.getExpression();
-  if (isStringLiteralLike(expr)) return true;
+  if (LITERAL_KINDS.has(expr.getKind())) return true;
 
   if (expr.getKind() === SyntaxKind.PropertyAccessExpression) {
     const propName = expr.asKindOrThrow(SyntaxKind.PropertyAccessExpression).getName();
@@ -187,10 +183,7 @@ const PARSE_CALL_RE =
 
 export function isParseCast(cast: AsExpression): boolean {
   const expr = cast.getExpression();
-  if (expr.getKind() !== SyntaxKind.CallExpression) return false;
-  const call = expr.asKindOrThrow(SyntaxKind.CallExpression);
-  const fn = call.getExpression().getText();
-  return PARSE_CALL_RE.test(fn);
+  return Node.isCallExpression(expr) && PARSE_CALL_RE.test(expr.getExpression().getText());
 }
 
 // Simple-identifier source → likely just "I have a variable, narrow its type".
@@ -254,16 +247,6 @@ export function hasBoundaryMarker(cast: AsExpression): boolean {
   return extractBoundaryReason(cast) !== null;
 }
 
-// Extracts the boundary reason or null if no marker. Returns the first
-// whitespace-separated token after `@cast-boundary` (z.B. "engine-
-// payload"). Empty string when marker has no reason.
-//
-// Scope of the marker search (order: most specific first):
-//   1. Leading comments that the TS compiler assigns to the statement
-//      (`getLeadingCommentRanges` — no drift into preceding lines)
-//   2. The cast range itself (multi-line casts with an inline comment)
-//   3. Same-line trailing comment at the cast end (no further — would
-//      wrongly claim the next statement's comment)
 function boundaryReasonIn(text: string): string | null {
   const match = BOUNDARY_MARKER_RE.exec(text);
   return match ? (match[1] ?? "") : null;
@@ -274,34 +257,43 @@ function restOfLine(fullText: string, from: number): string {
   return fullText.slice(from, eolPos === -1 ? fullText.length : eolPos);
 }
 
+// Extracts the boundary reason or null if no marker. Returns the first
+// whitespace-separated token after `@cast-boundary` (z.B. "engine-
+// payload"). Empty string when marker has no reason.
+//
+// Scope of the marker search (order: most specific first):
+//   1. Leading comments that the TS compiler assigns to the statement
+//      (`getLeadingCommentRanges` — no drift into preceding lines)
+//   2. The cast range itself (multi-line casts with an inline comment)
+//   3. Same-line trailing comment at the cast end (no further — would
+//      wrongly claim the next statement's comment)
 export function extractBoundaryReason(cast: AsExpression): string | null {
   const fullText = cast.getSourceFile().getFullText();
 
-  // (1) Leading comments of the enclosing statement
   const stmt =
     cast.getFirstAncestorByKind(SyntaxKind.VariableStatement) ??
     cast.getFirstAncestorByKind(SyntaxKind.ExpressionStatement) ??
     cast.getFirstAncestorByKind(SyntaxKind.ReturnStatement) ??
     cast.getFirstAncestorByKind(SyntaxKind.PropertyAssignment);
-  for (const r of stmt?.getLeadingCommentRanges() ?? []) {
-    const reason = boundaryReasonIn(r.getText());
+  const places = [
+    // (1) Leading comments of the enclosing statement
+    ...(stmt?.getLeadingCommentRanges() ?? []).map((range) => range.getText()),
+    // (2) Cast range itself (multi-line casts, inline comments inside)
+    fullText.slice(cast.getStart(), cast.getEnd()),
+    // (3) Same-line trailing comment at the cast end. We go from the cast end
+    // to the next EOL — this covers only comments on the cast line, not
+    // comments of following statements.
+    restOfLine(fullText, cast.getEnd()),
+    // (4) Same-line trailing comment at the statement end (for casts that are
+    // not at the statement end themselves — e.g. inside a function-call
+    // argument list). Search from statement end to EOL.
+    ...(stmt ? [restOfLine(fullText, stmt.getEnd())] : []),
+  ];
+  for (const text of places) {
+    const reason = boundaryReasonIn(text);
     if (reason !== null) return reason;
   }
-
-  // (2) Cast range itself (multi-line casts, inline comments inside)
-  const inlineReason = boundaryReasonIn(fullText.slice(cast.getStart(), cast.getEnd()));
-  if (inlineReason !== null) return inlineReason;
-
-  // (3) Same-line trailing comment at the cast end. We go from the cast end
-  // to the next EOL — this covers only comments on the cast line, not
-  // comments of following statements.
-  const trailingReason = boundaryReasonIn(restOfLine(fullText, cast.getEnd()));
-  if (trailingReason !== null) return trailingReason;
-
-  // (4) Same-line trailing comment at the statement end (for casts that are
-  // not at the statement end themselves — e.g. inside a function-call
-  // argument list). Search from statement end to EOL.
-  return stmt ? boundaryReasonIn(restOfLine(fullText, stmt.getEnd())) : null;
+  return null;
 }
 
 // Type names that are typing-loss markers by definition — see
@@ -335,10 +327,7 @@ const FILE_DEFAULT_REASONS: ReadonlyArray<{
 ];
 
 export function getFileDefaultReason(filePath: string): BoundaryReason | null {
-  for (const entry of FILE_DEFAULT_REASONS) {
-    if (entry.pattern.test(filePath)) return entry.boundaryReason;
-  }
-  return null;
+  return FILE_DEFAULT_REASONS.find((entry) => entry.pattern.test(filePath))?.boundaryReason ?? null;
 }
 
 const HANDLER_FILE_RE = /\/handlers\/(?:.*\/)?[^/]+\.(?:write|query)\.ts$/;
@@ -364,6 +353,18 @@ export function categorize(cast: AsExpression): Category {
   return "suspect-general";
 }
 
+// TypingLossMarker casts (e.g. `as DbRow`) and FileDefault casts
+// (e.g. feature-ast/src/extractors/*.ts → "schema-walk") are boundaries by type
+// definition / convention — synthetic reason so the unknown-reason check
+// does not fail on them.
+function effectiveBoundaryReason(cast: AsExpression): string | null {
+  return (
+    extractBoundaryReason(cast) ??
+    (isTypingLossMarkerCast(cast) ? "db-row" : null) ??
+    getFileDefaultReason(cast.getSourceFile().getFilePath())
+  );
+}
+
 export function collect(sf: SourceFile): Site[] {
   const file = path.relative(ROOT, sf.getFilePath());
   const sites: Site[] = [];
@@ -372,16 +373,7 @@ export function collect(sf: SourceFile): Site[] {
     // report only the inner (the `as unknown`) so each bridge shows once.
     if (isBridgeOuter(cast)) continue;
     const category = categorize(cast);
-    // TypingLossMarker casts (e.g. `as DbRow`) and FileDefault casts
-    // (e.g. feature-ast/src/extractors/*.ts → "schema-walk") are boundaries by type
-    // definition / convention — synthetic reason so the unknown-reason check
-    // does not fail on them.
-    const reason =
-      category === "legit-boundary"
-        ? (extractBoundaryReason(cast) ??
-          (isTypingLossMarkerCast(cast) ? "db-row" : null) ??
-          getFileDefaultReason(cast.getSourceFile().getFilePath()))
-        : null;
+    const reason = category === "legit-boundary" ? effectiveBoundaryReason(cast) : null;
     sites.push({
       file,
       line: cast.getStartLineNumber(),
@@ -396,14 +388,8 @@ export function collect(sf: SourceFile): Site[] {
 }
 
 function scanCasts(files: readonly SourceFile[]): { all: Site[]; scanned: number } {
-  const all: Site[] = [];
-  let scanned = 0;
-  for (const sf of files) {
-    if (EXCLUDE.test(sf.getFilePath())) continue;
-    scanned++;
-    all.push(...collect(sf));
-  }
-  return { all, scanned };
+  const production = files.filter((sf) => !EXCLUDE.test(sf.getFilePath()));
+  return { all: production.flatMap(collect), scanned: production.length };
 }
 
 const CATS: readonly Category[] = [
@@ -416,14 +402,19 @@ const CATS: readonly Category[] = [
   "suspect-general",
 ];
 
-function groupByCategory(all: readonly Site[]): Map<Category, Site[]> {
-  const byCat = new Map<Category, Site[]>();
-  for (const s of all) {
-    const b = byCat.get(s.category) ?? [];
-    b.push(s);
-    byCat.set(s.category, b);
+function isSuspect(site: Site): boolean {
+  return site.category.startsWith("suspect-");
+}
+
+function groupSites<K>(sites: readonly Site[], keyOf: (site: Site) => K): Map<K, Site[]> {
+  const groups = new Map<K, Site[]>();
+  for (const site of sites) {
+    const key = keyOf(site);
+    const group = groups.get(key) ?? [];
+    group.push(site);
+    groups.set(key, group);
   }
-  return byCat;
+  return groups;
 }
 
 // The per-site listings are advisory and long; inside the shared runner (every consumer's
@@ -439,13 +430,7 @@ function printSuspectTopTargets(all: readonly Site[]): void {
   // Aggregate suspect casts by target type — reveals bulk-refactor patterns
   // (e.g. "20x `as Record<string, unknown>`" → one DB-row helper fixes all).
   console.log("\n  Suspect-cast top targets (>=3):");
-  const byTarget = new Map<string, Site[]>();
-  for (const s of all) {
-    if (!s.category.startsWith("suspect-")) continue;
-    const bucket = byTarget.get(s.target) ?? [];
-    bucket.push(s);
-    byTarget.set(s.target, bucket);
-  }
+  const byTarget = groupSites(all.filter(isSuspect), (s) => s.target);
   const topTargets = [...byTarget.entries()]
     .filter(([, v]) => v.length >= 3)
     .sort((a, b) => b[1].length - a[1].length);
@@ -455,23 +440,20 @@ function printSuspectTopTargets(all: readonly Site[]): void {
 }
 
 function printSuspectCategory(category: Category, sites: readonly Site[]): void {
-  if (category === "suspect-general" && sites.length > 30) {
-    console.log(`\n  ${category} (${sites.length}, showing top 30 by file):`);
-    const sorted = [...sites].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-    for (const s of sorted.slice(0, 30)) {
-      console.log(`    ${s.file}:${s.line}  ${castSnippet(s)}`);
-    }
-    console.log(`    ... (${sites.length - 30} more)`);
-  } else {
-    console.log(`\n  ${category} (${sites.length}):`);
-    for (const s of sites) {
-      console.log(`    ${s.file}:${s.line}  ${castSnippet(s)}`);
-    }
+  const truncated = category === "suspect-general" && sites.length > 30;
+  const shown = truncated
+    ? [...sites].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line).slice(0, 30)
+    : sites;
+  const note = truncated ? ", showing top 30 by file" : "";
+  console.log(`\n  ${category} (${sites.length}${note}):`);
+  for (const s of shown) {
+    console.log(`    ${s.file}:${s.line}  ${castSnippet(s)}`);
   }
+  if (truncated) console.log(`    ... (${sites.length - 30} more)`);
 }
 
 function reportCasts(all: readonly Site[], scanned: number): void {
-  const byCat = groupByCategory(all);
+  const byCat = groupSites(all, (s) => s.category);
   console.log(`as-Cast Audit: ${scanned} files checked, ${all.length} casts total.\n`);
   for (const c of CATS) {
     const count = byCat.get(c)?.length ?? 0;
@@ -533,14 +515,10 @@ type Baseline = {
 
 function suspectByFileAndTarget(all: readonly Site[]): Record<string, Record<string, number>> {
   const result: Record<string, Record<string, number>> = {};
-  for (const s of all) {
-    if (!s.category.startsWith("suspect-")) continue;
-    let fileBuc = result[s.file];
-    if (!fileBuc) {
-      fileBuc = {};
-      result[s.file] = fileBuc;
-    }
-    fileBuc[s.target] = (fileBuc[s.target] ?? 0) + 1;
+  for (const s of all.filter(isSuspect)) {
+    const targets = result[s.file] ?? {};
+    targets[s.target] = (targets[s.target] ?? 0) + 1;
+    result[s.file] = targets;
   }
   return result;
 }
@@ -614,9 +592,6 @@ function writeBaseline(all: readonly Site[]): void {
   legitRatchet.write(legitCountsByPackage(all));
 }
 
-// Per file:target: current count against the baseline. More → regression.
-// A cast swap (cast A removed, cast B with a different target added) is detected
-// this way although the total stays stable.
 // Merge-conflict markers, truncated writes and hand edits all land here; the
 // file is read once at the boundary so the comparison below can trust its shape.
 function isCountsByFile(value: unknown): value is Record<string, Record<string, number>> {
@@ -660,6 +635,9 @@ export function loadBaseline(file: string): BaselineLoad {
 
 type CastRegression = { file: string; target: string; baseline: number; current: number };
 
+// Per file:target: current count against the baseline. More → regression.
+// A cast swap (cast A removed, cast B with a different target added) is detected
+// this way although the total stays stable.
 function compareCastsToBaseline(
   current: Record<string, Record<string, number>>,
   baselinePerFile: Record<string, Record<string, number>>,
@@ -701,15 +679,14 @@ function printCastRegressions(regressions: readonly CastRegression[]): void {
   console.log(`\n${CAST_OPTIONS_HINT}`);
 }
 
+function suspectSitesByLine(all: readonly Site[], { file, target }: CastRegression): Site[] {
+  return all
+    .filter((s) => s.file === file && s.target === target && isSuspect(s))
+    .sort((a, b) => a.line - b.line);
+}
+
 function regressionViolation(regression: CastRegression, all: readonly Site[]): GuardViolation {
-  const firstNew = all
-    .filter(
-      (s) =>
-        s.file === regression.file &&
-        s.target === regression.target &&
-        s.category.startsWith("suspect-"),
-    )
-    .sort((a, b) => a.line - b.line)[regression.baseline];
+  const firstNew = suspectSitesByLine(all, regression)[regression.baseline];
   return {
     file: regression.file,
     line: firstNew?.line ?? 1,
@@ -718,14 +695,7 @@ function regressionViolation(regression: CastRegression, all: readonly Site[]): 
 }
 
 function staleBaselineViolation(reduction: CastRegression, all: readonly Site[]): GuardViolation {
-  const firstRemaining = all
-    .filter(
-      (s) =>
-        s.file === reduction.file &&
-        s.target === reduction.target &&
-        s.category.startsWith("suspect-"),
-    )
-    .sort((a, b) => a.line - b.line)[0];
+  const firstRemaining = suspectSitesByLine(all, reduction)[0];
   return {
     file: reduction.file,
     line: firstRemaining?.line ?? 1,
@@ -750,25 +720,18 @@ export function reportBaseline(
   const repoLocalTotal = totalOf(repoLocalSuspects);
 
   const loaded = loadBaseline(baselineFile);
+  const unusableBaseline = (message: string) => [{ file: baselineFile, line: 1, message }];
   if (loaded.kind === "invalid") {
     // A corrupt baseline must not read as "no regressions".
-    return [
-      {
-        file: baselineFile,
-        line: 1,
-        message: `Cannot read cast baseline ${baselineFile}: ${loaded.detail}. Fix the file (e.g. resolve merge-conflict markers) or regenerate it with \`${WRITE_BASELINE_COMMAND}\`.`,
-      },
-    ];
+    return unusableBaseline(
+      `Cannot read cast baseline ${baselineFile}: ${loaded.detail}. Fix the file (e.g. resolve merge-conflict markers) or regenerate it with \`${WRITE_BASELINE_COMMAND}\`.`,
+    );
   }
   if (loaded.kind === "format-drift") {
     // A stale baseline must not silently switch the gate off.
-    return [
-      {
-        file: baselineFile,
-        line: 1,
-        message: `Cast baseline format drift: expected format=${BASELINE_FORMAT_VERSION}, read format=${String(loaded.format ?? "<missing>")}. Regenerate it with \`${WRITE_BASELINE_COMMAND}\`.`,
-      },
-    ];
+    return unusableBaseline(
+      `Cast baseline format drift: expected format=${BASELINE_FORMAT_VERSION}, read format=${String(loaded.format ?? "<missing>")}. Regenerate it with \`${WRITE_BASELINE_COMMAND}\`.`,
+    );
   }
   const baselinePerFile = loaded.kind === "ok" ? loaded.baseline.perFile : {};
   const baselineTotal = totalOf(baselinePerFile);
@@ -807,29 +770,26 @@ function analyseCasts(files: readonly SourceFile[], compareBaseline: boolean): G
   };
 }
 
+function scanAndWriteBaseline(files: readonly SourceFile[]): void {
+  const { all, scanned } = scanCasts(files);
+  reportCasts(all, scanned);
+  writeBaseline(all);
+}
+
 export const guard: AstGuard = {
   name: "As-Casts Audit",
   scan: SCAN,
   run: (files) => analyseCasts(files, true),
-  writeBaseline: (files) => {
-    const { all, scanned } = scanCasts(files);
-    reportCasts(all, scanned);
-    writeBaseline(all);
-  },
+  writeBaseline: scanAndWriteBaseline,
 };
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (args.includes("--write-baseline")) {
-    const project = buildSharedProject([guard]);
-    const { all, scanned } = scanCasts(filesForGuard(project, guard));
-    reportCasts(all, scanned);
-    writeBaseline(all);
-    process.exit(0);
-  }
-  if (args.includes("--no-baseline")) {
-    const project = buildSharedProject([guard]);
-    analyseCasts(filesForGuard(project, guard), false);
+  const freeze = args.includes("--write-baseline");
+  if (freeze || args.includes("--no-baseline")) {
+    const files = filesForGuard(buildSharedProject([guard]), guard);
+    if (freeze) scanAndWriteBaseline(files);
+    else analyseCasts(files, false);
     process.exit(0);
   }
   runStandalone(guard);

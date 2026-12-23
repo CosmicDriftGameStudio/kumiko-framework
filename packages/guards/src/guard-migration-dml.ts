@@ -21,10 +21,10 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { baselineRatchet } from "./_lib/baseline-ratchet";
 import {
   ALL_REPO_KINDS,
   type AstGuard,
-  baselineRatchet,
   buildSharedProject,
   filesForGuard,
   runStandalone,
