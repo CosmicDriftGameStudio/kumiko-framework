@@ -58,6 +58,48 @@ function confirmationHintKey(asks: Confirmation): string | null {
   return null;
 }
 
+// Field -> i18n key of what was missing there at the last click on "add".
+type MissingInput = Partial<Record<FieldKey, string>>;
+
+function missingInput(
+  asks: Confirmation,
+  { name, currentPassword, mfaCode, emailCode }: Readonly<Record<FieldKey, string>>,
+  mailCodeSent: boolean,
+): MissingInput {
+  return {
+    ...(name.trim() === "" && { name: "auth.passkey.add.fieldRequired" }),
+    ...(asks.password &&
+      currentPassword === "" && { currentPassword: "auth.passkey.add.fieldRequired" }),
+    ...(asks.mfa &&
+      mfaCode.length !== CODE_LENGTH && { mfaCode: "auth.passkey.add.codeIncomplete" }),
+    ...(asks.mailCode &&
+      mailCodeSent &&
+      emailCode.length !== CODE_LENGTH && { emailCode: "auth.passkey.add.codeIncomplete" }),
+  };
+}
+
+// Open for an account without passkeys, folded once there are some.
+function useAddFormOpen() {
+  const list = useQuery<{ readonly rows: readonly unknown[] }>(AuthPasskeyQueries.list, {
+    limit: 50,
+  });
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const hasPasskeys = (list.data?.rows.length ?? 0) > 0;
+  // Deleting the last passkey brings the open form back even after the user folded it.
+  useOnKeyChange(
+    hasPasskeys,
+    (has) => {
+      if (!has) setChosen(null);
+    },
+    { initial: "skip" },
+  );
+  return {
+    loaded: list.data !== null || list.error !== null,
+    open: chosen ?? !hasPasskeys,
+    setOpen: setChosen,
+  };
+}
+
 // Custom only because navigator.credentials has no declarative counterpart; list, rename and delete are declarative screens.
 export function PasskeyAddPanel(): ReactNode {
   const t = useTranslation();
@@ -67,10 +109,7 @@ export function PasskeyAddPanel(): ReactNode {
   const reloadQueries = useReloadQueries();
   const confirmation = useQuery<Confirmation>(AuthPasskeyQueries.registerConfirmation, {});
   const asks = confirmation.data ?? { password: false, mfa: false, mailCode: false };
-  const list = useQuery<{ readonly rows: readonly unknown[] }>(AuthPasskeyQueries.list, {
-    limit: 50,
-  });
-  const hasPasskeys = (list.data?.rows.length ?? 0) > 0;
+  const addForm = useAddFormOpen();
 
   const userAgent = typeof navigator === "undefined" ? null : navigator.userAgent;
   const untouched: Record<FieldKey, string> = {
@@ -82,18 +121,7 @@ export function PasskeyAddPanel(): ReactNode {
   const [values, setValues] = useState(untouched);
   const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
   const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
-  // Field -> i18n key of what was missing there at the last click on "add".
-  const [missing, setMissing] = useState<Partial<Record<FieldKey, string>>>({});
-  // null: open for an account without passkeys, folded once there are some.
-  const [chosenOpen, setChosenOpen] = useState<boolean | null>(null);
-  // Deleting the last passkey brings the open form back even after the user folded it.
-  useOnKeyChange(
-    hasPasskeys,
-    (has) => {
-      if (!has) setChosenOpen(null);
-    },
-    { initial: "skip" },
-  );
+  const [missing, setMissing] = useState<MissingInput>({});
 
   const sendCode = async (): Promise<void> => {
     setStatus({ kind: "busy" });
@@ -109,18 +137,7 @@ export function PasskeyAddPanel(): ReactNode {
 
   const add = async (): Promise<void> => {
     const { name, ...proof } = values;
-    const stillMissing: typeof missing = {
-      ...(name.trim() === "" && { name: "auth.passkey.add.fieldRequired" }),
-      ...(asks.password &&
-        proof.currentPassword === "" && { currentPassword: "auth.passkey.add.fieldRequired" }),
-      ...(asks.mfa &&
-        proof.mfaCode.length !== CODE_LENGTH && { mfaCode: "auth.passkey.add.codeIncomplete" }),
-      ...(asks.mailCode &&
-        emailRequestId !== null &&
-        proof.emailCode.length !== CODE_LENGTH && {
-          emailCode: "auth.passkey.add.codeIncomplete",
-        }),
-    };
+    const stillMissing = missingInput(asks, values, emailRequestId !== null);
     const firstMissing = FIELD_KEYS.find((key) => stillMissing[key] !== undefined);
     if (firstMissing !== undefined) {
       setMissing(stillMissing);
@@ -149,16 +166,16 @@ export function PasskeyAddPanel(): ReactNode {
       description: t("auth.passkey.add.addedHint"),
       variant: "ok",
     });
-    setChosenOpen(false);
+    addForm.setOpen(false);
     setValues(untouched);
     setEmailRequestId(null);
   };
 
-  if (list.data === null && list.error === null) return null;
-  if (!(chosenOpen ?? !hasPasskeys)) {
+  if (!addForm.loaded) return null;
+  if (!addForm.open) {
     return (
       <div className="flex">
-        <Button type="button" variant="secondary" onClick={() => setChosenOpen(true)}>
+        <Button type="button" variant="secondary" onClick={() => addForm.setOpen(true)}>
           {t("auth.passkey.add.another")}
         </Button>
       </div>

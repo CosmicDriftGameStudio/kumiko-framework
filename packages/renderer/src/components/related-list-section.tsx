@@ -637,6 +637,102 @@ function RelatedListFootnote({ text }: { readonly text: string | undefined }): R
   );
 }
 
+function useRelatedListPayload(
+  section: EditRelatedListSectionViewModel,
+  parentId: string,
+  {
+    search,
+    filterPayload,
+    sort,
+  }: Pick<ReturnType<typeof useRelatedListState>, "search" | "sort"> & {
+    readonly filterPayload: ReturnType<typeof buildFilterPayload>;
+  },
+) {
+  const serverSort = relatedListServerSort(section, sort);
+  return useMemo(
+    () => ({
+      // Kept separate from `filterPayload` (user facets) below so a facet selection can never
+      // clear or overwrite the parent pin.
+      ...buildRelatedListParentPayload(
+        { parentFilter: section.parentFilter, parentParam: section.parentParam },
+        parentId,
+      ),
+      ...(section.pageSize !== undefined && { limit: section.pageSize }),
+      // Gated on the declared capability, not just on state carrying a value —
+      // same rule as ProjectionListBody: a param the bound query's Zod schema
+      // doesn't accept would 422 the whole section.
+      ...(section.searchable === true && search !== "" && { search }),
+      ...(section.facets !== undefined && filterPayload.length > 0 && { filters: filterPayload }),
+      ...(serverSort !== undefined && { sort: serverSort.field, sortDirection: serverSort.dir }),
+    }),
+    [
+      section.parentFilter,
+      section.parentParam,
+      section.pageSize,
+      section.searchable,
+      section.facets,
+      parentId,
+      search,
+      filterPayload,
+      serverSort,
+    ],
+  );
+}
+
+function useEmptyStateActionButton(
+  section: EditRelatedListSectionViewModel,
+  onOpenDrawer: RelatedListSectionProps["onOpenDrawer"],
+  {
+    record,
+    translate,
+    nav,
+    host,
+    dispatcher,
+    onWriteSuccess,
+    clientActions,
+  }: Omit<Parameters<typeof buildRecordActions>[0], "actions" | "openDrawer">,
+) {
+  // emptyState.action is a RowAction — the same record-bound action shape
+  // (and evalRowExtractor payload/params evaluation) screen-level and
+  // section-level actions already use via buildRecordActions, NOT the
+  // toolbar-action builder (whose `payload` is a literal Record, not a
+  // RowFieldExtractor — casting a RowAction into it would silently skip the
+  // declared `pick`/`map` evaluation). "Row" here is the parent record: a
+  // relatedList's emptyState has no row of its own.
+  return useMemo(() => {
+    const action = section.emptyState?.action;
+    if (action === undefined) return undefined;
+    // Dropped with a dev warning, like a drawer-kind rowAction without onOpenDrawer.
+    if (action.kind === "drawer" && onOpenDrawer === undefined) {
+      rendererWarn(
+        `[kumiko] relatedList emptyState.action "${action.id}" is kind: "drawer" but no onOpenDrawer was supplied — dropped.`,
+      );
+      return undefined;
+    }
+    return buildRecordActions({
+      actions: [action],
+      record,
+      translate,
+      nav,
+      host,
+      dispatcher,
+      openDrawer: onOpenDrawer ?? (() => {}),
+      onWriteSuccess,
+      clientActions,
+    })?.[0];
+  }, [
+    section.emptyState,
+    record,
+    translate,
+    nav,
+    host,
+    dispatcher,
+    clientActions,
+    onOpenDrawer,
+    onWriteSuccess,
+  ]);
+}
+
 export function RelatedListSection({
   section,
   parentId,
@@ -706,35 +802,7 @@ export function RelatedListSection({
   const { facetSpecs, filterFacets, filterPayload, handleFacetOptions, searchFilterProps } =
     useRelatedListSearchAndFacets(section, list, effectiveTranslate, featureName, record);
 
-  const serverSort = relatedListServerSort(section, sort);
-  const payload = useMemo(
-    () => ({
-      // Kept separate from `filterPayload` (user facets) below so a facet selection can never
-      // clear or overwrite the parent pin.
-      ...buildRelatedListParentPayload(
-        { parentFilter: section.parentFilter, parentParam: section.parentParam },
-        parentId,
-      ),
-      ...(section.pageSize !== undefined && { limit: section.pageSize }),
-      // Gated on the declared capability, not just on state carrying a value —
-      // same rule as ProjectionListBody: a param the bound query's Zod schema
-      // doesn't accept would 422 the whole section.
-      ...(section.searchable === true && search !== "" && { search }),
-      ...(section.facets !== undefined && filterPayload.length > 0 && { filters: filterPayload }),
-      ...(serverSort !== undefined && { sort: serverSort.field, sortDirection: serverSort.dir }),
-    }),
-    [
-      section.parentFilter,
-      section.parentParam,
-      section.pageSize,
-      section.searchable,
-      section.facets,
-      parentId,
-      search,
-      filterPayload,
-      serverSort,
-    ],
-  );
+  const payload = useRelatedListPayload(section, parentId, { search, filterPayload, sort });
   const downloadUrl = useUrlDownloader();
   useReportDroppedToolbarActions(
     section.toolbarActions?.filter((action) => action.kind !== "exportCsv"),
@@ -848,45 +916,15 @@ export function RelatedListSection({
     ],
   );
 
-  // emptyState.action is a RowAction — the same record-bound action shape
-  // (and evalRowExtractor payload/params evaluation) screen-level and
-  // section-level actions already use via buildRecordActions, NOT the
-  // toolbar-action builder (whose `payload` is a literal Record, not a
-  // RowFieldExtractor — casting a RowAction into it would silently skip the
-  // declared `pick`/`map` evaluation). "Row" here is the parent record: a
-  // relatedList's emptyState has no row of its own.
-  const emptyStateActionButton = useMemo(() => {
-    const action = section.emptyState?.action;
-    if (action === undefined) return undefined;
-    // Dropped with a dev warning, like a drawer-kind rowAction without onOpenDrawer.
-    if (action.kind === "drawer" && onOpenDrawer === undefined) {
-      rendererWarn(
-        `[kumiko] relatedList emptyState.action "${action.id}" is kind: "drawer" but no onOpenDrawer was supplied — dropped.`,
-      );
-      return undefined;
-    }
-    return buildRecordActions({
-      actions: [action],
-      record,
-      translate: effectiveTranslate,
-      nav,
-      host,
-      dispatcher,
-      openDrawer: onOpenDrawer ?? (() => {}),
-      onWriteSuccess: refetchSelfAndHost,
-      clientActions,
-    })?.[0];
-  }, [
-    section.emptyState,
+  const emptyStateActionButton = useEmptyStateActionButton(section, onOpenDrawer, {
     record,
-    effectiveTranslate,
+    translate: effectiveTranslate,
     nav,
     host,
     dispatcher,
+    onWriteSuccess: refetchSelfAndHost,
     clientActions,
-    onOpenDrawer,
-    refetchSelfAndHost,
-  ]);
+  });
   const emptyStateContent = renderEmptyState({
     text: pickEmptyStateText(section.emptyState, record),
     actionButton: emptyStateActionButton,

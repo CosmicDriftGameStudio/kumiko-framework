@@ -64,7 +64,7 @@ import {
 } from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { hiddenRequiredFieldsFilled, isRequiredField, layoutFieldNames } from "./layout-fields.ts";
-import { useHandoffForScreen, useNav } from "./nav.tsx";
+import { type NavApi, useHandoffForScreen, useNav } from "./nav.tsx";
 import { hasFlatDetailHeader } from "./projection-detail-flat-header.ts";
 import type { ProjectionDetailScreenWithTarget } from "./projection-detail-states.tsx";
 import { lastSegment } from "./qn.ts";
@@ -442,6 +442,33 @@ function showsDefaultSuccess(screen: ActionFormScreenDefinition, resultData: unk
   );
 }
 
+function successStateOf(
+  text: string,
+  screen: ActionFormScreenDefinition,
+  data: unknown,
+  {
+    schema,
+    appFeatures,
+    nav,
+    translate,
+    locale,
+  }: {
+    readonly schema: FeatureSchema;
+    readonly appFeatures: readonly FeatureSchema[];
+    readonly nav: NavApi;
+    readonly translate: Translate;
+    readonly locale: string;
+  },
+): ActionFormSuccessState {
+  return {
+    text,
+    links: resolveSuccessLinks(screen.successLinks, data, schema, appFeatures, nav, translate),
+    facts: resolveSuccessFacts(screen.successFacts, data, translate, locale),
+    items: resolveSuccessItems(screen.successItems, data, schema, appFeatures, nav, translate),
+    downloads: parseActionFormDownloads(data),
+  };
+}
+
 // Same suppression rules as the label star of a required field: hidden by `hideRequiredMarker` and
 // the all-fields-required mode, and not doubled on a field that is already `required`.
 function MarkedRequiredStar({
@@ -697,32 +724,15 @@ export function ActionFormBody({
       if (redirect === undefined) {
         const publish = (text: string): void => {
           if (successSequence.current !== sequence) return;
-          setSuccess({
-            text,
-            links: resolveSuccessLinks(
-              screen.successLinks,
-              result.data,
+          setSuccess(
+            successStateOf(text, screen, result.data, {
               schema,
               appFeatures,
               nav,
-              effectiveTranslate,
-            ),
-            facts: resolveSuccessFacts(
-              screen.successFacts,
-              result.data,
-              effectiveTranslate,
+              translate: effectiveTranslate,
               locale,
-            ),
-            items: resolveSuccessItems(
-              screen.successItems,
-              result.data,
-              schema,
-              appFeatures,
-              nav,
-              effectiveTranslate,
-            ),
-            downloads: parseActionFormDownloads(result.data),
-          });
+            }),
+          );
         };
         if (screen.successMessage !== undefined) {
           resolveMessage(publish);

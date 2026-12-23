@@ -57,9 +57,9 @@ export function createEnableConfirmHandler(opts: EnableConfirmOptions) {
       const burned = await burnToken(redis, "mfa-setup", event.user.id, verify.expiresAtMs);
       if (burned === "already-used") return invalidSetupToken();
 
-      const failure =
-        (await totpEnrollmentBlocked(ctx.db, event.user)) ??
-        (await storeTotpFactor(ctx.db, event.user, verify.payload));
+      const blocked = await totpEnrollmentBlocked(ctx.db, event.user);
+      if (blocked) return blocked;
+      const failure = await storeTotpFactor(ctx.db, event.user, verify.payload);
       if (failure) return failure;
 
       await revokeOtherCredentials(ctx, ctx.db.unsafeRawAllTenants(), event.user);

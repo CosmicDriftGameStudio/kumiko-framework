@@ -527,9 +527,7 @@ function addWriteHandlerTools(
   }
 }
 
-function addClientTools(manifest: AgentManifest, mode: AgentToolMode, sink: CatalogSink): void {
-  // Same precedence rule as every loop above: a name already claimed by a handler-derived tool
-  // wins, and a built-in never overwrites it — only the order differs (built-ins run last).
+function addNavigateTool(manifest: AgentManifest, sink: CatalogSink): void {
   const entityScreens = new Map<string, string>();
   for (const screen of manifest.screens) {
     if (screen.detailFor !== undefined && !entityScreens.has(screen.detailFor)) {
@@ -557,6 +555,12 @@ function addClientTools(manifest: AgentManifest, mode: AgentToolMode, sink: Cata
     },
     { kind: "client", op: "navigate", entityScreens, screenIds },
   );
+}
+
+function addClientTools(manifest: AgentManifest, mode: AgentToolMode, sink: CatalogSink): void {
+  // Same precedence rule as every loop above: a name already claimed by a handler-derived tool
+  // wins, and a built-in never overwrites it — only the order differs (built-ins run last).
+  addNavigateTool(manifest, sink);
 
   // open_form is dispatch-only by design: the approval layer triggers it, the model never calls it.
   if (mode !== "read-only") {

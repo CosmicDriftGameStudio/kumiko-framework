@@ -36,7 +36,7 @@ export function createDisableHandler() {
       const row = await findUserMfaRow(ctx.db, event.user);
       if (!row) return mfaNotEnabled();
 
-      // Not optional here either: a code observed once could be replayed within its time window
+      // Not optional: a code observed once could be replayed within its time window
       // to turn MFA off.
       const { redis } = ctx.services;
       if (!redis) {

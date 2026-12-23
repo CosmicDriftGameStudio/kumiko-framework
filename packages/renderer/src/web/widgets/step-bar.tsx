@@ -104,6 +104,17 @@ function ChainMarker({ state }: { readonly state: StepState }): ReactNode {
   );
 }
 
+type StepListProps = {
+  readonly steps: readonly string[];
+  readonly subtitles: readonly (string | undefined)[] | undefined;
+  readonly stepState: (index: number) => StepState;
+  readonly onSelect: ((index: number) => void) | undefined;
+  readonly doneLabel: string;
+  readonly testId: string | undefined;
+};
+
+type UpNext = { readonly heading: string; readonly title: string; readonly subtitle?: string };
+
 // Chain look: a vertical connector joins the markers; done is a filled check, current a ring with
 // a dot (title in the warn tone), open an empty ring. No numbers, no box around the current step.
 function StackedStageList({
@@ -113,14 +124,7 @@ function StackedStageList({
   onSelect,
   doneLabel,
   testId,
-}: {
-  readonly steps: readonly string[];
-  readonly subtitles: readonly (string | undefined)[] | undefined;
-  readonly stepState: (index: number) => StepState;
-  readonly onSelect: ((index: number) => void) | undefined;
-  readonly doneLabel: string;
-  readonly testId: string | undefined;
-}): ReactNode {
+}: StepListProps): ReactNode {
   const keyed = steps.map((label, index) => ({ label, index, key: `${index}-${label}` }));
   return (
     <ol data-testid={testId} className="m-0 flex list-none flex-col p-0">
@@ -186,6 +190,66 @@ function StackedStageList({
         );
       })}
     </ol>
+  );
+}
+
+function StepRail({
+  steps,
+  subtitles,
+  stepState,
+  onSelect,
+  doneLabel,
+  testId,
+  heading,
+  description,
+  upNext,
+}: StepListProps & {
+  readonly heading: string | undefined;
+  readonly description: string | undefined;
+  readonly upNext: UpNext | undefined;
+}): ReactNode {
+  return (
+    <nav className="hidden w-[280px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border bg-muted px-6 py-7 lg:flex">
+      {heading !== undefined && (
+        <div className="flex flex-col gap-1">
+          <span className="text-sm font-semibold text-foreground">{heading}</span>
+          {description !== undefined && (
+            <span className="text-[13px] text-foreground-secondary">{description}</span>
+          )}
+        </div>
+      )}
+      <ol data-testid={testId} className="m-0 flex list-none flex-col gap-0.5 p-0">
+        {steps.map((label, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: steps is a static, positional list — index is stable identity, no reorder/DnD.
+          <li key={`${i}-${label}`}>
+            <StepRailRow
+              index={i}
+              label={label}
+              subtitle={subtitles?.[i]}
+              subtitleTestId={testId !== undefined ? `${testId}-subtitle-${i}` : undefined}
+              rowTestId={chipTestId(testId, i)}
+              state={stepState(i)}
+              onSelect={onSelect}
+              doneLabel={doneLabel}
+            />
+          </li>
+        ))}
+      </ol>
+      {upNext !== undefined && (
+        <div
+          data-testid={testId !== undefined ? `${testId}-up-next` : undefined}
+          className="mt-2 flex flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5"
+        >
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {upNext.heading}
+          </span>
+          <span className="text-sm font-medium text-foreground">{upNext.title}</span>
+          {upNext.subtitle !== undefined && (
+            <span className="text-xs text-foreground-secondary">{upNext.subtitle}</span>
+          )}
+        </div>
+      )}
+    </nav>
   );
 }
 
@@ -305,11 +369,7 @@ export function StepBar({
   readonly heading?: string;
   readonly description?: string;
   readonly subtitles?: readonly (string | undefined)[];
-  readonly upNext?: {
-    readonly heading: string;
-    readonly title: string;
-    readonly subtitle?: string;
-  };
+  readonly upNext?: UpNext;
   readonly testId?: string;
   readonly compactTestId?: string;
 }): ReactNode {
@@ -350,47 +410,17 @@ export function StepBar({
   if (orientation === "vertical") {
     return (
       <>
-        <nav className="hidden w-[280px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border bg-muted px-6 py-7 lg:flex">
-          {heading !== undefined && (
-            <div className="flex flex-col gap-1">
-              <span className="text-sm font-semibold text-foreground">{heading}</span>
-              {description !== undefined && (
-                <span className="text-[13px] text-foreground-secondary">{description}</span>
-              )}
-            </div>
-          )}
-          <ol data-testid={testId} className="m-0 flex list-none flex-col gap-0.5 p-0">
-            {steps.map((label, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: steps is a static, positional list — index is stable identity, no reorder/DnD.
-              <li key={`${i}-${label}`}>
-                <StepRailRow
-                  index={i}
-                  label={label}
-                  subtitle={subtitles?.[i]}
-                  subtitleTestId={testId !== undefined ? `${testId}-subtitle-${i}` : undefined}
-                  rowTestId={chipTestId(testId, i)}
-                  state={stepState(i)}
-                  onSelect={onStepSelect}
-                  doneLabel={doneLabel}
-                />
-              </li>
-            ))}
-          </ol>
-          {upNext !== undefined && (
-            <div
-              data-testid={testId !== undefined ? `${testId}-up-next` : undefined}
-              className="mt-2 flex flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5"
-            >
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {upNext.heading}
-              </span>
-              <span className="text-sm font-medium text-foreground">{upNext.title}</span>
-              {upNext.subtitle !== undefined && (
-                <span className="text-xs text-foreground-secondary">{upNext.subtitle}</span>
-              )}
-            </div>
-          )}
-        </nav>
+        <StepRail
+          steps={steps}
+          subtitles={subtitles}
+          stepState={stepState}
+          onSelect={onStepSelect}
+          doneLabel={doneLabel}
+          testId={testId}
+          heading={heading}
+          description={description}
+          upNext={upNext}
+        />
         {picker !== undefined ? (
           <div className="px-4 pt-3 lg:hidden">{picker}</div>
         ) : (

@@ -38,7 +38,7 @@ export function createRegenerateRecoveryHandler() {
       const row = await findUserMfaRow(ctx.db, event.user);
       if (!row) return mfaNotEnabled();
 
-      // Not optional here either: a code observed once could be replayed within its time window
+      // Not optional: a code observed once could be replayed within its time window
       // to replace the recovery codes.
       const { redis } = ctx.services;
       if (!redis) {

@@ -68,8 +68,9 @@ export async function reauthFailure(args: {
   }
 
   const mfa = await mfaVerifier?.(ctx, user.id, user.tenantId, input.mfaCode);
-  if (mfa?.enrolled && mfa.method !== "email") return mfa.ok ? null : "mfa";
-  if (!mfa?.enrolled && passwordHash !== null) return null;
+  if (mfa?.enrolled && mfa.method !== "email" && !mfa.ok) return "mfa";
+  const mailCodeIsTheProof = mfa?.enrolled ? mfa.method === "email" : passwordHash === null;
+  if (!mailCodeIsTheProof) return null;
 
   const { redis } = ctx.services;
   if (!codes || !redis || input.emailRequestId === undefined || input.emailCode === undefined) {
