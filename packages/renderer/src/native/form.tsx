@@ -35,6 +35,8 @@ const formStyles = createThemedStyles((colors) => {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     scroll: { flex: 1 },
+    pinnedError: { flexGrow: 0, maxHeight: "40%" },
+    pinnedErrorContent: { gap: 8 },
     content: { padding: SCREEN_PADDING, paddingBottom: 32, gap: 8 },
     header: { gap: 4 },
     footnote: { marginTop: -4 },
@@ -187,15 +189,15 @@ export function NativeForm({
   unsavedCount,
   hasUnsavedChanges,
   summary,
-  topBanner,
+  errorBanner,
   liveNotice,
   sideRail,
   sidebar,
   focusFirstErrorKey,
-  focusBannerFirst,
 }: FormProps): ReactNode {
   const styles = useThemedStyles(formStyles);
-  const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey, focusBannerFirst);
+  const hasErrorBanner = isRenderedNode(errorBanner);
+  const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey, hasErrorBanner);
   const rememberedScroll = useRememberedScroll(scrollRef);
   const pinned = stickyActions === true;
   const placement = useFormBarPlacement({
@@ -220,6 +222,11 @@ export function NativeForm({
       pinned={pinned}
     />
   );
+  const pinnedError = pinned && hasErrorBanner && (
+    <ScrollView style={styles.pinnedError} contentContainerStyle={styles.pinnedErrorContent}>
+      {errorBanner}
+    </ScrollView>
+  );
   return (
     <FormSubmitContext value={onSubmit}>
       <ErrorFieldRegistryContext value={registry}>
@@ -229,6 +236,7 @@ export function NativeForm({
               <FormLeaveGuard dirty={placement.dirty} onSave={mainAction?.onPress} />
             )}
             <FormGaps sideRail={sideRail} />
+            {Platform.OS !== "android" && pinnedError}
             {!(pinned && Platform.OS === "android") && liveNotice}
             <ScrollView
               {...rememberedScroll}
@@ -241,16 +249,17 @@ export function NativeForm({
               <EmbeddedRowsContext value>
                 {headerRegion}
                 <FormHeader title={title} titleAction={titleAction} />
-                {topBanner}
                 <FormSummary summary={summary} />
                 <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
                 {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
                 <FormFootnote subtitle={subtitle} />
                 {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
+                {!pinned && errorBanner}
                 {!pinned && footer}
               </EmbeddedRowsContext>
             </ScrollView>
             {pinned && Platform.OS === "android" && liveNotice}
+            {Platform.OS === "android" && pinnedError}
             {pinned && footer}
           </View>
         </ShownNamesContext>

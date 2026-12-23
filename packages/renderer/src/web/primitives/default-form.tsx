@@ -1,4 +1,4 @@
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useEffect, useRef } from "react";
 import {
   FlushDrawerBodyProvider,
   type FormProps,
@@ -32,6 +32,7 @@ import {
   SECTION_NAV_MIN_ITEMS,
 } from "./form.tsx";
 import { unsavedStatusText } from "./form-footer-parts.tsx";
+import { STICKY_FOOTER_SPACER_CLASS } from "./sticky-action-bar.tsx";
 
 // Form inside the Drawer primitive: the drawer header carries the title, so
 // only the description (as help text), the scrolling sections and a pinned
@@ -55,7 +56,7 @@ function FormSummaryBox({ summary, testId }: Pick<FormProps, "summary" | "testId
 
 function DrawerFormLayout(props: FormProps): ReactNode {
   const { subtitle, actions, secondaryActions, summary, testId, children } = props;
-  const { topBanner, liveNotice, headerRegion } = props;
+  const { liveNotice, errorBanner, headerRegion } = props;
   // A drawer stacks its fields; a form shown in place of a detail's tab content has the width of a page.
   const stacksFields = !useInPlaceForm();
   const flush = useFlushDrawerBody();
@@ -68,7 +69,6 @@ function DrawerFormLayout(props: FormProps): ReactNode {
           flush ? "pt-1 pb-3" : "px-6 py-5",
         )}
       >
-        {flush && topBanner ? <div className="px-6 pt-3 max-sm:px-4">{topBanner}</div> : topBanner}
         <FormSummaryBox summary={summary} testId={testId} />
         {subtitle !== undefined && (
           <p
@@ -94,6 +94,7 @@ function DrawerFormLayout(props: FormProps): ReactNode {
         </InsideFormContext.Provider>
       </div>
       <LiveNoticeSlot notice={liveNotice} />
+      <ErrorBannerSlot banner={errorBanner} className="px-6 py-2 max-sm:px-4" />
       {(actions !== undefined || secondaryActions !== undefined) && (
         <div
           data-testid={testId !== undefined ? `${testId}-footer` : undefined}
@@ -113,8 +114,31 @@ function LiveNoticeSlot({ notice }: { readonly notice: ReactNode }): ReactNode {
   return <div className="shrink-0 px-6 py-2 max-sm:px-4">{notice}</div>;
 }
 
+// Right above the buttons the user just pressed. It brings itself into view when it appears, without
+// taking focus: an invalid field the form jumps to in the same commit still wins.
+function ErrorBannerSlot({
+  banner,
+  className,
+}: {
+  readonly banner: ReactNode;
+  readonly className?: string | false;
+}): ReactNode {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = Boolean(banner);
+  useEffect(() => {
+    if (shown) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [shown]);
+  if (!shown) return null;
+  return (
+    <div ref={ref} className={cn("shrink-0", className)}>
+      <div className="flex max-h-[40dvh] flex-col gap-2 overflow-y-auto">{banner}</div>
+    </div>
+  );
+}
+
 function EmbeddedFormLayout(props: FormProps): ReactNode {
   const { actions, secondaryActions, unsavedCount, liveNotice, testId, children } = props;
+  const { errorBanner } = props;
   const t = useTranslation();
   return (
     <FormRoot {...rootProps(props)} className="flex w-full flex-col gap-6">
@@ -122,6 +146,7 @@ function EmbeddedFormLayout(props: FormProps): ReactNode {
         {children}
       </FormSections>
       {liveNotice}
+      <ErrorBannerSlot banner={errorBanner} />
       {(actions !== undefined || secondaryActions !== undefined) && (
         <div
           data-testid={testId !== undefined ? `${testId}-footer` : undefined}
@@ -153,8 +178,8 @@ function FormSidebarColumn({ sidebar }: { readonly sidebar: ReactNode }): ReactN
   return <aside className="min-w-0 flex-1 xl:sticky xl:top-0 xl:self-start">{sidebar}</aside>;
 }
 
-function rootProps({ onSubmit, focusFirstErrorKey, focusBannerFirst, testId }: FormProps) {
-  return { onSubmit, focusFirstErrorKey, focusBannerFirst, testId };
+function rootProps({ onSubmit, focusFirstErrorKey, testId }: FormProps) {
+  return { onSubmit, focusFirstErrorKey, testId };
 }
 
 function titleProps({ title, subtitle, titleAction, testId }: FormProps) {
@@ -165,8 +190,8 @@ type FormParts = { readonly sections: ReactNode; readonly footer: ReactNode };
 
 // Embedded (AuthCard etc.): bare <form>, stacked fields with gap; the
 // container carries card/title itself, otherwise card-in-card.
-function bareFormLayout(props: FormProps, body: ReactNode): ReactNode {
-  const { headerRegion, liveNotice, actions, secondaryActions } = props;
+function bareFormLayout(props: FormProps): ReactNode {
+  const { headerRegion, liveNotice, errorBanner, actions, secondaryActions, children } = props;
   return (
     <FormRoot
       {...rootProps(props)}
@@ -178,8 +203,9 @@ function bareFormLayout(props: FormProps, body: ReactNode): ReactNode {
       )}
     >
       {headerRegion}
-      <InsideFormContext.Provider value={true}>{body}</InsideFormContext.Provider>
+      <InsideFormContext.Provider value={true}>{children}</InsideFormContext.Provider>
       {liveNotice}
+      <ErrorBannerSlot banner={errorBanner} />
       {(secondaryActions !== undefined || actions !== undefined) && (
         <div className="flex items-center justify-end gap-2">
           {secondaryActions}
@@ -197,7 +223,7 @@ function screenFormLayout(
   { sections, footer }: FormParts,
   screenFormWidth: FormProps["width"],
 ): ReactNode {
-  const { testId, sectionNav, sideRail, sidebar, summary, topBanner, headerRegion } = props;
+  const { testId, sectionNav, sideRail, sidebar, summary, headerRegion } = props;
   const hasSidebar = sidebar !== undefined;
   const showsSectionNav =
     !hasSidebar && sectionNav !== undefined && sectionNav.length >= SECTION_NAV_MIN_ITEMS;
@@ -229,7 +255,6 @@ function screenFormLayout(
                 </div>
               )}
               <FormTitleBlock {...titleProps(props)} bordered={false} fillHeight={false} />
-              {topBanner}
               <FormSummaryBox summary={summary} testId={testId} />
               {sections}
             </div>
@@ -340,40 +365,35 @@ function cardFormLayout(props: FormProps, { sections, footer }: FormParts): Reac
 }
 
 export function DefaultForm(props: FormProps): ReactNode {
-  const { children, topBanner, fillHeight, chromeless, stickyActions, unsavedCount } = props;
+  const { children, errorBanner, fillHeight, chromeless, stickyActions, unsavedCount } = props;
   const insideDrawer = useInsideDrawer();
-  const bodyWithTopBanner =
-    topBanner === undefined ? (
-      children
-    ) : (
-      <>
-        {topBanner}
-        {children}
-      </>
-    );
   const isEmbeddedForm = useContext(EmbeddedFormContext);
   const contextWidth = useContext(ScreenWidthContext);
   const isBareForm = useContext(BareFormContext);
-  if (isBareForm) return bareFormLayout(props, bodyWithTopBanner);
+  if (isBareForm) return bareFormLayout(props);
   if (insideDrawer) return <DrawerFormLayout {...props} />;
-  if (isEmbeddedForm) {
-    return <EmbeddedFormLayout {...props}>{bodyWithTopBanner}</EmbeddedFormLayout>;
-  }
+  if (isEmbeddedForm) return <EmbeddedFormLayout {...props} />;
 
+  // A bar fixed over the page would cover the banner, so the banner takes over the spacer of the sections.
+  const errorUnderFixedBar = Boolean(errorBanner) && stickyActions === true && fillHeight !== true;
   const isScreenForm = props.screenForm === true && fillHeight === true && chromeless !== true;
   const sections = (
     <FormSections
       chromeless={chromeless === true}
-      stickyActions={stickyActions}
+      stickyActions={errorUnderFixedBar ? false : stickyActions}
       fillHeight={fillHeight}
       screenForm={isScreenForm}
     >
-      {isScreenForm ? children : bodyWithTopBanner}
+      {children}
     </FormSections>
   );
   const footer = (
     <>
       <LiveNoticeSlot notice={props.liveNotice} />
+      <ErrorBannerSlot
+        banner={errorBanner}
+        className={cn("px-6 py-2 max-sm:px-4", errorUnderFixedBar && STICKY_FOOTER_SPACER_CLASS)}
+      />
       <FormFooter
         actions={props.actions}
         secondaryActions={props.secondaryActions}

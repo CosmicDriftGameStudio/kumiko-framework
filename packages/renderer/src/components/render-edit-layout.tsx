@@ -4,13 +4,10 @@ import type { FormValues } from "../headless/index.ts";
 import { RequiredMarkerScope } from "./all-required-hint.tsx";
 import { FormUploadTrackerProvider } from "./form-pending-uploads.tsx";
 import {
-  renderActionErrorBanner,
   renderAllRequiredHint,
   renderDeleteDialog,
   renderDraftPicker,
-  renderExtensionErrorBanner,
-  renderFormErrorBanner,
-  renderRootIssueBanners,
+  renderErrorBanners,
   renderTabStrip,
   renderWizardProgress,
 } from "./render-edit-banners.tsx";
@@ -178,7 +175,7 @@ function buildFormChromeProps<TValues extends FormValues, TCtx>(
     ...(props.hideSectionTitles === true && { chromeless: true }),
     ...(summary !== undefined && { summary }),
     ...(liveNotice !== undefined && { liveNotice }),
-    topBanner: renderFormErrorBanner(model),
+    errorBanner: renderErrorBanners(model),
   };
 }
 
@@ -197,8 +194,6 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
         <Form
           onSubmit={() => void handleSubmit()}
           {...(state.focusFirstErrorKey > 0 && { focusFirstErrorKey: state.focusFirstErrorKey })}
-          {...(state.formErrorSource === "delete" &&
-            state.formError !== null && { focusBannerFirst: true })}
           {...buildFormHeadingProps(model)}
           {...buildFormActionProps(model, header)}
           testId="render-edit-form"
@@ -225,9 +220,6 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
               {props.belowSections?.(form.snapshot.values)}
               {!model.layout.isScreenForm && renderSidebarSlot(model)}
               {renderAfterFormSlot(model)}
-              {renderRootIssueBanners(model)}
-              {renderExtensionErrorBanner(model)}
-              {renderActionErrorBanner(model)}
               {renderLiveFocus(model)}
               {renderDeleteDialog(model)}
             </RequiredMarkerScope>

@@ -49,7 +49,7 @@ const testForm: ComponentType<FormProps> = ({
   children,
   actions,
   secondaryActions,
-  topBanner,
+  errorBanner,
   onSubmit,
 }) => (
   <form
@@ -58,7 +58,7 @@ const testForm: ComponentType<FormProps> = ({
       onSubmit();
     }}
   >
-    {topBanner}
+    {errorBanner}
     {children}
     {secondaryActions}
     {actions}

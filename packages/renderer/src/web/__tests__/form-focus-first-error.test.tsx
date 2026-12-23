@@ -109,13 +109,14 @@ describe("focus the first invalid field after a failed submit", () => {
       renderForm(dispatcher, { title: "Ok", notes: "x" });
       await submit();
       const banner = await screen.findByTestId("render-edit-form-error");
-      await waitFor(() => expect(scrolled).toEqual([banner]));
+      await waitFor(() => expect(scrolled.length).toBeGreaterThan(0));
+      expect(scrolled.every((element) => element.contains(banner))).toBe(true);
     } finally {
       Element.prototype.scrollIntoView = original;
     }
   });
 
-  test("a rejected delete scrolls to the banner, past a field that is still invalid", async () => {
+  test("a rejected delete brings the banner into view, not a field that is still invalid", async () => {
     const scrolled: Element[] = [];
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element) {
@@ -142,10 +143,12 @@ describe("focus the first invalid field after a failed submit", () => {
       );
       await submit();
       await waitFor(() => expect(scrolled).toEqual([inputOf("title")]));
+      scrolled.length = 0;
       fireEvent.click(screen.getByTestId("render-edit-delete"));
       fireEvent.click(await screen.findByTestId("render-edit-delete-dialog-confirm"));
       const banner = await screen.findByTestId("render-edit-form-error");
-      await waitFor(() => expect(scrolled.at(-1)).toBe(banner));
+      await waitFor(() => expect(scrolled.length).toBeGreaterThan(0));
+      expect(scrolled.every((element) => element.contains(banner))).toBe(true);
     } finally {
       Element.prototype.scrollIntoView = original;
     }

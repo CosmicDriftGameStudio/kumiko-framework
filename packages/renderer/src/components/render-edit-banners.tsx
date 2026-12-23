@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { ErrorReference } from "../app/error-reference.tsx";
 import { unprocessableReasonText } from "../app/write-failed-error.ts";
 import { formatWhen } from "../format-when.ts";
@@ -112,7 +112,7 @@ export function renderTabStrip<TValues extends FormValues, TCtx>({
   );
 }
 
-export function renderFormErrorBanner<TValues extends FormValues, TCtx>(
+function renderFormErrorBanner<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
 ): ReactNode {
   const {
@@ -167,7 +167,7 @@ export function renderFormErrorBanner<TValues extends FormValues, TCtx>(
   );
 }
 
-export function renderRootIssueBanners<TValues extends FormValues, TCtx>({
+function renderRootIssueBanners<TValues extends FormValues, TCtx>({
   engine: { state },
   layout,
 }: RenderEditModel<TValues, TCtx>): ReactNode {
@@ -182,7 +182,7 @@ export function renderRootIssueBanners<TValues extends FormValues, TCtx>({
   );
 }
 
-export function renderExtensionErrorBanner<TValues extends FormValues, TCtx>({
+function renderExtensionErrorBanner<TValues extends FormValues, TCtx>({
   engine: { state },
 }: RenderEditModel<TValues, TCtx>): ReactNode {
   const { Banner, Text } = state.primitives;
@@ -196,7 +196,7 @@ export function renderExtensionErrorBanner<TValues extends FormValues, TCtx>({
   );
 }
 
-export function renderActionErrorBanner<TValues extends FormValues, TCtx>({
+function renderActionErrorBanner<TValues extends FormValues, TCtx>({
   engine: { state },
 }: RenderEditModel<TValues, TCtx>): ReactNode {
   const { Banner } = state.primitives;
@@ -211,13 +211,25 @@ export function renderActionErrorBanner<TValues extends FormValues, TCtx>({
   );
 }
 
+/** Every form-wide error in the one place next to the action bar; undefined while there is none. */
+export function renderErrorBanners<TValues extends FormValues, TCtx>(
+  model: RenderEditModel<TValues, TCtx>,
+): ReactNode {
+  const banners = Children.toArray([
+    renderFormErrorBanner(model),
+    renderRootIssueBanners(model),
+    renderExtensionErrorBanner(model),
+    renderActionErrorBanner(model),
+  ]);
+  return banners.length === 0 ? undefined : banners;
+}
+
 // A rejected delete (e.g. a preDelete hook) carries its reason in
 // the field issues; the top-level key is only "validation failed".
 function applyDeleteRejection(state: RenderEditState, rejection: DispatcherError): void {
   const [issue, ...otherIssues] = rejection.details?.fields ?? [];
   state.setExtraDeleteIssues(otherIssues);
   state.setFormErrorSource("delete");
-  state.setFocusFirstErrorKey((key) => key + 1);
   state.setFormError(
     issue === undefined
       ? rejection

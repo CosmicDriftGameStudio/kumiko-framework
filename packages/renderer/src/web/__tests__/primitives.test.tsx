@@ -569,22 +569,23 @@ describe("Form", () => {
     expect(actionsFooter.textContent).not.toContain("Eintrag bearbeiten");
   });
 
-  test("topBanner renders above the summary box", () => {
+  test("errorBanner under a pinned action bar sits outside the scrolling part", () => {
     render(
       <InsideDrawerProvider value>
         <Form
           onSubmit={() => undefined}
           testId="form"
-          summary={{ title: "Summary" }}
-          topBanner={<div data-testid="top-banner">failed</div>}
+          errorBanner={<div data-testid="error-banner">failed</div>}
+          actions={<button type="submit">Save</button>}
         >
           <div>content</div>
         </Form>
       </InsideDrawerProvider>,
     );
-    const banner = screen.getByTestId("top-banner");
-    const summary = screen.getByTestId("form-summary");
-    expect(banner.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const banner = screen.getByTestId("error-banner");
+    expect(screen.getByTestId("form-scroll").contains(banner)).toBe(false);
+    const footer = screen.getByTestId("form-footer");
+    expect(banner.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   test("without title and actions: no action bar rendered", () => {

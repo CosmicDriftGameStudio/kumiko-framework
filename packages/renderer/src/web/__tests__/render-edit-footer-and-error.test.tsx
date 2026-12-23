@@ -87,9 +87,11 @@ describe("RenderEdit form error banner", () => {
     return screen.getByTestId("render-edit-form").innerHTML;
   }
 
-  test("the banner comes before the fields", async () => {
+  test("the banner sits between the fields and the buttons", async () => {
     const html = await submitAndGetFormHtml();
-    expect(html.indexOf("render-edit-form-error")).toBeLessThan(html.indexOf("field-title"));
+    const banner = html.indexOf("render-edit-form-error");
+    expect(banner).toBeGreaterThan(html.indexOf("field-title"));
+    expect(banner).toBeLessThan(html.indexOf("render-edit-submit"));
   });
 });
 

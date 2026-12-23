@@ -82,10 +82,11 @@ export function useErrorRegistration(
   return ref;
 }
 
-/** Scrolls the form to its first field with an error or error banner each time the host bumps `focusKey`, unless that one is already in view. */
+/** Scrolls the form to its first field with an error or error banner each time the host bumps `focusKey`, unless that one is already in view.
+ *  A form-wide banner that appears without a bump (a refused delete) is scrolled to past invalid fields. */
 export function useScrollToFirstError(
   focusKey: number | undefined,
-  bannerFirst?: boolean,
+  hasErrorBanner: boolean,
 ): {
   readonly scrollRef: RefObject<ScrollViewInstance | null>;
   readonly registry: ErrorFieldRegistry;
@@ -102,19 +103,22 @@ export function useScrollToFirstError(
     }),
     [],
   );
-  const seenKey = useRef(focusKey);
+  const seen = useRef({ focusKey, hasErrorBanner });
   useEffect(() => {
-    if (focusKey === seenKey.current) return;
-    seenKey.current = focusKey;
+    const submitFailed = focusKey !== seen.current.focusKey;
+    const bannerAppeared = hasErrorBanner && !seen.current.hasErrorBanner;
+    seen.current = { focusKey, hasErrorBanner };
+    if (!submitFailed && !bannerAppeared) return;
     const all = [...targets.current.values()];
-    const fields = all.filter((target) => target.kind === "field");
-    const candidates = fields.length > 0 && !bannerFirst ? fields : all;
+    const fields = submitFailed ? all.filter((target) => target.kind === "field") : [];
+    const candidates =
+      fields.length > 0 ? fields : all.filter((target) => target.kind === "banner");
     if (scrollRef.current === null || candidates.length === 0) return;
     void scrollToHighest(
       scrollRef.current,
       candidates.map((target) => target.ref),
       windowShrinksForKeyboard,
     );
-  }, [focusKey, bannerFirst, windowShrinksForKeyboard]);
+  }, [focusKey, hasErrorBanner, windowShrinksForKeyboard]);
   return { scrollRef, registry };
 }
