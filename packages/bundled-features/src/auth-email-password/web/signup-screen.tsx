@@ -73,6 +73,8 @@ function SignupScreenView({
   const [done, setDone] = useState(false);
   const { submitting, error, submit } = useSubmit(t("auth.errors.unknownError"));
 
+  // Also the resend: the server returns the existing token from Redis and sends a second email with
+  // the SAME activation link, so the old email remains valid.
   const doSubmit = (): Promise<void> =>
     submit(async () => {
       const res = await requestSignup(
@@ -98,15 +100,8 @@ function SignupScreenView({
     void doSubmit();
   };
 
-  // Resend uses the same endpoint: the server returns the existing token from Redis and sends a
-  // second email with the SAME activation link, so the old email remains valid.
-  const onResend = (): Promise<void> =>
-    submit(async () => {
-      await requestSignup(email, undefined, resolveReturnTo(returnTo), consentToSend, locale);
-      return null;
-    });
-
   const effectiveTitle = title ?? t("auth.signup.title");
+  const errorNotice = error !== null && <AuthNotice tone="error">{error}</AuthNotice>;
 
   if (registrationOpen === "unknown") {
     return (
@@ -143,7 +138,8 @@ function SignupScreenView({
               )}
             </p>
           </AuthNotice>
-          <Button variant="secondary" onClick={onResend} disabled={submitting}>
+          {errorNotice}
+          <Button variant="secondary" onClick={doSubmit} disabled={submitting}>
             {t("auth.signup.resend")}
           </Button>
           <HaveAccountLine loginHref={loginHref} />
@@ -178,7 +174,7 @@ function SignupScreenView({
                 />
               </Field>
             )}
-            {error !== null && <AuthNotice tone="error">{error}</AuthNotice>}
+            {errorNotice}
             <Button type="submit" loading={submitting} disabled={submitting}>
               {submitting ? t("auth.signup.submitting") : t("auth.signup.submit")}
             </Button>
