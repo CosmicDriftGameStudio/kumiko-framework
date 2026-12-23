@@ -76,35 +76,6 @@ function validateConfigEditFieldsSection(
   }
 }
 
-function validateConfigEditSection(
-  featureName: string,
-  screenId: string,
-  fieldNames: ReadonlySet<string>,
-  section: EditSectionSpec,
-): void {
-  if (isExtensionEditSection(section)) {
-    assertExtensionSectionHasComponent(featureName, screenId, "configEdit", section);
-  } else {
-    validateConfigEditFieldsSection(featureName, screenId, fieldNames, section);
-  }
-}
-
-// configKeys: every fieldName must have a mapping entry, and every qualified
-// key must exist in the registry.
-function validateConfigEditFieldKey(
-  ctx: ScreenValidationContext,
-  screenId: string,
-  screen: ConfigEditScreenDefinition,
-  fname: string,
-): void {
-  const secretQn = screen.secretKeys?.[fname];
-  if (secretQn !== undefined) {
-    validateConfigEditSecretField(ctx.feature.name, screen, fname, secretQn, ctx.featureMap);
-  } else {
-    validateConfigKeyMapping(ctx, screenId, screen, fname);
-  }
-}
-
 function validateConfigKeyMapping(
   ctx: ScreenValidationContext,
   screenId: string,
@@ -204,7 +175,11 @@ export function validateConfigEditScreen(
   rejectEmptySections(featureName, screenId, "configEdit", screen.layout.sections.length);
   rejectProjectionDetailOnlyCardsOptions(featureName, screenId, "configEdit", screen.layout);
   for (const section of screen.layout.sections) {
-    validateConfigEditSection(featureName, screenId, fieldNames, section);
+    if (isExtensionEditSection(section)) {
+      assertExtensionSectionHasComponent(featureName, screenId, "configEdit", section);
+    } else {
+      validateConfigEditFieldsSection(featureName, screenId, fieldNames, section);
+    }
   }
   validateWizardLayout(featureName, screenId, "configEdit", screen.layout, ctx.featureMap);
   for (const fname of Object.keys(screen.secretKeys ?? {})) {
@@ -214,8 +189,14 @@ export function validateConfigEditScreen(
       });
     }
   }
+  // Every field is either a secret or needs a configKeys entry naming a registered key.
   for (const fname of fieldNames) {
-    validateConfigEditFieldKey(ctx, screenId, screen, fname);
+    const secretQn = screen.secretKeys?.[fname];
+    if (secretQn !== undefined) {
+      validateConfigEditSecretField(featureName, screen, fname, secretQn, ctx.featureMap);
+    } else {
+      validateConfigKeyMapping(ctx, screenId, screen, fname);
+    }
   }
   validateConfigEditActions(ctx, screenId, screen);
 }

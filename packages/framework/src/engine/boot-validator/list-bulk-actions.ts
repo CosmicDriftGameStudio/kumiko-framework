@@ -25,14 +25,13 @@ import {
 import { SCREEN_ACTION_RULES } from "./screens-actions-rules.ts";
 
 function validateBulkActionTarget(
-  where: string,
-  bulkId: string,
+  bulk: string,
   target: unknown,
   rowActions: readonly ListRowAction[],
 ): void {
   if (typeof target !== "string" || target === "") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.rowActionMissing, {
-      message: `${where} bulk action "${bulkId}" needs rowAction: the id of a row action.`,
+      message: `${bulk} needs rowAction: the id of a row action.`,
     });
   }
   const rowAction = rowActions.find((action) => action.id === target);
@@ -40,14 +39,14 @@ function validateBulkActionTarget(
     const known = rowActions.map((action) => action.id).join(", ") || "(none)";
     throw bootRuleError(LIST_BULK_ACTION_RULES.rowActionUndeclared, {
       message:
-        `${where} bulk action "${bulkId}" points at rowAction "${target}", which is not declared ` +
+        `${bulk} points at rowAction "${target}", which is not declared ` +
         `in rowActions. Declared row actions: ${known}.`,
     });
   }
   if (rowAction.kind !== undefined && rowAction.kind !== "writeHandler") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.rowActionNotWriteHandler, {
       message:
-        `${where} bulk action "${bulkId}" points at rowAction "${target}" of kind "${rowAction.kind}". ` +
+        `${bulk} points at rowAction "${target}" of kind "${rowAction.kind}". ` +
         `Bulk actions run one server write per row, so only writeHandler row actions are allowed.`,
     });
   }
@@ -58,30 +57,33 @@ type ActionFormTarget = Extract<
   { readonly type: "actionForm" }
 >;
 
+function assertBulkLabel(bulk: string, entry: Readonly<Record<string, unknown>>): void {
+  const label = entry["label"];
+  if (typeof label !== "string" || label === "") {
+    throw bootRuleError(LIST_BULK_ACTION_RULES.formLabelMissing, {
+      message: `${bulk} needs label: the i18n key of its button.`,
+    });
+  }
+}
+
 function resolveBulkFormScreen(
-  where: string,
-  bulkId: string,
+  bulk: string,
   entry: Readonly<Record<string, unknown>>,
   featureName: string,
   lookups: NavigateTargetLookups,
 ): { readonly screenId: string; readonly form: ActionFormTarget } {
-  const label = entry["label"];
-  if (typeof label !== "string" || label === "") {
-    throw bootRuleError(LIST_BULK_ACTION_RULES.formLabelMissing, {
-      message: `${where} bulk action "${bulkId}" needs label: the i18n key of its button.`,
-    });
-  }
+  assertBulkLabel(bulk, entry);
   const screenId = entry["screen"];
   if (typeof screenId !== "string" || screenId === "") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formScreenMissing, {
-      message: `${where} bulk action "${bulkId}" needs screen: the id of an actionForm screen.`,
+      message: `${bulk} needs screen: the id of an actionForm screen.`,
     });
   }
   const target = findNavTargetEntry({ name: featureName }, screenId, lookups);
   if (target === undefined) {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formScreenUnresolved, {
       message:
-        `${where} bulk action "${bulkId}" opens screen "${screenId}", which does not resolve to a ` +
+        `${bulk} opens screen "${screenId}", which does not resolve to a ` +
         `registered screen. Use the id of a screen in this feature or <feature>:screen:<id>.`,
     });
   }
@@ -89,7 +91,7 @@ function resolveBulkFormScreen(
   if (form.type !== "actionForm") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formScreenNotActionForm, {
       message:
-        `${where} bulk action "${bulkId}" opens screen "${screenId}", a "${form.type}" screen. ` +
+        `${bulk} opens screen "${screenId}", a "${form.type}" screen. ` +
         `Point screen at an actionForm screen; it receives the selected ids in idsField.`,
     });
   }
@@ -97,17 +99,16 @@ function resolveBulkFormScreen(
 }
 
 function validateBulkIdsField(
-  where: string,
-  bulkId: string,
+  bulk: string,
   entry: Readonly<Record<string, unknown>>,
   screenId: string,
   form: ActionFormTarget,
-): void {
+): string {
   const idsField = entry["idsField"];
   if (typeof idsField !== "string" || idsField === "") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formIdsFieldMissing, {
       message:
-        `${where} bulk action "${bulkId}" needs idsField: the field of form "${screenId}" that ` +
+        `${bulk} needs idsField: the field of form "${screenId}" that ` +
         `receives the selected ids.`,
     });
   }
@@ -116,14 +117,14 @@ function validateBulkIdsField(
     const known = Object.keys(form.fields).sort(compareByCodepoint).join(", ") || "(none)";
     throw bootRuleError(LIST_BULK_ACTION_RULES.formIdsFieldUnknown, {
       message:
-        `${where} bulk action "${bulkId}" has idsField "${idsField}", which form "${screenId}" does ` +
+        `${bulk} has idsField "${idsField}", which form "${screenId}" does ` +
         `not declare. Form fields: ${known}.`,
     });
   }
   if (field.type !== "multiSelect" || field.display !== "count") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formIdsFieldNotList, {
       message:
-        `${where} bulk action "${bulkId}" has idsField "${idsField}", which is not a list field. ` +
+        `${bulk} has idsField "${idsField}", which is not a list field. ` +
         `Declare it on form "${screenId}" as { type: "multiSelect", options: [], display: "count" }; ` +
         `the handler then receives the ids as a string array.`,
     });
@@ -134,11 +135,12 @@ function validateBulkIdsField(
   ) {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formIdsFieldNotRendered, {
       message:
-        `${where} bulk action "${bulkId}" has idsField "${idsField}", which form "${screenId}" ` +
+        `${bulk} has idsField "${idsField}", which form "${screenId}" ` +
         `marks sensitive or leaves out of its layout; the renderer would drop the ids. Add the ` +
         `field to the layout (visible: false still carries the value) and remove sensitive.`,
     });
   }
+  return idsField;
 }
 
 function isArraySchema(candidate: z.ZodType): candidate is z.ZodArray {
@@ -199,8 +201,7 @@ function isIdsFieldBounded(branch: z.ZodObject, idsField: string): boolean {
 
 // The client cap MAX_BULK_SELECTION does not bind a direct /api/write, so the handler schema must.
 function validateBulkIdsBounded(
-  where: string,
-  bulkId: string,
+  bulk: string,
   idsField: string,
   form: ActionFormTarget,
   featureMap: ReadonlyMap<string, FeatureDefinition>,
@@ -215,7 +216,7 @@ function validateBulkIdsBounded(
   if (branches === undefined) {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formIdsFieldUnbounded, {
       message:
-        `${where} bulk action "${bulkId}" sends the selected ids in "${idsField}" to handler ` +
+        `${bulk} sends the selected ids in "${idsField}" to handler ` +
         `"${form.handler}", whose schema is not an object (or a union of objects), so the bound ` +
         `on that field cannot be read. Declare the handler schema as z.object({ ${idsField}: ` +
         `z.array(...).max(MAX_BULK_SELECTION) }).`,
@@ -224,7 +225,7 @@ function validateBulkIdsBounded(
   if (branches.every((branch) => isIdsFieldBounded(branch, idsField))) return;
   throw bootRuleError(LIST_BULK_ACTION_RULES.formIdsFieldUnbounded, {
     message:
-      `${where} bulk action "${bulkId}" sends the selected ids in "${idsField}" to handler ` +
+      `${bulk} sends the selected ids in "${idsField}" to handler ` +
       `"${form.handler}", whose schema does not bound that field to at most ${MAX_BULK_SELECTION} ids ` +
       `(in every union option); a direct /api/write would accept an unbounded list. Declare ` +
       `${idsField}: z.array(...).max(MAX_BULK_SELECTION) in the handler schema.`,
@@ -236,49 +237,19 @@ function isFieldConditionLike(candidate: unknown): candidate is FieldCondition {
 }
 
 // Field names are checked where the list's fields are known (entityList).
-function validateBulkFormVisible(
-  where: string,
-  bulkId: string,
-  entry: Readonly<Record<string, unknown>>,
-): void {
+function validateBulkFormVisible(bulk: string, entry: Readonly<Record<string, unknown>>): void {
   const visible = entry["visible"];
   if (visible === undefined) return;
   if (!isFieldConditionLike(visible)) {
     throw bootRuleError(LIST_BULK_ACTION_RULES.formVisibleNotCondition, {
-      message: `${where} bulk action "${bulkId}" has a visible that is no field condition. Use a boolean or { field, eq | ne | ... }.`,
+      message: `${bulk} has a visible that is no field condition. Use a boolean or { field, eq | ne | ... }.`,
     });
   }
-  assertConditionShape(`${where} bulk action "${bulkId}" visible`, visible);
-}
-
-function validateBulkFormTarget(
-  where: string,
-  bulkId: string,
-  entry: Readonly<Record<string, unknown>>,
-  featureName: string,
-  lookups: NavigateTargetLookups,
-  featureMap: ReadonlyMap<string, FeatureDefinition>,
-): void {
-  const { screenId, form } = resolveBulkFormScreen(where, bulkId, entry, featureName, lookups);
-  validateBulkIdsField(where, bulkId, entry, screenId, form);
-  validateBulkIdsBounded(where, bulkId, String(entry["idsField"]), form, featureMap);
-  validateBulkFormVisible(where, bulkId, entry);
-}
-
-function rejectTypeToConfirmOnFormBulk(
-  where: string,
-  bulkId: string,
-  entry: Readonly<Record<string, unknown>>,
-): void {
-  if (!Object.hasOwn(entry, "typeToConfirm")) return;
-  throw bootRuleError(LIST_BULK_ACTION_RULES.typeToConfirmOnFormBulk, {
-    message: `${where} bulk action "${bulkId}" opens a form screen and has no confirm dialog, so typeToConfirm has no effect. Remove it and confirm inside the opened form.`,
-  });
+  assertConditionShape(`${bulk} visible`, visible);
 }
 
 function validateBulkTypeToConfirm(
-  where: string,
-  bulkId: string,
+  bulk: string,
   entry: Readonly<Record<string, unknown>>,
   rowActions: readonly ListRowAction[],
 ): void {
@@ -288,7 +259,7 @@ function validateBulkTypeToConfirm(
     if (target !== undefined && "typeToConfirm" in target && target.typeToConfirm !== undefined) {
       throw bootRuleError(LIST_BULK_ACTION_RULES.bulkBypassesTypeToConfirm, {
         message:
-          `${where} bulk action "${bulkId}" runs row action "${target.id}", which sets typeToConfirm, ` +
+          `${bulk} runs row action "${target.id}", which sets typeToConfirm, ` +
           `so the bulk run would skip the typed confirmation. Set typeToConfirm: { value } and confirm on the bulk action.`,
       });
     }
@@ -296,12 +267,12 @@ function validateBulkTypeToConfirm(
   }
   if (entry["confirm"] === undefined) {
     throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmWithoutConfirm, {
-      message: `${where} bulk action "${bulkId}" sets typeToConfirm without confirm — there is no dialog to type into. Add confirm or remove typeToConfirm.`,
+      message: `${bulk} sets typeToConfirm without confirm — there is no dialog to type into. Add confirm or remove typeToConfirm.`,
     });
   }
   if (!isPlainObject(typeToConfirm) || !Object.hasOwn(typeToConfirm, "value")) {
     throw bootRuleError(SCREEN_ACTION_RULES.typeToConfirmFieldNotAllowed, {
-      message: `${where} bulk action "${bulkId}" needs typeToConfirm: { value } — a bulk action has no single row to read a field from.`,
+      message: `${bulk} needs typeToConfirm: { value } — a bulk action has no single row to read a field from.`,
     });
   }
 }
@@ -317,21 +288,15 @@ const LIST_BULK_DOWNLOAD_ACTION_KEYS: readonly string[] = [
 
 // The query's `ids` input is the one place the selection cap can be enforced for a direct /api/query.
 function validateBulkDownloadTarget(
-  where: string,
-  bulkId: string,
+  bulk: string,
   entry: Readonly<Record<string, unknown>>,
   featureMap: ReadonlyMap<string, FeatureDefinition>,
 ): void {
-  const label = entry["label"];
-  if (typeof label !== "string" || label === "") {
-    throw bootRuleError(LIST_BULK_ACTION_RULES.formLabelMissing, {
-      message: `${where} bulk action "${bulkId}" needs label: the i18n key of its button.`,
-    });
-  }
+  assertBulkLabel(bulk, entry);
   const query = entry["query"];
   if (typeof query !== "string" || query === "") {
     throw bootRuleError(LIST_BULK_ACTION_RULES.downloadQueryMissing, {
-      message: `${where} bulk action "${bulkId}" needs query: the QN of the query that returns { fileName, url }.`,
+      message: `${bulk} needs query: the QN of the query that returns { fileName, url }.`,
     });
   }
   const handler = isValidQn(query)
@@ -339,22 +304,21 @@ function validateBulkDownloadTarget(
     : undefined;
   if (handler === undefined) {
     throw bootRuleError(LIST_BULK_ACTION_RULES.downloadQueryUnregistered, {
-      message: `${where} bulk action "${bulkId}" names query "${query}", which is not a registered query-handler. Check the QN spelling.`,
+      message: `${bulk} names query "${query}", which is not a registered query-handler. Check the QN spelling.`,
     });
   }
   const branches = objectBranchesOf(handler.schema);
   if (branches === undefined || !branches.every((branch) => isIdsFieldBounded(branch, "ids"))) {
     throw bootRuleError(LIST_BULK_ACTION_RULES.downloadIdsUnbounded, {
       message:
-        `${where} bulk action "${bulkId}" sends the selected ids to query "${query}", whose schema does not bound ` +
+        `${bulk} sends the selected ids to query "${query}", whose schema does not bound ` +
         `"ids" to at most ${MAX_BULK_SELECTION} (in every union option). Declare ids: z.array(z.string()).max(MAX_BULK_SELECTION).`,
     });
   }
 }
 
 function rejectUnknownBulkKeys(
-  where: string,
-  bulkId: string,
+  bulk: string,
   entry: Readonly<Record<string, unknown>>,
   allowedKeys: readonly string[],
 ): void {
@@ -362,19 +326,9 @@ function rejectUnknownBulkKeys(
   if (unknown.length === 0) return;
   throw bootRuleError(LIST_BULK_ACTION_RULES.unknownKey, {
     message:
-      `${where} bulk action "${bulkId}" has unknown key(s) ${unknown.map((k) => `"${k}"`).join(", ")}. ` +
+      `${bulk} has unknown key(s) ${unknown.map((k) => `"${k}"`).join(", ")}. ` +
       `Allowed keys: ${allowedKeys.join(", ")}.`,
   });
-}
-
-function validateBulkRowActionEntry(
-  where: string,
-  bulkId: string,
-  entry: Readonly<Record<string, unknown>>,
-  rowActions: readonly ListRowAction[],
-): void {
-  validateBulkActionTarget(where, bulkId, entry["rowAction"], rowActions);
-  validateBulkTypeToConfirm(where, bulkId, entry, rowActions);
 }
 
 /** `where` is the full message prefix, e.g. `[Feature x] Screen "y" (entityList)`. */
@@ -411,21 +365,32 @@ export function validateListBulkActions(
         message: `${where} declares bulk action "${id}" twice.`,
       });
     seen.add(id);
+    const bulk = `${where} bulk action "${id}"`;
     validateActionIntent(`${where} bulk`, { id, intent: entry["intent"] });
     if (entry["kind"] === "download") {
-      rejectUnknownBulkKeys(where, id, entry, LIST_BULK_DOWNLOAD_ACTION_KEYS);
-      validateBulkDownloadTarget(where, id, entry, featureMap);
+      rejectUnknownBulkKeys(bulk, entry, LIST_BULK_DOWNLOAD_ACTION_KEYS);
+      validateBulkDownloadTarget(bulk, entry, featureMap);
       continue;
     }
     const opensForm = Object.hasOwn(entry, "screen");
-    if (opensForm) rejectTypeToConfirmOnFormBulk(where, id, entry);
+    if (opensForm && Object.hasOwn(entry, "typeToConfirm")) {
+      throw bootRuleError(LIST_BULK_ACTION_RULES.typeToConfirmOnFormBulk, {
+        message: `${bulk} opens a form screen and has no confirm dialog, so typeToConfirm has no effect. Remove it and confirm inside the opened form.`,
+      });
+    }
     rejectUnknownBulkKeys(
-      where,
-      id,
+      bulk,
       entry,
       opensForm ? LIST_BULK_FORM_ACTION_KEYS : LIST_BULK_ACTION_KEYS,
     );
-    if (opensForm) validateBulkFormTarget(where, id, entry, featureName, lookups, featureMap);
-    else validateBulkRowActionEntry(where, id, entry, rowActions ?? []);
+    if (opensForm) {
+      const { screenId, form } = resolveBulkFormScreen(bulk, entry, featureName, lookups);
+      const idsField = validateBulkIdsField(bulk, entry, screenId, form);
+      validateBulkIdsBounded(bulk, idsField, form, featureMap);
+      validateBulkFormVisible(bulk, entry);
+    } else {
+      validateBulkActionTarget(bulk, entry["rowAction"], rowActions ?? []);
+      validateBulkTypeToConfirm(bulk, entry, rowActions ?? []);
+    }
   }
 }

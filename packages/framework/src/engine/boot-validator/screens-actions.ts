@@ -5,7 +5,6 @@ import { NAV_ICON_KEYS } from "@cosmicdrift/kumiko-types/nav-icon";
 import {
   fallbackTargets,
   SCREEN_FALLBACK_REASONS,
-  type ScreenFallback,
   type ScreenFallbackByReason,
 } from "@cosmicdrift/kumiko-types/screen";
 import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
@@ -108,27 +107,12 @@ export type NavigateSourceScreenType =
   | "secretMint"
   | "entityList expandableRow";
 
-type NavigateRowAction = Extract<RowAction, { readonly kind: "navigate" }>;
-
-type NavigateParamsSite = {
-  readonly featureName: string;
-  readonly screenId: string;
-  readonly screenType: NavigateSourceScreenType;
-  readonly actionLabel: "rowAction" | "emptyState action";
-  readonly action: NavigateRowAction;
-  readonly params: RowFieldExtractor;
-};
-
-function navigateTargetDescriptor(action: NavigateRowAction): string {
-  return action.screen !== undefined ? `"${action.screen}"` : `entity "${action.entity}"`;
-}
-
 function validateDashboardNavigateParams(
-  site: NavigateParamsSite,
+  where: string,
+  targetDescriptor: string,
+  params: RowFieldExtractor,
   dashboard: DashboardScreenDefinition,
 ): void {
-  const { featureName, screenId, screenType, actionLabel, action } = site;
-  const targetDescriptor = navigateTargetDescriptor(action);
   const { filter, record, timeRange } = dashboard;
   const readIds = [filter?.id, record?.param, timeRange?.id].filter(
     (id): id is string => id !== undefined,
@@ -136,13 +120,13 @@ function validateDashboardNavigateParams(
   if (readIds.length === 0) {
     throw bootRuleError(SCREEN_ACTION_RULES.navigateParamsDashboardNoReader, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}" sets ` +
+        `${where} sets ` +
         `params on navigate-target ${targetDescriptor} (dashboard) — target dashboard declares no ` +
         `filter, time range or record binding — params would be a no-op. Remove the params extractor, or add a \`filter\` (or a \`record\` binding) to the ` +
         `target dashboard so it has somewhere to read the value from.`,
     });
   }
-  const extractedKeys = rowFieldExtractorKeys(site.params);
+  const extractedKeys = rowFieldExtractorKeys(params);
   if (!readIds.some((id) => extractedKeys.includes(id))) {
     const readDescriptor =
       filter !== undefined && readIds.length === 1
@@ -150,7 +134,7 @@ function validateDashboardNavigateParams(
         : `URL params are [${readIds.join(", ")}]`;
     throw bootRuleError(SCREEN_ACTION_RULES.navigateParamsDashboardKeyMismatch, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}" sets ` +
+        `${where} sets ` +
         `params [${extractedKeys.join(", ")}] on navigate-target ${targetDescriptor} (dashboard) whose ` +
         `${readDescriptor} — none of the extracted keys match, so the value would stay ` +
         `unset. Fix the params extractor to produce one of these keys, or remove it.`,
@@ -159,23 +143,24 @@ function validateDashboardNavigateParams(
 }
 
 function throwNavigateParamsIgnored(
-  site: NavigateParamsSite,
+  where: string,
+  targetDescriptor: string,
   targetScreen: ScreenDefinition,
+  entityId: string | undefined,
   screenEntity: string | undefined,
 ): never {
-  const { featureName, screenId, screenType, actionLabel, action } = site;
   const isEntityEditUpdate = targetScreen.type === "entityEdit";
   const reason = isEntityEditUpdate
     ? `resolves to UPDATE mode (${
-        action.entityId !== undefined
-          ? `explicit entityId "${action.entityId}"`
+        entityId !== undefined
+          ? `explicit entityId "${entityId}"`
           : `same entity "${screenEntity}" auto-fills row["id"]`
       })`
     : `screen type "${targetScreen.type}"`;
   throw bootRuleError(SCREEN_ACTION_RULES.navigateParamsTargetIgnoresParams, {
     message:
-      `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}" ` +
-      `sets params on navigate-target ${navigateTargetDescriptor(action)} which ${reason} — only actionForm, ` +
+      `${where} ` +
+      `sets params on navigate-target ${targetDescriptor} which ${reason} — only actionForm, ` +
       `secretMint and entityEdit-create targets read URL search params as initial values. Remove ` +
       `the params extractor or retarget to an actionForm / secretMint / cross-entity ` +
       `entityEdit-create screen.`,
@@ -211,23 +196,24 @@ export function validateRowActionNavigateParams(
   // .dir/.page/.f.<field>`), not just actionForm/entityEdit-create.
   if (target.screen.type === "entityList" || target.screen.type === "projectionList") return;
 
-  const site: NavigateParamsSite = {
-    featureName,
-    screenId,
-    screenType,
-    actionLabel,
-    action,
-    params: action.params,
-  };
+  const where = `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}"`;
+  const targetDescriptor =
+    action.screen !== undefined ? `"${action.screen}"` : `entity "${action.entity}"`;
 
   if (target.screen.type === "dashboard") {
-    validateDashboardNavigateParams(site, target.screen);
+    validateDashboardNavigateParams(where, targetDescriptor, action.params, target.screen);
     // skip: a read id is present and the extractor's keys cover it — valid dashboard deep-link.
     return;
   }
 
   if (!readsNavigateParamsAsFormPrefill(target.screen, action.entityId, screenEntity)) {
-    throwNavigateParamsIgnored(site, target.screen, screenEntity);
+    throwNavigateParamsIgnored(
+      where,
+      targetDescriptor,
+      target.screen,
+      action.entityId,
+      screenEntity,
+    );
   }
 
   const formTarget = target.screen;
@@ -236,7 +222,7 @@ export function validateRowActionNavigateParams(
     formTarget.submitPrefilled === true
   ) {
     validateDrawerPrefillKeys(
-      `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${actionLabel} "${action.id}"`,
+      where,
       "navigate-target",
       action.screen ?? `entity "${action.entity}"`,
       formTarget,
@@ -640,9 +626,10 @@ export function validateRedirectTarget(
 ): void {
   const { allScreenQns } = lookups;
   const redirectTarget = typeof redirect === "string" ? redirect : redirect.screen;
+  const where = `[Feature ${feature.name}] Screen "${screenId}" (${screenKind}) ${propertyPath}`;
   if (typeof redirect !== "string") {
-    validateRedirectIdFromShape(feature.name, screenId, screenKind, propertyPath, redirect);
-    validateRedirectOnlyWithShape(feature.name, screenId, screenKind, propertyPath, redirect);
+    validateRedirectIdFromShape(where, redirect);
+    validateRedirectOnlyWithShape(where, screenKind, redirect);
   }
   validateScreenNavTarget(
     feature.name,
@@ -653,37 +640,22 @@ export function validateRedirectTarget(
     allScreenQns,
     feature.screens,
   );
-  if (typeof redirect !== "string" && redirect.idFrom !== undefined) {
-    validateRedirectIdFromTarget(
-      feature.name,
-      screenId,
-      screenKind,
-      propertyPath,
-      redirectTarget,
-      feature.screens[redirectTarget],
-    );
+  // skip: the plain string form has no further options
+  if (typeof redirect === "string") return;
+  if (redirect.idFrom !== undefined) {
+    validateRedirectIdFromTarget(where, redirectTarget, feature.screens[redirectTarget]);
   }
-  if (
-    typeof redirect !== "string" &&
-    redirect.handOff === true &&
-    redirect.searchParams === undefined
-  ) {
+  if (redirect.handOff === true && redirect.searchParams === undefined) {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectHandOffNeedsSearchParams, {
       message:
-        `[Feature ${feature.name}] Screen "${screenId}" (${screenKind}) ${propertyPath}.handOff hands the ` +
+        `${where}.handOff hands the ` +
         `searchParams values to the target form, but no searchParams are set — add them or drop handOff.`,
     });
   }
-  if (typeof redirect !== "string" && redirect.searchParams !== undefined) {
-    validateRedirectSearchParams(
-      feature.name,
-      screenId,
-      screenKind,
-      propertyPath,
-      redirect.searchParams,
-    );
+  if (redirect.searchParams !== undefined) {
+    validateRedirectSearchParams(where, screenKind, redirect.searchParams);
   }
-  if (typeof redirect !== "string" && redirect.tab !== undefined) {
+  if (redirect.tab !== undefined) {
     validateRowActionNavigateTab(
       feature.name,
       screenId,
@@ -696,48 +668,38 @@ export function validateRedirectTarget(
 }
 
 function validateRedirectOnlyWithShape(
-  featureName: string,
-  screenId: string,
+  where: string,
   screenKind: string,
-  propertyPath: string,
   redirect: ActionFormRedirect,
 ): void {
   const { onlyWith } = redirect;
   if (onlyWith === undefined) return;
   if (screenKind !== "actionForm") {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectOnlyWithOnlyActionForm, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.onlyWith is only ` +
-        `read for actionForm redirects — remove it.`,
+      message: `${where}.onlyWith is only ` + `read for actionForm redirects — remove it.`,
     });
   }
   if (typeof onlyWith !== "string" || onlyWith.trim() === "") {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectOnlyWithEmpty, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.onlyWith is empty or not a string — ` +
+        `${where}.onlyWith is empty or not a string — ` +
         `name the success-payload field that must be set for the redirect, or drop onlyWith.`,
     });
   }
   if (onlyWith.trim() !== onlyWith) {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectOnlyWithWhitespace, {
-      message: `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.onlyWith "${onlyWith}" has leading or trailing whitespace — remove it.`,
+      message: `${where}.onlyWith "${onlyWith}" has leading or trailing whitespace — remove it.`,
     });
   }
 }
 
-function validateRedirectIdFromShape(
-  featureName: string,
-  screenId: string,
-  screenKind: string,
-  propertyPath: string,
-  redirect: ActionFormRedirect,
-): void {
+function validateRedirectIdFromShape(where: string, redirect: ActionFormRedirect): void {
   const { idFrom } = redirect;
   if (idFrom === undefined) return;
   if (typeof idFrom !== "string" || idFrom.trim() === "") {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectIdFromEmpty, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.idFrom is empty or not a string — ` +
+        `${where}.idFrom is empty or not a string — ` +
         `name the success-payload field carrying the navigation id, or use the plain string ` +
         `redirect form to navigate with the handler's own "id".`,
     });
@@ -747,7 +709,7 @@ function validateRedirectIdFromShape(
   if (idFrom !== idFrom.trim()) {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectIdFromWhitespace, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.idFrom "${idFrom}" ` +
+        `${where}.idFrom "${idFrom}" ` +
         `has leading/trailing whitespace — it would never match a payload field. Remove the whitespace from idFrom.`,
     });
   }
@@ -757,10 +719,7 @@ function validateRedirectIdFromShape(
 // renderer drops it silently otherwise. Cross-feature QN targets can't be
 // typed from here and stay unchecked.
 function validateRedirectIdFromTarget(
-  featureName: string,
-  screenId: string,
-  screenKind: string,
-  propertyPath: string,
+  where: string,
   redirectTarget: string,
   sameFeatureTarget: { type: string } | undefined,
 ): void {
@@ -772,31 +731,27 @@ function validateRedirectIdFromTarget(
   ) {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectIdFromOnIdlessTarget, {
       message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.idFrom is set but target screen ` +
+        `${where}.idFrom is set but target screen ` +
         `"${redirectTarget}" (${sameFeatureTarget.type}) carries no id — use the plain string form.`,
     });
   }
 }
 
 function validateRedirectSearchParams(
-  featureName: string,
-  screenId: string,
+  where: string,
   screenKind: string,
-  propertyPath: string,
   searchParams: Record<string, string>,
 ): void {
   if (screenKind !== "actionForm") {
     throw bootRuleError(SCREEN_ACTION_RULES.redirectSearchParamsOnlyActionForm, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.searchParams is only ` +
-        `read for actionForm redirects — remove it.`,
+      message: `${where}.searchParams is only ` + `read for actionForm redirects — remove it.`,
     });
   }
   for (const [param, field] of Object.entries(searchParams)) {
     if (param.trim() === "" || typeof field !== "string" || field.trim() === "") {
       throw bootRuleError(SCREEN_ACTION_RULES.redirectSearchParamsEmpty, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (${screenKind}) ${propertyPath}.searchParams ` +
+          `${where}.searchParams ` +
           `entry "${param}" has an empty param name or payload field — map each search param name to a success-payload field.`,
       });
     }
@@ -986,8 +941,33 @@ export function validateScreenVisibleWhen(
       message: `${context} visibleWhen needs a non-empty query and field. Set both visibleWhen.query and visibleWhen.field.`,
     });
   }
-  if (fallback !== undefined) {
-    validateScreenFallback(feature, screenId, screen.type, fallback, allScreenQns, featureMap);
+  // skip: no fallback declared
+  if (fallback === undefined) return;
+  if (typeof fallback !== "string") assertFallbackMapShape(context, fallback);
+  for (const target of fallbackTargets(fallback)) {
+    validateScreenNavTarget(
+      feature.name,
+      screenId,
+      screen.type,
+      "fallback",
+      target,
+      allScreenQns,
+      feature.screens,
+    );
+    const targetQn = resolveScreenTargetQn(feature.name, target);
+    if (targetQn === qualifyEntityName(feature.name, "screen", screenId)) {
+      throw bootRuleError(SCREEN_ACTION_RULES.fallbackSelf, {
+        message: `${context} fallback points at the screen itself. Point fallback at a different screen.`,
+      });
+    }
+    // A gated fallback could hide in turn and chain or cycle (A→B→A); one hop keeps the
+    // runtime gate trivially terminating.
+    const [targetFeatureName = "", , targetShortId = ""] = targetQn.split(":");
+    if (featureMap.get(targetFeatureName)?.screens[targetShortId]?.visibleWhen !== undefined) {
+      throw bootRuleError(SCREEN_ACTION_RULES.fallbackHasVisibleWhen, {
+        message: `${context} fallback "${target}" has its own visibleWhen; a fallback must always render.`,
+      });
+    }
   }
 }
 
@@ -1002,59 +982,6 @@ function assertFallbackMapShape(context: string, fallback: ScreenFallbackByReaso
   if (unknownReason !== undefined) {
     throw bootRuleError(SCREEN_ACTION_RULES.fallbackUnknownReason, {
       message: `${context} fallback has unknown reason "${unknownReason}". Use ${SCREEN_FALLBACK_REASONS.join(", ")}.`,
-    });
-  }
-}
-
-function validateScreenFallback(
-  feature: FeatureDefinition,
-  screenId: string,
-  screenType: ScreenDefinition["type"],
-  fallback: ScreenFallback,
-  allScreenQns: ReadonlySet<string>,
-  featureMap: ReadonlyMap<string, FeatureDefinition>,
-): void {
-  if (typeof fallback !== "string") {
-    assertFallbackMapShape(
-      `[Feature ${feature.name}] Screen "${screenId}" (${screenType})`,
-      fallback,
-    );
-  }
-  for (const target of fallbackTargets(fallback)) {
-    validateFallbackTarget(feature, screenId, screenType, target, allScreenQns, featureMap);
-  }
-}
-
-function validateFallbackTarget(
-  feature: FeatureDefinition,
-  screenId: string,
-  screenType: ScreenDefinition["type"],
-  fallback: string,
-  allScreenQns: ReadonlySet<string>,
-  featureMap: ReadonlyMap<string, FeatureDefinition>,
-): void {
-  const context = `[Feature ${feature.name}] Screen "${screenId}" (${screenType})`;
-  validateScreenNavTarget(
-    feature.name,
-    screenId,
-    screenType,
-    "fallback",
-    fallback,
-    allScreenQns,
-    feature.screens,
-  );
-  const fallbackQn = resolveScreenTargetQn(feature.name, fallback);
-  if (fallbackQn === qualifyEntityName(feature.name, "screen", screenId)) {
-    throw bootRuleError(SCREEN_ACTION_RULES.fallbackSelf, {
-      message: `${context} fallback points at the screen itself. Point fallback at a different screen.`,
-    });
-  }
-  // A gated fallback could hide in turn and chain or cycle (A→B→A); one hop keeps the
-  // runtime gate trivially terminating.
-  const [fallbackFeatureName = "", , fallbackShortId = ""] = fallbackQn.split(":");
-  if (featureMap.get(fallbackFeatureName)?.screens[fallbackShortId]?.visibleWhen !== undefined) {
-    throw bootRuleError(SCREEN_ACTION_RULES.fallbackHasVisibleWhen, {
-      message: `${context} fallback "${fallback}" has its own visibleWhen; a fallback must always render.`,
     });
   }
 }

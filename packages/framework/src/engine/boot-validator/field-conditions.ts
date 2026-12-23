@@ -81,35 +81,25 @@ function assertTopLevelCondition(
 ): void {
   assertConditionShape(`${where} ${key}`, whole);
   for (const condition of conditionLeaves(whole)) {
-    assertTopLevelLeaf(where, key, fieldName, condition, entity);
-  }
-}
-
-function assertTopLevelLeaf(
-  where: string,
-  key: StateKey,
-  fieldName: string,
-  condition: LeafCondition,
-  entity: EntityDefinition,
-): void {
-  const target = entity.fields[condition.field];
-  if (condition.field === fieldName) {
-    throw bootRuleError(FIELD_CONDITION_RULES.conditionOnOwnField, {
-      message: `${where} has ${key} on its own field. Make the condition depend on a different field.`,
-    });
-  }
-  if (target === undefined) {
-    throw bootRuleError(FIELD_CONDITION_RULES.unknownConditionField, {
-      message: `${where} has ${key}.field "${condition.field}" which is not a field of the entity. Use an existing field of the entity.`,
-    });
-  }
-  if (!LOCKABLE_FIELD_TYPES.has(target.type)) {
-    throw bootRuleError(FIELD_CONDITION_RULES.conditionFieldTypeNotComparable, {
-      message: `${where} has ${key}.field "${condition.field}" of type "${target.type}", which does not store a plain scalar the condition can compare. Use a text, select, boolean, number or reference field.`,
-    });
-  }
-  if (target.type === "select") {
-    assertComparisonValuesAreOptions(where, key, condition, target.options);
+    const target = entity.fields[condition.field];
+    if (condition.field === fieldName) {
+      throw bootRuleError(FIELD_CONDITION_RULES.conditionOnOwnField, {
+        message: `${where} has ${key} on its own field. Make the condition depend on a different field.`,
+      });
+    }
+    if (target === undefined) {
+      throw bootRuleError(FIELD_CONDITION_RULES.unknownConditionField, {
+        message: `${where} has ${key}.field "${condition.field}" which is not a field of the entity. Use an existing field of the entity.`,
+      });
+    }
+    if (!LOCKABLE_FIELD_TYPES.has(target.type)) {
+      throw bootRuleError(FIELD_CONDITION_RULES.conditionFieldTypeNotComparable, {
+        message: `${where} has ${key}.field "${condition.field}" of type "${target.type}", which does not store a plain scalar the condition can compare. Use a text, select, boolean, number or reference field.`,
+      });
+    }
+    if (target.type === "select") {
+      assertComparisonValuesAreOptions(where, key, condition, target.options);
+    }
   }
 }
 
@@ -122,36 +112,26 @@ function assertSubFieldCondition(
 ): void {
   assertConditionShape(`${where} ${key}`, whole);
   for (const condition of conditionLeaves(whole)) {
-    assertSubFieldLeaf(where, key, subName, condition, embedded);
-  }
-}
-
-function assertSubFieldLeaf(
-  where: string,
-  key: StateKey | "when",
-  subName: string | undefined,
-  condition: LeafCondition,
-  embedded: EmbeddedFieldDef,
-): void {
-  const target = embedded.schema[condition.field];
-  if (condition.field === subName) {
-    throw bootRuleError(FIELD_CONDITION_RULES.conditionOnOwnField, {
-      message: `${where} has ${key} on its own sub-field. Make the condition depend on a sibling.`,
-    });
-  }
-  if (target === undefined) {
-    throw bootRuleError(FIELD_CONDITION_RULES.unknownConditionField, {
-      message: `${where} has ${key}.field "${condition.field}" which is not a sub-field of the same row. Use a sibling sub-field.`,
-    });
-  }
-  if (!SUB_CONDITION_TYPES.has(target.type)) {
-    throw bootRuleError(FIELD_CONDITION_RULES.conditionFieldTypeNotComparable, {
-      message: `${where} has ${key}.field "${condition.field}" of type "${target.type}", which cannot be compared. Use a text, number, decimal, money, boolean, date, select or reference sub-field.`,
-    });
-  }
-  if (target.type === "select") {
-    const stateKey = key === "when" ? "visibleWhen" : key;
-    assertComparisonValuesAreOptions(where, stateKey, condition, target.options);
+    const target = embedded.schema[condition.field];
+    if (condition.field === subName) {
+      throw bootRuleError(FIELD_CONDITION_RULES.conditionOnOwnField, {
+        message: `${where} has ${key} on its own sub-field. Make the condition depend on a sibling.`,
+      });
+    }
+    if (target === undefined) {
+      throw bootRuleError(FIELD_CONDITION_RULES.unknownConditionField, {
+        message: `${where} has ${key}.field "${condition.field}" which is not a sub-field of the same row. Use a sibling sub-field.`,
+      });
+    }
+    if (!SUB_CONDITION_TYPES.has(target.type)) {
+      throw bootRuleError(FIELD_CONDITION_RULES.conditionFieldTypeNotComparable, {
+        message: `${where} has ${key}.field "${condition.field}" of type "${target.type}", which cannot be compared. Use a text, number, decimal, money, boolean, date, select or reference sub-field.`,
+      });
+    }
+    if (target.type === "select") {
+      const stateKey = key === "when" ? "visibleWhen" : key;
+      assertComparisonValuesAreOptions(where, stateKey, condition, target.options);
+    }
   }
 }
 
@@ -296,12 +276,6 @@ function assertFileSubFieldsAreNotWired(where: string, embedded: EmbeddedFieldDe
   }
 }
 
-function assertEmbeddedField(where: string, embedded: EmbeddedFieldDef): void {
-  assertSubFields(where, embedded);
-  assertFileSubFieldsAreNotWired(where, embedded);
-  assertDerivedCells(where, embedded);
-}
-
 function assertField(
   feature: FeatureDefinition,
   entityName: string,
@@ -315,7 +289,11 @@ function assertField(
     const condition = field[key];
     if (condition !== undefined) assertTopLevelCondition(where, key, fieldName, condition, entity);
   }
-  if (field.type === "embedded") assertEmbeddedField(where, field);
+  if (field.type === "embedded") {
+    assertSubFields(where, field);
+    assertFileSubFieldsAreNotWired(where, field);
+    assertDerivedCells(where, field);
+  }
   if (isFileField(field)) assertAcceptEntries(where, field.accept);
 }
 
