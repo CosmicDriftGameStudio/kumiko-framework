@@ -21,6 +21,7 @@ import {
   Text,
   TextInput,
   type TextInputProps,
+  type TextStyle,
   useWindowDimensions,
   View,
   type ViewStyle,
@@ -176,9 +177,36 @@ const brandedStyles = StyleSheet.create({
 
 type SignInLook = {
   readonly brand: ReactNode;
+  /** Fills the page behind the card; shown only together with a brand. */
   readonly backdrop?: ReactNode;
+  /** Beside the card on windows wide enough for two columns; shown only together with a brand. */
   readonly aside?: ReactNode;
 };
+
+/** A pressable text or icon of the sign-in. */
+type SignInAction = {
+  readonly testId: string;
+  readonly label: string;
+  readonly onPress: () => void;
+};
+
+type SignInFrameProps = {
+  readonly title: string;
+  readonly notice?: { readonly testId: string; readonly text: string } | undefined;
+  readonly error: string | undefined;
+  readonly back?: SignInAction | undefined;
+  readonly footer?: ReactNode;
+  readonly children: ReactNode;
+};
+
+// The given styles, then the text in one colour and the theme's body font.
+function inkStyle(
+  colors: NativeTheme,
+  color: string,
+  ...base: StyleProp<TextStyle>[]
+): StyleProp<TextStyle>[] {
+  return [...base, { color }, fontFamilyStyle(colors.fontFamily)];
+}
 
 // Present = the branded card look; `brand` is the logo above the card, null for pages that sit under a header.
 const SignInBrandContext = createContext<SignInLook | undefined>(undefined);
@@ -190,14 +218,7 @@ export function SignInBrandProvider({
   backdrop,
   aside,
   children,
-}: {
-  readonly brand: ReactNode;
-  /** Fills the page behind the card; shown only together with a brand. */
-  readonly backdrop?: ReactNode;
-  /** Beside the card on windows wide enough for two columns; shown only together with a brand. */
-  readonly aside?: ReactNode;
-  readonly children: ReactNode;
-}): ReactNode {
+}: SignInLook & { readonly children: ReactNode }): ReactNode {
   const look = useMemo(
     () => (brand === undefined || brand === null ? undefined : { brand, backdrop, aside }),
     [brand, backdrop, aside],
@@ -221,26 +242,48 @@ export function useIsSystemSignIn(): boolean {
   return branded && isSystemLook(colors);
 }
 
+function FrameMessages({
+  notice,
+  error,
+  noticeStyle,
+}: Pick<SignInFrameProps, "notice" | "error"> & {
+  readonly noticeStyle: StyleProp<TextStyle>;
+}): ReactNode {
+  const colors = useNativeTheme();
+  return (
+    <>
+      {notice === undefined ? null : (
+        <Text style={inkStyle(colors, colors.mutedForeground, noticeStyle)} testID={notice.testId}>
+          {notice.text}
+        </Text>
+      )}
+      {error === undefined ? null : (
+        <Text
+          style={inkStyle(colors, colors.destructive, signInStyles.error)}
+          testID="login-error"
+          accessibilityRole="alert"
+        >
+          {error}
+        </Text>
+      )}
+    </>
+  );
+}
+
 /** The card of the branded look: title, text and error above the page's own content. */
 export function BrandedCard({
   title,
   notice,
   error,
   children,
-}: {
-  readonly title: string;
-  readonly notice?: { readonly testId: string; readonly text: string } | undefined;
-  readonly error: string | undefined;
-  readonly children: ReactNode;
-}): ReactNode {
+}: Pick<SignInFrameProps, "title" | "notice" | "error" | "children">): ReactNode {
   const colors = useNativeTheme();
   // A screen header that owns the title already says it.
   const titledByHeader = useContext(ScreenHeaderContext)?.setTitle !== undefined;
-  const system = isSystemLook(colors);
   return (
     <View
       style={
-        system
+        isSystemLook(colors)
           ? brandedStyles.cardPlain
           : [brandedStyles.card, { backgroundColor: colors.card, borderColor: colors.borderRow }]
       }
@@ -257,109 +300,35 @@ export function BrandedCard({
           {title}
         </Text>
       )}
-      {notice === undefined ? null : (
-        <Text
-          style={[
-            brandedStyles.cardText,
-            { color: colors.mutedForeground },
-            fontFamilyStyle(colors.fontFamily),
-          ]}
-          testID={notice.testId}
-        >
-          {notice.text}
-        </Text>
-      )}
-      {error === undefined ? null : (
-        <Text
-          style={[
-            signInStyles.error,
-            { color: colors.destructive },
-            fontFamilyStyle(colors.fontFamily),
-          ]}
-          testID="login-error"
-          accessibilityRole="alert"
-        >
-          {error}
-        </Text>
-      )}
+      <FrameMessages notice={notice} error={error} noticeStyle={brandedStyles.cardText} />
       {children}
     </View>
   );
 }
 
-function BackArrow({ back }: { readonly back: SignInFrameBack }): ReactNode {
+function BackButton({
+  back,
+  style,
+}: {
+  readonly back: SignInAction;
+  readonly style: StyleProp<ViewStyle>;
+}): ReactNode {
   const colors = useNativeTheme();
-  const android = Platform.OS === "android";
   return (
     <Pressable
       role="button"
       testID={back.testId}
       accessibilityLabel={back.label}
       onPress={back.onPress}
-      style={[
-        brandedStyles.backRow,
-        android
-          ? brandedStyles.backAndroid
-          : [
-              brandedStyles.backIos,
-              { backgroundColor: colors.card, borderColor: colors.borderStrong },
-            ],
-      ]}
+      style={style}
     >
       <ControlSymbol
-        name={android ? "arrow-left" : "chevron-left"}
+        name={Platform.OS === "android" ? "arrow-left" : "chevron-left"}
         size={24}
         color={colors.foreground}
       />
     </Pressable>
   );
-}
-
-type SignInLayout = {
-  readonly twoPane: boolean;
-  readonly stackedAside: boolean;
-  readonly contentWidth: number;
-  readonly asideWidth: number;
-  readonly mainWidth: number;
-  readonly bodyStyle: StyleProp<ViewStyle>;
-  readonly groupStyle: StyleProp<ViewStyle>;
-};
-
-function signInLayoutOf(args: {
-  readonly hasAside: boolean;
-  readonly wide: boolean;
-  readonly width: number;
-  readonly height: number;
-}): SignInLayout {
-  const { hasAside, wide, width, height } = args;
-  const portrait = isPortraitWindow({ width, height });
-  const twoPane = hasAside && !portrait && width >= TWO_PANE_MIN_WIDTH;
-  const stackedAside = hasAside && portrait && width >= STACKED_ASIDE_MIN_WIDTH;
-  // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
-  const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
-  const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
-  const asideWidth = Math.round(
-    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
-  );
-  const bodyStyle: StyleProp<ViewStyle> = [
-    brandedStyles.body,
-    wide && !stackedAside && brandedStyles.bodyCentered,
-    stackedAside && { marginTop: Math.round(height * STACKED_TOP_SHARE) },
-  ];
-  const groupStyle = twoPane
-    ? brandedStyles.layoutRow
-    : stackedAside
-      ? brandedStyles.layoutColumn
-      : undefined;
-  return {
-    twoPane,
-    stackedAside,
-    contentWidth,
-    asideWidth,
-    mainWidth: paneSpace - asideWidth,
-    bodyStyle,
-    groupStyle,
-  };
 }
 
 function BrandedSignInFrame({
@@ -370,21 +339,21 @@ function BrandedSignInFrame({
   back,
   footer,
   children,
-}: {
-  readonly look: SignInLook;
-  readonly title: string;
-  readonly notice: { readonly testId: string; readonly text: string } | undefined;
-  readonly error: string | undefined;
-  readonly back: SignInFrameBack | undefined;
-  readonly footer: ReactNode;
-  readonly children: ReactNode;
-}): ReactNode {
+}: SignInFrameProps & { readonly look: SignInLook }): ReactNode {
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const wide = useIsWideLayout();
-  const { twoPane, stackedAside, contentWidth, asideWidth, mainWidth, bodyStyle, groupStyle } =
-    signInLayoutOf({ hasAside: isRenderedNode(look.aside), wide, width, height });
+  const hasAside = isRenderedNode(look.aside);
+  const portrait = isPortraitWindow({ width, height });
+  const twoPane = hasAside && !portrait && width >= TWO_PANE_MIN_WIDTH;
+  const stackedAside = hasAside && portrait && width >= STACKED_ASIDE_MIN_WIDTH;
+  // Pixel widths, not flex: a flex row inside the scroll content collapses to zero width on its first layout.
+  const contentWidth = Math.min(width, twoPane ? TWO_PANE_CONTENT_MAX_WIDTH : AUTH_PAGE_MAX_WIDTH);
+  const paneSpace = contentWidth - 2 * CONTENT_SIDE_PADDING - TWO_PANE_GAP;
+  const asideWidth = Math.round(
+    (paneSpace * ASIDE_MAX_WIDTH) / (ASIDE_MAX_WIDTH + AUTH_PAGE_MAX_WIDTH),
+  );
   const asidePane = (
     <View
       key="aside"
@@ -398,7 +367,7 @@ function BrandedSignInFrame({
     <View
       key="main"
       testID="sign-in-main"
-      style={[brandedStyles.main, twoPane && { width: mainWidth }]}
+      style={[brandedStyles.main, twoPane && { width: paneSpace - asideWidth }]}
     >
       {look.brand === null ? null : (
         <View
@@ -423,62 +392,52 @@ function BrandedSignInFrame({
         contentContainerStyle={[
           brandedStyles.content,
           { width: contentWidth },
-          {
-            paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 24,
-          },
+          { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
-        {back === undefined ? null : <BackArrow back={back} />}
-        <View testID="sign-in-body" style={bodyStyle}>
-          <View style={groupStyle}>{panes}</View>
+        {back === undefined ? null : (
+          <BackButton
+            back={back}
+            style={[
+              brandedStyles.backRow,
+              Platform.OS === "android"
+                ? brandedStyles.backAndroid
+                : [
+                    brandedStyles.backIos,
+                    { backgroundColor: colors.card, borderColor: colors.borderStrong },
+                  ],
+            ]}
+          />
+        )}
+        <View
+          testID="sign-in-body"
+          style={[
+            brandedStyles.body,
+            wide && !stackedAside && brandedStyles.bodyCentered,
+            stackedAside && { marginTop: Math.round(height * STACKED_TOP_SHARE) },
+          ]}
+        >
+          <View
+            style={[twoPane && brandedStyles.layoutRow, stackedAside && brandedStyles.layoutColumn]}
+          >
+            {panes}
+          </View>
         </View>
       </ScrollView>
     </View>
   );
 }
 
-type SignInFrameBack = {
-  readonly testId: string;
-  readonly label: string;
-  readonly onPress: () => void;
-};
-
 /** Title, optional notice and error, then the page's own content. `back` puts an arrow into the top corner, as on a pushed page. With a brand the content sits in a card and `footer` (the legal links) below it. */
-export function SignInFrame({
-  title,
-  notice,
-  error,
-  back,
-  footer,
-  children,
-}: {
-  readonly title: string;
-  readonly notice?: { readonly testId: string; readonly text: string } | undefined;
-  readonly error: string | undefined;
-  readonly back?: SignInFrameBack | undefined;
-  readonly footer?: ReactNode;
-  readonly children: ReactNode;
-}): ReactNode {
+export function SignInFrame(props: SignInFrameProps): ReactNode {
   const colors = useNativeTheme();
   const insets = useSafeAreaInsets();
   const look = useContext(SignInBrandContext);
-  if (look !== undefined) {
-    return (
-      <BrandedSignInFrame
-        look={look}
-        title={title}
-        notice={notice}
-        error={error}
-        back={back}
-        footer={footer}
-      >
-        {children}
-      </BrandedSignInFrame>
-    );
-  }
+  if (look !== undefined) return <BrandedSignInFrame look={look} {...props} />;
+  const { title, notice, error, back, footer, children } = props;
+  const android = Platform.OS === "android";
   return (
     <View style={[signInStyles.pageBackdrop, { backgroundColor: colors.background }]}>
       <ScrollView
@@ -486,31 +445,19 @@ export function SignInFrame({
         style={signInStyles.pageScroll}
         contentContainerStyle={[
           signInStyles.page,
-          Platform.OS === "android" && signInStyles.pageAndroid,
+          android && signInStyles.pageAndroid,
           { paddingTop: insets.top + 48, paddingBottom: insets.bottom },
         ]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
         {back === undefined ? null : (
-          <Pressable
-            role="button"
-            testID={back.testId}
-            accessibilityLabel={back.label}
-            onPress={back.onPress}
-            style={[signInStyles.back, { top: insets.top }]}
-          >
-            <ControlSymbol
-              name={Platform.OS === "android" ? "arrow-left" : "chevron-left"}
-              size={24}
-              color={colors.foreground}
-            />
-          </Pressable>
+          <BackButton back={back} style={[signInStyles.back, { top: insets.top }]} />
         )}
         <Text
           style={[
             signInStyles.title,
-            Platform.OS === "android" && signInStyles.titleAndroid,
+            android && signInStyles.titleAndroid,
             { color: colors.foreground },
             fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily),
           ]}
@@ -518,31 +465,7 @@ export function SignInFrame({
         >
           {title}
         </Text>
-        {notice === undefined ? null : (
-          <Text
-            style={[
-              signInStyles.notice,
-              { color: colors.mutedForeground },
-              fontFamilyStyle(colors.fontFamily),
-            ]}
-            testID={notice.testId}
-          >
-            {notice.text}
-          </Text>
-        )}
-        {error === undefined ? null : (
-          <Text
-            style={[
-              signInStyles.error,
-              { color: colors.destructive },
-              fontFamilyStyle(colors.fontFamily),
-            ]}
-            testID="login-error"
-            accessibilityRole="alert"
-          >
-            {error}
-          </Text>
-        )}
+        <FrameMessages notice={notice} error={error} noticeStyle={signInStyles.notice} />
         {children}
         {footer}
       </ScrollView>
@@ -578,11 +501,7 @@ export function SignInTextField({
   readonly label: string;
   readonly value: string;
   /** Branded look only: a link at the right of the label, e.g. "Forgot password?". */
-  readonly labelAction?: {
-    readonly testId: string;
-    readonly label: string;
-    readonly onPress: () => void;
-  };
+  readonly labelAction?: SignInAction;
   /** Branded look only: a quiet line under the field. */
   readonly hint?: string;
 }): ReactNode {
@@ -590,20 +509,17 @@ export function SignInTextField({
   const labelId = useId();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const branded = useIsBrandedSignIn();
-  const system = isSystemLook(colors);
-  const textColor = { color: colors.foreground };
-  if (branded && !system) {
+  const fieldProps = {
+    ...input,
+    value,
+    accessibilityLabel: label,
+    selectionColor: colors.primary,
+  };
+  if (branded && !isSystemLook(colors)) {
     return (
       <View style={brandedStyles.field}>
         <View style={brandedStyles.labelRow}>
-          <Text
-            nativeID={labelId}
-            style={[
-              brandedStyles.label,
-              { color: colors.foreground },
-              fontFamilyStyle(colors.fontFamily),
-            ]}
-          >
+          <Text nativeID={labelId} style={inkStyle(colors, colors.foreground, brandedStyles.label)}>
             {label}
           </Text>
           {labelAction === undefined ? null : (
@@ -613,23 +529,14 @@ export function SignInTextField({
               hitSlop={LINK_HIT_SLOP}
               onPress={labelAction.onPress}
             >
-              <Text
-                style={[
-                  brandedStyles.labelAction,
-                  { color: colors.primary },
-                  fontFamilyStyle(colors.fontFamily),
-                ]}
-              >
+              <Text style={inkStyle(colors, colors.primary, brandedStyles.labelAction)}>
                 {labelAction.label}
               </Text>
             </Pressable>
           )}
         </View>
         <TextInput
-          {...input}
-          value={value}
-          accessibilityLabel={label}
-          selectionColor={colors.primary}
+          {...fieldProps}
           style={[
             brandedStyles.input,
             {
@@ -642,15 +549,7 @@ export function SignInTextField({
           ]}
         />
         {hint === undefined ? null : (
-          <Text
-            style={[
-              brandedStyles.hint,
-              { color: colors.mutedForeground },
-              fontFamilyStyle(colors.fontFamily),
-            ]}
-          >
-            {hint}
-          </Text>
+          <Text style={inkStyle(colors, colors.mutedForeground, brandedStyles.hint)}>{hint}</Text>
         )}
       </View>
     );
@@ -658,26 +557,17 @@ export function SignInTextField({
   if (Platform.OS !== "android") {
     const field = (
       <TextInput
-        {...input}
-        value={value}
-        accessibilityLabel={label}
+        {...fieldProps}
         placeholder={label}
         placeholderTextColor={colors.mutedForeground}
-        selectionColor={colors.primary}
-        style={[signInStyles.input, textColor, fontFamilyStyle(colors.fontFamily), style]}
+        style={[...inkStyle(colors, colors.foreground, signInStyles.input), style]}
       />
     );
     if (hint === undefined) return field;
     return (
       <View>
         {field}
-        <Text
-          style={[
-            brandedStyles.fieldHint,
-            { color: colors.mutedForeground },
-            fontFamilyStyle(colors.fontFamily),
-          ]}
-        >
+        <Text style={inkStyle(colors, colors.mutedForeground, brandedStyles.fieldHint)}>
           {hint}
         </Text>
       </View>
@@ -690,12 +580,9 @@ export function SignInTextField({
       onPress={() => inputRef.current?.focus()}
     >
       <OutlineAwareTextInput
-        {...input}
+        {...fieldProps}
         ref={inputRef}
-        value={value}
-        accessibilityLabel={label}
-        selectionColor={colors.primary}
-        style={[signInStyles.inputAndroid, textColor, fontFamilyStyle(colors.fontFamily), style]}
+        style={[...inkStyle(colors, colors.foreground, signInStyles.inputAndroid), style]}
       />
     </AndroidOutlinedField>
   );
@@ -721,32 +608,23 @@ export function SignInFields({ children }: { readonly children: ReactNode }): Re
   );
 }
 
-type SubmitLook = {
-  readonly box: StyleProp<ViewStyle>;
-  readonly label: string;
-  readonly spinner: string;
-};
-
 function submitLookOf(
   colors: NativeTheme,
   state: {
     readonly branded: boolean;
-    readonly system: boolean;
     readonly disabled: boolean;
     readonly busy: boolean;
   },
-): SubmitLook {
-  const inert = state.disabled || state.busy;
+) {
   // The brand button keeps its full colour while fields are open: pressing it says what is missing.
   if (state.branded) {
     return {
       box: [
-        state.system ? signInStyles.submit : brandedStyles.submit,
+        isSystemLook(colors) ? signInStyles.submit : brandedStyles.submit,
         { backgroundColor: colors.brand ?? colors.primary },
         state.busy && brandedStyles.submitDim,
       ],
       label: colors.brandForeground ?? colors.primaryForeground,
-      spinner: colors.brandForeground ?? colors.primaryForeground,
     };
   }
   // Material 3 disabled button: the text colour at 12% on the surface, its label at 38%.
@@ -756,17 +634,15 @@ function submitLookOf(
     return {
       box: [signInStyles.submit, { backgroundColor: fill ?? colors.secondary }],
       label: label ?? colors.mutedForeground,
-      spinner: colors.primaryForeground,
     };
   }
   return {
     box: [
       signInStyles.submit,
       { backgroundColor: colors.primary },
-      inert && signInStyles.submitDim,
+      (state.disabled || state.busy) && signInStyles.submitDim,
     ],
     label: colors.primaryForeground,
-    spinner: colors.primaryForeground,
   };
 }
 
@@ -776,17 +652,11 @@ export function SubmitButton({
   disabled,
   busy,
   onPress,
-}: {
-  readonly testId: string;
-  readonly label: string;
-  readonly disabled: boolean;
-  readonly busy: boolean;
-  readonly onPress: () => void;
-}): ReactNode {
+}: SignInAction & { readonly disabled: boolean; readonly busy: boolean }): ReactNode {
   const colors = useNativeTheme();
   const t = useTranslation();
   const branded = useIsBrandedSignIn();
-  const look = submitLookOf(colors, { branded, system: isSystemLook(colors), disabled, busy });
+  const look = submitLookOf(colors, { branded, disabled, busy });
   const [pressedTooEarly, setPressedTooEarly] = useState(false);
   // Valid again clears the hint, so emptying a field later does not show it without a new press.
   if (!disabled && pressedTooEarly) setPressedTooEarly(false);
@@ -801,17 +671,9 @@ export function SubmitButton({
       style={look.box}
     >
       {busy ? (
-        <ActivityIndicator size="small" color={look.spinner} />
+        <ActivityIndicator size="small" color={look.label} />
       ) : (
-        <Text
-          style={[
-            signInStyles.submitLabel,
-            { color: look.label },
-            fontFamilyStyle(colors.fontFamily),
-          ]}
-        >
-          {label}
-        </Text>
+        <Text style={inkStyle(colors, look.label, signInStyles.submitLabel)}>{label}</Text>
       )}
     </Pressable>
   );
@@ -821,7 +683,7 @@ export function SubmitButton({
       <Text
         role="alert"
         testID={`${testId}-incomplete`}
-        style={[{ fontSize: 15, color: colors.destructive }, fontFamilyStyle(colors.fontFamily)]}
+        style={inkStyle(colors, colors.destructive, { fontSize: 15 })}
       >
         {t("kumiko.native.signIn.incomplete")}
       </Text>
@@ -831,27 +693,11 @@ export function SubmitButton({
 }
 
 /** A plain tinted button under the main button, like "Forgot password?" in the system's sign-in forms; no card of its own. */
-export function SignInCellButton({
-  testId,
-  label,
-  onPress,
-}: {
-  readonly testId: string;
-  readonly label: string;
-  readonly onPress: () => void;
-}): ReactNode {
+export function SignInCellButton({ testId, label, onPress }: SignInAction): ReactNode {
   const colors = useNativeTheme();
   return (
     <Pressable role="button" testID={testId} onPress={onPress} style={signInStyles.link}>
-      <Text
-        style={[
-          brandedStyles.cellButtonLabel,
-          { color: colors.primary },
-          fontFamilyStyle(colors.fontFamily),
-        ]}
-      >
-        {label}
-      </Text>
+      <Text style={inkStyle(colors, colors.primary, brandedStyles.cellButtonLabel)}>{label}</Text>
     </Pressable>
   );
 }
@@ -861,10 +707,7 @@ export function LinkButton({
   label,
   onPress,
   quiet = false,
-}: {
-  readonly testId: string;
-  readonly label: string;
-  readonly onPress: () => void;
+}: SignInAction & {
   /** A small grey text button, for the way out beside the page's one main button. */
   readonly quiet?: boolean;
 }): ReactNode {
@@ -872,12 +715,12 @@ export function LinkButton({
   return (
     <Pressable role="button" testID={testId} onPress={onPress} style={signInStyles.link}>
       <Text
-        style={[
+        style={inkStyle(
+          colors,
+          quiet ? colors.mutedForeground : colors.primary,
           signInStyles.linkLabel,
           quiet && brandedStyles.linkQuietLabel,
-          { color: quiet ? colors.mutedForeground : colors.primary },
-          fontFamilyStyle(colors.fontFamily),
-        ]}
+        )}
       >
         {label}
       </Text>
@@ -891,34 +734,18 @@ export function PromptLink({
   prompt,
   label,
   onPress,
-}: {
-  readonly testId: string;
-  readonly prompt: string;
-  readonly label: string;
-  readonly onPress: () => void;
-}): ReactNode {
+}: SignInAction & { readonly prompt: string }): ReactNode {
   const colors = useNativeTheme();
+  const linkStyle = isSystemLook(colors)
+    ? brandedStyles.promptLinkSystem
+    : brandedStyles.promptLink;
   return (
     <View style={brandedStyles.promptRow}>
-      <Text
-        style={[
-          brandedStyles.labelAction,
-          { color: colors.mutedForeground },
-          fontFamilyStyle(colors.fontFamily),
-        ]}
-      >
+      <Text style={inkStyle(colors, colors.mutedForeground, brandedStyles.labelAction)}>
         {`${prompt} `}
       </Text>
       <Pressable role="button" testID={testId} hitSlop={LINK_HIT_SLOP} onPress={onPress}>
-        <Text
-          style={[
-            isSystemLook(colors) ? brandedStyles.promptLinkSystem : brandedStyles.promptLink,
-            { color: colors.primary },
-            fontFamilyStyle(colors.fontFamily),
-          ]}
-        >
-          {label}
-        </Text>
+        <Text style={inkStyle(colors, colors.primary, linkStyle)}>{label}</Text>
       </Pressable>
     </View>
   );

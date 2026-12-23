@@ -24,7 +24,6 @@
     "packages/renderer/src/app/projection-detail-body.tsx": 1,
     "packages/renderer/src/app/return-to.tsx": 1,
     "packages/renderer/src/app/secret-mint-body.tsx": 1,
-    "packages/renderer/src/native/list-row.tsx": 2,
     "packages/renderer/src/web/app/create-app.tsx": 1,
     "packages/renderer/src/web/app/dashboard-panels.tsx": 2,
     "packages/renderer/src/web/layout/shell-header.tsx": 1,
