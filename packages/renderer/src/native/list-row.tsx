@@ -415,6 +415,41 @@ function shownStatusOf(
   return system && isSettledTone(statusToneOf(row, status)) ? undefined : status;
 }
 
+type SubtitlePart = { readonly key: string; readonly text: string };
+
+// One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
+function subtitleOf({
+  row,
+  meta,
+  status,
+  note,
+  keepsParagraphs,
+  text,
+}: {
+  readonly row: ListRowViewModel;
+  readonly meta: readonly ListColumnViewModel[];
+  readonly status: ListColumnViewModel | undefined;
+  readonly note: string | undefined;
+  /** A row that opens nothing has no other place for its long text, so its multiline columns stay paragraphs. */
+  readonly keepsParagraphs: boolean;
+  readonly text: (col: ListColumnViewModel | undefined) => string;
+}): { readonly parts: readonly SubtitlePart[]; readonly paragraphs: readonly SubtitlePart[] } {
+  const parts: SubtitlePart[] = [];
+  const paragraphs: SubtitlePart[] = [];
+  if (note !== undefined) parts.push({ key: "row-note", text: note });
+  if (status !== undefined) parts.push({ key: status.field, text: text(status) });
+  for (const col of cardMetaLines(meta).flat()) {
+    const value = text(col);
+    if (keepsParagraphs && col.multiline === true) {
+      if (value !== "") paragraphs.push({ key: col.field, text: value });
+      continue;
+    }
+    const labelled = col.cardLabel === true && !isBareBoolean(row, col) && value !== "";
+    parts.push({ key: col.field, text: labelled ? `${col.label}: ${value}` : value });
+  }
+  return { parts, paragraphs };
+}
+
 function RowContent({
   props,
   row,
@@ -452,29 +487,20 @@ function RowContent({
   // A tap in select mode chooses the row and opens nothing.
   const hasChevron = opens && !selecting && !hasButton && Platform.OS !== "android";
   const dotTone = system && isExceptionTone(tile.tone) ? tile.tone : undefined;
-  // One subtitle line like the system apps: every meta line is folded into it and cut off at the edge.
-  const lineColumns = cardMetaLines(
-    roles.meta.filter(
+  const { parts, paragraphs } = subtitleOf({
+    row,
+    meta: roles.meta.filter(
       (col) =>
         col !== trailingTime &&
         !editedFields.has(col.field) &&
         // The row draws the symbol column as its icon, so its text would say it twice.
         !(tile.symbol !== undefined && col === roles.symbol),
     ),
-  ).flat();
-  // A row that opens nothing has no other place for its long text, so its multiline columns stay paragraphs.
-  const isParagraph = (col: (typeof lineColumns)[number]): boolean =>
-    (embeddedRows || !opens) && col.multiline === true;
-  const metaParts = lineColumns
-    .filter((col) => !isParagraph(col))
-    .map((col) => {
-      const value = text(col);
-      const labelled = col.cardLabel === true && !isBareBoolean(row, col) && value !== "";
-      return { key: col.field, text: labelled ? `${col.label}: ${value}` : value };
-    });
-  const notePart = look.note === undefined ? [] : [{ key: "row-note", text: look.note }];
-  const status = shownStatusOf(row, roles.status, system, editedFields);
-  const statusPart = status === undefined ? [] : [{ key: status.field, text: text(status) }];
+    status: shownStatusOf(row, roles.status, system, editedFields),
+    note: look.note,
+    keepsParagraphs: embeddedRows || !opens,
+    text,
+  });
   const dimmed = look.muted ? styles.textMuted : undefined;
   const struck = look.struck ? styles.textStruck : undefined;
   // Settings and Contacts set the title regular; bold marks an exception or a column the author emphasised.
@@ -522,15 +548,12 @@ function RowContent({
           text={text}
           look={look}
         />
-        <MetaLine parts={[...notePart, ...statusPart, ...metaParts]} struck={look.struck} />
-        {lineColumns
-          .filter(isParagraph)
-          .filter((col) => text(col) !== "")
-          .map((col) => (
-            <Text key={col.field} style={[styles.paragraph, dimmed, struck]}>
-              {text(col)}
-            </Text>
-          ))}
+        <MetaLine parts={parts} struck={look.struck} />
+        {paragraphs.map((paragraph) => (
+          <Text key={paragraph.key} style={[styles.paragraph, dimmed, struck]}>
+            {paragraph.text}
+          </Text>
+        ))}
       </View>
       {hasChevron ? (
         <View style={styles.trailing}>

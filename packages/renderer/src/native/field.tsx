@@ -401,6 +401,7 @@ function FieldBody({
     );
   }
   const counted = countedValuesOf(field.children);
+  // The keys mount the control anew when it changes between the two layouts.
   if (counted !== undefined || field.layout === "inline") {
     return (
       <View key="inline" style={[styles.stacked, styles.inlineRow]}>
@@ -575,6 +576,7 @@ export function NativeField(fieldProps: FieldProps): ReactNode {
   if (shape === "cards" || shape === "group") {
     return (
       <FieldLabelContext value={label}>
+        {/* The key mounts the control anew when the shape changes. */}
         <View key={shape} ref={groupRef} {...groupProps} style={styles.field}>
           {labelElement === null ? null : <View style={styles.groupHeader}>{labelElement}</View>}
           {shape === "cards" ? (

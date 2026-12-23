@@ -1,4 +1,12 @@
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ContextType,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -147,6 +155,27 @@ function useNamesScreen(props: DataTableProps, headerTitle: string | undefined):
   return headerTitle !== undefined && (props.toolbarTitle === headerTitle || isScreenBody);
 }
 
+function useSelectionHeaderTitle(
+  screenHeader: ContextType<typeof ScreenHeaderContext>,
+  iosSelectBar: SelectionBarModel | undefined,
+  headerTitle: string | undefined,
+): void {
+  const t = useTranslation();
+  const selectingTitle =
+    iosSelectBar === undefined
+      ? undefined
+      : t(pluralKey("kumiko.list.selection.count", iosSelectBar.count), {
+          count: iosSelectBar.count,
+        });
+  useEffect(() => {
+    if (screenHeader?.setTitle === undefined || selectingTitle === undefined) return;
+    screenHeader.setTitle(selectingTitle, "small");
+    return () => {
+      if (headerTitle !== undefined) screenHeader.setTitle?.(headerTitle);
+    };
+  }, [screenHeader, selectingTitle, headerTitle]);
+}
+
 function useScreenListHeader(
   props: DataTableProps,
   bar: SelectionBarModel | undefined,
@@ -188,19 +217,7 @@ function useScreenListHeader(
   });
   // iPhone select mode: the count titles the page and "Done" ends it.
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
-  const selectingTitle =
-    iosSelectBar === undefined
-      ? undefined
-      : t(pluralKey("kumiko.list.selection.count", iosSelectBar.count), {
-          count: iosSelectBar.count,
-        });
-  useEffect(() => {
-    if (screenHeader?.setTitle === undefined || selectingTitle === undefined) return;
-    screenHeader.setTitle(selectingTitle, "small");
-    return () => {
-      if (headerTitle !== undefined) screenHeader.setTitle?.(headerTitle);
-    };
-  }, [screenHeader, selectingTitle, headerTitle]);
+  useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
   useEffect(() => {
     // Android reaches the create action through its floating button, and the selection replaces the bar.
     const createButtons =

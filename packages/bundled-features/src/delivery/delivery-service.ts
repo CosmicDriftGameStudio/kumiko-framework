@@ -379,7 +379,7 @@ export function createDeliveryService(options: DeliveryServiceOptions): Delivery
     const { channel, channelCtx, address, recipientId, recipient } = attempt;
     const skipReason = await skipReasonBeforeSend(run, channel.name);
     if (skipReason !== undefined) {
-      // Someone who withdrew leaves no address in the log.
+      // The send job logs a withdrawn mail without its address too.
       const extra =
         recipient.kind === "address" && skipReason === "rate_limited"
           ? { recipientAddress: address }

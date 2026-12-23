@@ -75,7 +75,7 @@ export function ListFrame({
   readonly children: ReactNode;
 }): ReactNode {
   const reportFailure = useReportRowFailure();
-  // iOS lists put create in the navigation bar (headerButtonsOf); a floating button would repeat it under the search.
+  // iOS lists put create in the navigation bar (useScreenListHeader); a floating button would repeat it under the search.
   const showFab = Platform.OS === "android" && create !== undefined && !selecting;
   const floatingNotice =
     notice === undefined || selecting ? null : (
