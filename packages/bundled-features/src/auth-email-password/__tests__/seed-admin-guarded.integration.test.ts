@@ -56,7 +56,7 @@ const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
 
   return {
-    features: [...identityFeatures()],
+    features: identityFeatures(),
     extraContext: { configResolver: resolver },
   };
 });

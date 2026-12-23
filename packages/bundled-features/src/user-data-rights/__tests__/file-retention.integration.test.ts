@@ -16,11 +16,7 @@
 //      the policy is evaluated per tenant.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  asRawClient,
-  createEventStoreExecutor,
-  type DbConnection,
-} from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
@@ -39,8 +35,6 @@ import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/mem
 import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
-
-let db: DbConnection;
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -67,9 +61,7 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(async () => {
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantMembershipEntity);
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 
   overrideExecutor = createEventStoreExecutor(
     tenantRetentionOverrideTable,
@@ -79,7 +71,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await resetTestTables(db, [
+  await resetTestTables(stack.db, [
     userTable,
     "read_tenant_memberships",
     fileRefsTable,
@@ -89,7 +81,7 @@ beforeEach(async () => {
 });
 
 async function seedForgetUser(id: string): Promise<void> {
-  await seedRowViaEventStore(db, userTable, {
+  await seedRowViaEventStore(stack.db, userTable, {
     id,
     email: `user-${id}@example.com`,
     passwordHash: "hashed",
@@ -103,7 +95,7 @@ async function seedForgetUser(id: string): Promise<void> {
 }
 
 async function seedMembership(userId: string, tenantId: string): Promise<void> {
-  await seedRowViaEventStore(db, tenantMembershipsTable, {
+  await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
     tenantId: tenantId,
     userId: userId,
     roles: '["Member"]',
@@ -111,7 +103,7 @@ async function seedMembership(userId: string, tenantId: string): Promise<void> {
 }
 
 async function seedFileRef(id: string, tenantId: string, insertedById: string): Promise<void> {
-  await asRawClient(db).unsafe(
+  await asRawClient(stack.db).unsafe(
     `INSERT INTO file_refs (id, tenant_id, storage_key, file_name, mime_type, size, inserted_by_id)
      VALUES ($1, $2, $3, $4, 'application/pdf', 1024, $5) ON CONFLICT (id) DO NOTHING`,
     [id, tenantId, `storage/${id}`, `${id}.pdf`, insertedById],
@@ -129,7 +121,7 @@ async function seedFileRetentionOverride(
     { entityName: "fileRef", config: JSON.stringify(config), reason: "test", tenantId },
     by,
     createTenantDb({
-      db,
+      db: stack.db,
       tenantId,
       mode: "system",
       reason: "test inspects file rows across tenants after the retention sweep",
@@ -142,7 +134,7 @@ async function seedFileRetentionOverride(
 async function fetchFileRow(
   id: string,
 ): Promise<{ id: string; inserted_by_id: string | null; is_deleted: boolean } | null> {
-  const result = await asRawClient(db).unsafe(
+  const result = await asRawClient(stack.db).unsafe(
     `SELECT id, inserted_by_id, is_deleted FROM file_refs WHERE id = $1`,
     [id],
   );
@@ -162,7 +154,7 @@ describe("file-retention :: Forget pipeline applies to fileRef", () => {
     await seedMembership(userId, TENANT_B);
     await seedFileRef(uuid(101), TENANT_B, userId);
 
-    const result = await runForgetCleanup({ db, registry: stack.registry, now: NOW() });
+    const result = await runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW() });
 
     expect(result.processedUserIds).toContain(userId);
     // Hard-Delete: Row weg.
@@ -176,7 +168,7 @@ describe("file-retention :: Forget pipeline applies to fileRef", () => {
     await seedFileRef(uuid(201), TENANT_A, userId);
     await seedFileRetentionOverride(TENANT_A, { keepFor: "30d", strategy: "anonymize" });
 
-    const result = await runForgetCleanup({ db, registry: stack.registry, now: NOW() });
+    const result = await runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW() });
 
     expect(result.processedUserIds).toContain(userId);
     const row = await fetchFileRow(uuid(201));
@@ -197,7 +189,7 @@ describe("file-retention :: Forget pipeline applies to fileRef", () => {
     await seedFileRetentionOverride(TENANT_A, { keepFor: "30d", strategy: "anonymize" });
     // No override for TENANT_B, so the default is deletion.
 
-    await runForgetCleanup({ db, registry: stack.registry, now: NOW() });
+    await runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW() });
 
     const aRow = await fetchFileRow(uuid(301));
     expect(aRow).not.toBeNull();

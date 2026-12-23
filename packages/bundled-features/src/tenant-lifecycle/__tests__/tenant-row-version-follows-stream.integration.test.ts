@@ -18,7 +18,7 @@ import { seedDestroyingTenant } from "../testing.ts";
 const TENANT_PROJECTION = "tenant:projection:tenant-entity";
 
 const stack = setupTestStackForSuite(() => ({
-  features: [...tenantLifecycleFeatures()],
+  features: tenantLifecycleFeatures(),
 }));
 
 beforeEach(async () => {

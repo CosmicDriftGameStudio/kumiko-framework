@@ -34,14 +34,12 @@ function listFeature(options: ListFeatureOptions) {
     r.queryHandler(
       stubQuery("order:list", {
         schema: options.listSchema ?? SORTABLE_LIST_SCHEMA,
-        access: OPEN_TO_ALL,
       }),
     );
     if (options.summarySchema !== undefined) {
       r.queryHandler(
         stubQuery("order:summary", {
           schema: options.summarySchema,
-          access: OPEN_TO_ALL,
           result: { items: [] },
         }),
       );
@@ -138,7 +136,7 @@ describe("hint column width without table.resizing", () => {
 
 function dashboardFeature(panels: readonly Record<string, unknown>[]) {
   return defineFeature("shop", (r) => {
-    r.queryHandler(stubQuery("order:now", { access: OPEN_TO_ALL, result: { rows: [] } }));
+    r.queryHandler(stubQuery("order:now", { result: { rows: [] } }));
     r.screen({ id: "help", type: "custom", renderer: { react: "HelpScreen" } } as never);
     r.screen({
       id: "orders",

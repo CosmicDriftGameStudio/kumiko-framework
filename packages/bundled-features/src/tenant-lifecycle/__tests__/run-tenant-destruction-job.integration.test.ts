@@ -47,7 +47,7 @@ const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
 
   return {
-    features: [...tenantLifecycleFeatures()],
+    features: tenantLifecycleFeatures(),
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,

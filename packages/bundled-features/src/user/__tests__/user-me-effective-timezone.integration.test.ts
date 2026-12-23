@@ -11,7 +11,7 @@ const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
 
   return {
-    features: [...identityFeatures()],
+    features: identityFeatures(),
     extraContext: ({ registry }) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),

@@ -4,8 +4,6 @@ import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
 import { defineFeature } from "../../define-feature.ts";
 
-const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
 type FooterDrawerFixture = {
   readonly screenActionIds?: readonly string[];
   readonly drawerId?: string;
@@ -34,12 +32,9 @@ function footerDrawerFeature(fixture: FooterDrawerFixture) {
     r.writeHandler(
       stubWrite("save", {
         schema: z.object({ id: z.string(), memo: z.string().optional() }),
-        access: OPEN,
       }),
     );
-    r.writeHandler(
-      stubWrite("add-note", { schema: z.object({ memo: z.string().optional() }), access: OPEN }),
-    );
+    r.writeHandler(stubWrite("add-note", { schema: z.object({ memo: z.string().optional() }) }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",

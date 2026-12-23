@@ -37,7 +37,6 @@ describe('validateHandlerAccess — roles: ["all"] is rejected', () => {
       r.writeHandler(
         stubWrite("note:create", {
           schema: z.object({ title: z.string() }),
-          access: { openToAll: { reason: "any signed-in user" } },
         }),
       );
     });

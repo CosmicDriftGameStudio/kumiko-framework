@@ -16,7 +16,7 @@ function bootWithFieldAction(action: object): void {
       access: OPEN,
       outputSchema: z.object({ title: z.string() }),
     });
-    r.writeHandler(stubWrite("rename", { schema: z.object({ id: z.string() }), access: OPEN }));
+    r.writeHandler(stubWrite("rename", { schema: z.object({ id: z.string() }) }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",

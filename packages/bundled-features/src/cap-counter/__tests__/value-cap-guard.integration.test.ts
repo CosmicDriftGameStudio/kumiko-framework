@@ -1,5 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createEntityExecutor,
   defineFeature,
@@ -73,19 +72,11 @@ const retentionFeature = defineFeature("retention", (r) => {
 const SAVE_QN = "retention:write:save-retention";
 const UPDATE_QN = "retention:write:update-retention";
 const COUNTED_QN = "retention:write:save-retention-counted";
-
-let db: DbConnection;
-
 const stack = setupTestStackForSuite(() => ({
   features: [createCapCounterFeature(), retentionFeature],
 }));
-
-beforeAll(() => {
-  db = stack.db;
-});
-
 beforeEach(async () => {
-  await resetTestTables(db, [capCounterTable, eventsTable]);
+  await resetTestTables(stack.db, [capCounterTable, eventsTable]);
 });
 
 function adminFor(tenantNumber: number) {

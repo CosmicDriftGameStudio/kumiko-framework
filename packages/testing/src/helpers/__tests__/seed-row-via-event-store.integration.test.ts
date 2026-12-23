@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable, selectMany, table, text, uuid } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { resetTestTables } from "../db-cleanup.ts";
 import { seedRowsViaEventStore, seedRowViaEventStore } from "../event-store-writes.ts";
 import { deleteRows, seedRow, seedRows, updateRows } from "../seed.ts";
+import { setupTestStackForSuite } from "../test-stack-for-suite.ts";
 
 const gadgetEntity = createEntity({
   name: "seed-gadget",

@@ -1,5 +1,4 @@
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -65,8 +64,6 @@ const retentionFeature = defineFeature("retention", (r) => {
     },
   });
 });
-
-let db: DbConnection;
 let deliveryService: DeliveryService;
 
 const admin = TestUsers.admin;
@@ -84,16 +81,15 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeAll(() => {
-  db = stack.db;
   deliveryService = createDeliveryService({
-    db,
+    db: stack.db,
     registry: stack.registry,
     channels: collectChannels(stack.registry),
   });
 });
 
 beforeEach(async () => {
-  await resetTestTables(db, [eventsTable, deliveryAttemptsTable]);
+  await resetTestTables(stack.db, [eventsTable, deliveryAttemptsTable]);
 });
 
 async function notifyTwice(): Promise<void> {
@@ -113,8 +109,8 @@ async function letConsumersCatchUp(): Promise<void> {
 }
 
 async function attemptCounts(): Promise<{ events: number; rows: number }> {
-  const events = await selectMany(db, eventsTable, { aggregateType: "deliveryAttempt" });
-  const rows = await selectMany(db, deliveryAttemptsTable, {});
+  const events = await selectMany(stack.db, eventsTable, { aggregateType: "deliveryAttempt" });
+  const rows = await selectMany(stack.db, deliveryAttemptsTable, {});
   return { events: events.length, rows: rows.length };
 }
 
@@ -130,7 +126,7 @@ async function notifyAs(types: readonly string[]): Promise<void> {
 }
 
 async function remainingTypes(): Promise<string[]> {
-  const rows = await selectMany<{ notificationType: string }>(db, deliveryAttemptsTable, {});
+  const rows = await selectMany<{ notificationType: string }>(stack.db, deliveryAttemptsTable, {});
   return rows.map((row) => row.notificationType).sort();
 }
 
@@ -140,7 +136,7 @@ describe("runAttemptLogRetention by kind", () => {
     await letConsumersCatchUp();
     const hundredDaysLater = Temporal.Now.instant().add({ hours: 100 * ONE_DAY_HOURS });
 
-    await runAttemptLogRetention(db, {
+    await runAttemptLogRetention(stack.db, {
       olderThanDays: 90,
       registry: stack.registry,
       now: hundredDaysLater,
@@ -155,7 +151,11 @@ describe("runAttemptLogRetention by kind", () => {
     await letConsumersCatchUp();
     const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
 
-    await runAttemptLogRetention(db, { olderThanDays: 90, registry: stack.registry, now: later });
+    await runAttemptLogRetention(stack.db, {
+      olderThanDays: 90,
+      registry: stack.registry,
+      now: later,
+    });
 
     expect(await attemptCounts()).toEqual({ events: 0, rows: 0 });
   });
@@ -165,7 +165,7 @@ describe("runAttemptLogRetention by kind", () => {
     await letConsumersCatchUp();
     const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
 
-    await runAttemptLogRetention(db, {
+    await runAttemptLogRetention(stack.db, {
       olderThanDays: 1200,
       registry: stack.registry,
       now: later,
@@ -181,7 +181,7 @@ describe("runAttemptLogRetention for messages with a proof", () => {
     await letConsumersCatchUp();
     const hundredDaysLater = Temporal.Now.instant().add({ hours: 100 * ONE_DAY_HOURS });
 
-    await runAttemptLogRetention(db, {
+    await runAttemptLogRetention(stack.db, {
       olderThanDays: 90,
       registry: stack.registry,
       now: hundredDaysLater,
@@ -198,7 +198,11 @@ describe("runAttemptLogRetention for messages with a proof", () => {
     await letConsumersCatchUp();
     const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
 
-    await runAttemptLogRetention(db, { olderThanDays: 90, registry: stack.registry, now: later });
+    await runAttemptLogRetention(stack.db, {
+      olderThanDays: 90,
+      registry: stack.registry,
+      now: later,
+    });
 
     const remaining = await remainingTypes();
     expect(remaining).toContain(LONG_PROOF_TYPE);
@@ -210,7 +214,7 @@ describe("runAttemptLogRetention for messages with a proof", () => {
     await letConsumersCatchUp();
     const later = Temporal.Now.instant().add({ hours: 1096 * ONE_DAY_HOURS });
 
-    await runAttemptLogRetention(db, {
+    await runAttemptLogRetention(stack.db, {
       olderThanDays: 1200,
       registry: stack.registry,
       now: later,
@@ -224,7 +228,7 @@ describe("runAttemptLogRetention", () => {
   test("keeps attempts younger than the cutoff", async () => {
     await notifyTwice();
 
-    const result = await runAttemptLogRetention(db, { olderThanDays: 90 });
+    const result = await runAttemptLogRetention(stack.db, { olderThanDays: 90 });
 
     expect(result).toEqual({ deletedEvents: 0, deletedRows: 0 });
     expect(await attemptCounts()).toEqual({ events: 2, rows: 2 });
@@ -235,7 +239,7 @@ describe("runAttemptLogRetention", () => {
     await letConsumersCatchUp();
     const tomorrow = Temporal.Now.instant().add({ hours: ONE_DAY_HOURS });
 
-    const result = await runAttemptLogRetention(db, { olderThan: tomorrow });
+    const result = await runAttemptLogRetention(stack.db, { olderThan: tomorrow });
 
     expect(result).toEqual({ deletedEvents: 2, deletedRows: 2 });
     expect(await attemptCounts()).toEqual({ events: 0, rows: 0 });
@@ -244,10 +248,10 @@ describe("runAttemptLogRetention", () => {
   test("an attempt event that never got its projection row is pruned as well", async () => {
     await notifyTwice();
     await letConsumersCatchUp();
-    await resetTestTables(db, [deliveryAttemptsTable]);
+    await resetTestTables(stack.db, [deliveryAttemptsTable]);
     const tomorrow = Temporal.Now.instant().add({ hours: ONE_DAY_HOURS });
 
-    await runAttemptLogRetention(db, { olderThan: tomorrow });
+    await runAttemptLogRetention(stack.db, { olderThan: tomorrow });
 
     expect(await attemptCounts()).toEqual({ events: 0, rows: 0 });
   });
@@ -256,7 +260,7 @@ describe("runAttemptLogRetention", () => {
     await notifyTwice();
     const tomorrow = Temporal.Now.instant().add({ hours: ONE_DAY_HOURS });
 
-    await expect(runAttemptLogRetention(db, { olderThan: tomorrow })).rejects.toThrow(
+    await expect(runAttemptLogRetention(stack.db, { olderThan: tomorrow })).rejects.toThrow(
       ConsumerLagError,
     );
     expect(await attemptCounts()).toEqual({ events: 2, rows: 2 });
