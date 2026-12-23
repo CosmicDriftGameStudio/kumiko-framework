@@ -15,7 +15,7 @@ const frameAt = (top: number) => ({
 });
 
 const bannerLayout = (height: number) =>
-  ({ nativeEvent: { layout: { height } } }) as LayoutChangeEvent; // @cast-boundary test-mock
+  ({ nativeEvent: { layout: { height } } }) as LayoutChangeEvent; // @cast-boundary test-seam
 
 function mountScrolledBy(offset: number) {
   const scrollTo = mock((_target: { y: number; animated: boolean }) => {});
@@ -27,7 +27,7 @@ function mountScrolledBy(offset: number) {
     ...frameAt(100),
     getInnerViewRef: () => frameAt(100 - offset),
     scrollTo,
-  } as unknown as ScrollViewInstance; // @cast-boundary test-mock
+  } as unknown as ScrollViewInstance; // @cast-boundary test-seam
   return {
     scrollTo,
     rerender,
