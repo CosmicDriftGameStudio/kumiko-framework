@@ -267,6 +267,17 @@ describe("translationsByLocaleFromKeys", () => {
       "app:nav.settings": "Settings",
     });
   });
+  test("combines several sources, the last one wins per key and locale", () => {
+    expect(
+      translationsByLocaleFromKeys(
+        { "app:title": { de: "Alt", en: "Old" }, "app:only-first": { de: "Erste" } },
+        { "app:title": { de: "Neu" } },
+      ),
+    ).toEqual({
+      de: { "app:title": "Neu", "app:only-first": "Erste" },
+      en: { "app:title": "Old" },
+    });
+  });
 });
 describe("translationsByKeyFromLocales", () => {
   test("is the lossless inverse of translationsByLocaleFromKeys", () => {
