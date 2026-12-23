@@ -414,7 +414,7 @@ describe("apply resolves the encryption keys the app declares", () => {
       given: "a Key Manager that refuses",
       env: keyManager,
       options: { kmsSlots: ["PLATFORM_KEK"] },
-      message: "Key Manager decrypt failed for key key-1",
+      message: "PLATFORM_KEK_CIPHERTEXT: Key Manager decrypt failed for key key-1",
       asked: ["ct-platform-kek"],
     },
     {

@@ -185,7 +185,7 @@ async function resolveSlot(
     token,
     region,
     fetchImpl,
-    logPrefix: options.logPrefix,
+    logPrefix: `${options.logPrefix ? `${options.logPrefix} ` : ""}${name}_CIPHERTEXT:`,
   });
   return {
     value,
