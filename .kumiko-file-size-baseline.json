@@ -13,7 +13,6 @@
     "packages/renderer/src/headless/view-model/__tests__/edit.test.ts": 1722,
     "packages/renderer/src/primitives.tsx": 1344,
     "packages/renderer/src/web/__tests__/dashboard-panels.test.tsx": 2331,
-    "packages/renderer/src/web/__tests__/kumiko-screen.test.tsx": 1536,
     "packages/renderer/src/web/__tests__/projection-detail.test.tsx": 1953,
     "packages/renderer/src/web/__tests__/render-edit-states-slots.test.tsx": 1764,
     "packages/server-runtime/src/__tests__/run-prod-app.integration.test.ts": 1685,
