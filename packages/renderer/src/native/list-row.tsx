@@ -166,9 +166,11 @@ function repeatsTitle(lead: string, title: string): boolean {
 function MetaLine({
   parts,
   struck,
+  muted,
 }: {
   readonly parts: readonly SubtitlePart[];
   readonly struck: boolean;
+  readonly muted: boolean;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const shown = parts.filter((part) => part.text !== "");
@@ -178,7 +180,9 @@ function MetaLine({
       {shown.map((part, index) => (
         <Text key={part.key}>
           {index > 0 ? " · " : ""}
-          <Text style={part.strong === true ? styles.metaStrong : undefined}>{part.text}</Text>
+          <Text style={part.strong === true && !muted ? styles.metaStrong : undefined}>
+            {part.text}
+          </Text>
         </Text>
       ))}
     </Text>
@@ -571,7 +575,7 @@ function RowContent({
           text={text}
           look={look}
         />
-        <MetaLine parts={parts} struck={look.struck} />
+        <MetaLine parts={parts} struck={look.struck} muted={look.muted} />
         {paragraphs.map((paragraph) => (
           <Text key={paragraph.key} style={[styles.paragraph, dimmed, struck]}>
             {paragraph.text}
@@ -624,7 +628,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
         title,
         row,
         entries: [
-          ...(expandedParent === undefined
+          ...(expandedParent === undefined || expandedParent.trim() === ""
             ? []
             : [
                 {

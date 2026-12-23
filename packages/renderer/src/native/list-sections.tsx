@@ -120,7 +120,7 @@ export function ListSectionHeader({
   const embedded = useEmbeddedRows();
   const titleStyle = useTitleStyle();
   const label = useGroupLabel(group, column);
-  // The list renders a heading only near the viewport, so mounting is the "visible" signal.
+  // The scrolling list mounts a heading only near the viewport; an embedded one mounts them all, so its open groups load at once.
   const { onHeaderVisible } = owner;
   useEffect(() => onHeaderVisible(group.key), [onHeaderVisible, group.key]);
   return (

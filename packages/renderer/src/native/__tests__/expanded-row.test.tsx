@@ -53,6 +53,20 @@ describe("a native row with a status detail", () => {
     );
     expect(screen.getByTestId("row-p2").textContent).toBe("ArchiveOperational");
   });
+
+  test("a muted row does not lift its status detail above the rest", () => {
+    const colorOf = (id: string) =>
+      getComputedStyle(within(screen.getByTestId(id)).getByText("1 of 4 parts affected")).color;
+    const twin = { ...product, id: "p3" };
+    render(
+      <NativeDataTable
+        columns={columns}
+        rows={[product, twin]}
+        rowMuted={(row) => row.id === "p3"}
+      />,
+    );
+    expect(colorOf("row-p1")).not.toBe(colorOf("row-p3"));
+  });
 });
 
 describe("an expandable native row", () => {
