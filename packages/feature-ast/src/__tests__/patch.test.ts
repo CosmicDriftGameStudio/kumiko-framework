@@ -179,6 +179,16 @@ describe("removePattern — deletes the matching call cleanly", () => {
     expect(kindsOf(sf)).toEqual(["entity", "metric"]);
   });
 
+  test.each([
+    [`${METRIC} ${ITEM}`, "entity"],
+    [`${ITEM} ${METRIC}`, "entity"],
+  ])("keeps the other call on a shared line: %s", (line, survivor) => {
+    const sf = sourceFile(feature("inline", line));
+    removePattern(sf, { kind: "metric", shortName: "created" });
+    expect(parseSourceFile(sf).errors).toEqual([]);
+    expect(kindsOf(sf)).toEqual([survivor]);
+  });
+
   test("throws when no call matches the id", () => {
     const sf = sourceFile(STARTER);
     expect(() => removePattern(sf, { kind: "entity", entityName: "ghost" })).toThrow(

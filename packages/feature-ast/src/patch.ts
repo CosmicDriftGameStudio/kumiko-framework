@@ -34,7 +34,7 @@
 // preserve prefixed `// kumiko-comment:` markers across roundtrips.
 
 import { type SourceFile, SyntaxKind } from "ts-morph";
-import { updatePattern } from "./patch-header-update.ts";
+import { isBlankOrComment, updatePattern } from "./patch-header-update.ts";
 import {
   describeId,
   findCallForId,
@@ -267,8 +267,8 @@ export function replacePattern(
  * newline. Comments belonging to the pattern are unaffected only when
  * they live BEFORE the call as line-leading trivia — those leading
  * comments are kept (they may belong to surrounding code, the patcher
- * can't disambiguate without semantic markers). Inline comments on the
- * same line as the call are removed with the call.
+ * can't disambiguate without semantic markers). A `//` comment behind the
+ * call is removed with it; other code on the line stays.
  */
 export function removePattern(sourceFile: SourceFile, id: PatternId): void {
   const call = findCallForId(sourceFile, id);
@@ -284,6 +284,16 @@ export function removePattern(sourceFile: SourceFile, id: PatternId): void {
   // stable under add → remove cycles. We don't touch leading comments.
   const startPos = lineStart(sourceFile, target.getStart());
   const endPos = lineEnd(sourceFile, target.getEnd());
+
+  const text = sourceFile.getFullText();
+  const sharesLine =
+    text.slice(startPos, target.getStart()).trim() !== "" ||
+    !isBlankOrComment(text.slice(target.getEnd(), endPos));
+  if (sharesLine) {
+    const gapLength = text.slice(target.getEnd(), endPos).search(/[^ \t]|$/);
+    sourceFile.replaceText([target.getStart(), target.getEnd() + gapLength], "");
+    return;
+  }
 
   // Collapse a preceding blank line if there is one (avoids a double
   // blank line between the now-adjacent statements).

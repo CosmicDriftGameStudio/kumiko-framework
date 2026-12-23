@@ -1,8 +1,8 @@
 import type { ReferenceDataDef } from "@cosmicdrift/kumiko-types/config";
 import { fetchOne } from "../db/query.ts";
 import type { Registry } from "../engine/index.ts";
+import { isUnchangedValue } from "../engine/screen-helpers.ts";
 import { createSystemUser } from "../engine/system-user.ts";
-
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { reraiseAsKumikoError } from "../errors/index.ts";
 import { getStreamVersion } from "../event-store/event-store.ts";
@@ -13,6 +13,12 @@ import { deleteRowsWithoutReplayableStream } from "./queries/event-store-orphan-
 import { createTenantDb } from "./tenant-db.ts";
 
 type ExistingRow = Record<string, unknown> & { id: string; version: number };
+
+// Money columns read as bigint, which the structural comparison cannot serialize.
+function isSameValue(stored: unknown, seeded: unknown): boolean {
+  if (typeof seeded !== "object" || typeof stored === "bigint") return stored === seeded;
+  return isUnchangedValue(stored, seeded);
+}
 
 /**
  * Seed reference data at boot time.
@@ -67,7 +73,7 @@ export async function seedReferenceData(
       if (existing && !hasNoStream) {
         const changes = Object.fromEntries(
           Object.entries(row).filter(
-            ([field, value]) => field !== upsertKey && existing[field] !== value,
+            ([field, value]) => field !== upsertKey && !isSameValue(existing[field], value),
           ),
         );
         if (Object.keys(changes).length === 0) continue;

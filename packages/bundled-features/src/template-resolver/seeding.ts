@@ -505,16 +505,22 @@ export async function seedTextBlock(
     changesOnReseed: (row, current) => {
       // No folder option keeps the row's folder, so a re-seed cannot drop it from the content tree.
       const folder = opts.folder === undefined ? (current?.folder ?? null) : fields.folder;
+      const contentFormat =
+        opts.contentFormat === undefined
+          ? (current?.contentFormat ?? fields.contentFormat)
+          : fields.contentFormat;
       // Skip no-op updates so a legal re-seed on every pod boot does not bump
       // version/modifiedAt (ETag, "last changed", event-store growth).
       const isUnchanged =
         current?.title === fields.title &&
         current?.content === fields.content &&
+        current?.contentFormat === contentFormat &&
         current?.folder === folder;
       if (isUnchanged) return null;
       return {
         title: fields.title,
         content: fields.content,
+        contentFormat,
         folder,
         // A re-seed must not revive an archived block; only a served one gets a new served version.
         ...(current?.status === "active" && servedStampChanges(row)),

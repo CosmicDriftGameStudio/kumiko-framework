@@ -51,12 +51,23 @@ function readEvery<TItem, TRead>(
   return out;
 }
 
+// ts-morph's getProperty(name) keeps the quotes of string-literal keys, so `"access": x` would never match `access`.
+export function findPropertyByKey(obj: ObjectLiteralExpression | undefined, key: string) {
+  return obj?.getProperties().find((prop) => {
+    if (Node.isSpreadAssignment(prop)) return false;
+    const literal = prop.getNameNode().asKind(SyntaxKind.StringLiteral);
+    return (literal?.getLiteralValue() ?? prop.getName()) === key;
+  });
+}
+
 /** The initializer of a `key: value` property; shorthand and method properties have none. */
 export function readAssignedInitializer(
   obj: ObjectLiteralExpression,
   propertyName: string,
 ): Expression | undefined {
-  return obj.getProperty(propertyName)?.asKind(SyntaxKind.PropertyAssignment)?.getInitializer();
+  return findPropertyByKey(obj, propertyName)
+    ?.asKind(SyntaxKind.PropertyAssignment)
+    ?.getInitializer();
 }
 
 /** The `[key, value]` pairs of all `key: value` properties. */
@@ -339,7 +350,7 @@ export function readObjectPropertyInitializer(
   obj: ObjectLiteralExpression,
   propertyName: string,
 ): Expression | undefined {
-  const prop = obj.getProperty(propertyName);
+  const prop = findPropertyByKey(obj, propertyName);
   if (!prop) return undefined;
   const assign = prop.asKind(SyntaxKind.PropertyAssignment);
   if (assign) return assign.getInitializer();

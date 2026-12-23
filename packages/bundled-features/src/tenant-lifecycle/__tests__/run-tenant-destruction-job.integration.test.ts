@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   type EscapeHatchUseEvent,
+  type Registry,
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -25,6 +26,8 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { updateTenantViaEventStore } from "../../tenant/testing.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
+import { TENANT_DESTRUCTION_STARTED_EVENT_QN } from "../constants.ts";
+import { runTenantDestructionSweep } from "../run-tenant-destroy.ts";
 
 const JOB = "tenant-lifecycle:job:run-tenant-destruction";
 const DUE_TENANT = testTenantId(9101) as TenantId;
@@ -116,6 +119,55 @@ describe("run-tenant-destruction cron", () => {
     expect(row?.["status"]).toBe("destroying");
     const events = await loadAggregate(stack.db, DUE_TENANT, SYSTEM_TENANT_ID);
     expect(events.some((e) => e.type.includes("tenant-destruction-started"))).toBe(true);
+    expect(events.some((e) => e.type.includes("destruction-stage"))).toBe(true);
+  });
+
+  test("a tenant that throws on start does not stop the others", async () => {
+    const dueTenants = [testTenantId(9102) as TenantId, testTenantId(9103) as TenantId];
+    await Promise.all(
+      dueTenants.map(async (id) => {
+        await stack.http.writeOk(
+          TenantHandlers.create,
+          { id, key: `due-${id}`, name: "ACME Corp" },
+          TestUsers.systemAdmin,
+        );
+        await updateTenantViaEventStore(stack.db, id, {
+          status: "destroyRequested",
+          gracePeriodEnd: getTemporal().Now.instant().subtract({ hours: 24 }),
+        });
+      }),
+    );
+    // Whichever tenant the sweep starts first is the broken one.
+    let brokenTenant: string | undefined;
+    const registry: Registry = {
+      ...stack.registry,
+      getProjectionsForSource: (source) => [
+        ...stack.registry.getProjectionsForSource(source),
+        {
+          name: "test:projection:failing-start",
+          source: "tenant",
+          table: tenantTable,
+          apply: {
+            [TENANT_DESTRUCTION_STARTED_EVENT_QN]: async (event) => {
+              brokenTenant ??= event.aggregateId;
+              if (event.aggregateId === brokenTenant) throw new Error("start failed");
+            },
+          },
+        },
+      ],
+    };
+    const logs: string[] = [];
+
+    const result = await runTenantDestructionSweep({
+      db: stack.db,
+      registry,
+      log: (message) => logs.push(message),
+    });
+
+    expect(result.triggered).toBe(1);
+    expect(logs.join("\n")).toContain(`unexpected error starting tenant ${brokenTenant}`);
+    const healthy = dueTenants.find((id) => id !== brokenTenant) ?? DUE_TENANT;
+    const events = await loadAggregate(stack.db, healthy, SYSTEM_TENANT_ID);
     expect(events.some((e) => e.type.includes("destruction-stage"))).toBe(true);
   });
 

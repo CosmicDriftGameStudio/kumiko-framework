@@ -1343,6 +1343,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.nav.expand": "Aufklappen",
   "kumiko.nav.language": "Sprache",
   "kumiko.nav.search": "Navigation durchsuchen…",
+  "kumiko.nav.provider-error": "Dieser Bereich konnte nicht geladen werden.",
   "kumiko.native.menu": "Menü",
   "kumiko.native.gaps.none": "Keine Lücken auf dieser Maske.",
   "kumiko.native.gaps.some": "Noch nicht nativ ({count}): {names}",

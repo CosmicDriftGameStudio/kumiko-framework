@@ -19,6 +19,7 @@ import {
   type ExtractOutput,
   fail,
   findFunctionLiteral,
+  findPropertyByKey,
   isPlainObject,
   ok,
   type RawRefSentinel,
@@ -171,7 +172,7 @@ function readHookTarget(
 ): string | readonly string[] | { readonly allOf: string } | undefined {
   const obj = node.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj) {
-    const allOfProp = obj.getProperty("allOf")?.asKind(SyntaxKind.PropertyAssignment);
+    const allOfProp = findPropertyByKey(obj, "allOf")?.asKind(SyntaxKind.PropertyAssignment);
     if (allOfProp) {
       const initializer = allOfProp.getInitializer();
       const entityName = initializer && readNameOrRef(initializer);
@@ -193,8 +194,7 @@ export function extractHook(
 
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj && args.length === 1) {
-    const typeInit = obj
-      .getProperty("type")
+    const typeInit = findPropertyByKey(obj, "type")
       ?.asKind(SyntaxKind.PropertyAssignment)
       ?.getInitializer()
       ?.asKind(SyntaxKind.StringLiteral);
@@ -213,8 +213,7 @@ export function extractHook(
         `hook type "${hookType}" is not one of the lifecycle types or "validation"`,
       );
     }
-    const targetInit = obj
-      .getProperty("target")
+    const targetInit = findPropertyByKey(obj, "target")
       ?.asKind(SyntaxKind.PropertyAssignment)
       ?.getInitializer();
     if (!targetInit) {
@@ -232,8 +231,7 @@ export function extractHook(
         "target must be a string literal, an inline { name } object, or an array",
       );
     }
-    const handlerInit = obj
-      .getProperty("handler")
+    const handlerInit = findPropertyByKey(obj, "handler")
       ?.asKind(SyntaxKind.PropertyAssignment)
       ?.getInitializer();
     if (!handlerInit) {

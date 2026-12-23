@@ -53,7 +53,7 @@ function recordActionDisabled(
 }
 
 function recordActionBase(
-  action: RowAction,
+  action: RowAction | RowActionDownload,
   options: RecordActionOptions,
   actionIcon: IconKey | undefined,
 ) {

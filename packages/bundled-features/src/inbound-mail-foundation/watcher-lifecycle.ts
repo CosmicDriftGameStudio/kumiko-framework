@@ -87,12 +87,19 @@ export function createWatcherLifecycle(args: {
         }
       },
       onError: (err) => {
-        void (async () => {
-          const keepRunning = await args.handleSyncError(account, err);
+        void args
+          .handleSyncError(account, err)
+          .catch((handlingErr) => {
+            log(
+              `inbound-mail: error handling for account ${account.id} failed: ${describeError(handlingErr)}`,
+            );
+            return true;
+          })
           // On auth_error stopWatcher already bumped the generation, so
           // the restart is a no-op; every other error restarts with backoff.
-          if (keepRunning) restartAfter(err);
-        })();
+          .then((keepRunning) => {
+            if (keepRunning) restartAfter(err);
+          });
       },
     };
   }
@@ -134,10 +141,19 @@ export function createWatcherLifecycle(args: {
       log(
         `inbound-mail: watch for account ${account.id} died (${describeError(err)}) — restart in ${delay}ms`,
       );
-      void markAccount(account, { watchState: `backoff:${delay}ms` }, "watch_supervisor");
+      void markAccount(account, { watchState: `backoff:${delay}ms` }, "watch_supervisor").catch(
+        (markErr) =>
+          log(
+            `inbound-mail: markAccount(backoff) for account ${account.id} failed: ${describeError(markErr)}`,
+          ),
+      );
       state.restartTimer = setTimeout(() => {
         state.restartTimer = null;
-        void ensureWatcher(account, plugin);
+        void ensureWatcher(account, plugin).catch((restartErr) =>
+          log(
+            `inbound-mail: watch restart for account ${account.id} failed: ${describeError(restartErr)}`,
+          ),
+        );
       }, delay);
     };
 

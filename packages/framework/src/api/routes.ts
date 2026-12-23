@@ -286,7 +286,7 @@ async function handleStream(c: Context, dispatcher: Dispatcher, heartbeatMs: num
 
   return streamSSE(c, async (stream) => {
     stream.onAbort(() => {
-      void generator.return(undefined);
+      void generator.return(undefined).catch(() => {});
     });
 
     try {
@@ -309,7 +309,7 @@ async function pullFirstFrame(
   // raw request signal lets a client disconnect during the pre-pull still reclaim
   // the generator instead of leaking a Redis subscription/DB cursor held open
   // inside its still-unresolved first `.next()`.
-  const onPrePullAbort = () => void generator.return(undefined);
+  const onPrePullAbort = () => void generator.return(undefined).catch(() => {});
   signal.addEventListener("abort", onPrePullAbort);
 
   const firstPull = generator.next();

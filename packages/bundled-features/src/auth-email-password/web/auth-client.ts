@@ -82,7 +82,11 @@ export type LoginResult =
 // account_locked, no_membership, rate_limited). The server sets cookies
 // automatically on any 200.
 export async function login(req: LoginRequest): Promise<LoginResult> {
-  return postLogin("/api/auth/login", req);
+  return postLogin("/api/auth/login", req).catch(asNetworkFailure);
+}
+
+function asNetworkFailure(): LoginResult {
+  return { kind: "failure", error: { reason: STATIC_NETWORK_REASON } };
 }
 
 async function postLogin(path: string, payload: Record<string, unknown>): Promise<LoginResult> {
@@ -493,7 +497,7 @@ export async function loginWithCode(req: {
   readonly requestId: string;
   readonly code: string;
 }): Promise<LoginResult> {
-  return postLogin("/api/auth/login-with-code", req);
+  return postLogin("/api/auth/login-with-code", req).catch(asNetworkFailure);
 }
 
 // POST /api/auth/session-exchange with method "login-link". Same result shapes as login(): the

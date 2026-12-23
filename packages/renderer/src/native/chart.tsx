@@ -163,6 +163,8 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
   if (isChartEmpty(spec, visible) && rangeDays === undefined && rangeMonths === undefined) {
     return <Text style={styles.empty}>{translate("kumiko.list.no-entries")}</Text>;
   }
+  const hasNoPoints =
+    spec.chart !== "segment-bars" && visible.series.every((s) => s.points.length === 0);
   const summary = chartSummary(spec, visible, label, formatValue, formats.formatMedium);
   const colorOf = (key: string, index: number): string => seriesColorOf(spec, theme, key, index);
   const hideLegend =
@@ -215,9 +217,18 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
           onChange={setRangeValue}
         />
       )}
-      <View accessible role="img" accessibilityLabel={summary} testID={partTestId(testId, "plot")}>
-        {renderPlot()}
-      </View>
+      {hasNoPoints ? (
+        <Text style={styles.empty}>{translate("kumiko.list.no-entries")}</Text>
+      ) : (
+        <View
+          accessible
+          role="img"
+          accessibilityLabel={summary}
+          testID={partTestId(testId, "plot")}
+        >
+          {renderPlot()}
+        </View>
+      )}
       {!hideLegend && <SeriesLegend series={visible.series} colorOf={colorOf} />}
     </View>
   );

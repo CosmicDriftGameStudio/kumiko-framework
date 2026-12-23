@@ -7,6 +7,7 @@ import {
   type ExtractOutput,
   failFor,
   findFunctionLiteral,
+  findPropertyByKey,
   type NameLiteralRef,
   ok,
   readAssignedEntries,
@@ -78,7 +79,7 @@ function extractEventMigrationsField(
 
 // `{ piiFields }` shorthand is a valid stance; its name node doubles as the location.
 function readPiiFieldsNode(obj: ObjectLiteralExpression | undefined): Node | undefined {
-  const prop = obj?.getProperty("piiFields");
+  const prop = findPropertyByKey(obj, "piiFields");
   return (
     prop?.asKind(SyntaxKind.PropertyAssignment)?.getInitializer() ??
     prop?.asKind(SyntaxKind.ShorthandPropertyAssignment)?.getNameNode()
@@ -148,9 +149,9 @@ function readNotificationTrigger(
   sourceFile: SourceFile,
 ): ExtractOutput<NotificationTrigger> {
   const failCall = failFor("notification", call, sourceFile);
-  const triggerProp = definition.getProperty("trigger");
+  const triggerProp = findPropertyByKey(definition, "trigger");
   if (!triggerProp) {
-    if (definition.getProperty("recipient") || definition.getProperty("data")) {
+    if (findPropertyByKey(definition, "recipient") || findPropertyByKey(definition, "data")) {
       return failCall("recipient and data require a `trigger`");
     }
     return ok({});

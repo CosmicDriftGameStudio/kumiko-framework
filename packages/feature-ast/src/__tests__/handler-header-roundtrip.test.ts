@@ -521,3 +521,11 @@ describe("fully literal but unrecognized header values report a ParseError namin
     expect(result.errors[0]?.reason).toContain(field);
   });
 });
+
+describe("quoted property keys", () => {
+  test("a quoted `access` key keeps its rule through parse and render", () => {
+    const input = source(handlerCall("writeHandler", '"access": { roles: ["Admin"] },'));
+    const { rendered } = roundtrip(input);
+    expect(rendered).toContain('access: { roles: ["Admin"] }');
+  });
+});

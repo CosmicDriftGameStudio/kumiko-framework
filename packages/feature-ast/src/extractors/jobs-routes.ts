@@ -8,6 +8,7 @@ import {
   type ExtractOutput,
   fail,
   findFunctionLiteral,
+  findPropertyByKey,
   isPlainObject,
   ok,
   readBooleanProperty,
@@ -40,8 +41,7 @@ export function extractJob(
 
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj && args.length === 1) {
-    const nameInit = obj
-      .getProperty("name")
+    const nameInit = findPropertyByKey(obj, "name")
       ?.asKind(SyntaxKind.PropertyAssignment)
       ?.getInitializer()
       ?.asKind(SyntaxKind.StringLiteral);
@@ -52,8 +52,7 @@ export function extractJob(
         "object form requires a string-literal `name` property",
       );
     }
-    const handlerInit = obj
-      .getProperty("handler")
+    const handlerInit = findPropertyByKey(obj, "handler")
       ?.asKind(SyntaxKind.PropertyAssignment)
       ?.getInitializer();
     if (!handlerInit) {
@@ -159,8 +158,7 @@ export function extractHttpRoute(
       "argument must be an inline HttpRouteDefinition object",
     );
   }
-  const methodLiteral = arg
-    .getProperty("method")
+  const methodLiteral = findPropertyByKey(arg, "method")
     ?.asKind(SyntaxKind.PropertyAssignment)
     ?.getInitializer()
     ?.asKind(SyntaxKind.StringLiteral);
@@ -179,8 +177,7 @@ export function extractHttpRoute(
       `method must be one of GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS (got "${methodValue}")`,
     );
   }
-  const pathLiteral = arg
-    .getProperty("path")
+  const pathLiteral = findPropertyByKey(arg, "path")
     ?.asKind(SyntaxKind.PropertyAssignment)
     ?.getInitializer()
     ?.asKind(SyntaxKind.StringLiteral);
@@ -191,8 +188,7 @@ export function extractHttpRoute(
       "path must be a string literal",
     );
   }
-  const handlerInit = arg
-    .getProperty("handler")
+  const handlerInit = findPropertyByKey(arg, "handler")
     ?.asKind(SyntaxKind.PropertyAssignment)
     ?.getInitializer();
   if (!handlerInit) {
@@ -214,7 +210,7 @@ export function extractHttpRoute(
   // behind the session auth chain, not public) so a source file that predates
   // the required field still parses instead of erroring here.
   const anonymousValue = readBooleanProperty(arg, "anonymous");
-  if (anonymousValue === undefined && arg.getProperty("anonymous") !== undefined) {
+  if (anonymousValue === undefined && findPropertyByKey(arg, "anonymous") !== undefined) {
     return fail(
       "httpRoute",
       sourceLocationFromNode(call, sourceFile),

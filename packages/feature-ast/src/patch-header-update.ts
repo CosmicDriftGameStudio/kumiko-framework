@@ -2,7 +2,7 @@
 // targeted text edits on the handler's inline object literal.
 
 import { type ObjectLiteralExpression, type SourceFile, SyntaxKind } from "ts-morph";
-import { readPropertyKey } from "./extractors/shared.ts";
+import { findPropertyByKey } from "./extractors/shared.ts";
 import type {
   HandlerHeaderUpdate,
   QueryHandlerHeaderKey,
@@ -44,15 +44,6 @@ const HEADER_KEY_FLAGS_BY_HANDLER_KIND: Readonly<
 };
 
 type TextEdit = { readonly start: number; readonly end: number; readonly text: string };
-
-// ts-morph's getProperty(name) keeps the quotes of string-literal keys, so `"description": x` would never match `description`.
-function findPropertyByKey(obj: ObjectLiteralExpression, key: string) {
-  return obj.getProperties().find((prop) => {
-    const assign = prop.asKind(SyntaxKind.PropertyAssignment);
-    if (assign) return readPropertyKey(assign) === key;
-    return prop.asKind(SyntaxKind.ShorthandPropertyAssignment)?.getName() === key;
-  });
-}
 
 // Replaces the value of an already-present key; undefined when the key is missing.
 function buildInPlaceSetEdit(
@@ -130,7 +121,7 @@ function buildAppendEdit(
   return { start: valueEnd, end: lineEndPos, text: `,${restOfLine}${appended}` };
 }
 
-function isBlankOrComment(restOfLine: string): boolean {
+export function isBlankOrComment(restOfLine: string): boolean {
   const content = restOfLine.trim();
   return content.length === 0 || content.startsWith("//");
 }

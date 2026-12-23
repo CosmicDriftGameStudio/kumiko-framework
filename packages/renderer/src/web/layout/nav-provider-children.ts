@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { NavNode } from "../../headless/index.ts";
 import { createLiveRefetchScheduler } from "../../hooks/live-refetch-scheduler.ts";
 import { useRefetchEvents } from "../../hooks/use-refetch-events.ts";
+import { useTranslation } from "../../i18n.tsx";
 import { useNavEntities, useNavProviders } from "../app/nav-providers-context.tsx";
 
 // A stable empty-list reference prevents a new `[]` on every render from
@@ -44,10 +45,11 @@ export function useNavProviderChildren(
   const providers = useNavProviders();
   const entitiesMap = useNavEntities();
   const subscribeLive = useRefetchEvents();
+  const t = useTranslation();
   const provider = providers.get(qn);
   const entities = entitiesMap.get(qn) ?? EMPTY_ENTITY_LIST;
   const [raw, setRaw] = useState<readonly TreeNode[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ readonly message: string | undefined } | null>(null);
   const [attempt, setAttempt] = useState(0);
   // A live refresh keeps the current nodes on screen instead of blanking them.
   const keepNodesOnRefire = useRef(false);
@@ -71,25 +73,27 @@ export function useNavProviderChildren(
   useEffect(() => {
     if (!enabled) {
       setRaw(null);
-      setError(null);
+      setFailure(null);
       return;
     }
     if (provider === undefined) {
-      setError("Kein nav-provider registriert.");
+      setFailure({ message: undefined });
       return;
     }
-    setError(null);
+    setFailure(null);
     if (!keepNodesOnRefire.current) setRaw(null);
     keepNodesOnRefire.current = false;
     try {
       const subscribe = provider();
       try {
-        return subscribe(setRaw, (e) => setError(e instanceof Error ? e.message : String(e)));
+        return subscribe(setRaw, (e) =>
+          setFailure({ message: e instanceof Error ? e.message : String(e) }),
+        );
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Subscribe fehlgeschlagen.");
+        setFailure({ message: e instanceof Error ? e.message : undefined });
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Provider-Init fehlgeschlagen.");
+      setFailure({ message: e instanceof Error ? e.message : undefined });
     }
     return undefined;
   }, [enabled, provider, attempt]);
@@ -98,5 +102,6 @@ export function useNavProviderChildren(
     () => (raw === null ? null : raw.map((tn, i) => treeNodeToNavNode(tn, qn, i))),
     [raw, qn],
   );
+  const error = failure === null ? null : (failure.message ?? t("kumiko.nav.provider-error"));
   return { nodes, error };
 }

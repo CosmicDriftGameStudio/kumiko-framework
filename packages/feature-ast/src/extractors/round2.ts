@@ -30,6 +30,7 @@ import {
 import {
   type ExtractOutput,
   fail,
+  findPropertyByKey,
   isPlainObject,
   isRawRefSentinel,
   ok,
@@ -100,10 +101,8 @@ function findEntityDeclaration(
 
 function readCreateEntityCallName(call: CallExpression | undefined): string | undefined {
   if (call?.getExpression().getText() !== "createEntity") return undefined;
-  const nameInitializer = call
-    .getArguments()[0]
-    ?.asKind(SyntaxKind.ObjectLiteralExpression)
-    ?.getProperty("name")
+  const options = call.getArguments()[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
+  const nameInitializer = findPropertyByKey(options, "name")
     ?.asKind(SyntaxKind.PropertyAssignment)
     ?.getInitializer();
   return nameInitializer ? readNameLiteral(nameInitializer) : undefined;
@@ -173,7 +172,7 @@ function readEntityReference(first: Node, sourceFile: SourceFile): EntityReferen
     };
   }
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (!obj || obj.getProperty("name") !== undefined) return undefined;
+  if (!obj || findPropertyByKey(obj, "name") !== undefined) return undefined;
   const properties = obj.getProperties();
   const backingTableProperty = properties.find((property) => {
     const name =
@@ -223,8 +222,7 @@ function extractEntityFromObjectForm(
   sourceFile: SourceFile,
   obj: ObjectLiteralExpression,
 ): ExtractOutput<EntityPattern> {
-  const nameInit = obj
-    .getProperty("name")
+  const nameInit = findPropertyByKey(obj, "name")
     ?.asKind(SyntaxKind.PropertyAssignment)
     ?.getInitializer()
     ?.asKind(SyntaxKind.StringLiteral);
@@ -343,8 +341,7 @@ export function extractRelation(
 
   const obj = first.asKind(SyntaxKind.ObjectLiteralExpression);
   if (obj && args.length === 1) {
-    const entityInit = obj
-      .getProperty("entity")
+    const entityInit = findPropertyByKey(obj, "entity")
       ?.asKind(SyntaxKind.PropertyAssignment)
       ?.getInitializer();
     if (!entityInit) {
@@ -362,8 +359,7 @@ export function extractRelation(
         '`entity` must be a string literal or `{ name: "..." }` ref',
       );
     }
-    const nameInit = obj
-      .getProperty("name")
+    const nameInit = findPropertyByKey(obj, "name")
       ?.asKind(SyntaxKind.PropertyAssignment)
       ?.getInitializer()
       ?.asKind(SyntaxKind.StringLiteral);

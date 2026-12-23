@@ -310,10 +310,18 @@ export async function runTenantDestructionSweep(
 
   let triggered = 0;
   for (const row of due) {
-    const locked = await tryWithSessionAdvisoryLock(args.db, tenantDestructionLockKey(row.id), () =>
-      startDueDestruction(args, row.id, now),
-    );
-    if (locked.acquired && locked.value) triggered++;
+    try {
+      const locked = await tryWithSessionAdvisoryLock(
+        args.db,
+        tenantDestructionLockKey(row.id),
+        () => startDueDestruction(args, row.id, now),
+      );
+      if (locked.acquired && locked.value) triggered++;
+    } catch (err) {
+      args.log?.(
+        `[tenant-lifecycle] sweep: unexpected error starting tenant ${row.id}: ${errorMessageOf(err)}`,
+      );
+    }
   }
 
   const advanced = await advanceDestroyingTenants({ ...args, now });

@@ -438,11 +438,14 @@ function ProviderStatus({
   readonly loading: boolean;
   readonly error: string | null;
 }): ReactNode {
+  const t = useTranslation();
   if (error !== null) {
     return <li className="px-2 py-1 text-xs text-destructive">{error}</li>;
   }
   if (loading) {
-    return <li className="px-2 py-1 text-xs text-sidebar-muted italic">Lädt …</li>;
+    return (
+      <li className="px-2 py-1 text-xs text-sidebar-muted italic">{t("kumiko.widget.loading")}</li>
+    );
   }
   return null;
 }

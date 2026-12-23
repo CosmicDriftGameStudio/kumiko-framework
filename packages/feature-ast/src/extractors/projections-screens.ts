@@ -19,6 +19,7 @@ import {
   type ExtractOutput,
   failFor,
   findFunctionLiteral,
+  findPropertyByKey,
   isPlainObject,
   isRawRefSentinel,
   ok,
@@ -98,7 +99,7 @@ export function extractMultiStreamProjection(
   const irreversible = readStringProperty(arg, "irreversibleWithoutEntryHandler");
   const isKnownCase = isOneOf(IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES, irreversible);
   // A present but unreadable or unknown value fails instead of being dropped.
-  if (arg.getProperty("irreversibleWithoutEntryHandler") !== undefined && !isKnownCase) {
+  if (findPropertyByKey(arg, "irreversibleWithoutEntryHandler") !== undefined && !isKnownCase) {
     return failCall(
       `irreversibleWithoutEntryHandler must be one of ${IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES.join(", ")}`,
     );

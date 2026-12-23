@@ -8,6 +8,7 @@ import { buildEntityTable } from "../db/table-builder.ts";
 import { createTenantDb } from "../db/tenant-db.ts";
 import {
   createEntity,
+  createJsonbField,
   createNumberField,
   createTextField,
   defineFeature,
@@ -44,6 +45,14 @@ const tagEntity = createEntity({
   fields: { slug: createTextField({ ...refField, required: true }) },
   softDelete: true,
 });
+const layoutEntity = createEntity({
+  name: "layout",
+  table: "ref_layouts",
+  fields: {
+    slug: createTextField({ ...refField, required: true }),
+    settings: createJsonbField(refField),
+  },
+});
 const tagTable = buildEntityTable(tagEntity);
 const countryTable = buildEntityTable(countryEntity);
 const statusTable = buildEntityTable(statusEntity);
@@ -52,6 +61,7 @@ const feature = defineFeature("refdata", (r) => {
   r.entity(countryEntity);
   r.entity(statusEntity);
   r.entity(tagEntity);
+  r.entity(layoutEntity);
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
@@ -205,6 +215,18 @@ describe("seedReferenceData", () => {
     const rows = (await readStatuses()).filter((r) => r["slug"] === "legacy");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: legacyId, label: "Newest label" });
+  });
+
+  test("writes a JSON value only when its content differs", async () => {
+    const seedLayout = (columns: number) =>
+      seed("layout", [{ slug: "main", settings: { columns, tags: ["a", "b"] } }]);
+    expect(await seedLayout(2)).toEqual({ inserted: 1, updated: 0 });
+
+    expect(await seedLayout(2)).toEqual({ inserted: 0, updated: 0 });
+    const [unchanged] = await selectMany(stack.db, buildEntityTable(layoutEntity));
+    expect(unchanged?.["version"]).toBe(1);
+
+    expect(await seedLayout(3)).toEqual({ inserted: 0, updated: 1 });
   });
 
   test("skips empty data arrays", async () => {
