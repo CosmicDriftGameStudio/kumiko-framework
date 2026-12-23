@@ -71,7 +71,7 @@ describe("watcher lifecycle :: failing error handling", () => {
     await restarted.promise;
     await lifecycle.stopWatcher(account.id);
 
-    expect(logs.join("\n")).toContain("health write failed");
+    expect(logs.join("\n")).toContain("error handling for account account-1 failed");
     expect(logs.join("\n")).toContain("markAccount(backoff)");
   });
 });
