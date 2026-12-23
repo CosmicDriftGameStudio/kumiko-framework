@@ -1,18 +1,15 @@
 // Regression guard: proves a write interleaved
-// with a running rotation survives — the event-store executor's optimistic
-// concurrency check rejects the rotation job's stale-version update, so the
-// version_conflict branch in reencrypt.job.ts's migrateRow (currently just
-// "a concurrent config:set beat us; the row now holds a fresh envelope —
-// already fine.") is verified, not just an unverified comment. Modeled on
+// with a running rotation survives — the rotation job's update expects the
+// value it read, so the executor rejects it and the job counts the freshly
+// written row as already current. Modeled on
 // reencrypt-job-kek-rotation.integration.test.ts
 // for the stack/rotation setup.
 //
 // The race is simulated deterministically: the job context's
 // configEncryption.encrypt is wrapped so the FIRST call (which migrateRow
 // makes right before its own executor.update) performs a second, unrelated
-// write to the same row first. That write lands on the row version the job
-// captured at batch-read time, so the job's own update — issued a moment
-// later with that now-stale version — is guaranteed to hit version_conflict.
+// write to the same row first, so the job's own update, issued a moment
+// later, is guaranteed to find a value it did not read.
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -145,8 +142,7 @@ const noopLog = {
 
 // Fires the concurrent write on the first encrypt() call the job makes —
 // that's the point in migrateRow right after decrypt, right before its own
-// executor.update, so the job's captured row.version is guaranteed stale by
-// the time it issues that update.
+// executor.update, so the value the job read is stale by the time it writes.
 function racyJobCtx(
   rowVersionAtBatchRead: number,
   log: typeof noopLog = noopLog,
@@ -216,12 +212,7 @@ describe("config KEK-rotation job — concurrent write race", () => {
       }),
     );
 
-    // Distinguishes "skipped" (version_conflict, row already fine) from
-    // "failed" (any other rejection) — both leave the row's end-state
-    // identical (reencrypt.job.ts:159-166), so a regression that silently
-    // turns this branch into "failed" would pass every assertion below it.
-    // The warn log at reencrypt.job.ts:171 is the only observable signature
-    // that fires on "failed" but not on "skipped" — assert it stayed silent.
+    // "skipped" and "failed" leave the same row behind; only "failed" warns.
     const warnCalls: unknown[][] = [];
     const spyLog = {
       ...noopLog,
@@ -234,7 +225,7 @@ describe("config KEK-rotation job — concurrent write race", () => {
 
     // The concurrent write already lands under the current key — its
     // envelope must survive untouched; the rotation job's own update lost
-    // the version_conflict race and must not have overwritten it.
+    // the race and must not have overwritten it.
     const afterJobRow = await readRow();
     expect(JSON.parse(afterJobRow.value as string).kekVersion).toBe(2);
     expect(await resolver.get(KEY, keyDef, SYSTEM_TENANT_ID, "u1", stack.db)).toBe(

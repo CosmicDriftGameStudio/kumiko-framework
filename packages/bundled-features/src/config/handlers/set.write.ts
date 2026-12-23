@@ -231,7 +231,8 @@ export const setWrite = defineWriteHandler({
         },
         event.user,
         db,
-        { skipOptimisticLock: true },
+        // The row's own stream, not the operator's: the key rotation writes there and has to notice this write.
+        { skipOptimisticLock: true, streamTenantId: tenantId },
       );
       if (!result.isSuccess) return result;
     } else {
@@ -244,6 +245,7 @@ export const setWrite = defineWriteHandler({
         },
         event.user,
         db,
+        { streamTenantId: tenantId },
       );
       if (!result.isSuccess) return result;
     }

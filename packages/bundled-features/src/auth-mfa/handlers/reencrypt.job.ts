@@ -35,7 +35,7 @@ import {
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import type { JobContext, SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, VERSION_CONFLICT_CODE } from "@cosmicdrift/kumiko-framework/errors";
+import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import {
@@ -142,9 +142,7 @@ export async function mfaReencryptJob(
     return page;
   }
 
-  async function migrateRow(row: UserMfaRow): Promise<"migrated" | "skipped" | "failed"> {
-    const tenantId = row.tenantId as TenantId; // @cast-boundary db-row
-
+  async function classifyRow(row: UserMfaRow, tenantId: TenantId) {
     // Peel the PII layer first (if active) so classifyEnvelope/cipher.decrypt
     // below only ever see envelope strings, same order as decryptForRead.
     let envelopeValues: { totpSecret: string; recoveryCodes: string } = row;
@@ -161,6 +159,19 @@ export async function mfaReencryptJob(
     // path, matching config behavior.
     const totpClass = classifyStoredEnvelope(envelopeValues.totpSecret, targetVersion);
     const recoveryClass = classifyStoredEnvelope(envelopeValues.recoveryCodes, targetVersion);
+    return { envelopeValues, totpClass, recoveryClass };
+  }
+
+  async function isStoredRowCurrent(rowId: string, tenantId: TenantId): Promise<boolean> {
+    const stored = await tdbFor(tenantId).fetchOne<UserMfaRow>(userMfaTable, { id: rowId });
+    if (!stored) return false;
+    const { totpClass, recoveryClass } = await classifyRow(stored, tenantId);
+    return totpClass === "current" && recoveryClass === "current";
+  }
+
+  async function migrateRow(row: UserMfaRow): Promise<"migrated" | "skipped" | "failed"> {
+    const tenantId = row.tenantId as TenantId; // @cast-boundary db-row
+    const { envelopeValues, totpClass, recoveryClass } = await classifyRow(row, tenantId);
     if (totpClass === "unrecognized" || recoveryClass === "unrecognized") {
       ctx.obs.log?.warn?.(
         `[auth-mfa:reencrypt] row ${row.id} has a field that is not a current-cipher envelope, not re-encryptable`,
@@ -193,10 +204,11 @@ export async function mfaReencryptJob(
       tdbFor(tenantId),
     );
 
-    // version_conflict == a concurrent enable/disable/regenerate beat us;
-    // the row now holds a fresh write, already fine.
     if (!result.isSuccess) {
-      if (result.error.code === VERSION_CONFLICT_CODE) return "skipped";
+      if (await isStoredRowCurrent(row.id, tenantId)) {
+        alreadyCurrent++;
+        return "skipped";
+      }
       ctx.obs.log?.warn?.(`[auth-mfa:reencrypt] executor rejected row ${row.id}`, {
         code: result.error.code,
       });

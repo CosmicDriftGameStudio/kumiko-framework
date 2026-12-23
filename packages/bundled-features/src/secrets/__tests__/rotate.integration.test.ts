@@ -119,12 +119,15 @@ type RotateJobCtx = Pick<AppContext, "db"> &
     services: Pick<JobContext["services"], "masterKeyProvider">;
     obs: { log: Log };
   };
-function jobCtx(provider: MasterKeyProvider): Parameters<typeof rotateJob>[1] {
+function jobCtx(
+  provider: MasterKeyProvider,
+  log: Log = silentLogger(),
+): Parameters<typeof rotateJob>[1] {
   const ctx: RotateJobCtx = {
     db: stack.db,
     services: { masterKeyProvider: provider },
     lifecycle: {},
-    obs: { log: silentLogger() },
+    obs: { log },
   };
   return ctx as unknown as Parameters<typeof rotateJob>[1];
 }
@@ -266,5 +269,78 @@ describe("rotate-job circuit-breaker", () => {
     for (const row of rowsAfterRebuild) {
       expect(row.kekVersion).toBe(2);
     }
+  });
+});
+
+describe("rotate-job meets a write in flight", () => {
+  const providerWithCurrent = (currentVersion: "1" | "2") =>
+    createEnvMasterKeyProvider({
+      env: {
+        KUMIKO_SECRETS_MASTER_KEY_V1: SEED_V1_KEY,
+        KUMIKO_SECRETS_MASTER_KEY_V2: ROTATED_V2_KEY,
+        KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: currentVersion,
+      },
+    });
+  const secretsWith = (provider: MasterKeyProvider) =>
+    createSecretsContext({
+      db: stack.db,
+      masterKeyProvider: provider,
+      registry: stack.registry,
+    });
+
+  // The parallel set lands after the job read the row and before it writes the new wrap.
+  async function rotateWhileSetting(key: string, parallelKekVersion: "1" | "2") {
+    await secretsWith(providerWithCurrent("1")).set(admin.tenantId, key, "old-value");
+    const rotator = providerWithCurrent("2");
+    let interrupted = false;
+    const interruptedRotator: MasterKeyProvider = {
+      wrapDek: async (dek, scope) => {
+        if (!interrupted) {
+          interrupted = true;
+          await secretsWith(providerWithCurrent(parallelKekVersion)).set(
+            admin.tenantId,
+            key,
+            "new-value",
+          );
+        }
+        return rotator.wrapDek(dek, scope);
+      },
+      unwrapDek: rotator.unwrapDek.bind(rotator),
+      currentVersion: rotator.currentVersion.bind(rotator),
+      isAvailable: rotator.isAvailable.bind(rotator),
+    };
+    const info: string[] = [];
+    const warnings: string[] = [];
+    const log: Log = {
+      ...silentLogger(),
+      info: (msg) => info.push(msg),
+      warn: (msg) => warnings.push(msg),
+    };
+    await rotateJob({}, jobCtx(interruptedRotator, log), stack.db);
+
+    const summary = info.find((line) => line.startsWith("[secrets:rotate] complete:"));
+    if (!summary) throw new Error("job did not log a completion summary");
+    const [row] = await selectMany<{ id: string; kekVersion: number }>(
+      stack.db,
+      tenantSecretsTable,
+      { tenantId: admin.tenantId, key },
+    );
+    return { result: JSON.parse(summary.slice(summary.indexOf("{"))), warnings, row };
+  }
+
+  test("a secret the parallel set stored under the new key is no failure", async () => {
+    const { result, warnings, row } = await rotateWhileSetting("test:secret:raced-new", "2");
+
+    expect(row?.kekVersion).toBe(2);
+    expect(result).toMatchObject({ migrated: 0, failed: 0 });
+    expect(warnings).toEqual([]);
+  });
+
+  test("a secret that is still under the old key after the conflict counts as failed", async () => {
+    const { result, warnings, row } = await rotateWhileSetting("test:secret:raced-old", "1");
+
+    expect(row?.kekVersion).toBe(1);
+    expect(result).toMatchObject({ migrated: 0, failed: 1 });
+    expect(warnings).toEqual([`[secrets:rotate] executor rejected row ${row?.id}`]);
   });
 });

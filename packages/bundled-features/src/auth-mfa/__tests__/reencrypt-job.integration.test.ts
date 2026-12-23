@@ -16,9 +16,11 @@ import { randomBytes } from "node:crypto";
 import {
   asRawClient,
   configureEntityFieldEncryption,
+  createEventStoreExecutor,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
-import type { JobContext } from "@cosmicdrift/kumiko-framework/engine";
+import { createSystemUser, type JobContext } from "@cosmicdrift/kumiko-framework/engine";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import {
   createEnvelopeCipher,
@@ -34,7 +36,7 @@ import { createConfigResolver } from "../../config/resolver.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaReencryptJob } from "../handlers/reencrypt.job.ts";
-import { userMfaTable } from "../schema/user-mfa.ts";
+import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
@@ -227,5 +229,78 @@ describe("auth-mfa KEK-rotation job — keyset paging", () => {
     for (const { user } of [first, second]) {
       expect(await totpKekVersion(user.id)).toBe(2);
     }
+  });
+});
+
+describe("auth-mfa KEK-rotation job meets a write in flight", () => {
+  const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
+    entityName: "user-mfa",
+  });
+
+  // The parallel write lands when the job wraps the first new envelope, so after it read the row.
+  async function rotateWhileWriting(idSeed: number, changes: Record<string, string>) {
+    mutableProvider.replace(v1Provider());
+    const { user } = await enableMfaFor(idSeed);
+    const before = await readRawRow(user.id);
+    const provider = v2Provider();
+    let interrupted = false;
+    mutableProvider.replace({
+      unwrapDek: provider.unwrapDek.bind(provider),
+      currentVersion: provider.currentVersion.bind(provider),
+      isAvailable: provider.isAvailable.bind(provider),
+      wrapDek: async (dek, scope) => {
+        if (!interrupted) {
+          interrupted = true;
+          const written = await executor.update(
+            { id: before.id, changes },
+            createSystemUser(user.tenantId),
+            createTenantDb({
+              db: stack.db,
+              tenantId: user.tenantId,
+              mode: "system",
+              reason: "test writes an enrollment while the rotation runs",
+            }),
+            { skipOptimisticLock: true },
+          );
+          if (!written.isSuccess) throw new Error(`parallel write failed: ${written.error.code}`);
+        }
+        return provider.wrapDek(dek, scope);
+      },
+    });
+    const warnings: string[] = [];
+    const log = {
+      ...noopLog,
+      warn: (msg: string) => {
+        warnings.push(msg);
+      },
+    };
+    // maxFailures is generous: the shared stack still holds the garbage rows of the tests above.
+    await mfaReencryptJob({ maxFailures: 100 }, jobCtx(log), stack.db);
+    expect(interrupted).toBe(true);
+    return {
+      rowWarnings: warnings.filter((line) => line.includes(before.id)),
+      after: await readRawRow(user.id),
+      rowId: before.id,
+    };
+  }
+
+  test("an enrollment the parallel write moved completely is no failure", async () => {
+    const { rowWarnings, after } = await rotateWhileWriting(6, {
+      totpSecret: "fresh-secret",
+      recoveryCodes: "fresh-codes",
+    });
+
+    expect(JSON.parse(after.totpSecret).kekVersion).toBe(2);
+    expect(JSON.parse(after.recoveryCodes).kekVersion).toBe(2);
+    expect(rowWarnings).toEqual([]);
+  });
+
+  test("new recovery codes do not hide a TOTP secret that is still under the old key", async () => {
+    const { rowWarnings, after, rowId } = await rotateWhileWriting(7, {
+      recoveryCodes: "fresh-codes",
+    });
+
+    expect(JSON.parse(after.totpSecret).kekVersion).toBe(1);
+    expect(rowWarnings).toEqual([`[auth-mfa:reencrypt] executor rejected row ${rowId}`]);
   });
 });
