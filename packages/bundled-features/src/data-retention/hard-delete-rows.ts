@@ -1,7 +1,4 @@
-import {
-  createEventStoreExecutor,
-  type WhereObject,
-} from "@cosmicdrift/kumiko-framework/db";
+import { createEventStoreExecutor, type WhereObject } from "@cosmicdrift/kumiko-framework/db";
 import { deleteFileRefBytes } from "@cosmicdrift/kumiko-framework/derivatives";
 import type { EntityId } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";

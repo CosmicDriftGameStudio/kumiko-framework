@@ -11,10 +11,10 @@ import {
   resolveAgentExposure,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
+import { reachableQueryEntity } from "./entity-tools.ts";
 import { handlerInputJsonSchema } from "./handler-schema.ts";
 import { entryAsLabels, labelsForSuffix, pickLabel, screenTitleLabels } from "./labels.ts";
 import { recordManifestDenyQns } from "./manifest-deny-qns.ts";
-import { reachableQueryEntity } from "./entity-tools.ts";
 import type {
   AgentManifest,
   AgentManifestEntity,

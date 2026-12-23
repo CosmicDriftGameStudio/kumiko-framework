@@ -4,7 +4,7 @@ import type { ToolCatalog, ToolDefinition, ToolDispatchDescriptor } from "../age
 import { buildMcpManifest } from "./catalog.ts";
 import { DATA_NOT_INSTRUCTIONS_NOTICE, JSON_RPC_ERRORS, MCP_MANIFEST_URI } from "./constants.ts";
 import { qnsOfTool } from "./policy.ts";
-import { fail, type Handled, jsonResponse, type Json, type RpcId, rpcError } from "./rpc.ts";
+import { fail, type Handled, type Json, jsonResponse, type RpcId, rpcError } from "./rpc.ts";
 import { getOrBuildBounded, type McpRuntime, rolesKey } from "./runtime.ts";
 
 const DEFAULT_MANIFEST_LOCALE = "en";

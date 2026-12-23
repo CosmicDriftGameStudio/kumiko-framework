@@ -1,9 +1,9 @@
 import { assertNoActiveRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { createFallbackLogger } from "../logging/utils.ts";
 import { getFallbackMeter } from "../observability/fallback.ts";
+import { preRegisterConsumers } from "./event-consumer-row.ts";
 import { SHARED_INSTANCE_SENTINEL } from "./event-consumer-state.ts";
 import { createDatabaseSignals } from "./event-dispatcher-connection.ts";
-import { preRegisterConsumers } from "./event-consumer-row.ts";
 import { createDispatcherPasses } from "./event-dispatcher-turns.ts";
 import type { EventDispatcher, EventDispatcherOptions } from "./event-dispatcher-types.ts";
 

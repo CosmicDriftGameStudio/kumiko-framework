@@ -107,7 +107,5 @@ export function userGate(
 // attempt; one the caller named goes on to evaluateChannelGate and is logged as channel_not_allowed.
 export function isChannelSelected(run: NotifyRun, channelName: string): boolean {
   if (run.channelNames !== undefined) return run.channelNames.has(channelName);
-  return (
-    run.catalogEntry === undefined || isChannelAllowedByCatalog(run.catalogEntry, channelName)
-  );
+  return run.catalogEntry === undefined || isChannelAllowedByCatalog(run.catalogEntry, channelName);
 }

@@ -1,6 +1,7 @@
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import { emitEventConsumerPassSkipped } from "../observability/standard-metrics.ts";
+import { consumerInstanceId } from "./event-consumer-row.ts";
 import type { createDatabaseSignals } from "./event-dispatcher-connection.ts";
 import {
   type ConsumerPassDeps,
@@ -8,7 +9,6 @@ import {
   type PassHead,
   processConsumer,
 } from "./event-dispatcher-consumer-pass.ts";
-import { consumerInstanceId } from "./event-consumer-row.ts";
 import type { DispatcherPassResult, EventConsumer } from "./event-dispatcher-types.ts";
 
 // Each turn's db.begin() takes a pool connection, plus any the handler takes via context.db. The

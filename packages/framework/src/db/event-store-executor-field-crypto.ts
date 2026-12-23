@@ -21,8 +21,8 @@ import {
   logUndecryptableField,
   resolveEntityFieldEncryption,
 } from "./entity-field-encryption.ts";
-import type { ExecutorContext } from "./event-store-executor-context.ts";
 import type { EventStoreExecutorOptions } from "./event-store-executor.ts";
+import type { ExecutorContext } from "./event-store-executor-context.ts";
 
 export function executorFieldCrypto(entity: EntityDefinition, options: EventStoreExecutorOptions) {
   const { entityName } = options;

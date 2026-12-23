@@ -1594,7 +1594,7 @@ type Dispatcher = {
 };
 ```
 
-## packages/framework/src/pipeline/event-dispatcher.ts
+## packages/framework/src/pipeline/event-dispatcher-types.ts
 
 ```ts
 type BatchTurnControl = {

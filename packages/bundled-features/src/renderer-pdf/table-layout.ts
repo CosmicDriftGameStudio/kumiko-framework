@@ -96,10 +96,7 @@ export function fitSingleLine(text: string, font: PDFFont, size: number, maxWidt
   return fitted + ELLIPSIS;
 }
 
-function resolveColumnWidths(
-  columns: PdfTableDocument["columns"],
-  totalWidth: number,
-): number[] {
+function resolveColumnWidths(columns: PdfTableDocument["columns"], totalWidth: number): number[] {
   const totalWeight = columns.reduce((sum, column) => sum + (column.weight ?? 1), 0);
   return columns.map((column) => (totalWidth * (column.weight ?? 1)) / totalWeight);
 }

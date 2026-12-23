@@ -1,11 +1,18 @@
-import { assertNotificationVariables, type NotifyPriority } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  assertNotificationVariables,
+  type NotifyPriority,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { assertNotifyTargetsOwnTenant } from "@cosmicdrift/kumiko-framework/pipeline";
 import { fileContextFromResolver } from "../file-foundation/index.ts";
 import { isSecurityMail } from "./address-block.ts";
 import { logAttempt } from "./attempt-log.ts";
 import { deliverDirect, deliverToRecipients } from "./delivery-fan-out.ts";
-import { claimDeliveryIdempotency, jobIdempotencyKeyFor, releaseIdempotencyIfNothingDelivered } from "./delivery-idempotency.ts";
+import {
+  claimDeliveryIdempotency,
+  jobIdempotencyKeyFor,
+  releaseIdempotencyIfNothingDelivered,
+} from "./delivery-idempotency.ts";
 import { registerDeliveryRateLimitScript } from "./delivery-rate-limit.ts";
 import { type DeliveryRuntime, logSkip, type NotifyRun } from "./delivery-run.ts";
 import type { DeliveryServiceOptions } from "./delivery-service-options.ts";

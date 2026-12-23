@@ -443,9 +443,7 @@ async function runBatchHooks<TPayload>(opts: {
   );
 
   const failures = outcomes.flatMap((outcome, i) =>
-    outcome.status === "rejected"
-      ? [`${hooks[i]?.name ?? "unknown"}: ${outcome.reason}`]
-      : [],
+    outcome.status === "rejected" ? [`${hooks[i]?.name ?? "unknown"}: ${outcome.reason}`] : [],
   );
   // skip: all batch hooks succeeded, nothing to log
   if (failures.length === 0) return;

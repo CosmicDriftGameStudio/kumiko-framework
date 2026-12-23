@@ -37,8 +37,7 @@ export function applyReplacements(
 function replacementWins(row: Row, replacement: Row, trustUnversioned: boolean): boolean {
   const loadedVersion = versionOf(row);
   const version = versionOf(replacement);
-  const ordered =
-    loadedVersion !== undefined && version !== undefined && version !== loadedVersion;
+  const ordered = loadedVersion !== undefined && version !== undefined && version !== loadedVersion;
   // An identical row is not replaced: a new object would reload what hangs on the rows.
   return (ordered || trustUnversioned) && rowChanged(row, replacement);
 }

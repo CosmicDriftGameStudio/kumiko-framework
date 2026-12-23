@@ -212,8 +212,7 @@ async function loadRefLookup(
   // to the UUID instead of crashing.
   if (refEntity === undefined) return new Map();
   const refTable =
-    viewer.resolveTable?.(refEntityName) ??
-    buildEntityTable({ ...refEntity, name: refEntityName });
+    viewer.resolveTable?.(refEntityName) ?? buildEntityTable({ ...refEntity, name: refEntityName });
   const usesUuidIds = refEntity.idType === undefined || refEntity.idType === "uuid";
   // A malformed ref value must not 500 the whole list via the uuid cast.
   const idArray = usesUuidIds ? [...ids].filter(isUuid) : [...ids];

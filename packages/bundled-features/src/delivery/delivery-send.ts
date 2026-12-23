@@ -6,7 +6,17 @@ import { mailAddressHash } from "./address-block.ts";
 import { appendAttemptEvent, logAttempt } from "./attempt-log.ts";
 import { COLLECTED_MAIL_NOTIFICATION, DeliveryJobs, deliveryPriorityRank } from "./constants.ts";
 import { isHeldNow } from "./delivery-hold.ts";
-import { type DeliverArgs, entryFor, logChannelError, logDelivery, logFailure, logSkip, type NotifyRun, recordDelivery, withIdempotencyKey } from "./delivery-run.ts";
+import {
+  type DeliverArgs,
+  entryFor,
+  logChannelError,
+  logDelivery,
+  logFailure,
+  logSkip,
+  type NotifyRun,
+  recordDelivery,
+  withIdempotencyKey,
+} from "./delivery-run.ts";
 import { sealJobContent } from "./job-content-seal.ts";
 import { sealMailProof } from "./proofs.ts";
 import type { ChannelResult, DeliveryLogEntry } from "./types.ts";

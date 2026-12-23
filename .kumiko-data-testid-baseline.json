@@ -63,7 +63,7 @@
     "packages/renderer/src/web/layout/language-switcher.tsx": 1,
     "packages/renderer/src/web/layout/nav-tree.tsx": 1,
     "packages/renderer/src/web/layout/notification-bell.tsx": 1,
-    "packages/renderer/src/web/layout/shell-header.tsx": 3,
+    "packages/renderer/src/web/layout/shell-header-overflow.tsx": 3,
     "packages/renderer/src/web/layout/sidebar.tsx": 1,
     "packages/renderer/src/web/layout/theme-menu-item.tsx": 1,
     "packages/renderer/src/web/layout/theme-toggle.tsx": 2,

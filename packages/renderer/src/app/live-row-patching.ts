@@ -1,6 +1,9 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { DispatcherError } from "../headless/index.ts";
-import { subscribeToEntities, type useLiveEntitiesWithLinks } from "../hooks/live-query-entities.ts";
+import {
+  subscribeToEntities,
+  type useLiveEntitiesWithLinks,
+} from "../hooks/live-query-entities.ts";
 import { createLiveRefetchScheduler } from "../hooks/live-refetch-scheduler.ts";
 import type { useRefetchEvents } from "../hooks/use-refetch-events.ts";
 import type { LiveEvent } from "../sse/live-events.tsx";

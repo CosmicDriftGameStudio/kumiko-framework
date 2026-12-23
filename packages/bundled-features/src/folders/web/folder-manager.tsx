@@ -410,11 +410,7 @@ export function FolderManager({
     const expandable =
       node.children.length > 0 || (filing?.leavesByFolder.get(node.id)?.length ?? 0) > 0;
     return (
-      <div
-        key={node.id}
-        data-testid={`folder-node-${node.id}`}
-        {...dropRowProps(node.id, stripe)}
-      >
+      <div key={node.id} data-testid={`folder-node-${node.id}`} {...dropRowProps(node.id, stripe)}>
         {rails(depth)}
         {toggleArea(node.id, node.name, expandable)}
         {renderMeta?.(node)}

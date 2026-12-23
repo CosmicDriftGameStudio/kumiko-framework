@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { consoleCallsFromNamespace } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot } from "../boot-validator.ts";
 import { findNonJsonSafePath } from "../app-schema-json-safety.ts";
+import { validateBoot } from "../boot-validator.ts";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { SETTINGS_HUB_FEATURE, SETTINGS_HUB_WORKSPACE } from "../build-config-feature-schema.ts";
 import { access, createSystemConfig, createTenantConfig } from "../config-helpers.ts";

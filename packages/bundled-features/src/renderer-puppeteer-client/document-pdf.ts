@@ -37,7 +37,11 @@ import {
   readDocumentFormat,
   readTenantName,
 } from "../renderer-mail-html/index.ts";
-import { loadLinkedImages, type RecordImages, resolveImageVariables } from "./document-pdf-images.ts";
+import {
+  loadLinkedImages,
+  type RecordImages,
+  resolveImageVariables,
+} from "./document-pdf-images.ts";
 import {
   chromiumRegionHtml,
   flowSpacerHtml,

@@ -21,8 +21,7 @@ import type { TenantDb } from "./tenant-db.ts";
 import { isGlobalTenancyTable, tenantDbRunnerForTable } from "./tenant-db-runner.ts";
 
 type RowOwnershipFilter =
-  | { kind: "pass" }
-  | { kind: "sql"; sqlText: string; params: readonly unknown[] };
+  { kind: "pass" } | { kind: "sql"; sqlText: string; params: readonly unknown[] };
 
 // Selects the stream's MAX(version) and archive flag next to the row; pushes its two params.
 function streamStateColumns(params: unknown[], id: EntityId, streamTenant: TenantId): string {
@@ -60,7 +59,11 @@ export function executorRowLoading(
   // Creates skip this: a fresh UUID can't be archived, and a deterministic-id
   // re-create onto an archived stream collides on the unique index →
   // version_conflict, which already blocks the write.
-  const assertStreamWritable: ExecutorContext["assertStreamWritable"] = async (db, id, tenantId) => {
+  const assertStreamWritable: ExecutorContext["assertStreamWritable"] = async (
+    db,
+    id,
+    tenantId,
+  ) => {
     if (await isStreamArchived(tenantDbRunnerForTable(db, table), tenantId, String(id))) {
       throw new ArchivedStreamError(tenantId, String(id));
     }
@@ -140,7 +143,12 @@ export function executorRowLoading(
   // for one row. The row's own isDeleted is not filtered because restore targets a
   // soft-deleted row; includeDeleted below only concerns the parent host. Writers use it
   // to treat an unreadable row as nonexistent.
-  const isRowReadable: ExecutorContext["isRowReadable"] = async (id, user, db, parentVisibility) => {
+  const isRowReadable: ExecutorContext["isRowReadable"] = async (
+    id,
+    user,
+    db,
+    parentVisibility,
+  ) => {
     const ownership = await resolveRowOwnership(id, user, db, parentVisibility);
     if (ownership.kind === "pass") return true;
     if (ownership.kind === "empty") return false;

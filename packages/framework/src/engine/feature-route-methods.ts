@@ -46,8 +46,7 @@ export function buildRouteMethods(state: FeatureBuilderState, name: string) {
 function assertHttpRoutePath(featureName: string, path: string): void {
   if (!path.startsWith("/")) {
     throw bootRuleError(DEFINITION_UI_EXTENSION_RULES.httpRoutePathNotAbsolute, {
-      message:
-        `[Feature ${featureName}] httpRoute path "${path}" must start with "/". Got "${path}".`,
+      message: `[Feature ${featureName}] httpRoute path "${path}" must start with "/". Got "${path}".`,
     });
   }
   if (path === "/api" || path.startsWith("/api/")) {

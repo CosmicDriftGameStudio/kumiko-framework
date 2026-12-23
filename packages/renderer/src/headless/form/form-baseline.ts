@@ -53,8 +53,7 @@ export function adoptIntoForm<TValues extends FormValues, TCtx>(
 }
 
 export function resetForm<TValues extends FormValues, TCtx>(form: FormState<TValues, TCtx>): void {
-  const alreadyClean =
-    !form.store.getSnapshot().isDirty && Object.keys(form.errors).length === 0;
+  const alreadyClean = !form.store.getSnapshot().isDirty && Object.keys(form.errors).length === 0;
   // skip: already at baseline with no errors, no-op reset
   if (alreadyClean) return;
   form.values = { ...form.initial };

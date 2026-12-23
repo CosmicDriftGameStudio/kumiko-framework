@@ -9,7 +9,14 @@ import {
   MCP_PROTOCOL_VERSION_HEADER,
   MCP_PROTOCOL_VERSIONS,
 } from "./constants.ts";
-import { fail, type Handled, isJsonObject, isSupportedVersion, type Json, rpcError } from "./rpc.ts";
+import {
+  fail,
+  type Handled,
+  isJsonObject,
+  isSupportedVersion,
+  type Json,
+  rpcError,
+} from "./rpc.ts";
 import type { McpRuntime } from "./runtime.ts";
 
 const invalid = (message: string): Handled =>

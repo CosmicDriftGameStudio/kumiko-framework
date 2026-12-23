@@ -132,6 +132,14 @@ function decryptValue(dek: SubjectDek, parsed: ParsedCiphertext, field: string):
   });
 }
 
+function parseDecryptedJson(plain: string, field: string): unknown {
+  try {
+    return JSON.parse(plain);
+  } catch (e) {
+    throw new PiiCiphertextCorruptError(field, e instanceof Error ? e : undefined);
+  }
+}
+
 function parseCiphertextOf(value: string, field: string): ParsedCiphertext {
   return corruptOnError(field, () => parseCiphertext(value));
 }
@@ -406,9 +414,7 @@ export async function decryptPiiFieldValues(
       continue;
     }
     const plain = decryptValue(dek, parsed, name);
-    out[name] = parsed.isJson
-      ? corruptOnError(name, (): unknown => JSON.parse(plain))
-      : plain;
+    out[name] = parsed.isJson ? parseDecryptedJson(plain, name) : plain;
   }
   return out;
 }

@@ -252,11 +252,7 @@ async function applyPostQueryHooks(
   return rows[0];
 }
 
-function filterResultFields(
-  entity: EntityDefinition,
-  result: unknown,
-  user: SessionUser,
-): unknown {
+function filterResultFields(entity: EntityDefinition, result: unknown, user: SessionUser): unknown {
   if (!result || typeof result !== "object") return result;
   if (Array.isArray(result)) {
     return result.map((row: Record<string, unknown>) => filterReadFields(entity, row, user));

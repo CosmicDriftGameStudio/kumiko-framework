@@ -235,9 +235,7 @@ function listColumnNames(screen: EntityListScreenDefinition): string[] {
 function editFieldNames(screen: EntityEditScreenDefinition): string[] {
   return screen.layout.sections
     .filter(isFieldsEditSection)
-    .flatMap((section) =>
-      sectionFieldSpecs(section).map((spec) => normalizeEditField(spec).field),
-    );
+    .flatMap((section) => sectionFieldSpecs(section).map((spec) => normalizeEditField(spec).field));
 }
 
 // A text value is the visually most reliable identification in a generic table.

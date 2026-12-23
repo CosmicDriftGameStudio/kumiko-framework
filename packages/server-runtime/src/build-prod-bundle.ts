@@ -409,9 +409,7 @@ function resolveSourceFile(cwd: string, value: string, label: string): string {
   const sourceFile = resolveWithinCwd(cwd, value, label);
   assertValidSourceExtension(value, label);
   if (!isExistingFile(sourceFile)) {
-    throw new Error(
-      `[kumiko build] ${label} "${value}" does not exist (resolved: ${sourceFile}).`,
-    );
+    throw new Error(`[kumiko build] ${label} "${value}" does not exist (resolved: ${sourceFile}).`);
   }
   return sourceFile;
 }
@@ -964,6 +962,7 @@ export function injectAssetTags(
     result = replacePlaceholderTag(result, placeholderRx, tag, {
       htmlPath: entry.htmlPath,
       assetKey: entry.manifestKey,
+      // html-ok: Error-help text (tag snippet as text), never rendered.
       tagSnippet: `<script type="module" src="/${entry.manifestKey}"></script>`,
       insertHint: "vor </body>",
       hashedAssetHint: `/assets/${entry.manifestKey.replace(/\.js$/, "")}-<hash>.js`,

@@ -1,12 +1,25 @@
 import { type NotifyOptions, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { errorKindOf } from "../shared/index.ts";
-import { resolveSubstituteCopies, type SubstituteCopy, tenantToday } from "./absence-substitutes.ts";
+import {
+  resolveSubstituteCopies,
+  type SubstituteCopy,
+  tenantToday,
+} from "./absence-substitutes.ts";
 import { loadBlockedAddresses } from "./address-block.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { type NotificationPolicyRow, selectPoliciesForMembers } from "./db/queries/policies.ts";
 import { sendUnlessSkipped } from "./delivery-attempt.ts";
 import type { ChannelGate } from "./delivery-gates.ts";
-import { type AddressLists, evaluateChannelGate, isChannelSelected, type Preferences, requiresOptIn, skippedForAddress, suppressedAmong, userGate } from "./delivery-recipient-gates.ts";
+import {
+  type AddressLists,
+  evaluateChannelGate,
+  isChannelSelected,
+  type Preferences,
+  requiresOptIn,
+  skippedForAddress,
+  suppressedAmong,
+  userGate,
+} from "./delivery-recipient-gates.ts";
 import { entryFor, logFailure, logSkip, type NotifyRun } from "./delivery-run.ts";
 import { preferenceTypeNamesFor } from "./notification-catalog.ts";
 import { loadPreferencesByUser } from "./notification-preference-gate.ts";
