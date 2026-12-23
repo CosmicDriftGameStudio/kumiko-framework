@@ -1,7 +1,6 @@
 // @runtime dev
 // Test-DB Factory: CREATE DATABASE → connect → createEventsTable.
 
-import { DEFAULT_OUTSIDE_TRANSACTION_POOL_MAX } from "@cosmicdrift/kumiko-framework/db";
 import { requiredEnvFor } from "@cosmicdrift/kumiko-framework/env";
 import {
   acquireSessionAdvisoryLock,
@@ -25,7 +24,10 @@ const requireEnv = requiredEnvFor(
   'Copy .env.example to .env and fill in values. Tests also need the test services (Postgres, Redis) running, e.g. "docker compose up -d".',
 );
 
-export const DEFAULT_TEST_DB_POOL_MAX = 10;
+// Bun.SQL dials every pool connection on the first query, and each new backend loads its catalog
+// caches from scratch, so an unused connection costs a test database more than most of its queries.
+export const DEFAULT_TEST_DB_POOL_MAX = 4;
+const DEFAULT_TEST_DB_OUTSIDE_TRANSACTION_POOL_MAX = 2;
 
 // Non-superuser without BYPASSRLS: the only login that makes row-level-security policies bite in tests.
 export const TEST_APPLICATION_ROLE = "kumiko_app";
@@ -161,7 +163,7 @@ export async function createTestDb(arg?: string | CreateTestDbOptions): Promise<
   const outsideConn = createDbConnection({
     url: testUrl,
     rowLevelSecurity,
-    maxConnections: opts.outsideTransactionPoolMax ?? DEFAULT_OUTSIDE_TRANSACTION_POOL_MAX,
+    maxConnections: opts.outsideTransactionPoolMax ?? DEFAULT_TEST_DB_OUTSIDE_TRANSACTION_POOL_MAX,
   });
 
   if (opts.templateDbName === undefined) {

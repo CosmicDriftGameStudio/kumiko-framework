@@ -173,9 +173,10 @@ export type TestStackOptions = {
    *  owns its lifecycle. Default false (test contract). Used by
    *  dev-server wiring to survive hot-reloads. */
   persistentDb?: boolean;
-  /** Cap on the main app pool (default: driver default). Lets tests saturate it deliberately. */
+  /** Connections of the main app pool (default 4). Raise it for a test that
+   *  needs more overlapping transactions, lower it to saturate the pool deliberately. */
   dbPoolMax?: number;
-  /** Size of the dedicated pool behind ctx.db.outsideTransaction / ctx.outsideTransaction. */
+  /** Size of the dedicated pool behind ctx.db.outsideTransaction / ctx.outsideTransaction (default 2). */
   outsideTransactionPoolMax?: number;
   /** Forwarded to buildServer — when set, requests without a JWT pass
    *  through as anonymous instead of 401. See AnonymousAccessConfig.

@@ -215,6 +215,7 @@ const capGateFeature = defineFeature("capgate", (r) => {
 
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
 const stack = setupTestStackForSuite(() => ({
+  dbPoolMax: 10,
   features: [createCapCounterFeature(), capGateFeature],
   extraContext: { rateLimit: countingRateLimiter },
 }));

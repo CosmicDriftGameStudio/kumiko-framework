@@ -193,12 +193,12 @@ for dependencies apply:
 
 Tests in one file run one after another, so two handler calls only overlap when a single test fires them together. `Promise.all` over `stack.http.write` is the whole mechanism. Two helpers in `@cosmicdrift/kumiko-testing/helpers` make the recurring shapes deterministic.
 
-`burst` fires N requests at once and tallies the statuses. It throws before sending anything when N exceeds `stack.dbPoolMax`: every request inside a transaction holds a pool connection, so a larger burst queues on the pool instead of running concurrently, and a handler that waits for a peer deadlocks. Raise `dbPoolMax` in `setupTestStack` or lower N.
+`burst` fires N requests at once and tallies the statuses. It throws before sending anything when N exceeds `stack.dbPoolMax`: every request inside a transaction holds a pool connection, so a larger burst queues on the pool instead of running concurrently, and a handler that waits for a peer deadlocks. The pool holds 4 connections by default; raise `dbPoolMax` in `setupTestStack` or lower N. A bare `Promise.all` has no such check: with more than 4 parallel writes set `dbPoolMax` to their number, otherwise the rest queues and the race is smaller than it looks.
 
 ```ts illustration
-const { statuses } = await burst(stack, 6, () => stack.http.write(QN, {}, user));
-expect(statuses[200]).toBe(3);
-expect(statuses[429]).toBe(3);
+const { statuses } = await burst(stack, 4, () => stack.http.write(QN, {}, user));
+expect(statuses[200]).toBe(2);
+expect(statuses[429]).toBe(2);
 ```
 
 `createBarrier` proves that calls were inside the handler at the same time. The handler under test calls `arrive()` and continues once `expected` calls have arrived. When a request is refused before it reaches the handler (a cap gate, for example), the refusing path calls `skip()` so the arrived calls are not left waiting. The barrier rejects after `timeoutMs` (default 5000) with the arrival count, so serialized calls fail loudly instead of passing by accident.

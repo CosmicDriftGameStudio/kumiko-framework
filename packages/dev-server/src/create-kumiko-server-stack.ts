@@ -4,6 +4,7 @@ import {
   type RedisSseBroker,
   type SseBroker,
 } from "@cosmicdrift/kumiko-framework/api";
+import { DEFAULT_OUTSIDE_TRANSACTION_POOL_MAX } from "@cosmicdrift/kumiko-framework/db";
 import { createEventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createMetricsForFactory } from "@cosmicdrift/kumiko-framework/observability";
 import { startDevJobRunners } from "@cosmicdrift/kumiko-server-runtime/boot/job-run-logger";
@@ -62,6 +63,10 @@ export function resolveDevDbMode(processEnv: Record<string, string | undefined>)
 // stack's 50 ms spent an eighth of an e2e server's CPU time on queries that found nothing.
 const DISPATCHER_SAFETY_POLL_MS = 1_000;
 
+// A browser page fires many requests at once, so a dev or e2e server keeps the pool size production
+// has by default instead of the small one of a test stack.
+const DEV_SERVER_DB_POOL_MAX = 10;
+
 function buildDevStackOptions(
   options: CreateKumikoServerOptions,
   dbMode: DevDbMode,
@@ -71,6 +76,8 @@ function buildDevStackOptions(
     features: options.features,
     sseBroker,
     eventDispatcherPollIntervalMs: DISPATCHER_SAFETY_POLL_MS,
+    dbPoolMax: DEV_SERVER_DB_POOL_MAX,
+    outsideTransactionPoolMax: DEFAULT_OUTSIDE_TRANSACTION_POOL_MAX,
     ...(dbMode.persistentDb && { dbName: dbMode.devDbName, persistentDb: true }),
     ...(options.auth !== undefined && { authConfig: options.auth }),
     ...(options.extraContext !== undefined && { extraContext: options.extraContext }),

@@ -26,7 +26,7 @@ function unsafePushTables(db: DbConnection, tables: Record<string, unknown>, pre
 ## Constants
 
 ```ts
-const DEFAULT_TEST_DB_POOL_MAX: 10;
+const DEFAULT_TEST_DB_POOL_MAX: 4;
 const TEST_APPLICATION_ROLE: "kumiko_app";
 ```
 
@@ -126,8 +126,8 @@ type TestStackOptions = {
   effectiveFeatures?: (tenantId: TenantId) => ReadonlySet<string>; // Feature-toggle resolver.
   dbName?: string; // Pin the underlying Postgres DB name instead of the default `kumiko_test_<8chars>`.
   persistentDb?: boolean; // When true, cleanup() keeps the Postgres DB around — the caller owns its lifecycle.
-  dbPoolMax?: number; // Cap on the main app pool (default: driver default).
-  outsideTransactionPoolMax?: number; // Size of the dedicated pool behind ctx.db.outsideTransaction / ctx.outsideTransaction.
+  dbPoolMax?: number; // Connections of the main app pool (default 4).
+  outsideTransactionPoolMax?: number; // Size of the dedicated pool behind ctx.db.outsideTransaction / ctx.outsideTransaction (default 2).
   anonymousAccess?: ServerOptions["anonymousAccess"] | ((deps: { registry: Registry; db: DbConnection; sseBroker: SseBroker; redis: Redis; }) => ServerOptions["anonymousAccess"]); // Forwarded to buildServer — when set, requests without a JWT pass through as anonymous instead of 401.
   enrichAnonymousAccess?: (base: ServerOptions["anonymousAccess"] | undefined, deps: { registry: Registry; db: DbConnection; }) => Promise<ServerOptions["anonymousAccess"] | undefined>; // Optional post-factory enricher (e.g. merge auth-foundation tenant providers).
   jobs?: {

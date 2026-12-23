@@ -39,6 +39,7 @@ export async function setupSessionsTestStack(
   extra: {
     readonly features?: readonly FeatureDefinition[];
     readonly auth?: Pick<AuthRoutesConfig, "sessionRenewRateLimit">;
+    readonly dbPoolMax?: number;
   } = {},
 ): Promise<SessionsTestStack> {
   const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
@@ -47,6 +48,7 @@ export async function setupSessionsTestStack(
   const bound = sessionCallbacksFromLateBound(callbacks);
 
   const stack = await setupTestStack({
+    ...(extra.dbPoolMax !== undefined && { dbPoolMax: extra.dbPoolMax }),
     features: [
       createConfigFeature(),
       createUserFeature(),
