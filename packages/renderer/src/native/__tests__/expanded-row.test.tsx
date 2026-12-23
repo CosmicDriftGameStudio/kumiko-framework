@@ -241,8 +241,12 @@ describe("an expandable native row where rows have a detail page", () => {
 describe("a phone row description", () => {
   const phoneRow = {
     summaryField: "summary",
-    hidesOnPage: ["status"],
-    link: { titleField: "incident", screen: "incident-detail", entityIdField: "incidentId" },
+    link: {
+      titleField: "incident",
+      screen: "incident-detail",
+      entityIdField: "incidentId",
+      replaces: ["status"],
+    },
   };
   const hit: ListRowViewModel = {
     id: "p1",
@@ -275,6 +279,8 @@ describe("a phone row description", () => {
     await userEvent.setup().click(screen.getByTestId("row-detail-link"));
     expect(navigate).toHaveBeenCalledWith({ screenId: "incident-detail", entityId: "i1" });
     cleanup();
-    expect((await openPage(list, "p2")).link).toBeUndefined();
+    const unlinked = await openPage(list, "p2");
+    expect(unlinked.link).toBeUndefined();
+    expect(unlinked.entries.map((entry) => entry.field)).toContain("status");
   });
 });

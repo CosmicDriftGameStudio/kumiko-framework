@@ -138,7 +138,6 @@ const rowStyles = createThemedStyles((colors) => {
     },
     ruleAtBottom: { bottom: 0 },
     ruleAtTop: { top: 0 },
-    // Takes back the button's own gap to the row text, so it lines up with the card above.
     compact: {
       flex: 1,
       flexDirection: "row",
@@ -149,6 +148,7 @@ const rowStyles = createThemedStyles((colors) => {
     compactTitle: { flex: 1 },
     compactStatus: { fontSize: 15, color: colors.mutedForeground, ...font },
     summary: { fontSize: 15, color: colors.mutedForeground, ...font },
+    // Takes back the button's own gap to the row text, so it lines up with the card above.
     expansionAction: { alignItems: "flex-start", marginLeft: -8 },
     expansion: {
       backgroundColor: colors.secondary,
@@ -520,7 +520,9 @@ function CompactRowContent({
   const theme = useNativeTheme();
   const t = useTranslation();
   const { title, status } = cardColumnRoles(props.columns);
-  const statusWord = status === undefined ? "" : cellText(row, status, locale, t);
+  const summary = stringValueOf(row, props.phoneRow?.summaryField).trim();
+  const statusWord =
+    summary !== "" || status === undefined ? summary : cellText(row, status, locale, t);
   return (
     <View style={styles.compact}>
       {tone === undefined ? null : (
@@ -529,7 +531,7 @@ function CompactRowContent({
           style={[styles.statusDot, { backgroundColor: toneFill(theme, tone) }]}
         />
       )}
-      <Text numberOfLines={1} style={[styles.title, styles.titleRegular, styles.compactTitle]}>
+      <Text numberOfLines={1} style={[styles.title, styles.compactTitle]}>
         {title === undefined ? "" : cellText(row, title, locale, t)}
       </Text>
       {statusWord === "" ? null : (
@@ -741,7 +743,10 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
           : openerActionOf(props, entryActions, opener, t("kumiko.dashboard.list.open-row"));
       const add = expandsOnPage ? rowButtonOf(offeredActions(entryActions, row), false) : undefined;
       const link = detailLinkOf(props, row, nav);
-      const hidden = props.phoneRow?.hidesOnPage ?? [];
+      const hidden = [
+        ...(props.phoneRow?.hidesOnPage ?? []),
+        ...(link === undefined ? [] : (props.phoneRow?.link?.replaces ?? [])),
+      ];
       openDetail({
         title,
         row,
@@ -897,7 +902,7 @@ function RowRule({
         // The system separator runs to the cell's edge, under the chevron.
         system && { right: 0 },
         { left: ROW_INSET + tileSpace + circleSpace },
-        inCard && { right: ROW_INSET },
+        inCard && (Platform.OS === "android" ? { left: 0 } : { right: ROW_INSET }),
       ]}
     />
   );

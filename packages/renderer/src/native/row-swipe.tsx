@@ -4,6 +4,7 @@ import type { ListRowViewModel } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableRowAction } from "../primitives.tsx";
 import { useInsetList } from "./detail-section-context.ts";
+import { RelatedCardContext } from "./embedded-rows-context.ts";
 import type { NativeTheme } from "./palette.ts";
 import {
   hasAuthorConfirm,
@@ -20,6 +21,13 @@ import { useNativeToast } from "./toast.tsx";
 const SWIPE_SYMBOL_SIZE = 14;
 
 const noop = (): void => {};
+
+function useRestFill(): string {
+  const theme = useNativeTheme();
+  const inset = useInsetList();
+  const inCard = useContext(RelatedCardContext);
+  return inset || inCard ? theme.card : theme.background;
+}
 
 /**
  * At most two actions fit a swipe: the primary one (else the first) and the destructive one (else the
@@ -73,7 +81,7 @@ function AndroidRowSwipe({
   const t = useTranslation();
   const theme = useNativeTheme();
   const toast = useNativeToast();
-  const restFill = useInsetList() ? theme.card : theme.background;
+  const restFill = useRestFill();
   const reportFailure = useReportRowFailure();
   const hiding = useContext(RowHidingContext);
   const [ownHidden, setOwnHidden] = useState(false);
@@ -137,7 +145,7 @@ function IosRowSwipe({ row, actions, children }: RowSwipeProps): ReactNode {
   const { SwipeRow, Symbol: SymbolControl } = useSystemControls();
   const t = useTranslation();
   const theme = useNativeTheme();
-  const restFill = useInsetList() ? theme.card : theme.background;
+  const restFill = useRestFill();
   const reportFailure = useReportRowFailure();
   // A swipe offers only what can run now: a capsule cannot look disabled.
   const picked = pickSwipeActions(actions.filter((action) => action.isDisabled?.(row) !== true));

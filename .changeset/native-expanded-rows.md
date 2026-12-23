@@ -8,7 +8,7 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
-Native apps: where rows have a detail page, a list with `expandableRow` no longer expands; the sub-list is one card on the row's page, with the row's button as its last row. A new optional `phoneRow` on `entityList` and `relatedList` sets the phone row's subtitle, hides columns on the detail page and puts a link card on top of it. A status column's `badgeDetailField` now shows in the phone row and on the detail page. Row decorations refresh when a record outside the shown rows changes, and a reopened list no longer keeps the old ones. The length counter of a text field keeps the row's inset on the iPhone. The mark that opens a row is a full-size chevron, and a form section's heading keeps clear of an outlined field on Android.
+Native apps: where rows have a detail page, a list with `expandableRow` no longer expands; the sub-list is one card on the row's page, with the row's button as its last row. A new optional `phoneRow` on `entityList` and `relatedList` sets the phone row's subtitle, hides columns on the detail page and puts a link card on top of it, which can stand in for columns. A status column's `badgeDetailField` now shows in the phone row and on the detail page. Row decorations refresh when a record outside the shown rows changes, and a reopened list no longer keeps the old ones. The length counter of a text field keeps the row's inset on the iPhone. The mark that opens a row is a full-size chevron, and a form section's heading keeps clear of an outlined field on Android.
 
 <!-- kumiko-changes
 feature: renderer

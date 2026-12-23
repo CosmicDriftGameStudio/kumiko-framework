@@ -99,6 +99,7 @@ export const detailStyles = createThemedStyles((colors) => {
       justifyContent: "center",
     },
     linkBody: { flex: 1, gap: 2 },
+    linkTitle: { fontWeight: "600" },
     linkDetail: { fontSize: 15, color: colors.mutedForeground, ...font },
   });
 });
@@ -171,7 +172,7 @@ function LinkCard({ link }: { readonly link: NonNullable<RowDetail["link"]> }): 
           </View>
         )}
         <View style={styles.linkBody}>
-          <Text style={styles.label}>{link.title}</Text>
+          <Text style={[styles.label, styles.linkTitle]}>{link.title}</Text>
           {link.detail === "" ? null : <Text style={styles.linkDetail}>{link.detail}</Text>}
         </View>
         <DisclosureChevron />

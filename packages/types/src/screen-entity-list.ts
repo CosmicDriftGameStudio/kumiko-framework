@@ -808,7 +808,7 @@ export type ListNotice = {
 };
 
 export type ListPhoneRow = {
-  /** Row field whose text, when present, replaces the whole subtitle. */
+  /** Row field whose text, when present, replaces the whole subtitle, or the status word of a row in a detail page's card. */
   readonly summaryField?: string;
   /** Columns the detail page leaves out. */
   readonly hidesOnPage?: readonly string[];
@@ -819,6 +819,8 @@ export type ListPhoneRow = {
     readonly screen: string;
     readonly entityIdField: string;
     readonly icon?: IconKey;
+    /** Columns the detail page leaves out while the card is drawn. */
+    readonly replaces?: readonly string[];
   };
 };
 
