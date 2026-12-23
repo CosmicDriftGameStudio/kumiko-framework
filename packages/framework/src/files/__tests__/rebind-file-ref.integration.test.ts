@@ -1,207 +1,323 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+// rebindFileRef moves a bound file from one record to another, here from an upload or an inbox
+// entry to a contact. A handler needs rights on both records like a save of them; a system job
+// does not.
+
+import { describe, expect, test } from "bun:test";
+import { type RebindFileRefOutcome, rebindFileRef } from "@cosmicdrift/kumiko-framework/files";
 import {
-  createContact,
-  createDeletedKeepsake,
-  fileStatusFor,
-  ownerOf,
-  REBIND,
-  REBIND_JOB,
-  rebindAs,
-  setupRebindStack,
-  tenant,
-  uploadBoundFile,
-  users,
-} from "./rebind-file-ref-fixture.ts";
+  colleagueOf,
+  createBarrier,
+  outcomeOf,
+  probeWriteHandler,
+  runJob,
+  userOfNewTenant,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import * as z from "zod";
+import { executeRawQuery } from "../../db/queries/raw-sql.ts";
+import {
+  createBooleanField,
+  createEntity,
+  createFileField,
+  defineFeature,
+  HookPhases,
+  type SessionUser,
+} from "../../engine/index.ts";
+import { filesStage, pdfFile, requiredText } from "./files-stage.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupRebindStack();
+const rebindPayload = z.object({
+  fileRefId: z.string(),
+  source: z.enum(["upload", "inbox"]).default("upload"),
+  sourceId: z.string(),
+  target: z.enum(["contact", "keepsake"]).default("contact"),
+  targetId: z.string(),
+  fieldName: z.string().default("doc"),
 });
-afterAll(() => stack.cleanup());
+type Rebind = z.input<typeof rebindPayload>;
 
-async function uploadWithContact() {
-  const upload = await uploadBoundFile(stack);
-  return { ...upload, contactId: await createContact(stack) };
+const ownersOf = (rebind: z.output<typeof rebindPayload>) => ({
+  fileRefId: rebind.fileRefId,
+  from: { entityType: rebind.source, entityId: rebind.sourceId, fieldName: "file" },
+  to: { entityType: rebind.target, entityId: rebind.targetId, fieldName: rebind.fieldName },
+});
+
+// Holds the write that archives an upload after its row is written and before the commit.
+let archiveHold: { written: () => Promise<void>; committing: Promise<void> } | undefined;
+
+const EVERYONE = ["Clerk", "UploadEditor", "UploadReader", "ContactEditor"];
+
+const rebindFeature = defineFeature("rebinding", (r) => {
+  const everyone = { access: { roles: EVERYONE } };
+  r.crud(
+    createEntity({
+      name: "upload",
+      table: "rebinding_uploads",
+      fields: {
+        name: requiredText,
+        file: createFileField(),
+        isArchived: createBooleanField({ default: false }),
+      },
+      lockedWhen: { field: "isArchived", eq: true },
+    }),
+    {
+      write: { access: { roles: ["Clerk"] } },
+      read: { access: { roles: ["Clerk", "UploadEditor", "UploadReader"] } },
+      verbAccess: { update: { roles: ["Clerk", "UploadEditor"] } },
+    },
+  );
+  r.crud(
+    createEntity({
+      name: "contact",
+      table: "rebinding_contacts",
+      fields: {
+        name: requiredText,
+        doc: createFileField({ accept: ["pdf"] }),
+        photo: createFileField({ accept: ["png"] }),
+      },
+    }),
+    { write: { access: { roles: ["Clerk", "ContactEditor"] } }, read: everyone },
+  );
+  // Like a received mail: nobody edits it, so only a system job may take its file.
+  r.crud(
+    createEntity({
+      name: "inbox",
+      table: "rebinding_inbox",
+      fields: { name: requiredText, file: createFileField() },
+    }),
+    { write: everyone, read: everyone, verbs: { update: false } },
+  );
+  // A soft-deleted record keeps its files for a restore, so it may still receive one.
+  r.crud(
+    createEntity({
+      name: "keepsake",
+      table: "rebinding_keepsakes",
+      softDelete: true,
+      fields: { name: requiredText, doc: createFileField() },
+    }),
+    { write: everyone, read: everyone },
+  );
+  r.hook({
+    type: "postSave",
+    target: { allOf: "upload" },
+    phase: HookPhases.inTransaction,
+    handler: async ({ data }) => {
+      if (!archiveHold || data["isArchived"] !== true) return;
+      await archiveHold.written();
+      await archiveHold.committing;
+    },
+  });
+  r.writeHandler(
+    probeWriteHandler(
+      "rebind",
+      rebindPayload,
+      async (ctx, rebind) => ({ outcome: await rebindFileRef(ctx, ownersOf(rebind)) }),
+      EVERYONE,
+    ),
+  );
+  r.job({
+    name: "rebind-as-system",
+    trigger: { manual: true },
+    retries: 0,
+    handler: async (payload, { db, registry, systemUser }) => {
+      const owners = ownersOf(rebindPayload.parse(payload));
+      const outcome = await rebindFileRef({ db, registry, user: systemUser }, owners);
+      if (outcome !== "rebound") throw new Error(`rebind outcome: ${outcome}`);
+    },
+  });
+});
+
+const files = filesStage({ features: [rebindFeature], jobs: { consumerLane: "worker" } });
+const uploads = files.records("rebinding", "upload");
+const contacts = files.records("rebinding", "contact");
+const REBIND = "rebinding:write:rebind";
+
+const newClerk = () => userOfNewTenant(["Clerk"]);
+const newContact = (user: SessionUser) => contacts.create(user, { name: "Ada" });
+
+/** A clerk with a file bound to an upload or inbox entry, and a contact that could take it. */
+async function boundFile(source: "upload" | "inbox" = "upload") {
+  const clerk = newClerk();
+  const file = await files.upload(clerk, pdfFile(), { entityType: source, fieldName: "file" });
+  const sourceId = await files.records("rebinding", source).create(clerk, { name: "Scan", file });
+  return {
+    clerk,
+    rebind: { fileRefId: file, source, sourceId, targetId: await newContact(clerk) },
+  };
 }
 
-async function dispatchRebind(payload: Record<string, unknown>) {
-  await stack.jobRunner?.dispatch(REBIND_JOB, { tenantId: tenant, ...payload });
+async function rebound(user: SessionUser, rebind: Rebind): Promise<RebindFileRefOutcome> {
+  const { outcome } = await files.stack.http.writeOk<{ outcome: RebindFileRefOutcome }>(
+    REBIND,
+    rebind,
+    user,
+  );
+  return outcome;
 }
+const reboundBySystem = ({ tenantId }: SessionUser, rebind: Rebind) =>
+  runJob(files.stack, "rebinding:job:rebind-as-system", { tenantId, ...rebind });
 
-const boundTo = async (fileRefId: string) => (await ownerOf(stack, fileRefId)).entityId;
+const ownerOf = async ({ fileRefId }: Rebind) => {
+  const row = await files.fileRow(fileRefId);
+  return [row?.entityType, row?.entityId, row?.fieldName];
+};
+const sourceOf = ({ source, sourceId }: Rebind) => [source, sourceId, "file"];
 
-const detail = <Row>(entity: "contact" | "upload", id: string) =>
-  stack.http.queryOk<Row>(`rebind-probe:query:${entity}:detail`, { id }, users.clerk);
+describe("a file moves to the new record", () => {
+  test("for a caller with rights on both, and moving it again changes nothing", async () => {
+    const { clerk, rebind } = await boundFile();
+    expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
 
-describe("rebindFileRef", () => {
-  test("moves a bound upload onto the contact's file field, and again is a no-op", async () => {
-    const { fileRefId, uploadId, contactId } = await uploadWithContact();
-    expect(await ownerOf(stack, fileRefId)).toEqual({
-      entityType: "upload",
-      entityId: uploadId,
-      fieldName: "file",
-    });
-
-    expect(await rebindAs(stack, users.clerk, { fileRefId, uploadId, contactId })).toBe("rebound");
-    expect(await ownerOf(stack, fileRefId)).toEqual({
-      entityType: "contact",
-      entityId: contactId,
-      fieldName: "doc",
-    });
-    expect(await rebindAs(stack, users.clerk, { fileRefId, uploadId, contactId })).toBe("rebound");
+    for (const _attempt of ["first", "again"]) {
+      expect(await rebound(clerk, rebind)).toBe("rebound");
+      expect(await ownerOf(rebind)).toEqual(["contact", rebind.targetId, "doc"]);
+    }
   });
 
-  test("a system job may move the file without the caller checks", async () => {
-    const { fileRefId, uploadId, contactId } = await uploadWithContact();
+  test("for good: the contact saves it, its readers open it, the upload can go", async () => {
+    const { clerk, rebind } = await boundFile();
+    const { fileRefId, sourceId, targetId } = rebind;
+    const contactEditor = colleagueOf(clerk, ["ContactEditor"]);
+    expect(await files.statuses(fileRefId, contactEditor)).toEqual([404]);
 
-    await dispatchRebind({ fileRefId, uploadId, contactId });
-    await stack.drainJobs();
+    expect(await rebound(clerk, rebind)).toBe("rebound");
+    await contacts.update(clerk, targetId, { doc: fileRefId });
+    expect(await contacts.detail(clerk, targetId)).toMatchObject({ doc: fileRefId });
+    expect(await files.statuses(fileRefId, contactEditor)).toEqual([200]);
 
-    expect(await boundTo(fileRefId)).toBe(contactId);
+    await uploads.update(clerk, sourceId, { file: null });
+    await files.stack.http.writeOk("rebinding:write:upload:delete", { id: sourceId }, clerk);
+    expect(await ownerOf(rebind)).toEqual(["contact", targetId, "doc"]);
+    expect(await files.statuses(fileRefId, contactEditor)).toEqual([200]);
   });
 
-  test("the contact takes the file over: it saves the ref, its readers get the file, and the upload no longer disposes of it", async () => {
-    const { fileRefId, uploadId, contactId } = await uploadWithContact();
-    expect(await fileStatusFor(stack, users.contactEditor, fileRefId)).toBe(404);
-
-    expect(await rebindAs(stack, users.clerk, { fileRefId, uploadId, contactId })).toBe("rebound");
-    const contact = await detail<{ version: number }>("contact", contactId);
-    await stack.http.writeOk(
-      "rebind-probe:write:contact:update",
-      { id: contactId, version: contact.version, changes: { doc: fileRefId } },
-      users.clerk,
-    );
-    expect(await detail("contact", contactId)).toMatchObject({ doc: fileRefId });
-    expect(await fileStatusFor(stack, users.contactEditor, fileRefId)).toBe(200);
-
-    const upload = await detail<{ version: number }>("upload", uploadId);
-    const cleared = await stack.http.writeOk<{ version: number }>(
-      "rebind-probe:write:upload:update",
-      { id: uploadId, version: upload.version, changes: { file: null } },
-      users.clerk,
-    );
-    await stack.http.writeOk(
-      "rebind-probe:write:upload:delete",
-      { id: uploadId, version: cleared.version },
-      users.clerk,
-    );
-    expect(await boundTo(fileRefId)).toBe(contactId);
-    expect(await fileStatusFor(stack, users.contactEditor, fileRefId)).toBe(200);
-  });
-
-  test("a system job cannot point the file at a record that does not exist", async () => {
-    const { fileRefId, uploadId } = await uploadBoundFile(stack);
-
-    await dispatchRebind({ fileRefId, uploadId, contactId: crypto.randomUUID() });
-    await expect(stack.drainJobs()).rejects.toThrow(/rebind-as-system/);
-
-    expect(await boundTo(fileRefId)).toBe(uploadId);
-  });
-
-  test("a system job may point the file at a soft-deleted record of its tenant, which keeps holding it", async () => {
-    const { fileRefId, uploadId } = await uploadBoundFile(stack);
-    const keepsakeId = await createDeletedKeepsake(stack, users.clerk);
-
-    await dispatchRebind({ fileRefId, uploadId, contactId: keepsakeId, targetType: "keepsake" });
-    await stack.drainJobs();
-
-    expect(await ownerOf(stack, fileRefId)).toEqual({
-      entityType: "keepsake",
-      entityId: keepsakeId,
-      fieldName: "doc",
-    });
-  });
-
-  test("a system job cannot point the file at another tenant's soft-deleted record", async () => {
-    const { fileRefId, uploadId } = await uploadBoundFile(stack);
-    const foreignKeepsakeId = await createDeletedKeepsake(stack, users.foreignClerk);
-
-    const payload = { fileRefId, uploadId, contactId: foreignKeepsakeId, targetType: "keepsake" };
-    await dispatchRebind(payload);
-    await expect(stack.drainJobs()).rejects.toThrow(/rebind-as-system/);
-
-    expect(await boundTo(fileRefId)).toBe(uploadId);
-  });
-
-  test("another tenant's file is not found and stays where it is", async () => {
-    const { fileRefId, uploadId } = await uploadBoundFile(stack);
-    const foreignContactId = await createContact(stack, users.foreignClerk);
-
-    expect(
-      await rebindAs(stack, users.foreignClerk, {
-        fileRefId,
-        uploadId,
-        contactId: foreignContactId,
-      }),
-    ).toBe("not-found");
-    expect(await boundTo(fileRefId)).toBe(uploadId);
-  });
-
-  test("a caller who may not write the target is refused", async () => {
-    const { fileRefId, uploadId, contactId } = await uploadWithContact();
-
-    const notWritable = await stack.http.writeErr(
-      REBIND,
-      { fileRefId, uploadId, contactId },
-      users.uploadEditor,
-    );
-    expect(notWritable.code).toBe("access_denied");
-    expect(notWritable.message).toContain("contact.doc of");
-
-    expect(await boundTo(fileRefId)).toBe(uploadId);
-  });
-
-  test("a caller who may not read the file gets the answer of an unknown id, whatever owner it names", async () => {
-    const { fileRefId, uploadId, contactId } = await uploadWithContact();
-    const unknownId = crypto.randomUUID();
-
-    const unreadableAtSource = await rebindAs(stack, users.contactEditor, {
-      fileRefId,
-      uploadId,
-      contactId,
-    });
-    const unreadableElsewhere = await rebindAs(stack, users.contactEditor, {
-      fileRefId,
-      uploadId: crypto.randomUUID(),
-      contactId,
-    });
-    const unknown = await rebindAs(stack, users.contactEditor, {
-      fileRefId: unknownId,
-      uploadId,
-      contactId,
-    });
-
-    expect([unreadableAtSource, unreadableElsewhere]).toEqual([unknown, unknown]);
-    expect(unknown).toBe("not-found");
-    expect(await boundTo(fileRefId)).toBe(uploadId);
-  });
-
-  test("a target field the file does not fit is refused", async () => {
-    const { fileRefId, uploadId, contactId } = await uploadWithContact();
-
-    const refused = await stack.http.writeErr(
-      REBIND,
-      { fileRefId, uploadId, contactId, fieldName: "photo" },
-      users.clerk,
-    );
-    expect(refused.code).toBe("unprocessable");
-    expect(await boundTo(fileRefId)).toBe(uploadId);
-  });
-
-  test("of two parallel rebinds exactly one wins and the file points at the winner", async () => {
-    const { fileRefId, uploadId } = await uploadBoundFile(stack);
-    const contactIds = [await createContact(stack), await createContact(stack)] as const;
+  test("of two parallel moves one wins and the file points at the winner", async () => {
+    const { clerk, rebind } = await boundFile();
+    const targetIds = [rebind.targetId, await newContact(clerk)];
 
     const outcomes = await Promise.all(
-      contactIds.map((contactId) =>
-        rebindAs(stack, users.clerk, { fileRefId, uploadId, contactId }),
-      ),
+      targetIds.map((targetId) => rebound(clerk, { ...rebind, targetId })),
     );
 
-    expect(outcomes.filter((outcome) => outcome === "rebound")).toHaveLength(1);
-    expect(outcomes.find((outcome) => outcome !== "rebound")).toMatch(/^(moved|version-conflict)$/);
-    expect(await boundTo(fileRefId)).toBe(contactIds.at(outcomes.indexOf("rebound")));
+    const losers = outcomes.filter((outcome) => outcome !== "rebound");
+    expect(losers).toHaveLength(1);
+    expect(losers[0]).toMatch(/^(moved|version-conflict)$/);
+    const winner = targetIds[outcomes.indexOf("rebound")];
+    expect(await ownerOf(rebind)).toEqual(["contact", winner, "doc"]);
+  });
+});
+
+describe("a system job", () => {
+  async function deletedKeepsake(user: SessionUser): Promise<string> {
+    const id = await files.records("rebinding", "keepsake").create(user, { name: "Gone" });
+    await files.stack.http.writeOk("rebinding:write:keepsake:delete", { id }, user);
+    return id;
+  }
+
+  test("moves a file without the checks of a caller", async () => {
+    const { clerk, rebind } = await boundFile();
+    await reboundBySystem(clerk, rebind);
+    expect(await ownerOf(rebind)).toEqual(["contact", rebind.targetId, "doc"]);
+  });
+
+  test("may move it to a soft-deleted record of its tenant", async () => {
+    const { clerk, rebind } = await boundFile();
+    const targetId = await deletedKeepsake(clerk);
+    await reboundBySystem(clerk, { ...rebind, target: "keepsake", targetId });
+    expect(await ownerOf(rebind)).toEqual(["keepsake", targetId, "doc"]);
+  });
+
+  test("cannot move it to a missing record or to another tenant's", async () => {
+    const { clerk, rebind } = await boundFile();
+    const foreignId = await deletedKeepsake(newClerk());
+
+    const missing = { ...rebind, targetId: crypto.randomUUID() };
+    await expect(reboundBySystem(clerk, missing)).rejects.toThrow(/rebind-as-system/);
+    const foreign: Rebind = { ...rebind, target: "keepsake", targetId: foreignId };
+    await expect(reboundBySystem(clerk, foreign)).rejects.toThrow(/rebind-as-system/);
+
+    expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
+  });
+});
+
+describe("a file stays where it is", () => {
+  test.each([
+    ["may not write the target", ["UploadEditor"], "contact.doc of"],
+    ["may read but not write the source", ["UploadReader", "ContactEditor"], "source upload.file"],
+  ])("when the caller %s", async (_name, roles, message) => {
+    const { clerk, rebind } = await boundFile();
+
+    const refused = await files.stack.http.writeErr(REBIND, rebind, colleagueOf(clerk, roles));
+
+    expect(refused.code).toBe("access_denied");
+    expect(refused.message).toContain(message);
+    expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
+  });
+
+  test("when nobody can edit its source, until a system job moves it", async () => {
+    const { clerk, rebind } = await boundFile("inbox");
+
+    const refused = await files.stack.http.writeErr(REBIND, rebind, clerk);
+    expect(refused.code).toBe("access_denied");
+    expect(refused.message).toContain("source inbox.file");
+    expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
+
+    await reboundBySystem(clerk, rebind);
+    expect(await ownerOf(rebind)).toEqual(["contact", rebind.targetId, "doc"]);
+  });
+
+  test("when the caller cannot read it: the answer is that of an unknown id", async () => {
+    const { clerk, rebind } = await boundFile();
+    const contactEditor = colleagueOf(clerk, ["ContactEditor"]);
+    const foreignClerk = newClerk();
+    const foreignContact = await newContact(foreignClerk);
+
+    const unknown = { ...rebind, fileRefId: crypto.randomUUID() };
+    expect(await rebound(contactEditor, unknown)).toBe("not-found");
+    expect(await rebound(contactEditor, rebind)).toBe("not-found");
+    const wrongSource = { ...rebind, sourceId: crypto.randomUUID() };
+    expect(await rebound(contactEditor, wrongSource)).toBe("not-found");
+    const fromElsewhere = { ...rebind, targetId: foreignContact };
+    expect(await rebound(foreignClerk, fromElsewhere)).toBe("not-found");
+
+    expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
+  });
+
+  test("when it does not fit the target field", async () => {
+    const { clerk, rebind } = await boundFile();
+    const toPhoto = { ...rebind, fieldName: "photo" };
+    const refused = await files.stack.http.writeErr(REBIND, toPhoto, clerk);
+    expect(refused.code).toBe("unprocessable");
+    expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
+  });
+
+  test("when its source is archived while the move waits for the row", async () => {
+    const { clerk, rebind } = await boundFile();
+    const written = createBarrier({ expected: 2 });
+    const commit = Promise.withResolvers<void>();
+    archiveHold = { written: () => written.arrive(), committing: commit.promise };
+    const moveWaits = async () => {
+      const [waiting] = await executeRawQuery<{ count: number }>(
+        files.stack.db,
+        `SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND wait_event = 'transactionid'`,
+      );
+      return (waiting?.count ?? 0) > 0;
+    };
+
+    const archiving = uploads.update(clerk, rebind.sourceId, { isArchived: true });
+    await written.arrive();
+    const moving = files.stack.http.write(REBIND, rebind, clerk);
+    // Without the row lock the move would not see the uncommitted archiving and finish here.
+    try {
+      await waitFor(moveWaits, { delays: Array<number>(40).fill(50) });
+    } finally {
+      archiveHold = undefined;
+      commit.resolve();
+    }
+
+    await archiving;
+    expect(await outcomeOf(await moving)).toBe("409 record_locked");
+    expect(await ownerOf(rebind)).toEqual(sourceOf(rebind));
   });
 });

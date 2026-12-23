@@ -6,10 +6,16 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
   setupTestStackForSuite,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
 import { selectMany } from "../../db/query.ts";
-import { createTextField, type FeatureDefinition, type SessionUser } from "../../engine/index.ts";
+import {
+  createTextField,
+  type FeatureDefinition,
+  type SessionUser,
+  type TenantId,
+} from "../../engine/index.ts";
 import { createFilesFeature, type FilesFeatureOptions } from "../feature.ts";
 import {
   createInMemoryFileProvider,
@@ -54,6 +60,38 @@ export const pdfFile = (name = "doc.pdf", content: Uint8Array | string = PDF_TEX
 /** What `stored` answers for a tenant whose uploads were all refused. */
 export const NOTHING_STORED = { rowIds: [], keys: [], ledgerKeys: [] };
 
+/** A `provider` whose storage refuses to delete the keys in `undeletable`. */
+export function storageWithOutages() {
+  const undeletable = new Set<string>();
+  const provider = (storage: InMemoryFileProvider): FileStorageProvider => ({
+    ...storage,
+    delete: async (key) => {
+      if (undeletable.has(key)) throw new Error("simulated storage outage");
+      await storage.delete(key);
+    },
+  });
+  return { undeletable, provider };
+}
+
+/** The `jobs` option for jobs that run per tenant: they visit every tenant opened with `userOf`. */
+export function tenantsWithJobs() {
+  const tenantIds: TenantId[] = [];
+  return {
+    jobs: {
+      consumerLane: "worker" as const,
+      scheduleCronJobs: false,
+      getActiveTenantIds: async () => [...tenantIds],
+    },
+    userOf(roles: readonly string[] = ["Admin"]): SessionUser {
+      const user = userOfNewTenant(roles);
+      tenantIds.push(user.tenantId);
+      return user;
+    },
+  };
+}
+
+type StoredFileRef = FileRef & { readonly isDeleted: boolean; readonly claimHash: string | null };
+
 type RequestOptions = Pick<RequestInit, "method" | "body"> & { headers?: Record<string, string> };
 
 type FilesStageOptions = Omit<TestStackOptions, "features" | "files"> & {
@@ -95,12 +133,17 @@ export function filesStage({
     user: SessionUser | undefined,
     file: File | undefined,
     fields: Record<string, string> = {},
+    headers: Record<string, string> = {},
   ): Promise<Response> {
     const formData = new FormData();
     for (const [name, value] of Object.entries(fields)) formData.append(name, value);
     if (file) formData.append("file", file);
     const { body, contentType } = await buildMultipartBody(formData);
-    return request(user, "", { method: "POST", headers: { "Content-Type": contentType }, body });
+    return request(user, "", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": contentType },
+      body,
+    });
   }
 
   return {
@@ -122,6 +165,18 @@ export function filesStage({
       return (await this.uploaded(user, file, fields)).id;
     },
 
+    /** An upload without a session that must succeed: `handle` carries the claim on the file. */
+    async uploadedAnonymously(
+      file: File,
+      fields: Record<string, string>,
+      headers?: Record<string, string>,
+    ) {
+      const response = await post(undefined, file, fields, headers);
+      expect(response.status).toBe(201);
+      const body: { id: string; handle: string } = await response.json();
+      return body;
+    },
+
     /** The status each user gets for `path`. */
     async statuses(path: string, ...users: SessionUser[]): Promise<number[]> {
       const statuses: number[] = [];
@@ -129,8 +184,8 @@ export function filesStage({
       return statuses;
     },
 
-    async fileRow(id: string): Promise<FileRef | undefined> {
-      return (await selectMany<FileRef>(stack.db, fileRefsTable, { id }))[0];
+    async fileRow(id: string): Promise<StoredFileRef | undefined> {
+      return (await selectMany<StoredFileRef>(stack.db, fileRefsTable, { id }))[0];
     },
 
     /** Everything uploads left behind in the user's tenant. */
