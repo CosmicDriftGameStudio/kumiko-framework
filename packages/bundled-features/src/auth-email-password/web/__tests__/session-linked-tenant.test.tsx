@@ -7,7 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-renderer";
 import { readActiveTenantId } from "@cosmicdrift/kumiko-renderer/live";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect } from "react";
 import {
   type MfaSetupComponentProps,
@@ -169,6 +169,8 @@ describe("a link from a mail into another administration asks before it switches
   });
 
   afterEach(() => {
+    // The preload's cleanup runs after this hook: an App effect flushed by that unmount would hit the real fetch.
+    cleanup();
     clearCsrfCookie();
     globalThis.fetch = originalFetch;
     window.location.reload = originalReload;
