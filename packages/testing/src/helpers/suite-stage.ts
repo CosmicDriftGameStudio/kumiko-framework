@@ -7,11 +7,17 @@ import {
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { type DbRunner, selectMany, type WhereObject } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, WriteHandlerDef } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import {
+  eventsTable,
+  runSeedWritesAt,
+  SEED_MODE_ENV,
+} from "@cosmicdrift/kumiko-framework/event-store";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-framework/internal/testing";
+import type { JobMeta } from "@cosmicdrift/kumiko-framework/jobs";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import type * as z from "zod";
 import { resetEventStore, type TestStack } from "../stack/index.ts";
+import { withEnv } from "./with-env.ts";
 
 // Above the numbers tests pick by hand for testTenantId.
 let lastTenantNumber = 500_000;
@@ -79,6 +85,26 @@ export function storedEvents(
   return selectMany<StoredTestEvent>(db, eventsTable, where, {
     orderBy: { col: "id", direction: "asc" },
   });
+}
+
+/** Starts a job of a stack set up with `jobs` and waits until it and everything it triggered is done. */
+export async function runJob(
+  stack: TestStack,
+  name: string,
+  payload: Record<string, unknown> = {},
+  meta?: JobMeta,
+): Promise<void> {
+  if (!stack.jobRunner) throw new Error(`"${name}" needs a stack set up with the jobs option`);
+  await stack.jobRunner.dispatch(name, payload, meta);
+  await stack.drainJobs();
+}
+
+/**
+ * Runs `write` as if at `instant`: its events are stored with that date. Await each call before the
+ * next one, the seed mode it switches on meanwhile is process-wide.
+ */
+export function writtenAt<T>(instant: Temporal.Instant, write: () => Promise<T>): Promise<T> {
+  return withEnv({ [SEED_MODE_ENV]: "1" }, () => runSeedWritesAt(instant, write));
 }
 
 /** Empties the event store and every projection and store table before each test. For suites that count rows; others use `userOfNewTenant`. */

@@ -1,7 +1,4 @@
-// Opt-in live IMAP test against greenmail:
-//   docker run -d --name cdgs-greenmail -p 3025:3025 -p 3143:3143 \
-//     -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.users=testuser:testpass@example.com" \
-//     greenmail/standalone:2.1.0
+// Opt-in live IMAP test against greenmail (see mail-stage.ts).
 //
 // Runs ONLY when the server is reachable (top-level probe); otherwise all
 // tests are visibly skipped instead of failing. Verifies fetch backfill and
@@ -13,9 +10,9 @@
 // SecretsContext. The full dispatcher path is covered in
 // inbound-mail-foundation.integration.test.ts.
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { createSecret } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTransport } from "nodemailer";
+import { describe, expect, test } from "bun:test";
+import { createSecret, type SecretsContext } from "@cosmicdrift/kumiko-framework/secrets";
+import { withEnvForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
 import { describeInboundMailProviderContract } from "../../inbound-mail-foundation/__tests__/inbound-mail-provider-contract.ts";
 import {
@@ -26,42 +23,25 @@ import {
 } from "../../inbound-mail-foundation/index.ts";
 import { imapInboundMailPlugin } from "../feature.ts";
 import { greenmailAvailable } from "./greenmail-availability.ts";
+import {
+  ADDRESS,
+  IMAP_PORT,
+  LIVE_HOST,
+  MAIL_USER,
+  PASSWORD,
+  plainCredential,
+  sendTestMail,
+} from "./mail-stage.ts";
 
-const HOST = process.env["IMAP_LIVE_HOST"] ?? "127.0.0.1";
-const IMAP_PORT = Number(process.env["IMAP_LIVE_PORT"] ?? 3143);
-const SMTP_PORT = Number(process.env["IMAP_LIVE_SMTP_PORT"] ?? 3025);
-const USER = "testuser";
-const PASSWORD = "testpass";
-const ADDRESS = "testuser@example.com";
+// greenmail runs on a loopback address, which the host policy refuses for a tenant's server.
+withEnvForSuite({ [MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR]: LIVE_HOST });
 
-// greenmail is a local test server, not tenant-supplied — needs the
-// operator escape hatch since HOST is a private/loopback address.
-const originalAllowedPrivateHostsEnv = process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR];
-process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR] = HOST;
-afterAll(() => {
-  if (originalAllowedPrivateHostsEnv === undefined) {
-    delete process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR];
-  } else {
-    process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR] = originalAllowedPrivateHostsEnv;
-  }
-});
-
-const available = await greenmailAvailable("imap-live", [{ host: HOST, port: IMAP_PORT }]);
-const liveTest = available ? test : test.skip;
-
-function credentialDoc(password: string): string {
-  return JSON.stringify({
-    host: HOST,
-    port: IMAP_PORT,
-    secure: false,
-    user: USER,
-    password,
-  });
-}
+const available = await greenmailAvailable("imap-live", [{ host: LIVE_HOST, port: IMAP_PORT }]);
 
 /** Minimal SecretsContext for the provider contract ctx; it supplies the
- *  credential document from a Map instead of the database. */
-function ctxWithCredentials(doc: string): InboundMailContext {
+ *  credential document without the database. */
+function ctxWithPassword(password: string): InboundMailContext {
+  const doc = JSON.stringify(plainCredential(MAIL_USER, password));
   return {
     // Worker identity used for secret-read auditing (requireSecretsContext).
     auditUserId: "imap-live-test",
@@ -70,7 +50,7 @@ function ctxWithCredentials(doc: string): InboundMailContext {
       has: async () => true,
       set: async () => {},
       delete: async () => {},
-    } as unknown as import("@cosmicdrift/kumiko-framework/secrets").SecretsContext, // @cast-boundary test-double; only get()/has() are read
+    } as unknown as SecretsContext, // @cast-boundary test-double; only get()/has() are read
   };
 }
 
@@ -86,110 +66,80 @@ const account: MailAccountRecord = {
   watchState: "idle",
 };
 
-async function sendTestMail(subject: string, text: string): Promise<void> {
-  const transport = createTransport({ host: HOST, port: SMTP_PORT, secure: false });
-  await transport.sendMail({
-    from: "Sender <sender@example.com>",
-    to: ADDRESS,
-    subject,
-    text,
+describe.skipIf(!available)("imap-live: real server (greenmail)", () => {
+  test("verify accepts the login, a wrong password is an InboundAuthError", async () => {
+    await imapInboundMailPlugin.verify(ctxWithPassword(PASSWORD), account);
+
+    const refusal = await imapInboundMailPlugin.verify(ctxWithPassword("wrong-pass"), account).then(
+      () => "accepted",
+      (error: unknown) => error,
+    );
+    expect(isInboundAuthError(refusal)).toBe(true);
   });
-  transport.close();
-}
 
-describe("imap-live — echter Server (greenmail)", () => {
-  liveTest(
-    "verify: korrekte Credentials ok, falsches Passwort → InboundAuthError",
-    async () => {
-      await imapInboundMailPlugin.verify(ctxWithCredentials(credentialDoc(PASSWORD)), account);
+  test("fetch backfills the mail, the cursor then brings nothing new", async () => {
+    const ctx = ctxWithPassword(PASSWORD);
+    const subject = `backfill-${crypto.randomUUID()}`;
+    await sendTestMail(subject, "Hallo aus dem Live-Test");
 
-      try {
-        await imapInboundMailPlugin.verify(
-          ctxWithCredentials(credentialDoc("wrong-pass")),
-          account,
-        );
-        throw new Error("expected verify to throw");
-      } catch (e) {
-        expect(isInboundAuthError(e)).toBe(true);
-      }
-    },
-    20_000,
-  );
+    const first = await imapInboundMailPlugin.fetch(ctx, account, null, {
+      backfillWindowDays: 1,
+      maxMessages: 50,
+    });
+    const match = first.messages.find((m) => m.subject === subject);
+    expect(match).toBeDefined();
+    expect(match?.from).toContain("sender@example.com");
+    expect(match?.snippet).toContain("Hallo aus dem Live-Test");
+    expect(match?.rawMime).not.toBeNull();
+    expect(typeof first.nextCursor["uidValidity"]).toBe("string");
+    expect(typeof first.nextCursor["lastUid"]).toBe("number");
 
-  liveTest(
-    "fetch: Backfill liefert die Mail, inkrementeller Cursor liefert danach nichts Neues",
-    async () => {
-      const ctx = ctxWithCredentials(credentialDoc(PASSWORD));
-      const subject = `backfill-${crypto.randomUUID()}`;
-      await sendTestMail(subject, "Hallo aus dem Live-Test");
+    // Incremental from the cursor: nothing new.
+    const second = await imapInboundMailPlugin.fetch(ctx, account, first.nextCursor, {
+      backfillWindowDays: 1,
+      maxMessages: 50,
+    });
+    expect(second.messages).toHaveLength(0);
+    expect(second.nextCursor["lastUid"]).toBe(first.nextCursor["lastUid"]);
+  });
 
-      const first = await imapInboundMailPlugin.fetch(ctx, account, null, {
-        backfillWindowDays: 1,
-        maxMessages: 50,
-      });
-      const match = first.messages.find((m) => m.subject === subject);
-      expect(match).toBeDefined();
-      expect(match?.from).toContain("sender@example.com");
-      expect(match?.snippet).toContain("Hallo aus dem Live-Test");
-      expect(match?.rawMime).not.toBeNull();
-      expect(typeof first.nextCursor["uidValidity"]).toBe("string");
-      expect(typeof first.nextCursor["lastUid"]).toBe("number");
+  test("watch (IDLE) pushes a new mail in under 5 s", async () => {
+    const ctx = ctxWithPassword(PASSWORD);
+    const subject = `idle-${crypto.randomUUID()}`;
 
-      // Inkrementell ab Cursor: nichts Neues.
-      const second = await imapInboundMailPlugin.fetch(ctx, account, first.nextCursor, {
-        backfillWindowDays: 1,
-        maxMessages: 50,
-      });
-      expect(second.messages).toHaveLength(0);
-      expect(second.nextCursor["lastUid"]).toBe(first.nextCursor["lastUid"]);
-    },
-    30_000,
-  );
-
-  liveTest(
-    "watch (IDLE): neue Mail wird in < 5 s gepusht",
-    async () => {
-      const ctx = ctxWithCredentials(credentialDoc(PASSWORD));
-      const subject = `idle-${crypto.randomUUID()}`;
-
-      const pushed = new Promise<readonly RawInboundMessage[]>((resolve, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error("IDLE push not received within 5s")),
-          5_000,
-        );
-        void imapInboundMailPlugin
-          .watch?.(ctx, account, {
-            onMessages: async (msgs) => {
-              if (msgs.some((m) => m.subject === subject)) {
-                clearTimeout(timer);
-                resolve(msgs);
-              }
-            },
-            onError: (err) => {
+    const pushed = new Promise<readonly RawInboundMessage[]>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("IDLE push not received within 5s")), 5_000);
+      void imapInboundMailPlugin
+        .watch?.(ctx, account, {
+          onMessages: async (msgs) => {
+            if (msgs.some((m) => m.subject === subject)) {
               clearTimeout(timer);
-              reject(err instanceof Error ? err : new Error(String(err)));
-            },
-          })
-          .then((stop) => {
-            // Send the message only after the IDLE connection has been established.
-            void sendTestMail(subject, "IDLE push").catch(reject);
-            // Stop the watcher when the pushed promise settles to clean it up.
-            void pushed.finally(() => void stop().catch(() => {}));
-          }, reject);
-      });
+              resolve(msgs);
+            }
+          },
+          onError: (err) => {
+            clearTimeout(timer);
+            reject(err instanceof Error ? err : new Error(String(err)));
+          },
+        })
+        .then((stop) => {
+          // Send the message only after the IDLE connection has been established.
+          void sendTestMail(subject, "IDLE push").catch(reject);
+          // Stop the watcher when the pushed promise settles to clean it up.
+          void pushed.finally(() => void stop().catch(() => {}));
+        }, reject);
+    });
 
-      const msgs = await pushed;
-      expect(msgs.some((m) => m.subject === subject)).toBe(true);
-    },
-    20_000,
-  );
+    const msgs = await pushed;
+    expect(msgs.some((m) => m.subject === subject)).toBe(true);
+  });
 });
 
 describeInboundMailProviderContract(
   "imap (greenmail)",
   () => ({
     plugin: imapInboundMailPlugin,
-    ctx: ctxWithCredentials(credentialDoc(PASSWORD)),
+    ctx: ctxWithPassword(PASSWORD),
     account,
     seed: (subject) => sendTestMail(subject, "contract seed"),
   }),

@@ -1,244 +1,140 @@
-// KEK-rotation job. Proves two things:
-//
-//   1. The job actually rewraps totpSecret onto the current KEK version.
-//   2. Advisor-flagged trap: rotation must not just touch the live
-//      projection — a FULL PROJECTION REBUILD after rotation must still
-//      decrypt correctly. Events store CIPHERTEXT ("the immutable log
-//      never sees plaintext, replay reproduces the row byte-identically"),
-//      so a rebuild replays events in order and lands on the LATEST event's
-//      ciphertext. That's only true if the rotation job goes through
-//      executor.update() (which appends a real event) instead of a raw
-//      UPDATE on the projection table — this test is the regression guard
-//      for that specific design choice.
-
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   asRawClient,
-  configureEntityFieldEncryption,
   createEventStoreExecutor,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, type JobContext } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createSystemUser,
+  type JobContext,
+  type SessionUser,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import {
   createEnvelopeCipher,
   createEnvMasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createMutableMasterKeyProvider,
-  setupTestStackForSuite,
+  emptyStackBeforeEachTest,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { base32Decode } from "../base32.ts";
-import { createAuthMfaFeature } from "../feature.ts";
 import { mfaReencryptJob } from "../handlers/reencrypt.job.ts";
 import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
 import { currentTotpCode } from "../totp.ts";
-import { AuthMfaHandlers } from "../web/constants.ts";
+import { mfaStackForSuite } from "./mfa-stage.ts";
 
-const SETUP_TOKEN_SECRET = "test-setup-token-secret-do-not-use-in-prod";
-const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
-
-const v1Key = randomBytes(32).toString("base64");
-const v2Key = randomBytes(32).toString("base64");
-const keyring = (currentVersion: "1" | "2") =>
-  createEnvMasterKeyProvider({
-    env: {
-      KUMIKO_SECRETS_MASTER_KEY_V1: v1Key,
-      KUMIKO_SECRETS_MASTER_KEY_V2: v2Key,
-      KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: currentVersion,
-    },
-  });
-const mutableProvider = createMutableMasterKeyProvider(keyring("1"));
-
-const stack = setupTestStackForSuite(() => {
-  const cipher = createEnvelopeCipher(mutableProvider, {});
-  configureEntityFieldEncryption(cipher);
-  const resolver = createConfigResolver({ cipher });
-
-  return {
-    features: [
-      ...identityFeatures(),
-      createAuthMfaFeature({
-        setupTokenSecret: SETUP_TOKEN_SECRET,
-        issuer: "Kumiko Test",
-        challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
-      }),
-    ],
-    masterKeyProvider: mutableProvider,
-    extraContext: { configResolver: resolver, configEncryption: cipher },
-  };
-});
-
-type RawUserMfaRow = {
-  id: string;
-  userId: string;
-  totpSecret: string;
-  recoveryCodes: string;
-  version: number;
+const masterKeys = {
+  KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
+  KUMIKO_SECRETS_MASTER_KEY_V2: randomBytes(32).toString("base64"),
 };
+const providerOn = (version: "1" | "2") =>
+  createEnvMasterKeyProvider({
+    env: { ...masterKeys, KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: version },
+  });
+const masterKeyProvider = createMutableMasterKeyProvider(providerOn("1"));
 
-async function readRawRow(userId: string): Promise<RawUserMfaRow> {
-  const rows = await selectMany<RawUserMfaRow>(stack.db, userMfaTable, { userId });
-  const row = rows[0];
+const { stack, enrollTotp, disable } = mfaStackForSuite({
+  masterKeyProvider,
+  cipher: createEnvelopeCipher(masterKeyProvider, {}),
+});
+emptyStackBeforeEachTest(stack);
+beforeEach(() => masterKeyProvider.replace(providerOn("1")));
+
+type StoredFactor = { id: string; totpSecret: string; recoveryCodes: string };
+
+async function storedFactor({ id: userId }: SessionUser): Promise<StoredFactor> {
+  const [row] = await selectMany<StoredFactor>(stack.db, userMfaTable, { userId });
   if (!row) throw new Error(`no user-mfa row for ${userId}`);
   return row;
 }
+const kekVersion = async (user: SessionUser): Promise<unknown> =>
+  JSON.parse((await storedFactor(user)).totpSecret).kekVersion;
 
-const noopLog = {
-  info: (_msg: string) => {},
-  warn: (_msg: string) => {},
-  error: () => {},
-  debug: () => {},
-  child: () => noopLog,
-};
-
-function recordingLog() {
+/** Runs the job and returns what it logged. */
+async function runJob(payload: Parameters<typeof mfaReencryptJob>[0] = {}) {
   const info: string[] = [];
   const warn: string[] = [];
-  const log: typeof noopLog = {
-    ...noopLog,
-    info: (msg) => void info.push(msg),
-    warn: (msg) => void warn.push(msg),
+  const log = {
+    info: (message: string) => void info.push(message),
+    warn: (message: string) => void warn.push(message),
+    error: () => {},
+    debug: () => {},
     child: () => log,
   };
-  return { log, info, warn };
-}
-
-function jobCtx(log: typeof noopLog = noopLog): JobContext {
-  return {
+  const context = {
     db: stack.db,
     registry: stack.registry,
-    services: { masterKeyProvider: mutableProvider, extensions: {} },
+    services: { masterKeyProvider, extensions: {} },
     lifecycle: {},
     obs: { log },
   } as unknown as JobContext; // @cast-boundary test-seam — job only reads db/registry/masterKeyProvider/log
+  await mfaReencryptJob(payload, context, stack.db);
+  const summary = info.find((line) => line.includes("[auth-mfa:reencrypt] complete:")) ?? "";
+  return { warn, result: JSON.parse(summary.slice(summary.indexOf("{"))) };
 }
 
-async function enableMfaFor(idSeed: number) {
-  const user = createTestUser({ id: idSeed, roles: ["User"] });
-  const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-    AuthMfaHandlers.enableStart,
-    { accountLabel: `user-${idSeed}@example.com` },
-    user,
-  );
-  const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-  const secret = base32Decode(secretParam);
-  await stack.http.writeOk(
-    AuthMfaHandlers.enableConfirm,
-    { setupToken: start.setupToken, code: currentTotpCode(secret) },
-    user,
-  );
-  return { user, secret };
-}
+describe("auth-mfa key rotation job", () => {
+  // The events hold ciphertext: a rotation that only touched the row would be undone by a rebuild.
+  test("rewraps the secret onto the current key and survives a full rebuild", async () => {
+    const user = userOfNewTenant();
+    const { secret } = await enrollTotp(user);
+    expect(await kekVersion(user)).toBe(1);
 
-async function totpKekVersion(userId: string): Promise<unknown> {
-  return JSON.parse((await readRawRow(userId)).totpSecret).kekVersion;
-}
+    masterKeyProvider.replace(providerOn("2"));
+    await runJob();
+    expect(await kekVersion(user)).toBe(2);
 
-describe("auth-mfa KEK-rotation job", () => {
-  test("rotation rewraps totpSecret onto the current KEK and survives a full rebuild", async () => {
-    const { user, secret } = await enableMfaFor(1);
-    expect(await totpKekVersion(user.id)).toBe(1);
+    const { db, registry } = stack;
+    await rebuildProjection("auth-mfa:projection:user-mfa-entity", { db, registry });
+    expect(await kekVersion(user)).toBe(2);
 
-    // Ops added master key version 2 and flipped CURRENT, without a restart.
-    mutableProvider.replace(keyring("2"));
-    await mfaReencryptJob({}, jobCtx(), stack.db);
-    expect(await totpKekVersion(user.id)).toBe(2);
-
-    // A rebuild replays every event and must not resurrect the V1 wrap of enable-confirm.
-    await rebuildProjection("auth-mfa:projection:user-mfa-entity", {
-      db: stack.db,
-      registry: stack.registry,
-    });
-    expect(await totpKekVersion(user.id)).toBe(2);
-
-    // Decrypt-level proof: disable() decrypts totpSecret to check the code, so a wrong key
-    // would surface here instead of passing silently.
-    await stack.http.writeOk(AuthMfaHandlers.disable, { code: currentTotpCode(secret) }, user);
-  });
-});
-
-const GARBAGE = "not-a-stored-envelope";
-
-// Enrols under V1 (the row is "current", nothing to rotate), overwrites one column with garbage
-// and runs the job with a capturing log.
-async function runJobOnCorruptedRow(idSeed: number, column: "totp_secret" | "recovery_codes") {
-  mutableProvider.replace(keyring("1"));
-  const { user } = await enableMfaFor(idSeed);
-  const beforeRow = await readRawRow(user.id);
-  await asRawClient(stack.db).unsafe(`UPDATE read_user_mfa SET ${column} = $1 WHERE id = $2`, [
-    GARBAGE,
-    beforeRow.id,
-  ]);
-
-  const { log, info, warn } = recordingLog();
-  await mfaReencryptJob({}, jobCtx(log), stack.db);
-
-  const completeLine = info.find((line) => line.includes("[auth-mfa:reencrypt] complete:"));
-  if (!completeLine) throw new Error("job did not log a completion summary");
-  const result = JSON.parse(completeLine.slice(completeLine.indexOf("{"))) as {
-    migrated: number;
-    failed: number;
-    alreadyCurrent: number;
-  };
-  return { result, warn, afterRow: await readRawRow(user.id) };
-}
-
-describe("auth-mfa KEK-rotation job — unrecognized values are not silently skipped", () => {
-  test("a non-envelope totpSecret is counted failed and left untouched", async () => {
-    const { result, warn, afterRow } = await runJobOnCorruptedRow(2, "totp_secret");
-
-    expect(result.migrated).toBe(0);
-    expect(result.failed).toBe(1);
-    expect(result.alreadyCurrent).toBe(0);
-    expect(warn.find((line) => line.includes("not a current-cipher envelope"))).toBeDefined();
-    expect(afterRow.totpSecret).toBe(GARBAGE);
+    // Checking the code decrypts the secret, so a wrong key would surface here.
+    expect(await disable(user, currentTotpCode(secret))).not.toBeString();
   });
 
-  test("a non-envelope recoveryCodes is counted failed and left untouched", async () => {
-    const { result, afterRow } = await runJobOnCorruptedRow(3, "recovery_codes");
+  test.each([
+    ["totp_secret", "totpSecret"],
+    ["recovery_codes", "recoveryCodes"],
+  ] as const)("a %s that is no envelope counts as failed and stays", async (column, field) => {
+    const user = userOfNewTenant();
+    await enrollTotp(user);
+    const { id } = await storedFactor(user);
+    const garbage = "not-a-stored-envelope";
+    await asRawClient(stack.db).unsafe(`UPDATE read_user_mfa SET ${column} = $1 WHERE id = $2`, [
+      garbage,
+      id,
+    ]);
 
-    expect(result.migrated).toBe(0);
-    expect(result.failed).toBeGreaterThanOrEqual(1);
-    expect(result.alreadyCurrent).toBe(0);
-    expect(afterRow.recoveryCodes).toBe(GARBAGE);
+    const { result, warn } = await runJob();
+    expect(result).toMatchObject({ migrated: 0, failed: 1, alreadyCurrent: 0 });
+    expect(warn.join("\n")).toContain("not a current-cipher envelope");
+    expect((await storedFactor(user))[field]).toBe(garbage);
   });
-});
 
-describe("auth-mfa KEK-rotation job — keyset paging", () => {
   test("a batch size smaller than the row count still rotates every enrollment", async () => {
-    mutableProvider.replace(keyring("1"));
-    const first = await enableMfaFor(4);
-    const second = await enableMfaFor(5);
-
-    mutableProvider.replace(keyring("2"));
-    // maxFailures is generous: the shared stack still holds the garbage rows of the tests above.
-    await mfaReencryptJob({ batchSize: 1, maxFailures: 100 }, jobCtx(), stack.db);
-
-    for (const { user } of [first, second]) {
-      expect(await totpKekVersion(user.id)).toBe(2);
-    }
+    const users = [userOfNewTenant(), userOfNewTenant()];
+    for (const user of users) await enrollTotp(user);
+    masterKeyProvider.replace(providerOn("2"));
+    await runJob({ batchSize: 1 });
+    expect(await Promise.all(users.map(kekVersion))).toEqual([2, 2]);
   });
 });
 
-describe("auth-mfa KEK-rotation job meets a write in flight", () => {
+describe("a write that lands while the job runs", () => {
   const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
     entityName: "user-mfa",
   });
 
-  // The parallel write lands when the job wraps the first new envelope, so after it read the row.
-  async function rotateWhileWriting(idSeed: number, changes?: Record<string, string>) {
-    mutableProvider.replace(keyring("1"));
-    const { user } = await enableMfaFor(idSeed);
-    const before = await readRawRow(user.id);
-    const provider = keyring("2");
+  // Lands when the job wraps the first new envelope, so after it read the row.
+  async function rotateWhileWriting(user: SessionUser, changes?: Record<string, string>) {
+    await enrollTotp(user);
+    const { id } = await storedFactor(user);
+    const provider = providerOn("2");
     let interrupted = false;
-    mutableProvider.replace({
+    masterKeyProvider.replace({
       ...provider,
       wrapDek: async (dek, scope) => {
         if (!interrupted) {
@@ -251,48 +147,41 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
             reason: "test writes an enrollment while the rotation runs",
           });
           const written = changes
-            ? await executor.update({ id: before.id, changes }, actor, db, {
-                skipOptimisticLock: true,
-              })
-            : await executor.delete({ id: before.id }, actor, db);
+            ? await executor.update({ id, changes }, actor, db, { skipOptimisticLock: true })
+            : await executor.delete({ id }, actor, db);
           if (!written.isSuccess) throw new Error(`parallel write failed: ${written.error.code}`);
         }
         return provider.wrapDek(dek, scope);
       },
     });
-    const { log, warn } = recordingLog();
-    // maxFailures is generous: the shared stack still holds the garbage rows of the tests above.
-    await mfaReencryptJob({ maxFailures: 100 }, jobCtx(log), stack.db);
+    const run = await runJob();
     expect(interrupted).toBe(true);
-    return {
-      rowWarnings: warn.filter((line) => line.includes(before.id)),
-      readAfter: () => readRawRow(user.id),
-    };
+    return { id, ...run };
   }
 
-  test("an enrollment deleted meanwhile is no failure", async () => {
-    expect((await rotateWhileWriting(8)).rowWarnings).toEqual([]);
+  test("is no failure when it deletes the enrollment", async () => {
+    const { result, warn } = await rotateWhileWriting(userOfNewTenant());
+    expect(result).toMatchObject({ migrated: 0, failed: 0, stoppedReason: "done" });
+    expect(warn).toEqual([]);
   });
 
-  test("an enrollment the parallel write moved completely is no failure", async () => {
-    const { rowWarnings, readAfter } = await rotateWhileWriting(6, {
-      totpSecret: "fresh-secret",
-      recoveryCodes: "fresh-codes",
-    });
-    const after = await readAfter();
-
-    expect(JSON.parse(after.totpSecret).kekVersion).toBe(2);
-    expect(JSON.parse(after.recoveryCodes).kekVersion).toBe(2);
-    expect(rowWarnings).toEqual([]);
+  test("is no failure when it moves the whole enrollment to the current key", async () => {
+    const user = userOfNewTenant();
+    const fresh = { totpSecret: "fresh-secret", recoveryCodes: "fresh-codes" };
+    const { result, warn } = await rotateWhileWriting(user, fresh);
+    expect(result).toMatchObject({ migrated: 0, failed: 0, alreadyCurrent: 1 });
+    expect(warn).toEqual([]);
+    const { totpSecret, recoveryCodes } = await storedFactor(user);
+    expect([totpSecret, recoveryCodes].map((value) => JSON.parse(value).kekVersion)).toEqual([
+      2, 2,
+    ]);
   });
 
-  test("new recovery codes do not hide a TOTP secret that is still under the old key", async () => {
-    const { rowWarnings, readAfter } = await rotateWhileWriting(7, {
-      recoveryCodes: "fresh-codes",
-    });
-    const after = await readAfter();
-
-    expect(JSON.parse(after.totpSecret).kekVersion).toBe(1);
-    expect(rowWarnings).toEqual([`[auth-mfa:reencrypt] executor rejected row ${after.id}`]);
+  test("counts as failed when only the recovery codes left the old key", async () => {
+    const user = userOfNewTenant();
+    const { id, result, warn } = await rotateWhileWriting(user, { recoveryCodes: "fresh-codes" });
+    expect(result).toMatchObject({ migrated: 0, failed: 1, alreadyCurrent: 0 });
+    expect(warn).toEqual([`[auth-mfa:reencrypt] executor rejected row ${id}`]);
+    expect(await kekVersion(user)).toBe(1);
   });
 });

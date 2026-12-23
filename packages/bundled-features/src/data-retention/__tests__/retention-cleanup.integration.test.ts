@@ -1,461 +1,259 @@
-// Retention cleanup against real Postgres.
-//
-// Verifies not only that "old rows" are removed, but especially the negative
-// cases where data-loss bugs hide:
-//   - Rows WITHIN the retention period remain
-//   - Rows belonging to ANOTHER tenant remain (perTenant scope)
-//   - An entity WITHOUT a policy remains untouched
-//   - A policy with a nonexistent reference column is skipped instead of causing
-//     a mass delete
-//
-// Also covers the createdAt→insertedAt alias (the boot validator allows
-// "createdAt", but the column is named inserted_at) and both active strategies
-// (batched hardDelete, softDelete).
-
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
-import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
-import type { JobContext } from "@cosmicdrift/kumiko-framework/engine";
+import { describe, expect, test } from "bun:test";
+import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
-  bridgeStub,
   createEntity,
   createTextField,
   defineFeature,
+  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
+import { createInMemorySearchAdapter } from "@cosmicdrift/kumiko-framework/search";
+import { deleteRows } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  seedRowViaEventStore,
-  setupTestStackForSuite,
-  waitFor,
-  withEnv,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { createDataRetentionFeature } from "../feature.ts";
-import { runRetentionCleanup } from "../run-retention-cleanup.ts";
+  ANONYMIZED,
+  anonymized,
+  businessText,
+  EXPIRED,
+  FRESH,
+  keptFor30Days,
+  now,
+  retentionSuite,
+  skipsOf,
+} from "./retention-stage.ts";
 
-// hardDelete, default-reference (createdAt → alias insertedAt → Spalte inserted_at).
-const widgetEntity = createEntity({
-  name: "c7-widget",
-  table: "read_c7_widget",
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "is_business_data" }),
-  },
-  // Retention runs as the framework system user: a locked row must still be hard-deleted.
-  lockedWhen: { field: "label", eq: "expired-t1" },
-  retention: { keepFor: "30d", strategy: "hardDelete" },
+// A row whose label is "expired" is locked: the sweep runs as system user and must still reach it.
+const lockedWhen = { field: "label", eq: "expired" };
+const label = businessText();
+
+const hardEntity = keptFor30Days("c7-hard", "hardDelete", { label }, { lockedWhen });
+const softEntity = keptFor30Days(
+  "c7-soft",
+  "softDelete",
+  { label },
+  { lockedWhen, softDelete: true },
+);
+const plainEntity = createEntity({ name: "c7-plain", table: "read_c7_plain", fields: { label } });
+// The boot allows "lastSeenAt" on every entity, but this one has no such column.
+const staleEntity = keptFor30Days("c7-stale", "hardDelete", { label }, { reference: "lastSeenAt" });
+const heldEntity = keptFor30Days("c7-held", "blockDelete", { label: anonymized(label) });
+const anonEntity = keptFor30Days(
+  "c7-anon",
+  "anonymize",
+  { label: anonymized(label), note: businessText() },
+  { lockedWhen: { field: "note", eq: "business-note" } },
+);
+const bareEntity = keptFor30Days("c7-bare", "anonymize", { label });
+const bareHoldEntity = keptFor30Days("c7-barehold", "blockDelete", { label });
+const personalHoldEntity = keptFor30Days("c7-personalhold", "blockDelete", {
+  label: createTextField({ personal: "self", find: "none", default: "" }),
+});
+// A subject reference cannot carry anonymize, the user-data forget hook cuts it.
+const subjectRefHoldEntity = keptFor30Days("c7-holdsubjectref", "blockDelete", {
+  label: createTextField({ personal: "ref" }),
 });
 
-// softDelete strategy → sets is_deleted/deleted_at (the entity uses softDelete).
-const gadgetEntity = createEntity({
-  name: "c7-gadget",
-  table: "read_c7_gadget",
-  softDelete: true,
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "is_business_data" }),
-  },
-  // A locked row (label "expired") must still be soft-deleted by the system user.
-  lockedWhen: { field: "label", eq: "expired" },
-  retention: { keepFor: "30d", strategy: "softDelete" },
-});
-
-// No policy → must never be touched.
-const plainEntity = createEntity({
-  name: "c7-plain",
-  table: "read_c7_plain",
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "is_business_data" }),
-  },
-});
-
-// reference="lastSeenAt" is valid at boot (Framework timestamp allowlist), but
-// the column does not exist on this entity → the guard must skip it.
-const staleEntity = createEntity({
-  name: "c7-stale",
-  table: "read_c7_stale",
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "is_business_data" }),
-  },
-  retention: { keepFor: "30d", strategy: "hardDelete", reference: "lastSeenAt" },
-});
-
-// blockDelete represents a legal hold (HGB/GDPR presets: invoice/booking/
-// contract). During keepFor, cleanup must IGNORE these rows (deleting them would
-// violate the retention requirement); AFTER expiry, anonymize field functions
-// run while the row remains and its link to a person is removed (fields.ts).
-const retainedEntity = createEntity({
-  name: "c7-retained",
-  table: "read_c7_retained",
-  fields: {
-    // No subject flag on the old fixture either — anonymize alone has no
-    // PersonalAnnotations arm, so this stays a spread instead of a direct
-    // createTextField(...) override.
-    label: {
-      ...createTextField({ personal: false, reason: "test_fixture", required: true }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-  },
-  retention: { keepFor: "30d", strategy: "blockDelete" },
-});
-
-// anonymize strategy: label is overwritten after expiry, while note has no
-// anonymize function and must remain untouched (business data).
-const anonEntity = createEntity({
-  name: "c7-anon",
-  table: "read_c7_anon",
-  fields: {
-    label: {
-      ...createTextField({ personal: false, reason: "test_fixture", required: true }),
-      anonymize: () => "[ANONYMIZED]",
-    },
-    note: createTextField({
-      personal: false,
-      reason: "is_business_data",
+const { stack, as } = retentionSuite({
+  features: [
+    defineFeature("c7-retention-fixtures", (r) => {
+      for (const entity of [hardEntity, softEntity, plainEntity, staleEntity, heldEntity]) {
+        r.entity(entity);
+      }
+      for (const entity of [anonEntity, bareEntity, bareHoldEntity]) r.entity(entity);
+      for (const entity of [personalHoldEntity, subjectRefHoldEntity]) r.entity(entity);
     }),
-  },
-  // The expired row is locked on purpose: the system user must still anonymise it.
-  lockedWhen: { field: "note", eq: "business-note" },
-  retention: { keepFor: "30d", strategy: "anonymize" },
+  ],
 });
 
-// anonymize strategy WITHOUT anonymize fields — the runner cannot act and
-// must report this as skipped rather than silently doing nothing.
-const bareEntity = createEntity({
-  name: "c7-bare",
-  table: "read_c7_bare",
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "is_business_data" }),
-  },
-  retention: { keepFor: "30d", strategy: "anonymize" },
-});
+describe("retention cleanup", () => {
+  test.each([
+    ["called directly", "cleanup"],
+    ["as the registered job", "runCleanupJob"],
+  ] as const)("hardDelete %s removes only expired rows of the tenant", async (_case, run) => {
+    const [tenant, other] = [as(), as()];
+    await tenant.seed(hardEntity, { label: "expired" });
+    await tenant.seed(hardEntity, { label: "fresh" }, FRESH);
+    await other.seed(hardEntity, { label: "expired" });
 
-// blockDelete without anonymize fields is a pure legal hold: nothing falls due
-// after expiry, so no skipped entry (it would add log noise every cron run).
-const bareHoldEntity = createEntity({
-  name: "c7-barehold",
-  table: "read_c7_barehold",
-  fields: {
-    label: createTextField({ required: true, personal: false, reason: "is_business_data" }),
-  },
-  retention: { keepFor: "30d", strategy: "blockDelete" },
-});
+    const result = await tenant[run]();
 
-// blockDelete on an entity with a personal field but NO anonymize function:
-// the person data would outlive the hold, so the cron must keep reporting it.
-const personalHoldEntity = createEntity({
-  name: "c7-personalhold",
-  table: "read_c7_personalhold",
-  fields: {
-    label: createTextField({ personal: "self", find: "none", default: "" }),
-  },
-  retention: { keepFor: "30d", strategy: "blockDelete" },
-});
-
-// blockDelete on an entity whose only person link is a subjectRef: the field cannot carry
-// anonymize (the user-data forget hook cuts it), so it is a pure hold, not a skip.
-const subjectRefHoldEntity = createEntity({
-  name: "c7-holdsubjectref",
-  table: "read_c7_holdsubjectref",
-  fields: {
-    label: createTextField({ personal: "ref" }),
-  },
-  retention: { keepFor: "30d", strategy: "blockDelete" },
-});
-
-const c7Feature = defineFeature("c7-retention-fixtures", (r) => {
-  r.entity(widgetEntity);
-  r.entity(gadgetEntity);
-  r.entity(plainEntity);
-  r.entity(staleEntity);
-  r.entity(retainedEntity);
-  r.entity(anonEntity);
-  r.entity(bareEntity);
-  r.entity(bareHoldEntity);
-  r.entity(personalHoldEntity);
-  r.entity(subjectRefHoldEntity);
-});
-
-const noopLogger: JobContext["obs"]["log"] = {
-  info() {},
-  warn() {},
-  error() {},
-  debug() {},
-  child() {
-    return noopLogger;
-  },
-};
-
-const T1 = "11111111-1111-1111-1111-111111111111";
-const T2 = "22222222-2222-2222-2222-222222222222";
-
-let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
-let pastIso: string;
-let withinIso: string;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [createDataRetentionFeature(), c7Feature],
-  jobs: { consumerLane: "worker", getActiveTenantIds: async () => [T1] },
-}));
-
-beforeAll(async () => {
-  now = getTemporal().Now.instant();
-  pastIso = now.subtract({ hours: 60 * 24 }).toString(); // 60d old → past cutoff
-  withinIso = now.subtract({ hours: 10 * 24 }).toString(); // 10d alt → innerhalb
-});
-
-// Back-dated create events give the row its inserted_at, the column the retention policy reads.
-async function seedAt(
-  entity: Parameters<typeof buildEntityTable>[0],
-  values: Readonly<Record<string, unknown>>,
-  insertedAtIso: string,
-): Promise<void> {
-  await withEnv({ [SEED_MODE_ENV]: "1" }, () =>
-    runSeedWritesAt(getTemporal().Instant.from(insertedAtIso), () =>
-      seedRowViaEventStore(stack.db, buildEntityTable(entity), values),
-    ),
-  );
-}
-
-function seed(
-  entity: Parameters<typeof buildEntityTable>[0],
-  tenantId: string,
-  label: string,
-  insertedAtIso: string,
-): Promise<void> {
-  return seedAt(entity, { tenantId, label }, insertedAtIso);
-}
-
-function seedAnonAt(label: string, note: string, insertedAtIso: string): Promise<void> {
-  return seedAt(anonEntity, { tenantId: T1, label, note }, insertedAtIso);
-}
-
-async function query<Row>(sql: string, params: unknown[] = []): Promise<Row[]> {
-  return (await asRawClient(stack.db).unsafe(sql, params)) as Row[];
-}
-
-async function labels(table: string, tenantId: string): Promise<string[]> {
-  const rows = await query<{ label: string }>(
-    `SELECT label FROM ${table} WHERE tenant_id = $1 ORDER BY label`,
-    [tenantId],
-  );
-  return rows.map((r) => r.label);
-}
-
-async function liveGadgetLabels(tenantId: string): Promise<string[]> {
-  const rows = await query<{ label: string }>(
-    `SELECT label FROM read_c7_gadget WHERE tenant_id = $1 AND is_deleted = false ORDER BY label`,
-    [tenantId],
-  );
-  return rows.map((r) => r.label);
-}
-
-function cleanupT1(options: { readonly batchLimit?: number } = {}) {
-  return runRetentionCleanup({
-    db: stack.db,
-    registry: stack.registry,
-    tenantId: T1,
-    preloadedTenantPreset: null,
-    now,
-    ...options,
-  });
-}
-
-beforeEach(async () => {
-  await resetEventStore(stack, [
-    "read_c7_widget",
-    "read_c7_gadget",
-    "read_c7_plain",
-    "read_c7_stale",
-    "read_c7_retained",
-    "read_c7_anon",
-    "read_c7_bare",
-    "read_c7_barehold",
-    "read_c7_personalhold",
-    "read_c7_holdsubjectref",
-  ]);
-});
-
-describe("runRetentionCleanup :: real postgres", () => {
-  test("hardDelete removes only expired rows of the tenant, keeps fresh rows + other tenant", async () => {
-    await seed(widgetEntity, T1, "expired-t1", pastIso);
-    await seed(widgetEntity, T1, "fresh-t1", withinIso);
-    await seed(widgetEntity, T2, "expired-t2", pastIso);
-
-    const result = await cleanupT1();
-
-    expect(result.hardDeleted).toBe(1);
-    expect(await labels("read_c7_widget", T1)).toEqual(["fresh-t1"]); // within bleibt
-    expect(await labels("read_c7_widget", T2)).toEqual(["expired-t2"]); // Fremd-Tenant bleibt
+    if (result) expect(result.hardDeleted).toBe(1);
+    expect(await tenant.labels(hardEntity)).toEqual(["fresh"]);
+    expect(await other.labels(hardEntity)).toEqual(["expired"]);
   });
 
-  test("softDelete markiert abgelaufene Rows, frische bleiben live", async () => {
-    await seed(gadgetEntity, T1, "expired", pastIso);
-    await seed(gadgetEntity, T1, "fresh", withinIso);
+  test("softDelete marks expired rows, fresh ones stay live", async () => {
+    const { seed, cleanup, labels } = as();
+    await seed(softEntity, { label: "expired" });
+    await seed(softEntity, { label: "fresh" }, FRESH);
 
-    const result = await cleanupT1();
-
-    expect(result.softDeleted).toBe(1);
-    expect(await liveGadgetLabels(T1)).toEqual(["fresh"]);
-    // Row still exists physically (only is_deleted=true).
-    expect(await labels("read_c7_gadget", T1)).toEqual(["expired", "fresh"]);
+    expect((await cleanup()).softDeleted).toBe(1);
+    expect(await labels(softEntity, { isDeleted: false })).toEqual(["fresh"]);
+    expect(await labels(softEntity)).toEqual(["expired", "fresh"]);
   });
 
-  test("Entity without a policy remains completely untouched", async () => {
-    await seed(plainEntity, T1, "ancient", pastIso);
-    await cleanupT1();
-    expect(await labels("read_c7_plain", T1)).toEqual(["ancient"]);
-  });
+  test("blockDelete anonymizes after the hold and never deletes", async () => {
+    const { seed, cleanup, labels } = as();
+    await seed(heldEntity, { label: "in-hold" }, FRESH);
+    await seed(heldEntity, { label: "hold-expired" });
 
-  test("missing reference column → skip instead of mass delete", async () => {
-    await seed(staleEntity, T1, "should-survive", pastIso);
+    const result = await cleanup();
 
-    const result = await cleanupT1();
-
-    expect(await labels("read_c7_stale", T1)).toEqual(["should-survive"]);
-    expect(result.skipped).toContainEqual({
-      entityName: "c7-stale",
-      reason: "missing_reference_column",
-    });
-    expect(result.hardDeleted).toBe(0);
-  });
-
-  test("the registered job handler resolves ctx.systemUser.tenantId and actually cleans up (not runRetentionCleanup called directly)", async () => {
-    // cleanup-cron-registration.test.ts only pins job metadata; runRetentionCleanup
-    // tests above call it directly, bypassing the handler body entirely — a bug in
-    // the ctx.systemUser?.tenantId ?? ctx.user.tenantId resolution or the throw-guard
-    // would be invisible to both. Invoke the ACTUAL registered handler.
-    await seed(widgetEntity, T1, "expired-via-handler", pastIso);
-    await seed(widgetEntity, T1, "fresh-via-handler", withinIso);
-
-    const job = stack.registry.getJob("data-retention:job:retention-cleanup");
-    expect(job).toBeDefined();
-    if (!job) return;
-
-    const ctx: JobContext = {
-      db: createTenantDb({
-        db: stack.db,
-        tenantId: T1,
-        mode: "tenant",
-        grants: {
-          unsafeRaw: {
-            reason: "per-tenant fan-out cleanup using raw helpers",
-            grants: ["unsafeRaw"],
-          },
-        },
-      }),
-      registry: stack.registry,
-      systemUser: { id: "system", tenantId: T1, roles: ["all"] },
-      triggeredBy: null,
-      attempt: 1,
-      finalAttempt: true,
-      defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
-      canDefer: false,
-      ...bridgeStub({ log: noopLogger }),
-    };
-    await job.handler({}, ctx);
-
-    expect(await labels("read_c7_widget", T1)).toEqual(["fresh-via-handler"]);
-  });
-
-  test("the job dispatched through the job runner hard-deletes past the irreversible-operation gate", async () => {
-    await seed(widgetEntity, T1, "expired-via-runner", pastIso);
-    await seed(widgetEntity, T1, "fresh-via-runner", withinIso);
-
-    await stack.jobRunner?.dispatch("data-retention:job:retention-cleanup", {});
-    await waitFor(async () => {
-      expect(await labels("read_c7_widget", T1)).toEqual(["fresh-via-runner"]);
-    });
-  });
-
-  test("blockDelete: within keepFor untouched, after expiry anonymized — row NEVER deleted", async () => {
-    await seed(retainedEntity, T1, "in-hold", withinIso);
-    await seed(retainedEntity, T1, "hold-expired", pastIso);
-
-    const result = await cleanupT1();
-
-    // Beide Rows physisch da — blockDelete darf NIE loeschen.
-    expect((await labels("read_c7_retained", T1)).sort()).toEqual(["[ANONYMIZED]", "in-hold"]);
+    expect(await labels(heldEntity)).toEqual([ANONYMIZED, "in-hold"]);
     expect(result).toMatchObject({ hardDeleted: 0, softDeleted: 0, anonymized: 1 });
   });
 
-  test("anonymize: expired row gets field functions applied, other fields + fresh rows untouched", async () => {
-    await seedAnonAt("old-pii", "business-note", pastIso);
-    await seedAnonAt("fresh-pii", "fresh-note", withinIso);
+  test("anonymize replaces only its fields of expired rows, a second run is silent", async () => {
+    const { seed, cleanup, rows, eventCount } = as();
+    await seed(anonEntity, { label: "old-pii", note: "business-note" });
+    await seed(anonEntity, { label: "fresh-pii", note: "fresh-note" }, FRESH);
 
-    const result = await cleanupT1();
+    expect((await cleanup()).anonymized).toBe(1);
+    const stored = (await rows(anonEntity)).map((row) => `${row["note"]}: ${row["label"]}`);
+    expect(stored.sort()).toEqual([`business-note: ${ANONYMIZED}`, "fresh-note: fresh-pii"]);
 
-    expect(result.anonymized).toBe(1);
-    const rows = await query(
-      `SELECT label, note FROM read_c7_anon WHERE tenant_id = $1 ORDER BY note`,
-      [T1],
-    );
-    expect(rows).toEqual([
-      { label: "[ANONYMIZED]", note: "business-note" }, // PII raus, Geschaeftsdaten bleiben
-      { label: "fresh-pii", note: "fresh-note" }, // innerhalb keepFor: unangetastet
-    ]);
+    const eventsAfterFirst = await eventCount(anonEntity);
+    expect((await cleanup()).anonymized).toBe(0);
+    expect(await eventCount(anonEntity)).toBe(eventsAfterFirst);
   });
 
-  test("anonymize is idempotent: second run appends ZERO events (no daily event spam)", async () => {
-    await seedAnonAt("old-pii", "n", pastIso);
-    const eventCount = async () =>
-      (await query<{ n: number }>(`SELECT count(*)::int AS n FROM kumiko_events`))[0]?.n;
-
-    expect((await cleanupT1()).anonymized).toBe(1);
-    const eventsAfterFirst = await eventCount();
-    expect((await cleanupT1()).anonymized).toBe(0);
-    expect(await eventCount()).toBe(eventsAfterFirst);
-  });
-
-  test("anonymize converges under batchLimit=1: cursor pages past already-anonymized rows", async () => {
-    for (const label of ["a-pii", "b-pii", "c-pii"]) {
-      await seedAnonAt(label, `note-${label}`, pastIso);
+  test("anonymize with batchLimit 1 pages past rows that are already done", async () => {
+    const { seed, cleanup, labels } = as();
+    for (const name of ["a-pii", "b-pii", "c-pii"]) {
+      await seed(anonEntity, { label: name, note: `note-${name}` });
     }
-    const run = () => cleanupT1({ batchLimit: 1 });
 
-    expect((await run()).anonymized).toBe(1);
-    expect((await run()).anonymized).toBe(1); // Cursor must advance past the already-processed row
-    expect((await run()).anonymized).toBe(1);
-    expect((await run()).anonymized).toBe(0); // konvergiert
+    const counts: number[] = [];
+    for (let run = 0; run < 4; run++) {
+      counts.push((await cleanup({ batchLimit: 1 })).anonymized);
+    }
 
-    const rows = await query<{ label: string }>(
-      `SELECT label FROM read_c7_anon WHERE tenant_id = $1`,
-      [T1],
-    );
-    expect(rows.map((r) => r.label)).toEqual(["[ANONYMIZED]", "[ANONYMIZED]", "[ANONYMIZED]"]);
+    expect(counts).toEqual([1, 1, 1, 0]);
+    expect(await labels(anonEntity)).toEqual([ANONYMIZED, ANONYMIZED, ANONYMIZED]);
   });
 
   test.each([
-    ["anonymize strategy without anonymize fields", bareEntity, "c7-bare", "read_c7_bare"],
+    ["no policy", plainEntity, []],
+    ["a reference column that does not exist", staleEntity, ["missing_reference_column"]],
+    ["anonymize without anonymize fields", bareEntity, ["missing_anonymize_fields"]],
     [
       "blockDelete with a personal field but no anonymize function",
       personalHoldEntity,
-      "c7-personalhold",
-      "read_c7_personalhold",
+      ["missing_anonymize_fields"],
     ],
-  ])("%s → skipped missing_anonymize_fields, rows untouched", async (_, entity, name, table) => {
-    await seed(entity, T1, "survives", pastIso);
+    ["blockDelete without anonymize fields, a pure hold", bareHoldEntity, []],
+    ["blockDelete with only a subject reference, a pure hold", subjectRefHoldEntity, []],
+  ] as const)("%s leaves the row and reports what is wrong", async (_case, entity, skips) => {
+    const { seed, cleanup, labels } = as();
+    await seed(entity, { label: "survives" });
 
-    const result = await cleanupT1();
+    const result = await cleanup();
 
-    expect(await labels(table, T1)).toEqual(["survives"]);
-    expect(result.skipped).toContainEqual({ entityName: name, reason: "missing_anonymize_fields" });
+    expect(await labels(entity)).toEqual(["survives"]);
+    expect(skipsOf(result, entity)).toEqual([...skips]);
+    expect(result).toMatchObject({ hardDeleted: 0, softDeleted: 0, anonymized: 0 });
+  });
+});
+
+describe("hardDelete with a search index", () => {
+  const search = createInMemorySearchAdapter();
+
+  /** A tenant whose rows are indexed; ids ascend in the order of seeding. */
+  function indexedTenant() {
+    const tenant = as();
+    const { tenantId } = tenant.user;
+    return {
+      ...tenant,
+      async seedIndexed(name: string, ageDays = EXPIRED) {
+        const entityId = await tenant.seed(hardEntity, { label: name }, ageDays);
+        const document = { entityType: hardEntity.name, entityId, fields: { name }, weight: 1 };
+        await search.index(tenantId, document);
+        return entityId;
+      },
+      async hits() {
+        const found = await search.search(tenantId, "doc", { filterType: hardEntity.name });
+        return found.map(({ entityId }) => String(entityId)).sort();
+      },
+    };
+  }
+
+  const searchWith = (beforeRemove: (id: string) => void | Promise<void>) => ({
+    ...search,
+    remove: async (tenantId: TenantId, entityType: string, id: string) => {
+      await beforeRemove(id);
+      await search.remove(tenantId, entityType, id);
+    },
+  });
+  const failingFor = (...ids: readonly string[]) =>
+    searchWith((id) => {
+      if (ids.includes(id)) throw new Error("search backend unreachable");
+    });
+
+  test("removes the document of the expired row, the neighbour stays", async () => {
+    const { seedIndexed, hits, cleanup } = indexedTenant();
+    const expired = await seedIndexed("expired doc");
+    const live = await seedIndexed("live doc", FRESH);
+    expect(await hits()).toEqual([expired, live].sort());
+
+    expect((await cleanup({ searchAdapter: search })).hardDeleted).toBe(1);
+    expect(await hits()).toEqual([live]);
   });
 
   test.each([
-    ["blockDelete without anonymize fields", bareHoldEntity, "c7-barehold", "read_c7_barehold"],
-    [
-      "blockDelete with only a subjectRef field",
-      subjectRefHoldEntity,
-      "c7-holdsubjectref",
-      "read_c7_holdsubjectref",
-    ],
-  ])("%s → pure hold, no skipped entry, rows untouched", async (_, entity, name, table) => {
-    await seed(entity, T1, "survives", pastIso);
+    ["one failing row", 1, {}],
+    ["one failing row in front, batchLimit 1", 1, { batchLimit: 1 }],
+    ["five failing rows in front, batchLimit 1", 5, { batchLimit: 1 }],
+  ])("%s: it stays for the next run, the row behind is deleted", async (_case, count, options) => {
+    const { seedIndexed, cleanup, labels } = indexedTenant();
+    const stuck: string[] = [];
+    for (let n = 0; n < count; n++) stuck.push(await seedIndexed("stuck doc"));
+    await seedIndexed("behind doc");
 
-    const result = await cleanupT1();
+    const result = await cleanup({ searchAdapter: failingFor(...stuck), ...options });
 
-    expect(await labels(table, T1)).toEqual(["survives"]);
-    expect(result.skipped.map((s) => s.entityName)).not.toContain(name);
+    expect(result.hardDeleted).toBe(1);
+    expect(skipsOf(result, hardEntity)).toEqual(["hard_delete_failed"]);
+    expect(await labels(hardEntity)).toEqual(stuck.map(() => "stuck doc"));
+  });
+
+  test("a row whose forget is refused is reported as not deleted", async () => {
+    const { seedIndexed, cleanup } = indexedTenant();
+    const first = await seedIndexed("first doc");
+    const vanishing = await seedIndexed("vanishing doc");
+    // The sweep has already selected the second row when it disappears.
+    const racingSearch = searchWith(async (id) => {
+      if (id !== first) return;
+      await deleteRows(
+        stack.db,
+        buildEntityTable(hardEntity),
+        { id: vanishing },
+        { projectionOnly: "test removes a row the sweep has already selected" },
+      );
+    });
+
+    const result = await cleanup({ searchAdapter: racingSearch });
+
+    expect(result.hardDeleted).toBe(1);
+    expect(skipsOf(result, hardEntity)).toEqual(["hard_delete_failed"]);
+  });
+
+  test("a run that used up its time budget stops and reports the rest", async () => {
+    const { seedIndexed, cleanup } = indexedTenant();
+    for (let n = 0; n < 5; n++) await seedIndexed("stuck doc");
+    let removeCalls = 0;
+    const downSearch = searchWith(() => {
+      removeCalls++;
+      throw new Error("search backend unreachable");
+    });
+    let ticks = 0;
+    const slowClock = () => now.add({ seconds: 30 * ticks++ });
+
+    const result = await cleanup({
+      clock: slowClock,
+      searchAdapter: downSearch,
+      batchLimit: 10,
+    });
+
+    expect(result.hardDeleted).toBe(0);
+    expect(removeCalls).toBe(2);
+    expect(skipsOf(result, hardEntity)).toEqual(["hard_delete_failed", "time_budget_exhausted"]);
   });
 });

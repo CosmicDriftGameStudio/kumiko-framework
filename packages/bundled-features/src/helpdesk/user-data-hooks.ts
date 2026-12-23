@@ -10,6 +10,7 @@ import { listAllPages, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/en
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import { fileRefEntity, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import {
+  createTenantDb,
   systemTenantReadDb,
   systemTenantWriteRunner,
 } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
@@ -27,6 +28,8 @@ const PII_DECRYPT_REASON = "helpdesk:user-data";
 const ERASE_REASON = "helpdesk:user-data-forget";
 const NOTE_ERASE_WRITE_REASON =
   "erases the note bodies SystemAdmins wrote in the system tenant on a request of an erased subject";
+const FILE_REF_ERASE_WRITE_REASON =
+  "erases the file refs in the system tenant of files attached to a request of an erased subject";
 
 async function findRequests(ctx: UserDataHookCtx) {
   const byUser = await listAllPages((page) =>
@@ -98,9 +101,14 @@ export async function purgeAttachmentsWith(
     }
   }
   const failures: string[] = [];
+  // Like the lookup: on the subject's own tenant db the row is "not found", which counts as erased.
+  const systemTenantDb = createTenantDb({
+    db: systemTenantWriteRunner(ctx.db, FILE_REF_ERASE_WRITE_REASON),
+    tenantId: SYSTEM_TENANT_ID,
+  });
   for (const attachment of attachments) {
     collectErasureFailure(
-      await fileRefExecutor.forget({ id: attachment.id }, platformActor(), ctx.db),
+      await fileRefExecutor.forget({ id: attachment.id }, platformActor(), systemTenantDb),
       "fileRef",
       attachment.id,
       failures,

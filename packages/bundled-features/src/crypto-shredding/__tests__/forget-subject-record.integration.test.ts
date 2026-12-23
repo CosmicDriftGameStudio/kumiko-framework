@@ -1,494 +1,285 @@
-// crypto-shredding forget-subject over a "record" subject:
-//
-//   - a row-scoped field (personal: { of: "id" } → recordOwned) shreds via
-//     forget-subject with { subject: { kind: "record", entity, id } }
-//   - the raw kumiko_events ciphertext stays permanently under the
-//     record:<entity>:<id> prefix — decrypting it separately proves the
-//     erase, not just the projection read path
-//   - the record namespace never collides with a "user" subject that
-//     happens to share the same uuid
+// forget-subject for a single row (`personal: { of: "id" }`), and what a forget does to the rows
+// and record keys that hang off the subject.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-
+import { describe, expect, test } from "bun:test";
 import {
-  configurePiiSubjectKms,
-  decryptPiiFieldValues,
-  InMemoryKmsAdapter,
-  isPiiCiphertext,
+  configureBlindIndexKey,
   PII_CIPHERTEXT_PREFIX,
   PII_ERASED_SENTINEL,
+  subjectIdToKey,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import {
-  asRawClient,
-  buildEntityTable,
-  createEventStoreExecutor,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
-import {
-  createEntity,
-  createTextField,
-  defineFeature,
-  type TenantId,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { executeRawQuery } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { FrameworkReasons } from "@cosmicdrift/kumiko-framework/errors";
-import { append, eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  resetPiiSubjectKmsForTests,
-  resetTestTables,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { drainEventConsumers, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { append } from "@cosmicdrift/kumiko-framework/event-store";
+import { outcomeOf, seedRowViaEventStore, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import {
   createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
   tenantRetentionOverrideTable,
 } from "../../data-retention/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import {
   RECORD_ENTITY_NOT_REGISTERED,
-  SUBJECT_FORGET_DENIED_EVENT_NAME,
-  SUBJECT_FORGOTTEN_EVENT_NAME,
-  SUBJECT_KEY_ERASER_CONSUMER_NAME,
   TARGET_RECORD_NOT_ADMIN_TENANT,
   TARGET_RECORD_RETENTION_BLOCK_DELETE,
 } from "../constants.ts";
-import { createCryptoShreddingFeature } from "../feature.ts";
+import {
+  denied,
+  dpo,
+  foreignDpo,
+  forgetSuite,
+  forgotten,
+  recordSubject,
+  systemAdmin,
+  userSubject,
+} from "./forget-stage.ts";
 
-const FORGET = "crypto-shredding:write:forget-subject";
-const RECORD_PROBE_ENTITY_NAME = "recordProbe";
-const BLOCK_DELETE_PROBE_ENTITY_NAME = "blockDeleteProbe";
-const OVERRIDE_PROBE_ENTITY_NAME = "overrideProbe";
-const UPDATE_PROBE = `forget-subject-record-probe:write:record-probe:update`;
-const REASON = "authority request #2786 (Art. 17 row-subject)";
+const RETENTION_REFUSAL = `403 ${TARGET_RECORD_RETENTION_BLOCK_DELETE}`;
 
-// A row-scoped PII field: the row itself is the crypto subject.
-const rowBodyField = createTextField({
-  required: true,
-  maxLength: 200,
-  personal: { of: "id" },
-  find: "none",
-});
+describe("forget-subject for one record", () => {
+  const suite = forgetSuite();
+  const { create, detail, eraseKeys, forget, keyState, rowCount } = suite;
 
-const recordProbeEntity = createEntity({
-  name: "forgetSubjectRecordProbe",
-  table: "read_forget_subject_record_probe",
-  fields: { body: rowBodyField },
-});
-const recordProbeTable = buildEntityTable(recordProbeEntity);
-const recordProbeFeature = defineFeature("forget-subject-record-probe", (r) => {
-  r.crud(
-    { ...recordProbeEntity, name: RECORD_PROBE_ENTITY_NAME },
-    {
-      verbs: { create: false, delete: false, detail: false, list: false },
-      write: { access: { roles: ["DataProtectionOfficer"] } },
-    },
-  );
-});
+  test("shreds the row in read model and events, not with a user of the same id", async () => {
+    const body = "confidential support note";
+    const id = await create("note", { body });
+    const readBody = async () => (await detail("note", id))["body"];
+    const subject = recordSubject("note", id);
+    const subjectKey = `record:note:${id}`;
 
-const blockDeleteProbeEntity = createEntity({
-  name: "forgetSubjectBlockDeleteProbe",
-  table: "read_forget_subject_blockdelete_probe",
-  retention: { keepFor: "10y", strategy: "blockDelete" },
-  fields: { body: rowBodyField },
-});
-const blockDeleteProbeTable = buildEntityTable(blockDeleteProbeEntity);
-const blockDeleteProbeFeature = defineFeature("forget-subject-blockdelete-probe", (r) => {
-  r.entity({ ...blockDeleteProbeEntity, name: BLOCK_DELETE_PROBE_ENTITY_NAME });
-});
+    await forget(userSubject(id));
+    await eraseKeys();
+    expect(await readBody()).toBe(body);
 
-// Declares no retention itself; the tenant override below adds the hold.
-const overrideProbeEntity = createEntity({
-  name: "forgetSubjectOverrideProbe",
-  table: "read_forget_subject_override_probe",
-  fields: { body: rowBodyField },
-});
-const overrideProbeTable = buildEntityTable(overrideProbeEntity);
-const overrideProbeFeature = defineFeature("forget-subject-override-probe", (r) => {
-  r.entity({ ...overrideProbeEntity, name: OVERRIDE_PROBE_ENTITY_NAME });
-});
+    expect(await forget(subject)).toBe(subjectKey);
+    await eraseKeys();
 
-const recordProbeExecutor = (entityName = RECORD_PROBE_ENTITY_NAME) =>
-  createEventStoreExecutor(recordProbeTable, recordProbeEntity, { entityName });
-
-const blockDeleteProbeExecutor = () =>
-  createEventStoreExecutor(blockDeleteProbeTable, blockDeleteProbeEntity, {
-    entityName: BLOCK_DELETE_PROBE_ENTITY_NAME,
+    expect(await readBody()).toBe(PII_ERASED_SENTINEL);
+    const stored = await suite.storedBody("note", id);
+    expect(stored.ciphertext).toStartWith(`${PII_CIPHERTEXT_PREFIX}${subjectKey}:`);
+    expect(stored.ciphertext).not.toContain(body);
+    expect(stored.decrypted).toBe(PII_ERASED_SENTINEL);
+    expect(await suite.auditTrail()).toEqual([forgotten(`user:${id}`), forgotten(subjectKey)]);
   });
 
-const dpoIn = (tenantId: TenantId, idSuffix: number) => ({
-  id: `cccccccc-cccc-4ccc-8ccc-00000000000${idSuffix}`,
-  tenantId,
-  roles: ["DataProtectionOfficer"],
-});
-
-const TENANT: TenantId = testTenantId(21);
-const dpoUser = dpoIn(TENANT, 1);
-
-function systemDb(on: TestStack, tenantId: TenantId) {
-  return createTenantDb({
-    db: on.db,
-    tenantId,
-    mode: "system",
-    reason: "test seeds and inspects subject records across tenants around forget",
-  });
-}
-
-async function createRow(
-  executor: ReturnType<typeof recordProbeExecutor>,
-  body: string,
-  author: typeof dpoUser,
-  tenantDb: ReturnType<typeof systemDb>,
-) {
-  const created = await executor.create({ body }, author, tenantDb);
-  if (!created.isSuccess) throw new Error("create failed");
-  return String(created.data.id);
-}
-
-const recordSubject = (entity: string, id: string) => ({ kind: "record", entity, id }) as const;
-type Subject = ReturnType<typeof recordSubject> | { kind: "user"; userId: string };
-
-function forget(on: TestStack, subject: Subject, as: typeof dpoUser) {
-  return on.http.writeOk<{ subjectKey: string }>(FORGET, { subject, reason: REASON }, as);
-}
-
-function forgetErr(on: TestStack, subject: Subject, as: typeof dpoUser) {
-  return on.http.writeErr(FORGET, { subject, reason: REASON }, as);
-}
-
-const reasonOf = (err: { details?: unknown }) =>
-  (err.details as { reason?: string } | undefined)?.reason;
-
-async function eventsOfType(on: TestStack, type: string) {
-  return (await selectMany(on.db, eventsTable, { type })) as Array<{
-    payload: Record<string, unknown>;
-  }>;
-}
-
-let kms: InMemoryKmsAdapter;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [createCryptoShreddingFeature(), recordProbeFeature],
-}));
-
-// Runs for every describe below, so each test starts with a fresh KMS.
-beforeEach(async () => {
-  await resetTestTables(stack.db, [recordProbeTable, eventsTable]);
-  kms = new InMemoryKmsAdapter();
-  configurePiiSubjectKms(kms);
-});
-
-afterEach(() => {
-  resetPiiSubjectKmsForTests();
-});
-
-describe("crypto-shredding :: forget-subject (record subject)", () => {
-  const detailBody = async (rowId: string) =>
-    (await recordProbeExecutor().detail({ id: rowId }, dpoUser, systemDb(stack, TENANT)))?.["body"];
-
-  test("erases the row's ciphertext under the record namespace, proven via decrypt; a same-uuid user-forget never touches it", async () => {
-    const plaintext = "confidential support note";
-    const tenantDb = systemDb(stack, TENANT);
-    const rowId = await createRow(recordProbeExecutor(), plaintext, dpoUser, tenantDb);
-    expect(await detailBody(rowId)).toBe(plaintext);
-
-    // Checked BEFORE the record subject is touched: record:<entity>:<id> and user:<id> are
-    // different DEKs even when the uuid is identical.
-    await stack.http.writeOk(
-      FORGET,
-      { subject: { kind: "user", userId: rowId }, reason: REASON },
-      dpoUser,
-    );
-    expect(await detailBody(rowId)).toBe(plaintext);
-
-    const recordSubjectKey = `record:${RECORD_PROBE_ENTITY_NAME}:${rowId}`;
-    const result = await forget(stack, recordSubject(RECORD_PROBE_ENTITY_NAME, rowId), dpoUser);
-    expect(result.subjectKey).toBe(recordSubjectKey);
-
-    await drainEventConsumers(stack, [SUBJECT_KEY_ERASER_CONSUMER_NAME]);
-    expect(await detailBody(rowId)).toBe(PII_ERASED_SENTINEL);
-
-    // The raw event ciphertext stays forever, so decrypting it proves the erase itself.
-    const createdEvents = (await selectMany(stack.db, eventsTable, {
-      aggregateId: rowId,
-      type: `${RECORD_PROBE_ENTITY_NAME}.created`,
-    })) as Array<{ payload: Record<string, unknown> }>;
-    expect(createdEvents).toHaveLength(1);
-    const rawBody = createdEvents[0]?.payload["body"];
-    expect(typeof rawBody).toBe("string");
-    expect(isPiiCiphertext(rawBody)).toBe(true);
-    expect(String(rawBody)).toStartWith(`${PII_CIPHERTEXT_PREFIX}${recordSubjectKey}:`);
-    expect(String(rawBody)).not.toContain(plaintext);
-
-    const decrypted = await decryptPiiFieldValues({ body: rawBody }, ["body"], kms, {
-      requestId: "test",
-    });
-    expect(decrypted["body"]).toBe(PII_ERASED_SENTINEL);
-
-    // Audit trail: the bystander user-forget appended its own event under the same rowId,
-    // so the record subject's event is looked up by subjectKey.
-    const recordForgottenEvent = (await eventsOfType(stack, SUBJECT_FORGOTTEN_EVENT_NAME)).find(
-      (e) => e.payload["subjectKey"] === recordSubjectKey,
-    );
-    expect(recordForgottenEvent?.payload).toMatchObject({
-      subjectKey: recordSubjectKey,
-      reason: REASON,
-      forgottenBy: dpoUser.id,
-    });
-  });
-
-  // update() encrypts the NEW plaintext and needs a DEK; a tombstoned subject throws
-  // KeyErasedError, which must surface as 409 subject_erased, not as an unhandled 500.
-  test("update on an already-shredded row answers 409 subject_erased instead of writing a fresh plaintext value", async () => {
-    const tenantDb = systemDb(stack, TENANT);
-    const rowId = await createRow(recordProbeExecutor(), "pre-shred content", dpoUser, tenantDb);
-
-    await forget(stack, recordSubject(RECORD_PROBE_ENTITY_NAME, rowId), dpoUser);
-    await drainEventConsumers(stack, [SUBJECT_KEY_ERASER_CONSUMER_NAME]);
+  // Encrypting the new value needs the erased key: that is a conflict, not an unhandled 500.
+  test("an update of the shredded row answers 409 instead of storing fresh plaintext", async () => {
+    const id = await create("note", { body: "pre-shred content" });
+    await forget(recordSubject("note", id));
+    await eraseKeys();
 
     // The current stream version, so the 409 comes from the erased key, not a stale version.
-    const streamEvents = (await selectMany(stack.db, eventsTable, {
-      aggregateId: rowId,
-    })) as Array<{ version: number }>;
-    const streamVersion = Math.max(...streamEvents.map((e) => e.version));
+    const version = (await storedEvents(suite.stack.db, { aggregateId: id })).at(-1)?.version ?? 0;
+    const update = await suite.update("note", id, version, { body: "post-shred content" });
 
-    const err = await stack.http.writeErr(
-      UPDATE_PROBE,
-      { id: rowId, version: streamVersion, changes: { body: "post-shred content" } },
-      dpoUser,
-    );
-    expect(err.httpStatus).toBe(409);
-    expect(reasonOf(err)).toBe(FrameworkReasons.subjectErased);
-  });
-});
-
-// The record branch fails open without the tenant feature, so denial tests need a stack that
-// mounts it.
-describe("crypto-shredding :: forget-subject (record subject) tenant gate", () => {
-  const GATE_TENANT_A: TenantId = testTenantId(22);
-  const GATE_TENANT_B: TenantId = testTenantId(23);
-  const dpoTenantA = dpoIn(GATE_TENANT_A, 2);
-  const dpoTenantB = dpoIn(GATE_TENANT_B, 3);
-
-  const gateStack = setupTestStackForSuite(() => ({
-    features: [
-      createCryptoShreddingFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      recordProbeFeature,
-    ],
-  }));
-
-  beforeEach(async () => {
-    await resetTestTables(gateStack.db, [recordProbeTable, eventsTable]);
+    expect(await outcomeOf(update)).toBe(`409 ${FrameworkReasons.subjectErased}`);
   });
 
-  const createInTenantA = (body: string, entityName?: string) =>
-    createRow(
-      recordProbeExecutor(entityName),
-      body,
-      dpoTenantA,
-      systemDb(gateStack, GATE_TENANT_A),
-    );
+  test.each<[string, SessionUser]>([
+    ["the DPO", dpo],
+    // The retention check also runs after the early return of the tenant check for SystemAdmins.
+    ["a SystemAdmin", systemAdmin],
+  ])("blockDelete retention wins over a forget by %s", async (_actor, actor) => {
+    const body = "ledger entry naming a third party";
+    const id = await create("held-note", { body });
 
-  test("DPO from another tenant cannot forget a record subject owned by a foreign tenant → denied, key survives", async () => {
-    const plaintext = "tenant A confidential note";
-    const rowId = await createInTenantA(plaintext);
+    expect(await suite.refusal(recordSubject("held-note", id), actor)).toBe(RETENTION_REFUSAL);
 
-    const subject = recordSubject(RECORD_PROBE_ENTITY_NAME, rowId);
-    const err = await forgetErr(gateStack, subject, dpoTenantB);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe(TARGET_RECORD_NOT_ADMIN_TENANT);
-
-    const stillReadable = await recordProbeExecutor().detail(
-      { id: rowId },
-      dpoTenantA,
-      systemDb(gateStack, GATE_TENANT_A),
-    );
-    expect(stillReadable?.["body"]).toBe(plaintext);
-  });
-
-  test("record subject naming an unregistered entity is denied, not resolved into raw SQL", async () => {
-    const subject = recordSubject("notARegisteredEntity", crypto.randomUUID());
-    const err = await forgetErr(gateStack, subject, dpoTenantA);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe(RECORD_ENTITY_NOT_REGISTERED);
-  });
-
-  test("DPO of the owning tenant may forget a record whose projection row was hard-deleted; a foreign DPO may not", async () => {
-    const rowId = await createInTenantA("deleted soon");
-    await asRawClient(gateStack.db).unsafe(
-      "DELETE FROM read_forget_subject_record_probe WHERE id = $1",
-      [rowId],
-    );
-    const subject = recordSubject(RECORD_PROBE_ENTITY_NAME, rowId);
-
-    const denied = await forgetErr(gateStack, subject, dpoTenantB);
-    expect(reasonOf(denied)).toBe(TARGET_RECORD_NOT_ADMIN_TENANT);
-
-    const result = await forget(gateStack, subject, dpoTenantA);
-    expect(result.subjectKey).toBe(`record:${RECORD_PROBE_ENTITY_NAME}:${rowId}`);
-  });
-
-  test("a custom aggregate without a registered entity is forgettable by the owning tenant's DPO only", async () => {
-    const unregistered = "unregisteredSignal";
-    const id = await createInTenantA("custom aggregate note", unregistered);
-    const subject = recordSubject(unregistered, id);
-
-    const denied = await forgetErr(gateStack, subject, dpoTenantB);
-    expect(reasonOf(denied)).toBe(RECORD_ENTITY_NOT_REGISTERED);
-
-    const result = await forget(gateStack, subject, dpoTenantA);
-    expect(result.subjectKey).toBe(`record:${unregistered}:${subject.id}`);
-  });
-
-  test("an aggregate id with events in two tenants is not provably owned: even the original owner's DPO is denied", async () => {
-    const shared = "unregisteredSharedId";
-    const subject = recordSubject(shared, await createInTenantA("tenant A note", shared));
-
-    // Tenant B opens its own stream under the same aggregate id (the unique index is per
-    // tenant, so nothing stops it).
-    const [tenantAEvent] = await loadAggregate(gateStack.db, subject.id, GATE_TENANT_A);
-    if (!tenantAEvent) throw new Error("tenant A v1 event missing");
-    await append(gateStack.db, {
-      tenantId: GATE_TENANT_B,
-      aggregateId: tenantAEvent.aggregateId,
-      aggregateType: tenantAEvent.aggregateType,
-      expectedVersion: 0,
-      type: tenantAEvent.type,
-      eventVersion: tenantAEvent.eventVersion,
-      payload: tenantAEvent.payload,
-      metadata: { userId: tenantAEvent.metadata.userId },
-    });
-
-    for (const dpo of [dpoTenantB, dpoTenantA]) {
-      const denied = await forgetErr(gateStack, subject, dpo);
-      expect(denied.httpStatus).toBe(403);
-      expect(reasonOf(denied)).toBe(RECORD_ENTITY_NOT_REGISTERED);
-    }
-    expect(await eventsOfType(gateStack, SUBJECT_FORGOTTEN_EVENT_NAME)).toHaveLength(0);
-  });
-});
-
-// blockDelete must win over a row shred. No tenant feature here, so the denial is proven
-// independent of the tenant gate.
-describe("crypto-shredding :: forget-subject (record subject) retention gate", () => {
-  const RETENTION_TENANT: TenantId = testTenantId(24);
-  const dpoRetentionUser = dpoIn(RETENTION_TENANT, 4);
-  // The gate also runs after the SystemAdmin early return of the tenant-scope check.
-  const systemAdminUser = { ...dpoIn(RETENTION_TENANT, 5), roles: ["SystemAdmin"] };
-
-  const retentionStack = setupTestStackForSuite(() => ({
-    features: [createCryptoShreddingFeature(), blockDeleteProbeFeature],
-  }));
-
-  beforeEach(async () => {
-    await resetTestTables(retentionStack.db, [blockDeleteProbeTable, eventsTable]);
-  });
-
-  // The load-bearing claim: the data survived, not merely that the request returned 403.
-  async function expectShredRefused(plaintext: string, actor: typeof dpoUser) {
-    const tenantDb = systemDb(retentionStack, RETENTION_TENANT);
-    const rowId = await createRow(
-      blockDeleteProbeExecutor(),
-      plaintext,
-      dpoRetentionUser,
-      tenantDb,
-    );
-
-    const subject = recordSubject(BLOCK_DELETE_PROBE_ENTITY_NAME, rowId);
-    const err = await forgetErr(retentionStack, subject, actor);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe(TARGET_RECORD_RETENTION_BLOCK_DELETE);
-
-    const stillReadable = await blockDeleteProbeExecutor().detail(
-      { id: rowId },
-      dpoRetentionUser,
-      tenantDb,
-    );
-    expect(stillReadable?.["body"]).toBe(plaintext);
-  }
-
-  test("blockDelete entity refuses the shred — key and plaintext survive, denial is audited", async () => {
-    await expectShredRefused("ledger entry naming a third party", dpoRetentionUser);
-
-    const denied = await eventsOfType(retentionStack, SUBJECT_FORGET_DENIED_EVENT_NAME);
-    expect(denied).toHaveLength(1);
-    expect(denied[0]?.payload).toMatchObject({
-      subjectKind: "record",
-      denial: TARGET_RECORD_RETENTION_BLOCK_DELETE,
-      reason: REASON,
-      forgottenBy: dpoRetentionUser.id,
-    });
-  });
-
-  test("blockDelete entity refuses the shred for SystemAdmin too — plaintext stays readable", async () => {
-    await expectShredRefused("ledger entry under legal hold", systemAdminUser);
-  });
-});
-
-// The entity declares no retention, but the owning tenant's data-retention override is
-// blockDelete.
-describe("crypto-shredding :: forget-subject (record subject) tenant retention policy", () => {
-  const POLICY_TENANT: TenantId = testTenantId(25);
-  const dpoPolicyUser = dpoIn(POLICY_TENANT, 5);
-
-  const policyStack = setupTestStackForSuite(() => ({
-    features: [createCryptoShreddingFeature(), createDataRetentionFeature(), overrideProbeFeature],
-  }));
-
-  beforeEach(async () => {
-    await resetTestTables(policyStack.db, [
-      overrideProbeTable,
-      tenantRetentionOverrideTable,
-      eventsTable,
+    await eraseKeys();
+    expect((await detail("held-note", id))["body"]).toBe(body);
+    expect(await suite.auditTrail()).toEqual([
+      denied("record", TARGET_RECORD_RETENTION_BLOCK_DELETE, actor),
     ]);
   });
 
-  const seedProbeRow = () =>
-    createRow(
-      createEventStoreExecutor(overrideProbeTable, overrideProbeEntity, {
-        entityName: OVERRIDE_PROBE_ENTITY_NAME,
-      }),
-      "invoice text",
-      dpoPolicyUser,
-      systemDb(policyStack, POLICY_TENANT),
-    );
+  test.each([
+    ["subscriber", { email: "reader@example.com" }, userSubject, 0],
+    ["support-note", { body: "x" }, (id: string) => recordSubject("support-note", id), 0],
+    ["note", { body: "x" }, (id: string) => recordSubject("note", id), 1],
+  ])("%s: only forgetWithSubject removes the row", async (entity, fields, subjectOf, rowsLeft) => {
+    const id = await create(entity, fields);
+    expect(await rowCount(entity, id)).toBe(1);
 
-  test("tenant override blockDelete refuses the shred and is audited", async () => {
-    const rowId = await seedProbeRow();
-    const overrideCreated = await createEventStoreExecutor(
-      tenantRetentionOverrideTable,
-      tenantRetentionOverrideEntity,
-      { entityName: "tenant-retention-override" },
-    ).create(
-      {
-        entityName: OVERRIDE_PROBE_ENTITY_NAME,
-        config: JSON.stringify({ keepFor: "10y", strategy: "blockDelete" }),
-        reason: "legal hold",
-        tenantId: POLICY_TENANT,
-      },
-      { ...dpoPolicyUser, roles: ["SystemAdmin"] },
-      systemDb(policyStack, POLICY_TENANT),
-    );
-    if (!overrideCreated.isSuccess) throw new Error("override create failed");
+    const subjectKey = await forget(subjectOf(id));
 
-    const subject = recordSubject(OVERRIDE_PROBE_ENTITY_NAME, rowId);
-    const err = await forgetErr(policyStack, subject, dpoPolicyUser);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe(TARGET_RECORD_RETENTION_BLOCK_DELETE);
-    expect(await eventsOfType(policyStack, SUBJECT_FORGET_DENIED_EVENT_NAME)).toHaveLength(1);
+    expect(await rowCount(entity, id)).toBe(rowsLeft);
+    await eraseKeys();
+    expect(await keyState(subjectOf(id))).toBe("erased");
+    expect(await suite.auditTrail()).toEqual([forgotten(subjectKey)]);
   });
 
-  test("without any blockDelete policy the shred still proceeds", async () => {
-    const rowId = await seedProbeRow();
-    const res = await policyStack.http.write(
-      FORGET,
-      { subject: recordSubject(OVERRIDE_PROBE_ENTITY_NAME, rowId), reason: REASON },
-      dpoPolicyUser,
+  test("a SystemAdmin forgets a record whose row lives in another tenant", async () => {
+    const id = await create("support-note", { body: "x" }, foreignDpo);
+    expect(await rowCount("support-note", id)).toBe(1);
+
+    await forget(recordSubject("support-note", id), systemAdmin);
+
+    expect(await rowCount("support-note", id)).toBe(0);
+  });
+});
+
+// Without the tenant feature the record check fails open, so refusals need an app that mounts it.
+describe("forget-subject for one record, with tenants and their retention policies", () => {
+  const suite = forgetSuite({
+    features: [createConfigFeature(), createTenantFeature(), createDataRetentionFeature()],
+  });
+  const { create, forget, refusal, rowCount, stack } = suite;
+
+  const openStream = (aggregateType: string, aggregateId: string, { tenantId, id }: SessionUser) =>
+    append(stack.db, {
+      tenantId,
+      aggregateId,
+      aggregateType,
+      expectedVersion: 0,
+      type: `${aggregateType}.created`,
+      eventVersion: 1,
+      payload: {},
+      metadata: { userId: id },
+    });
+
+  const holdRowsOf = (entityName: string) =>
+    seedRowViaEventStore(stack.db, tenantRetentionOverrideTable, {
+      tenantId: dpo.tenantId,
+      entityName,
+      config: JSON.stringify({ keepFor: "10y", strategy: "blockDelete" }),
+      reason: "legal hold",
+    });
+
+  test("another tenant's DPO is refused and the row stays readable", async () => {
+    const body = "tenant A confidential note";
+    const id = await create("note", { body });
+
+    const refused = await refusal(recordSubject("note", id), foreignDpo);
+
+    expect(refused).toBe(`403 ${TARGET_RECORD_NOT_ADMIN_TENANT}`);
+    await suite.eraseKeys();
+    expect((await suite.detail("note", id))["body"]).toBe(body);
+  });
+
+  test("an unregistered entity is refused, not resolved into raw SQL", async () => {
+    const subject = recordSubject("notARegisteredEntity", crypto.randomUUID());
+    expect(await refusal(subject)).toBe(`403 ${RECORD_ENTITY_NOT_REGISTERED}`);
+  });
+
+  test("a hard-deleted row is still forgettable, by its own tenant's DPO only", async () => {
+    const id = await create("note", { body: "deleted soon" });
+    await executeRawQuery(stack.db, "DELETE FROM read_notes WHERE id = $1", [id]);
+    expect(await rowCount("note", id)).toBe(0);
+    const subject = recordSubject("note", id);
+
+    expect(await refusal(subject, foreignDpo)).toBe(`403 ${TARGET_RECORD_NOT_ADMIN_TENANT}`);
+    expect(await forget(subject)).toBe(`record:note:${id}`);
+  });
+
+  test("only the DPO of the tenant that wrote a custom aggregate may forget it", async () => {
+    const id = crypto.randomUUID();
+    await openStream("unregisteredSignal", id, dpo);
+    const subject = recordSubject("unregisteredSignal", id);
+
+    expect(await refusal(subject, foreignDpo)).toBe(`403 ${RECORD_ENTITY_NOT_REGISTERED}`);
+    expect(await forget(subject)).toBe(`record:unregisteredSignal:${id}`);
+  });
+
+  // The unique index is per tenant, so nothing stops a second tenant from using the same id.
+  test("an aggregate id with events in two tenants belongs provably to neither", async () => {
+    const id = crypto.randomUUID();
+    await openStream("unregisteredSignal", id, dpo);
+    await openStream("unregisteredSignal", id, foreignDpo);
+    const subject = recordSubject("unregisteredSignal", id);
+
+    for (const actor of [foreignDpo, dpo]) {
+      expect(await refusal(subject, actor)).toBe(`403 ${RECORD_ENTITY_NOT_REGISTERED}`);
+    }
+    expect(await suite.auditTrail()).toEqual([
+      denied("record", RECORD_ENTITY_NOT_REGISTERED, foreignDpo),
+      denied("record", RECORD_ENTITY_NOT_REGISTERED, dpo),
+    ]);
+  });
+
+  test("a tenant override to blockDelete refuses the shred of that entity only", async () => {
+    const id = await create("note", { body: "invoice text" });
+    const unheldId = await create("support-note", { body: "not under hold" });
+    await holdRowsOf("note");
+
+    expect(await refusal(recordSubject("note", id))).toBe(RETENTION_REFUSAL);
+    expect(await suite.auditTrail()).toEqual([
+      denied("record", TARGET_RECORD_RETENTION_BLOCK_DELETE),
+    ]);
+    await forget(recordSubject("support-note", unheldId));
+  });
+
+  test("without an override the shred goes through", async () => {
+    const id = await create("note", { body: "invoice text" });
+    expect(await forget(recordSubject("note", id))).toBe(`record:note:${id}`);
+  });
+
+  test("a tenant override to blockDelete keeps a forgotten user's row, not the key", async () => {
+    const id = await create("subscriber", { email: "reader@example.com" });
+    await holdRowsOf("subscriber");
+
+    await forget(userSubject(id));
+
+    expect(await rowCount("subscriber", id)).toBe(1);
+    await suite.eraseKeys();
+    expect(await suite.keyState(userSubject(id))).toBe("erased");
+  });
+});
+
+describe('forget-subject for fields that belong to the record itself (whenAbsent: "self")', () => {
+  const suite = forgetSuite({ eraseOwnedRecordKeys: true });
+  const { create, detail, eraseKeys, forget, idsWith, keyState } = suite;
+  const owner = userSubject(crypto.randomUUID());
+
+  test("an ownerless row loses those fields and their blind index, the rest stays", async () => {
+    configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
+    const gone = { name: "gone name", code: "gone-code", note: "kept note" };
+    const owned = { ownerId: owner.userId, name: "owned name", code: "owned-code" };
+    const goneId = await create("slip", gone);
+    const ownedId = await create("slip", owned);
+    expect(await idsWith("slip", "code", "gone-code")).toEqual([goneId]);
+
+    await forget(recordSubject("slip", goneId));
+    await eraseKeys();
+
+    expect(await detail("slip", goneId)).toMatchObject({
+      name: PII_ERASED_SENTINEL,
+      code: PII_ERASED_SENTINEL,
+      note: "kept note",
+    });
+    expect(await idsWith("slip", "code", "gone-code")).toEqual([]);
+    expect(await detail("slip", ownedId)).toMatchObject(owned);
+    expect(await idsWith("slip", "code", "owned-code")).toEqual([ownedId]);
+  });
+
+  test.each<[string, SessionUser]>([
+    ["their own tenant", dpo],
+    ["another tenant", foreignDpo],
+  ])("forgetting a user erases the key of a row they took over in %s", async (_case, author) => {
+    const id = await create("slip", { name: "early name", code: "early-code" }, author);
+    const neverOwnedId = await create("slip", { name: "never owned" });
+    const takeover = await suite.update("slip", id, 1, { ownerId: owner.userId }, author);
+    expect(takeover.status).toBe(200);
+    const record = recordSubject("slip", id);
+    const events = await storedEvents(suite.stack.db, { aggregateId: id });
+    expect(JSON.stringify(events.map((event) => event.payload))).toContain(
+      `:${subjectIdToKey(record)}:`,
     );
-    expect(res.status).toBe(200);
+    expect(await keyState(record)).toBe("usable");
+
+    const userKey = await forget(owner);
+    await eraseKeys();
+
+    expect(await keyState(record)).toBe("erased");
+    expect((await detail("slip", neverOwnedId))["name"]).toBe("never owned");
+    // Each record key is announced in the tenant of its own row.
+    const announcedIn = (await suite.auditTrail()).map(({ tenantId, payload }) => [
+      payload["subjectKey"],
+      tenantId,
+    ]);
+    expect(announcedIn.sort()).toEqual([
+      [subjectIdToKey(record), author.tenantId],
+      [userKey, dpo.tenantId],
+    ]);
   });
 });

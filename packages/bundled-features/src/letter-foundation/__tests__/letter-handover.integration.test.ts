@@ -1,64 +1,81 @@
-// Handover, acceptance, polling, cancel after acceptance, resolve-unknown, retention and tenant
-// deletion over the real stack. The hold time is 300 ms of real delay; the manual clock decides
-// whether it has passed, so every test is deterministic.
+// The way of an approved letter to the provider and every cancel on that way. The hold time is
+// 300 ms of real delay; the manual clock decides whether it has passed, so every test is
+// deterministic.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createFileContext, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
-import { createTenantDb } from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { colleagueOf } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { capReservationsTable } from "../../cap-counter/index.ts";
-import { ConfigHandlers } from "../../config/index.ts";
-import { runRetentionCleanup } from "../../data-retention/run-retention-cleanup.ts";
-import { letterSimulator } from "../../letter-provider-inmemory/simulator.ts";
-import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { runTenantDestructionSweep } from "../../tenant-lifecycle/run-tenant-destroy.ts";
-import { seedDestroyingTenant } from "../../tenant-lifecycle/testing.ts";
+import { capReservationsTable, currentCalendarMonthStartIso } from "../../cap-counter/index.ts";
+import { type LetterScenario, letterSimulator } from "../../letter-provider-inmemory/simulator.ts";
+import { unprocessable } from "../../shared/index.ts";
+import { cancelLetterBeforeHandover } from "../cancel-before-handover.ts";
 import {
-  LETTER_FAILURE_REASON,
-  LETTER_STATE,
-  LETTER_SUBMITTING_STALE_MS,
+  LETTER_CANCEL_RATE_LIMIT,
+  LetterEvents,
   LetterHandlers,
   LetterI18n,
   LetterInternalHandlers,
   LetterJobs,
   LetterQueries,
 } from "../constants.ts";
-import { CLERK, createLetterHarness, LIMIT_KEY, SYSTEM_ADMIN } from "./letter-harness.ts";
+import { letterSubmissionTable } from "../entity.ts";
+import {
+  ACCEPTED,
+  APPROVED,
+  APPROVER,
+  CANCELED_IN_TIME,
+  CLERK,
+  LETTER_PRICE,
+  letterStage,
+  NOTHING,
+  SYSTEM_ADMIN,
+  TENANT,
+  UNKNOWN,
+  WAITING,
+} from "./letter-harness.ts";
 
-const HOLD_MS = 300;
 const NOTE = "Checked with the provider: no order for this reference.";
+const CASE_WORKER = colleagueOf(CLERK, ["User"]);
 
-// A manual job that accepts two letters at the same moment, each in its own transaction.
-const acceptTogetherFeature = defineFeature("letter-accept-probe", (r) => {
+// Runs internal writes at the same moment, each in its own transaction.
+const internalWritesFeature = defineFeature("letter-internal-probe", (r) => {
   r.job({
-    name: "accept-together",
+    name: "write",
     trigger: { manual: true },
     handler: async (payload, ctx) => {
-      const { acceptances } = z
-        .object({ acceptances: z.array(z.record(z.string(), z.unknown())) })
+      const { handler, payloads } = z
+        .object({ handler: z.string(), payloads: z.array(z.record(z.string(), z.unknown())) })
         .parse(payload);
-      const results = await Promise.all(
-        acceptances.map((acceptance) =>
-          ctx.dispatch.write(LetterInternalHandlers.recordAcceptance, acceptance),
-        ),
-      );
+      const results = await Promise.all(payloads.map((each) => ctx.dispatch.write(handler, each)));
       for (const result of results) {
-        if (!result.isSuccess)
-          throw new Error(`acceptance failed: ${JSON.stringify(result.error)}`);
+        if (!result.isSuccess) throw new Error(`write failed: ${JSON.stringify(result.error)}`);
       }
       return undefined;
     },
   });
 });
 
-// A nested cancel skips the cancel handler's provider phase, as a cancel does that runs after the handover job moved the letter.
-const NESTED_CANCEL = "letter-cancel-probe:write:nested-cancel";
-const nestedCancelFeature = defineFeature("letter-cancel-probe", (r) => {
+const DROP_LETTER = "case-probe:write:drop-letter";
+const NESTED_CANCEL = "case-probe:write:nested-cancel";
+const caseProbeFeature = defineFeature("case-probe", (r) => {
+  // Stands in for an app that drops the letters of a superseded case: it holds neither the
+  // approver role nor an admin one.
+  r.writeHandler({
+    name: "drop-letter",
+    schema: z.object({ letterId: z.string(), failAfterwards: z.boolean().default(false) }),
+    access: { roles: ["User"] },
+    handler: async (event, ctx) => {
+      const canceled = await cancelLetterBeforeHandover(ctx, event.payload.letterId);
+      if (canceled.isSuccess && event.payload.failAfterwards)
+        return unprocessable("case_probe_failed", "case-probe.failed");
+      return canceled;
+    },
+  });
+  // A nested cancel skips the cancel handler's provider phase, as a cancel does that runs after
+  // the handover job moved the letter.
   r.writeHandler({
     name: "nested-cancel",
     schema: z.object({ letterId: z.string() }),
@@ -68,179 +85,201 @@ const nestedCancelFeature = defineFeature("letter-cancel-probe", (r) => {
   });
 });
 
-const harness = createLetterHarness({ handoverHoldMs: HOLD_MS }, [
-  acceptTogetherFeature,
-  nestedCancelFeature,
-]);
-const { letterInput, letterRow, claimRows, send, usage } = harness;
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await harness.setup();
+const {
+  advance,
+  approvedLetter,
+  books,
+  cancel,
+  clock,
+  drain,
+  eventCount,
+  fileProvider,
+  handOver,
+  heldRun,
+  letter,
+  letterRow,
+  outcome,
+  plaintextInEvents,
+  poll,
+  refusal,
+  runJob,
+  runJobWithoutEventDelivery,
+  setLimit,
+  stack,
+  stateOf,
+} = letterStage({
+  handoverHoldMs: 300,
+  limitCents: 100_000,
+  features: [internalWritesFeature, caseProbeFeature],
 });
 
-afterAll(async () => {
-  await harness.cleanup();
-});
+// No event delivery: an approved letter's own submit job must stay out of it.
+const writeInternally = (handler: string, payloads: readonly Record<string, unknown>[]) =>
+  runJobWithoutEventDelivery("letter-internal-probe:job:write", {
+    handler,
+    payloads,
+    tenantId: TENANT,
+  });
 
-beforeEach(async () => {
-  await harness.reset();
-  await setLimit(100_000);
-});
+const reject = (letterId: string, failureReason: string) =>
+  writeInternally(LetterInternalHandlers.recordRejection, [{ letterId, failureReason }]);
 
-async function setLimit(cents: number): Promise<void> {
-  await stack.http.writeOk(
-    ConfigHandlers.set,
-    { key: LIMIT_KEY, value: cents, scope: "tenant" },
+const resolveUnknown = (letterId: string, order: { providerJobId?: string } = {}) =>
+  stack().http.writeOk(
+    LetterHandlers.resolveUnknown,
+    { letterId, note: NOTE, ...order },
     SYSTEM_ADMIN,
   );
-}
 
-function clock() {
-  if (stack.clock === undefined) throw new Error("the stack has no manual clock");
-  return stack.clock;
-}
-
-/** Approves a new letter and lets the handover job run once the hold time has passed. */
-async function handOver(overrides: Parameters<typeof letterInput>[0] = {}): Promise<string> {
-  const { letterId } = await send(await letterInput(overrides));
-  await harness.approve(letterId);
-  clock().advance({ seconds: 1 });
-  await stack.drainJobs();
-  return letterId;
-}
-
-async function poll(): Promise<void> {
-  await stack.jobRunner?.dispatch(LetterJobs.poll, {});
-  await stack.drainJobs();
-}
-
-async function statusOf(letterId: string): Promise<unknown> {
-  return (await letterRow(letterId))?.["status"];
-}
-
-async function detailOf(letterId: string) {
-  return stack.http.queryOk<Record<string, unknown>>(LetterQueries.detail, { id: letterId }, CLERK);
-}
-
-// File refs bound to one field of the letter, with the check that their bytes are still stored.
-async function boundFiles(letterId: string, fieldName: string) {
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId: CLERK.tenantId,
-    mode: "system",
-    reason: "test reads the file refs bound to a letter field",
-  });
-  const refs = await selectMany<Record<string, unknown>>(db, fileRefsTable, {
-    entityId: letterId,
-    fieldName,
-  });
-  return refs.map((ref) => ({
-    ref,
-    stored: harness.fileProvider.keys().includes(String(ref["storageKey"])),
-  }));
-}
-
-const NOTHING = { cost: 0, count: 0, sheets: 0, pages: 0 };
+const detailOf = (letterId: string) =>
+  stack().http.queryOk<Record<string, unknown>>(LetterQueries.detail, { id: letterId }, CLERK);
 
 describe("handover", () => {
-  test("hands the letter over once and books price, piece, sheets and pages", async () => {
+  test("hands the letter over once and books it once, also when the job runs again", async () => {
     const letterId = await handOver();
+    expect(await outcome(letterId)).toEqual(ACCEPTED);
     const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.accepted);
-    expect(row?.["providerJobId"]).toBe("sim-1");
-    expect(Number(row?.["actualNet"])).toBe(109);
-    expect(row?.["cancelableUntil"]).toBeDefined();
-    expect(letterSimulator.calls.submit).toBe(1);
+    expect(Number(row?.["actualNet"])).toBe(LETTER_PRICE);
+    expect(row?.["cancelableUntil"]).toBeTruthy();
     expect(letterSimulator.submissions[0]?.reference).toBe(letterId);
-    expect(await usage()).toEqual({ cost: 109, count: 1, sheets: 2, pages: 3 });
-    const claims = await claimRows(letterId);
-    expect(claims).toHaveLength(1);
-    expect(claims[0]?.["status"]).toBe("submitted");
+
+    await runJob(LetterJobs.submit, { letterId, from: "awaiting-approval" });
+    expect(await outcome(letterId)).toEqual(ACCEPTED);
   });
 
-  test("the letter waits out the hold time: a cancel during it never reaches the provider", async () => {
-    const { letterId } = await send(await letterInput());
-    await harness.approve(letterId);
-    await stack.http.writeOk(LetterHandlers.cancel, { letterId }, CLERK);
-    clock().advance({ seconds: 1 });
-    await stack.drainJobs();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.canceled);
-    expect(letterSimulator.calls.submit).toBe(0);
-    expect(await usage()).toEqual(NOTHING);
+  test("a flat envelope reaches the provider's quote and its submit", async () => {
+    const letterId = await handOver({ envelope: "flat" });
+    expect((await letterRow(letterId))?.["envelope"]).toBe("flat");
+    const quoted = letterSimulator.quotedSpecs.map((spec) => spec.envelope);
+    expect([...new Set(quoted)]).toEqual(["flat"]);
+    expect(letterSimulator.submissions[0]?.spec.envelope).toBe("flat");
   });
 
-  test("a document that cannot be read fails the letter before the handover and frees the reservation", async () => {
-    const { letterId } = await send(await letterInput());
-    await harness.approve(letterId);
-    harness.fileProvider.clear();
-    clock().advance({ seconds: 1 });
-    await stack.drainJobs();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.failed);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.documentUnreadable);
-    expect(letterSimulator.calls.submit).toBe(0);
-    expect(await claimRows(letterId)).toHaveLength(0);
-    expect(await usage()).toEqual(NOTHING);
+  test.each<[string, (letterId: string) => unknown, string]>([
+    ["a document that cannot be read", () => fileProvider.clear(), "failed document-unreadable"],
+    ["a limit lowered after approval", () => setLimit(50), "failed monthly-limit"],
+    ["a cancel during the hold time", cancel, "canceled"],
+  ])("%s stops the letter before the provider is called", async (_what, meanwhile, state) => {
+    const letterId = await approvedLetter();
+    await meanwhile(letterId);
+    advance({ seconds: 1 });
+    await drain();
+    expect(await outcome(letterId)).toEqual({ ...WAITING, state });
   });
 
-  test("a repeated job run neither books twice nor calls submit twice", async () => {
-    const letterId = await handOver();
-    await stack.jobRunner?.dispatch(LetterJobs.submit, { letterId, from: "awaiting-approval" });
-    await stack.drainJobs();
-    expect(letterSimulator.calls.submit).toBe(1);
-    expect(await usage()).toEqual({ cost: 109, count: 1, sheets: 2, pages: 3 });
-    expect(await claimRows(letterId)).toHaveLength(1);
-  });
-
-  test("a limit lowered after approval stops the letter before the provider is called", async () => {
-    const { letterId } = await send(await letterInput());
-    await harness.approve(letterId);
-    await setLimit(50);
-    clock().advance({ seconds: 1 });
-    await stack.drainJobs();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.failed);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.monthlyLimit);
-    expect(letterSimulator.calls.submit).toBe(0);
-    expect(await usage()).toEqual(NOTHING);
-    expect(await claimRows(letterId)).toHaveLength(0);
-  });
-
-  test("a rejection frees the reservation and keeps the provider's code and message", async () => {
+  test("a rejection books nothing and keeps the provider's code and message", async () => {
     letterSimulator.setScenario({
       submit: { kind: "reject", code: "invalid-address", message: "Street unknown" },
     });
     const letterId = await handOver();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.failed);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.rejectedByProvider);
-    const detail = await detailOf(letterId);
-    expect(String(detail["failureDetail"])).toContain("invalid-address");
-    expect(String(detail["failureDetail"])).toContain("Street unknown");
-    expect(await usage()).toEqual(NOTHING);
-    expect(await claimRows(letterId)).toHaveLength(0);
+    const rejected = { ...WAITING, state: "failed rejected-by-provider", submits: 1 };
+    expect(await outcome(letterId)).toEqual(rejected);
+    const { failureDetail } = await detailOf(letterId);
+    expect(String(failureDetail)).toContain("invalid-address");
+    expect(String(failureDetail)).toContain("Street unknown");
   });
 
-  test("a throttling provider does not fail the letter: it goes back to approved and is handed over on a later run", async () => {
+  test("a throttling provider does not fail the letter: a later run hands it over", async () => {
     letterSimulator.setScenario({ submit: { kind: "throttled", retryAfterMs: 50, times: 2 } });
-    const letterId = await handOver();
-
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.accepted);
-    expect(row?.["failureReason"] ?? null).toBeNull();
-    expect(letterSimulator.calls.submit).toBe(3);
-    expect(await usage()).toEqual({ cost: 109, count: 1, sheets: 2, pages: 3 });
-    expect(await claimRows(letterId)).toHaveLength(1);
+    expect(await outcome(await handOver())).toEqual({ ...ACCEPTED, submits: 3 });
   });
 
-  test("two acceptances of the same tenant at the same moment add up", async () => {
-    letterSimulator.setScenario({ submit: { kind: "timeout-accepted" } });
-    const first = await handOver();
-    const second = await handOver();
-    expect(await statusOf(first)).toBe(LETTER_STATE.submissionUnknown);
-    expect(await statusOf(second)).toBe(LETTER_STATE.submissionUnknown);
-    expect((await usage()).cost).toBe(218);
+  test("a wrong recognized address cancels right after the handover, without a poll", async () => {
+    letterSimulator.setScenario({ misrecognizedAddress: true });
+    expect(await outcome(await handOver())).toEqual({
+      ...ACCEPTED,
+      ...NOTHING,
+      state: "canceled address-mismatch",
+      cancels: 1,
+    });
+    expect(letterSimulator.calls.status).toBe(0);
+  });
+});
+
+describe("a handover without an answer", () => {
+  const FAILED = { ...UNKNOWN, ...NOTHING };
+  const lost = { submit: { kind: "timeout-lost" } } as const;
+  const placed = { submit: { kind: "timeout-accepted" } } as const;
+  const rejection = { code: "invalid-address", message: "Street unknown" } as const;
+
+  test.each<[string, Partial<LetterScenario>, (letterId: string) => Promise<unknown>, object]>([
+    ["accepted by a poll that finds the order", placed, poll, ACCEPTED],
+    ["still unknown after a poll without a hit", lost, poll, UNKNOWN],
+    [
+      "failed by a poll that finds a rejection",
+      { ...lost, lookupRejection: rejection },
+      poll,
+      { ...FAILED, state: "failed rejected-by-provider" },
+    ],
+    [
+      "accepted by hand with the order id",
+      placed,
+      (letterId) => resolveUnknown(letterId, { providerJobId: "sim-1" }),
+      ACCEPTED,
+    ],
+    [
+      "closed by hand",
+      lost,
+      (letterId) => resolveUnknown(letterId),
+      { ...FAILED, state: "failed resolved-by-operator" },
+    ],
+    [
+      "untouched by a limit refusal from before the handover",
+      placed,
+      (letterId) => reject(letterId, "monthly-limit"),
+      UNKNOWN,
+    ],
+    [
+      "untouched by a document fault from before the handover",
+      placed,
+      (letterId) => reject(letterId, "document-unreadable"),
+      UNKNOWN,
+    ],
+    [
+      "failed by a rejection of the provider",
+      placed,
+      (letterId) => reject(letterId, "rejected-by-provider"),
+      { ...FAILED, state: "failed rejected-by-provider" },
+    ],
+  ])("keeps its estimate and is %s", async (_what, scenario, act, expected) => {
+    letterSimulator.setScenario(scenario);
+    const letterId = await handOver();
+    expect(await outcome(letterId)).toEqual(UNKNOWN);
+    const lookups = act === poll ? 1 : 0;
+    await act(letterId);
+    expect(await outcome(letterId)).toEqual<object>(expected);
+    expect(letterSimulator.calls.findByReference).toBe(lookups);
+  });
+
+  test("only a system admin with a note closes it, once; no event has the note", async () => {
+    letterSimulator.setScenario(lost);
+    const letterId = await handOver();
+    const { resolveUnknown: handler } = LetterHandlers;
+    expect(await refusal(handler, { letterId, note: NOTE }, CLERK)).toMatch(/^403 /);
+    expect(await refusal(handler, { letterId, note: "  " }, SYSTEM_ADMIN)).toMatch(/^4\d\d /);
+    expect(await outcome(letterId)).toEqual(UNKNOWN);
+
+    await resolveUnknown(letterId);
+    expect((await detailOf(letterId))["resolutionNote"]).toBe(NOTE);
+    expect(await plaintextInEvents([NOTE])).toEqual([]);
+    expect(await refusal(handler, { letterId, note: NOTE }, SYSTEM_ADMIN)).toBe(
+      `422 ${LetterI18n.notSubmissionUnknown}`,
+    );
+  });
+
+  test("another letter's order id is refused; two acceptances at once add up", async () => {
+    letterSimulator.setScenario(placed);
+    const letterIds = [await handOver(), await handOver()];
+    const states = () => Promise.all(letterIds.map(stateOf));
+    for (const providerJobId of ["sim-99", "sim-2"]) {
+      const payload = { letterId: letterIds[0], note: NOTE, providerJobId };
+      expect(await refusal(LetterHandlers.resolveUnknown, payload, SYSTEM_ADMIN)).toBe(
+        `422 ${LetterI18n.providerJobMismatch}`,
+      );
+    }
+    expect(await states()).toEqual([UNKNOWN.state, UNKNOWN.state]);
+    const estimates = ["estimate-booked", "estimate-booked"];
+    expect(await books()).toEqual({ ...NOTHING, cost: 2 * LETTER_PRICE, claims: estimates });
 
     const acceptances = letterSimulator.orders().map((order) => ({
       letterId: order.submission.reference,
@@ -248,387 +287,247 @@ describe("handover", () => {
       actualNet: order.actualNet,
       actualVat: order.actualVat,
     }));
-    await stack.jobRunner?.dispatch("letter-accept-probe:job:accept-together", {
-      acceptances,
-      tenantId: CLERK.tenantId,
+    await writeInternally(LetterInternalHandlers.recordAcceptance, acceptances);
+    expect(await states()).toEqual(["accepted", "accepted"]);
+    expect(await books()).toEqual({
+      cost: 2 * LETTER_PRICE,
+      count: 2,
+      sheets: 4,
+      pages: 6,
+      reserved: 0,
+      claims: ["submitted", "submitted"],
     });
-    await stack.drainJobs();
-
-    expect(await statusOf(first)).toBe(LETTER_STATE.accepted);
-    expect(await statusOf(second)).toBe(LETTER_STATE.accepted);
-    expect(await usage()).toEqual({ cost: 218, count: 2, sheets: 4, pages: 6 });
-  });
-});
-
-describe("a handover without an answer", () => {
-  test("a later findByReference hit accepts the letter without a second submit", async () => {
-    letterSimulator.setScenario({ submit: { kind: "timeout-accepted" } });
-    const letterId = await handOver();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.submissionUnknown);
-    expect((await usage()).cost).toBe(109);
-
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.accepted);
-    expect(row?.["providerJobId"]).toBe("sim-1");
-    expect(letterSimulator.calls.submit).toBe(1);
-    expect(letterSimulator.calls.findByReference).toBe(1);
-    expect(await usage()).toEqual({ cost: 109, count: 1, sheets: 2, pages: 3 });
   });
 
-  test("without a hit the letter stays unknown, nothing is sent again, a person closes it", async () => {
-    letterSimulator.setScenario({ submit: { kind: "timeout-lost" } });
-    const letterId = await handOver();
-    await poll();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.submissionUnknown);
-    expect(letterSimulator.calls.submit).toBe(1);
-    expect((await usage()).cost).toBe(109);
-
-    const denied = await stack.http.writeErr(
-      LetterHandlers.resolveUnknown,
-      { letterId, note: NOTE },
-      CLERK,
-    );
-    expect(denied.httpStatus).toBe(403);
-    const noNote = await stack.http.writeErr(
-      LetterHandlers.resolveUnknown,
-      { letterId, note: "  " },
-      SYSTEM_ADMIN,
-    );
-    expect(noNote.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.submissionUnknown);
-
-    await stack.http.writeOk(LetterHandlers.resolveUnknown, { letterId, note: NOTE }, SYSTEM_ADMIN);
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.failed);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.resolvedByOperator);
-    expect((await detailOf(letterId))["resolutionNote"]).toBe(NOTE);
-    expect(await usage()).toEqual(NOTHING);
-    expect(await claimRows(letterId)).toHaveLength(0);
-
-    const events = await selectMany<Record<string, unknown>>(stack.db, eventsTable, {});
-    const dump = JSON.stringify(events, (_key, value) =>
-      typeof value === "bigint" ? String(value) : value,
-    );
-    expect(dump).not.toContain(NOTE);
-
-    const again = await stack.http.writeErr(
-      LetterHandlers.resolveUnknown,
-      { letterId, note: NOTE },
-      SYSTEM_ADMIN,
-    );
-    expect(again.i18nKey).toBe(LetterI18n.notSubmissionUnknown);
-  });
-});
-
-describe("an unknown handover the provider rejected", () => {
-  test("the poll fails the letter, books the estimate back and removes the claim", async () => {
-    letterSimulator.setScenario({
-      submit: { kind: "timeout-lost" },
-      lookupRejection: { code: "invalid-address", message: "Street unknown" },
-    });
-    const letterId = await handOver();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.submissionUnknown);
-    expect((await usage()).cost).toBe(109);
-
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.failed);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.rejectedByProvider);
-    expect(await usage()).toEqual(NOTHING);
-    expect(await claimRows(letterId)).toHaveLength(0);
-    expect(letterSimulator.calls.submit).toBe(1);
-  });
-});
-
-describe("a handover that never finished", () => {
-  // A negative price makes the acceptance fail after the letter is in `submitting`; the retried run leaves it there.
-  async function stuckInSubmitting(): Promise<string> {
-    letterSimulator.setScenario({ actualNet: { amount: -1, currency: "EUR" } });
-    const letterId = await handOver();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.submitting);
-    expect(letterSimulator.calls.submit).toBe(1);
-    return letterId;
-  }
-
-  test("the poll marks it unknown once it is stale and books the estimate", async () => {
-    const letterId = await stuckInSubmitting();
-    clock().advance({ milliseconds: LETTER_SUBMITTING_STALE_MS - 1_000 });
-    await poll();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.submitting);
-
-    clock().advance({ seconds: 2 });
-    await poll();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.submissionUnknown);
-    expect((await claimRows(letterId))[0]?.["status"]).toBe("estimate-booked");
-    expect(letterSimulator.calls.submit).toBe(1);
-  });
-});
-
-describe("a late acceptance of an unknown handover", () => {
-  test("books the actual price and the units once, next to a later letter", async () => {
-    letterSimulator.setScenario({ submit: { kind: "timeout-accepted" } });
+  test("a late acceptance books price and units once, next to a later letter", async () => {
+    letterSimulator.setScenario(placed);
     const late = await handOver();
-    expect(await statusOf(late)).toBe(LETTER_STATE.submissionUnknown);
-    expect((await usage()).cost).toBe(109);
-    expect(
-      await selectMany(stack.db, capReservationsTable, { tenantId: CLERK.tenantId }),
-    ).toHaveLength(0);
+    expect(await outcome(late)).toEqual(UNKNOWN);
 
     letterSimulator.setScenario({ submit: { kind: "accept" } });
-    const other = await handOver();
-    expect(await statusOf(other)).toBe(LETTER_STATE.accepted);
+    const later = await handOver();
     // The unknown letter's estimate is a firm booking, so it counts next to the later letter.
-    expect(await usage()).toEqual({ cost: 218, count: 1, sheets: 2, pages: 3 });
+    const cost = 2 * LETTER_PRICE;
+    expect(await outcome(later)).toEqual({
+      ...ACCEPTED,
+      submits: 2,
+      order: "sim-2",
+      cost,
+      claims: ["estimate-booked", "submitted"],
+    });
 
     await poll();
-    expect(await statusOf(late)).toBe(LETTER_STATE.accepted);
-    expect(await usage()).toEqual({ cost: 218, count: 2, sheets: 4, pages: 6 });
-    expect(
-      await selectMany(stack.db, capReservationsTable, { tenantId: CLERK.tenantId }),
-    ).toHaveLength(0);
-    expect(letterSimulator.calls.submit).toBe(2);
+    expect(await outcome(late)).toEqual({
+      ...ACCEPTED,
+      submits: 2,
+      cost,
+      count: 2,
+      sheets: 4,
+      pages: 6,
+      claims: ["submitted", "submitted"],
+    });
   });
 });
 
-describe("the envelope", () => {
-  test("a flat letter reaches the provider's quote and its submit", async () => {
-    const letterId = await handOver({ envelope: "flat" });
-    expect((await letterRow(letterId))?.["envelope"]).toBe("flat");
-    expect(letterSimulator.quotedSpecs.length).toBeGreaterThan(0);
-    for (const spec of letterSimulator.quotedSpecs) expect(spec.envelope).toBe("flat");
-    expect(letterSimulator.submissions[0]?.spec.envelope).toBe("flat");
+describe("a handover run that stopped", () => {
+  const CLAIMED = { ...NOTHING, claims: ["claimed"] };
+  const RESERVED = { ...CLAIMED, cost: LETTER_PRICE, reserved: 1 };
+
+  test.each<
+    [string, "limit read" | "document read", object, "goOn" | "crash", () => unknown, object]
+  >([
+    [
+      "after reserving is retried and replaces its reservation",
+      "document read",
+      RESERVED,
+      "crash",
+      () => undefined,
+      ACCEPTED,
+    ],
+    [
+      "until its reservation expired is retried and replaces it",
+      "document read",
+      RESERVED,
+      "crash",
+      // The TTL runs on the database clock, so the row is aged by hand.
+      () =>
+        updateMany(
+          stack().db,
+          capReservationsTable,
+          { expiresAt: Temporal.Now.instant().subtract({ minutes: 1 }) },
+          { tenantId: TENANT },
+        ),
+      ACCEPTED,
+    ],
+    [
+      "before reserving leaves an id without a reservation, which the next run replaces",
+      "limit read",
+      CLAIMED,
+      "goOn",
+      () =>
+        updateMany(
+          stack().db,
+          letterSubmissionTable,
+          {
+            reservationId: crypto.randomUUID(),
+            periodStart: currentCalendarMonthStartIso(clock().now()),
+          },
+          { tenantId: TENANT },
+        ),
+      ACCEPTED,
+    ],
+    [
+      "reserves again, so a limit lowered meanwhile fails the letter",
+      "document read",
+      RESERVED,
+      "crash",
+      () => setLimit(50),
+      { ...WAITING, state: "failed monthly-limit" },
+    ],
+  ])("%s", async (_what, at, held, end, meanwhile, expected) => {
+    const run = await heldRun(at);
+    expect(await books()).toEqual<object>(held);
+    await meanwhile();
+    await run[end]();
+    expect(await outcome(run.letterId)).toEqual<object>(expected);
+  });
+
+  // The run that goes on reserves for a letter that is canceled by now and must give that back
+  // itself.
+  test.each([
+    ["holds its claim and reservation", "document read", RESERVED, "crash"],
+    ["has its claim but no reservation yet", "limit read", CLAIMED, "goOn"],
+  ] as const)("a cancel while the run %s leaves nothing behind", async (_what, at, held, end) => {
+    const run = await heldRun(at);
+    expect(await books()).toEqual(held);
+    await cancel(run.letterId);
+    expect(await outcome(run.letterId)).toEqual(CANCELED_IN_TIME);
+    await run[end]();
+    expect(await outcome(run.letterId)).toEqual(CANCELED_IN_TIME);
   });
 });
 
-describe("polling the provider", () => {
-  test("a sent letter gets tracking, its proof as a file and no mismatch flag", async () => {
-    const letterId = await handOver({ shippingMode: "einwurf" });
-    clock().advance({ minutes: 11 });
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.sent);
-    expect(row?.["trackingNumber"]).toBe("SIM00000001");
-    expect(row?.["trackingStatus"]).toBe("Delivered");
-    expect(row?.["addressMismatch"]).toBe(false);
-    expect(row?.["sentAt"]).toBeDefined();
-    expect(Array.isArray(row?.["proofFileRefIds"]) ? row["proofFileRefIds"] : []).toHaveLength(1);
-    const proofs = await boundFiles(letterId, "proofFileRefIds");
-    expect(proofs).toHaveLength(1);
-    expect(proofs[0]?.stored).toBe(true);
-    expect((await usage("einwurf")).count).toBe(1);
-    expect(await claimRows(letterId)).toHaveLength(0);
-  });
-
-  test("a wrong recognized address inside the cancel window: the poll cancels what the handover could not", async () => {
-    letterSimulator.setScenario({ misrecognizedAddress: true });
-    letterSimulator.setCancelRefusal("window_closed");
-    const letterId = await handOver();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.accepted);
-    expect(letterSimulator.calls.cancel).toBe(1);
-
-    letterSimulator.setCancelRefusal(undefined);
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.canceled);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.addressMismatch);
-    expect(letterSimulator.calls.cancel).toBe(2);
-    expect(await usage()).toEqual(NOTHING);
-  });
-
-  test("a wrong recognized address that the handover could not cancel and the window has closed on: only the flag is set", async () => {
-    letterSimulator.setScenario({ misrecognizedAddress: true });
-    letterSimulator.setCancelRefusal("window_closed");
-    const letterId = await handOver();
-    letterSimulator.setCancelRefusal(undefined);
-    clock().advance({ minutes: 11 });
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.sent);
-    expect(row?.["addressMismatch"]).toBe(true);
-    expect(letterSimulator.calls.cancel).toBe(1);
-    expect((await usage()).count).toBe(1);
-  });
-
-  test("a wrong recognized address after the window only sets the flag", async () => {
-    // Without a cancel window the letter is past it from the start, so the handover job cannot cancel either.
-    letterSimulator.setCapabilities({ cancelWindowSeconds: null });
-    letterSimulator.setScenario({ misrecognizedAddress: true });
-    const letterId = await handOver();
-    clock().advance({ minutes: 11 });
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.sent);
-    expect(row?.["addressMismatch"]).toBe(true);
-    expect(letterSimulator.calls.cancel).toBe(0);
-    expect((await usage()).count).toBe(1);
-  });
-
-  test("an order the provider no longer knows fails the letter and books everything back", async () => {
-    const letterId = await handOver();
-    const providerJobId = String((await letterRow(letterId))?.["providerJobId"]);
-    await letterSimulator.provider.cancel?.(providerJobId);
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.failed);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.notFoundAtProvider);
-    expect(await usage()).toEqual(NOTHING);
-  });
-
-  test("a letter the provider failed books everything back", async () => {
-    letterSimulator.setScenario({ finalState: "failed" });
-    const letterId = await handOver();
-    clock().advance({ minutes: 11 });
-    await poll();
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.failed);
-    expect(row?.["failureReason"]).toBe(LETTER_FAILURE_REASON.failedAtProvider);
-    expect(await usage()).toEqual(NOTHING);
-  });
-
-  test("a letter that comes back after it was sent is marked returned and books nothing back", async () => {
-    const letterId = await handOver();
-    clock().advance({ minutes: 11 });
-    await poll();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.sent);
-    const booked = { cost: 109, count: 1, sheets: 2, pages: 3 };
-    expect(await usage()).toEqual(booked);
-
-    letterSimulator.returnOrder(String((await letterRow(letterId))?.["providerJobId"]));
-    await poll();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.returned);
-    expect(await usage()).toEqual(booked);
-  });
-
-  test("a sent letter is no longer polled 14 days after it was sent", async () => {
-    const letterId = await handOver();
-    clock().advance({ minutes: 11 });
-    await poll();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.sent);
-    const before = letterSimulator.calls.status;
-    clock().advance({ hours: 15 * 24 });
-    await poll();
-    expect(letterSimulator.calls.status).toBe(before);
+describe("a rejection from the wrong state is ignored", () => {
+  test.each<[string, () => Promise<string>, string, object]>([
+    ["from before the handover at the provider", handOver, "monthly-limit", ACCEPTED],
+    ["by the provider while still approved", approvedLetter, "rejected-by-provider", APPROVED],
+  ])("%s", async (_what, letterInState, reason, expected) => {
+    const letterId = await letterInState();
+    await reject(letterId, reason);
+    expect(await outcome(letterId)).toEqual<object>(expected);
   });
 });
 
-describe("cancel after acceptance", () => {
+describe("cancel", () => {
+  test("a waiting letter is canceled without the provider", async () => {
+    const letterId = await letter();
+    await cancel(letterId);
+    expect(await outcome(letterId)).toEqual(CANCELED_IN_TIME);
+  });
+
   test("inside the window the provider cancels and the counters go back", async () => {
     const letterId = await handOver();
-    await stack.http.writeOk(LetterHandlers.cancel, { letterId }, CLERK);
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.canceled);
-    expect(letterSimulator.calls.cancel).toBe(1);
-    expect(await usage()).toEqual(NOTHING);
-  });
-
-  test.each([
-    ["window_closed", LetterI18n.cancelWindowClosed],
-    ["already_processed", LetterI18n.cancelAlreadyProcessed],
-    ["unknown_job", LetterI18n.cancelUnknownJob],
-  ] as const)("a provider refusal %s becomes its own readable error", async (reason, i18nKey) => {
-    const letterId = await handOver();
-    letterSimulator.setCancelRefusal(reason);
-    const refused = await stack.http.writeErr(LetterHandlers.cancel, { letterId }, CLERK);
-    expect(refused.httpStatus).toBe(422);
-    expect(refused.i18nKey).toBe(i18nKey);
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.accepted);
-    expect(await usage()).toEqual({ cost: 109, count: 1, sheets: 2, pages: 3 });
-  });
-
-  test("a cancel that never asked the provider does not cancel a letter at the provider", async () => {
-    const letterId = await handOver();
-    const refused = await stack.http.writeErr(NESTED_CANCEL, { letterId }, CLERK);
-    expect(refused.httpStatus).toBe(422);
-    expect(refused.i18nKey).toBe(LetterI18n.stateChanged);
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.accepted);
-    expect(letterSimulator.calls.cancel).toBe(0);
-    expect(await usage()).toEqual({ cost: 109, count: 1, sheets: 2, pages: 3 });
-  });
-
-  test("after the window the cancel is refused with a readable reason", async () => {
-    const letterId = await handOver();
-    clock().advance({ minutes: 11 });
-    const refused = await stack.http.writeErr(LetterHandlers.cancel, { letterId }, CLERK);
-    expect(refused.httpStatus).toBe(422);
-    expect(refused.i18nKey).toBe(LetterI18n.cancelAfterAcceptanceUnavailable);
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.accepted);
-    expect(letterSimulator.calls.cancel).toBe(0);
-  });
-});
-
-describe("personal data in events", () => {
-  test("no event carries the address or the name after the handover", async () => {
-    await handOver();
-    clock().advance({ minutes: 11 });
-    await poll();
-    const events = await selectMany<Record<string, unknown>>(stack.db, eventsTable, {});
-    const dump = JSON.stringify(events, (_key, value) =>
-      typeof value === "bigint" ? String(value) : value,
-    );
-    for (const secret of ["Erika", "Mustermann", "Musterstraße", "Musterstadt", "12345"]) {
-      expect(dump).not.toContain(secret);
-    }
-  });
-});
-
-describe("retention and tenant deletion", () => {
-  test("after the retention period the letter, its PDF and its proofs are gone; source documents stay", async () => {
-    const input = await letterInput({ shippingMode: "einwurf" });
-    const { letterId } = await send(input);
-    await harness.approve(letterId);
-    clock().advance({ seconds: 1 });
-    await stack.drainJobs();
-    clock().advance({ minutes: 11 });
-    await poll();
-    expect(await statusOf(letterId)).toBe(LETTER_STATE.sent);
-
-    expect(await claimRows()).toHaveLength(0);
-
-    const mergedBefore = await boundFiles(letterId, "mergedFileRefId");
-    const proofsBefore = await boundFiles(letterId, "proofFileRefIds");
-    expect(mergedBefore.map((file) => file.stored)).toEqual([true]);
-    expect(proofsBefore.map((file) => file.stored)).toEqual([true]);
-
-    const farFuture = clock()
-      .now()
-      .add({ hours: 24 * 365 * 8 });
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: CLERK.tenantId,
-      preloadedTenantPreset: null,
-      now: farFuture,
-      files: createFileContext(() => Promise.resolve(harness.fileProvider)),
+    await cancel(letterId);
+    expect(await outcome(letterId)).toEqual({
+      ...ACCEPTED,
+      ...NOTHING,
+      state: "canceled",
+      cancels: 1,
     });
-    expect(result.hardDeleted).toBeGreaterThanOrEqual(1);
-    expect(await letterRow(letterId)).toBeUndefined();
-    expect(await boundFiles(letterId, "mergedFileRefId")).toHaveLength(0);
-    expect(await boundFiles(letterId, "proofFileRefIds")).toHaveLength(0);
-    const keysAfter = harness.fileProvider.keys();
-    for (const file of [...mergedBefore, ...proofsBefore]) {
-      expect(keysAfter).not.toContain(String(file.ref["storageKey"]));
-    }
-    expect(keysAfter.some((key) => key.includes("/letters/doc-"))).toBe(true);
   });
 
-  test("deleting the tenant removes its letters and claims", async () => {
-    await harness.seedTenant();
+  test.each<[string, string, () => unknown, string, number]>([
+    [
+      "the provider says the window is closed",
+      LetterHandlers.cancel,
+      () => letterSimulator.setCancelRefusal("window_closed"),
+      LetterI18n.cancelWindowClosed,
+      1,
+    ],
+    [
+      "the provider has processed the letter",
+      LetterHandlers.cancel,
+      () => letterSimulator.setCancelRefusal("already_processed"),
+      LetterI18n.cancelAlreadyProcessed,
+      1,
+    ],
+    [
+      "the provider does not know the order",
+      LetterHandlers.cancel,
+      () => letterSimulator.setCancelRefusal("unknown_job"),
+      LetterI18n.cancelUnknownJob,
+      1,
+    ],
+    ["it never asked the provider", NESTED_CANCEL, () => undefined, LetterI18n.stateChanged, 0],
+    [
+      "the window has passed",
+      LetterHandlers.cancel,
+      () => advance({ minutes: 11 }),
+      LetterI18n.cancelAfterAcceptanceUnavailable,
+      0,
+    ],
+  ])("is refused when %s", async (_when, handler, arrange, reason, cancels) => {
     const letterId = await handOver();
-    expect(await claimRows(letterId)).toHaveLength(1);
-    await seedDestroyingTenant(stack, CLERK.tenantId);
-    const farFuture = Temporal.Now.instant().add({ hours: 24 * 3650 });
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      await runTenantDestructionSweep({ db: stack.db, registry: stack.registry, now: farFuture });
-      const tenants = await selectMany<Record<string, unknown>>(stack.db, tenantTable, {
-        id: CLERK.tenantId,
-      });
-      const status = String(tenants[0]?.["status"]);
-      if (status === "destroyed" || status === "destroyFailed") {
-        expect(status).toBe("destroyed");
-        break;
-      }
+    arrange();
+    expect(await refusal(handler, { letterId }, CLERK)).toBe(`422 ${reason}`);
+    expect(await outcome(letterId)).toEqual({ ...ACCEPTED, cancels });
+  });
+
+  test("the calls over the per-tenant limit are refused as rate limited", async () => {
+    await stack().redis.flushNamespace();
+    const cancelUnknown = () =>
+      refusal(LetterHandlers.cancel, { letterId: crypto.randomUUID() }, CLERK);
+    for (let call = 0; call < LETTER_CANCEL_RATE_LIMIT.limit; call++) {
+      expect(await cancelUnknown()).toMatch(/^404 /);
     }
-    expect(await letterRow(letterId)).toBeUndefined();
-    expect(await claimRows()).toHaveLength(0);
+    expect(await cancelUnknown()).toMatch(/^429 /);
+  });
+});
+
+describe("cancelLetterBeforeHandover from another feature", () => {
+  const drop = (letterId: string) =>
+    stack().http.writeOk<{ canceled: boolean }>(DROP_LETTER, { letterId }, CASE_WORKER);
+
+  test("cancels a waiting letter without approver or admin role and writes the event", async () => {
+    const letterId = await letter();
+    expect((await drop(letterId)).canceled).toBe(true);
+    expect(await outcome(letterId)).toEqual(CANCELED_IN_TIME);
+    expect(await eventCount(LetterEvents.canceled)).toBe(1);
+  });
+
+  test("cancels an approved letter that holds a claim and gives the claim back", async () => {
+    const run = await heldRun("document read");
+    expect((await books()).claims).toEqual(["claimed"]);
+    expect((await drop(run.letterId)).canceled).toBe(true);
+    expect(await outcome(run.letterId)).toEqual(CANCELED_IN_TIME);
+    await run.crash();
+  });
+
+  test("leaves a letter that was handed over alone", async () => {
+    const letterId = await handOver();
+    expect((await drop(letterId)).canceled).toBe(false);
+    expect(await outcome(letterId)).toEqual(ACCEPTED);
+  });
+
+  test("an unknown letter is not found", async () => {
+    const unknown = { letterId: crypto.randomUUID() };
+    expect(await refusal(DROP_LETTER, unknown, CASE_WORKER)).toMatch(/^404 /);
+  });
+
+  test("is rolled back when the calling handler fails afterwards", async () => {
+    const letterId = await letter();
+    const failing = { letterId, failAfterwards: true };
+    expect(await refusal(DROP_LETTER, failing, CASE_WORKER)).toBe("422 case-probe.failed");
+    expect(await outcome(letterId)).toEqual(WAITING);
+    expect(await eventCount(LetterEvents.canceled)).toBe(0);
+  });
+
+  test("the handler itself is not reachable over HTTP, whatever the role", async () => {
+    const letterId = await letter();
+    const { cancelBeforeHandover } = LetterInternalHandlers;
+    for (const user of [CLERK, APPROVER, CASE_WORKER]) {
+      expect(await refusal(cancelBeforeHandover, { letterId }, user)).toMatch(/^404 /);
+    }
+    expect(await outcome(letterId)).toEqual(WAITING);
   });
 });

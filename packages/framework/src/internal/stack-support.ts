@@ -14,6 +14,7 @@ export {
   renameDatabase,
   transferDatabaseOwnership,
   transferPublicSchemaOwnership,
+  truncateTablesContinueIdentity,
   truncateTablesRestartIdentity,
 } from "../db/queries/test-stack.ts";
 export type { AnyDb } from "../db/query.ts";

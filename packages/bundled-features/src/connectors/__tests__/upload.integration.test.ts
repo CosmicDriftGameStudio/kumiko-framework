@@ -1,480 +1,405 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import {
+  createFileRefFromBytes,
   createInMemoryFileProvider,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { probeWriteHandler, runJob, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import { v5 as uuidv5 } from "uuid";
+import * as z from "zod";
+import { TenantHandlers } from "../../tenant/web/constants.ts";
 import {
   ConnectorHandlers,
-  ConnectorQueries,
   INBOUND_ITEM_CREATED_EVENT,
   INBOUND_ITEM_UPDATED_EVENT,
 } from "../constants.ts";
-import { inboundItemTable } from "../schema/inbound-item.ts";
-import { uploadConnectorFile } from "../testing.ts";
+import { ensureFolderChain } from "../folder-chain.ts";
+import { moveInboundItem } from "../move-inbound-item.ts";
+import { inboundItemExecutor, inboundItemTable } from "../schema/inbound-item.ts";
+import { sha256Hex, uploadConnectorFile } from "../testing.ts";
 import {
-  FILES_PATH,
-  HEARTBEAT_PATH,
-  listConnectors,
-  pairDevice,
-  setupConnectorsStack,
-  sha256Hex,
-  teardownConnectorsStack,
-  tenantAdmin,
+  answerOf,
+  connectorsSuite,
+  MAX_UPLOAD_BYTES,
+  STORAGE_QUOTA_BYTES,
 } from "./connectors-stack.ts";
-import { ItemProbe, itemProbeFeature } from "./item-probe-feature.ts";
 
-const MAX_UPLOAD = 4096;
+// Same namespace as aggregate-id.ts; the old formula puts the path into the seed.
+const INBOUND_ITEM_NAMESPACE = "c3b6d0a4-5f1e-4d7a-9a52-8e41b7c2f906";
+const PROBE = "item-probe-test";
+
+// Reads and seeds inbound items through a handler's own db, which tests cannot get from the stack.
+const itemProbeFeature = defineFeature(PROBE, (r) => {
+  const place = { connectorId: z.uuid(), relativePath: z.string() };
+  // Stores an item the way versions before content identity did: one per path, own file and bytes.
+  const legacyItem = z.object({ ...place, sha256: z.string(), bytes: z.array(z.number().int()) });
+  r.writeHandler(
+    probeWriteHandler("seed-legacy", legacyItem, async (ctx, item, user) => {
+      const { connectorId, relativePath, sha256, bytes } = item;
+      const fileRef = await createFileRefFromBytes(ctx, {
+        fileName: "legacy.bin",
+        mimeType: "application/octet-stream",
+        data: Uint8Array.from(bytes),
+        backup: false,
+      });
+      const folderNames = relativePath.split("/").slice(0, -1);
+      const chain = await ensureFolderChain(connectorId, folderNames, user, ctx.db);
+      if (!fileRef.isSuccess || !chain.isSuccess) throw new Error("legacy seed failed");
+      const id = uuidv5(`${connectorId}:${sha256}:${relativePath}`, INBOUND_ITEM_NAMESPACE);
+      const created = await inboundItemExecutor.create(
+        {
+          id,
+          connectorId,
+          folderId: chain.folderId,
+          fileRefId: fileRef.data.id,
+          relativePath,
+          sha256,
+          sizeBytes: bytes.length,
+          sourceModifiedAt: ctx.tz.now(),
+        },
+        user,
+        ctx.db,
+      );
+      if (!created.isSuccess) throw new Error("legacy seed failed");
+      return { id };
+    }),
+  );
+  // Moves an item the way the merge job does, bound to the version it read.
+  const move = z.object({ ...place, id: z.uuid(), expectedVersion: z.number().int() });
+  r.writeHandler(
+    probeWriteHandler(
+      "move",
+      move,
+      async (ctx, { expectedVersion, relativePath, ...item }, user) => {
+        const target = { relativePath, sourceModifiedAt: ctx.tz.now() };
+        const moved = await moveInboundItem(ctx.db, user, item, target, expectedVersion);
+        if (!moved.isSuccess) throw new Error("move failed");
+        return { stale: moved.stale, gone: moved.gone };
+      },
+    ),
+  );
+  r.writeHandler(
+    probeWriteHandler("find", z.object({ id: z.uuid() }), async (ctx, { id }, user) => ({
+      item: await inboundItemExecutor.detail({ id }, user, ctx.db),
+    })),
+  );
+});
+
+// Holds the next byte write while set, so that an upload can be overtaken by a later one.
+let holdNextWrite: (() => Promise<void>) | undefined;
+async function heldWrite(): Promise<void> {
+  const hold = holdNextWrite;
+  holdNextWrite = undefined;
+  await hold?.();
+}
+const memory = createInMemoryFileProvider();
+const fileProvider: InMemoryFileProvider = {
+  ...memory,
+  async write(...args) {
+    await heldWrite();
+    return memory.write(...args);
+  },
+  async writeStream(...args) {
+    await heldWrite();
+    return memory.writeStream(...args);
+  },
+};
+
+const { stack, pair } = connectorsSuite({ features: [itemProbeFeature], fileProvider });
+type Device = Awaited<ReturnType<typeof pair>>;
+
+type ItemDetail = { relativePath: string; folderId: string | null; version: number };
+/** The item with its decrypted path, or null when it is gone. */
+async function itemOf({ admin }: Device, id: string): Promise<ItemDetail | null> {
+  const command = `${PROBE}:write:find`;
+  return (await stack.http.writeOk<{ item: ItemDetail | null }>(command, { id }, admin)).item;
+}
+const pathOf = async (device: Device, id: string) => (await itemOf(device, id))?.relativePath;
+const eventTypesOf = async (id: string) =>
+  (await storedEvents(stack.db, { aggregateId: id })).map(({ type }) => type);
+
 // Not valid UTF-8: the route must hand the bytes through untouched.
 const BINARY = Uint8Array.from([0xff, 0xfe, 0x80, 0x00, 0x41, 0xc3, 0x28]);
+const text = (content: string) => new TextEncoder().encode(content);
 
-const provider = createInMemoryFileProvider();
-let stack: TestStack;
-let token: string;
-let connectorId: string;
-
-type UploadAnswer = { id: string; duplicate: boolean };
-
-const itemCount = async () => (await selectMany(stack.db, inboundItemTable, {})).length;
-const probe = (id: string) =>
-  stack.http.queryOk<{ relativePath: string; folderId: string | null; version: number } | null>(
-    ItemProbe.pathOf,
-    { id },
-    tenantAdmin,
-  );
-const foldersIn = async (folderId?: string) =>
-  (
-    await stack.http.queryOk<{ rows: { id: string; name: string; kind: string }[] }>(
-      ConnectorQueries.inboundFolder,
-      { connectorId, ...(folderId !== undefined && { folderId }) },
-      tenantAdmin,
-    )
-  ).rows.filter((row) => row.kind === "folder");
-const createdEventCount = async () =>
-  (await selectMany(stack.db, eventsTable, { type: INBOUND_ITEM_CREATED_EVENT })).length;
-
-beforeAll(async () => {
-  stack = await setupConnectorsStack(
-    { maxUploadBytes: MAX_UPLOAD, extraFeatures: [itemProbeFeature] },
-    undefined,
-    provider,
-  );
-  ({ token, connectorId } = await pairDevice(stack));
-});
-afterAll(() => teardownConnectorsStack(stack));
-
-describe("connectors upload and heartbeat", () => {
+describe("who may upload", () => {
   test("a request without a valid device token is 401 and creates nothing", async () => {
-    const files = { path: "a/none.bin", bytes: BINARY };
-    for (const bad of [null, `ksat_${"x".repeat(40)}`, "not-a-device-token"]) {
-      const res = await uploadConnectorFile(stack, bad, files);
-      expect(res.status).toBe(401);
-      expect(await res.json()).toEqual({ error: "invalid_token" });
+    const itemCount = async () => (await selectMany(stack.db, inboundItemTable, {})).length;
+    const before = await itemCount();
+    const file = { path: "a/none.bin", bytes: BINARY };
+    const unknownToken = `ksat_${"x".repeat(40)}`;
+    for (const token of [null, unknownToken, "not-a-device-token"]) {
+      const refused = await uploadConnectorFile(stack, token, file);
+      expect(await answerOf(refused)).toEqual({ status: 401, error: "invalid_token" });
     }
-    const unknown = await uploadConnectorFile(stack, `ksat_${"x".repeat(40)}`, files);
+    const unknown = await uploadConnectorFile(stack, unknownToken, file);
     expect(unknown.headers.get("www-authenticate")).toBe("Bearer");
-    expect(await itemCount()).toBe(0);
-  });
-
-  test("a delivered file becomes an inbound item; the same file again is the same item", async () => {
-    const first = await uploadConnectorFile(stack, token, {
-      path: "invoices\\2026\\a.bin",
-      bytes: BINARY,
-    });
-    expect(first.status).toBe(201);
-    const created = (await first.json()) as UploadAnswer;
-    expect(created.duplicate).toBe(false);
-
-    const again = await uploadConnectorFile(stack, token, {
-      path: "invoices/2026/a.bin",
-      bytes: BINARY,
-    });
-    expect(again.status).toBe(200);
-    expect(await again.json()).toEqual({ id: created.id, duplicate: true });
-
-    const items = await selectMany<{
-      id: string;
-      connectorId: string;
-      sha256: string;
-      sizeBytes: number;
-      fileRefId: string;
-    }>(stack.db, inboundItemTable, { id: created.id });
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      connectorId,
-      sha256: sha256Hex(BINARY),
-      sizeBytes: BINARY.byteLength,
-    });
-    expect(items[0]?.fileRefId).toBeTruthy();
-  });
-
-  test("a file delivered again after its deletion answers with the id of the new item", async () => {
-    const bytes = Uint8Array.from([9, 8, 7, 6]);
-    const first = (await (
-      await uploadConnectorFile(stack, token, { path: "redo/x.bin", bytes })
-    ).json()) as UploadAnswer;
-    await stack.http.writeOk(ConnectorHandlers.deleteFile, { id: first.id }, tenantAdmin);
-
-    const second = await uploadConnectorFile(stack, token, { path: "redo/x.bin", bytes });
-    expect(second.status).toBe(201);
-    const revived = (await second.json()) as UploadAnswer;
-    expect(revived.id).not.toBe(first.id);
-
-    const third = await uploadConnectorFile(stack, token, { path: "redo/x.bin", bytes });
-    expect(third.status).toBe(200);
-    expect(await third.json()).toEqual({ id: revived.id, duplicate: true });
-  });
-
-  test("the same bytes under another path move the item there: duplicate, no new bytes, no second created event", async () => {
-    const original = await selectMany<{ id: string; folderId: string }>(
-      stack.db,
-      inboundItemTable,
-      {
-        connectorId,
-        sha256: sha256Hex(BINARY),
-      },
-    );
-    expect(original).toHaveLength(1);
-    const before = await itemCount();
-    const bytesBefore = (await provider.list("")).length;
-    const createdBefore = await createdEventCount();
-
-    const res = await uploadConnectorFile(stack, token, {
-      path: "invoices/2027/copy.bin",
-      bytes: BINARY,
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ id: original[0]?.id, duplicate: true });
+    // The satellite has this address built in.
+    const byAddress = await stack.app.request("/connectors/v1/files", { method: "POST" });
+    expect(byAddress.status).toBe(401);
     expect(await itemCount()).toBe(before);
-    expect((await provider.list("")).length).toBe(bytesBefore);
-    expect(await createdEventCount()).toBe(createdBefore);
-
-    const moved = await probe(original[0]?.id ?? "");
-    expect(moved?.relativePath).toBe("invoices/2027/copy.bin");
-    expect(moved?.folderId).not.toBe(original[0]?.folderId);
-  });
-
-  test("a redelivery with a source time finer than a millisecond writes no update event", async () => {
-    const bytes = Uint8Array.from([7, 7, 7, 3]);
-    const mtime = "2026-11-18T08:30:00.123456789Z";
-    const first = await uploadConnectorFile(stack, token, { path: "precise/p.bin", bytes, mtime });
-    expect(first.status).toBe(201);
-    const updatedBefore = (
-      await selectMany(stack.db, eventsTable, { type: INBOUND_ITEM_UPDATED_EVENT })
-    ).length;
-
-    const again = await uploadConnectorFile(stack, token, { path: "precise/p.bin", bytes, mtime });
-    expect(again.status).toBe(200);
-    expect(
-      (await selectMany(stack.db, eventsTable, { type: INBOUND_ITEM_UPDATED_EVENT })).length,
-    ).toBe(updatedBefore);
-  });
-
-  test("a move that lost the version race to a concurrent change leaves the item alone", async () => {
-    const bytes = Uint8Array.from([8, 8, 8, 4]);
-    const delivered = (await (
-      await uploadConnectorFile(stack, token, { path: "race/r.bin", bytes })
-    ).json()) as UploadAnswer;
-    const before = await probe(delivered.id);
-
-    const stale = await stack.http.writeOk<{ stale: boolean; gone: boolean }>(
-      ItemProbe.moveWithVersion,
-      {
-        id: delivered.id,
-        connectorId,
-        relativePath: "race/elsewhere.bin",
-        expectedVersion: (before?.version ?? 0) - 1,
-      },
-      tenantAdmin,
-    );
-    expect(stale).toEqual({ stale: true, gone: false });
-    expect((await probe(delivered.id))?.relativePath).toBe("race/r.bin");
-
-    const current = await stack.http.writeOk<{ stale: boolean; gone: boolean }>(
-      ItemProbe.moveWithVersion,
-      {
-        id: delivered.id,
-        connectorId,
-        relativePath: "race/elsewhere.bin",
-        expectedVersion: before?.version ?? 0,
-      },
-      tenantAdmin,
-    );
-    expect(current).toEqual({ stale: false, gone: false });
-    expect((await probe(delivered.id))?.relativePath).toBe("race/elsewhere.bin");
-  });
-
-  test("the folder a move leaves empty disappears from the tree", async () => {
-    const bytes = Uint8Array.from([9, 9, 9, 5]);
-    await uploadConnectorFile(stack, token, { path: "Vacated/inner/v.bin", bytes });
-    expect((await foldersIn()).some((folder) => folder.name === "Vacated")).toBe(true);
-
-    const moved = await uploadConnectorFile(stack, token, { path: "Occupied/v.bin", bytes });
-    expect(moved.status).toBe(200);
-    const names = (await foldersIn()).map((folder) => folder.name);
-    expect(names).toContain("Occupied");
-    expect(names).not.toContain("Vacated");
-  });
-
-  test("a move into a new folder creates the folder chain", async () => {
-    const bytes = Uint8Array.from([5, 5, 5, 1]);
-    const first = (await (
-      await uploadConnectorFile(stack, token, { path: "flat.bin", bytes })
-    ).json()) as UploadAnswer;
-    const moved = await uploadConnectorFile(stack, token, { path: "New/Deep/flat.bin", bytes });
-    expect(moved.status).toBe(200);
-    const item = await probe(first.id);
-    expect(item?.relativePath).toBe("New/Deep/flat.bin");
-    const top = (await foldersIn()).find((folder) => folder.name === "New");
-    const deep = (await foldersIn(top?.id)).find((folder) => folder.name === "Deep");
-    expect(deep).toBeDefined();
-    expect(item?.folderId).toBe(deep?.id);
-  });
-
-  test("the same bytes while the old item sits in a folder being deleted are a new item", async () => {
-    const bytes = Uint8Array.from([6, 6, 6, 2]);
-    const first = (await (
-      await uploadConnectorFile(stack, token, { path: "Dying/x.bin", bytes })
-    ).json()) as UploadAnswer;
-    const folder = (await foldersIn()).find((row) => row.name === "Dying");
-    await stack.http.writeOk(ConnectorHandlers.deleteFolder, { id: folder?.id }, tenantAdmin);
-    const before = await itemCount();
-    const res = await uploadConnectorFile(stack, token, { path: "Alive/x.bin", bytes });
-    expect(res.status).toBe(201);
-    expect(((await res.json()) as UploadAnswer).id).not.toBe(first.id);
-    expect(await itemCount()).toBe(before + 1);
-  });
-
-  test("parallel deliveries of one file yield one item", async () => {
-    const bytes = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
-    const before = await itemCount();
-    const responses = await Promise.all(
-      Array.from({ length: 4 }, () =>
-        uploadConnectorFile(stack, token, { path: "race/one.bin", bytes }),
-      ),
-    );
-    const answers = await Promise.all(responses.map((res) => res.json() as Promise<UploadAnswer>));
-    expect(responses.every((res) => res.status === 200 || res.status === 201)).toBe(true);
-    expect(new Set(answers.map((answer) => answer.id)).size).toBe(1);
-    expect(await itemCount()).toBe(before + 1);
-  });
-
-  test("bad input is rejected before anything is stored", async () => {
-    const before = await itemCount();
-    const mismatch = await uploadConnectorFile(stack, token, {
-      path: "x/bad.bin",
-      bytes: BINARY,
-      sha256: sha256Hex(Uint8Array.from([9])),
-    });
-    expect(mismatch.status).toBe(400);
-    for (const path of ["../escape.bin", "/abs/file.bin", "C:\\drive.bin", "a/../../b.bin"]) {
-      expect((await uploadConnectorFile(stack, token, { path, bytes: BINARY })).status).toBe(400);
-    }
-    const badTime = await uploadConnectorFile(stack, token, {
-      path: "x/time.bin",
-      bytes: BINARY,
-      mtime: "yesterday",
-    });
-    expect(badTime.status).toBe(400);
-    const tooBig = await uploadConnectorFile(stack, token, {
-      path: "x/big.bin",
-      bytes: new Uint8Array(MAX_UPLOAD + 1),
-    });
-    expect(tooBig.status).toBe(413);
-    expect(await itemCount()).toBe(before);
-  });
-
-  test("a heartbeat records the version and the last-seen time", async () => {
-    stack.clock?.advance({ minutes: 10 });
-    const res = await stack.app.request(HEARTBEAT_PATH, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ version: "1.4.2" }),
-    });
-    expect(res.status).toBe(200);
-    const connector = (await listConnectors(stack)).find((c) => c.id === connectorId);
-    expect(connector?.reportedVersion).toBe("1.4.2");
-    expect(connector?.lastSeenAt).toBe(stack.clock?.now().toString() ?? "unreachable");
-
-    const noToken = await stack.app.request(HEARTBEAT_PATH, { method: "POST", body: "{}" });
-    expect(noToken.status).toBe(401);
-  });
-
-  test("a heartbeat with a new version inside the throttle window still updates the version", async () => {
-    const sent = await uploadConnectorFile(stack, token, {
-      path: "x/fresh.bin",
-      bytes: Uint8Array.from([7]),
-    });
-    expect(sent.status).toBe(201);
-    const heartbeat = await stack.app.request(HEARTBEAT_PATH, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ version: "1.5.0" }),
-    });
-    expect(heartbeat.status).toBe(200);
-    const connector = (await listConnectors(stack)).find((c) => c.id === connectorId);
-    expect(connector?.reportedVersion).toBe("1.5.0");
   });
 
   test("revoking the connector stops the token at once", async () => {
-    await stack.http.writeOk(ConnectorHandlers.revoke, { id: connectorId }, tenantAdmin);
-    const res = await uploadConnectorFile(stack, token, {
-      path: "after/revoke.bin",
-      bytes: BINARY,
-    });
-    expect(res.status).toBe(401);
-    const heartbeat = await stack.app.request(HEARTBEAT_PATH, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}` },
-      body: JSON.stringify({ version: "1.4.2" }),
-    });
-    expect(heartbeat.status).toBe(401);
-    expect((await listConnectors(stack)).find((c) => c.id === connectorId)?.status).toBe("revoked");
-    expect(FILES_PATH).toBe("/connectors/v1/files");
+    const device = await pair();
+    await device.deliver("before/revoke.bin");
+    const { connectorId, admin } = device;
+    await stack.http.writeOk(ConnectorHandlers.revoke, { id: connectorId }, admin);
+    expect((await device.upload("after/revoke.bin")).status).toBe(401);
+    expect((await device.beat())["status"]).toBe(401);
+    expect((await device.row())?.status).toBe("revoked");
   });
 });
 
-describe("connectors upload rules", () => {
-  let freshToken: string;
-  beforeAll(async () => {
-    ({ token: freshToken } = await pairDevice(stack, "Rules"));
+describe("a delivered file", () => {
+  test("becomes an inbound item; the same file again is the same item", async () => {
+    const device = await pair();
+    const id = await device.deliver("invoices\\2026\\a.bin", BINARY);
+    expect(await device.redeliver("invoices/2026/a.bin", BINARY)).toBe(id);
+    expect(await device.storedItems()).toEqual([
+      expect.objectContaining({
+        id,
+        connectorId: device.connectorId,
+        sha256: sha256Hex(BINARY),
+        sizeBytes: BINARY.byteLength,
+        fileRefId: expect.stringMatching(/./),
+      }),
+    ]);
   });
 
-  test("system and lock files are refused with path_rejected and create nothing", async () => {
-    const before = await itemCount();
-    for (const path of ["Rechnungen/Thumbs.db", "$RECYCLE.BIN/x.pdf", "Büro/~$Angebot.docx"]) {
-      const res = await uploadConnectorFile(stack, freshToken, { path, bytes: BINARY });
-      expect(res.status).toBe(422);
-      expect(await res.json()).toEqual({ error: "path_rejected" });
-    }
-    expect(await itemCount()).toBe(before);
+  test("lives under the nobackup prefix of its tenant", async () => {
+    const device = await pair();
+    await device.deliver("Lieferscheine/LS-0001.bin");
+    const keys = await device.storedKeys();
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toStartWith(`nobackup/${device.admin.tenantId}/`);
   });
 
-  test("a PDF with bytes before its header is accepted, a .pdf without a header is file_rejected", async () => {
-    const preamble = new TextEncoder().encode("\r\n\r\n%PDF-1.4\n%EOF\n");
-    const accepted = await uploadConnectorFile(stack, freshToken, {
-      path: "Propostas/scan.pdf",
-      bytes: preamble,
-    });
-    expect(accepted.status).toBe(201);
+  test("deleted, frees its bytes; delivered again, it is a new item", async () => {
+    const device = await pair();
+    await device.deliver("kept.bin", 20);
+    const first = await device.deliver("redo.bin", 30);
+    await device.deleteFile(first);
+    expect(await device.storedKeys()).toHaveLength(1);
+    expect((await device.view({})).usedBytes).toBe(20);
 
-    const before = await itemCount();
-    const notPdf = await uploadConnectorFile(stack, freshToken, {
-      path: "Propostas/text.pdf",
-      bytes: new TextEncoder().encode("plain text, no header"),
-    });
-    expect(notPdf.status).toBe(422);
-    expect(await notPdf.json()).toEqual({ error: "file_rejected" });
-    expect(await itemCount()).toBe(before);
+    const revived = await device.deliver("redo.bin", 30);
+    expect(revived).not.toBe(first);
+    expect(await device.redeliver("redo.bin", 30)).toBe(revived);
+    expect(await device.namesIn()).toEqual(["kept.bin", "redo.bin"]);
   });
 
-  test("a stored file lives under the nobackup prefix of its tenant", async () => {
-    const res = await uploadConnectorFile(stack, freshToken, {
-      path: "Lieferscheine/LS-0001.bin",
-      bytes: BINARY,
-    });
-    expect(res.status).toBe(201);
-    const keys = await provider.list("");
-    expect(keys.length).toBeGreaterThan(0);
-    expect(keys.every((key) => key.startsWith(`nobackup/${tenantAdmin.tenantId}/`))).toBe(true);
+  test("delivered in parallel yields one item", async () => {
+    const device = await pair();
+    const sent = await Promise.all([1, 2, 3, 4].map(() => device.upload("race/one.bin")));
+    for (const { status } of sent) expect([200, 201]).toContain(status);
+    const answers = await Promise.all(sent.map(answerOf));
+    expect(new Set(answers.map(({ id }) => id)).size).toBe(1);
+    expect(await device.storedItems()).toHaveLength(1);
+  });
+
+  test("repeated with a source time finer than a millisecond writes no update event", async () => {
+    const device = await pair();
+    const file = ["precise/p.bin", 10, { mtime: "2026-11-18T08:30:00.123456789Z" }] as const;
+    const id = await device.deliver(...file);
+    await device.redeliver(...file);
+    expect(await eventTypesOf(id)).toEqual([INBOUND_ITEM_CREATED_EVENT]);
+  });
+});
+
+describe("the same bytes under another path", () => {
+  test("move the item there: no new bytes, no second created event", async () => {
+    const device = await pair();
+    const id = await device.deliver("invoices/2026/a.bin", BINARY);
+    const before = await itemOf(device, id);
+    expect(await device.redeliver("invoices/2027/copy.bin", BINARY)).toBe(id);
+    expect(await device.storedItems()).toHaveLength(1);
+    expect(await device.storedKeys()).toHaveLength(1);
+    expect(await eventTypesOf(id)).toEqual([
+      INBOUND_ITEM_CREATED_EVENT,
+      INBOUND_ITEM_UPDATED_EVENT,
+    ]);
+
+    const year = await device.folder("2027", (await device.folder("invoices")).id);
+    const moved = await itemOf(device, id);
+    expect(moved).toMatchObject({ relativePath: "invoices/2027/copy.bin", folderId: year.id });
+    expect(moved?.folderId).not.toBe(before?.folderId);
+  });
+
+  test("move an item from the device root into a new folder chain", async () => {
+    const device = await pair();
+    const id = await device.deliver("flat.bin", BINARY);
+    await device.redeliver("New/Deep/flat.bin", BINARY);
+    const { id: folderId } = await device.folder("Deep", (await device.folder("New")).id);
+    expect(await itemOf(device, id)).toMatchObject({ relativePath: "New/Deep/flat.bin", folderId });
+  });
+
+  test("leave the old item alone when its version changed meanwhile", async () => {
+    const device = await pair();
+    const id = await device.deliver("race/r.bin");
+    const version = (await itemOf(device, id))?.version ?? 0;
+    const { connectorId, admin } = device;
+    const move = (expectedVersion: number) => {
+      const target = { id, connectorId, relativePath: "race/elsewhere.bin", expectedVersion };
+      return stack.http.writeOk(`${PROBE}:write:move`, target, admin);
+    };
+    expect(await move(version - 1)).toEqual({ stale: true, gone: false });
+    expect(await pathOf(device, id)).toBe("race/r.bin");
+    expect(await move(version)).toEqual({ stale: false, gone: false });
+    expect(await pathOf(device, id)).toBe("race/elsewhere.bin");
+  });
+
+  test("make the folder they leave empty disappear from the tree", async () => {
+    const device = await pair();
+    await device.deliver("Vacated/inner/v.bin", BINARY);
+    expect(await device.namesIn()).toEqual(["Vacated"]);
+    await device.redeliver("Occupied/v.bin", BINARY);
+    expect(await device.namesIn()).toEqual(["Occupied"]);
+  });
+
+  test("are a new item while the old one sits in a folder being deleted", async () => {
+    const device = await pair();
+    const doomed = await device.deliver("Dying/x.bin", BINARY);
+    await device.deleteFolder("Dying");
+    expect(await device.deliver("Alive/x.bin", BINARY)).not.toBe(doomed);
+    expect(await device.storedItems()).toHaveLength(2);
+  });
+});
+
+describe("refused uploads store nothing", () => {
+  type Upload = Parameters<Device["upload"]>;
+  const refusals: [string, number, Upload][] = [
+    ["a wrong hash", 400, ["x/bad.bin", 10, { sha256: sha256Hex(BINARY) }]],
+    ["a path that climbs out", 400, ["../escape.bin"]],
+    ["an absolute path", 400, ["/abs/file.bin"]],
+    ["a drive letter", 400, ["C:\\drive.bin"]],
+    ["a path that climbs out midway", 400, ["a/../../b.bin"]],
+    ["a source time that is none", 400, ["x/time.bin", 10, { mtime: "yesterday" }]],
+    ["a file above the size limit", 413, ["x/big.bin", MAX_UPLOAD_BYTES + 1]],
+  ];
+  test.each(refusals)("%s is %d", async (_name, status, file) => {
+    const device = await pair();
+    expect((await device.upload(...file)).status).toBe(status);
+    expect(await device.storedItems()).toEqual([]);
+  });
+
+  const noPdf = text("plain text, no header");
+  const rejections: [string, string, Upload][] = [
+    ["a system file", "path_rejected", ["Rechnungen/Thumbs.db"]],
+    ["the recycle bin", "path_rejected", ["$RECYCLE.BIN/x.pdf"]],
+    ["a lock file", "path_rejected", ["Büro/~$Angebot.docx"]],
+    ["a .pdf without a PDF header", "file_rejected", ["Propostas/text.pdf", noPdf]],
+  ];
+  test.each(rejections)("%s is 422 %s", async (_name, error, file) => {
+    const device = await pair();
+    expect(await answerOf(await device.upload(...file))).toEqual({ status: 422, error });
+    expect(await device.storedItems()).toEqual([]);
+  });
+
+  test("a PDF with bytes before its header is accepted", async () => {
+    const device = await pair();
+    const scan = text("\r\n\r\n%PDF-1.4\n%EOF\n");
+    expect((await device.upload("Propostas/scan.pdf", scan)).status).toBe(201);
   });
 });
 
 describe("connectors storage quota", () => {
+  const STORAGE_FULL = { i18nKey: "connectors.sync.detail.storageFull" };
+
   test("an upload beyond the tenant quota stores nothing and answers 507", async () => {
-    const quotaProvider = createInMemoryFileProvider();
-    const small = await setupConnectorsStack(
-      { maxStoredBytesPerTenant: 10 },
-      undefined,
-      quotaProvider,
-    );
-    try {
-      const { token: smallToken } = await pairDevice(small);
-      const fits = await uploadConnectorFile(small, smallToken, {
-        path: "a/one.bin",
-        bytes: new Uint8Array(6),
-      });
-      expect(fits.status).toBe(201);
-
-      const over = await uploadConnectorFile(small, smallToken, {
-        path: "a/two.bin",
-        bytes: new Uint8Array(5),
-      });
-      expect(over.status).toBe(507);
-      expect(await over.json()).toEqual({ error: "storage_quota_exceeded" });
-      expect(await selectMany(small.db, inboundItemTable, {})).toHaveLength(1);
-      expect(await quotaProvider.list("")).toHaveLength(1);
-
-      const again = await uploadConnectorFile(small, smallToken, {
-        path: "a/one.bin",
-        bytes: new Uint8Array(6),
-      });
-      expect(again.status).toBe(200);
-    } finally {
-      await teardownConnectorsStack(small);
-    }
+    const device = await pair();
+    const id = await device.deliver("a/one.bin", STORAGE_QUOTA_BYTES - 4);
+    const over = await answerOf(await device.upload("a/two.bin", 5));
+    expect(over).toEqual({ status: 507, error: "storage_quota_exceeded" });
+    expect(await device.storedItems()).toHaveLength(1);
+    expect(await device.storedKeys()).toHaveLength(1);
+    expect(await device.redeliver("a/one.bin", STORAGE_QUOTA_BYTES - 4)).toBe(id);
   });
 
-  test("an upload accepted late does not clear the refusal of an upload that began after it", async () => {
-    const inner = createInMemoryFileProvider();
-    let armed = false;
-    let reachedWrite: () => void = () => {};
-    let releaseWrite: () => void = () => {};
-    const writeReached = new Promise<void>((resolve) => {
-      reachedWrite = resolve;
-    });
-    const writeReleased = new Promise<void>((resolve) => {
-      releaseWrite = resolve;
-    });
-    // Holds the first armed byte write, so upload A is decided only after upload B was refused.
-    const gate = async () => {
-      if (!armed) return;
-      armed = false;
-      reachedWrite();
-      await writeReleased;
+  test("an upload accepted late keeps the refusal of one that began after it", async () => {
+    const device = await pair();
+    await device.deliver("a/filler.bin", STORAGE_QUOTA_BYTES - 4);
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    holdNextWrite = () => {
+      reached.resolve();
+      return release.promise;
     };
-    const gated: InMemoryFileProvider = {
-      ...inner,
-      async write(...args) {
-        await gate();
-        return inner.write(...args);
-      },
-      async writeStream(...args) {
-        await gate();
-        return inner.writeStream(...args);
-      },
+    const slowlyAccepted = device.deliver("a/slow.bin", 3);
+    await reached.promise;
+    expect((await device.upload("a/refused.bin", 5)).status).toBe(507);
+    expect((await device.row())?.syncDetail).toEqual(STORAGE_FULL);
+
+    release.resolve();
+    await slowlyAccepted;
+    expect((await device.row())?.syncDetail).toEqual(STORAGE_FULL);
+  });
+});
+
+describe("merge-duplicate-items", () => {
+  async function pairWithTenantRow(key: string): Promise<Device> {
+    const device = await pair("Main");
+    // The job fans out over active tenants, so the tenant needs its row.
+    const tenant = { id: device.admin.tenantId, key, name: "Tenant" };
+    await stack.http.writeOk(TenantHandlers.create, tenant, TestUsers.systemAdmin);
+    return device;
+  }
+  async function seedLegacy(device: Device, relativePath: string, content: string) {
+    const { connectorId, admin } = device;
+    const sha256 = sha256Hex(text(content));
+    const item = { connectorId, relativePath, sha256, bytes: [...text(content + relativePath)] };
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      `${PROBE}:write:seed-legacy`,
+      item,
+      admin,
+    );
+    stack.clock?.advance({ seconds: 5 });
+    return id;
+  }
+  const runMerge = () => runJob(stack, "connectors:job:merge-duplicate-items");
+
+  test("keeps the oldest item at the newest path, ignores doomed and foreign items", async () => {
+    const main = await pairWithTenantRow("connectors-merge");
+    const other = await pair("Other", main.admin);
+    const oldest = await seedLegacy(main, "Old/a.bin", "ABCD");
+    await seedLegacy(main, "Mid/a.bin", "ABCD");
+    const newest = await seedLegacy(main, "Root/Moved/a.bin", "ABCD");
+    const foreign = await seedLegacy(other, "Foreign/a.bin", "ABCD");
+    // A copy in a folder being deleted is neither a candidate nor a path source.
+    await seedLegacy(main, "Dying/b.bin", "QR");
+    const livePartner = await seedLegacy(main, "Live/b.bin", "QR");
+    await main.deleteFolder("Dying");
+    expect(await main.storedItems()).toHaveLength(6);
+    expect(await main.storedKeys()).toHaveLength(6);
+    const { usedBytes } = await main.view({});
+
+    await runMerge();
+    const expectMerged = async () => {
+      const left = (await main.storedItems()).map(({ id }) => id);
+      expect(left.sort()).toEqual([oldest, foreign, livePartner].sort());
+      expect(await main.storedKeys()).toHaveLength(3);
     };
-    const small = await setupConnectorsStack({ maxStoredBytesPerTenant: 10 }, undefined, gated);
-    try {
-      const { token: smallToken, connectorId: smallConnectorId } = await pairDevice(small);
-      const detail = async () =>
-        (await listConnectors(small)).find((c) => c.id === smallConnectorId)?.syncDetail;
-      const filler = await uploadConnectorFile(small, smallToken, {
-        path: "a/filler.bin",
-        bytes: new Uint8Array(6),
-      });
-      expect(filler.status).toBe(201);
+    await expectMerged();
+    expect(await pathOf(main, oldest)).toBe("Root/Moved/a.bin");
+    expect(await pathOf(main, foreign)).toBe("Foreign/a.bin");
+    expect(await pathOf(main, livePartner)).toBe("Live/b.bin");
+    expect(await itemOf(main, newest)).toBeNull();
+    expect((await main.view({})).usedBytes).toBeLessThan(usedBytes);
 
-      armed = true;
-      const slowAccepted = uploadConnectorFile(small, smallToken, {
-        path: "a/slow.bin",
-        bytes: new Uint8Array(3),
-      });
-      await writeReached;
-      const laterRefused = await uploadConnectorFile(small, smallToken, {
-        path: "a/refused.bin",
-        bytes: new Uint8Array(5),
-      });
-      expect(laterRefused.status).toBe(507);
-      expect(await detail()).toEqual({ i18nKey: "connectors.sync.detail.storageFull" });
+    await runMerge();
+    await expectMerged();
+  });
 
-      releaseWrite();
-      expect((await slowAccepted).status).toBe(201);
-      expect(await detail()).toEqual({ i18nKey: "connectors.sync.detail.storageFull" });
-    } finally {
-      await teardownConnectorsStack(small);
-    }
+  test("a delivery that moved an item before the job ran keeps its path", async () => {
+    const device = await pairWithTenantRow("connectors-merge-moved");
+    const first = await seedLegacy(device, "L1/c.bin", "abc");
+    const second = await seedLegacy(device, "L2/c.bin", "abc");
+    expect(await device.redeliver("P3/c.bin", text("abc"))).toBe(first);
+    await runMerge();
+    expect(await pathOf(device, first)).toBe("P3/c.bin");
+    expect(await itemOf(device, second)).toBeNull();
   });
 });

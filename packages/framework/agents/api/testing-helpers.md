@@ -61,6 +61,7 @@ function resetTestTables(db: AnyDb, tables: ClearableTable[]): Promise<void>; //
 function rolesOf(access: AccessRule | undefined): string[];
 function runInRowLevelSecurityScope<T>(scope: RowLevelSecurityScope, fn: () => T): T;
 function runInSystemRowLevelSecurityScope<T>(reason: string, fn: () => T): T;
+function runJob(stack: TestStack, name: string, payload?: Record<string, unknown>, meta?: JobMeta): Promise<void>; // Starts a job of a stack set up with `jobs` and waits until it and everything it triggered is done.
 function seedRow<TRow = unknown>(db: AnyDb, table: SeedTable, values: Record<string, unknown>, options?: SeedOptions): Promise<TRow | undefined>;
 function seedRowViaEventStore(db: DbConnection, table: EventStoreWriteTarget["table"], values: Readonly<Record<string, unknown>>): Promise<void>;
 function seedRows<TRow = unknown>(db: AnyDb, table: SeedTable, rows: ReadonlyArray<Record<string, unknown>>, options?: SeedOptions): Promise<TRow[]>;
@@ -81,6 +82,7 @@ function withEnv<T>(overrides: EnvOverrides, run: () => T | Promise<T>): Promise
 function withEnvForEachTest(overrides: EnvOverrides): void;
 function withEnvForSuite(overrides: EnvOverrides): void;
 function withoutAmbientTemporal<T>(fn: () => T | Promise<T>): Promise<T>; // Run `fn` with `globalThis.Temporal` deleted, then restore.
+function writtenAt<T>(instant: Temporal.Instant, write: () => Promise<T>): Promise<T>; // Runs `write` as if at `instant`: its events are stored with that date.
 function zipWithEntries(...entryNames: string[]): Uint8Array;
 ```
 

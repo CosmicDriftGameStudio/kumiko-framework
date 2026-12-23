@@ -1,77 +1,33 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { ConnectorHandlers, ConnectorQueries } from "../constants.ts";
-import { inboundFolderTable } from "../schema/inbound-folder.ts";
-import { inboundItemTable } from "../schema/inbound-item.ts";
-import { runConnectorJobs, uploadConnectorFile } from "../testing.ts";
-import {
-  pairDevice,
-  setupConnectorsStack,
-  teardownConnectorsStack,
-  tenantAdmin,
-} from "./connectors-stack.ts";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { outcomeOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { ConnectorQueries } from "../constants.ts";
+import { connectorsSuite, MAX_SEARCH_NAMES } from "./connectors-stack.ts";
 
-type Row = {
-  id: string;
-  kind: "device" | "folder" | "file";
-  name: string;
-  connectorId: string;
-  folderId: string | null;
-  fileCount: number | null;
-  totalBytes: number;
-  receivedAt: string | null;
-  deleting: boolean;
-};
-type TreeAnswer = {
-  usedBytes: number;
-  quotaBytes: number;
-  breadcrumb: { label: string; connectorId: string; folderId: string | null }[];
-  rows: Row[];
-  nextCursor: string | null;
-};
+type Hit = { kind: "folder" | "file"; name: string; folderId: string | null; path: string };
+type SearchAnswer = { rows: (Hit & { id: string; totalBytes: number })[]; truncated: boolean };
 
-const otherTenantAdmin = createTestUser({
-  id: 31,
-  tenantId: testTenantId(9),
-  roles: ["TenantAdmin"],
-});
-const provider = createInMemoryFileProvider();
-let stack: TestStack;
-let token: string;
-let connectorId: string;
+const { stack, pair } = connectorsSuite();
 
-const view = (payload: { connectorId?: string; folderId?: string }, user = tenantAdmin) =>
-  stack.http.queryOk<TreeAnswer>(ConnectorQueries.inboundFolder, payload, user);
-
-// The default file guard checks magic bytes, so a .pdf must start like one.
-const PDF_HEADER = new TextEncoder().encode("%PDF-1.4\n");
-// Content is the item's identity, so two files of one size need different fill bytes.
-const bytesOf = (size: number, fill = 0x20): Uint8Array<ArrayBuffer> => {
-  const bytes = new Uint8Array(size).fill(fill);
-  bytes.set(PDF_HEADER);
-  return bytes;
-};
-
+// Three folders and four files, only read: a test that changes the tree pairs its own device.
+let office: Awaited<ReturnType<typeof pair>>;
 beforeAll(async () => {
-  stack = await setupConnectorsStack({}, undefined, provider);
-  ({ token, connectorId } = await pairDevice(stack));
-  for (const file of [
-    { path: "Rechnungen/2026/a.pdf", bytes: bytesOf(20) },
-    { path: "Rechnungen/2026/b.pdf", bytes: bytesOf(30) },
-    { path: "Lieferscheine/c.pdf", bytes: bytesOf(15) },
-    { path: "readme.pdf", bytes: bytesOf(12) },
-  ]) {
-    expect((await uploadConnectorFile(stack, token, file)).status).toBe(201);
-  }
+  office = await pair();
+  await office.deliver("Rechnungen/2026/Angebot.bin", 20);
+  await office.deliver("Rechnungen/2026/Rechnung-Meier.bin", 30);
+  await office.deliver("Lieferscheine/LS-4471.bin", 15);
+  await office.deliver("readme.bin", 12);
 });
-afterAll(() => teardownConnectorsStack(stack));
 
 describe("file tree", () => {
+  const summary = ({ rows }: Awaited<ReturnType<typeof office.view>>) =>
+    rows.map((row) => [row.kind, row.name, row.fileCount, row.totalBytes]);
+  const labels = ({ breadcrumb }: Awaited<ReturnType<typeof office.view>>) =>
+    breadcrumb.map(({ label }) => label);
+
   test("the root lists the device with its totals", async () => {
-    const root = await view({});
+    const { connectorId } = office;
+    const root = await office.view({});
+    expect(root.usedBytes).toBe(77);
     expect(root.rows).toEqual([
       {
         id: connectorId,
@@ -85,86 +41,134 @@ describe("file tree", () => {
         deleting: false,
       },
     ]);
-    expect(root.usedBytes).toBe(77);
   });
 
   test("the device shows two folders with counted subtrees and its own file", async () => {
-    const device = await view({ connectorId });
-    expect(device.breadcrumb.map((crumb) => crumb.label)).toEqual(["Office server"]);
-    expect(device.rows.map((row) => [row.kind, row.name, row.fileCount, row.totalBytes])).toEqual([
+    const device = await office.view();
+    expect(labels(device)).toEqual(["Office server"]);
+    expect(summary(device)).toEqual([
       ["folder", "Lieferscheine", 1, 15],
       ["folder", "Rechnungen", 2, 50],
-      ["file", "readme.pdf", null, 12],
+      ["file", "readme.bin", null, 12],
     ]);
   });
 
   test("a folder shows its files, subfolders and the path to it", async () => {
-    const device = await view({ connectorId });
-    const rechnungen = device.rows.find((row) => row.name === "Rechnungen");
-    const inside = await view({ connectorId, folderId: rechnungen?.folderId ?? "" });
-    expect(inside.breadcrumb.map((crumb) => crumb.label)).toEqual(["Office server", "Rechnungen"]);
-    expect(inside.rows.map((row) => [row.kind, row.name, row.fileCount, row.totalBytes])).toEqual([
-      ["folder", "2026", 2, 50],
-    ]);
-    const year = await view({ connectorId, folderId: inside.rows[0]?.folderId ?? "" });
-    expect(year.rows.map((row) => row.name)).toEqual(["a.pdf", "b.pdf"]);
-    expect(
-      year.rows.every(
-        (row) => row.receivedAt !== null && !Number.isNaN(Date.parse(row.receivedAt)),
-      ),
-    ).toBe(true);
-    expect(inside.rows.every((row) => row.receivedAt === null)).toBe(true);
+    const { connectorId } = office;
+    const { folderId } = await office.folder("Rechnungen");
+    const inside = await office.view({ connectorId, folderId: folderId ?? "" });
+    expect(labels(inside)).toEqual(["Office server", "Rechnungen"]);
+    expect(summary(inside)).toEqual([["folder", "2026", 2, 50]]);
+    expect(inside.rows[0]?.receivedAt).toBeNull();
+
+    const year = await office.view({ connectorId, folderId: inside.rows[0]?.folderId ?? "" });
+    expect(year.rows.map(({ name }) => name)).toEqual(["Angebot.bin", "Rechnung-Meier.bin"]);
+    for (const { receivedAt } of year.rows) expect(Date.parse(receivedAt ?? "")).not.toBeNaN();
   });
 
-  test("another tenant sees nothing and cannot open the folder", async () => {
-    expect((await view({}, otherTenantAdmin)).rows).toEqual([]);
-    const res = await stack.http.query(
-      ConnectorQueries.inboundFolder,
-      { connectorId },
-      otherTenantAdmin,
-    );
-    expect(res.ok).toBe(false);
+  test("another tenant sees nothing and cannot open the device", async () => {
+    const outsider = userOfNewTenant();
+    const root = await stack.http.queryOk(ConnectorQueries.inboundFolder, {}, outsider);
+    expect(root).toMatchObject({ rows: [], usedBytes: 0 });
+    const position = { connectorId: office.connectorId };
+    const refused = await stack.http.query(ConnectorQueries.inboundFolder, position, outsider);
+    expect(await outcomeOf(refused)).toBe("404 connector_not_found");
   });
 
   test("parallel uploads into a new folder create it once", async () => {
-    const results = await Promise.all(
-      [1, 2, 3, 4].map((n) =>
-        uploadConnectorFile(stack, token, {
-          path: `Neu/Unter/f${n}.bin`,
-          bytes: bytesOf(10 + n, 0x30 + n),
+    const device = await pair();
+    await Promise.all([1, 2, 3, 4].map((n) => device.deliver(`Neu/Unter/f${n}.bin`)));
+    const folders = await device.storedFolders();
+    expect(folders).toHaveLength(2);
+    expect(folders.filter(({ parentId }) => parentId === null)).toHaveLength(1);
+  });
+
+  test("folders stay before files and size sorts in the database", async () => {
+    const device = await pair();
+    await device.deliver("Sorted/small.bin", 10);
+    await device.deliver("Sorted/large.bin", 90);
+    await device.deliver("Sorted/medium.bin", 50);
+    await device.deliver("smaller-than-the-folder.bin", 11);
+    const { connectorId } = device;
+    const { id: folderId } = await device.folder("Sorted");
+    const bySize = { connectorId, sort: "size" };
+    const inside = await device.view({ ...bySize, folderId, sortDirection: "desc" });
+    expect(inside.rows.map(({ name }) => name)).toEqual(["large.bin", "medium.bin", "small.bin"]);
+    const root = await device.view({ ...bySize, sortDirection: "asc" });
+    expect(root.rows.map(({ kind }) => kind)).toEqual(["folder", "file"]);
+  });
+});
+
+describe("file search", () => {
+  const search = (
+    term: string,
+    { user = office.admin, ...scope }: { user?: typeof office.admin; folderId?: string } = {},
+  ) => {
+    const connectorId = scope.folderId === undefined ? undefined : office.connectorId;
+    const payload = { term, connectorId, ...scope };
+    return stack.http.queryOk<SearchAnswer>(ConnectorQueries.inboundSearch, payload, user);
+  };
+  const namesOf = ({ rows }: SearchAnswer) => rows.map(({ name }) => name).sort();
+
+  test("finds part of a name in any case, with the path of a file in a subfolder", async () => {
+    expect(await search("MEIER")).toEqual({
+      truncated: false,
+      rows: [
+        expect.objectContaining({
+          kind: "file",
+          name: "Rechnung-Meier.bin",
+          path: "Office server / Rechnungen / 2026",
+          totalBytes: 30,
         }),
-      ),
-    );
-    expect(results.map((res) => res.status)).toEqual([201, 201, 201, 201]);
-    const folders = await selectMany(stack.db, inboundFolderTable, {});
-    expect(folders.filter((folder) => folder["parentId"] === null)).toHaveLength(3);
-    expect(folders).toHaveLength(5);
+      ],
+    });
   });
 
-  test("deleting a file removes its bytes and row and lowers the used storage", async () => {
-    const device = await view({ connectorId });
-    const readme = device.rows.find((row) => row.name === "readme.pdf");
-    const before = (await provider.list("")).length;
-    await stack.http.writeOk(ConnectorHandlers.deleteFile, { id: readme?.id }, tenantAdmin);
-    expect((await provider.list("")).length).toBe(before - 1);
-    expect((await view({})).usedBytes).toBe(65 + 50);
+  test("finds folders too, and a hit opens its own folder", async () => {
+    const { id } = await office.folder("Rechnungen");
+    const found = await search("rechnungen");
+    expect(found.rows).toEqual([
+      expect.objectContaining({
+        id,
+        kind: "folder",
+        name: "Rechnungen",
+        path: "Office server",
+        folderId: id,
+      }),
+    ]);
   });
 
-  test("deleting a folder removes its subtree, bytes and quota use", async () => {
-    const device = await view({ connectorId });
-    const rechnungen = device.rows.find((row) => row.name === "Rechnungen");
-    const before = (await provider.list("")).length;
-    await stack.http.writeOk(ConnectorHandlers.deleteFolder, { id: rechnungen?.id }, tenantAdmin);
-    // Marked at once and named apart, but the bytes count until the sweep removed them.
-    const marked = await view({ connectorId });
-    expect(marked.rows.find((row) => row.name === "Rechnungen")?.deleting).toBe(true);
-    expect(await view({})).toMatchObject({ usedBytes: 15 + 50 + 50, deletingBytes: 50 });
-    await runConnectorJobs(stack);
-    expect((await provider.list("")).length).toBe(before - 2);
-    expect(await view({})).toMatchObject({ usedBytes: 15 + 50, deletingBytes: 0 });
-    const after = await view({ connectorId });
-    expect(after.rows.map((row) => row.name)).toEqual(["Lieferscheine", "Neu"]);
-    const items = await selectMany(stack.db, inboundItemTable, {});
-    expect(items).toHaveLength(5);
+  test("below a folder it finds only what sits in that folder's subtree", async () => {
+    const everywhere = ["Angebot.bin", "LS-4471.bin", "Rechnung-Meier.bin", "readme.bin"];
+    expect(namesOf(await search(".bin"))).toEqual(everywhere);
+    const { id: folderId } = await office.folder("Lieferscheine");
+    expect(namesOf(await search(".bin", { folderId }))).toEqual(["LS-4471.bin"]);
+  });
+
+  test("a folder being deleted and its files are left out", async () => {
+    const device = await pair();
+    await device.deliver("Kept/kept.bin");
+    await device.deliver("Doomed/doomed.bin");
+    const { admin: user } = device;
+    expect(namesOf(await search("doomed", { user }))).toEqual(["Doomed", "doomed.bin"]);
+    await device.deleteFolder("Doomed");
+    expect((await search("doomed", { user })).rows).toEqual([]);
+    expect(namesOf(await search(".bin", { user }))).toEqual(["kept.bin"]);
+  });
+
+  test("another tenant sees nothing", async () => {
+    expect((await search(".bin", { user: userOfNewTenant() })).rows).toEqual([]);
+  });
+
+  test("a term shorter than two characters is rejected", async () => {
+    const tooShort = { term: "a" };
+    const refused = await stack.http.query(ConnectorQueries.inboundSearch, tooShort, office.admin);
+    expect(await outcomeOf(refused)).toBe("400 validation_error");
+  });
+
+  test("stops at the name limit and says so", async () => {
+    const device = await pair();
+    await device.deliver(`${"deeper/".repeat(MAX_SEARCH_NAMES)}last.bin`);
+    expect((await search("last", { user: device.admin })).truncated).toBe(true);
   });
 });

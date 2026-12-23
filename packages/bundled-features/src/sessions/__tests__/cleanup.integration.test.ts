@@ -1,169 +1,38 @@
-// Integration test for the sessions cleanup job. Calls the handler directly with a minimal ctx;
-// scheduling is pinned in session-store-registration.test.ts. Here we pin the semantics: old
-// expired/revoked rows go, live rows stay, batching + signal work.
-
-import { beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
-import { selectMany, sql } from "@cosmicdrift/kumiko-framework/db";
-import type { AppContext, JobContext } from "@cosmicdrift/kumiko-framework/engine";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  resetTestTables,
-  seedRow,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { createUserFeature } from "../../user/feature.ts";
-import { createSessionsFeature } from "../feature.ts";
+import { expect, test } from "bun:test";
+import { generateId } from "@cosmicdrift/kumiko-framework/utils";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { cleanupJob } from "../handlers/cleanup.job.ts";
-import { userSessionTable } from "../schema/user-session.ts";
+import { type SessionRow, sessionsSuite } from "./test-helpers.ts";
 
-type Log = NonNullable<AppContext["log"]>;
-function silentLogger(): Log {
-  const noop = () => {};
-  const logger: Log = {
-    info: noop,
-    warn: noop,
-    error: noop,
-    debug: noop,
-    child: () => logger,
-  };
-  return logger;
-}
+const { stack, seedSessions, sessionsOf } = sessionsSuite();
 
-const TENANT = testTenantId(1);
+const jobContext = { lifecycle: {}, obs: {} } as unknown as Parameters<typeof cleanupJob>[1];
+const daysAgo = (days: number) => Temporal.Now.instant().subtract({ hours: 24 * days });
+const expired = (days: number) => ({ createdAt: daysAgo(days + 1), expiresAt: daysAgo(days) });
+const revoked = (days: number) => ({ createdAt: daysAgo(days + 1), revokedAt: daysAgo(days) });
+const live = { createdAt: daysAgo(2) };
+const backlog = Array.from({ length: 7 }, () => expired(60));
 
-const stack = setupTestStackForSuite(() => ({
-  features: [createAuthFoundationFeature(), createSessionsFeature(), createUserFeature()],
-}));
+// The schedule is pinned in session-store-registration.test.ts.
+test.each<
+  [what: string, payload: Record<string, unknown>, stays: number, goes: Partial<SessionRow>[]]
+>([
+  ["a session expired longer than 30 days", {}, 0, [expired(45)]],
+  ["a session revoked longer than 30 days", {}, 0, [revoked(60)]],
+  ["nothing revoked 10 days ago", {}, 1, []],
+  ["what is older than a shorter window", { olderThanDays: 3 }, 0, [revoked(5)]],
+  ["a backlog in batches", { olderThanDays: 30, batchSize: 2 }, 0, backlog],
+])("the cleanup deletes %s and keeps live sessions", async (_what, payload, stays, goes) => {
+  const userId = generateId();
+  const kept = [live, ...Array.from({ length: stays }, () => revoked(10))].map((row) => ({
+    ...row,
+    id: generateId(),
+  }));
+  await seedSessions([...kept, ...goes].map((row) => ({ ...row, userId })));
+  expect(await sessionsOf(userId)).toHaveLength(kept.length + goes.length);
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [userSessionTable]);
-});
+  await cleanupJob(payload, jobContext, stack.db);
 
-type JobCtx = Pick<AppContext, "db" | "registry"> &
-  Pick<JobContext, "lifecycle"> & { obs: { log: Log } };
-function jobCtx(): Parameters<typeof cleanupJob>[1] {
-  const ctx: JobCtx = {
-    db: stack.db,
-    registry: stack.registry,
-    lifecycle: {},
-    obs: { log: silentLogger() },
-  };
-  return ctx as unknown as Parameters<typeof cleanupJob>[1];
-}
-
-// Seed a session row at a specific age. `kind` picks which lifecycle column
-// to back-date: "expired" sets expiresAt in the past (session lived out its
-// window), "revoked" sets revokedAt (user logged out, time passed), "live"
-// leaves the row current (should never be deleted).
-async function seedSession(opts: {
-  id: string;
-  userId: string;
-  kind: "live" | "expired" | "revoked";
-  ageDays: number;
-}): Promise<void> {
-  const now = sql`now()`;
-  const pastCreated = sql`now() - ${sql.raw(`interval '${opts.ageDays + 1} days'`)}`;
-  const past = sql`now() - ${sql.raw(`interval '${opts.ageDays} days'`)}`;
-  const future = sql`now() + ${sql.raw(`interval '30 days'`)}`;
-
-  await seedRow(stack.db, userSessionTable, {
-    id: opts.id,
-    tenantId: TENANT,
-    userId: opts.userId,
-    createdAt: pastCreated,
-    expiresAt: opts.kind === "expired" ? past : future,
-    revokedAt: opts.kind === "revoked" ? past : null,
-    ip: "test",
-    userAgent: "test",
-    modifiedAt: now,
-  });
-}
-
-async function countSessions(): Promise<number> {
-  const rows = await selectMany(stack.db, userSessionTable);
-  return rows.length;
-}
-
-describe("sessions cleanup job — purge expired/revoked rows", () => {
-  test("deletes expired-past-cutoff rows but keeps live ones", async () => {
-    await seedSession({
-      id: "11111111-1111-1111-1111-111111111111",
-      userId: "aa000000-0000-0000-0000-000000000001",
-      kind: "expired",
-      ageDays: 45,
-    });
-    await seedSession({
-      id: "22222222-2222-2222-2222-222222222222",
-      userId: "aa000000-0000-0000-0000-000000000002",
-      kind: "live",
-      ageDays: 1,
-    });
-    expect(await countSessions()).toBe(2);
-
-    await cleanupJob({}, jobCtx(), stack.db);
-
-    expect(await countSessions()).toBe(1);
-    const [remaining] = await selectMany(stack.db, userSessionTable);
-    expect(remaining?.["revokedAt"]).toBeNull();
-  });
-
-  test("deletes long-revoked rows", async () => {
-    await seedSession({
-      id: "33333333-3333-3333-3333-333333333333",
-      userId: "bb000000-0000-0000-0000-000000000001",
-      kind: "revoked",
-      ageDays: 60,
-    });
-    expect(await countSessions()).toBe(1);
-
-    await cleanupJob({}, jobCtx(), stack.db);
-
-    expect(await countSessions()).toBe(0);
-  });
-
-  test("recently-revoked rows stay around (inside retention window)", async () => {
-    await seedSession({
-      id: "44444444-4444-4444-4444-444444444444",
-      userId: "cc000000-0000-0000-0000-000000000001",
-      kind: "revoked",
-      ageDays: 10,
-    });
-
-    // Default 30d window: 10d-old revoked row stays
-    await cleanupJob({}, jobCtx(), stack.db);
-
-    expect(await countSessions()).toBe(1);
-  });
-
-  test("olderThanDays override respects custom windows", async () => {
-    await seedSession({
-      id: "55555555-5555-5555-5555-555555555555",
-      userId: "dd000000-0000-0000-0000-000000000001",
-      kind: "revoked",
-      ageDays: 5,
-    });
-
-    // Tight 3d window: the 5d row goes
-    await cleanupJob({ olderThanDays: 3 }, jobCtx(), stack.db);
-
-    expect(await countSessions()).toBe(0);
-  });
-
-  test("batching drains a large backlog across chunks", async () => {
-    for (let i = 0; i < 7; i++) {
-      await seedSession({
-        id: `99999999-9999-9999-9999-${String(i).padStart(12, "0")}`,
-        userId: "ee000000-0000-0000-0000-000000000001",
-        kind: "expired",
-        ageDays: 60,
-      });
-    }
-    expect(await countSessions()).toBe(7);
-
-    await cleanupJob({ olderThanDays: 30, batchSize: 2 }, jobCtx(), stack.db);
-
-    expect(await countSessions()).toBe(0);
-  });
+  const left = (await sessionsOf(userId)).map((row) => row.id).toSorted();
+  expect(left).toEqual(kept.map((row) => row.id).toSorted());
 });

@@ -1,418 +1,380 @@
-// The connect form checks the IMAP login before anything is stored: a good login leaves an active
+// The connect forms check the IMAP login before anything is stored: a good login leaves an active
 // account whose stored credential the mailbox probe can use, a failed one leaves no account and no
-// secret, and the password shows up in no event, row or error.
+// secret, and the password shows up in no event, row or error. connect-mailbox is the admin's form
+// for a shared mailbox, connect-my-mailbox a member's form for the own address, which never takes
+// over a foreign or shared mailbox.
 //
-// The login cases need greenmail with its IMAPS port (see imap-foundation.integration.test.ts),
-// the good login also an implicit-TLS SMTP port (greenmail offers no STARTTLS) with the same user (see
-// send-from-account.integration.test.ts); they skip visibly without it. The unreachable-host and
-// validation cases run everywhere.
+// The login cases need greenmail (see mail-stage.ts), the good ones also its SMTPS port. The
+// provider allows 20 logins per host and user in 10 minutes across tenants, this file uses 18.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import type { lookup } from "node:dns/promises";
-import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
+import { describe, expect, test } from "bun:test";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  createInboundMailFoundationFeature,
   InboundMailConnectErrors,
   InboundMailFoundationHandlers,
-  InboundMailFoundationQueries,
   inboundCredentialSecretKey,
 } from "../../inbound-mail-foundation/index.ts";
-import { markEvents, setupReadinessStack } from "../../readiness/__tests__/readiness-test-stack.ts";
-import { ReadinessQueries, ReadinessWrites } from "../../readiness/constants.ts";
-import { type StoredMetadata, tenantSecretsTable } from "../../secrets/index.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { markEvents } from "../../readiness/__tests__/readiness-test-stack.ts";
+import { createReadinessFeature } from "../../readiness/feature.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { IMAP_CONNECT_ERRORS, ImapHandlers, SMTP_CONNECT_ERRORS } from "../constants.ts";
-import { createInboundProviderImapFeature, setImapMailHostLookup } from "../feature.ts";
-import { SMTP_IMPLICIT_TLS_PORT as SMTPS_PORT } from "../smtp-client.ts";
 import { greenmailAvailable } from "./greenmail-availability.ts";
-
-// The default is a host name so the TLS connect has an SNI server name; IP literals have their own cases.
-const HOST = process.env["IMAP_LIVE_HOST"] ?? "localhost";
-const IMAP_PORT = Number(process.env["IMAP_LIVE_PORT"] ?? 3143);
-const IMAPS_PORT = Number(process.env["IMAP_LIVE_TLS_PORT"] ?? 3993);
-const PASSWORD = "testpass";
-const WRONG_PASSWORD = "not-the-password-4711";
-const MAILBOX_PROBE = "inbound-mail-foundation:probe:mailboxes";
-
-const IP_LITERAL_HOST = "127.0.0.1";
-
-const originalAllowedPrivateHostsEnv = process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR];
-process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR] = `${HOST},${IP_LITERAL_HOST}`;
-// greenmail serves IMAPS with a self-signed certificate; the handler itself always verifies.
-const TLS_VERIFY_ENV_VAR = "NODE_TLS_REJECT_UNAUTHORIZED";
-const originalTlsVerifyEnv = process.env[TLS_VERIFY_ENV_VAR];
+import {
+  ADDRESS,
+  accountPayload,
+  IMAP_PORT,
+  IMAPS_PORT,
+  IP_LITERAL_HOST,
+  LOGIN_FORM,
+  mailStackForSuite,
+  PASSWORD,
+  resolveMailHostsWith,
+  SMTPS_PORT,
+  systemAdminOf,
+  TLS_HOST,
+  unresolvable,
+  WRONG_PASSWORD,
+} from "./mail-stage.ts";
 
 const greenmailUp = await greenmailAvailable("connect-mailbox", [
-  { host: HOST, port: IMAPS_PORT },
-  { host: HOST, port: IMAP_PORT },
+  { host: TLS_HOST, port: IMAPS_PORT },
+  { host: TLS_HOST, port: IMAP_PORT },
 ]);
-const greenmailTest = greenmailUp ? test : test.skip;
 const smtpsUp =
   greenmailUp &&
-  (await greenmailAvailable("connect-mailbox (SMTPS)", [{ host: HOST, port: SMTPS_PORT }]));
-const greenmailWithSmtpsTest = smtpsUp ? test : test.skip;
+  (await greenmailAvailable("connect-mailbox (SMTPS)", [{ host: TLS_HOST, port: SMTPS_PORT }]));
 
-let stack: TestStack;
-let nextTenant = 4400;
+const { stack, connectAccount, disconnect, accountsOf, secretsOf, probedMailbox } =
+  mailStackForSuite({ features: [createReadinessFeature()], jobs: { consumerLane: "worker" } });
 
-beforeAll(async () => {
-  stack = await setupReadinessStack({
-    features: [
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createUserFeature(),
-      createInboundMailFoundationFeature(),
-      createInboundProviderImapFeature(),
-    ],
-  });
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
-  process.env[TLS_VERIFY_ENV_VAR] = "0";
-});
+const FORM = { displayName: "Office", address: ADDRESS, ...LOGIN_FORM };
+type FormOverrides = Partial<typeof FORM> & { readonly secure?: boolean };
 
-afterEach(() => setImapMailHostLookup(undefined));
+const { connectMailbox, connectMyMailbox } = ImapHandlers;
+type ConnectForm = typeof connectMailbox | typeof connectMyMailbox;
 
-afterAll(async () => {
-  if (originalTlsVerifyEnv === undefined) {
-    delete process.env[TLS_VERIFY_ENV_VAR];
-  } else {
-    process.env[TLS_VERIFY_ENV_VAR] = originalTlsVerifyEnv;
-  }
-  if (originalAllowedPrivateHostsEnv === undefined) {
-    delete process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR];
-  } else {
-    process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR] = originalAllowedPrivateHostsEnv;
-  }
-  await stack.cleanup();
-  resetPiiSubjectKmsForTests();
-});
+async function connect(form: ConnectForm, user: SessionUser, overrides: FormOverrides = {}) {
+  const payload = { ...FORM, ...overrides };
+  return (await stack.http.writeOk<{ accountId: string }>(form, payload, user)).accountId;
+}
+const connectError = (form: ConnectForm, user: SessionUser, overrides: FormOverrides = {}) =>
+  stack.http.writeErr(form, { ...FORM, ...overrides }, user);
 
-function freshAdmin() {
-  nextTenant += 1;
-  return createTestUser({
-    id: nextTenant,
-    tenantId: testTenantId(nextTenant),
-    roles: ["TenantAdmin"],
-  });
+/** The login address of the member is the mailbox address of the form. */
+async function memberOf(admin: SessionUser, roles = ["User"]): Promise<SessionUser> {
+  const person = { email: ADDRESS, displayName: "Member", emailVerified: true };
+  return { ...admin, id: (await seedUser(stack.db, person)).id, roles };
 }
 
-function form(password: string, host = HOST, port = IMAPS_PORT) {
-  return {
-    displayName: "Office",
-    address: "testuser@example.com",
-    host,
-    port,
-    user: "testuser",
-    password,
-    smtpPort: SMTPS_PORT,
-  };
-}
+type Refusal = {
+  readonly form: ConnectForm;
+  readonly roles?: string[];
+  readonly overrides: FormOverrides;
+  readonly expected: { readonly httpStatus?: number; readonly i18nKey?: string };
+};
 
-type Admin = ReturnType<typeof freshAdmin>;
-type AccountRow = { id: string; status: string; provider: string };
-type ProbeRow = { probe: string; status: string; targetId?: string; message: { i18nKey: string } };
+async function expectRefusedAndNothingStored({ form, roles, overrides, expected }: Refusal) {
+  const admin = userOfNewTenant();
+  const caller = await memberOf(admin, roles);
+  const newEvents = await markEvents(stack);
 
-async function accountsOf(admin: Admin): Promise<AccountRow[]> {
-  const { rows } = await stack.http.queryOk<{ rows: AccountRow[] }>(
-    InboundMailFoundationQueries.listAccounts,
-    {},
-    admin,
+  const error = await connectError(form, caller, { password: WRONG_PASSWORD, ...overrides });
+
+  expect(error).toMatchObject(expected);
+  expect(JSON.stringify(error)).not.toMatch(
+    new RegExp(`${WRONG_PASSWORD}|${PASSWORD}|unknown-host`),
   );
-  return rows;
-}
-
-type SecretRow = { readonly key: string; readonly metadata: StoredMetadata };
-
-async function secretsOf(admin: Admin) {
-  return selectMany<SecretRow>(stack.db, tenantSecretsTable, { tenantId: admin.tenantId });
-}
-
-async function expectNothingStored(admin: Admin, newEvents: () => Promise<unknown[]>) {
   expect(await accountsOf(admin)).toEqual([]);
   expect(await secretsOf(admin)).toEqual([]);
   expect(await newEvents()).toEqual([]);
 }
 
-async function disconnectedPersonalMailboxOfOwner() {
-  const owner = freshAdmin();
-  const { id: otherAdminId } = await seedUser(stack.db, {
-    email: "testuser@example.com",
-    displayName: "Other admin",
-    emailVerified: true,
+const LOGIN_REJECTED = { i18nKey: IMAP_CONNECT_ERRORS.loginRejected.i18nKey };
+const ADMIN = ["TenantAdmin"];
+
+describe("a refused form names the cause and stores nothing", () => {
+  test.skipIf(!greenmailUp).each<[string, Refusal]>([
+    [
+      "a rejected login",
+      { form: connectMailbox, roles: ADMIN, overrides: {}, expected: LOGIN_REJECTED },
+    ],
+    [
+      "a member's rejected login",
+      { form: connectMyMailbox, overrides: {}, expected: LOGIN_REJECTED },
+    ],
+    [
+      // Bun rejects the `servername: false` imapflow sets for IP literals; before the fix this
+      // failed while connecting, long before the server could answer the login.
+      "an IP-literal host reaches the login over TLS",
+      {
+        form: connectMailbox,
+        roles: ADMIN,
+        overrides: { host: IP_LITERAL_HOST },
+        expected: LOGIN_REJECTED,
+      },
+    ],
+    [
+      "a plaintext IMAP port gets no login, even when the payload asks for it",
+      {
+        form: connectMailbox,
+        roles: ADMIN,
+        overrides: { port: IMAP_PORT, password: PASSWORD, secure: false },
+        expected: { i18nKey: IMAP_CONNECT_ERRORS.tlsFailed.i18nKey },
+      },
+    ],
+  ])("%s", (_name, refusal) => expectRefusedAndNothingStored(refusal));
+
+  test.each<[string, Refusal]>([
+    [
+      "a host that does not resolve",
+      {
+        form: connectMailbox,
+        roles: ADMIN,
+        overrides: { host: "imap.unknown-host.example" },
+        expected: { i18nKey: IMAP_CONNECT_ERRORS.hostUnreachable.i18nKey },
+      },
+    ],
+    [
+      "invalid fields",
+      {
+        form: connectMailbox,
+        roles: ADMIN,
+        overrides: { port: 0, address: "not-an-address" },
+        expected: { httpStatus: 400 },
+      },
+    ],
+    [
+      "a user without a mail member role",
+      { form: connectMyMailbox, roles: ["Guest"], overrides: {}, expected: { httpStatus: 403 } },
+    ],
+    [
+      "a foreign address in the member's form, before any login is tried",
+      {
+        form: connectMyMailbox,
+        overrides: { address: "info@example.com" },
+        expected: { i18nKey: InboundMailConnectErrors.personalAddressNotOwn.i18nKey },
+      },
+    ],
+  ])("%s", (_name, refusal) => {
+    resolveMailHostsWith(unresolvable);
+    return expectRefusedAndNothingStored(refusal);
   });
-  const otherAdmin = createTestUser({
-    id: otherAdminId,
-    tenantId: owner.tenantId,
-    roles: ["TenantAdmin"],
+
+  test.skipIf(!greenmailUp)("an unreachable outgoing port names the entered port", async () => {
+    const error = await connectError(connectMailbox, userOfNewTenant(), { smtpPort: 2 });
+
+    expect(error.i18nKey).toBe(SMTP_CONNECT_ERRORS.connectFailed.i18nKey);
+    expect(error.i18nParams).toEqual({ port: 2 });
   });
-  const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-    InboundMailFoundationHandlers.connectAccount,
-    {
-      provider: "imap",
-      authMethod: "password",
-      displayName: "Mine",
-      address: "testuser@example.com",
-      scope: "user",
-    },
-    owner,
-  );
-  await stack.http.writeOk(InboundMailFoundationHandlers.disconnectAccount, { accountId }, owner);
-  return { owner, otherAdmin, accountId };
-}
 
-describe("connect mailbox form", () => {
-  greenmailWithSmtpsTest(
-    "a good login connects an active mailbox the probe can reach",
-    async () => {
-      const admin = freshAdmin();
-      const newEvents = await markEvents(stack);
+  test("tenants probing the same host and user share one budget", async () => {
+    resolveMailHostsWith(unresolvable);
+    const host = `imap.${crypto.randomUUID()}.example`;
+    const budget = 20;
 
-      const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.connectMailbox,
-        { ...form(PASSWORD), secure: false },
-        admin,
-      );
+    for (let attempt = 0; attempt < budget; attempt += 1) {
+      const error = await connectError(connectMailbox, userOfNewTenant(), { host });
+      expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.hostUnreachable.i18nKey);
+    }
+    const limited = await connectError(connectMailbox, userOfNewTenant(), { host });
 
-      expect(await accountsOf(admin)).toEqual([
-        expect.objectContaining({ id: accountId, status: "active", provider: "imap" }),
-      ]);
-      const [secret] = await secretsOf(admin);
-      expect(secret?.metadata.redactedPreview).toBe("IMAP login");
-      expect(Bun.inspect(await newEvents(), { depth: 10 })).not.toContain(PASSWORD);
-      expect(JSON.stringify(await accountsOf(admin))).not.toContain(PASSWORD);
+    expect(limited.httpStatus).toBe(429);
+  });
+});
 
-      await stack.http.writeOk(ReadinessWrites.runProbes, {}, admin);
-      await stack.drainJobs();
-      const { rows } = await stack.http.queryOk<{ rows: ProbeRow[] }>(
-        ReadinessQueries.latestResults,
-        {},
-        admin,
-      );
-      expect(rows.find((row) => row.probe === MAILBOX_PROBE)).toEqual(
-        expect.objectContaining({ status: "ok", targetId: accountId }),
-      );
+describe("connect-mailbox", () => {
+  test.skipIf(!smtpsUp)("a good login connects an active mailbox the probe can reach", async () => {
+    const admin = userOfNewTenant();
+    const newEvents = await markEvents(stack);
 
-      const otherTenantAdmin = freshAdmin();
-      expect(await accountsOf(otherTenantAdmin)).toEqual([]);
-    },
-  );
+    const id = await connect(connectMailbox, admin, { secure: false });
 
-  greenmailWithSmtpsTest(
+    const accounts = await accountsOf(admin);
+    expect(accounts).toEqual([expect.objectContaining({ id, status: "active", provider: "imap" })]);
+    const [secret] = await secretsOf(admin);
+    expect(secret?.metadata.redactedPreview).toBe("IMAP login");
+    expect(Bun.inspect(await newEvents(), { depth: 10 })).not.toContain(PASSWORD);
+    expect(JSON.stringify(accounts)).not.toContain(PASSWORD);
+    expect(await probedMailbox(admin)).toMatchObject({ status: "ok", targetId: id });
+    expect(await accountsOf(userOfNewTenant())).toEqual([]);
+  });
+
+  test.skipIf(!smtpsUp)("a good login on an IP-literal host connects", async () => {
+    const admin = userOfNewTenant();
+
+    const id = await connect(connectMailbox, admin, { host: IP_LITERAL_HOST, secure: true });
+
+    expect(await accountsOf(admin)).toEqual([
+      expect.objectContaining({ id, status: "active", provider: "imap" }),
+    ]);
+  });
+
+  test.skipIf(!smtpsUp)(
     "the same address after a disconnect reopens the account with the new secret",
     async () => {
-      const admin = freshAdmin();
-      const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.connectMailbox,
-        form(PASSWORD),
-        admin,
-      );
+      const admin = userOfNewTenant();
+      const id = await connect(connectMailbox, admin);
       const [firstSecret] = await secretsOf(admin);
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.disconnectAccount,
-        { accountId },
-        admin,
-      );
+      await disconnect(admin, id);
       expect(await accountsOf(admin)).toEqual([
         expect.objectContaining({ status: "disconnected" }),
       ]);
 
-      const reopened = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.connectMailbox,
-        form(PASSWORD),
-        admin,
-      );
+      expect(await connect(connectMailbox, admin)).toBe(id);
 
-      expect(reopened.accountId).toBe(accountId);
-      expect(await accountsOf(admin)).toEqual([
-        expect.objectContaining({ id: accountId, status: "active" }),
-      ]);
+      expect(await accountsOf(admin)).toEqual([expect.objectContaining({ id, status: "active" })]);
       const secrets = await secretsOf(admin);
       expect(secrets).toHaveLength(1);
       expect(JSON.stringify(secrets[0])).not.toBe(JSON.stringify(firstSecret));
     },
   );
 
-  greenmailWithSmtpsTest(
-    "a personal mailbox of someone else is not reopened by another member's personal form, the message names Reactivate",
+  test.skipIf(!smtpsUp)(
+    "a disconnected personal mailbox does not lock the address, a new shared one is created",
     async () => {
-      const { owner, otherAdmin, accountId } = await disconnectedPersonalMailboxOfOwner();
+      const owner = userOfNewTenant();
+      const personalId = await connectAccount(owner, { scope: "user" });
+      await disconnect(owner, personalId);
 
-      const error = await stack.http.writeErr(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        otherAdmin,
-      );
+      const sharedId = await connect(connectMailbox, colleagueOf(owner));
 
-      expect(error.i18nKey).toBe(InboundMailConnectErrors.addressDisconnected.i18nKey);
-      expect(await accountsOf(owner)).toEqual([
-        expect.objectContaining({ id: accountId, status: "disconnected" }),
-      ]);
-      expect(await secretsOf(owner)).toEqual([]);
-    },
-  );
-
-  greenmailWithSmtpsTest(
-    "a disconnected personal mailbox does not lock the address for the shared form, which creates a new shared mailbox",
-    async () => {
-      const { owner, otherAdmin, accountId } = await disconnectedPersonalMailboxOfOwner();
-
-      const created = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.connectMailbox,
-        form(PASSWORD),
-        otherAdmin,
-      );
-
-      expect(created.accountId).not.toBe(accountId);
+      expect(sharedId).not.toBe(personalId);
       const accounts = await accountsOf(owner);
       expect(accounts).toHaveLength(2);
       expect(accounts).toContainEqual(
-        expect.objectContaining({ id: accountId, status: "disconnected" }),
+        expect.objectContaining({ id: personalId, status: "disconnected" }),
       );
       expect(accounts).toContainEqual(
-        expect.objectContaining({ id: created.accountId, status: "active", provider: "imap" }),
+        expect.objectContaining({ id: sharedId, status: "active", provider: "imap" }),
       );
-      const secretKeys = (await secretsOf(owner)).map((secret) => secret.key);
-      expect(secretKeys).toEqual([inboundCredentialSecretKey(created.accountId)]);
+      expect((await secretsOf(owner)).map(({ key }) => key)).toEqual([
+        inboundCredentialSecretKey(sharedId),
+      ]);
     },
   );
+});
 
-  // Bun rejects the `servername: false` imapflow sets for IP literals; before the fix this failed
-  // while connecting, long before the server could answer the login.
-  greenmailTest("an IP-literal host reaches the login over TLS", async () => {
-    const admin = freshAdmin();
-    const newEvents = await markEvents(stack);
+describe("connect-my-mailbox", () => {
+  test.skipIf(!smtpsUp).each([
+    ["a member with only the User role connects a personal mailbox", ADDRESS],
+    ["the own address matches case-insensitively", "TestUser@EXAMPLE.com"],
+  ])("%s", async (_name, address) => {
+    const admin = userOfNewTenant();
+    const member = await memberOf(admin);
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMailbox,
-      form(WRONG_PASSWORD, IP_LITERAL_HOST),
-      admin,
-    );
+    const id = await connect(connectMyMailbox, member, { address });
 
-    expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.loginRejected.i18nKey);
-    await expectNothingStored(admin, newEvents);
+    const mine = [expect.objectContaining({ id, status: "active", ownerUserId: member.id })];
+    expect(await accountsOf(member)).toEqual(mine);
+    expect(await accountsOf(admin)).toEqual(mine);
+    expect(await secretsOf(admin)).toHaveLength(1);
   });
 
-  greenmailWithSmtpsTest("a good login on an IP-literal host connects", async () => {
-    const admin = freshAdmin();
+  test("the own address in other casing reaches the login check", async () => {
+    const member = await memberOf(userOfNewTenant());
 
-    const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-      ImapHandlers.connectMailbox,
-      { ...form(PASSWORD, IP_LITERAL_HOST), secure: true },
-      admin,
-    );
+    const error = await connectError(connectMyMailbox, member, {
+      address: "TestUser@EXAMPLE.com",
+      host: IP_LITERAL_HOST,
+      port: 1,
+      user: "nobody",
+    });
 
-    expect(await accountsOf(admin)).toEqual([
-      expect.objectContaining({ id: accountId, status: "active", provider: "imap" }),
-    ]);
+    expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.connectFailed.i18nKey);
   });
 
-  greenmailTest("a rejected login stores nothing and names the cause", async () => {
-    const admin = freshAdmin();
-    const newEvents = await markEvents(stack);
-
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMailbox,
-      form(WRONG_PASSWORD),
-      admin,
-    );
-
-    expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.loginRejected.i18nKey);
-    expect(JSON.stringify(error)).not.toContain(WRONG_PASSWORD);
-    await expectNothingStored(admin, newEvents);
-  });
-
-  greenmailTest(
-    "a plaintext IMAP port gets no login, even when the payload asks for it",
+  test.skipIf(!smtpsUp)(
+    "the member's own disconnected mailbox is reopened under its account id",
     async () => {
-      const admin = freshAdmin();
-      const newEvents = await markEvents(stack);
+      const admin = userOfNewTenant();
+      const member = await memberOf(admin);
+      const id = await connect(connectMyMailbox, member);
+      await disconnect(admin, id);
 
-      const error = await stack.http.writeErr(
-        ImapHandlers.connectMailbox,
-        { ...form(PASSWORD, HOST, IMAP_PORT), secure: false },
-        admin,
-      );
+      expect(await connect(connectMyMailbox, member)).toBe(id);
 
-      expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.tlsFailed.i18nKey);
-      await expectNothingStored(admin, newEvents);
+      expect(await accountsOf(member)).toEqual([
+        expect.objectContaining({ id, status: "active", ownerUserId: member.id }),
+      ]);
+      expect(await secretsOf(admin)).toHaveLength(1);
     },
   );
 
-  test("a host that does not resolve stores nothing and gets the unreachable text", async () => {
-    setImapMailHostLookup((async (hostname: string) => {
-      throw new Error(`ENOTFOUND ${hostname}`);
-    }) as unknown as typeof lookup);
-    const admin = freshAdmin();
-    const newEvents = await markEvents(stack);
+  // Refused while the mailbox is live and after it was disconnected; it stays as it was.
+  async function expectAddressTaken(admin: SessionUser, roles: string[], owner: string | null) {
+    const [taken] = await accountsOf(admin);
+    const id = taken?.id ?? "";
+    const caller = await memberOf(admin, roles);
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMailbox,
-      form(WRONG_PASSWORD, "imap.unknown-host.example"),
-      admin,
-    );
+    const live = await connectError(connectMyMailbox, caller);
+    await disconnect(admin, id);
+    const disconnected = await connectError(connectMyMailbox, caller);
 
-    expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.hostUnreachable.i18nKey);
-    expect(JSON.stringify(error)).not.toContain("unknown-host");
-    await expectNothingStored(admin, newEvents);
-  });
+    expect([live.i18nKey, disconnected.i18nKey]).toEqual([
+      InboundMailConnectErrors.addressAlreadyConnected.i18nKey,
+      InboundMailConnectErrors.addressDisconnected.i18nKey,
+    ]);
+    expect(await accountsOf(admin)).toEqual([
+      expect.objectContaining({ id, status: "disconnected", ownerUserId: owner }),
+    ]);
+    expect(await secretsOf(admin)).toEqual([]);
+  }
 
-  greenmailTest("an unreachable outgoing port names the entered port", async () => {
-    const admin = freshAdmin();
-    const closedSmtpPort = 2;
-
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMailbox,
-      { ...form(PASSWORD), smtpPort: closedSmtpPort },
-      admin,
-    );
-
-    expect(error.i18nKey).toBe(SMTP_CONNECT_ERRORS.connectFailed.i18nKey);
-    expect(error.i18nParams).toEqual({ port: closedSmtpPort });
-  });
-
-  test("tenants probing the same host and user share one budget", async () => {
-    setImapMailHostLookup((async (hostname: string) => {
-      throw new Error(`ENOTFOUND ${hostname}`);
-    }) as unknown as typeof lookup);
-    const host = `imap.${crypto.randomUUID()}.example`;
-    const budget = 20;
-
-    for (let attempt = 0; attempt < budget; attempt += 1) {
-      const error = await stack.http.writeErr(
-        ImapHandlers.connectMailbox,
-        form(WRONG_PASSWORD, host),
-        freshAdmin(),
+  test.skipIf(!smtpsUp).each([["User"], ["TenantAdmin"]])(
+    "a mailbox of another member is refused to a %s, also after a disconnect",
+    async (role) => {
+      const admin = userOfNewTenant();
+      const owner = colleagueOf(admin, ["User"]);
+      // The OAuth callback's path: the system user connects on behalf of the owner.
+      await stack.dispatcher.write(
+        InboundMailFoundationHandlers.connectAccount,
+        accountPayload({ scope: "user", ownerUserIdOverride: owner.id }),
+        systemAdminOf(admin),
       );
-      expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.hostUnreachable.i18nKey);
-    }
-    const limited = await stack.http.writeErr(
-      ImapHandlers.connectMailbox,
-      form(WRONG_PASSWORD, host),
-      freshAdmin(),
-    );
 
-    expect(limited.httpStatus).toBe(429);
+      await expectAddressTaken(admin, [role], owner.id);
+    },
+  );
+
+  test.skipIf(!smtpsUp)("a shared mailbox is refused, also after a disconnect", async () => {
+    const admin = userOfNewTenant();
+    await connectAccount(admin);
+
+    await expectAddressTaken(admin, ["User"], null);
   });
+});
 
-  test("a rejected form keeps the password out of the validation error", async () => {
-    const admin = freshAdmin();
-    const newEvents = await markEvents(stack);
+describe("connect-account is admin-only", () => {
+  test.each([["User"], ["Guest"]])(
+    "a %s gets 403 for both scopes and claims no address",
+    async (role) => {
+      const admin = userOfNewTenant();
+      const caller = colleagueOf(admin, [role]);
+      const { connectAccount: handler } = InboundMailFoundationHandlers;
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMailbox,
-      { ...form(WRONG_PASSWORD), port: 0, address: "not-an-address" },
-      admin,
-    );
+      const personal = await stack.http.writeErr(
+        handler,
+        accountPayload({ scope: "user" }),
+        caller,
+      );
+      const shared = await stack.http.writeErr(
+        handler,
+        accountPayload({ scope: "shared" }),
+        caller,
+      );
 
-    expect(error.httpStatus).toBe(400);
-    expect(JSON.stringify(error)).not.toContain(WRONG_PASSWORD);
-    await expectNothingStored(admin, newEvents);
+      expect([personal.httpStatus, shared.httpStatus]).toEqual([403, 403]);
+
+      expect(await accountsOf(admin)).toEqual([]);
+    },
+  );
+
+  test("an admin connects a shared mailbox", async () => {
+    const admin = userOfNewTenant();
+
+    await connectAccount(admin);
+
+    expect(await accountsOf(admin)).toEqual([expect.objectContaining({ ownerUserId: null })]);
   });
 });

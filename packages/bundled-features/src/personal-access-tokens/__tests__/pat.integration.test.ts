@@ -1,68 +1,41 @@
-import { beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+// The full loop, no mocks: a user mints a token and calls the API with it over HTTP. The resolver
+// reads live roles, the API boundary enforces the granted scopes.
+import { afterEach, describe, expect, test } from "bun:test";
+import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
+import { configureBlindIndexKey, isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
 import {
-  createInMemoryLoginRateLimiter,
-  PAT_RATE_LIMITED_CODE,
-  patAuthRejectHttpStatus,
-} from "@cosmicdrift/kumiko-framework/api";
-import {
-  configureBlindIndexKey,
-  configurePiiSubjectKms,
-  InMemoryKmsAdapter,
-  isPiiCiphertext,
-} from "@cosmicdrift/kumiko-framework/crypto";
-import { selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { defineFeature, tenantChannel } from "@cosmicdrift/kumiko-framework/engine";
+  defineFeature,
+  type SessionUser,
+  tenantChannel,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
-  createTestEnvelopeCipher,
+  outcomeOf,
   resetBlindIndexKeyForTests,
-  resetPiiSubjectKmsForTests,
-  setupTestStackForSuite,
+  subjectKeysForEachTest,
+  userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { SessionQueries } from "../../sessions/constants.ts";
-import { createSessionsFeature } from "../../sessions/feature.ts";
 import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
 import { USER_STATUS, UserHandlers, UserQueries } from "../../user/index.ts";
 import { softDeleteUserViaEventStore, updateUserViaEventStore } from "../../user/testing.ts";
-import { createPersonalAccessTokensFeature } from "../feature.ts";
-import { apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_SOURCE,
+  PAT_ADMIN_SCREEN_ID,
   PAT_DEFAULT_EXPIRES_IN_DAYS,
+  PAT_FEATURE,
+  PAT_MINT_SCREEN_ID,
+  PAT_SCREEN_ID,
   PatErrors,
   PatHandlers,
   PatQueries,
 } from "../web/constants.ts";
-import type { PatScopeConfig } from "../web/scopes.ts";
+import { nowSeconds, PASSWORD, signedIn, tokenStackForSuite } from "./token-stage.ts";
 
-// Full loop, no mocks: mint a PAT via the create handler → use it as a bearer
-// token over real HTTP. The resolver hashes it, resolves live roles, and the
-// API boundary enforces the granted scopes. Proves the security matrix:
-// allowed → 200, out-of-scope → 403 (while a JWT user could call it),
-// revoked/expired/unknown/membership-removed → 401.
-
-// Only the PAT gate reads this; every tenant has the feature on.
-const ALL_FEATURES_ON: ReadonlySet<string> = new Set(["personal-access-tokens"]);
-
-let h: ReturnType<typeof makeSessionHelpers>;
-
-// `personal-access-tokens:query:mine` is now a paged handler — every caller
-// reads `response.rows` instead of a blank array.
-type PatRowsEnvelope<T> = { readonly rows: readonly T[]; readonly nextCursor: string | null };
-
-const encryptionKey = randomBytes(32).toString("base64");
-const TENANT: TenantId = testTenantId(1);
+const LOCKED_FALLBACK_SCREEN = "billing:screen:upgrade";
 
 // Resolves the caller's own membership the way a sign-in style handler does; the framework runs the
 // membershipQuery (a system-scope handler) for it.
@@ -83,535 +56,260 @@ const membershipProbeFeature = defineFeature("pat-membership-probe", (r) => {
   });
 });
 
-// One domain "tokens" whose read set is exactly the two PAT queries —
-// deliberately NOT sessions:query:user-session:mine, so that QN is the
-// out-of-scope probe. Granted as "tokens:read".
-const SCOPES: PatScopeConfig = {
+const stage = tokenStackForSuite({
+  // No `kinds`: the default allows only api tokens.
   tokens: {
-    label: "Tokens",
-    read: [PatQueries.mine, PatQueries.availableScopes, MEMBERSHIP_PROBE],
+    // SessionQueries.mine is left out on purpose: it is the call outside the scope.
+    scopes: { tokens: { label: "Tokens", read: [PatQueries.availableScopes, MEMBERSHIP_PROBE] } },
+    toggleable: { default: false },
+    lockedFallbackScreen: LOCKED_FALLBACK_SCREEN,
   },
-};
-
-async function mintToken(
-  actor: SessionUser,
-  opts?: {
-    scopes?: string[];
-    expiresInDays?: number;
-  },
-): Promise<string> {
-  const res = await stack.http.writeOk<{ id: string; token: string }>(
-    PatHandlers.create,
-    {
-      name: "test",
-      scopes: opts?.scopes ?? ["tokens:read"],
-      ...(opts?.expiresInDays ? { expiresInDays: opts.expiresInDays } : {}),
-    },
-    { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
-  );
-  return res.token;
-}
-
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher(encryptionKey);
-  const resolver = createConfigResolver({ cipher: encryption });
-
-  return {
-    features: [
-      ...identityFeatures(),
-      createAuthEmailPasswordFeature(),
-      createSessionsFeature(),
-      createPersonalAccessTokensFeature({ scopes: SCOPES }),
-      createAuthFoundationFeature(),
-      membershipProbeFeature,
-    ],
-    extraContext: { configResolver: resolver, configEncryption: encryption },
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      // PAT registers itself as a tokenVerifier provider (auth-foundation)
-      // instead of the app wiring a dedicated patResolver — resolved
-      // generically here, same as run-prod-app/run-dev-app do.
-      tokenVerifier: (raw: string) =>
-        resolveTokenVerifier(
-          {
-            db: stack.db,
-            redis: stack.redis.redis,
-            effectiveFeatures: () => ALL_FEATURES_ON,
-            registry: stack.registry,
-          },
-          raw,
-        ),
-      // Low per-token cap so the rate-limit test can exhaust it. Other tests do
-      // ≤2 requests per (distinct) token, so this ceiling never trips them.
-      patRateLimiter: createInMemoryLoginRateLimiter(3, 60_000),
-    },
-    // Only exercised by the route-guard describe block below (POST/GET
-    // /api/files) — proves the guard blocks a PAT there even though the
-    // route is actually mounted and reachable for a JWT/cookie caller.
-    files: { storageProvider: createInMemoryFileProvider() },
-  };
+  features: () => [membershipProbeFeature],
+  // Low, so one test can use it up; the others stay below three calls per token.
+  auth: { patRateLimiter: createInMemoryLoginRateLimiter(3, 60_000) },
+  files: { storageProvider: createInMemoryFileProvider() },
 });
+const { stack, member, mint, statusOf, queryWith, tokensOf } = stage;
 
-beforeAll(() => {
-  h = makeSessionHelpers(stack, TENANT);
-});
-
-async function actorFor(email: string): Promise<SessionUser> {
-  const { userId } = await h.seedUser(email, "pw");
-  return { id: userId, tenantId: TENANT, roles: ["User"] };
-}
-
-// Raw login → JWT (no sid: session callbacks aren't wired here, and the PAT
-// path doesn't need them). Used only to prove a non-PAT bearer skips the gate.
-async function loginToken(email: string): Promise<string> {
-  const res = await stack.http.raw("POST", "/api/auth/login", { email, password: "pw" });
-  expect(res.status).toBe(200);
-  return ((await res.json()) as { token: string }).token;
-}
-
-describe("PAT auth", () => {
-  test("granted scope → 200", async () => {
-    const actor = await actorFor("granted@example.com");
-    const token = await mintToken(actor);
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(200);
+describe("calls with a token", () => {
+  test("inside the granted scope 200, with an unknown token 401", async () => {
+    const { token } = await mint(await member());
+    expect([await statusOf(token), await statusOf("kpat_deadbeef")]).toEqual([200, 401]);
   });
 
-  test("a token resolves its own membership; the membership query itself stays out of reach over /api/query", async () => {
-    const actor = await actorFor("membership@example.com");
-    const token = await mintToken(actor);
-
-    const probe = await h.authedPost("/api/query", token, { type: MEMBERSHIP_PROBE, payload: {} });
+  test("a token resolves its own membership, the membership query stays closed", async () => {
+    const owner = await member();
+    const { token } = await mint(owner);
+    const probe = await queryWith(token, MEMBERSHIP_PROBE);
     expect(probe.status).toBe(200);
-    expect(((await probe.json()) as { data: { resolved: boolean } }).data.resolved).toBe(true);
-
-    const direct = await h.authedPost("/api/query", token, {
-      type: "tenant:query:memberships",
-      payload: { userId: actor.id },
-    });
+    expect(await probe.json()).toMatchObject({ data: { resolved: true } });
+    const direct = await queryWith(token, "tenant:query:memberships", { userId: owner.id });
     expect(direct.status).toBe(403);
   });
 
-  test("out-of-scope QN → 403 (but a JWT user may call it)", async () => {
-    const actor = await actorFor("scope@example.com");
-    const token = await mintToken(actor);
-    const denied = await h.authedPost("/api/query", token, {
-      type: SessionQueries.mine,
-      payload: {},
-    });
-    expect(denied.status).toBe(403);
-
-    const jwt = await loginToken("scope@example.com");
-    const allowed = await h.authedPost("/api/query", jwt, {
-      type: SessionQueries.mine,
-      payload: {},
-    });
-    expect(allowed.status).toBe(200);
+  test("outside the scope 403, although the same user may call it in a session", async () => {
+    const owner = await member();
+    const { token } = await mint(owner);
+    expect((await queryWith(token, SessionQueries.mine)).status).toBe(403);
+    expect((await queryWith(await stack.jwt.sign(owner), SessionQueries.mine)).status).toBe(200);
   });
 
-  test("unknown token → 401", async () => {
-    const res = await h.authedPost("/api/query", "kpat_deadbeef", {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(401);
+  test("the fourth call of a token over a limit of three is refused", async () => {
+    const { token } = await mint(await member());
+    for (let call = 0; call < 3; call++) expect(await statusOf(token)).toBe(200);
+    const limited = await queryWith(token, PatQueries.availableScopes);
+    expect(await outcomeOf(limited)).toBe("429 pat_rate_limited");
   });
 
-  test("revoked token → 401", async () => {
-    const actor = await actorFor("revoked@example.com");
-    const token = await mintToken(actor);
-    const { rows } = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    const id = rows[0]?.id;
-    expect(id).toBeDefined();
-    await stack.http.writeOk(PatHandlers.revoke, { id }, actor);
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(401);
+  test.each<[string, (owner: SessionUser, id: string) => unknown]>([
+    ["is revoked", (owner, id) => stack.http.writeOk(PatHandlers.revoke, { id }, owner)],
+    ["expires", (_owner, id) => stage.expireToken(id)],
+    [
+      "loses its membership",
+      ({ id: userId, tenantId }) => deleteMembershipViaEventStore(stack.db, { userId, tenantId }),
+    ],
+    [
+      "belongs to a user with status Deleted",
+      ({ id }) => updateUserViaEventStore(stack.db, id, { status: USER_STATUS.Deleted }),
+    ],
+    [
+      "belongs to a soft-deleted user, status still active",
+      ({ id }) => softDeleteUserViaEventStore(stack.db, id),
+    ],
+    ["is in a tenant without the feature", ({ tenantId }) => stage.turnTokensOff(tenantId)],
+  ])("a working token answers 401 once it %s", async (_end, endToken) => {
+    const owner = await member();
+    const { id, token } = await mint(owner);
+    expect(await statusOf(token)).toBe(200);
+    await endToken(owner, id);
+    expect(await statusOf(token)).toBe(401);
   });
 
-  test("expired token → 401", async () => {
-    const actor = await actorFor("expired@example.com");
-    const token = await mintToken(actor);
-    const past = Temporal.Now.instant().subtract({ hours: 1 });
-    const { rows } = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    await updateMany(stack.db, apiTokenTable, { expiresAt: past }, { id: rows[0]?.id });
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(401);
-  });
+  test("changing the password revokes every token, editing another field none", async () => {
+    const owner = await member();
+    const minted = [await mint(owner), await mint(owner)];
+    const statuses = () => Promise.all(minted.map(({ token }) => statusOf(token)));
 
-  test("per-token rate limit → 429 once the cap is exceeded", async () => {
-    const actor = await actorFor("ratelimit@example.com");
-    const token = await mintToken(actor);
-    for (let i = 0; i < 3; i++) {
-      const ok = await h.authedPost("/api/query", token, {
-        type: PatQueries.availableScopes,
-        payload: {},
-      });
-      expect(ok.status).toBe(200);
-    }
-    const limited = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(limited.status).toBe(patAuthRejectHttpStatus.pat_rate_limited);
-    expect(await limited.json()).toMatchObject({ error: { code: PAT_RATE_LIMITED_CODE } });
-  });
+    const { version } = await stack.http.queryOk<{ version: number }>(UserQueries.me, {}, owner);
+    const rename = { id: owner.id, version, changes: { displayName: "New Name" } };
+    await stack.http.writeOk(UserHandlers.update, rename, owner);
+    expect(await statuses()).toEqual([200, 200]);
 
-  test("membership removed → 401 (live roles, no snapshot)", async () => {
-    const actor = await actorFor("removed@example.com");
-    const token = await mintToken(actor);
-    const ok = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(ok.status).toBe(200);
-    await deleteMembershipViaEventStore(stack.db, { userId: actor.id, tenantId: actor.tenantId });
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(401);
-  });
-
-  test("user status Deleted → 401 (blocked principal, same as an unknown token)", async () => {
-    const actor = await actorFor("deleted-status@example.com");
-    const token = await mintToken(actor);
-    const ok = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(ok.status).toBe(200);
-
-    await updateUserViaEventStore(stack.db, actor.id, { status: USER_STATUS.Deleted });
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(401);
-  });
-
-  test("soft-deleted user (status still active) → 401", async () => {
-    const actor = await actorFor("soft-deleted@example.com");
-    const token = await mintToken(actor);
-    const ok = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(ok.status).toBe(200);
-
-    await softDeleteUserViaEventStore(stack.db, actor.id);
-
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(401);
+    const passwords = { oldPassword: PASSWORD, newPassword: "NewPassw0rd!42" };
+    await stack.http.writeOk(AuthHandlers.changePassword, passwords, owner);
+    for (const { id } of minted) expect((await stage.tokenRow(id)).revokedAt).not.toBeNull();
+    expect(await statuses()).toEqual([401, 401]);
   });
 });
 
-describe("PAT with active KMS: token name is userOwned PII", () => {
-  test("create stores ciphertext at rest, list returns the plaintext name", async () => {
-    configurePiiSubjectKms(new InMemoryKmsAdapter());
-    configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
-    try {
-      const actor = await actorFor("kms-pat@example.com");
-      const token = await mintToken(actor);
+describe("only the dispatcher routes accept a token", () => {
+  test("GET /api/sse is refused even with a granted scope", async () => {
+    const { token } = await mint(await member());
+    const response = await stage.request("GET", "/api/sse", token);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: "access_denied", details: { reason: "pat_dispatcher_routes_only" } },
+    });
+  });
 
-      const { rows } = await stack.http.queryOk<PatRowsEnvelope<{ id: string; name: string }>>(
-        PatQueries.mine,
-        {},
-        actor,
-      );
-      expect(rows[0]?.name).toBe("test");
-
-      const stored = await selectMany<{ name: string }>(stack.db, apiTokenTable, {
-        id: rows[0]?.id,
-      });
-      expect(isPiiCiphertext(stored[0]?.name)).toBe(true);
-
-      // The token still works (the resolver reads tokenHash, never name).
-      const res = await h.authedPost("/api/query", token, {
-        type: PatQueries.availableScopes,
-        payload: {},
-      });
-      expect(res.status).toBe(200);
-    } finally {
-      resetPiiSubjectKmsForTests();
-      resetBlindIndexKeyForTests();
-    }
+  // The session answer shows that the route is mounted and only the token is stopped before it.
+  test.each([
+    ["POST", "/api/files", 400],
+    ["GET", "/api/files/does-not-exist", 404],
+    ["GET", "/api/auth/tenants", 200],
+  ])("%s %s: token 403, session %i", async (method, path, sessionStatus) => {
+    const owner = await member();
+    const { token } = await mint(owner);
+    expect((await stage.request(method, path, token)).status).toBe(403);
+    const session = await stage.request(method, path, await stack.jwt.sign(owner));
+    expect(session.status).toBe(sessionStatus);
   });
 });
 
-describe("PAT create: lifetime", () => {
-  test("expiresInDays omitted → defaults to ~90 days, not never-expiring", async () => {
-    const actor = await actorFor("reauth-expiry@example.com");
-    await mintToken(actor);
-    const { rows } = await stack.http.queryOk<
-      PatRowsEnvelope<{ id: string; expiresAt: string | null }>
-    >(PatQueries.mine, {}, actor);
-    expect(rows[0]?.expiresAt).not.toBeNull();
-    const expiresAt = Temporal.Instant.from(rows[0]?.expiresAt as string);
+describe("creating a token", () => {
+  const payload = { name: "fresh", scopes: ["tokens:read"], kind: "api" };
+
+  test("right after the sign-in it works and lasts about 90 days by default", async () => {
+    const owner = await member();
+    const created = await stack.http.writeOk(PatHandlers.create, payload, signedIn(owner));
+    expect(created).toMatchObject({ token: expect.stringMatching(/^kpat_.+/) });
+    const tokens = await tokensOf(owner);
+    expect(tokens).toHaveLength(1);
+    const expiresAt = Temporal.Instant.from(tokens[0]?.expiresAt ?? "never expires");
     const expected = Temporal.Now.instant().add({ hours: 24 * PAT_DEFAULT_EXPIRES_IN_DAYS });
-    const driftHours = Math.abs(expiresAt.since(expected).total({ unit: "hours" }));
-    expect(driftHours).toBeLessThan(1);
+    expect(Math.abs(expiresAt.since(expected).total({ unit: "hours" }))).toBeLessThan(1);
+  });
+
+  test.each([
+    ["a sign-in 301 seconds old", () => ({ signedInAt: nowSeconds() - 301 })],
+    ["a session without a sign-in time", () => ({})],
+  ])("%s is refused and leaves no token", async (_session, session) => {
+    const owner = await member();
+    const user = { ...owner, ...session() };
+    const refused = await stack.http.write(PatHandlers.create, payload, user);
+    expect(await outcomeOf(refused)).toBe("422 fresh_sign_in_required");
+    expect(await tokensOf(owner)).toEqual([]);
   });
 });
 
-describe("PAT revoke on password change (#security)", () => {
-  test("changing password revokes all of the user's live PAT tokens", async () => {
-    const actor = await actorFor("pat-revoke-pwchange@example.com");
-    const token = await mintToken(actor);
-    const preCheck = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(preCheck.status).toBe(200);
-
-    await stack.http.writeOk(
-      AuthHandlers.changePassword,
-      { oldPassword: "pw", newPassword: "NewPassw0rd!42" },
-      actor,
-    );
-
-    const rows = await selectMany<{ revokedAt: string | null }>(stack.db, apiTokenTable, {
-      userId: actor.id,
-    });
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((row) => row.revokedAt !== null)).toBe(true);
-
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(401);
+describe("a user's own tokens", () => {
+  test("the list never shows the secret, however often it is read", async () => {
+    const owner = await member();
+    const { token } = await mint(owner);
+    for (let read = 0; read < 2; read++) {
+      const list = await stack.http.queryOk(PatQueries.mine, {}, owner);
+      expect(JSON.stringify(list)).not.toContain(token);
+    }
+    const [listed] = await tokensOf(owner);
+    expect(listed?.prefix).toBe(token.slice(0, 12));
   });
 
-  test("editing a non-password field does NOT revoke PAT tokens", async () => {
-    const actor = await actorFor("pat-no-revoke-other-field@example.com");
-    const token = await mintToken(actor);
+  test("a colleague neither sees nor revokes them", async () => {
+    const owner = await member();
+    const colleague = await member({ tenants: [owner.tenantId] });
+    const own = await mint(owner);
+    const foreign = await mint(colleague);
+    expect((await tokensOf(owner)).map(({ id }) => id)).toEqual([own.id]);
+    expect((await tokensOf(colleague)).map(({ id }) => id)).toEqual([foreign.id]);
 
-    const me = await stack.http.queryOk<{ version: number }>(UserQueries.me, {}, actor);
-    await stack.http.writeOk(
-      UserHandlers.update,
-      { id: actor.id, version: me.version, changes: { displayName: "New Name" } },
-      actor,
-    );
-
-    const res = await h.authedPost("/api/query", token, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(200);
-  });
-});
-
-describe("PAT list projection", () => {
-  test("the minted plaintext token is returned exactly once and never by query:mine", async () => {
-    const actor = await actorFor("secret-once@example.com");
-    const token = await mintToken(actor);
-
-    const first = await stack.http.queryOk<PatRowsEnvelope<{ prefix: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(JSON.stringify(first)).not.toContain(token);
-    expect(first.rows[0]?.prefix).toBeDefined();
-
-    // A second read confirms this isn't a one-request fluke — the plaintext
-    // never lands in the projection at all, so a later read can't leak it
-    // either.
-    const second = await stack.http.queryOk<PatRowsEnvelope<{ prefix: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(JSON.stringify(second)).not.toContain(token);
+    const error = await stack.http.writeErr(PatHandlers.revoke, { id: own.id }, colleague);
+    expect(error.details).toMatchObject({ reason: PatErrors.ownershipDenied });
+    expect(await statusOf(own.token)).toBe(200);
   });
 
-  test("another user's tokens never appear in query:mine", async () => {
-    const actorA = await actorFor("owner-a@example.com");
-    const actorB = await actorFor("owner-b@example.com");
-    await mintToken(actorA);
-    await mintToken(actorB);
-
-    const { rows: rowsA } = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actorA,
-    );
-    const { rows: rowsB } = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actorB,
-    );
-    expect(rowsA).toHaveLength(1);
-    expect(rowsB).toHaveLength(1);
-    expect(rowsA[0]?.id).not.toBe(rowsB[0]?.id);
+  test("the status tells active, revoked and expired apart", async () => {
+    const owner = await member();
+    const [active, revoked, expired] = [await mint(owner), await mint(owner), await mint(owner)];
+    const statuses = async () =>
+      Object.fromEntries((await tokensOf(owner)).map(({ id, status }) => [id, status]));
+    const allActive = { [active.id]: "active", [revoked.id]: "active", [expired.id]: "active" };
+    expect(await statuses()).toEqual(allActive);
+    await stack.http.writeOk(PatHandlers.revoke, { id: revoked.id }, owner);
+    await stage.expireToken(expired.id);
+    const ended = { [revoked.id]: "revoked", [expired.id]: "expired" };
+    expect(await statuses()).toEqual({ ...allActive, ...ended });
   });
 
-  test("revoke of another user's token fails and leaves it usable", async () => {
-    const actorA = await actorFor("revoke-owner-a@example.com");
-    const actorB = await actorFor("revoke-owner-b@example.com");
-    const tokenA = await mintToken(actorA);
-    const { rows } = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      actorA,
-    );
-    const tokenAId = rows[0]?.id;
-    expect(tokenAId).toBeDefined();
+  test("the admin list declares its source; create and revoke each send one frame", async () => {
+    const sourcesOf = (type: string) => stack.registry.getQueryHandler(type)?.liveSources;
+    expect(sourcesOf(PatQueries.adminList)).toEqual([API_TOKEN_SOURCE]);
+    expect(sourcesOf(PatQueries.mine)).toBeUndefined();
 
-    const err = await stack.http.writeErr(PatHandlers.revoke, { id: tokenAId }, actorB);
-    expect(err.details).toMatchObject({ reason: PatErrors.ownershipDenied });
-
-    const res = await h.authedPost("/api/query", tokenA, {
-      type: PatQueries.availableScopes,
-      payload: {},
-    });
-    expect(res.status).toBe(200);
-  });
-
-  test("status column reflects revoked/expired/active", async () => {
-    const actor = await actorFor("status-column@example.com");
-    await mintToken(actor);
-    const active = await stack.http.queryOk<PatRowsEnvelope<{ id: string; status: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(active.rows[0]?.status).toBe("active");
-
-    await stack.http.writeOk(PatHandlers.revoke, { id: active.rows[0]?.id }, actor);
-    const revoked = await stack.http.queryOk<PatRowsEnvelope<{ id: string; status: string }>>(
-      PatQueries.mine,
-      {},
-      actor,
-    );
-    expect(revoked.rows[0]?.status).toBe("revoked");
-
-    const expiredActor = await actorFor("status-column-expired@example.com");
-    await mintToken(expiredActor);
-    const beforeExpiry = await stack.http.queryOk<PatRowsEnvelope<{ id: string }>>(
-      PatQueries.mine,
-      {},
-      expiredActor,
-    );
-    const past = Temporal.Now.instant().subtract({ hours: 1 });
-    await updateMany(
-      stack.db,
-      apiTokenTable,
-      { expiresAt: past },
-      { id: beforeExpiry.rows[0]?.id },
-    );
-    const expired = await stack.http.queryOk<PatRowsEnvelope<{ id: string; status: string }>>(
-      PatQueries.mine,
-      {},
-      expiredActor,
-    );
-    expect(expired.rows[0]?.status).toBe("expired");
-  });
-});
-
-describe("PAT route guard: dispatcher routes only (#security)", () => {
-  test("PAT → GET /api/sse → 403, even with a granted scope", async () => {
-    const actor = await actorFor("route-guard-sse@example.com");
-    const token = await mintToken(actor);
-    const res = await stack.http.raw("GET", "/api/sse", undefined, {
-      Authorization: `Bearer ${token}`,
-    });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("access_denied");
-  });
-
-  test("PAT → POST /api/files → 403 (route is mounted — a JWT gets past the guard to the 400 validation)", async () => {
-    const actor = await actorFor("route-guard-files-post@example.com");
-    const token = await mintToken(actor);
-    const patRes = await h.authedPost("/api/files", token);
-    expect(patRes.status).toBe(403);
-
-    const jwt = await loginToken("route-guard-files-post@example.com");
-    const jwtRes = await h.authedPost("/api/files", jwt);
-    expect(jwtRes.status).toBe(400);
-  });
-
-  test("PAT → GET /api/files/:id → 403 (a JWT gets past the guard to the 404 not_found)", async () => {
-    const actor = await actorFor("route-guard-files-get@example.com");
-    const token = await mintToken(actor);
-    const patRes = await stack.http.raw("GET", "/api/files/does-not-exist", undefined, {
-      Authorization: `Bearer ${token}`,
-    });
-    expect(patRes.status).toBe(403);
-
-    const jwt = await loginToken("route-guard-files-get@example.com");
-    const jwtRes = await stack.http.raw("GET", "/api/files/does-not-exist", undefined, {
-      Authorization: `Bearer ${jwt}`,
-    });
-    expect(jwtRes.status).toBe(404);
-  });
-
-  test("PAT → GET /api/auth/tenants → 403 (a JWT reaches the real 200)", async () => {
-    const actor = await actorFor("route-guard-tenants@example.com");
-    const token = await mintToken(actor);
-    const patRes = await stack.http.raw("GET", "/api/auth/tenants", undefined, {
-      Authorization: `Bearer ${token}`,
-    });
-    expect(patRes.status).toBe(403);
-
-    const jwt = await loginToken("route-guard-tenants@example.com");
-    const jwtRes = await stack.http.raw("GET", "/api/auth/tenants", undefined, {
-      Authorization: `Bearer ${jwt}`,
-    });
-    expect(jwtRes.status).toBe(200);
-  });
-});
-
-describe("PAT live source", () => {
-  test("the admin token list declares the store table it reads", () => {
-    expect(stack.registry.getQueryHandler(PatQueries.adminList)?.liveSources).toEqual([
-      API_TOKEN_SOURCE,
-    ]);
-    expect(stack.registry.getQueryHandler(PatQueries.mine)?.liveSources).toBeUndefined();
-  });
-
-  test("creating and revoking a token each send one source frame to the tenant", async () => {
+    const owner = await member();
     const frames: string[] = [];
     stack.sseBroker.addClient(
-      tenantChannel(TENANT),
+      tenantChannel(owner.tenantId),
       (event) => {
         if (event.type === "source.changed") frames.push(String(event.data["aggregateType"]));
       },
       () => {},
     );
-    const actor = await actorFor("live-source@example.com");
-    const signedInAt = Math.floor(Date.now() / 1000);
-
-    const minted = await stack.http.writeOk<{ id: string }>(
-      PatHandlers.create,
-      { name: "live", scopes: ["tokens:read"] },
-      { ...actor, signedInAt },
-    );
+    const { id } = await mint(owner);
     expect(frames).toEqual([API_TOKEN_SOURCE]);
-
-    await stack.http.writeOk(PatHandlers.revoke, { id: minted.id }, { ...actor, signedInAt });
+    await stack.http.writeOk(PatHandlers.revoke, { id }, owner);
     expect(frames).toEqual([API_TOKEN_SOURCE, API_TOKEN_SOURCE]);
+  });
+});
+
+describe("with subject keys", () => {
+  subjectKeysForEachTest();
+  afterEach(() => resetBlindIndexKeyForTests());
+
+  test("the name is ciphertext at rest and plaintext in the list, the token works", async () => {
+    configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
+    const owner = await member();
+    const { id, token } = await mint(owner);
+    expect((await tokensOf(owner))[0]?.name).toBe("test");
+    expect(isPiiCiphertext((await stage.tokenRow(id)).name)).toBe(true);
+    expect(await statusOf(token)).toBe(200);
+  });
+});
+
+describe("a tenant whose tier excludes tokens", () => {
+  const adminWithoutTier = () => {
+    const admin = userOfNewTenant(["Admin"]);
+    stage.turnTokensOff(admin.tenantId);
+    return admin;
+  };
+
+  test.each([
+    ["query", PatQueries.availability, {}],
+    ["query", PatQueries.mine, {}],
+    ["query", PatQueries.availableScopes, {}],
+    ["write", PatHandlers.create, { name: "x", scopes: [] }],
+    ["write", PatHandlers.revoke, { id: "x" }],
+  ] as const)("the server refuses the %s %s", async (kind, type, payload) => {
+    const response = await stack.http[kind](type, payload, adminWithoutTier());
+    expect(await outcomeOf(response)).toMatch(/^[45]\d\d feature_disabled$/);
+  });
+
+  test("the availability probe answers where the tier includes tokens", async () => {
+    const response = await stack.http.query(
+      PatQueries.availability,
+      {},
+      userOfNewTenant(["Admin"]),
+    );
+    expect(response.status).toBe(200);
+  });
+
+  test("the schema keeps the screens with their upgrade fallback and drops the nav", async () => {
+    const token = await stack.jwt.sign(adminWithoutTier());
+    const response = await stage.request("GET", "/api/schema", token);
+    expect(response.status).toBe(200);
+    const schema: {
+      features: {
+        featureName: string;
+        screens: { id: string; fallback?: string }[];
+        navs?: unknown;
+      }[];
+    } = await response.json();
+    const tokens = schema.features.find(({ featureName }) => featureName === PAT_FEATURE);
+    const fallbacks = tokens?.screens.map(({ id, fallback }) => [id, fallback]).sort();
+    expect(fallbacks).toEqual(
+      [PAT_ADMIN_SCREEN_ID, PAT_MINT_SCREEN_ID, PAT_SCREEN_ID]
+        .sort()
+        .map((id) => [id, LOCKED_FALLBACK_SCREEN]),
+    );
+    expect(tokens?.navs).toBeUndefined();
   });
 });

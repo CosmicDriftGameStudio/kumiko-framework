@@ -15,6 +15,7 @@ import {
   createBarrier,
   outcomeOf,
   probeWriteHandler,
+  runJob,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -574,21 +575,18 @@ describe("systemScope handlers", () => {
 });
 
 describe("job context", () => {
-  async function runJob(job: string, user: SessionUser, payload: object) {
-    if (!stack.jobRunner) throw new Error("setupTestStack({ jobs }) did not wire a jobRunner");
-    await stack.jobRunner.dispatch(job, { _tenantId: user.tenantId, ...payload });
-    await stack.drainJobs();
-  }
+  const runJobAs = ({ tenantId }: SessionUser, job: string, payload: object) =>
+    runJob(stack, job, { _tenantId: tenantId, ...payload });
   test("a job reserves and settles in place", async () => {
     const user = userOfNewTenant();
-    await runJob("jobcap:job:reserve-settle", user, { capName: "job", amount: 3, actual: 2 });
+    await runJobAs(user, "jobcap:job:reserve-settle", { capName: "job", amount: 3, actual: 2 });
     expect(await counter(user, "job")).toBe(2);
     expect((await reservations(user)).open).toEqual([]);
   });
   test("a job context spread for another tenant's user books on that tenant", async () => {
     const [user, other] = [userOfNewTenant(), userOfNewTenant()];
     const payload = { otherTenantId: other.tenantId, capName: "metered" };
-    await runJob("systemcap:job:meter-other", user, payload);
+    await runJobAs(user, "systemcap:job:meter-other", payload);
     expect(await counter(other, "metered")).toBe(5);
     expect(await counter(user, "metered")).toBeUndefined();
     expect((await reservations(other)).open).toEqual([]);

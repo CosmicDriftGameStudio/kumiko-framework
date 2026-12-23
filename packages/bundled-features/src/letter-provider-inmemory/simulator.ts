@@ -45,6 +45,7 @@ const DEFAULT_CAPABILITIES: LetterProviderCapabilities = {
   maxSheets: 20,
   maxBytes: 10 * 1024 * 1024,
   maxFlatSheets: undefined,
+  lookupRequestsPerLetter: undefined,
   cancelWindowSeconds: 600,
 };
 
@@ -73,6 +74,9 @@ export type LetterScenario = {
   readonly misrecognizedAddress: boolean;
   /** What `findByReference` answers for an order the provider rejected after the handover got no answer. */
   readonly lookupRejection?: { readonly code: LetterRejectionCode; readonly message: string };
+  /** Thrown by every `quote`, or by every `findByReference`, instead of an answer. */
+  readonly quoteError?: Error;
+  readonly lookupError?: Error;
 };
 
 /** Reference and spec of an order; the document stays out of memory unless a test asks for it with `keepDocuments`. */
@@ -211,6 +215,7 @@ export function createLetterSimulator() {
     async quote(spec): Promise<LetterQuote> {
       calls.quote += 1;
       quotedSpecs.push(spec);
+      if (scenario.quoteError !== undefined) throw scenario.quoteError;
       return { net: money(netCentsFor(spec)), priceSource: "simulated" };
     },
     async submit(submission): Promise<LetterSubmitResult | LetterThrottled> {
@@ -262,6 +267,7 @@ export function createLetterSimulator() {
     },
     async findByReference(reference): Promise<LetterSubmitResult | null> {
       calls.findByReference += 1;
+      if (scenario.lookupError !== undefined) throw scenario.lookupError;
       if (scenario.lookupRejection !== undefined) {
         return { kind: "rejected", ...scenario.lookupRejection };
       }
