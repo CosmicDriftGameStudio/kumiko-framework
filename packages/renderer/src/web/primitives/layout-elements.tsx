@@ -1,6 +1,7 @@
 import {
   Children,
   type CSSProperties,
+  type HTMLAttributes,
   type MouseEvent,
   type ReactNode,
   useCallback,
@@ -72,25 +73,9 @@ function NarrowText({ text, narrow }: { text: ReactNode; narrow: string }): Reac
   );
 }
 
-export function DefaultSection({
-  id,
-  title,
-  subtitle,
-  subtitleBelowLgOnly,
-  titleOnNarrow,
-  children,
-  actions,
-  variant = "default",
-  layout = "stacked",
-  titleStyle = "heading",
-  hint,
-  testId,
-  icon,
-}: SectionProps): ReactNode {
-  const labelTitle = titleStyle === "label";
-  const insideForm = useContext(InsideFormContext);
-  const insideScreenForm = useContext(ScreenFormContext);
-
+function sectionHeader(props: SectionProps, insideScreenForm: boolean): ReactNode {
+  const { title, subtitle, subtitleBelowLgOnly, titleOnNarrow, actions, testId, icon } = props;
+  const labelTitle = props.titleStyle === "label";
   // A real heading (not CardTitle, a div) keeps screen reader navigation. `icon` only shows
   // beside a title. `actions` draw the title row even without a title, so a hideTitle
   // tabs section keeps them; they never move to a footer.
@@ -128,20 +113,37 @@ export function DefaultSection({
         )}
       </div>
     ) : null;
-  const header =
-    titleBlock !== null || actions !== undefined ? (
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        {titleBlock}
-        {actions !== undefined && (
-          <div
-            data-testid={testId !== undefined ? `${testId}-actions` : undefined}
-            className="ml-auto flex shrink-0 items-center gap-2"
-          >
-            {actions}
-          </div>
-        )}
-      </div>
-    ) : null;
+  if (titleBlock === null && actions === undefined) return null;
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+      {titleBlock}
+      {actions !== undefined && (
+        <div
+          data-testid={testId !== undefined ? `${testId}-actions` : undefined}
+          className="ml-auto flex shrink-0 items-center gap-2"
+        >
+          {actions}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// py-4 (not the standalone card's py-6): the border-t between sections already
+// carries the section break, so the vertical gap only needs to read as roughly
+// double the gap-4 field row spacing, not triple it.
+function sectionInFormClass(insideScreenForm: boolean, labelTitle: boolean): string {
+  if (!insideScreenForm) return "flex flex-col gap-4 px-6 py-4";
+  if (labelTitle) return "flex scroll-mt-4 flex-col gap-2 [&:not(:first-of-type)]:pt-6";
+  return "flex scroll-mt-4 flex-col gap-4 [&:not(:first-of-type)]:border-t [&:not(:first-of-type)]:border-border [&:not(:first-of-type)]:pt-7";
+}
+
+export function DefaultSection(props: SectionProps): ReactNode {
+  const { id, children, variant = "default", layout = "stacked", hint, testId } = props;
+  const labelTitle = props.titleStyle === "label";
+  const insideForm = useContext(InsideFormContext);
+  const insideScreenForm = useContext(ScreenFormContext);
+  const header = sectionHeader(props, insideScreenForm);
 
   // Inside a form: divider-less section WITHOUT a card surface of its own.
   // The separator lines BETWEEN sections come from the divide-y wrapper in
@@ -152,15 +154,7 @@ export function DefaultSection({
         id={id}
         data-testid={testId}
         className={cn(
-          // py-4 (not the standalone card's py-6): the border-t between
-          // sections already carries the section break, so the vertical
-          // gap only needs to read as roughly double the gap-4 field row
-          // spacing, not triple it.
-          insideScreenForm
-            ? labelTitle
-              ? "flex scroll-mt-4 flex-col gap-2 [&:not(:first-of-type)]:pt-6"
-              : "flex scroll-mt-4 flex-col gap-4 [&:not(:first-of-type)]:border-t [&:not(:first-of-type)]:border-border [&:not(:first-of-type)]:pt-7"
-            : "flex flex-col gap-4 px-6 py-4",
+          sectionInFormClass(insideScreenForm, labelTitle),
           variant === "destructive" && "border-l-2 border-destructive/40",
           layout === "settings-list" && "@container max-w-[944px]",
         )}
@@ -248,112 +242,61 @@ const FIELD_CELL_WIDTH_CLASS: Readonly<Record<FieldCellWidth, string>> = {
   toggle: "w-auto min-w-40 shrink-0 self-start [&_[data-slot=switch]]:my-[0.55rem]",
 };
 
-export function DefaultGrid({
-  columns,
-  children,
-  testId,
-  maxRows,
-  flow,
-  list,
-  ariaLabelledBy,
-  tight,
-  facts,
-  legend,
-  ruled,
-}: GridProps): ReactNode {
-  const insideDrawerBody = useContext(DrawerBodyContext);
-  const rootProps = {
-    ...(ariaLabelledBy !== undefined && {
-      role: "group" as const,
-      "aria-labelledby": ariaLabelledBy,
-    }),
-    "data-testid": testId,
+type GridRootProps = HTMLAttributes<HTMLDivElement>;
+
+function legendGrid(rootProps: GridRootProps, children: ReactNode, ruled: boolean): ReactNode {
+  return (
+    <div
+      {...rootProps}
+      data-legend=""
+      className={cn(
+        "grid items-start",
+        ruled
+          ? "grid-cols-[13rem_minmax(0,1fr)]"
+          : "grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-3 [&>:nth-child(odd)]:whitespace-nowrap",
+      )}
+    >
+      {ruled
+        ? Children.map(children, (child, index) => (
+            // Each cell carries its own hairline so it runs across the whole row, the term sits at content width inside.
+            <div
+              className={cn(
+                "flex min-w-0 flex-wrap items-baseline break-words border-t border-border py-3",
+                index % 2 === 0 ? "pr-4" : "",
+                index < 2 ? "border-t-0" : "",
+              )}
+            >
+              {child}
+            </div>
+          ))
+        : children}
+    </div>
+  );
+}
+
+function factsGrid(rootProps: GridRootProps, children: ReactNode, columns: number): ReactNode {
+  const factStyle: CSSProperties = {
+    "--grid-cols": `repeat(${columns}, minmax(0, 1fr))`,
+    "--grid-cols-narrow": `repeat(${Math.min(columns, 2)}, minmax(0, 1fr))`,
   };
-  if (list === true) {
-    return (
-      <div {...rootProps} className="flex flex-col divide-y divide-border">
-        {children}
-      </div>
-    );
-  }
-  if (legend === true) {
-    return (
-      <div
-        {...rootProps}
-        data-legend=""
-        className={cn(
-          "grid items-start",
-          ruled === true
-            ? "grid-cols-[13rem_minmax(0,1fr)]"
-            : "grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-3 [&>:nth-child(odd)]:whitespace-nowrap",
-        )}
-      >
-        {ruled === true
-          ? Children.map(children, (child, index) => (
-              // Each cell carries its own hairline so it runs across the whole row, the term sits at content width inside.
-              <div
-                className={cn(
-                  "flex min-w-0 flex-wrap items-baseline break-words border-t border-border py-3",
-                  index % 2 === 0 ? "pr-4" : "",
-                  index < 2 ? "border-t-0" : "",
-                )}
-              >
-                {child}
-              </div>
-            ))
-          : children}
-      </div>
-    );
-  }
-  if (facts === true && typeof columns === "number") {
-    const factStyle: CSSProperties = {
-      "--grid-cols": `repeat(${columns}, minmax(0, 1fr))`,
-      "--grid-cols-narrow": `repeat(${Math.min(columns, 2)}, minmax(0, 1fr))`,
-    };
-    return (
-      <div
-        {...rootProps}
-        data-facts=""
-        className="grid gap-x-6 gap-y-3 [grid-template-columns:var(--grid-cols-narrow)] sm:[grid-template-columns:var(--grid-cols)] [&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground [&_[data-testid^=field-value-]]:text-sm [&_[data-testid^=field-value-]:not([data-concealed])]:font-medium [&_[data-testid^=field-value-]:not([data-concealed])]:text-foreground"
-        style={factStyle}
-      >
-        {children}
-      </div>
-    );
-  }
-  if (flow === true) {
-    return (
-      <div
-        {...rootProps}
-        className={cn(
-          "flex gap-4",
-          insideDrawerBody
-            ? "flex-col items-start"
-            : // items-end aligns inputs when labels wrap to different heights; a
-              // below-control appendix grows only the one cell and would push its
-              // neighbours down, so such rows align to the top instead. An error
-              // line does the same: bottom-aligned, it would lift that field's
-              // label above its neighbours'.
-              "flex-wrap items-end has-[[data-appendix-below]]:items-start has-[[role=alert]]:items-start",
-        )}
-      >
-        {children}
-      </div>
-    );
-  }
-  // "auto": content-sized items in a wrapping row (e.g. a metrics band of
-  // self-sized tiles) instead of N equal-width, container-stretched tracks.
-  // maxRows/scrolling don't apply — the row just wraps.
-  if (columns === "auto") {
-    return (
-      <div
-        {...rootProps}
-        className={cn("flex flex-wrap items-center", tight === true ? "gap-2" : "gap-4")}
-      >
-        {children}
-      </div>
-    );
-  }
+  return (
+    <div
+      {...rootProps}
+      data-facts=""
+      className="grid gap-x-6 gap-y-3 [grid-template-columns:var(--grid-cols-narrow)] sm:[grid-template-columns:var(--grid-cols)] [&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground [&_[data-testid^=field-value-]]:text-sm [&_[data-testid^=field-value-]:not([data-concealed])]:font-medium [&_[data-testid^=field-value-]:not([data-concealed])]:text-foreground"
+      style={factStyle}
+    >
+      {children}
+    </div>
+  );
+}
+
+function trackGrid(
+  rootProps: GridRootProps,
+  children: ReactNode,
+  columns: number,
+  maxRows: number | undefined,
+): ReactNode {
   // Responsive: mobile (< sm = 640px) stays single-column, from sm on the
   // author-declared column count applies. The inline style writes a CSS
   // variable; the Tailwind class reads it with
@@ -388,6 +331,74 @@ export function DefaultGrid({
       {children}
     </div>
   );
+}
+
+export function DefaultGrid({
+  columns,
+  children,
+  testId,
+  maxRows,
+  flow,
+  list,
+  ariaLabelledBy,
+  tight,
+  facts,
+  legend,
+  ruled,
+}: GridProps): ReactNode {
+  const insideDrawerBody = useContext(DrawerBodyContext);
+  const rootProps = {
+    ...(ariaLabelledBy !== undefined && {
+      role: "group" as const,
+      "aria-labelledby": ariaLabelledBy,
+    }),
+    "data-testid": testId,
+  };
+  if (list === true) {
+    return (
+      <div {...rootProps} className="flex flex-col divide-y divide-border">
+        {children}
+      </div>
+    );
+  }
+  if (legend === true) return legendGrid(rootProps, children, ruled === true);
+  if (facts === true && typeof columns === "number") {
+    return factsGrid(rootProps, children, columns);
+  }
+  if (flow === true) {
+    return (
+      <div
+        {...rootProps}
+        className={cn(
+          "flex gap-4",
+          insideDrawerBody
+            ? "flex-col items-start"
+            : // items-end aligns inputs when labels wrap to different heights; a
+              // below-control appendix grows only the one cell and would push its
+              // neighbours down, so such rows align to the top instead. An error
+              // line does the same: bottom-aligned, it would lift that field's
+              // label above its neighbours'.
+              "flex-wrap items-end has-[[data-appendix-below]]:items-start has-[[role=alert]]:items-start",
+        )}
+      >
+        {children}
+      </div>
+    );
+  }
+  // "auto": content-sized items in a wrapping row (e.g. a metrics band of
+  // self-sized tiles) instead of N equal-width, container-stretched tracks.
+  // maxRows/scrolling don't apply — the row just wraps.
+  if (columns === "auto") {
+    return (
+      <div
+        {...rootProps}
+        className={cn("flex flex-wrap items-center", tight === true ? "gap-2" : "gap-4")}
+      >
+        {children}
+      </div>
+    );
+  }
+  return trackGrid(rootProps, children, columns, maxRows);
 }
 
 // Radio and checkbox inputs, and inputs driving a popup (combobox search), only end the field when focus leaves the cell.
@@ -554,6 +565,12 @@ function isSafeDownloadHref(href: string): boolean {
   return isSafeHref(href) || /^(?:blob:|data:image\/|data:text\/calendar[;,])/i.test(href.trim());
 }
 
+const LINK_VARIANT_CLASS: Readonly<Record<NonNullable<LinkProps["variant"]>, string>> = {
+  default: "text-primary underline-offset-4 hover:underline",
+  button: buttonVariants({ variant: "default" }),
+  muted: "text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline",
+};
+
 export function DefaultLink({
   href,
   variant = "default",
@@ -566,12 +583,6 @@ export function DefaultLink({
   testId,
   dataAttributes,
 }: LinkProps): ReactNode {
-  const variantClass =
-    variant === "button"
-      ? buttonVariants({ variant: "default" })
-      : variant === "muted"
-        ? "text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-        : "text-primary underline-offset-4 hover:underline";
   const hrefIsSafe = download === undefined ? isSafeHref(href) : isSafeDownloadHref(href);
   return (
     <a
@@ -581,7 +592,7 @@ export function DefaultLink({
       rel={rel ?? (target === "_blank" ? "noopener noreferrer" : undefined)}
       {...dataAttributes}
       data-testid={testId}
-      className={cn(variantClass, className)}
+      className={cn(LINK_VARIANT_CLASS[variant], className)}
       onClick={
         onPress === undefined
           ? undefined

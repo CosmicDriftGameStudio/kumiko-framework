@@ -7,7 +7,7 @@ import {
   isChartDataEmpty,
   isChartEnvelope,
   useChartWindow,
-} from "../app/dashboard-panels.tsx";
+} from "../app/dashboard-chart-panel.tsx";
 import { useDashboardFormats } from "../app/dashboard-shared.tsx";
 import { EmptyState } from "../widgets/states.tsx";
 

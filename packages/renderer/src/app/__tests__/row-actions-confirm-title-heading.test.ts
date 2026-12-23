@@ -4,7 +4,8 @@ import type { Dispatcher, ListRowViewModel } from "../../headless/index.ts";
 import { createStubNav } from "../../testing.ts";
 import type { ActionNotice, ActionNotifier } from "../client-actions.tsx";
 import { buildListBulkActions } from "../list-bulk-actions.ts";
-import { buildProjectionRowActions, buildRecordActions } from "../row-actions.ts";
+import { buildRecordActions } from "../record-actions.ts";
+import { buildProjectionRowActions } from "../row-actions.ts";
 import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
 const nav = createStubNav();

@@ -73,6 +73,7 @@ import {
 } from "../../index.ts";
 import { PageSection } from "../primitives/layout.tsx";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
+import { ChartPanelBody } from "./dashboard-chart-panel.tsx";
 import {
   buildScopeBadge,
   type DashboardHeaderModel,
@@ -91,13 +92,7 @@ import { DashboardHeaderNavigation } from "./dashboard-header-navigation.tsx";
 import { ListPanelBody } from "./dashboard-list-panel.tsx";
 import { HiddenOnNarrow } from "./dashboard-narrow-gate.tsx";
 import { DashboardPanelGrid } from "./dashboard-panel-columns.tsx";
-import {
-  ChartPanelBody,
-  CustomPanelBody,
-  FeedPanelBody,
-  ProgressListPanelBody,
-  StatPanelBody,
-} from "./dashboard-panels.tsx";
+import { CustomPanelBody, FeedPanelBody, ProgressListPanelBody } from "./dashboard-panels.tsx";
 import { ScreenPanelTile } from "./dashboard-screen-tiles.tsx";
 import {
   DashboardQueryContext,
@@ -111,6 +106,7 @@ import {
   WIDE_PANEL,
 } from "./dashboard-shared.tsx";
 import { StatGroupPanelBody } from "./dashboard-stat-group-panel.tsx";
+import { StatPanelBody } from "./dashboard-stat-panel.tsx";
 import { TextPanelBody } from "./dashboard-text-panel.tsx";
 import {
   GatedGridCell,

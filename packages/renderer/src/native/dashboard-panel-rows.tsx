@@ -212,18 +212,35 @@ type TodoAction = {
   readonly onPress: () => void;
 };
 
-/** The "to do" cell of the iPhone system look: tone dot, title of up to two lines, two-line sentence; a tap opens the row's link, swipe and long press hold the actions. Without both system controls the actions stand as small buttons in the cell. */
-function TodoCell({
+function RowActionButtons({
   testId,
-  ruled,
-  tone,
-  title,
-  sentence,
-  badges,
-  time,
   actions,
-  onOpen,
+  inTodoCell = false,
 }: {
+  readonly testId: string;
+  readonly actions: readonly TodoAction[];
+  readonly inTodoCell?: boolean;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  return (
+    <View style={[styles.actions, inTodoCell && styles.todoActions]}>
+      {actions.map((action) => (
+        <Pressable
+          key={action.column.field}
+          role="button"
+          accessibilityLabel={action.text}
+          testID={`${testId}-action-${action.column.field}`}
+          style={styles.rowAction}
+          onPress={action.onPress}
+        >
+          <Text style={styles.action}>{action.text}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+type TodoCellProps = {
   readonly testId: string;
   readonly ruled: boolean;
   readonly tone: NativeToneName | undefined;
@@ -233,51 +250,29 @@ function TodoCell({
   readonly time: string | undefined;
   readonly actions: readonly TodoAction[];
   readonly onOpen: (() => void) | undefined;
-}): ReactNode {
+};
+
+function TodoContent({
+  tone,
+  title,
+  sentence,
+  badges,
+  time,
+  onOpen,
+}: Omit<TodoCellProps, "testId" | "ruled" | "actions">): ReactNode {
   const styles = useThemedStyles(rowStyles);
   const theme = useNativeTheme();
-  const { Menu, SwipeRow } = useSystemControls();
-  const resolving = actions.filter((action) => action.column.variant === "primary");
-  const others = actions.filter((action) => action.column.variant !== "primary");
-  const press = onOpen;
-  // A binding without swipe rows or menus would leave actions out of reach, so they are drawn in the cell then.
-  const actionsInCell = Menu === undefined || SwipeRow === undefined;
-  const swipeActions: readonly NativeSwipeAction[] = [...resolving, ...others].map((action) => ({
-    id: action.column.field,
-    label: action.text,
-    onPress: action.onPress,
-    ...(action.column.variant === "primary"
-      ? { tone: "ok" as const, symbol: "check-circle-fill" }
-      : { tone: "neutral" as const }),
-  }));
-  const spoken = [title, time ?? "", sentence, ...badges.map((badge) => badge.text)].filter(
-    (part) => part !== "",
-  );
-  const body = (
-    <Pressable
-      {...(press !== undefined && { role: "button" as const, onPress: press })}
-      testID={testId}
-      accessibilityLabel={spoken.join(", ")}
-      style={styles.todo}
-    >
-      {ruled ? <RowRule inset={16 + 10 + 12} /> : null}
-      <View
-        aria-hidden
-        style={[
-          styles.todoMark,
-          {
-            backgroundColor:
-              tone === undefined ? theme.statusNeutral : toneColors(theme, tone).text,
-          },
-        ]}
-      />
+  const markColor = tone === undefined ? theme.statusNeutral : toneColors(theme, tone).text;
+  return (
+    <>
+      <View aria-hidden style={[styles.todoMark, { backgroundColor: markColor }]} />
       <View style={styles.texts}>
         <View style={styles.todoTop}>
           <Text style={styles.todoTitle} numberOfLines={2}>
             {title}
           </Text>
           {time === undefined ? null : <Text style={styles.time}>{time}</Text>}
-          {press === undefined ? null : <DisclosureChevron />}
+          {onOpen === undefined ? null : <DisclosureChevron />}
         </View>
         {badges.length === 0 ? null : (
           <Text style={styles.line} numberOfLines={1}>
@@ -298,6 +293,40 @@ function TodoCell({
           </Text>
         )}
       </View>
+    </>
+  );
+}
+
+/** The "to do" cell of the iPhone system look: tone dot, title of up to two lines, two-line sentence; a tap opens the row's link, swipe and long press hold the actions. Without both system controls the actions stand as small buttons in the cell. */
+function TodoCell(cell: TodoCellProps): ReactNode {
+  const { testId, ruled, title, sentence, badges, time, actions, onOpen } = cell;
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  const { Menu, SwipeRow } = useSystemControls();
+  const resolving = actions.filter((action) => action.column.variant === "primary");
+  const others = actions.filter((action) => action.column.variant !== "primary");
+  // A binding without swipe rows or menus would leave actions out of reach, so they are drawn in the cell then.
+  const actionsInCell = Menu === undefined || SwipeRow === undefined;
+  const swipeActions: readonly NativeSwipeAction[] = [...resolving, ...others].map((action) => ({
+    id: action.column.field,
+    label: action.text,
+    onPress: action.onPress,
+    ...(action.column.variant === "primary"
+      ? { tone: "ok" as const, symbol: "check-circle-fill" }
+      : { tone: "neutral" as const }),
+  }));
+  const spoken = [title, time ?? "", sentence, ...badges.map((badge) => badge.text)].filter(
+    (part) => part !== "",
+  );
+  const body = (
+    <Pressable
+      {...(onOpen !== undefined && { role: "button" as const, onPress: onOpen })}
+      testID={testId}
+      accessibilityLabel={spoken.join(", ")}
+      style={styles.todo}
+    >
+      {ruled ? <RowRule inset={16 + 10 + 12} /> : null}
+      <TodoContent {...cell} />
     </Pressable>
   );
   const pressable =
@@ -312,31 +341,16 @@ function TodoCell({
         {body}
       </Menu>
     );
-  const menu =
-    actionsInCell && actions.length > 0 ? (
-      <View>
-        {pressable}
-        <View style={[styles.actions, styles.todoActions]}>
-          {actions.map((action) => (
-            <Pressable
-              key={action.column.field}
-              role="button"
-              accessibilityLabel={action.text}
-              testID={`${testId}-action-${action.column.field}`}
-              style={styles.rowAction}
-              onPress={action.onPress}
-            >
-              <Text style={styles.action}>{action.text}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-    ) : (
-      pressable
-    );
   return (
     <NativeSwipe actions={swipeActions} rest={theme.card}>
-      {menu}
+      {actionsInCell && actions.length > 0 ? (
+        <View>
+          {pressable}
+          <RowActionButtons testId={testId} actions={actions} inTodoCell />
+        </View>
+      ) : (
+        pressable
+      )}
     </NativeSwipe>
   );
 }
@@ -369,6 +383,11 @@ export function PanelError({
 type PanelColumnOf = ReturnType<typeof panelColumnsOf>[number];
 type PanelRowValues = Readonly<Record<string, unknown>>;
 
+function rowToneOf(row: PanelRowValues, field: string | undefined): NativeToneName | undefined {
+  const word = field === undefined ? undefined : row[field];
+  return typeof word === "string" ? toneNameOf(word) : undefined;
+}
+
 function rowBadgesOf(
   columns: readonly PanelColumnOf[],
   row: PanelRowValues,
@@ -377,10 +396,7 @@ function rowBadgesOf(
 ) {
   return columns.flatMap((column) => {
     const text = panelCellText(column, row, locale, translate);
-    const word = column.badgeToneField === undefined ? undefined : row[column.badgeToneField];
-    return text === ""
-      ? []
-      : [{ column, text, tone: typeof word === "string" ? toneNameOf(word) : undefined }];
+    return text === "" ? [] : [{ column, text, tone: rowToneOf(row, column.badgeToneField) }];
   });
 }
 
@@ -406,41 +422,11 @@ function rowActionsOf(
   return { actions, unlinkedTexts };
 }
 
-function RowActionButtons({
-  panelId,
-  index,
-  actions,
-}: {
-  readonly panelId: string;
-  readonly index: number;
-  readonly actions: ReturnType<typeof rowActionsOf>["actions"];
-}): ReactNode {
-  const styles = useThemedStyles(rowStyles);
-  return (
-    <View style={styles.actions}>
-      {actions.map((action) => (
-        <Pressable
-          key={action.column.field}
-          role="button"
-          accessibilityLabel={action.text}
-          testID={`dashboard-panel-${panelId}-row-${index}-action-${action.column.field}`}
-          style={styles.rowAction}
-          onPress={action.onPress}
-        >
-          <Text style={styles.action}>{action.text}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 function RowBadges({
-  panelId,
-  index,
+  testId,
   badges,
 }: {
-  readonly panelId: string;
-  readonly index: number;
+  readonly testId: string;
   readonly badges: ReturnType<typeof rowBadgesOf>;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
@@ -452,14 +438,14 @@ function RowBadges({
           key={badge.column.field}
           value={badge.text}
           tone={badge.tone}
-          testId={`dashboard-panel-${panelId}-row-${index}-badge-${badge.column.field}`}
+          testId={`${testId}-badge-${badge.column.field}`}
         />
       ))}
     </View>
   );
 }
 
-type ListEnvelope = { readonly rows?: readonly Readonly<Record<string, unknown>>[] };
+type ListEnvelope = { readonly rows?: readonly PanelRowValues[] };
 
 function useFooterTarget(link: DashboardListPanel["footerLink"]): (() => void) | undefined {
   const nav = useNav();
@@ -476,6 +462,107 @@ function useFooterTarget(link: DashboardListPanel["footerLink"]): (() => void) |
   return () => nav.navigate(target, options);
 }
 
+function ListPanelRow({
+  panel,
+  columns,
+  row,
+  index,
+  wide,
+  nowMs,
+  translate,
+}: {
+  readonly panel: DashboardListPanel;
+  readonly columns: readonly PanelColumnOf[];
+  readonly row: PanelRowValues;
+  readonly index: number;
+  readonly wide: boolean;
+  readonly nowMs: number;
+  readonly translate: Translate;
+}): ReactNode {
+  const styles = useThemedStyles(rowStyles);
+  const theme = useNativeTheme();
+  const locale = useLocale().locale();
+  const resolveScreenLink = useScreenLinkResolver();
+  const layout = panelRowLayoutOf(columns);
+  const testId = `dashboard-panel-${panel.id}-row-${index}`;
+
+  const timeTextOf = (column: PanelColumnOf) =>
+    panelTimeText(column, row, locale, translate, nowMs);
+  const timeColumn = layout.lines.find((column) => timeTextOf(column) !== undefined);
+  const time = timeColumn === undefined ? undefined : timeTextOf(timeColumn);
+  const linkOf = (column: PanelColumnOf) =>
+    column.linkScreenField === undefined
+      ? undefined
+      : screenLinkFor(
+          resolveScreenLink,
+          column.linkScreenField,
+          column.linkParamsField,
+        )(undefined, row);
+  const { actions, unlinkedTexts } = rowActionsOf(layout.actions, row, locale, translate, linkOf);
+  const detail = panelDetailText(columns, row, wide);
+  const lines = [
+    ...layout.lines
+      .filter((column) => column !== timeColumn)
+      .map((column) => panelCellText(column, row, locale, translate)),
+    ...unlinkedTexts,
+    ...(detail === undefined ? [] : [detail]),
+  ].filter((text) => text !== "");
+  const badges = rowBadgesOf(layout.badges, row, locale, translate);
+  const tone = rowToneOf(row, panel.rowToneField);
+  const title = panelTitleText(panel, layout.title, row, locale, translate, wide);
+  const titleLink = layout.title === undefined ? undefined : linkOf(layout.title);
+  const rowLink =
+    panel.rowLink === undefined
+      ? undefined
+      : rowLinkResolverOf(panel.rowLink, resolveScreenLink)(row);
+  const press = rowLink?.onPress ?? titleLink?.onPress;
+
+  if (isSystemLook(theme)) {
+    return (
+      <TodoCell
+        testId={testId}
+        ruled={index > 0}
+        tone={tone}
+        title={title}
+        sentence={lines.join(" · ")}
+        badges={badges}
+        time={time}
+        actions={actions}
+        onOpen={press}
+      />
+    );
+  }
+  const actionsNode =
+    actions.length === 0 ? null : <RowActionButtons testId={testId} actions={actions} />;
+  return (
+    <GroupRow
+      ruled={index > 0}
+      onPress={press}
+      testId={testId}
+      below={press === undefined ? undefined : (actionsNode ?? undefined)}
+    >
+      {tone === undefined ? null : (
+        <View style={[styles.tile, { backgroundColor: toneFill(theme, tone) }]}>
+          <View style={styles.tileDot} />
+        </View>
+      )}
+      <View style={styles.texts}>
+        <Text style={styles.title} numberOfLines={2}>
+          {title}
+        </Text>
+        <RowBadges testId={testId} badges={badges} />
+        {withOccurrenceKeys(lines, (line) => line).map(({ entry: line, key }) => (
+          <Text key={key} style={styles.line} numberOfLines={2}>
+            {line}
+          </Text>
+        ))}
+        {press === undefined ? actionsNode : null}
+      </View>
+      {time === undefined ? null : <Text style={styles.time}>{time}</Text>}
+    </GroupRow>
+  );
+}
+
 export function ListPanel({
   panel,
   screenParams,
@@ -486,12 +573,8 @@ export function ListPanel({
   readonly translate: Translate;
 }): ReactNode {
   const styles = useThemedStyles(rowStyles);
-  const theme = useNativeTheme();
-  const locale = useLocale().locale();
-  const resolveScreenLink = useScreenLinkResolver();
   const openFooter = useFooterTarget(panel.footerLink);
   const wide = useIsWideLayout();
-  const systemLook = isSystemLook(theme);
   const { data, error, refetch } = useDashboardQuery<ListEnvelope>(
     panel.query,
     panelPayload(panel, screenParams),
@@ -501,6 +584,7 @@ export function ListPanel({
     panel.labelParams !== undefined && isRecord(data)
       ? translate(panel.label, labelParamsFrom(panel.labelParams, data))
       : translate(panel.label);
+  const testId = `dashboard-panel-${panel.id}`;
   if (error !== null) {
     return (
       <PanelError panelId={panel.id} label={title} error={error} onRetry={() => void refetch()} />
@@ -509,113 +593,33 @@ export function ListPanel({
   if (data === null) return null;
   const rows = (data.rows ?? []).slice(0, wide ? undefined : panel.narrow?.limit);
   const columns = panelColumnsOf(panel);
-  const layout = panelRowLayoutOf(columns);
   if (rows.length === 0) {
     if (panel.emptyLabel === undefined) return null;
     return (
-      <DashboardGroup title={title} iconKey={panel.iconKey} testId={`dashboard-panel-${panel.id}`}>
-        <GroupRow ruled={false} onPress={undefined} testId={`dashboard-panel-${panel.id}-empty`}>
+      <DashboardGroup title={title} iconKey={panel.iconKey} testId={testId}>
+        <GroupRow ruled={false} onPress={undefined} testId={`${testId}-empty`}>
           <Text style={styles.line}>{translate(panel.emptyLabel)}</Text>
         </GroupRow>
       </DashboardGroup>
     );
   }
-  const linkFor =
-    panel.rowLink === undefined ? undefined : rowLinkResolverOf(panel.rowLink, resolveScreenLink);
   const nowMs = serverNowMs();
   return (
-    <DashboardGroup title={title} iconKey={panel.iconKey} testId={`dashboard-panel-${panel.id}`}>
-      {withOccurrenceKeys(rows, (row) => JSON.stringify(row)).map(({ entry: row, key }, index) => {
-        const timeColumn = layout.lines.find(
-          (column) => panelTimeText(column, row, locale, translate, nowMs) !== undefined,
-        );
-        const detail = panelDetailText(columns, row, wide);
-        const badges = rowBadgesOf(layout.badges, row, locale, translate);
-        const linkOf = (column: (typeof columns)[number]) =>
-          column.linkScreenField === undefined
-            ? undefined
-            : screenLinkFor(
-                resolveScreenLink,
-                column.linkScreenField,
-                column.linkParamsField,
-              )(undefined, row);
-        const { actions, unlinkedTexts } = rowActionsOf(
-          layout.actions,
-          row,
-          locale,
-          translate,
-          linkOf,
-        );
-        const lines = [
-          ...layout.lines
-            .filter((column) => column !== timeColumn)
-            .map((column) => panelCellText(column, row, locale, translate)),
-          ...unlinkedTexts,
-          ...(detail === undefined ? [] : [detail]),
-        ].filter((text) => text !== "");
-        const toneWord = panel.rowToneField === undefined ? undefined : row[panel.rowToneField];
-        const tone = typeof toneWord === "string" ? toneNameOf(toneWord) : undefined;
-        const titleLink = layout.title === undefined ? undefined : linkOf(layout.title);
-        const press = linkFor?.(row)?.onPress ?? titleLink?.onPress;
-        const actionsNode =
-          actions.length === 0 ? null : (
-            <RowActionButtons panelId={panel.id} index={index} actions={actions} />
-          );
-        if (systemLook) {
-          return (
-            <TodoCell
-              key={key}
-              testId={`dashboard-panel-${panel.id}-row-${index}`}
-              ruled={index > 0}
-              tone={tone}
-              title={panelTitleText(panel, layout.title, row, locale, translate, wide)}
-              sentence={lines.join(" · ")}
-              badges={badges}
-              time={
-                timeColumn === undefined
-                  ? undefined
-                  : panelTimeText(timeColumn, row, locale, translate, nowMs)
-              }
-              actions={actions}
-              onOpen={press}
-            />
-          );
-        }
-        return (
-          <GroupRow
-            key={key}
-            ruled={index > 0}
-            onPress={press}
-            testId={`dashboard-panel-${panel.id}-row-${index}`}
-            below={press === undefined ? undefined : (actionsNode ?? undefined)}
-          >
-            {tone === undefined ? null : (
-              <View style={[styles.tile, { backgroundColor: toneFill(theme, tone) }]}>
-                <View style={styles.tileDot} />
-              </View>
-            )}
-            <View style={styles.texts}>
-              <Text style={styles.title} numberOfLines={2}>
-                {panelTitleText(panel, layout.title, row, locale, translate, wide)}
-              </Text>
-              <RowBadges panelId={panel.id} index={index} badges={badges} />
-              {withOccurrenceKeys(lines, (line) => line).map(({ entry: line, key: lineKey }) => (
-                <Text key={lineKey} style={styles.line} numberOfLines={2}>
-                  {line}
-                </Text>
-              ))}
-              {press === undefined ? actionsNode : null}
-            </View>
-            {timeColumn === undefined ? null : (
-              <Text style={styles.time}>
-                {panelTimeText(timeColumn, row, locale, translate, nowMs)}
-              </Text>
-            )}
-          </GroupRow>
-        );
-      })}
+    <DashboardGroup title={title} iconKey={panel.iconKey} testId={testId}>
+      {withOccurrenceKeys(rows, (row) => JSON.stringify(row)).map(({ entry: row, key }, index) => (
+        <ListPanelRow
+          key={key}
+          panel={panel}
+          columns={columns}
+          row={row}
+          index={index}
+          wide={wide}
+          nowMs={nowMs}
+          translate={translate}
+        />
+      ))}
       {openFooter === undefined ? null : (
-        <GroupRow ruled onPress={openFooter} testId={`dashboard-panel-${panel.id}-footer`}>
+        <GroupRow ruled onPress={openFooter} testId={`${testId}-footer`}>
           <Text style={[styles.action, { flex: 1 }]}>
             {translate(panel.footerLink?.label ?? "kumiko.native.home.showAll")}
           </Text>

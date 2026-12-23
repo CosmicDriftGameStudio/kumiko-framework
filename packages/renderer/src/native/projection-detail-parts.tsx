@@ -123,24 +123,19 @@ export function fieldValueText(
   // A field drawn by a React cell on the web names its native text in the `native` branch, like a list column.
   const nativeBranch = propertyOf(field.renderer, "native");
   const renderer = isFormatSpec(nativeBranch) ? nativeBranch : field.renderer;
-  if (
-    renderer !== undefined &&
-    isFormatSpec(renderer) &&
-    renderer.format !== "json" &&
-    renderer.format !== "file"
-  ) {
-    if (isEmptyCellValue(field.value) && renderer.format !== "priority") {
-      return EMPTY_VALUE_PLACEHOLDER;
-    }
-    const ownLocale = propertyOf(renderer, "locale");
-    const text = applyFormatSpec(
-      { ...renderer, locale: typeof ownLocale === "string" ? ownLocale : locale },
-      field.value,
-      translate,
-    );
-    return text === "" ? EMPTY_VALUE_PLACEHOLDER : text;
+  if (!isFormatSpec(renderer) || renderer.format === "json" || renderer.format === "file") {
+    return readOnlyDisplayText(field, locale, translate);
   }
-  return readOnlyDisplayText(field, locale, translate);
+  if (isEmptyCellValue(field.value) && renderer.format !== "priority") {
+    return EMPTY_VALUE_PLACEHOLDER;
+  }
+  const ownLocale = propertyOf(renderer, "locale");
+  const text = applyFormatSpec(
+    { ...renderer, locale: typeof ownLocale === "string" ? ownLocale : locale },
+    field.value,
+    translate,
+  );
+  return text === "" ? EMPTY_VALUE_PLACEHOLDER : text;
 }
 
 /** Whether the read view would only show the placeholder dash for this field. */
@@ -163,23 +158,20 @@ export function headerFieldKeysOf(
   screen: ProjectionDetailScreenWithTarget,
   shownMetrics: ProjectionDetailScreenWithTarget["metrics"],
 ): ReadonlySet<string> {
-  const keys = new Set<string>();
   const { header } = screen;
+  const subtitle = header?.subtitle;
+  const subtitleParts = typeof subtitle === "string" ? [subtitle] : (subtitle ?? []);
   // Only a tile that is drawn names its field; one hidden on the phone or by its tab or condition would leave the field nowhere.
-  for (const metric of shownMetrics ?? []) {
-    if (metric.hideOnNarrow !== true) keys.add(metric.field);
-  }
-  if (screen.recordTitleField !== undefined) keys.add(screen.recordTitleField);
-  if (header === undefined) return keys;
-  keys.add(header.title);
-  if (header.status !== undefined) keys.add(header.status);
-  if (header.secondaryStatus !== undefined) keys.add(header.secondaryStatus);
-  const { subtitle } = header;
-  if (typeof subtitle === "string") keys.add(subtitle);
-  else if (subtitle !== undefined) {
-    for (const part of subtitle) keys.add(typeof part === "string" ? part : part.field);
-  }
-  return keys;
+  const drawnMetrics = (shownMetrics ?? []).filter((metric) => metric.hideOnNarrow !== true);
+  const keys = [
+    ...drawnMetrics.map((metric) => metric.field),
+    screen.recordTitleField,
+    header?.title,
+    header?.status,
+    header?.secondaryStatus,
+    ...subtitleParts.map((part) => (typeof part === "string" ? part : part.field)),
+  ];
+  return new Set(keys.filter((key) => key !== undefined));
 }
 
 /** A row the header only repeats in text: the row can call, mail or open its record, the header part cannot unless it is a link. */
@@ -247,14 +239,8 @@ function DetailBadges({
   if (isSystemLook(theme)) {
     // Contacts and Settings state the status as a grey line; only an exception gets a dot.
     const entries = [
-      {
-        text: statusText,
-        tone: headerStatusTone(header, record),
-      },
-      {
-        text: secondaryText,
-        tone: headerSecondaryStatusTone(header, record),
-      },
+      { text: statusText, tone: headerStatusTone(header, record) },
+      { text: secondaryText, tone: headerSecondaryStatusTone(header, record) },
     ].filter((entry) => entry.text !== "");
     const exceptionTone = entries.map((entry) => entry.tone).find(isExceptionTone);
     return (
@@ -438,36 +424,24 @@ export function ValueRow({
   const base = useThemedStyles(detailStyles);
   const styles = useThemedStyles(partStyles);
   const systemLook = isSystemLook(useNativeTheme());
-  if (onPress === undefined && contactHref !== undefined) {
+  const isRecordLink = onPress !== undefined;
+  const openContact = contactHref === undefined ? undefined : () => openContactLink(contactHref);
+  const press = onPress ?? openContact;
+  if (press !== undefined) {
+    // The system look shows a record link by the chevron, like Settings; its value stays grey.
+    const greyValue = isRecordLink && systemLook;
     return (
       <Pressable
         role="link"
         accessibilityLabel={`${label}, ${value}`}
         testID={testId}
         style={base.row}
-        onPress={() => openContactLink(contactHref)}
+        onPress={press}
       >
         <Text style={base.label}>{label}</Text>
-        <View style={base.value}>
-          <Text style={[base.valueText, styles.linkValue]}>{value}</Text>
-        </View>
-      </Pressable>
-    );
-  }
-  if (onPress !== undefined) {
-    return (
-      <Pressable
-        role="link"
-        accessibilityLabel={`${label}, ${value}`}
-        testID={testId}
-        style={base.row}
-        onPress={onPress}
-      >
-        <Text style={base.label}>{label}</Text>
-        <View style={[base.value, styles.sectionRowEnd]}>
-          {/* The system look shows the target by the chevron, like Settings; the value stays grey. */}
-          <Text style={[base.valueText, systemLook ? undefined : styles.linkValue]}>{value}</Text>
-          {Platform.OS === "android" ? null : <DisclosureChevron />}
+        <View style={[base.value, isRecordLink && styles.sectionRowEnd]}>
+          <Text style={[base.valueText, greyValue ? undefined : styles.linkValue]}>{value}</Text>
+          {isRecordLink && Platform.OS !== "android" ? <DisclosureChevron /> : null}
         </View>
       </Pressable>
     );

@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
 import { hintSentenceClass } from "../primitives/data-table/hint-cell.tsx";
-import { cardToneClass } from "../primitives/data-table-cell.tsx";
 import { nonEmptyText } from "../primitives/hint-reason-row.tsx";
+import { cardToneClass } from "../primitives/row-tone-classes.ts";
 import {
   DashboardListCell,
   type DashboardListColumn,

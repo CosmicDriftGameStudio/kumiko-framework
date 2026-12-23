@@ -137,7 +137,14 @@ const chartStyles = createThemedStyles((colors) => {
   });
 });
 
-type Styles = ReturnType<typeof chartStyles.create>;
+function partTestId(testId: string | undefined, part: string): string | undefined {
+  return testId === undefined ? undefined : `${testId}-${part}`;
+}
+
+/** One slice of a horizontal or vertical bar, sized by its share of the values. */
+function barShareStyle({ value }: { readonly value: number }, color: string) {
+  return { flexGrow: Math.max(value, 0), flexBasis: 0, backgroundColor: color };
+}
 
 export function NativeChart({ spec, data, label, referenceLine, testId }: ChartProps): ReactNode {
   const styles = useThemedStyles(chartStyles);
@@ -158,7 +165,44 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
   }
   const summary = chartSummary(spec, visible, label, formatValue, formats.formatMedium);
   const colorOf = (key: string, index: number): string => seriesColorOf(spec, theme, key, index);
-  const hideLegend = spec.hideLegend === true || visible.series.length < 2;
+  const hideLegend =
+    spec.hideLegend === true || visible.series.length < 2 || spec.chart === "segment-bars";
+  const renderPlot = (): ReactNode => {
+    if (spec.chart === "segment-bars") {
+      return <SegmentRows rows={visible.rows} formatValue={formatValue} colorOf={colorOf} />;
+    }
+    if (spec.chart === "timeseries") {
+      return (
+        <LinePlot
+          testId={testId}
+          series={visible.series}
+          height={spec.plotHeight ?? DEFAULT_PLOT_HEIGHT}
+          yMax={spec.yMax}
+          unit={spec.unit === undefined ? undefined : translate(spec.unit)}
+          referenceLine={referenceLine}
+          formatValue={formatValue}
+          formatDate={formatAxisDate}
+          isToday={isToday}
+          colorOf={colorOf}
+        />
+      );
+    }
+    // ponytail: stacked-area draws as stacked columns; no forecast shading, markers, brush or lines
+    return (
+      <StackedColumns
+        buckets={bucketsOf(visible.series)}
+        testId={testId}
+        formatValue={formatValue}
+        formatDate={formatAxisDate}
+        colorOf={(key) =>
+          colorOf(
+            key,
+            visible.series.findIndex((s) => s.key === key),
+          )
+        }
+      />
+    );
+  };
 
   return (
     <View style={styles.root} testID={testId}>
@@ -168,57 +212,13 @@ export function NativeChart({ spec, data, label, referenceLine, testId }: ChartP
           value={rangeValue}
           label={label}
           testId={testId}
-          styles={styles}
           onChange={setRangeValue}
         />
       )}
-      <View
-        accessible
-        role="img"
-        accessibilityLabel={summary}
-        testID={testId === undefined ? undefined : `${testId}-plot`}
-      >
-        {spec.chart === "segment-bars" ? (
-          <SegmentRows
-            rows={visible.rows}
-            styles={styles}
-            formatValue={formatValue}
-            colorOf={colorOf}
-          />
-        ) : spec.chart === "timeseries" ? (
-          <LinePlot
-            testId={testId}
-            series={visible.series}
-            height={spec.plotHeight ?? DEFAULT_PLOT_HEIGHT}
-            yMax={spec.yMax}
-            unit={spec.unit === undefined ? undefined : translate(spec.unit)}
-            referenceLine={referenceLine}
-            styles={styles}
-            formatValue={formatValue}
-            formatDate={formatAxisDate}
-            isToday={isToday}
-            colorOf={colorOf}
-          />
-        ) : (
-          // ponytail: stacked-area draws as stacked columns; no forecast shading, markers, brush or lines
-          <StackedColumns
-            buckets={bucketsOf(visible.series)}
-            testId={testId}
-            styles={styles}
-            formatValue={formatValue}
-            formatDate={formatAxisDate}
-            colorOf={(key) =>
-              colorOf(
-                key,
-                visible.series.findIndex((s) => s.key === key),
-              )
-            }
-          />
-        )}
+      <View accessible role="img" accessibilityLabel={summary} testID={partTestId(testId, "plot")}>
+        {renderPlot()}
       </View>
-      {!hideLegend && spec.chart !== "segment-bars" && (
-        <SeriesLegend series={visible.series} styles={styles} colorOf={colorOf} />
-      )}
+      {!hideLegend && <SeriesLegend series={visible.series} colorOf={colorOf} />}
     </View>
   );
 }
@@ -259,13 +259,12 @@ function withinRange(
 
 function SeriesLegend({
   series,
-  styles,
   colorOf,
 }: {
   readonly series: readonly ChartSeries[];
-  readonly styles: Styles;
   readonly colorOf: (key: string, index: number) => string;
 }): ReactNode {
+  const styles = useThemedStyles(chartStyles);
   return (
     <View style={styles.legend}>
       {series.map((s, index) => (
@@ -278,28 +277,20 @@ function SeriesLegend({
   );
 }
 
-type PlotCommon = {
-  readonly styles: Styles;
-  readonly formatValue: (value: number) => string;
-};
-
-type RangeOption = { readonly value: string; readonly label: string };
-
 function RangeSelector({
   options,
   value,
   label,
   testId,
-  styles,
   onChange,
 }: {
-  readonly options: readonly RangeOption[];
+  readonly options: readonly { readonly value: string; readonly label: string }[];
   readonly value: string | undefined;
   readonly label: string;
   readonly testId: string | undefined;
-  readonly styles: Styles;
   readonly onChange: (value: string) => void;
 }): ReactNode {
+  const styles = useThemedStyles(chartStyles);
   const translate = useTranslation();
   const theme = useNativeTheme();
   const { SegmentedControl } = useSystemControls();
@@ -325,7 +316,7 @@ function RangeSelector({
             key={option.value}
             role="radio"
             aria-checked={active}
-            testID={testId === undefined ? undefined : `${testId}-range-${option.value}`}
+            testID={partTestId(testId, `range-${option.value}`)}
             onPress={() => onChange(option.value)}
             style={[styles.range, active && styles.rangeActive]}
           >
@@ -340,47 +331,30 @@ function RangeSelector({
   );
 }
 
-function AxisEnds({
-  styles,
-  start,
-  end,
-}: {
-  readonly styles: Styles;
-  readonly start: string;
-  readonly end: string;
-}): ReactNode {
-  return (
-    <View style={styles.xAxis}>
-      <Text style={styles.axisText}>{start}</Text>
-      <Text style={styles.axisText}>{end}</Text>
-    </View>
-  );
-}
-
 function LinePlot({
   series,
   height,
   yMax,
   unit,
   referenceLine,
-  styles,
   formatValue,
   formatDate,
   isToday,
   colorOf,
   testId,
-}: PlotCommon & {
+}: {
   readonly testId: string | undefined;
   readonly series: readonly ChartSeries[];
   readonly height: number;
   readonly yMax: number | undefined;
   readonly unit: string | undefined;
   readonly referenceLine: ChartProps["referenceLine"];
+  readonly formatValue: (value: number) => string;
   readonly formatDate: (atMs: number) => string;
   readonly isToday: (atMs: number) => boolean;
   readonly colorOf: (key: string, index: number) => string;
 }): ReactNode {
-  const translate = useTranslation();
+  const styles = useThemedStyles(chartStyles);
   const [width, setWidth] = useState(UNMEASURED_WIDTH);
   const points = series.flatMap((s) => s.points);
   const times = points.map((p) => p.atMs);
@@ -398,24 +372,6 @@ function LinePlot({
   const yAxisWidth =
     Math.max(...tickValues.map((value) => withUnit(value).length)) * Y_LABEL_CHAR_WIDTH + 2;
   const onlySeries = series.length === 1 ? series[0] : undefined;
-  const areaColumns =
-    onlySeries === undefined
-      ? []
-      : areaColumnsOf(
-          onlySeries.points.map((point) => ({
-            x: xOf(point.atMs),
-            y: point.value === null ? null : yOf(point.value),
-          })),
-          width,
-          MAX_AREA_COLUMNS,
-        );
-  const areaColor = onlySeries === undefined ? undefined : colorOf(onlySeries.key, 0);
-  const endLabel = isToday(endMs) ? translate("kumiko.timeline.today") : formatDate(endMs);
-  const middleStamps =
-    endMs === startMs
-      ? []
-      : X_MIDDLE_FRACTIONS.map((fraction) => startMs + (endMs - startMs) * fraction);
-  const referenceY = referenceLine === undefined ? 0 : yOf(referenceLine.value);
   const dashStarts = Array.from(
     { length: Math.ceil(width / DASH_PERIOD) },
     (_, i) => i * DASH_PERIOD,
@@ -444,34 +400,27 @@ function LinePlot({
           {tickValues.map((value) => (
             <View
               key={value}
-              testID={testId === undefined ? undefined : `${testId}-gridline`}
+              testID={partTestId(testId, "gridline")}
               style={[styles.gridline, { top: Math.min(yOf(value), height - GRIDLINE_WIDTH) }]}
             />
           ))}
-          {areaColor !== undefined &&
-            areaColumns.map((column) => (
-              <View
-                key={column.left}
-                testID={testId === undefined ? undefined : `${testId}-area`}
-                style={{
-                  position: "absolute",
-                  // Whole pixels: translucent columns that overlap or leave a gap draw stripes.
-                  left: PixelRatio.roundToNearestPixel(column.left),
-                  bottom: 0,
-                  width:
-                    PixelRatio.roundToNearestPixel(column.left + column.width) -
-                    PixelRatio.roundToNearestPixel(column.left),
-                  height: height - column.y,
-                  backgroundColor: areaColor,
-                  opacity: AREA_OPACITY,
-                }}
-              />
-            ))}
+          {onlySeries !== undefined && (
+            <AreaFill
+              points={onlySeries.points.map((point) => ({
+                x: xOf(point.atMs),
+                y: point.value === null ? null : yOf(point.value),
+              }))}
+              width={width}
+              height={height}
+              color={colorOf(onlySeries.key, 0)}
+              testId={partTestId(testId, "area")}
+            />
+          )}
           {referenceLine !== undefined && (
             <>
               <View
-                testID={testId === undefined ? undefined : `${testId}-reference`}
-                style={[styles.referenceLine, { top: referenceY - 0.5 }]}
+                testID={partTestId(testId, "reference")}
+                style={[styles.referenceLine, { top: yOf(referenceLine.value) - 0.5 }]}
               >
                 {dashStarts.map((start) => (
                   <View key={start} style={styles.referenceDash} />
@@ -479,75 +428,160 @@ function LinePlot({
               </View>
               <Text
                 numberOfLines={1}
-                style={[styles.referenceLabel, { top: referenceY - REFERENCE_LABEL_HEIGHT }]}
+                style={[
+                  styles.referenceLabel,
+                  { top: yOf(referenceLine.value) - REFERENCE_LABEL_HEIGHT },
+                ]}
               >
                 {referenceLine.label}
               </Text>
             </>
           )}
-          {series.map((s, seriesIndex) => {
-            const color = colorOf(s.key, seriesIndex);
-            const showDots = s.points.length <= MAX_DOT_POINTS;
-            return s.points.map((point, index) => {
-              // A missing value is a gap: no dot, and no segment into or out of it.
-              if (point.value === null) return null;
-              const x = xOf(point.atMs);
-              const y = yOf(point.value);
-              const previous = s.points[index - 1];
-              return (
-                <View key={`${s.key}-${point.atMs}`}>
-                  {previous !== undefined && previous.value !== null && (
-                    <LineSegment
-                      testId={testId === undefined ? undefined : `${testId}-segment`}
-                      fromX={xOf(previous.atMs)}
-                      fromY={yOf(previous.value)}
-                      toX={x}
-                      toY={y}
-                      color={color}
-                    />
-                  )}
-                  {showDots && (
-                    <View
-                      testID={testId === undefined ? undefined : `${testId}-dot`}
-                      style={{
-                        position: "absolute",
-                        left: x - DOT_SIZE / 2,
-                        top: y - DOT_SIZE / 2,
-                        width: DOT_SIZE,
-                        height: DOT_SIZE,
-                        borderRadius: DOT_SIZE / 2,
-                        backgroundColor: color,
-                      }}
-                    />
-                  )}
-                </View>
-              );
-            });
-          })}
+          <LineMarks series={series} xOf={xOf} yOf={yOf} colorOf={colorOf} testId={testId} />
         </View>
       </View>
-      <View style={[styles.xLabels, { marginLeft: yAxisWidth + PLOT_ROW_GAP }]}>
-        <Text style={[styles.axisText, styles.xLabel, { left: 0 }]}>{formatDate(startMs)}</Text>
-        {middleStamps.map((stamp) => (
-          <Text
-            key={stamp}
-            style={[
-              styles.axisText,
-              styles.xLabel,
-              {
-                left: xOf(stamp) - X_MIDDLE_LABEL_WIDTH / 2,
-                width: X_MIDDLE_LABEL_WIDTH,
-                textAlign: "center",
-              },
-            ]}
-          >
-            {formatDate(stamp)}
-          </Text>
-        ))}
-        {endMs !== startMs && (
-          <Text style={[styles.axisText, styles.xLabel, { right: 0 }]}>{endLabel}</Text>
-        )}
-      </View>
+      <TimeAxis
+        startMs={startMs}
+        endMs={endMs}
+        xOf={xOf}
+        marginLeft={yAxisWidth + PLOT_ROW_GAP}
+        formatDate={formatDate}
+        isToday={isToday}
+      />
+    </View>
+  );
+}
+
+function AreaFill({
+  points,
+  width,
+  height,
+  color,
+  testId,
+}: {
+  readonly points: Parameters<typeof areaColumnsOf>[0];
+  readonly width: number;
+  readonly height: number;
+  readonly color: string;
+  readonly testId: string | undefined;
+}): ReactNode {
+  return areaColumnsOf(points, width, MAX_AREA_COLUMNS).map((column) => {
+    // Whole pixels: translucent columns that overlap or leave a gap draw stripes.
+    const left = PixelRatio.roundToNearestPixel(column.left);
+    return (
+      <View
+        key={column.left}
+        testID={testId}
+        style={{
+          position: "absolute",
+          left,
+          bottom: 0,
+          width: PixelRatio.roundToNearestPixel(column.left + column.width) - left,
+          height: height - column.y,
+          backgroundColor: color,
+          opacity: AREA_OPACITY,
+        }}
+      />
+    );
+  });
+}
+
+function LineMarks({
+  series,
+  xOf,
+  yOf,
+  colorOf,
+  testId,
+}: {
+  readonly series: readonly ChartSeries[];
+  readonly xOf: (atMs: number) => number;
+  readonly yOf: (value: number) => number;
+  readonly colorOf: (key: string, index: number) => string;
+  readonly testId: string | undefined;
+}): ReactNode {
+  return series.map((s, seriesIndex) => {
+    const color = colorOf(s.key, seriesIndex);
+    const showDots = s.points.length <= MAX_DOT_POINTS;
+    return s.points.map((point, index) => {
+      // A missing value is a gap: no dot, and no segment into or out of it.
+      if (point.value === null) return null;
+      const x = xOf(point.atMs);
+      const y = yOf(point.value);
+      const previous = s.points[index - 1];
+      return (
+        <View key={`${s.key}-${point.atMs}`}>
+          {previous !== undefined && previous.value !== null && (
+            <LineSegment
+              testId={partTestId(testId, "segment")}
+              fromX={xOf(previous.atMs)}
+              fromY={yOf(previous.value)}
+              toX={x}
+              toY={y}
+              color={color}
+            />
+          )}
+          {showDots && (
+            <View
+              testID={partTestId(testId, "dot")}
+              style={{
+                position: "absolute",
+                left: x - DOT_SIZE / 2,
+                top: y - DOT_SIZE / 2,
+                width: DOT_SIZE,
+                height: DOT_SIZE,
+                borderRadius: DOT_SIZE / 2,
+                backgroundColor: color,
+              }}
+            />
+          )}
+        </View>
+      );
+    });
+  });
+}
+
+function TimeAxis({
+  startMs,
+  endMs,
+  xOf,
+  marginLeft,
+  formatDate,
+  isToday,
+}: {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly xOf: (atMs: number) => number;
+  readonly marginLeft: number;
+  readonly formatDate: (atMs: number) => string;
+  readonly isToday: (atMs: number) => boolean;
+}): ReactNode {
+  const styles = useThemedStyles(chartStyles);
+  const translate = useTranslation();
+  const endLabel = isToday(endMs) ? translate("kumiko.timeline.today") : formatDate(endMs);
+  const middleStamps =
+    endMs === startMs
+      ? []
+      : X_MIDDLE_FRACTIONS.map((fraction) => startMs + (endMs - startMs) * fraction);
+  const middleLabelStyle = { width: X_MIDDLE_LABEL_WIDTH, textAlign: "center" as const };
+  return (
+    <View style={[styles.xLabels, { marginLeft }]}>
+      <Text style={[styles.axisText, styles.xLabel, { left: 0 }]}>{formatDate(startMs)}</Text>
+      {middleStamps.map((stamp) => (
+        <Text
+          key={stamp}
+          style={[
+            styles.axisText,
+            styles.xLabel,
+            middleLabelStyle,
+            { left: xOf(stamp) - X_MIDDLE_LABEL_WIDTH / 2 },
+          ]}
+        >
+          {formatDate(stamp)}
+        </Text>
+      ))}
+      {endMs !== startMs && (
+        <Text style={[styles.axisText, styles.xLabel, { right: 0 }]}>{endLabel}</Text>
+      )}
     </View>
   );
 }
@@ -589,17 +623,18 @@ function LineSegment({
 
 function StackedColumns({
   buckets,
-  styles,
   formatValue,
   formatDate,
   colorOf,
   testId,
-}: PlotCommon & {
+}: {
   readonly testId: string | undefined;
   readonly buckets: readonly Bucket[];
+  readonly formatValue: (value: number) => string;
   readonly formatDate: (atMs: number) => string;
   readonly colorOf: (key: string) => string;
 }): ReactNode {
+  const styles = useThemedStyles(chartStyles);
   const top = Math.max(1, ...buckets.map((bucket) => bucket.total));
   const first = buckets[0];
   const last = buckets[buckets.length - 1];
@@ -620,25 +655,21 @@ function StackedColumns({
           {buckets.map((bucket) => (
             <View
               key={bucket.atMs}
-              testID={testId === undefined ? undefined : `${testId}-column`}
+              testID={partTestId(testId, "column")}
               style={[styles.column, { height: `${(bucket.total / top) * 100}%` }]}
             >
               {bucket.parts.map((part) => (
-                <View
-                  key={part.key}
-                  style={{
-                    flexGrow: Math.max(part.value, 0),
-                    flexBasis: 0,
-                    backgroundColor: colorOf(part.key),
-                  }}
-                />
+                <View key={part.key} style={barShareStyle(part, colorOf(part.key))} />
               ))}
             </View>
           ))}
         </View>
       </View>
       {first !== undefined && last !== undefined && (
-        <AxisEnds styles={styles} start={formatDate(first.atMs)} end={formatDate(last.atMs)} />
+        <View style={styles.xAxis}>
+          <Text style={styles.axisText}>{formatDate(first.atMs)}</Text>
+          <Text style={styles.axisText}>{formatDate(last.atMs)}</Text>
+        </View>
       )}
     </View>
   );
@@ -646,13 +677,14 @@ function StackedColumns({
 
 function SegmentRows({
   rows,
-  styles,
   formatValue,
   colorOf,
-}: PlotCommon & {
+}: {
   readonly rows: ChartData["rows"];
+  readonly formatValue: (value: number) => string;
   readonly colorOf: (key: string, index: number) => string;
 }): ReactNode {
+  const styles = useThemedStyles(chartStyles);
   return (
     <View style={styles.root}>
       {rows.map((row) => (
@@ -663,14 +695,7 @@ function SegmentRows({
           </View>
           <View style={styles.rowBar}>
             {row.segments.map((segment, index) => (
-              <View
-                key={segment.key}
-                style={{
-                  flexGrow: Math.max(segment.value, 0),
-                  flexBasis: 0,
-                  backgroundColor: colorOf(segment.key, index),
-                }}
-              />
+              <View key={segment.key} style={barShareStyle(segment, colorOf(segment.key, index))} />
             ))}
           </View>
         </View>

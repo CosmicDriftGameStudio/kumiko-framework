@@ -2,8 +2,8 @@ import { Fragment, type ReactNode } from "react";
 import type { ListRowViewModel } from "../../../headless/index.ts";
 import type { DataTableRowAction } from "../../../index.ts";
 import { cn } from "../../lib/cn.ts";
-import { cardFillClass, cardToneClass } from "../data-table-cell.tsx";
 import { RowActionsCell } from "../row-actions.tsx";
+import { cardFillClass, cardToneClass } from "../row-tone-classes.ts";
 import {
   type CardRoles,
   cardBodyParts,

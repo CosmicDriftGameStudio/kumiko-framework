@@ -4,8 +4,7 @@
 import type { EntityListFacetConfig, ListFacetSpec } from "@cosmicdrift/kumiko-framework/ui-types";
 import { parseRefTarget } from "@cosmicdrift/kumiko-framework/ui-types";
 import { LIST_BADGE_TONES, type ListBadgeTone } from "@cosmicdrift/kumiko-types/screen";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { isOneOf, ownPropertyOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Translate } from "../headless/index.ts";
 import type { DataTableFacet, DataTableFacetChip } from "../primitives.tsx";
 import { type FacetValueCounts, facetChipCount } from "./facet-value-counts.ts";
@@ -151,6 +150,26 @@ export function buildFacetChips(
   ];
 }
 
+function chipFacet(
+  base: DataTableFacet,
+  spec: ResolvedFacetSpec,
+  config: EntityListFacetConfig,
+  translate: Translate,
+  valueCounts: Readonly<Record<string, FacetValueCounts>>,
+): DataTableFacet {
+  const fieldCounts = ownPropertyOf(valueCounts, spec.field);
+  return {
+    ...base,
+    chips: buildFacetChips(spec, config, translate).map((chip) =>
+      fieldCounts === undefined
+        ? chip
+        : { ...chip, count: facetChipCount(fieldCounts, chip.values) },
+    ),
+    ...(config.showCounts === true && { showCounts: true }),
+    ...(config.hideEmpty === true && { hideEmpty: true }),
+  };
+}
+
 // entityList facet controls: `false` drops the control, `display: "chips"`
 // turns it into toggle chips; counts (when requested) are merged in by chip.
 export function buildEntityFilterFacets(
@@ -159,33 +178,22 @@ export function buildEntityFilterFacets(
   translate: Translate,
   valueCounts: Readonly<Record<string, FacetValueCounts>>,
 ): DataTableFacet[] {
-  const out: DataTableFacet[] = [];
-  for (const spec of specs) {
+  return specs.flatMap((spec) => {
     const config = configs?.[spec.field];
-    if (config === false) continue;
+    if (config === false) return [];
     const base = {
       ...facetBase(spec),
       ...(config?.narrowPlacement !== undefined && { narrowPlacement: config.narrowPlacement }),
     };
-    if (config?.display !== "chips") {
-      out.push(base);
-      continue;
-    }
-    const fieldCounts = Object.hasOwn(valueCounts, spec.field)
-      ? valueCounts[spec.field]
-      : undefined;
-    out.push({
-      ...base,
-      chips: buildFacetChips(spec, config, translate).map((chip) =>
-        fieldCounts === undefined
-          ? chip
-          : { ...chip, count: facetChipCount(fieldCounts, chip.values) },
-      ),
-      ...(config.showCounts === true && { showCounts: true }),
-      ...(config.hideEmpty === true && { hideEmpty: true }),
-    });
-  }
-  return out;
+    return config?.display === "chips"
+      ? [chipFacet(base, spec, config, translate, valueCounts)]
+      : [base];
+  });
+}
+
+function needsCounts(config: EntityListFacetConfig | false | undefined): boolean {
+  if (config === undefined || config === false || config.display !== "chips") return false;
+  return config.showCounts === true || config.hideEmpty === true;
 }
 
 // One field, one grouped count; the field's own selection stays out, the other facets apply.
@@ -193,17 +201,7 @@ export function countedFacetFields(
   specs: readonly ResolvedFacetSpec[],
   configs: FacetConfigByField | undefined,
 ): string[] {
-  return specs
-    .filter((spec) => {
-      const config = configs?.[spec.field];
-      return (
-        config !== undefined &&
-        config !== false &&
-        config.display === "chips" &&
-        (config.showCounts === true || config.hideEmpty === true)
-      );
-    })
-    .map((spec) => spec.field);
+  return specs.filter((spec) => needsCounts(configs?.[spec.field])).map((spec) => spec.field);
 }
 
 // `defaultFilters` values are option values or a boolean; the URL-state shape
@@ -220,6 +218,10 @@ export function normalizeDefaultFilters(
   );
 }
 
+export function isFacetI18nKey(label: string): boolean {
+  return !/\s/.test(label) && (label.includes(".") || label.includes(":"));
+}
+
 // User-selected faceted filters from URL-state → payload.filters. Boolean
 // fields coerce "true"/"false" strings to real booleans (DB column is
 // boolean); everything else stays string[] under op:"in" (multi-select
@@ -229,31 +231,85 @@ export function normalizeDefaultFilters(
 // server). Deliberately NOT gated on the field being a *facet* — entityList
 // passes through any field present in entity.fields, matching its
 // earlier behavior; only the boolean-coercion branch cares about type.
-
-export function isFacetI18nKey(label: string): boolean {
-  return !/\s/.test(label) && (label.includes(".") || label.includes(":"));
-}
-
 export function buildFilterPayload(
   urlFilters: Readonly<Record<string, readonly string[]>>,
   typeOf: (field: string) => string | undefined,
 ): { field: string; op: "in"; value: unknown }[] {
-  const out: { field: string; op: "in"; value: unknown }[] = [];
-  for (const [field, values] of Object.entries(urlFilters)) {
-    if (values.length === 0) continue;
-    // `id` is a base column (not a declared facet), allowed as an id-set
-    // filter so a header-slot control — e.g. the tags TagFilter — can narrow
-    // ANY list to a resolved set of row ids without the host declaring a facet.
-    if (field === "id") {
-      out.push({ field, op: "in", value: values });
-      continue;
-    }
-    const type = typeOf(field);
-    if (type === undefined) continue;
-    const value = type === "boolean" ? values.map((v) => v === "true") : values;
-    out.push({ field, op: "in", value });
-  }
-  return out;
+  return Object.entries(urlFilters).flatMap(
+    ([field, values]): { field: string; op: "in"; value: unknown }[] => {
+      if (values.length === 0) return [];
+      // `id` is a base column (not a declared facet), allowed as an id-set
+      // filter so a header-slot control — e.g. the tags TagFilter — can narrow
+      // ANY list to a resolved set of row ids without the host declaring a facet.
+      if (field === "id") return [{ field, op: "in", value: values }];
+      const type = typeOf(field);
+      if (type === undefined) return [];
+      const value = type === "boolean" ? values.map((v) => v === "true") : values;
+      return [{ field, op: "in", value }];
+    },
+  );
+}
+
+type FacetOfType<T extends ListFacetSpec["type"]> = Extract<ListFacetSpec, { type: T }>;
+
+function selectFacetSpec(
+  facet: FacetOfType<"select">,
+  translate: Translate,
+  tr: (label: string) => string,
+): ResolvedFacetSpec {
+  const allChipLabel = (): string | false => {
+    if (facet.allLabel === false) return false;
+    return facet.allLabel === undefined ? translate("kumiko.list.filter.all") : tr(facet.allLabel);
+  };
+  return {
+    field: facet.field,
+    type: "select",
+    label: tr(facet.label),
+    ...((facet.display === "chips" || facet.display === "segment") && {
+      display: facet.display,
+      allLabel: allChipLabel(),
+    }),
+    ...(facet.optionTonesField !== undefined && { optionTonesField: facet.optionTonesField }),
+    options: facet.options.map((opt) => ({
+      value: opt.value,
+      label: tr(opt.label),
+      ...(opt.tone !== undefined && { tone: opt.tone }),
+    })),
+  };
+}
+
+function booleanFacetSpec(
+  facet: FacetOfType<"boolean">,
+  tr: (label: string) => string,
+): ResolvedFacetSpec {
+  return {
+    field: facet.field,
+    type: "boolean",
+    label: tr(facet.label),
+    options: [
+      { value: "true", label: tr(facet.trueLabel) },
+      { value: "false", label: tr(facet.falseLabel) },
+    ],
+  };
+}
+
+function referenceFacetSpec(
+  facet: FacetOfType<"reference">,
+  tr: (label: string) => string,
+  featureName: string,
+): ResolvedFacetSpec {
+  const target = parseRefTarget(facet.entity, featureName);
+  return {
+    field: facet.field,
+    type: "reference",
+    label: tr(facet.label),
+    options: [],
+    reference: {
+      refEntity: target.entityName,
+      refFeature: target.featureName,
+      labelField: facet.labelField ?? "id",
+    },
+  };
 }
 
 // projectionList/relatedList adapter — neither has an entity/i18n convention
@@ -276,190 +332,9 @@ export function resolveProjectionFacetSpecs(
     const placement =
       facet.narrowPlacement !== undefined ? { narrowPlacement: facet.narrowPlacement } : {};
     if (facet.type === "select") {
-      return [
-        {
-          field: facet.field,
-          type: "select",
-          label: tr(facet.label),
-          ...placement,
-          ...(facet.display === "chips" || facet.display === "segment"
-            ? {
-                display: facet.display,
-                allLabel:
-                  facet.allLabel === false
-                    ? false
-                    : facet.allLabel === undefined
-                      ? translate("kumiko.list.filter.all")
-                      : tr(facet.allLabel),
-              }
-            : {}),
-          ...(facet.optionTonesField !== undefined && { optionTonesField: facet.optionTonesField }),
-          options: facet.options.map((opt) => ({
-            value: opt.value,
-            label: tr(opt.label),
-            ...(opt.tone !== undefined && { tone: opt.tone }),
-          })),
-        },
-      ];
+      return [{ ...selectFacetSpec(facet, translate, tr), ...placement }];
     }
-    if (facet.type === "boolean") {
-      return [
-        {
-          field: facet.field,
-          type: "boolean",
-          label: tr(facet.label),
-          ...placement,
-          options: [
-            { value: "true", label: tr(facet.trueLabel) },
-            { value: "false", label: tr(facet.falseLabel) },
-          ],
-        },
-      ];
-    }
-    const target = parseRefTarget(facet.entity, featureName);
-    return [
-      {
-        field: facet.field,
-        type: "reference",
-        label: tr(facet.label),
-        ...placement,
-        options: [],
-        reference: {
-          refEntity: target.entityName,
-          refFeature: target.featureName,
-          labelField: facet.labelField ?? "id",
-        },
-      },
-    ];
+    if (facet.type === "boolean") return [{ ...booleanFacetSpec(facet, tr), ...placement }];
+    return [{ ...referenceFacetSpec(facet, tr, featureName), ...placement }];
   });
-}
-
-// --- dateRange facet ---
-
-// A resolved dateRange facet. Kept out of ResolvedFacetSpec because it shares
-// nothing with the option-dropdown facets: no options, no `filters` entry —
-// the two bounds travel as named top-level query params.
-export type ResolvedDateRangeFacet = {
-  readonly field: string;
-  readonly label: string;
-  readonly fromParam: string;
-  readonly toParam: string;
-};
-
-export type DateRangeBound = "from" | "to";
-
-export type DateRangeValue = { readonly from: string; readonly to: string };
-
-export function resolveDateRangeFacets(
-  facets: readonly ListFacetSpec[] | undefined,
-  translate: Translate,
-): ResolvedDateRangeFacet[] {
-  if (facets === undefined) return [];
-  return facets.flatMap((facet): ResolvedDateRangeFacet[] =>
-    facet.type === "dateRange"
-      ? [
-          {
-            field: facet.field,
-            label: isFacetI18nKey(facet.label) ? translate(facet.label) : facet.label,
-            fromParam: facet.params.from,
-            toParam: facet.params.to,
-          },
-        ]
-      : [],
-  );
-}
-
-// The bounds live in the same `<screenId>.f.<key>` URL namespace the option
-// facets use, so setFilter's page-reset and clearFilters cover them for free.
-// buildFilterPayload drops them again: a dotted key resolves to no facet
-// type, which is its "unknown field" case.
-export function dateRangeUrlField(field: string, bound: DateRangeBound): string {
-  return `${field}.${bound}`;
-}
-
-export function readDateRange(
-  urlFilters: Readonly<Record<string, readonly string[]>>,
-  field: string,
-): DateRangeValue {
-  return {
-    from: urlFilters[dateRangeUrlField(field, "from")]?.[0] ?? "",
-    to: urlFilters[dateRangeUrlField(field, "to")]?.[0] ?? "",
-  };
-}
-
-// Keeps from <= to by pushing the opposite bound along, so an inverted range
-// can't reach the server and trip a handler's `from <= to` refine (a 422 the
-// user would see as a broken list, not as a correction).
-export function clampDateRange(
-  current: DateRangeValue,
-  bound: DateRangeBound,
-  value: string,
-): DateRangeValue {
-  if (bound === "from") {
-    const to = current.to !== "" && value !== "" && value > current.to ? value : current.to;
-    return { from: value, to };
-  }
-  const from = current.from !== "" && value !== "" && value < current.from ? value : current.from;
-  return { from, to: value };
-}
-
-// A calendar date covers a whole day in the viewer's zone: "from the 14th"
-// starts at that day's first instant, "to the 14th" includes everything up to
-// its last. Going through the next day's start keeps both ends right across a
-// DST boundary, where the day is not 24h long.
-function parsePlainDate(date: string): Temporal.PlainDate | null {
-  try {
-    return Temporal.PlainDate.from(date);
-  } catch {
-    return null;
-  }
-}
-
-function dayBoundInstant(date: string, bound: DateRangeBound, timeZone: string): string | null {
-  // Half-typed or hand-crafted URL value — drop the bound rather than send
-  // something the handler's ISO-datetime schema would reject.
-  const plainDate = parsePlainDate(date);
-  if (plainDate === null) return null;
-  const start = plainDate.toZonedDateTime(timeZone).toInstant();
-  return bound === "from"
-    ? start.toString()
-    : plainDate
-        .add({ days: 1 })
-        .toZonedDateTime(timeZone)
-        .toInstant()
-        .subtract({
-          nanoseconds: 1,
-        })
-        .toString();
-}
-
-// A shared or hand-built URL can carry from > to; the handler's `from <= to`
-// refine would answer 422, so the bounds are put in order before conversion.
-function swapInvertedRange(range: DateRangeValue): DateRangeValue {
-  // Comparing raw strings would swap a valid bound against garbage and flip the filter's meaning.
-  const from = parsePlainDate(range.from);
-  const to = parsePlainDate(range.to);
-  const inverted = from !== null && to !== null && Temporal.PlainDate.compare(from, to) > 0;
-  return inverted ? { from: range.to, to: range.from } : range;
-}
-
-export function buildDateRangePayload(
-  specs: readonly ResolvedDateRangeFacet[],
-  urlFilters: Readonly<Record<string, readonly string[]>>,
-  timeZone: string,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const spec of specs) {
-    const range = swapInvertedRange(readDateRange(urlFilters, spec.field));
-    for (const [bound, param] of [
-      ["from", spec.fromParam],
-      ["to", spec.toParam],
-    ] as const) {
-      const value = range[bound];
-      if (value === "") continue;
-      const instant = dayBoundInstant(value, bound, timeZone);
-      if (instant !== null) out[param] = instant;
-    }
-  }
-  return out;
 }

@@ -5,7 +5,7 @@ import { useCallback, useMemo } from "react";
 import type { DataTableRangeBound, DataTableRangeFacet } from "../data-table-aggregate-types.ts";
 import { fieldLabelKey, type Translate } from "../headless/index.ts";
 import type { ListUrlStateApi } from "../hooks/use-list-url-state.ts";
-import { useTenantCurrency } from "./entity-edit-prefill.ts";
+import { useTenantCurrency } from "./money-currency.ts";
 
 const RANGE_FIELD_TYPES: ReadonlySet<string> = new Set(["number", "decimal", "money", "bigInt"]);
 

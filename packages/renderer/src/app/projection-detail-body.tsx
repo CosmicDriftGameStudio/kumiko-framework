@@ -73,6 +73,22 @@ export const renderDetailInDrawer: DrawerDetailRenderer = ({
   </DrawerDetailScope>
 );
 
+function useDetailActionError(reloadDetailData: () => Promise<boolean>) {
+  // Header actions render outside RenderEdit, so the detail itself owns the
+  // state that surfaces their failures.
+  const [actionError, setActionError] = useState<ErrorNotice | null>(null);
+  // Every successful write of this detail reloads it (footer and header actions, related-list row
+  // actions and inline cell edits through reloadHost), so the reload is where a stale failure goes.
+  const reloadDetailForSections = useCallback(async (): Promise<boolean> => {
+    setActionError(null);
+    return reloadDetailData();
+  }, [reloadDetailData]);
+  const reloadDetail = useCallback(async (): Promise<void> => {
+    await reloadDetailForSections();
+  }, [reloadDetailForSections]);
+  return { actionError, setActionError, reloadDetailForSections, reloadDetail };
+}
+
 // Projection detail body: read-only single-row inspector over an explicit
 // query instead of an entity (see projection-detail-shim.ts for the debt
 // doc). Fetches itself via `screen.query` + `idParam` (like
@@ -131,19 +147,8 @@ export function ProjectionDetailBody({
     reloadDetail: reloadDetailData,
   } = useProjectionDetailData({ screen, nav, effectiveEntityId });
 
-  // Header actions render directly via RenderEditActionButton
-  // headerActions moved out of RenderEdit's footer — this component owns
-  // the failure-surfacing state RenderEdit used to own for them.
-  const [actionError, setActionError] = useState<ErrorNotice | null>(null);
-  // Every successful write of this detail reloads it (footer and header actions, related-list row
-  // actions and inline cell edits through reloadHost), so the reload is where a stale failure goes.
-  const reloadDetailForSections = useCallback(async (): Promise<boolean> => {
-    setActionError(null);
-    return reloadDetailData();
-  }, [reloadDetailData]);
-  const reloadDetail = useCallback(async (): Promise<void> => {
-    await reloadDetailForSections();
-  }, [reloadDetailForSections]);
+  const { actionError, setActionError, reloadDetailForSections, reloadDetail } =
+    useDetailActionError(reloadDetailData);
 
   const appFeatures = useAppFeatures();
   const userRoles = useUserRoles();
@@ -264,6 +269,12 @@ export function ProjectionDetailBody({
     }),
   };
   const fullPageFooter = footerSection !== undefined && !scrollContentOnly;
+  const bodyPaneClassName = fullPageFooter
+    ? "min-h-0 flex-1"
+    : paneClassName(scrollContentOnly, "min-h-0 flex-1 overflow-y-auto", inPlaceForm);
+  // The in-place form replaces the drawer for its action.
+  const hostedDrawer =
+    inPlaceForm === undefined ? drawer : { ...drawer, drawerAction: null, drawerScreen: undefined };
   const regionPieces = deriveDetailRegionPieces(regionModel);
   const editLayout = detailEditLayoutProps({
     screen,
@@ -271,6 +282,9 @@ export function ProjectionDetailBody({
     activeSections,
     translate: effectiveTranslate,
   });
+  const showsHeaderRegion =
+    !flatHeader &&
+    (hasHeaderRegion(screen, hasHeaderCard, hasTabs) || aboveTabsStepLists.length > 0);
   const renderHeaderContent = (headerSlot: ReactNode | undefined): ReactNode =>
     renderDetailHeaderContent(regionModel, regionPieces, headerSlot);
   return (
@@ -296,13 +310,7 @@ export function ProjectionDetailBody({
         )}
         <FooterColumn enabled={fullPageFooter}>
           {/* Hidden, not unmounted, while the form is shown: an unsent footer note must survive it. */}
-          <PaneWrap
-            className={
-              fullPageFooter
-                ? "min-h-0 flex-1"
-                : paneClassName(scrollContentOnly, "min-h-0 flex-1 overflow-y-auto", inPlaceForm)
-            }
-          >
+          <PaneWrap className={bodyPaneClassName}>
             {refetchErrorBanner}
             <FlushDrawerBodyProvider value={flatHeader}>
               <RenderEdit
@@ -324,11 +332,7 @@ export function ProjectionDetailBody({
                 {...(hasTabs && activeSection !== undefined && { activeTabId: activeSection.id })}
                 {...editLayout}
                 {...detailStepsInTabProps(regionModel)}
-                {...(!flatHeader &&
-                  (hasHeaderRegion(screen, hasHeaderCard, hasTabs) ||
-                    aboveTabsStepLists.length > 0) && {
-                    headerRegion: renderHeaderContent,
-                  })}
+                {...(showsHeaderRegion && { headerRegion: renderHeaderContent })}
                 {...(footerActions !== undefined &&
                   footerActions.length > 0 && { actions: footerActions })}
                 buildSectionActions={buildSectionActions}
@@ -355,10 +359,7 @@ export function ProjectionDetailBody({
           schema,
           translate,
           userRoles,
-          drawer:
-            inPlaceForm === undefined
-              ? drawer
-              : { ...drawer, drawerAction: null, drawerScreen: undefined },
+          drawer: hostedDrawer,
           refreshRows: reloadAfterDrawer,
           renderDetail: renderDetailInDrawer,
         })}

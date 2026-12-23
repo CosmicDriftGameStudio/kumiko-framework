@@ -1,15 +1,10 @@
-import type {
-  ConfigCascade,
-  ConfigCascadeLevel,
-  ConfigScope,
-} from "@cosmicdrift/kumiko-framework/engine";
+import type { ConfigCascade } from "@cosmicdrift/kumiko-framework/engine";
 import type {
   ConfigEditAction,
   ConfigEditScreenDefinition,
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ComponentProps, type ReactNode, useCallback, useMemo, useRef } from "react";
 import {
   QueryOptionLabel,
@@ -20,7 +15,6 @@ import type { RenderEditControls } from "../components/render-edit-types.ts";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import type {
   Command,
-  DispatcherError,
   FormSnapshot,
   FormValues,
   SubmitResult,
@@ -45,10 +39,20 @@ import {
   synthesizeConfigEditEntity,
   synthesizeConfigEditScreen,
 } from "./config-edit-shim.ts";
+import {
+  buildConfigEditInitialValues,
+  CONFIG_SCOPE_SOURCE,
+  type ConfigValueResponse,
+  configChangeCommand,
+  configResetCommand,
+  configResetFormValue,
+  mapFailedConfigCommandIssuesToField,
+  secretScopePayloadFor,
+} from "./config-edit-values.ts";
 import { configEditWithoutSecretFields } from "./config-edit-without-secret-fields.ts";
-import { buildInitialValues, literalCurrencyOverrides } from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { layoutEditFields } from "./layout-fields.ts";
+import { literalCurrencyOverrides } from "./money-currency.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { QueryErrorBanner, QueryLoadingBanner } from "./query-state-banners.tsx";
 import { ScreenStateFrame } from "./screen-state-frame.tsx";
@@ -66,98 +70,8 @@ import { ScreenStateFrame } from "./screen-state-frame.tsx";
 // screen so RenderEdit can be reused; layout/field rendering/banner/submit
 // button state are identical to entityEdit. The only difference is the
 // customSubmit that orchestrates several config:write:set calls.
-//
-// Since config-seeding the response also contains `source` (e.g.
-// "system-row") for the ConfigSourceBadge. The type is kept local because
-// it is only relevant here, no separate export needed.
-type ConfigValueResponse = Readonly<
-  Record<string, { value: string | number | boolean | undefined; scope: string; source: string }>
->;
-
-// A money-typed config-edit field renders through RenderField's entityEdit
-// `{amount, currency}` payload shape (render-field.tsx), but
-// `ConfigKeyType` (write-helpers.ts validateType) only ever knows
-// number/boolean/text/select — a config value is always a bare scalar.
-// Unwrap back to the amount before it hits config:write:set.
-function unwrapMoneyValue(value: unknown): unknown {
-  if (typeof value === "object" && value !== null && "amount" in value) {
-    const amount = value.amount;
-    if (typeof amount === "number") return amount;
-  }
-  return value;
-}
-
-const CONFIG_SCOPE_SOURCE = {
-  user: "user-row",
-  tenant: "tenant-row",
-  system: "system-row",
-} as const satisfies Record<ConfigScope, ConfigCascadeLevel["source"]>;
-
-function isWriteOnlyTextField(
-  fieldDef: ConfigEditScreenDefinition["fields"][string] | undefined,
-): boolean {
-  return fieldDef?.type === "text" && fieldDef.writeOnly === true;
-}
-
-function hasStoredValue(stored: unknown): boolean {
-  return stored !== undefined && stored !== null && stored !== "";
-}
-
-const CONFIG_WRITE_ISSUE_PATH = "value";
-
-// write-helpers report every issue at `value`; in a batch that path is
-// meaningless to the form, so point it at the field whose command failed.
-function mapFailedConfigCommandIssuesToField(
-  error: DispatcherError,
-  failedIndex: number,
-  commandFieldNames: readonly string[],
-): DispatcherError {
-  const fieldName = commandFieldNames[failedIndex];
-  const fields = error.details?.fields;
-  if (fieldName === undefined || fields === undefined) return error;
-  return {
-    ...error,
-    details: {
-      ...error.details,
-      fields: fields.map((issue) => {
-        if (issue.path === CONFIG_WRITE_ISSUE_PATH) return { ...issue, path: fieldName };
-        if (issue.path.startsWith(`${CONFIG_WRITE_ISSUE_PATH}.`)) {
-          return {
-            ...issue,
-            path: `${fieldName}${issue.path.slice(CONFIG_WRITE_ISSUE_PATH.length)}`,
-          };
-        }
-        return issue;
-      }),
-    },
-  };
-}
-
-// A money field without a declared default starts empty too (buildInitialValues
-// maps it to 0, which a save would persist as a deliberate "0" override); numbers
-// are handled there, except a required one, which config fields never are.
-function buildConfigEditDefaults(
-  fields: ConfigEditScreenDefinition["fields"],
-): Record<string, unknown> {
-  const defaults = buildInitialValues(fields) as Record<string, unknown>; // @cast-boundary render-helper
-  for (const [shortName, fieldDef] of Object.entries(fields)) {
-    const { type, default: fieldDefault } = fieldDef as { type?: string; default?: unknown }; // @cast-boundary schema-walk
-    if ((type === "number" || type === "money") && fieldDefault === undefined) {
-      defaults[shortName] = undefined;
-    }
-  }
-  return defaults;
-}
 
 type StoredSecretRow = { readonly key: string };
-
-// Stable identities: the payload is a useQuery key.
-const SYSTEM_SECRET_SCOPE = { scope: "system" } as const;
-const NO_SECRET_SCOPE = {} as const;
-
-function secretScopePayloadFor(scope: string): typeof SYSTEM_SECRET_SCOPE | typeof NO_SECRET_SCOPE {
-  return scope === "system" ? SYSTEM_SECRET_SCOPE : NO_SECRET_SCOPE;
-}
 
 function actionRowsAfterField(
   actions: readonly ConfigEditAction[] | undefined,
@@ -194,87 +108,6 @@ function hiddenLayoutFieldNames(
       .filter((spec) => spec.visible !== undefined && !evalFieldCondition(spec.visible, values))
       .map((spec) => spec.field),
   );
-}
-
-function isEmptyNumericFormValue(value: unknown): boolean {
-  if (value === undefined || value === null || value === "") return true;
-  return typeof value === "number" && !Number.isFinite(value);
-}
-
-// Config values are string|number|boolean; the form state expects the field's native type.
-function configFormValue(fieldDef: unknown, stored: string | number | boolean): unknown {
-  const ftype = propertyOf(fieldDef, "type");
-  if (ftype === "number" || ftype === "money") {
-    return typeof stored === "number" ? stored : Number(stored);
-  }
-  if (ftype === "boolean") return typeof stored === "boolean" ? stored : stored === "true";
-  return typeof stored === "string" ? stored : String(stored);
-}
-
-// Same wire shape as a writeOnly config field: null removes, a string replaces.
-function secretChangeCommand(
-  secretKey: string,
-  value: unknown,
-  secretScopePayload: ReturnType<typeof secretScopePayloadFor>,
-): Command | undefined {
-  if (value === null) {
-    return { type: "secrets:write:delete", payload: { key: secretKey, ...secretScopePayload } };
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    return { type: "secrets:write:set", payload: { key: secretKey, value, ...secretScopePayload } };
-  }
-  return undefined;
-}
-
-// One changed form value to its write command; undefined when nothing has to be sent.
-function configChangeCommand({
-  shortName,
-  value,
-  screen,
-  secretKey,
-  secretScopePayload,
-}: {
-  shortName: string;
-  value: unknown;
-  screen: ConfigEditScreenDefinition;
-  secretKey: string | undefined;
-  secretScopePayload: ReturnType<typeof secretScopePayloadFor>;
-}): Command | undefined {
-  if (secretKey !== undefined) return secretChangeCommand(secretKey, value, secretScopePayload);
-  const qualified = screen.configKeys[shortName];
-  if (qualified === undefined) return undefined;
-  const fieldDef = screen.fields[shortName] as { type?: string; optionsQuery?: string } | undefined; // @cast-boundary schema-walk
-  const ftype = fieldDef?.type;
-  const reset: Command = {
-    type: "config:write:reset",
-    payload: { key: qualified, scope: screen.scope },
-  };
-  if (isWriteOnlyTextField(screen.fields[shortName])) {
-    // true (untouched/undone) and "" mean keep the stored secret; null removes it.
-    if (value === null) return reset;
-    if (typeof value === "string" && value !== "") {
-      return {
-        type: "config:write:set",
-        payload: { key: qualified, value, scope: screen.scope },
-      };
-    }
-    return undefined;
-  }
-  // A query-backed select is cleared to "" when its dependent value became
-  // invalid. config:write:set would store that as an empty override (the
-  // badge shows "Mandant" with no value); reset falls back to the inherited
-  // value. set can't do it: deleting the row is irreversible, reset is
-  // the high-risk handler.
-  if (ftype === "select" && fieldDef?.optionsQuery !== undefined && value === "") return reset;
-  // Cleared number/money: drop this scope's override instead of storing an empty value.
-  const storedValue = ftype === "money" ? unwrapMoneyValue(value) : value;
-  if ((ftype === "number" || ftype === "money") && isEmptyNumericFormValue(storedValue)) {
-    return reset;
-  }
-  return {
-    type: "config:write:set",
-    payload: { key: qualified, value: storedValue, scope: screen.scope },
-  };
 }
 
 export function ConfigEditBody({
@@ -332,45 +165,17 @@ export function ConfigEditBody({
       : synthesized;
   }, [screen]);
 
-  // Initial values: per field name, fetch the value from `values[qualifiedKey]`.
-  // If the key is missing on the server (= never set), we use the field
-  // default (createTextField/createNumberField/...).
-  // String-coerce only for text fields; other types should already be the
-  // native type in the response.
   const initial = useMemo<FormValues | null>(() => {
     if (valuesQuery.data === null) return null;
     if (secretKeys !== undefined && secretsQuery.data === null) return null;
-    const storedSecretKeys = new Set((secretsQuery.data ?? []).map((row) => row.key));
-    const out: Record<string, unknown> = {};
-    const defaults = buildConfigEditDefaults(screen.fields);
-    for (const [shortName, fieldDef] of Object.entries(screen.fields)) {
-      const secretKey = secretKeys?.[shortName];
-      if (secretKey !== undefined) {
-        out[shortName] = storedSecretKeys.has(secretKey) ? true : null;
-        continue;
-      }
-      const qualified = screen.configKeys[shortName];
-      if (qualified === undefined) {
-        // The author declared a field without a mapping: take the default.
-        // The boot validator pins this, it should never hit at runtime.
-        out[shortName] = defaults[shortName];
-        continue;
-      }
-      const stored = valuesQuery.data[qualified]?.value;
-      // The read carries a mask (or nothing); only whether a value exists is
-      // meaningful, so the field gets the writeOnly wire shape true / null.
-      // The read is the effective value: an inherited one is not "set" on this
-      // scope, and a reset here would remove nothing.
-      if (isWriteOnlyTextField(fieldDef)) {
-        const ownedByThisScope =
-          valuesQuery.data[qualified]?.source === CONFIG_SCOPE_SOURCE[screen.scope];
-        out[shortName] = ownedByThisScope && hasStoredValue(stored) ? true : null;
-        continue;
-      }
-      out[shortName] =
-        stored === undefined ? defaults[shortName] : configFormValue(fieldDef, stored);
-    }
-    return out;
+    return buildConfigEditInitialValues({
+      fields: screen.fields,
+      configKeys: screen.configKeys,
+      scope: screen.scope,
+      secretKeys,
+      values: valuesQuery.data,
+      secretRows: secretsQuery.data ?? [],
+    });
   }, [
     valuesQuery.data,
     secretsQuery.data,
@@ -416,30 +221,22 @@ export function ConfigEditBody({
   const pendingResetsRef = useRef(new Map<string, unknown>());
   const markReset = (fieldName: string): void => {
     const levels = cascades[fieldName]?.levels ?? [];
-    const activeIndex = levels.findIndex((level) => level.isActive);
-    const inheritedValue = levels.slice(activeIndex + 1).find((level) => level.hasValue)?.value;
-    const fieldDef = screen.fields[fieldName];
-    const formValue = isWriteOnlyTextField(fieldDef)
-      ? null
-      : inheritedValue === undefined
-        ? buildConfigEditDefaults(screen.fields)[fieldName]
-        : configFormValue(fieldDef, inheritedValue);
+    const formValue = configResetFormValue(screen.fields, fieldName, levels);
     formControlsRef.current?.patch({ [fieldName]: formValue });
     const qualified = screen.configKeys[fieldName];
     // An override equal to the inherited value leaves the form unchanged, so Save would never
     // send a staged reset; nothing visible changes either, so writing it now hides no edit.
     if (qualified !== undefined && Object.is(initial?.[fieldName], formValue)) {
-      void dispatcher
-        .write("config:write:reset", { key: qualified, scope: screen.scope })
-        .then((result) => {
-          if (!result.isSuccess) {
-            formControlsRef.current?.showSubmitError(
-              mapFailedConfigCommandIssuesToField(result.error, 0, [fieldName]),
-            );
-            return;
-          }
-          return cascadeQuery.refetch?.();
-        });
+      const reset = configResetCommand(qualified, screen.scope);
+      void dispatcher.write(reset.type, reset.payload).then((result) => {
+        if (!result.isSuccess) {
+          formControlsRef.current?.showSubmitError(
+            mapFailedConfigCommandIssuesToField(result.error, 0, [fieldName]),
+          );
+          return;
+        }
+        return cascadeQuery.refetch?.();
+      });
       return;
     }
     pendingResetsRef.current.set(fieldName, formValue);
@@ -447,52 +244,36 @@ export function ConfigEditBody({
 
   const customSubmit = useCallback(
     async (snapshot: FormSnapshot<FormValues>): Promise<SubmitResult<unknown>> => {
-      const commands: Command[] = [];
-      const commandFieldNames: string[] = [];
-      const hiddenFieldNames = hiddenLayoutFieldNames(synthScreen, snapshot.values);
       const pendingResets = pendingResetsRef.current;
+      const commands: Command[] = [];
+      const fieldNames: string[] = [];
+      const hiddenFieldNames = hiddenLayoutFieldNames(synthScreen, snapshot.values);
       for (const [shortName, value] of Object.entries(snapshot.changes)) {
         if (hiddenFieldNames.has(shortName)) continue;
         const qualified = screen.configKeys[shortName];
-        if (
+        const stagedReset =
           qualified !== undefined &&
           pendingResets.has(shortName) &&
-          Object.is(pendingResets.get(shortName), value)
-        ) {
-          commandFieldNames.push(shortName);
-          commands.push({
-            type: "config:write:reset",
-            payload: { key: qualified, scope: screen.scope },
-          });
-          continue;
-        }
-        const command = configChangeCommand({
-          shortName,
-          value,
-          screen,
-          secretKey: secretKeys?.[shortName],
-          secretScopePayload,
-        });
+          Object.is(pendingResets.get(shortName), value);
+        const command = stagedReset
+          ? configResetCommand(qualified, screen.scope)
+          : configChangeCommand({ shortName, value, screen, secretKey: secretKeys?.[shortName] });
         if (command === undefined) continue;
-        commandFieldNames.push(shortName);
+        fieldNames.push(shortName);
         commands.push(command);
       }
-      if (commands.length === 0) {
-        return { validationBlocked: false, isSuccess: true, data: undefined };
-      }
+      const saved = { validationBlocked: false, isSuccess: true, data: undefined } as const;
+      if (commands.length === 0) return saved;
       const result = await dispatcher.batch(commands);
-      if (result.isSuccess) pendingResets.clear();
       if (!result.isSuccess) {
+        const { error, failedIndex } = result;
         return {
           validationBlocked: false,
           isSuccess: false,
-          error: mapFailedConfigCommandIssuesToField(
-            result.error,
-            result.failedIndex,
-            commandFieldNames,
-          ),
+          error: mapFailedConfigCommandIssuesToField(error, failedIndex, fieldNames),
         };
       }
+      pendingResets.clear();
       // Refresh the cascade disclosure + mask values after the write, otherwise
       // the display stays stale until reload; same refetch calls as onReset.
       // allSettled: the write is already committed, a failed refetch (stale
@@ -503,7 +284,7 @@ export function ConfigEditBody({
         ...(secretKeys !== undefined ? [secretsQuery.refetch?.()] : []),
       ]);
       notify?.({ tone: "success", text: effectiveTranslate("kumiko.form.saved") });
-      return { validationBlocked: false, isSuccess: true, data: undefined };
+      return saved;
     },
     [
       notify,
@@ -515,7 +296,6 @@ export function ConfigEditBody({
       valuesQuery.refetch,
       cascadeQuery.refetch,
       secretsQuery.refetch,
-      secretScopePayload,
     ],
   );
 
@@ -557,8 +337,9 @@ export function ConfigEditBody({
     fieldName: string,
   ): ((value: string | number | boolean) => ReactNode) | undefined => {
     const fieldDef = screen.fields[fieldName];
-    // Same text the field shows for its own value; money is a bare minor amount in the field's declared literal
-    // currency. A tenant-sourced currency has no resolved value here, so it keeps the generic note.
+    // Same text the field shows for its own value; money is a bare minor amount in the field's
+    // declared literal currency. A tenant-sourced currency has no resolved value here, so it keeps
+    // the generic note.
     if (fieldDef?.type === "money") {
       const currency = literalCurrencyOverrides(screen.fields)[fieldName];
       if (currency === undefined) return undefined;

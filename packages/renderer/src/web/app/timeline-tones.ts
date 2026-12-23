@@ -1,6 +1,6 @@
 import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import { type StatusBadgeOptionTone, statusToneForOptionTone } from "../../status-tone.ts";
-import { toneDotClass } from "../primitives/data-table-cell.tsx";
+import { toneDotClass } from "../primitives/row-tone-classes.ts";
 import { TONE_PILL } from "../widgets/status-badge.tsx";
 
 function resolveTone(tone: SelectOptionTone | undefined): StatusBadgeOptionTone {

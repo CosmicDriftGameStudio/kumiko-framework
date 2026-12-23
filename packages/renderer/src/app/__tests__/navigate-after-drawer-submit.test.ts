@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { FeatureSchema, NavTarget } from "../../index.ts";
 import type { NavApi } from "../nav.tsx";
-import { navigateAfterDrawerSubmit } from "../screen-shared.tsx";
+import { navigateAfterDrawerSubmit } from "../redirect-navigation.ts";
 
 const detailScreen = {
   id: "order-detail",

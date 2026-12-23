@@ -9,7 +9,7 @@ import {
   clampDateRange,
   readDateRange,
   resolveDateRangeFacets,
-} from "./list-facets.ts";
+} from "./list-date-range-facets.ts";
 
 /** dateRange facets bypass `filters` entirely: their two bounds become the
  *  top-level query params the facet declares, resolved from a calendar date

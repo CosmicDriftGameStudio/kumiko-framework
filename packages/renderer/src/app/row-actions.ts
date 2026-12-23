@@ -14,12 +14,6 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { evalFieldCondition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { resolveActionIcon } from "@cosmicdrift/kumiko-types/action-icon";
-import type { IconKey } from "@cosmicdrift/kumiko-types/nav-icon";
-import type { RenderEditAction } from "../components/render-edit-types.ts";
-import {
-  FOOTER_WRITE_FORM_DIRTY_KEY,
-  type WriteFormRegistry,
-} from "../components/write-form-registry.ts";
 import { rendererError, rendererWarn } from "../dev-console.ts";
 import type { Dispatcher, ListRowViewModel, Translate } from "../headless/index.ts";
 import { listFilterSearchParams } from "../hooks/use-list-url-state.ts";
@@ -66,25 +60,23 @@ export function isWriteHandlerRowAction(action: ListRowAction): action is RowAct
   return action.kind === "writeHandler" || action.kind === undefined;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+function isPlainDataObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
   const proto: object | null = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
 
+// Structured field values such as money `{amount, currency}` must survive the URL round-trip as
+// JSON; Date & other class instances stay String().
+function navParamText(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return Array.isArray(value) || isPlainDataObject(value) ? JSON.stringify(value) : String(value);
+}
+
 export function stringifyNavParams(params: Record<string, unknown>): Record<string, string | null> {
-  const out: Record<string, string | null> = {};
-  for (const [k, v] of Object.entries(params)) {
-    // Structured field values such as money `{amount, currency}` must survive
-    // the URL round-trip as JSON; Date & other class instances stay String().
-    out[k] =
-      v === null || v === undefined
-        ? null
-        : Array.isArray(v) || isPlainObject(v)
-          ? JSON.stringify(v)
-          : String(v);
-  }
-  return out;
+  return Object.fromEntries(
+    Object.entries(params).map(([name, value]) => [name, navParamText(value)]),
+  );
 }
 
 // Only a screen target has a list to filter; the facet key is namespaced by the target's short screen id.
@@ -128,6 +120,29 @@ export async function refetchAfterWrite(refetch: () => Promise<unknown>): Promis
   });
 }
 
+function entityIdFrom(
+  action: RowActionNavigate,
+  values: Readonly<Record<string, unknown>>,
+): string | undefined {
+  return action.entityId === undefined ? undefined : String(values[action.entityId] ?? "");
+}
+
+export function screenTargetWithId(screenId: string, entityId: string | undefined): ScreenTarget {
+  return { screenId, ...(entityId !== undefined && entityId !== "" && { entityId }) };
+}
+
+function rowNavigateTarget(
+  action: RowActionNavigate,
+  values: Readonly<Record<string, unknown>>,
+): Parameters<typeof navigateWithReturnTo>[1] | undefined {
+  if (action.entity !== undefined) {
+    const id = entityIdFrom(action, values) ?? "";
+    return id === "" ? undefined : { entity: action.entity, id };
+  }
+  if (action.screen === undefined) return undefined;
+  return screenTargetWithId(action.screen, entityIdFrom(action, values));
+}
+
 // Navigate execution for query-driven rows (projectionList, and relatedList
 // — both have no guaranteed "id" field, unlike entityList's rows which back
 // a real entity). No same-entity row["id"] fallback (see EntityListBody's
@@ -140,24 +155,10 @@ export function runProjectionRowNavigate(
   row: ListRowViewModel,
   host: ReturnHost | undefined,
 ): void {
-  if (action.entity !== undefined) {
-    const id = action.entityId !== undefined ? String(row.values[action.entityId] ?? "") : "";
-    // skip: no entityId column on this row — nothing to navigate to.
-    if (id === "") return;
-    const params = navigateActionSearchParams(action, row.values);
-    navigateWithReturnTo(nav, { entity: action.entity, id }, host, params);
-  } else if (action.screen !== undefined) {
-    const entityId =
-      action.entityId !== undefined ? String(row.values[action.entityId] ?? "") : undefined;
-    const target: ScreenTarget = {
-      screenId: action.screen,
-      ...(entityId !== undefined && entityId !== "" && { entityId }),
-    };
-    const params = navigateActionSearchParams(action, row.values);
-    navigateWithReturnTo(nav, target, host, params);
-  }
-  // skip: neither entity nor screen set — the boot-validator rejects this
-  // shape (resolveRowActionNavigateTarget), so this only guards types.
+  const target = rowNavigateTarget(action, row.values);
+  // skip: no entityId column on this row, or neither entity nor screen set (the boot-validator rejects that shape).
+  if (target === undefined) return;
+  navigateWithReturnTo(nav, target, host, navigateActionSearchParams(action, row.values));
 }
 
 function rowParamText(value: unknown): string {
@@ -210,7 +211,10 @@ export function rowDisabledPredicate(
   };
 }
 
-function typeToConfirmText(spec: TypeToConfirm, values: Readonly<Record<string, unknown>>): string {
+export function typeToConfirmText(
+  spec: TypeToConfirm,
+  values: Readonly<Record<string, unknown>>,
+): string {
   return "field" in spec ? String(values[spec.field] ?? "") : spec.value;
 }
 
@@ -229,20 +233,6 @@ export function rowActivePredicate(active: RowActionActive | undefined): {
   return {
     isActive: (row: ListRowViewModel) => evalFieldCondition(active.when, row.values),
     ...(active.style !== undefined && { activeStyle: active.style }),
-  };
-}
-
-function recordActionDisabled(
-  action: RowAction | RowActionDownload,
-  record: Readonly<Record<string, unknown>>,
-  translate: Translate,
-): { readonly disabled?: true; readonly disabledReason?: string } {
-  if (action.disabled === undefined || !evalFieldCondition(action.disabled, record)) return {};
-  return {
-    disabled: true,
-    ...(action.disabledReason !== undefined && {
-      disabledReason: resolveRowText(action.disabledReason, translate, record),
-    }),
   };
 }
 
@@ -282,7 +272,7 @@ function buildNavigateRowAction(
   };
 }
 
-type OpenDrawer = (
+export type OpenDrawer = (
   action: RowActionDrawer,
   initialValues: Readonly<Record<string, unknown>> | undefined,
   recordId?: string,
@@ -298,7 +288,7 @@ export function headingValuesFrom(
   return Object.fromEntries(headingFields.map((field) => [field, values[field] ?? ""]));
 }
 
-function headingValuesOf(
+export function headingValuesOf(
   action: RowActionDrawer,
   values: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> | undefined {
@@ -379,17 +369,24 @@ function mergeDefaultEditAction(
     : (rowActions ?? []);
 }
 
+export function actionPayload(
+  extractor: RowFieldExtractor | undefined,
+  values: Readonly<Record<string, unknown>>,
+  defaultId: unknown,
+): Readonly<Record<string, unknown>> {
+  return extractor !== undefined ? evalRowExtractor(extractor, values) : { id: defaultId };
+}
+
 /** The one server write of a writeHandler row action for one row. */
 export function writeRowAction(
   action: RowActionWriteHandler,
   row: ListRowViewModel,
   dispatcher: Dispatcher,
 ): ReturnType<Dispatcher["write"]> {
-  const payload =
-    action.payload !== undefined
-      ? evalRowExtractor(action.payload, row.values)
-      : { id: row.values["id"] };
-  return dispatcher.write(action.handler, payload);
+  return dispatcher.write(
+    action.handler,
+    actionPayload(action.payload, row.values, row.values["id"]),
+  );
 }
 
 function confirmableRowAction(
@@ -441,16 +438,6 @@ export function buildWriteHandlerRowAction(
   };
 }
 
-function clientActionPayload(
-  action: RowActionClientAction,
-  values: Readonly<Record<string, unknown>>,
-  defaultId: unknown,
-): Readonly<Record<string, unknown>> {
-  return action.payload !== undefined
-    ? evalRowExtractor(action.payload, values)
-    : { id: defaultId };
-}
-
 export function buildClientActionRowAction(
   action: RowActionClientAction,
   translate: Translate,
@@ -462,7 +449,7 @@ export function buildClientActionRowAction(
     onTrigger: async (row: ListRowViewModel) => {
       const succeeded = await runClientAction({
         action,
-        payload: clientActionPayload(action, row.values, row.values["id"]),
+        payload: actionPayload(action.payload, row.values, row.values["id"]),
         runtime,
         translate,
       });
@@ -502,13 +489,7 @@ export function buildDownloadRowAction(
   };
 }
 
-// Builds the DataTable-ready row-action set for a query-driven row source
-// (projectionList, relatedList) — navigate dispatches through
-// runProjectionRowNavigate, writeHandler dispatches through the shared
-// Dispatcher and refetches `refetch` on success. Single implementation so
-// projectionList's rowActions and a projectionDetail relatedList section's
-// rowActions can't drift apart (fw editable-detail-screens).
-export function buildProjectionRowActions(options: {
+type ProjectionRowActionsOptions = {
   readonly rowActions: readonly ListRowAction[] | undefined;
   /** Saves a download row action's file; without it (native) download actions are dropped. */
   readonly downloadUrl?: UrlDownloader;
@@ -519,411 +500,51 @@ export function buildProjectionRowActions(options: {
   /** Opens the drawer-kind action's target actionForm, prefilled from the
    *  clicked row. Omitted callers (e.g. RelatedListSection embedded directly
    *  without onOpenDrawer) drop drawer actions and get a dev warning —
-   *  mirrors the `dispatcher === undefined` skip below for writeHandler. */
+   *  mirrors the `dispatcher === undefined` skip for writeHandler. */
   readonly openDrawer?: OpenDrawer;
   /** Prepended unless a declared action already has id "edit" — declared wins. */
   readonly defaultEditRowAction?: RowActionNavigate;
   readonly host: ReturnHost | undefined;
   readonly clientActions?: ClientActionRuntime;
-}): readonly DataTableRowAction[] | undefined {
-  const {
-    rowActions,
-    translate,
-    dispatcher,
-    nav,
-    refetch,
-    openDrawer,
-    defaultEditRowAction,
-    host,
-    clientActions,
-    downloadUrl,
-  } = options;
-  const effectiveActions = mergeDefaultEditAction(rowActions, defaultEditRowAction);
-  if (effectiveActions.length === 0) return undefined;
-  const out: DataTableRowAction[] = [];
-  for (const action of effectiveActions) {
-    if (action.kind === "navigate") {
-      out.push(buildNavigateRowAction(action, translate, nav, host));
-      continue;
-    }
-    if (action.kind === "drawer") {
-      if (openDrawer === undefined) {
-        warnDrawerActionDropped("rowAction", action.id);
-        continue;
-      }
-      out.push(buildDrawerRowAction(action, translate, openDrawer));
-      continue;
-    }
-    if (action.kind === "clientAction") {
-      out.push(buildClientActionRowAction(action, translate, clientActions, refetch));
-      continue;
-    }
-    if (action.kind === "download") {
-      if (dispatcher !== undefined && downloadUrl !== undefined) {
-        out.push(buildDownloadRowAction(action, translate, dispatcher, downloadUrl));
-      }
-      continue;
-    }
-    // writeHandler (default-kind) — a swallowed failure result must become a
-    // thrown error (fw prod-bug 2026-06-07), same as every other write path.
-    if (dispatcher === undefined) continue;
-    out.push(
-      buildWriteHandlerRowAction(action, translate, refetch, dispatcher, clientActions?.notify),
-    );
-  }
-  return out.length > 0 ? out : undefined;
-}
-
-export type DiscardChanges = {
-  readonly confirm: string;
-  readonly confirmLabel: string;
 };
 
-function recordActionBase(
-  action: RowAction,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-) {
-  return {
-    id: action.id,
-    label: resolveRowText(action.label, options.translate, options.record),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    ...(actionIcon !== undefined && { icon: actionIcon }),
-  };
-}
-
-function buildNavigateRecordAction(
-  action: RowActionNavigate,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction | undefined {
-  const { record, nav, host } = options;
-  const { entity, screen } = action;
-  const ownEntityId =
-    action.entityId !== undefined ? String(record[action.entityId] ?? "") : undefined;
-  const base = () => ({
-    ...recordActionBase(action, options, actionIcon),
-    confirmRequired: false,
-  });
-  const navigateTo = (target: Parameters<typeof navigateWithReturnTo>[1]): void =>
-    navigateWithReturnTo(nav, target, host, navigateActionSearchParams(action, record));
-  if (entity !== undefined) {
-    const id = ownEntityId ?? "";
-    return {
-      ...base(),
-      onPress: () => {
-        // No entityId on record (id === "") → nothing to navigate to.
-        if (id !== "") navigateTo({ entity, id });
-      },
-    };
+function buildProjectionRowAction(
+  action: ListRowAction,
+  options: ProjectionRowActionsOptions,
+): DataTableRowAction | undefined {
+  const { translate, dispatcher, refetch, openDrawer, clientActions, downloadUrl } = options;
+  if (action.kind === "navigate") {
+    return buildNavigateRowAction(action, translate, options.nav, options.host);
   }
-  if (screen === undefined) return undefined;
-  const fallback = options.sameEntityScreenId?.(screen) ?? options.defaultScreenTargetEntityId;
-  const navEntityId = ownEntityId ?? fallback;
-  return {
-    ...base(),
-    onPress: () =>
-      navigateTo({
-        screenId: screen,
-        ...(navEntityId !== undefined && navEntityId !== "" && { entityId: navEntityId }),
-      }),
-  };
-}
-
-// The action's own confirm text stays first; the discard hint follows after a
-// blank line so both show in the single confirm dialog.
-function withDiscardHint(
-  ownConfirm: string | undefined,
-  discardChanges: DiscardChanges | undefined,
-): string | undefined {
-  if (discardChanges === undefined) return ownConfirm;
-  return ownConfirm === undefined
-    ? discardChanges.confirm
-    : `${ownConfirm}\n\n${discardChanges.confirm}`;
-}
-
-function buildDrawerRecordAction(
-  action: RowActionDrawer,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction {
-  const { record, writeForms, dirtyWriteForms } = options;
-  const openDrawer: OpenDrawer = options.openDrawer;
-  const takesFooterValues = options.footerActionIds?.has(action.id) === true;
-  // The opened form carries the footer's typed input, so only other unsent input is at risk.
-  const discardChanges =
-    takesFooterValues &&
-    [...(dirtyWriteForms ?? [])].every((formKey) => formKey === FOOTER_WRITE_FORM_DIRTY_KEY)
-      ? undefined
-      : options.discardChanges;
-  return {
-    ...recordActionBase(action, options, actionIcon),
-    confirmRequired: false,
-    ...(discardChanges !== undefined && {
-      confirm: discardChanges.confirm,
-      confirmLabel: discardChanges.confirmLabel,
-    }),
-    onPress: () => {
-      const ownValues =
-        action.params !== undefined ? evalRowExtractor(action.params, record) : undefined;
-      const footerForm = takesFooterValues ? writeForms?.get(action.id) : undefined;
-      const initialValues =
-        footerForm === undefined ? ownValues : { ...ownValues, ...footerForm.getValues() };
-      openDrawer(action, initialValues, undefined, headingValuesOf(action, record));
-    },
-  };
-}
-
-function confirmablePressAction(
-  action: RowActionClientAction | RowActionWriteHandler,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-  discardChanges: DiscardChanges | undefined,
-) {
-  const { record, translate } = options;
-  const confirm = withDiscardHint(
-    action.confirm !== undefined ? resolveRowText(action.confirm, translate, record) : undefined,
-    discardChanges,
-  );
-  // The discard label wins: the action then also throws away the unsaved input.
-  const confirmLabel =
-    discardChanges?.confirmLabel ??
-    (action.confirmLabel !== undefined ? translate(action.confirmLabel) : undefined);
-  return {
-    ...recordActionBase(action, options, actionIcon),
-    ...(confirm !== undefined && { confirm }),
-    ...(confirmLabel !== undefined && { confirmLabel }),
-    ...(action.confirmTitle !== undefined && {
-      confirmTitle: resolveRowText(action.confirmTitle, translate, record),
-    }),
-    ...(action.typeToConfirm !== undefined && {
-      typeToConfirm: typeToConfirmText(action.typeToConfirm, record),
-    }),
-  };
-}
-
-function buildDownloadRecordAction(
-  action: RowActionDownload,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction | undefined {
-  const { record, translate, dispatcher, downloadUrl } = options;
-  // Without a browser download (native) or a dispatcher the action is not shown.
-  if (dispatcher === undefined || downloadUrl === undefined) return undefined;
-  const payload =
-    action.payload !== undefined
-      ? evalRowExtractor(action.payload, record)
-      : { id: options.defaultWritePayloadId ?? record["id"] };
-  return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, record),
-    ...(action.style !== undefined && { style: action.style }),
-    confirmRequired: false,
-    icon: actionIcon ?? "download",
-    onPress: () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl),
-  };
-}
-
-// Entity delete handler QN: `<feature>:write:<entity>:delete` (see
-// entityWriteCommand in kumiko-screen.tsx).
-const ENTITY_DELETE_HANDLER_PATTERN = /:write:[^:]+:delete$/;
-
-export function deletesShownRecord(
-  action: RowActionWriteHandler,
-  payload: Readonly<Record<string, unknown>>,
-  shownRecordId: unknown,
-): boolean {
-  return (
-    ENTITY_DELETE_HANDLER_PATTERN.test(action.handler) &&
-    payload["id"] !== undefined &&
-    payload["id"] === shownRecordId
-  );
-}
-
-function buildWriteHandlerRecordAction(
-  action: RowActionWriteHandler,
-  options: RecordActionOptions,
-  dispatcher: Dispatcher,
-  actionIcon: IconKey | undefined,
-): RenderEditAction {
-  const {
-    record,
-    translate,
-    onWriteSuccess,
-    onRecordLeft,
-    writeForms,
-    submitWithIds,
-    dirtyWriteForms,
-    footerActionIds,
-  } = options;
-  const notify = options.clientActions?.notify;
-  // An action that submits a writeForm sends that form's typed input, so it asks only when another
-  // writeForm on the page holds input the reload would drop.
-  const ownDirtyKey =
-    footerActionIds?.has(action.id) === true ? FOOTER_WRITE_FORM_DIRTY_KEY : action.id;
-  const sendsAllDirtyInput =
-    submitWithIds?.has(action.id) === true &&
-    [...(dirtyWriteForms ?? [])].every((formKey) => formKey === ownDirtyKey);
-  const discardChanges = sendsAllDirtyInput ? undefined : options.discardChanges;
-  const shownRecordId = options.defaultWritePayloadId ?? record["id"];
-  return {
-    ...confirmablePressAction(action, options, actionIcon, discardChanges),
-    onPress: async () => {
-      const ownPayload =
-        action.payload !== undefined
-          ? evalRowExtractor(action.payload, record)
-          : { id: shownRecordId };
-      // A form submitted by this action (writeForm `submitWith`) validates first; no write on error.
-      const form = writeForms?.get(action.id);
-      // A form is not mounted (other tab, hidden by visibleWhen): writing only the own payload would
-      // silently skip its fields.
-      if (form === undefined && submitWithIds?.has(action.id) === true) {
-        rendererError(
-          `kumiko-screen: action "${action.id}" submits a writeForm that is not mounted`,
-        );
-        throw new Error(translate("kumiko.writeForm.unavailable"));
-      }
-      // A form hidden by CSS (phone/desktop only) shows no inline errors, so the failure is named here.
-      if (form !== undefined && !form.validate()) {
-        throw new Error(
-          translate("kumiko.writeForm.invalid", { fields: form.invalidFieldLabels().join(", ") }),
-        );
-      }
-      const payload = form === undefined ? ownPayload : { ...ownPayload, ...form.getValues() };
-      const result = await dispatcher.write(action.handler, payload);
-      if (!result.isSuccess) {
-        throw new WriteFailedError(result.error, dispatcherErrorText(result.error, translate));
-      }
-      if (action.successMessage !== undefined) {
-        notify?.({
-          tone: "success",
-          text: resolveRowText(action.successMessage, translate, record),
-        });
-      }
-      form?.rebase();
-      const deletedShownRecord = deletesShownRecord(action, payload, shownRecordId);
-      if (onRecordLeft !== undefined && (action.redirect !== undefined || deletedShownRecord)) {
-        onRecordLeft(action, result.data, deletedShownRecord);
-      } else {
-        await onWriteSuccess();
-      }
-    },
-  };
-}
-
-export type RecordLeftHandler = (
-  action: RowActionWriteHandler,
-  resultData: unknown,
-  deletedShownRecord: boolean,
-) => void;
-
-function buildRecordAction(
-  action: RowAction | RowActionDownload,
-  options: RecordActionOptions,
-  actionIcon: IconKey | undefined,
-): RenderEditAction | undefined {
-  if (action.kind === "navigate") return buildNavigateRecordAction(action, options, actionIcon);
-  if (action.kind === "drawer") return buildDrawerRecordAction(action, options, actionIcon);
-  if (action.kind === "download") return buildDownloadRecordAction(action, options, actionIcon);
+  if (action.kind === "drawer") {
+    if (openDrawer !== undefined) return buildDrawerRowAction(action, translate, openDrawer);
+    warnDrawerActionDropped("rowAction", action.id);
+    return undefined;
+  }
   if (action.kind === "clientAction") {
-    const {
-      record,
-      translate,
-      onWriteSuccess,
-      defaultWritePayloadId,
-      clientActions: runtime,
-    } = options;
-    return {
-      ...confirmablePressAction(action, options, actionIcon, options.discardChanges),
-      onPress: async () => {
-        const succeeded = await runClientAction({
-          action,
-          payload: clientActionPayload(action, record, defaultWritePayloadId ?? record["id"]),
-          runtime,
-          translate,
-        });
-        if (succeeded) await onWriteSuccess();
-      },
-    };
+    return buildClientActionRowAction(action, translate, clientActions, refetch);
   }
-  // writeHandler — skip without a dispatcher instead of crashing.
-  if (options.dispatcher === undefined) return undefined;
-  return buildWriteHandlerRecordAction(action, options, options.dispatcher, actionIcon);
+  if (action.kind === "download") {
+    if (dispatcher === undefined || downloadUrl === undefined) return undefined;
+    return buildDownloadRowAction(action, translate, dispatcher, downloadUrl);
+  }
+  // writeHandler (default-kind) — a swallowed failure result must become a
+  // thrown error (fw prod-bug 2026-06-07), same as every other write path.
+  if (dispatcher === undefined) return undefined;
+  return buildWriteHandlerRowAction(action, translate, refetch, dispatcher, clientActions?.notify);
 }
 
-type RecordActionOptions = {
-  readonly actions: readonly (RowAction | RowActionDownload)[];
-  readonly record: Readonly<Record<string, unknown>>;
-  readonly translate: Translate;
-  readonly nav: NavApi;
-  readonly host: ReturnHost | undefined;
-  readonly dispatcher: Dispatcher | undefined;
-  readonly openDrawer: (
-    action: RowActionDrawer,
-    initialValues: Readonly<Record<string, unknown>> | undefined,
-  ) => void;
-  /** Called after a writeHandler action succeeds (refetch/reload). */
-  readonly onWriteSuccess: () => void | Promise<void>;
-  /** Called INSTEAD of `onWriteSuccess` when a writeHandler action succeeds
-   *  and leaves the shown record (`redirect` set, or it deletes the record).
-   *  Callers whose actions run on the shown record pass it; callers whose
-   *  records are list rows omit it. */
-  readonly onRecordLeft?: RecordLeftHandler;
-  /** Screen-target navigate default entityId when the action declares no
-   *  explicit `entityId` field-source. A caller editing a fixed entity can
-   *  pass its own `entityId` here directly (the record it already is). A
-   *  caller whose shown record may differ from the navigate target's entity
-   *  resolves this per-target via `sameEntityScreenId` instead. */
-  readonly defaultScreenTargetEntityId?: string;
-  /** Given a navigate action's target screen id, returns the record id to
-   *  default to IF that screen edits the same entity the current record
-   *  belongs to (cross-feature lookup) — undefined otherwise. Omitted by
-   *  callers with no such cross-screen lookup. */
-  readonly sameEntityScreenId?: (targetScreen: string) => string | undefined;
-  /** Default `{ id }` for a writeHandler action declaring no `payload`. A
-   *  caller editing a fixed entity passes its route id so the payload does
-   *  not depend on the loaded record carrying an `id` field. */
-  readonly defaultWritePayloadId?: string;
-  /** Translated hint added to the confirm of every writeHandler and drawer
-   *  action (they reload or remount the surrounding form). Set while that
-   *  form holds unsaved input so it is not lost silently. */
-  readonly discardChanges?: DiscardChanges;
-  readonly clientActions?: ClientActionRuntime;
-  /** Saves the file a `download` action's query returns; without it (native) those actions are dropped. */
-  readonly downloadUrl?: UrlDownloader;
-  readonly writeForms?: WriteFormRegistry;
-  /** Ids of the actions that a writeForm section submits (`submitWith`). */
-  readonly submitWithIds?: ReadonlySet<string>;
-  /** Keys of the writeForm sections holding unsaved input; a `submitWith` form reports its action id. */
-  readonly dirtyWriteForms?: ReadonlySet<string>;
-  /** Ids of the actions that send the screen's footer writeForm; they also belong to `submitWithIds`. */
-  readonly footerActionIds?: ReadonlySet<string>;
-  /** Buttons are text-only unless their action declares an icon: an id-derived glyph would be noise (a danger button, a value action). */
-  readonly declaredIconsOnly?: boolean;
-};
-
-// Shared builder for a RowAction[] evaluated against one "record"
-// context (not a specific list row) — a head card's `screen.actions`, an
-// entityEdit's own `screen.actions`, and any section-level
-// `actions`/`emptyState.action` are all this same shape: a RowAction
-// resolved against the record currently being viewed/edited, independent of
-// any table row.
-export function buildRecordActions(
-  options: RecordActionOptions,
-): readonly RenderEditAction[] | undefined {
-  const { record, translate, declaredIconsOnly } = options;
-  const out: RenderEditAction[] = [];
-  for (const action of options.actions) {
-    if (action.visible !== undefined && !evalFieldCondition(action.visible, record)) continue;
-    const actionIcon =
-      declaredIconsOnly === true && action.icon === undefined && action.display !== "icon"
-        ? undefined
-        : resolveActionIcon(action.id, action.icon);
-    const built = buildRecordAction(action, options, actionIcon);
-    if (built !== undefined) {
-      out.push({ ...built, ...recordActionDisabled(action, record, translate) });
-    }
-  }
-  return out.length > 0 ? out : undefined;
+// Builds the DataTable-ready row-action set for a query-driven row source
+// (projectionList, relatedList) — navigate dispatches through
+// runProjectionRowNavigate, writeHandler dispatches through the shared
+// Dispatcher and refetches `refetch` on success. Single implementation so
+// projectionList's rowActions and a projectionDetail relatedList section's
+// rowActions can't drift apart (fw editable-detail-screens).
+export function buildProjectionRowActions(
+  options: ProjectionRowActionsOptions,
+): readonly DataTableRowAction[] | undefined {
+  const built = mergeDefaultEditAction(options.rowActions, options.defaultEditRowAction).flatMap(
+    (action) => buildProjectionRowAction(action, options) ?? [],
+  );
+  return built.length > 0 ? built : undefined;
 }

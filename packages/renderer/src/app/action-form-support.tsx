@@ -19,7 +19,7 @@ import { useQuery } from "../hooks/use-query.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
 import type { ActionFormDownload } from "./action-form-downloads.ts";
-import { isMoneyValue } from "./entity-edit-prefill.ts";
+import { isMoneyValue } from "./prefill-coercion.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
 import { useMimeFileSaver } from "./text-file-saver-context.tsx";
 import { dispatcherErrorText } from "./write-failed-error.ts";

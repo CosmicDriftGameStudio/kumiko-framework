@@ -37,7 +37,7 @@ import { Label as UiLabel } from "../ui/label.tsx";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 import { inFieldIconButtonClass } from "./calendar-popover.tsx";
 import type { ComboboxOption } from "./combobox.tsx";
-import { toneDotClass } from "./data-table-cell.tsx";
+import { toneDotClass } from "./row-tone-classes.ts";
 import { SegmentedControl } from "./segmented-select.tsx";
 import "../react-css-custom-properties.ts";
 import { DefaultButton } from "./button.tsx";

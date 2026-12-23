@@ -63,6 +63,10 @@ function isRetryableStatus(status: number | undefined): boolean {
   );
 }
 
+function retryOutcomeOf(status: number | undefined): OutboxSendOutcome {
+  return isServerDownStatus(status) ? { retry: true, serverDown: true } : { retry: true };
+}
+
 // Creating a record whose id already has events: an earlier attempt arrived and only its answer was lost.
 function isAlreadyCreated(error: DispatcherError, createdId: string): boolean {
   return (
@@ -93,7 +97,7 @@ export function outboxOutcomeOfError(
   if (isCutOffDispatch(error)) return { retry: true, cutOff: true };
   if (isNoNetworkStatus(error.httpStatus)) return { retry: true, noNetwork: true };
   if (!isRetryableStatus(error.httpStatus)) return { failed: error.i18nKey };
-  return isServerDownStatus(error.httpStatus) ? { retry: true, serverDown: true } : { retry: true };
+  return retryOutcomeOf(error.httpStatus);
 }
 
 // A request cut off by a timeout or an abort ended without an answer: the server may just be slow or stopped, so it is tried again.
@@ -115,9 +119,7 @@ function outcomeOfThrown(error: unknown): OutboxSendOutcome {
     if (!isRetryableStatus(error.httpStatus)) {
       return { failed: error.i18nKey ?? OUTBOX_UNEXPECTED_ERROR_KEY };
     }
-    return isServerDownStatus(error.httpStatus)
-      ? { retry: true, serverDown: true }
-      : { retry: true };
+    return retryOutcomeOf(error.httpStatus);
   }
   if (error instanceof NetworkUnreachableError) return { retry: true, noNetwork: true };
   return { failed: OUTBOX_UNEXPECTED_ERROR_KEY };
@@ -225,22 +227,53 @@ export function createOutboxRunner(options: {
     }
   }
 
+  function isStuckSending(item: OutboxItem): boolean {
+    if (item.state !== "sending" || sendingNow.has(item.id) || store.isSent(item.id)) return false;
+    return isOutboxItemOf(item, userId, tenantId);
+  }
+
   // A write after the send attempt can fail (disk full) and leave "sending" behind, which nothing would pick up again.
   async function releaseStuckSending(): Promise<void> {
     releasing = true;
     try {
       for (const item of store.snapshot()) {
-        if (
-          item.state !== "sending" ||
-          sendingNow.has(item.id) ||
-          store.isSent(item.id) ||
-          !isOutboxItemOf(item, userId, tenantId)
-        )
-          continue;
+        if (!isStuckSending(item)) continue;
         await store.update(item.id, (current) => ({ ...current, state: "waiting" }));
       }
     } finally {
       releasing = false;
+    }
+  }
+
+  // "no-network" ends the pass: the next items would only hit the same missing connection.
+  async function sendAndRecord(
+    item: OutboxItem,
+    sender: OutboxSender,
+  ): Promise<PassResult | "no-network"> {
+    sendingNow.set(item.id, self);
+    try {
+      const outcome = await sendOne(item, sender);
+      if (outcome === "sent") {
+        await store.removeSent(item.id);
+        retryStep = 0;
+        return "done";
+      }
+      if ("retry" in outcome) {
+        const exhausted = outcome.cutOff === true && cutOffsInARow(item) >= OUTBOX_CUT_OFF_ATTEMPTS;
+        await store.update(item.id, (current) => retriedItem(current, outcome, exhausted));
+        if (outcome.noNetwork === true) return "no-network";
+        return exhausted ? "done" : "retry-later";
+      }
+      await store.update(item.id, (current) => ({
+        ...current,
+        state: "failed",
+        attempts: current.attempts + 1,
+        errorKey: outcome.failed,
+      }));
+      return "done";
+    } finally {
+      // Right after the store write, not one await later: by then a successor may have put its own mark on the item.
+      sendingNow.delete(item.id);
     }
   }
 
@@ -260,29 +293,9 @@ export function createOutboxRunner(options: {
       const sender = item === undefined ? undefined : options.senders()[item.kind];
       if (item === undefined || sender === undefined) return result;
       triedThisPass.add(item.id);
-      sendingNow.set(item.id, self);
-      try {
-        const outcome = await sendOne(item, sender);
-        if (outcome === "sent") {
-          await store.removeSent(item.id);
-          retryStep = 0;
-        } else if ("retry" in outcome) {
-          const exhausted =
-            outcome.cutOff === true && cutOffsInARow(item) >= OUTBOX_CUT_OFF_ATTEMPTS;
-          await store.update(item.id, (current) => retriedItem(current, outcome, exhausted));
-          if (outcome.noNetwork === true) return "retry-later";
-          if (!exhausted) result = "retry-later";
-        } else {
-          await store.update(item.id, (current) => ({
-            ...current,
-            state: "failed",
-            attempts: current.attempts + 1,
-            errorKey: outcome.failed,
-          }));
-        }
-      } finally {
-        sendingNow.delete(item.id);
-      }
+      const recorded = await sendAndRecord(item, sender);
+      if (recorded === "no-network") return "retry-later";
+      if (recorded === "retry-later") result = "retry-later";
     }
     return result;
   }
@@ -326,20 +339,17 @@ export function createOutboxRunner(options: {
     void pass();
   }
 
+  const itemStates = () => new Map(store.snapshot().map((item) => [item.id, item.state]));
+
   // A replaced runner puts its item back to "waiting" after this one finished its pass; without a nudge it would lie until the next foreground.
-  let lastStates = new Map(store.snapshot().map((item) => [item.id, item.state]));
+  let lastStates = itemStates();
   const stopWatching = store.subscribe(() => {
     const previous = lastStates;
-    lastStates = new Map(store.snapshot().map((item) => [item.id, item.state]));
-    const releasedByOther = store
-      .snapshot()
-      .some(
-        (item) =>
-          item.state === "waiting" &&
-          previous.get(item.id) === "sending" &&
-          sendingNow.get(item.id) !== self &&
-          isOutboxItemOf(item, userId, tenantId),
-      );
+    lastStates = itemStates();
+    const releasedByOther = store.snapshot().some((item) => {
+      if (item.state !== "waiting" || previous.get(item.id) !== "sending") return false;
+      return sendingNow.get(item.id) !== self && isOutboxItemOf(item, userId, tenantId);
+    });
     if (releasedByOther && !releasing) kick();
   });
 

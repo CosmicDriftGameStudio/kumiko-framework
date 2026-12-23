@@ -209,16 +209,16 @@ function customScreenMap(
   provided: Readonly<Record<string, ComponentType>> | undefined,
   webBaseUrl: string,
 ): Readonly<Record<string, ComponentType>> {
-  const map: Record<string, ComponentType> = {};
-  for (const feature of features) {
-    for (const screen of feature.screens) {
-      if (screen.type !== "custom") continue;
-      map[screen.id] =
+  return Object.fromEntries(
+    features
+      .flatMap((feature) => feature.screens)
+      .filter((screen) => screen.type === "custom")
+      .map((screen) => [
+        screen.id,
         provided?.[screen.id] ??
-        createCustomScreenPlaceholder(screen.id, webBaseUrl, screen.native === "web-only");
-    }
-  }
-  return map;
+          createCustomScreenPlaceholder(screen.id, webBaseUrl, screen.native === "web-only"),
+      ]),
+  );
 }
 
 /** Hand-built screens that would show the web-only placeholder and did not declare `native: "web-only"`. */

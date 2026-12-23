@@ -7,7 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { isMoneyValue } from "../app/entity-edit-prefill.ts";
+import { isMoneyValue } from "../app/prefill-coercion.ts";
 import type { EditRelatedListSectionViewModel, Translate } from "../headless/index.ts";
 import type { DataTableSort } from "../primitives.tsx";
 import { sortByAccessor } from "../sort-by-accessor.ts";

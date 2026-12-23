@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RowAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStubNav } from "../../testing.ts";
-import { buildRecordActions } from "../row-actions.ts";
+import { buildRecordActions } from "../record-actions.ts";
 
 const nav = createStubNav();
 
