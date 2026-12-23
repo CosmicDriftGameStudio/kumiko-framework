@@ -279,7 +279,6 @@ function applyStaleTerms(
   }
 }
 
-// Prefixed so a process page never shares an id with a screen chapter.
 function mergeProcessTexts(
   config: HandbuchConfig,
   repoDir: string,
@@ -291,6 +290,7 @@ function mergeProcessTexts(
   for (const locale of config.locales) {
     const texts = readTexts(join(repoDir, processTextsDir.replace("{locale}", locale)));
     for (const [rawId, text] of texts) {
+      // Prefixed so a process page never shares an id with a screen chapter.
       const id = `${PROCESS_ID_PREFIX}${rawId}`;
       const prefixed = { ...text, id, gruppe: PROCESS_GROUP_ID };
       textsByLocale.get(locale)?.set(id, prefixed);
