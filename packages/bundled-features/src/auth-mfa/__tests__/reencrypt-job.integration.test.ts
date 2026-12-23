@@ -232,7 +232,7 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
   });
 
   // The parallel write lands when the job wraps the first new envelope, so after it read the row.
-  async function rotateWhileWriting(idSeed: number, changes: Record<string, string>) {
+  async function rotateWhileWriting(idSeed: number, changes?: Record<string, string>) {
     mutableProvider.replace(keyring("1"));
     const { user } = await enableMfaFor(idSeed);
     const before = await readRawRow(user.id);
@@ -243,17 +243,18 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
       wrapDek: async (dek, scope) => {
         if (!interrupted) {
           interrupted = true;
-          const written = await executor.update(
-            { id: before.id, changes },
-            createSystemUser(user.tenantId),
-            createTenantDb({
-              db: stack.db,
-              tenantId: user.tenantId,
-              mode: "system",
-              reason: "test writes an enrollment while the rotation runs",
-            }),
-            { skipOptimisticLock: true },
-          );
+          const actor = createSystemUser(user.tenantId);
+          const db = createTenantDb({
+            db: stack.db,
+            tenantId: user.tenantId,
+            mode: "system",
+            reason: "test writes an enrollment while the rotation runs",
+          });
+          const written = changes
+            ? await executor.update({ id: before.id, changes }, actor, db, {
+                skipOptimisticLock: true,
+              })
+            : await executor.delete({ id: before.id }, actor, db);
           if (!written.isSuccess) throw new Error(`parallel write failed: ${written.error.code}`);
         }
         return provider.wrapDek(dek, scope);
@@ -265,15 +266,20 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
     expect(interrupted).toBe(true);
     return {
       rowWarnings: warn.filter((line) => line.includes(before.id)),
-      after: await readRawRow(user.id),
+      readAfter: () => readRawRow(user.id),
     };
   }
 
+  test("an enrollment deleted meanwhile is no failure", async () => {
+    expect((await rotateWhileWriting(8)).rowWarnings).toEqual([]);
+  });
+
   test("an enrollment the parallel write moved completely is no failure", async () => {
-    const { rowWarnings, after } = await rotateWhileWriting(6, {
+    const { rowWarnings, readAfter } = await rotateWhileWriting(6, {
       totpSecret: "fresh-secret",
       recoveryCodes: "fresh-codes",
     });
+    const after = await readAfter();
 
     expect(JSON.parse(after.totpSecret).kekVersion).toBe(2);
     expect(JSON.parse(after.recoveryCodes).kekVersion).toBe(2);
@@ -281,9 +287,10 @@ describe("auth-mfa KEK-rotation job meets a write in flight", () => {
   });
 
   test("new recovery codes do not hide a TOTP secret that is still under the old key", async () => {
-    const { rowWarnings, after } = await rotateWhileWriting(7, {
+    const { rowWarnings, readAfter } = await rotateWhileWriting(7, {
       recoveryCodes: "fresh-codes",
     });
+    const after = await readAfter();
 
     expect(JSON.parse(after.totpSecret).kekVersion).toBe(1);
     expect(rowWarnings).toEqual([`[auth-mfa:reencrypt] executor rejected row ${after.id}`]);

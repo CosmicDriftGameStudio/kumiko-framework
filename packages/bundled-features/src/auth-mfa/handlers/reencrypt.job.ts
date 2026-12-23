@@ -162,11 +162,11 @@ export async function mfaReencryptJob(
     return { envelopeValues, totpClass, recoveryClass };
   }
 
-  async function isStoredRowCurrent(rowId: string, tenantId: TenantId): Promise<boolean> {
+  async function rereadRow(rowId: string, tenantId: TenantId) {
     const stored = await tdbFor(tenantId).fetchOne<UserMfaRow>(userMfaTable, { id: rowId });
-    if (!stored) return false;
+    if (!stored) return "gone";
     const { totpClass, recoveryClass } = await classifyRow(stored, tenantId);
-    return totpClass === "current" && recoveryClass === "current";
+    return totpClass === "current" && recoveryClass === "current" ? "current" : "stale";
   }
 
   async function migrateRow(row: UserMfaRow): Promise<"migrated" | "skipped" | "failed"> {
@@ -205,10 +205,9 @@ export async function mfaReencryptJob(
     );
 
     if (!result.isSuccess) {
-      if (await isStoredRowCurrent(row.id, tenantId)) {
-        alreadyCurrent++;
-        return "skipped";
-      }
+      const stored = await rereadRow(row.id, tenantId);
+      if (stored === "current") alreadyCurrent++;
+      if (stored !== "stale") return "skipped";
       ctx.obs.log?.warn?.(`[auth-mfa:reencrypt] executor rejected row ${row.id}`, {
         code: result.error.code,
       });

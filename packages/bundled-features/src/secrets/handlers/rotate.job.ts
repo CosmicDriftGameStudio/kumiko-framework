@@ -16,7 +16,7 @@
 // check to the executor's stream-version check; a parallel secrets.set
 // that landed the row on the new kekVersion first surfaces here as a
 // version_conflict error; the row is read again and only counts as "skipped"
-// when it really is on the current kekVersion, otherwise as "failed".
+// when it is on the current kekVersion or deleted, otherwise as "failed".
 
 import {
   createEventStoreExecutor,
@@ -136,7 +136,7 @@ export async function rotateJob(
       const stored = await tdbFor(actor.tenantId).fetchOne<SecretRow>(tenantSecretsTable, {
         id: row.id,
       });
-      if (stored?.kekVersion === provider.currentVersion()) return "skipped";
+      if (!stored || stored.kekVersion === provider.currentVersion()) return "skipped";
       ctx.obs.log?.warn?.(`[secrets:rotate] executor rejected row ${row.id}`, {
         code: result.error.code,
       });

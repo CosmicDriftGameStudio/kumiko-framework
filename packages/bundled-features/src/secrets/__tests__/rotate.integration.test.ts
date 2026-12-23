@@ -261,8 +261,8 @@ describe("rotate-job circuit-breaker", () => {
 });
 
 describe("rotate-job meets a write in flight", () => {
-  // The parallel set lands after the job read the row and before it writes the new wrap.
-  async function rotateWhileSetting(key: string, parallelKekVersion: "1" | "2") {
+  // The parallel set or delete lands after the job read the row and before it writes the new wrap.
+  async function rotateWhileSetting(key: string, parallelKekVersion: "1" | "2" | undefined) {
     await secretsWith(keyring("1")).set(admin.tenantId, key, "old-value");
     const rotator = keyring("2");
     let interrupted = false;
@@ -271,7 +271,9 @@ describe("rotate-job meets a write in flight", () => {
       wrapDek: async (dek, scope) => {
         if (!interrupted) {
           interrupted = true;
-          await secretsWith(keyring(parallelKekVersion)).set(admin.tenantId, key, "new-value");
+          const secrets = secretsWith(keyring(parallelKekVersion ?? "1"));
+          if (parallelKekVersion) await secrets.set(admin.tenantId, key, "new-value");
+          else await secrets.delete(admin.tenantId, key);
         }
         return rotator.wrapDek(dek, scope);
       },
@@ -299,6 +301,14 @@ describe("rotate-job meets a write in flight", () => {
     const { result, warnings, row } = await rotateWhileSetting("test:secret:raced-new", "2");
 
     expect(row?.kekVersion).toBe(2);
+    expect(result).toMatchObject({ migrated: 0, failed: 0 });
+    expect(warnings).toEqual([]);
+  });
+
+  test("a secret deleted meanwhile is no failure", async () => {
+    const { result, warnings, row } = await rotateWhileSetting("test:secret:raced-gone", undefined);
+
+    expect(row).toBeUndefined();
     expect(result).toMatchObject({ migrated: 0, failed: 0 });
     expect(warnings).toEqual([]);
   });

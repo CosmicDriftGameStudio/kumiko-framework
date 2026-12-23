@@ -231,6 +231,20 @@ describe("config KEK rotation meets a write in flight", () => {
     expect(await readWithNewKeyOnly()).toBe("new-value");
   });
 
+  test("a value reset meanwhile is no failure", async () => {
+    await setAsOperator("old-value");
+    mutableProvider.replace(bothKeysProvider);
+    beforeNextEncrypt = async () => {
+      await stack.http.writeOk(ConfigHandlers.reset, { key: KEY, scope: "system" }, operator);
+    };
+
+    const { result, warnings } = await runJob();
+
+    expect(result).toEqual({ migrated: 0, failed: 0, alreadyCurrent: 0, stoppedReason: "done" });
+    expect(warnings).toEqual([]);
+    expect(await storedRows()).toEqual([]);
+  });
+
   test("a value that is still under the old key after the conflict counts as failed", async () => {
     await setAsOperator("old-value");
     const before = await storedRow();

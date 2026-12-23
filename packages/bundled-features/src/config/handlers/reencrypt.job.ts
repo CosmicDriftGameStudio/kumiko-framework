@@ -203,12 +203,10 @@ export const reencryptJob: JobHandlerFn = async (rawPayload, ctx): Promise<void>
     return [];
   }
 
-  async function isStoredValueCurrent(tenantId: TenantId, rowId: string): Promise<boolean> {
+  async function rereadRow(tenantId: TenantId, rowId: string) {
     const stored = await tdbFor(tenantId).fetchOne<ConfigRow>(configValuesTable, { id: rowId });
-    return (
-      typeof stored?.value === "string" &&
-      classifyStoredEnvelope(stored.value, targetVersion) === "current"
-    );
+    if (typeof stored?.value !== "string") return "gone";
+    return classifyStoredEnvelope(stored.value, targetVersion);
   }
 
   async function migrateRow({
@@ -252,10 +250,9 @@ export const reencryptJob: JobHandlerFn = async (rawPayload, ctx): Promise<void>
     );
 
     if (!result.isSuccess) {
-      if (await isStoredValueCurrent(tenantId, row.id)) {
-        alreadyCurrent++;
-        return "skipped";
-      }
+      const stored = await rereadRow(tenantId, row.id);
+      if (stored === "current") alreadyCurrent++;
+      if (stored === "current" || stored === "gone") return "skipped";
       ctx.obs.log?.warn?.(`[config:reencrypt] executor rejected row ${row.id}`, {
         code: result.error.code,
       });
