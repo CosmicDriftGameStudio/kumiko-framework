@@ -97,18 +97,21 @@ function publishConfigWrite(command: WriteCommand, result: SuccessfulWrite): voi
   command.ctx.cacheSync?.publish(CACHE_SYNC_TOPICS.tenantConfig, message);
 }
 
-// A handler may hand on the result of the write it dispatched, whose files are settled already. Its
-// own database can be closed to them: that of a systemScope handler is.
+// A systemScope handler may hand on the result of the write it dispatched. Its own database is closed
+// to the files, and the dispatched write settled them. Any other handler settles them again, which
+// checks them for its own caller too.
 const savesWithSettledFiles = new WeakSet<SaveContext>();
 
 async function settleSaveFileRefs(
+  type: string,
   handlerContext: HandlerContext,
   result: SaveContext,
   user: SessionUser,
 ): Promise<void> {
+  const { registry } = handlerContext;
   // skip: the dispatched write settled them
-  if (savesWithSettledFiles.has(result)) return;
-  const fileRefArgs = { registry: handlerContext.registry, result, user, db: handlerContext.db };
+  if (registry.isHandlerSystemScoped(type) && savesWithSettledFiles.has(result)) return;
+  const fileRefArgs = { registry, result, user, db: handlerContext.db };
   const fileRefRows = await loadSaveFileRefs(fileRefArgs);
   assertFileRefsBelongToTenant({ ...fileRefArgs, fileRefRows });
   await bindPendingFileRefs({ ...fileRefArgs, fileRefRows });
@@ -155,7 +158,7 @@ async function runLifecycle(
   await runProjections(result, handlerContext.registry, resolveDbSource(ctx, tx));
 
   if (result.kind === "save") {
-    await settleSaveFileRefs(handlerContext, result, user);
+    await settleSaveFileRefs(type, handlerContext, result, user);
     await lifecycle.runPostSave(type, result, handlerContext, HookPhases.inTransaction);
     queueAfterCommit((afterCommitContext) =>
       lifecycle.runPostSave(type, result, afterCommitContext, HookPhases.afterCommit),

@@ -4,6 +4,7 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import * as z from "zod";
 import {
   createEmbeddedField,
   createEmbeddedListField,
@@ -103,6 +104,14 @@ const fieldReadFeature = defineFeature("field-read", (r) => {
   r.crud(inspectionEntity, access);
   r.crud(surveyEntity, access);
   r.crud(folderEntity, access);
+  r.writeHandler({
+    name: "dossier:update-as-admin",
+    schema: z.record(z.string(), z.unknown()),
+    access: RECORD_WRITERS.access,
+    escapeHatch: { reason: "edits a dossier for a clerk", grants: ["systemIdentity"] },
+    handler: ({ payload }, ctx) =>
+      ctx.dispatch.writeAs(uploader, "field-read:write:dossier:update", payload),
+  });
 });
 
 const uploader = userOfNewTenant(["Admin"]);
@@ -285,6 +294,20 @@ describe("a writer who may not read a field cannot move its file into an open on
       expect(await downloadStatus(recordReader, fileRefId)).toBe(404);
     },
   );
+
+  test("through a handler that hands on the result of an admin's update: rejected", async () => {
+    const { recordId, scan } = await restrictedDossier();
+    const payload = { id: recordId, version: 1, changes: { cover: scan } };
+
+    const err = await stage.stack.http.writeErr(
+      "field-read:write:dossier:update-as-admin",
+      payload,
+      clerk,
+    );
+
+    expectRejected(err, "invalid_element");
+    expect(await downloadStatus(recordReader, scan)).toBe(404);
+  });
 
   test("from a restricted embedded sub-field into an open sibling: rejected", async () => {
     const dossier = await restrictedDossier();
