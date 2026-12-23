@@ -266,6 +266,8 @@ type SuiteOptions = {
   /** Further options of the delivery feature. */
   readonly delivery?: Parameters<typeof createDeliveryFeature>[0];
   readonly defaultLocale?: string;
+  /** The name of the database, for a test that opens its own connection to it. */
+  readonly dbName?: string;
   /** Connections in each database pool, for tests that use all of them up. */
   readonly poolMax?: number;
   /** Runs the jobs through the real job runner instead of recording them. */
@@ -327,6 +329,7 @@ export function deliverySuite(options: SuiteOptions = {}) {
         ...(options.features ?? []),
       ],
       ...locale,
+      ...(options.dbName !== undefined && { dbName: options.dbName }),
       ...(options.poolMax !== undefined && {
         dbPoolMax: options.poolMax,
         outsideTransactionPoolMax: options.poolMax,

@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-12-21
-evidence: "packages/bundled-features/src/delivery/quiet-hours.ts; packages/bundled-features/src/delivery/jobs.ts; packages/bundled-features/src/delivery/handlers/set-quiet-hours.write.ts; packages/bundled-features/src/delivery/__tests__/delivery-quiet-hours.integration.test.ts"
+evidence: "packages/bundled-features/src/delivery/quiet-hours.ts; packages/bundled-features/src/delivery/jobs.ts; packages/bundled-features/src/delivery/handlers/set-quiet-hours.write.ts; packages/bundled-features/src/delivery/__tests__/delivery-waiting-mails.integration.test.ts"
 ---
 
 # Quiet hours in delivery
