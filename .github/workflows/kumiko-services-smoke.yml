@@ -52,12 +52,16 @@ jobs:
           exec 3>&-
           reply=${reply%$'\r'}
           [ "$reply" = "+PONG" ] || { echo "::error::redis PING answered '$reply'"; exit 1; }
-          # The exported URLs carry the bridge address or the published port; either must answer.
+          # A hosted runner reaches the docker bridge, so the exported URLs must carry the bridge
+          # address; localhost here means start.sh fell back to the published port.
           database_address=${DATABASE_URL#*@}
           database_address=${database_address%%/*}
+          redis_address=${REDIS_URL#redis://}
+          case "$database_address $redis_address" in
+            *localhost*) echo "::error::bridge address not exported: database at $database_address, redis at $redis_address"; exit 1 ;;
+          esac
           exec 4<>"/dev/tcp/${database_address%:*}/${database_address##*:}"
           exec 4>&-
-          redis_address=${REDIS_URL#redis://}
           exec 3<>"/dev/tcp/${redis_address%:*}/${redis_address##*:}"
           printf 'PING\r\n' >&3
           read -r -t 3 reply <&3 || true

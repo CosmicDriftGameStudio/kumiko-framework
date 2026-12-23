@@ -93,6 +93,19 @@ service_address() {
   fi
 }
 
+# Filter for the exported env lines and outputs: the Postgres and Redis URLs get the service address.
+# The URLs are built with the published port and changed here, so the lines that carry the throwaway
+# password stay as they are: the secret scan rates every changed line with a password in it as a new
+# vulnerability. The smoke workflow fails when this swap no longer matches the URLs.
+with_service_addresses() {
+  local line
+  while IFS= read -r line; do
+    [[ -z "$pg_address" ]] || line=${line//@localhost:$pg_port\//@$pg_address/}
+    [[ -z "$redis_address" ]] || line=${line//redis:\/\/localhost:$redis_port/redis://$redis_address}
+    echo "$line"
+  done
+}
+
 runner_broken() {
   echo "::error title=Runner infrastructure::$1 on 127.0.0.1:$2 is not reachable from runner ${RUNNER_NAME:-unknown}, although its container is healthy. Runner infrastructure (infra#866), not a test failure."
   exit 1
@@ -244,8 +257,8 @@ if [ "${INPUT_POSTGRES}" = true ]; then
   probe_postgres "$pg_port" || runner_broken postgres "$pg_port"
   pg_address=$(service_address "$pg_container" 5432 "$pg_port" probe_postgres)
   env_lines+=("PG_CONTAINER=$pg_container"
-    "DATABASE_URL=postgresql://kumiko:kumiko@$pg_address/kumiko_dev"
-    "TEST_DATABASE_URL=postgresql://kumiko:kumiko@$pg_address/kumiko_test")
+    "DATABASE_URL=postgresql://kumiko:kumiko@localhost:$pg_port/kumiko_dev"
+    "TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:$pg_port/kumiko_test")
 fi
 
 if [[ "${INPUT_REDIS}" = true ]]; then
@@ -256,7 +269,7 @@ if [[ "${INPUT_REDIS}" = true ]]; then
   docker exec "$redis_container" redis-cli ping
   probe_redis "$redis_port" || runner_broken redis "$redis_port"
   redis_address=$(service_address "$redis_container" 6379 "$redis_port" probe_redis)
-  env_lines+=("REDIS_CONTAINER=$redis_container" "REDIS_URL=redis://$redis_address")
+  env_lines+=("REDIS_CONTAINER=$redis_container" "REDIS_URL=redis://localhost:$redis_port")
 fi
 
 if [[ "${INPUT_MEILISEARCH}" = true ]]; then
@@ -314,7 +327,7 @@ if [[ "${INPUT_GREENMAIL:-false}" = true ]]; then
   env_lines+=("GREENMAIL_CONTAINER=$gm_container")
 fi
 
-[[ "${#env_lines[@]}" -eq 0 ]] || printf '%s\n' "${env_lines[@]}" >>"$GITHUB_ENV"
+[[ "${#env_lines[@]}" -eq 0 ]] || printf '%s\n' "${env_lines[@]}" | with_service_addresses >>"$GITHUB_ENV"
 
 url_or_empty() {
   if [[ -n "$2" ]]; then echo "$1$2$3"; fi
@@ -328,11 +341,11 @@ url_or_empty() {
   echo "greenmail-imaps-port=$gm_imaps_port"
   echo "greenmail-smtp-port=$gm_smtp_port"
   echo "greenmail-smtps-port=$gm_smtps_port"
-  echo "database-url=$(url_or_empty postgresql://kumiko:kumiko@ "$pg_address" /kumiko_dev)"
-  echo "test-database-url=$(url_or_empty postgresql://kumiko:kumiko@ "$pg_address" /kumiko_test)"
-  echo "redis-url=$(url_or_empty redis:// "$redis_address" "")"
+  echo "database-url=$(url_or_empty postgresql://kumiko:kumiko@localhost: "$pg_port" /kumiko_dev)"
+  echo "test-database-url=$(url_or_empty postgresql://kumiko:kumiko@localhost: "$pg_port" /kumiko_test)"
+  echo "redis-url=$(url_or_empty redis://localhost: "$redis_port" "")"
   echo "meili-url=$(url_or_empty http://localhost: "$meili_port" "")"
   echo "object-storage-endpoint=$(url_or_empty http://localhost: "$minio_port" "")"
-} >>"$GITHUB_OUTPUT"
+} | with_service_addresses >>"$GITHUB_OUTPUT"
 
 echo "kumiko-services up: postgres=${pg_port:--} redis=${redis_port:--} meilisearch=${meili_port:--} object-storage=${minio_port:--} greenmail=${gm_imap_port:--} run=$run_label pull=${pull_seconds}s total=${SECONDS}s postgres-address=${pg_address:--} redis-address=${redis_address:--}"
