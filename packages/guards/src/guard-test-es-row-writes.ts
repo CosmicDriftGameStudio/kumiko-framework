@@ -53,8 +53,6 @@ const ALLOWLIST: readonly RegExp[] = [
   // The guard's own fixtures and the Biome plugin fixtures of the same rule.
   /^packages\/guards\/src\/__tests__\//,
   /^packages\/framework\/src\/presets\/__tests__\//,
-  // Simulates event-less legacy rows for the backfill.
-  /^packages\/bundled-features\/src\/user-data-rights\/__tests__\/read-users-rebuild-survives-lifecycle\.integration\.test\.ts$/,
   // Stands in for the handover move, which itself writes directly.
   /^packages\/bundled-features\/src\/files-tenant-data\/__tests__\/hooks\.integration\.test\.ts$/,
   // Corrupts ciphertext on the projection to exercise the skip path.
@@ -87,7 +85,6 @@ const ALLOWLIST: readonly RegExp[] = [
   // App user-data delete hooks and probes that stand in for app code deleting its own rows.
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/user-data-rights\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/crypto-shredding\/__tests__\/forget-subject-record\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/user-data-rights\/__tests__\/forget-cleanup-search-purge-ordering\.integration\.test\.ts$/,
   // Rebuild scenarios wipe the projection while the events stay.
   /^packages\/bundled-features\/src\/jobs\/__tests__\/projection-rebuild-job\.integration\.test\.ts$/,
   /^packages\/framework\/src\/pipeline\/__tests__\/projection-rebuild\.integration\.test\.ts$/,
