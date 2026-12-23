@@ -4,6 +4,7 @@ import { parseRefTarget } from "../parse-ref-target.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { collectBootRuleViolations } from "./boot-report.ts";
 import { bootRuleError } from "./boot-rule.ts";
+import { relatedListSectionsOf } from "./card-meta-overflow.ts";
 import { PAGE_HELP_RULES } from "./page-help-rules.ts";
 
 type PageHelpSite = {
@@ -21,57 +22,38 @@ function statusSitesOf(
   pageHelp: PageHelpSpec | undefined,
   defaultEntity: string | undefined,
 ): readonly PageHelpSite[] {
-  const found: PageHelpSite[] = [];
-  for (const section of pageHelp?.sections ?? []) {
-    if (section.kind !== "status") continue;
-    found.push({ where, kind, section, ...(defaultEntity !== undefined && { defaultEntity }) });
-  }
-  return found;
+  const entity = defaultEntity !== undefined && { defaultEntity };
+  return (pageHelp?.sections ?? []).flatMap((section) =>
+    section.kind === "status" ? [{ where, kind, section, ...entity }] : [],
+  );
 }
 
 function pageHelpSitesOf(feature: FeatureDefinition): readonly PageHelpSite[] {
-  const found: PageHelpSite[] = [];
-  for (const screen of Object.values(feature.screens)) {
+  return Object.values(feature.screens).flatMap((screen): readonly PageHelpSite[] => {
     const where = `screen "${screen.id}"`;
-    if (screen.type === "entityList" || screen.type === "projectionDetail") {
-      found.push(
-        ...statusSitesOf(
-          where,
-          "screen",
-          screen.pageHelp,
-          screen.type === "entityList" ? screen.entity : undefined,
-        ),
-      );
+    if (screen.type === "entityList") {
+      return statusSitesOf(where, "screen", screen.pageHelp, screen.entity);
     }
-    if (screen.type !== "projectionDetail") continue;
-    for (const section of screen.layout.sections) {
-      if (!("kind" in section) || section.kind !== "relatedList") continue;
-      found.push(
-        ...statusSitesOf(
-          `${where} relatedList "${section.title}"`,
-          "relatedList",
-          section.pageHelp,
-          section.entity,
-        ),
-      );
-    }
-  }
-  return found;
+    if (screen.type !== "projectionDetail") return [];
+    return [
+      ...statusSitesOf(where, "screen", screen.pageHelp, undefined),
+      ...relatedListSectionsOf(screen).flatMap((section) => {
+        const sectionWhere = `${where} relatedList "${section.title}"`;
+        return statusSitesOf(sectionWhere, "relatedList", section.pageHelp, section.entity);
+      }),
+    ];
+  });
 }
 
 /** Places a relatedList carries a pageHelp that no screen renders: only a projectionDetail shows it. */
 function unsupportedSitesOf(feature: FeatureDefinition): readonly string[] {
-  const found: string[] = [];
-  for (const screen of Object.values(feature.screens)) {
-    if (screen.type !== "entityEdit") continue;
-    for (const section of screen.layout.sections) {
-      if (!("kind" in section) || section.kind !== "relatedList") continue;
-      if (section.pageHelp !== undefined) {
-        found.push(`screen "${screen.id}" relatedList "${section.title}"`);
-      }
-    }
-  }
-  return found;
+  return Object.values(feature.screens)
+    .filter((screen) => screen.type === "entityEdit")
+    .flatMap((screen) =>
+      relatedListSectionsOf(screen)
+        .filter((section) => section.pageHelp !== undefined)
+        .map((section) => `screen "${screen.id}" relatedList "${section.title}"`),
+    );
 }
 
 function translationByLocale(owner: FeatureDefinition, fullKey: string) {
@@ -79,12 +61,12 @@ function translationByLocale(owner: FeatureDefinition, fullKey: string) {
   return owner.translations?.[local] ?? owner.translations?.[fullKey];
 }
 
-function checkPageHelpSite(
+function statusFieldOf(
   features: readonly FeatureDefinition[],
   feature: FeatureDefinition,
   site: PageHelpSite,
-): void {
-  const prefix = `[pageHelp] Feature "${feature.name}" ${site.where}`;
+  prefix: string,
+) {
   const statusField = site.section.field;
   const rawEntity = site.section.entity ?? site.defaultEntity;
   if (rawEntity === undefined) {
@@ -95,14 +77,13 @@ function checkPageHelpSite(
           : `${prefix}: pageHelp.entity is required on a projectionDetail.`,
     });
   }
-  const target = parseRefTarget(rawEntity, feature.name);
-  const owner = features.find((candidate) => candidate.name === target.featureName);
+  const { featureName, entityName } = parseRefTarget(rawEntity, feature.name);
+  const owner = features.find((candidate) => candidate.name === featureName);
   if (owner === undefined) {
     throw bootRuleError(PAGE_HELP_RULES.statusFieldInvalid, {
-      message: `${prefix}: pageHelp.entity "${rawEntity}" names unknown feature "${target.featureName}".`,
+      message: `${prefix}: pageHelp.entity "${rawEntity}" names unknown feature "${featureName}".`,
     });
   }
-  const entityName = target.entityName;
   const entity = owner.entities?.[entityName];
   if (entity === undefined) {
     throw bootRuleError(PAGE_HELP_RULES.statusFieldInvalid, {
@@ -115,16 +96,30 @@ function checkPageHelpSite(
       message: `${prefix}: pageHelp status field "${statusField}" is not a select field of entity "${entityName}".`,
     });
   }
-  const missing: string[] = [];
-  for (const value of field.options) {
+  return { owner, entityName, statusField, options: field.options };
+}
+
+function checkPageHelpSite(
+  features: readonly FeatureDefinition[],
+  feature: FeatureDefinition,
+  site: PageHelpSite,
+): void {
+  const prefix = `[pageHelp] Feature "${feature.name}" ${site.where}`;
+  const { owner, entityName, statusField, options } = statusFieldOf(
+    features,
+    feature,
+    site,
+    prefix,
+  );
+  const missing = options.flatMap((value) => {
     const labelKey = selectFacetOptionKey(owner.name, entityName, statusField, value);
     const helpKey = `${labelKey}:help`;
     const labelLocales = Object.keys(translationByLocale(owner, labelKey) ?? {});
     const help = translationByLocale(owner, helpKey);
+    if (help === undefined && labelLocales.length === 0) return [`${value} -> ${helpKey}`];
     const gaps = labelLocales.filter((locale) => !hasLocaleValue(help?.[locale]));
-    if (help === undefined && labelLocales.length === 0) missing.push(`${value} -> ${helpKey}`);
-    else if (gaps.length > 0) missing.push(`${value} -> ${helpKey} (${gaps.join(", ")})`);
-  }
+    return gaps.length > 0 ? [`${value} -> ${helpKey} (${gaps.join(", ")})`] : [];
+  });
   if (missing.length > 0) {
     throw bootRuleError(PAGE_HELP_RULES.optionHelpMissing, {
       message: `${prefix}: pageHelp field "${statusField}" lacks help text for option(s): ${missing.join("; ")}. Add them via r.translations(...) in feature "${owner.name}".`,

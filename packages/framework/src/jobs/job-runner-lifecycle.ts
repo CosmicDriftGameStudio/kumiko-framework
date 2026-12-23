@@ -3,6 +3,8 @@ import { Worker } from "bullmq";
 import { assertNoActiveRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import type { JobRunIn } from "../engine/types/index.ts";
 import { flushEscapeHatchAudits } from "../observability/escape-hatch-report.ts";
+import { startQueueDepthPolling } from "./job-queue-depth.ts";
+import { STOP_QUEUE_READY_TIMEOUT_MS } from "./job-redis-connection.ts";
 import {
   awaitWithin,
   bootRedisTimeoutMsOf,
@@ -16,7 +18,6 @@ import {
   upsertCronSchedulers,
 } from "./job-runner-cron.ts";
 import { handleJob } from "./job-runner-execution.ts";
-import { STOP_QUEUE_READY_TIMEOUT_MS, startQueueDepthPolling } from "./job-runner-helpers.ts";
 import { markSchedulersSeen, removeOrphanJobSchedulers } from "./job-runner-schedulers.ts";
 import type { JobRunnerLifecycle } from "./job-runner-scope.ts";
 

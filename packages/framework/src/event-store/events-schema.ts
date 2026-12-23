@@ -18,7 +18,7 @@ import { ensureEventStoreAppendOnlyGuard } from "../db/queries/es-maintenance.ts
 import {
   ensureIdempotencyKeyIndex,
   ensureSecondaryEventIndexes,
-} from "../db/queries/event-store.ts";
+} from "../db/queries/event-store-indexes.ts";
 import { ensureTableRowLevelSecurity, unsafePushTables } from "../db/table-push.ts";
 import { createArchivedStreamsTable } from "./archive.ts";
 import { createSnapshotsTable } from "./snapshot.ts";

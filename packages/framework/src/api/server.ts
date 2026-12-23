@@ -20,12 +20,12 @@ import type { ExtraRouteDefinition } from "./extra-route.ts";
 import type { JwtHelper, JwtKeyring } from "./jwt.ts";
 import { mountMcpOAuthDiscovery } from "./mcp-oauth-discovery.ts";
 import { mountMcpRoute } from "./mcp-route.ts";
+import { handleUncaughtRouteError } from "./route-error-responses.ts";
 import {
   DEFAULT_MAX_REQUEST_BYTES,
   registerBodyLimit,
   registerVersionRoute,
 } from "./route-registrars.ts";
-import { handleUncaughtRouteError } from "./routes.ts";
 import { compilePublicApiRequestMatcher, mountExtraRoutes } from "./server-extra-routes.ts";
 import { mountFeatureHttpRoutes } from "./server-feature-http-routes.ts";
 import {

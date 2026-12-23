@@ -86,35 +86,33 @@ function resolveEntityListFields(
   };
 }
 
+// A row-meta column (id/tenantId/version/insertedAt/modifiedAt/...) is a real DB column
+// without being a declared entity field (e.g. a SystemAdmin cross-tenant list showing tenantId),
+// but computeListViewModel renders only LIST_ROW_META_COLUMN_NAMES, not the wider
+// softDelete-aware rowMeta set used for payload/visible refs.
+// A virtual column (drawn by a columnRenderer from the row) needs BOTH a label AND a renderer:
+// a label alone gives list.ts nothing to draw. A column with neither a real field nor a
+// renderer is a typo worth failing the boot.
+function isKnownListColumn(
+  column: ReturnType<typeof normalizeListColumn>,
+  fields: EntityListFields,
+): boolean {
+  if (fields.columnFieldNames.has(column.field)) return true;
+  if (LIST_ROW_META_COLUMN_NAMES.has(column.field)) return true;
+  if (acceptsRowDecorationField(fields.decoration, column.field)) return true;
+  return column.label !== undefined && column.renderer !== undefined;
+}
+
 function validateEntityListColumns(
   ctx: ScreenValidationContext,
   site: ScreenSite<"entityList">,
   screen: EntityListScreenDefinition,
   fields: EntityListFields,
 ): void {
-  const { decoration } = fields;
   rejectEmptyColumns(site, screen.columns.length);
   for (const col of screen.columns) {
     const normalized = normalizeListColumn(col);
-    // A row-meta column (id/tenantId/version/insertedAt/modifiedAt/...) is a
-    // real DB column without being a declared entity field — e.g. a
-    // SystemAdmin cross-tenant list exposing tenantId. Accept it like a
-    // regular field name — but only the columns computeListViewModel can
-    // actually render (LIST_ROW_META_COLUMN_NAMES), not the wider
-    // softDelete-aware rowMeta set used for payload/visible refs.
-    //
-    // A virtual presentational column (drawn by a columnRenderer component
-    // from the row, e.g. tag chips) needs BOTH a label AND a renderer —
-    // renderer is what actually makes it "virtual" (label alone still
-    // needs list.ts's virtual-branch to have something to draw). A column
-    // with neither matching a real field/row-meta column NOR a renderer is
-    // a typo worth failing the boot.
-    if (
-      !fields.columnFieldNames.has(normalized.field) &&
-      !LIST_ROW_META_COLUMN_NAMES.has(normalized.field) &&
-      !acceptsRowDecorationField(decoration, normalized.field) &&
-      !(normalized.label !== undefined && normalized.renderer !== undefined)
-    ) {
+    if (!isKnownListColumn(normalized, fields)) {
       throw bootRuleError(SCREEN_KIND_RULES.unknownFieldReference, {
         message: buildUnknownFieldMessage(
           site,
@@ -233,23 +231,18 @@ function rejectCrossFeatureEditTargetWithoutEntityId(
   action: Extract<RowAction, { readonly kind: "navigate" }>,
   target: ReturnType<typeof resolveRowActionNavigateTarget>,
 ): void {
-  const { featureName } = site;
-  if (
-    action.screen !== undefined &&
-    target !== undefined &&
-    target.featureName !== featureName &&
-    target.screen.type === "entityEdit" &&
-    action.entityId === undefined
-  ) {
-    throw bootRuleError(SCREEN_KIND_RULES.crossFeatureEditNeedsEntityId, {
-      message:
-        `${site.where} rowAction "${action.id}" ` +
-        `navigates cross-feature to entityEdit screen "${action.screen}" (feature ` +
-        `"${target.featureName}") without an explicit entityId field — the renderer's ` +
-        `same-feature row["id"] fallback does not apply across features. Set entityId to ` +
-        `the row field that names the target entity's id.`,
-    });
-  }
+  // skip: an entity target, or the action names its entityId itself
+  if (action.screen === undefined || action.entityId !== undefined) return;
+  // skip: only another feature's entityEdit screen cannot take the row's own id
+  if (target?.screen.type !== "entityEdit" || target.featureName === site.featureName) return;
+  throw bootRuleError(SCREEN_KIND_RULES.crossFeatureEditNeedsEntityId, {
+    message:
+      `${site.where} rowAction "${action.id}" ` +
+      `navigates cross-feature to entityEdit screen "${action.screen}" (feature ` +
+      `"${target.featureName}") without an explicit entityId field — the renderer's ` +
+      `same-feature row["id"] fallback does not apply across features. Set entityId to ` +
+      `the row field that names the target entity's id.`,
+  });
 }
 
 // Pin rowActions at boot: a navigate target must exist and a writeHandler QN

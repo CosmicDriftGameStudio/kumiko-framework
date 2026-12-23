@@ -4,13 +4,9 @@ import {
   type CachePolicy,
   type ClientIpResolver,
   cachedResponse,
-  computeStrongEtag,
   computeWeakEtag,
   createClientIpResolver,
 } from "@cosmicdrift/kumiko-framework/api";
-import { rankPreferredLocales } from "@cosmicdrift/kumiko-framework/i18n";
-import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
-import { resolveAndInjectPageHead } from "@cosmicdrift/kumiko-renderer/headless/apex";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import { errorCodeOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { ASSETS_DIR, collectBuildScriptHashes } from "./build-prod-bundle.ts";
@@ -23,12 +19,16 @@ import {
 } from "./request-bound-system-query.ts";
 import type { HostDispatchFn, PageHeadResolver, PageHeadSystemQuery } from "./run-prod-app.ts";
 import type { SecurityHeadersOption } from "./security-headers.ts";
+import {
+  applyPageHead,
+  type HtmlPayload,
+  PAGE_HEAD_VARY,
+  robotsHeaderFor,
+  toHtmlPayload,
+} from "./static-html.ts";
 import { stripNoRouteMatchHeader, tryHonoFirst } from "./try-hono-first.ts";
 
-// Static-asset + SPA-fallback serving for runProdApp's HTTP handler. Split
-// out of run-prod-app.ts — mechanical relocation, these
-// functions are self-contained (no closure over runProdApp's local boot
-// state), only params.
+// Static-asset + SPA-fallback serving for runProdApp's HTTP handler.
 
 // Static fallback: try the Hono app first and serve a file from staticDir only
 // when Hono returns 404, so /api/* stays on the dispatcher while HTML,
@@ -48,11 +48,13 @@ import { stripNoRouteMatchHeader, tryHonoFirst } from "./try-hono-first.ts";
 // integration tests; Bun.file is Bun-only. Full-buffer reads are acceptable because
 // production static files are typically 1–200 KB; streaming would matter only above
 // roughly 1 MB.
-export async function readStaticFile(
-  filePath: string,
-): Promise<
-  { readonly bytes: Uint8Array; readonly mime: string; readonly mtimeMs: number } | undefined
-> {
+export type StaticFile = {
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly mtimeMs: number;
+};
+
+export async function readStaticFile(filePath: string): Promise<StaticFile | undefined> {
   try {
     const { readFile, stat } = await import("node:fs/promises");
     const [bytes, fileStat] = await Promise.all([readFile(filePath), stat(filePath)]);
@@ -120,18 +122,6 @@ async function readBuildHashesFile(staticDir: string): Promise<readonly string[]
   return [];
 }
 
-const log = createFallbackLogger("static-files");
-
-// A header value outside printable ASCII makes `new Response` throw, which would turn a 200 shell into a 500.
-const PRINTABLE_ASCII_RE = /^[\x20-\x7e]+$/;
-
-function robotsHeaderFor(robots: string | undefined): Record<string, string> {
-  if (typeof robots !== "string") return {};
-  if (PRINTABLE_ASCII_RE.test(robots)) return { "x-robots-tag": robots };
-  log.warn("page head robots value is not printable ASCII, X-Robots-Tag omitted");
-  return {};
-}
-
 // Bundled assets are server-side inputs (readBundledAsset), never public URLs.
 // Compared on the resolved path, not the URL prefix: "//kumiko-bundled-assets/x"
 // or a case variant on a case-insensitive disk would slip past a prefix check.
@@ -141,15 +131,7 @@ function isInsideBundledAssetsDir(staticDir: string, filePath: string): boolean 
   return target === bundledDir || target.startsWith(bundledDir + sep);
 }
 
-export function serveDiskFile(
-  req: Request,
-  pathname: string,
-  file: {
-    readonly bytes: Uint8Array;
-    readonly mime: string;
-    readonly mtimeMs: number;
-  },
-): Response {
+export function serveDiskFile(req: Request, pathname: string, file: StaticFile): Response {
   return cachedResponse(req, {
     // @cast-boundary bun-types — Response BodyInit narrowing
     body: file.bytes as unknown as BodyInit,
@@ -160,56 +142,61 @@ export function serveDiskFile(
   });
 }
 
+function serveHtmlFile(
+  req: Request,
+  html: HtmlPayload,
+  extraHeaders?: Record<string, string>,
+  status?: number,
+): Response {
+  const robotsHeader = robotsHeaderFor(html.robots);
+  // A not-found page carries no validator: a matching If-None-Match must
+  // never turn a 404 into a bodyless 304.
+  if (status === 404) {
+    return new Response(req.method === "HEAD" ? null : html.bytes, {
+      status,
+      headers: {
+        "content-type": html.mime,
+        "cache-control": "no-store",
+        ...robotsHeader,
+        ...extraHeaders,
+      },
+    });
+  }
+  return cachedResponse(req, {
+    status,
+    body: html.bytes,
+    etag: html.etag,
+    cache: staticCachePolicy("/index.html"),
+    headers: { "content-type": html.mime, ...robotsHeader, ...extraHeaders },
+    lastModified: html.mtimeMs === undefined ? undefined : new Date(html.mtimeMs),
+  });
+}
+
+const MIME_TYPES: ReadonlyMap<string, string> = new Map([
+  ["html", "text/html; charset=utf-8"],
+  ["js", "text/javascript; charset=utf-8"],
+  ["mjs", "text/javascript; charset=utf-8"],
+  ["css", "text/css; charset=utf-8"],
+  ["json", "application/json; charset=utf-8"],
+  ["svg", "image/svg+xml"],
+  ["png", "image/png"],
+  ["webp", "image/webp"],
+  ["jpg", "image/jpeg"],
+  ["jpeg", "image/jpeg"],
+  ["ico", "image/x-icon"],
+  ["txt", "text/plain; charset=utf-8"],
+  ["xml", "application/xml; charset=utf-8"],
+  ["webmanifest", "application/manifest+json"],
+  ["woff2", "font/woff2"],
+]);
+
 // Covers files produced by kumiko-build and typical public/ contents. Bun.file
 // infers the type from the suffix, but the node path must do so explicitly;
 // unknown types use octet-stream so the browser can handle them safely.
 export function mimeTypeFor(filePath: string): string {
   const ext = filePath.toLowerCase().split(".").pop() ?? "";
-  switch (ext) {
-    case "html":
-      return "text/html; charset=utf-8";
-    case "js":
-    case "mjs":
-      return "text/javascript; charset=utf-8";
-    case "css":
-      return "text/css; charset=utf-8";
-    case "json":
-      return "application/json; charset=utf-8";
-    case "svg":
-      return "image/svg+xml";
-    case "png":
-      return "image/png";
-    case "webp":
-      return "image/webp";
-    case "jpg":
-    case "jpeg":
-      return "image/jpeg";
-    case "ico":
-      return "image/x-icon";
-    case "txt":
-      return "text/plain; charset=utf-8";
-    case "xml":
-      return "application/xml; charset=utf-8";
-    case "webmanifest":
-      return "application/manifest+json";
-    case "woff2":
-      return "font/woff2";
-    default:
-      return "application/octet-stream";
-  }
+  return MIME_TYPES.get(ext) ?? "application/octet-stream";
 }
-
-// `mtimeMs` is absent once page head was injected: the bytes then depend on
-// DB-resolved metadata, so a shell-file mtime must not drive If-Modified-Since
-// 304s (crawlers sending only that header would keep stale link previews).
-type HtmlPayload = {
-  bytes: ArrayBuffer;
-  mime: string;
-  etag: string;
-  mtimeMs?: number;
-  /** Resolved page-head robots value, sent as `X-Robots-Tag` so crawlers that skip the HTML still obey it. */
-  robots?: string;
-};
 
 export type PageHeadOptions = {
   readonly resolvePageHead: PageHeadResolver;
@@ -239,111 +226,20 @@ export function buildStaticFallback(
     "buildStaticFallback",
   );
 
-  // Reads an HTML file from disk. No schema injection — createKumikoApp
-  // fetches it itself from the authenticated GET /api/schema, so the HTML
-  // is identical for every host.
+  // No schema injection — createKumikoApp fetches it itself from the authenticated
+  // GET /api/schema, so the HTML is identical for every host.
   async function readHtmlFile(path: string): Promise<HtmlPayload | null> {
     const file = await readStaticFile(path);
-    if (!file) return null;
-    if (pwa) {
-      // No mtime: the injected tags come from the boot options, not from the file.
-      const encoded = new TextEncoder().encode(
-        pwa.injectHeadTags(new TextDecoder().decode(file.bytes)),
-      );
-      return { bytes: encoded.buffer, mime: file.mime, etag: computeStrongEtag(encoded) };
-    }
-    return {
-      bytes: new Uint8Array(file.bytes).buffer,
-      mime: file.mime,
-      etag: computeWeakEtag(file.mtimeMs, file.bytes.byteLength),
-      mtimeMs: file.mtimeMs,
-    };
+    return file ? toHtmlPayload(file, pwa) : null;
   }
 
-  function serveHtmlFile(
-    req: Request,
-    pathname: string,
-    html: HtmlPayload,
-    extraHeaders?: Record<string, string>,
-    status?: number,
-  ): Response {
-    const robotsHeader = robotsHeaderFor(html.robots);
-    // A not-found page carries no validator: a matching If-None-Match must
-    // never turn a 404 into a bodyless 304.
-    if (status === 404) {
-      return new Response(req.method === "HEAD" ? null : html.bytes, {
-        status,
-        headers: {
-          "content-type": html.mime,
-          "cache-control": "no-store",
-          ...robotsHeader,
-          ...extraHeaders,
-        },
-      });
-    }
-    return cachedResponse(req, {
-      status,
-      body: html.bytes,
-      etag: html.etag,
-      cache: staticCachePolicy(pathname),
-      headers: { "content-type": html.mime, ...robotsHeader, ...extraHeaders },
-      lastModified: html.mtimeMs === undefined ? undefined : new Date(html.mtimeMs),
-    });
-  }
-
-  // Injects resolved head metadata into an already-read HTML payload, right
-  // before it's served. Recomputes a strong etag over the final bytes so
-  // two requests with different head metadata never collide on one etag
-  // (see computeStrongEtag usage in readHtmlFile above for the same
-  // requirement on schema-injection). No resolvePageHead configured, no
-  // meta resolved, or nothing actually changed (e.g. no `</head>` to
-  // inject into) → the original html object is returned untouched.
-  //
-  // The resolve+timeout+inject itself runs through headless's
-  // resolveAndInjectPageHead, the same call site runDevApp uses, so only the
-  // systemQuery/dispatcher wiring below (Request-bound, prod-specific) and the
-  // etag recompute are local.
-  async function applyPageHead(
+  async function withPageHead(
     req: Request,
     html: HtmlPayload,
     socketAddress?: string,
   ): Promise<HtmlPayload> {
     if (!pageHead) return html;
-    const url = new URL(req.url);
-    const host = req.headers.get("host") ?? url.host;
-    const systemQuery = buildRequestBoundSystemQuery({
-      req,
-      dispatcher: pageHead.dispatcher,
-      resolver: clientIpResolver,
-      socketAddress,
-    });
-    const text = new TextDecoder().decode(html.bytes);
-    // The injector only returns HTML; the header needs the resolved meta, so read it off the resolver.
-    let robots: string | undefined;
-    const resolvePageHead: PageHeadResolver = async (resolverInput) => {
-      const meta = await pageHead.resolvePageHead(resolverInput);
-      robots = meta?.robots;
-      return meta;
-    };
-    const injected = await resolveAndInjectPageHead(text, resolvePageHead, {
-      path: url.pathname,
-      host,
-      preferredLocales: rankPreferredLocales({
-        queryLang: url.searchParams.get("lang"),
-        acceptLanguage: req.headers.get("accept-language"),
-      }),
-      systemQuery,
-      requestSignal: req.signal,
-    });
-    const withRobots = robots === undefined ? {} : { robots };
-    if (injected === text) return robots === undefined ? html : { ...html, ...withRobots };
-    const encoded = new TextEncoder().encode(injected);
-    return {
-      bytes: encoded.buffer,
-      mime: html.mime,
-      etag: computeStrongEtag(encoded),
-      ...withRobots,
-    };
+    return applyPageHead({ req, html, pageHead, resolver: clientIpResolver, socketAddress });
   }
 
   // Consult hostDispatch when the request reaches the HTML fallback (the root or
@@ -400,8 +296,8 @@ export function buildStaticFallback(
     // otherwise a shared cache could serve Host A's HTML to Host B.
     const extraHeaders: Record<string, string> = { vary: pageHead ? PAGE_HEAD_VARY : "Host" };
     if (csp) extraHeaders["content-security-policy"] = csp;
-    const withHead = await applyPageHead(req, html, socketAddress);
-    return serveHtmlFile(req, "/index.html", withHead, extraHeaders, status);
+    const headed = await withPageHead(req, html, socketAddress);
+    return serveHtmlFile(req, headed, extraHeaders, status);
   }
 
   return async (req: Request, socketAddress?: string): Promise<Response> => {
@@ -456,8 +352,8 @@ export function buildStaticFallback(
     // Default single-app path: index.html, no schema injection.
     const index = await readHtmlFile(indexHtml);
     if (index) {
-      const withHead = await applyPageHead(req, index, socketAddress);
-      return serveHtmlFile(req, "/index.html", withHead, pageHead && { vary: PAGE_HEAD_VARY });
+      const headed = await withPageHead(req, index, socketAddress);
+      return serveHtmlFile(req, headed, pageHead && { vary: PAGE_HEAD_VARY });
     }
 
     // If Hono found no route and neither a disk file nor index.html exists, preserve
@@ -465,10 +361,6 @@ export function buildStaticFallback(
     return honoRes;
   };
 }
-
-// The resolved page head depends on host and preferred locale; ?lang= is part of the URL and
-// already keys the cache.
-const PAGE_HEAD_VARY = "Host, Accept-Language";
 
 // Map URL paths to cache policies. Hashed asset paths (/assets/*) are immutable;
 // other paths use revalidation or no-cache so updates take effect without a hard

@@ -82,6 +82,59 @@ export type ZipStreamedEntry = ZipEntryBase & {
 
 export type ZipEntry = ZipBufferedEntry | ZipStreamedEntry;
 
+type EntryRecord = {
+  readonly filenameBytes: Uint8Array;
+  readonly dosTime: { date: number; time: number };
+  readonly flags: number;
+  readonly crc: number;
+  readonly size: number;
+};
+
+type EntryName = Pick<EntryRecord, "filenameBytes" | "dosTime">;
+
+type WrittenEntry = { readonly record: EntryRecord; readonly byteLength: number };
+
+async function* writeStreamedEntry(
+  entry: ZipStreamedEntry,
+  name: EntryName,
+): AsyncGenerator<Uint8Array, WrittenEntry> {
+  const flags = STREAMED_FLAGS;
+  const lfh = localHeader({ ...name, flags, crc: 0, size: 0 });
+  yield lfh;
+  let state = CRC32_INIT;
+  let size = 0;
+  for await (const chunk of chunksOf(await entry.open())) {
+    size += chunk.byteLength;
+    assertEntrySize(entry.path, size);
+    state = crc32Update(state, chunk);
+    yield chunk;
+  }
+  const crc = crc32Final(state);
+  const descriptor = dataDescriptor(crc, size);
+  yield descriptor;
+  return {
+    record: { ...name, flags, crc, size },
+    byteLength: lfh.byteLength + size + descriptor.byteLength,
+  };
+}
+
+async function* writeBufferedEntry(
+  entry: ZipBufferedEntry,
+  name: EntryName,
+): AsyncGenerator<Uint8Array, WrittenEntry> {
+  const body = await collectBody(entry.data);
+  const size = body.byteLength;
+  // STORE without ZIP64 uses uint32 sizes. Fail early instead of allowing integer
+  // wraparound to produce a corrupt ZIP with incorrect sizes.
+  assertEntrySize(entry.path, size);
+  const crc = crc32Final(crc32Update(CRC32_INIT, body));
+  const record = { ...name, flags: GENERAL_PURPOSE_FLAGS, crc, size };
+  const lfh = localHeader(record);
+  yield lfh;
+  yield body;
+  return { record, byteLength: lfh.byteLength + size };
+}
+
 /**
  * Creates a ZIP stream as `AsyncIterable<Uint8Array>`. The caller, such as
  * `FileStorageProvider.writeStream`, consumes the output chunk by chunk.
@@ -98,8 +151,9 @@ export type ZipEntry = ZipBufferedEntry | ZipStreamedEntry;
 export async function* createZipStream(
   entries: AsyncIterable<ZipEntry>,
 ): AsyncIterable<Uint8Array> {
+  // Central-directory entries are kept until all file bodies have been emitted.
   const centralDirRecords: Uint8Array[] = [];
-  let offset = 0; // Tracks the local-header offset for each central-directory entry
+  let offset = 0;
 
   for await (const entry of entries) {
     if (centralDirRecords.length >= ZIP_MAX_ENTRIES) {
@@ -108,96 +162,26 @@ export async function* createZipStream(
           `Add ZIP64-support before exporting >${ZIP_MAX_ENTRIES} entries.`,
       );
     }
-    const filenameBytes = new TextEncoder().encode(entry.path);
-    const dosTime = toDosTime(entry.mtime ?? getTemporal().Now.instant());
-    const entryOffset = offset;
-    assertZipOffset(entry.path, entryOffset);
-    let crc: number;
-    let size: number;
-    let flags: number;
-
-    if (entry.open !== undefined) {
-      flags = STREAMED_FLAGS;
-      const lfh = localHeader(filenameBytes, dosTime, flags, 0, 0);
-      yield lfh;
-      offset += lfh.byteLength;
-      let state = CRC32_INIT;
-      size = 0;
-      for await (const chunk of chunksOf(await entry.open())) {
-        size += chunk.byteLength;
-        assertEntrySize(entry.path, size);
-        state = crc32Update(state, chunk);
-        offset += chunk.byteLength;
-        yield chunk;
-      }
-      crc = crc32Final(state);
-      const descriptor = new Uint8Array(DATA_DESCRIPTOR_BYTES);
-      const descriptorView = new DataView(descriptor.buffer);
-      descriptorView.setUint32(0, DATA_DESCRIPTOR_SIG, true);
-      descriptorView.setUint32(4, crc, true);
-      descriptorView.setUint32(8, size, true);
-      descriptorView.setUint32(12, size, true);
-      yield descriptor;
-      offset += descriptor.byteLength;
-    } else {
-      flags = GENERAL_PURPOSE_FLAGS;
-      const body = await collectBody(entry.data);
-      size = body.byteLength;
-      // STORE without ZIP64 uses uint32 sizes. Fail early instead of allowing integer
-      // wraparound to produce a corrupt ZIP with incorrect sizes.
-      assertEntrySize(entry.path, size);
-      crc = crc32Final(crc32Update(CRC32_INIT, body));
-      const lfh = localHeader(filenameBytes, dosTime, flags, crc, size);
-      yield lfh;
-      yield body;
-      offset += lfh.byteLength + body.byteLength;
-    }
-
-    // Keep central-directory entries until all file bodies have been emitted.
-    const cdh = new Uint8Array(46 + filenameBytes.byteLength);
-    const cdhView = new DataView(cdh.buffer);
-    cdhView.setUint32(0, CENTRAL_DIR_HEADER_SIG, true);
-    cdhView.setUint16(4, VERSION_MADE_BY, true);
-    cdhView.setUint16(6, ZIP_VERSION_NEEDED, true);
-    cdhView.setUint16(8, flags, true);
-    cdhView.setUint16(10, ZIP_METHOD_STORE, true);
-    cdhView.setUint16(12, dosTime.time, true);
-    cdhView.setUint16(14, dosTime.date, true);
-    cdhView.setUint32(16, crc, true);
-    cdhView.setUint32(20, size, true);
-    cdhView.setUint32(24, size, true);
-    cdhView.setUint16(28, filenameBytes.byteLength, true);
-    cdhView.setUint16(30, 0, true); // extra field length
-    cdhView.setUint16(32, 0, true); // comment length
-    cdhView.setUint16(34, 0, true); // disk number start
-    cdhView.setUint16(36, 0, true); // internal file attrs
-    cdhView.setUint32(38, UNIX_REGULAR_FILE_0644, true);
-    cdhView.setUint32(42, entryOffset, true); // local-header-offset
-    cdh.set(filenameBytes, 46);
-    centralDirRecords.push(cdh);
+    const name = {
+      filenameBytes: new TextEncoder().encode(entry.path),
+      dosTime: toDosTime(entry.mtime ?? getTemporal().Now.instant()),
+    };
+    assertZipOffset(entry.path, offset);
+    const written =
+      entry.open !== undefined
+        ? yield* writeStreamedEntry(entry, name)
+        : yield* writeBufferedEntry(entry, name);
+    centralDirRecords.push(centralDirectoryRecord(written.record, offset));
+    offset += written.byteLength;
   }
 
-  // Central directory: all entries back to back.
-  const centralDirStart = offset;
-  assertZipOffset("central directory", centralDirStart);
+  assertZipOffset("central directory", offset);
   let centralDirSize = 0;
   for (const record of centralDirRecords) {
     yield record;
     centralDirSize += record.byteLength;
   }
-
-  // EOCD (End Of Central Directory)
-  const eocd = new Uint8Array(22);
-  const eocdView = new DataView(eocd.buffer);
-  eocdView.setUint32(0, EOCD_SIG, true);
-  eocdView.setUint16(4, 0, true); // disk number
-  eocdView.setUint16(6, 0, true); // disk where central-dir starts
-  eocdView.setUint16(8, centralDirRecords.length, true); // entries on this disk
-  eocdView.setUint16(10, centralDirRecords.length, true); // total entries
-  eocdView.setUint32(12, centralDirSize, true);
-  eocdView.setUint32(16, centralDirStart, true);
-  eocdView.setUint16(20, 0, true); // .zip comment length
-  yield eocd;
+  yield endOfCentralDirectory(centralDirRecords.length, centralDirSize, offset);
 }
 
 // Offsets are uint32 without ZIP64.
@@ -220,13 +204,8 @@ function assertEntrySize(path: string, size: number): void {
   }
 }
 
-function localHeader(
-  filenameBytes: Uint8Array,
-  dosTime: { date: number; time: number },
-  flags: number,
-  crc: number,
-  size: number,
-): Uint8Array {
+function localHeader(entry: EntryRecord): Uint8Array {
+  const { filenameBytes, dosTime, flags, crc, size } = entry;
   const lfh = new Uint8Array(30 + filenameBytes.byteLength);
   const view = new DataView(lfh.buffer);
   view.setUint32(0, LOCAL_FILE_HEADER_SIG, true);
@@ -242,6 +221,55 @@ function localHeader(
   view.setUint16(28, 0, true); // extra field length
   lfh.set(filenameBytes, 30);
   return lfh;
+}
+
+function dataDescriptor(crc: number, size: number): Uint8Array {
+  const descriptor = new Uint8Array(DATA_DESCRIPTOR_BYTES);
+  const view = new DataView(descriptor.buffer);
+  view.setUint32(0, DATA_DESCRIPTOR_SIG, true);
+  view.setUint32(4, crc, true);
+  view.setUint32(8, size, true);
+  view.setUint32(12, size, true);
+  return descriptor;
+}
+
+function centralDirectoryRecord(entry: EntryRecord, localHeaderOffset: number): Uint8Array {
+  const { filenameBytes, dosTime, flags, crc, size } = entry;
+  const cdh = new Uint8Array(46 + filenameBytes.byteLength);
+  const view = new DataView(cdh.buffer);
+  view.setUint32(0, CENTRAL_DIR_HEADER_SIG, true);
+  view.setUint16(4, VERSION_MADE_BY, true);
+  view.setUint16(6, ZIP_VERSION_NEEDED, true);
+  view.setUint16(8, flags, true);
+  view.setUint16(10, ZIP_METHOD_STORE, true);
+  view.setUint16(12, dosTime.time, true);
+  view.setUint16(14, dosTime.date, true);
+  view.setUint32(16, crc, true);
+  view.setUint32(20, size, true);
+  view.setUint32(24, size, true);
+  view.setUint16(28, filenameBytes.byteLength, true);
+  view.setUint16(30, 0, true); // extra field length
+  view.setUint16(32, 0, true); // comment length
+  view.setUint16(34, 0, true); // disk number start
+  view.setUint16(36, 0, true); // internal file attrs
+  view.setUint32(38, UNIX_REGULAR_FILE_0644, true);
+  view.setUint32(42, localHeaderOffset, true);
+  cdh.set(filenameBytes, 46);
+  return cdh;
+}
+
+function endOfCentralDirectory(entryCount: number, size: number, offset: number): Uint8Array {
+  const eocd = new Uint8Array(22);
+  const view = new DataView(eocd.buffer);
+  view.setUint32(0, EOCD_SIG, true);
+  view.setUint16(4, 0, true); // disk number
+  view.setUint16(6, 0, true); // disk where central-dir starts
+  view.setUint16(8, entryCount, true); // entries on this disk
+  view.setUint16(10, entryCount, true); // total entries
+  view.setUint32(12, size, true);
+  view.setUint32(16, offset, true);
+  view.setUint16(20, 0, true); // .zip comment length
+  return eocd;
 }
 
 async function* chunksOf(source: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {

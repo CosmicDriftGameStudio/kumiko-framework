@@ -29,13 +29,9 @@ export { MAX_TRANSFER_DEPTH };
 type EntityEntry = { readonly name: string; readonly entity: EntityDefinition };
 
 function allEntities(featureMap: ReadonlyMap<string, FeatureDefinition>): readonly EntityEntry[] {
-  const out: EntityEntry[] = [];
-  for (const feature of featureMap.values()) {
-    for (const [name, entity] of Object.entries(feature.entities ?? {})) {
-      out.push({ name, entity });
-    }
-  }
-  return out;
+  return [...featureMap.values()].flatMap((feature) =>
+    Object.entries(feature.entities ?? {}).map(([name, entity]) => ({ name, entity })),
+  );
 }
 
 // A `multiple` reference stores a jsonb array of ids, which the handover's
@@ -95,17 +91,15 @@ function validateNoTenantBoundPii(entry: EntityEntry, featureName: string): void
 function transferableEntityTables(
   featureMap: ReadonlyMap<string, FeatureDefinition>,
 ): ReadonlyMap<string, string> {
-  const tables = new Map<string, string>();
-  for (const feature of featureMap.values()) {
-    for (const [name, entity] of Object.entries(feature.entities ?? {})) {
-      if (entity.transferable !== true) continue;
-      tables.set(
-        name,
-        tableNameOf(feature.entityTables?.[name] ?? buildEntityTable({ ...entity, name: name })),
-      );
-    }
-  }
-  return tables;
+  const tables = [...featureMap.values()].flatMap((feature) =>
+    Object.entries(feature.entities ?? {})
+      .filter(([, entity]) => entity.transferable === true)
+      .map(([name, entity]) => {
+        const table = feature.entityTables?.[name] ?? buildEntityTable({ ...entity, name: name });
+        return [name, tableNameOf(table)] as const;
+      }),
+  );
+  return new Map(tables);
 }
 
 // tenant-handover moves the rows of a transferable entity's own table. A projection that
@@ -176,38 +170,39 @@ function validateNoMultiStreamProjectionTable(
   }
 }
 
+function validateTransferDepth(feature: FeatureDefinition, entities: readonly EntityEntry[]): void {
+  const adjacency = resolveTransferAdjacency(
+    new Map(entities.map(({ name, entity }) => [name, entity])),
+  );
+  for (const [name, entity] of Object.entries(feature.entities ?? {})) {
+    if (entity.transferable !== true) continue;
+    const tooDeep = findOverDeepTransferChain(adjacency, [name]);
+    if (tooDeep === undefined) continue;
+    throw bootRuleError(ENTITY_DECLARATION_RULES.transferGraphTooDeep, {
+      message:
+        `[Kumiko TransferGraph] the transfer graph rooted at entity "${name}" is deeper than ` +
+        `the ${MAX_TRANSFER_DEPTH}-level limit (feature: "${feature.name}"): ` +
+        `${tooDeep.join(" -> ")}. Beyond that depth tenant-handover would move fewer rows ` +
+        `than the declaration implies. Fix: flatten the chain, or mark a reference field on ` +
+        `an entity in it that should not move with its host \`handover: "stay"\`.`,
+    });
+  }
+}
+
 export function validateTransferGraph(
   feature: FeatureDefinition,
   featureMap: ReadonlyMap<string, FeatureDefinition>,
 ): void {
+  const entities = allEntities(featureMap);
   const transferable = new Set(
-    allEntities(featureMap)
-      .filter((e) => e.entity.transferable === true)
-      .map((e) => e.name),
+    entities.filter((e) => e.entity.transferable === true).map((e) => e.name),
   );
   for (const [name, entity] of Object.entries(feature.entities ?? {})) {
     validateNoMultipleReferenceEdge({ name, entity }, feature.name, transferable);
     validateNoTenantBoundPii({ name, entity }, feature.name);
   }
 
-  const adjacency = resolveTransferAdjacency(
-    new Map(allEntities(featureMap).map(({ name, entity }) => [name, entity])),
-  );
-
-  for (const [name, entity] of Object.entries(feature.entities ?? {})) {
-    if (entity.transferable !== true) continue;
-    const tooDeep = findOverDeepTransferChain(adjacency, [name]);
-    if (tooDeep !== undefined) {
-      throw bootRuleError(ENTITY_DECLARATION_RULES.transferGraphTooDeep, {
-        message:
-          `[Kumiko TransferGraph] the transfer graph rooted at entity "${name}" is deeper than ` +
-          `the ${MAX_TRANSFER_DEPTH}-level limit (feature: "${feature.name}"): ` +
-          `${tooDeep.join(" -> ")}. Beyond that depth tenant-handover would move fewer rows ` +
-          `than the declaration implies. Fix: flatten the chain, or mark a reference field on ` +
-          `an entity in it that should not move with its host \`handover: "stay"\`.`,
-      });
-    }
-  }
+  validateTransferDepth(feature, entities);
 
   const transferableTables = transferableEntityTables(featureMap);
   validateNoSideProjection(feature, transferableTables);

@@ -17,14 +17,13 @@ import { NAV_RULES } from "./nav-rules.ts";
 export function collectWorkspaceQns(
   features: readonly FeatureDefinition[],
 ): Map<string, WorkspaceDefinition & { readonly featureName: string }> {
-  const map = new Map<string, WorkspaceDefinition & { readonly featureName: string }>();
-  for (const f of features) {
-    for (const [wsId, wsDef] of Object.entries(f.workspaces)) {
+  const entries = features.flatMap((f) =>
+    Object.entries(f.workspaces).map(([wsId, wsDef]) => {
       const qualified = qualifyEntityName(f.name, "workspace", wsId);
-      map.set(qualified, { ...wsDef, featureName: f.name });
-    }
-  }
-  return map;
+      return [qualified, { ...wsDef, featureName: f.name }] as const;
+    }),
+  );
+  return new Map(entries);
 }
 
 export function validateWorkspaces(
@@ -32,19 +31,15 @@ export function validateWorkspaces(
   allNavQns: ReadonlyMap<string, NavDefinition & { readonly featureName: string }>,
 ): void {
   for (const [wsId, wsDef] of Object.entries(feature.workspaces)) {
-    if (wsDef.nav !== undefined) {
-      for (const navQn of wsDef.nav) {
-        // Settings-Hub audience navs are generated post-boot (buildAppSchema), never via r.nav() — exempt so an inline-placement reference doesn't trip the boot validator.
-        if (SETTINGS_HUB_AUDIENCE_NAV_QN_SET.has(navQn)) continue;
-        if (!allNavQns.has(navQn)) {
-          throw bootRuleError(NAV_RULES.workspaceNavUnregistered, {
-            message:
-              `[Feature ${feature.name}] Workspace "${wsId}" references nav "${navQn}" ` +
-              `which is not registered. Expected a qualified name of the form ` +
-              `"<feature>:nav:<id>" pointing at an r.nav() declaration.`,
-          });
-        }
-      }
+    for (const navQn of wsDef.nav ?? []) {
+      // Settings-Hub audience navs are generated post-boot (buildAppSchema), never via r.nav() — exempt so an inline-placement reference doesn't trip the boot validator.
+      if (SETTINGS_HUB_AUDIENCE_NAV_QN_SET.has(navQn) || allNavQns.has(navQn)) continue;
+      throw bootRuleError(NAV_RULES.workspaceNavUnregistered, {
+        message:
+          `[Feature ${feature.name}] Workspace "${wsId}" references nav "${navQn}" ` +
+          `which is not registered. Expected a qualified name of the form ` +
+          `"<feature>:nav:<id>" pointing at an r.nav() declaration.`,
+      });
     }
   }
 }
@@ -64,23 +59,14 @@ export function deriveNavAllowlistFromWorkspaces(
   allNavQns: ReadonlyMap<string, NavDefinition & { readonly featureName: string }>,
   allWorkspaceQns: ReadonlyMap<string, WorkspaceDefinition & { readonly featureName: string }>,
 ): ReadonlySet<string> {
-  const allowlist = new Set<string>();
-  const collectedAreas = new Set<string>();
-  for (const wsDef of allWorkspaceQns.values()) {
-    for (const navQn of wsDef.nav ?? []) {
-      allowlist.add(navQn);
-    }
-    if (wsDef.collectAdminArea !== undefined) collectedAreas.add(wsDef.collectAdminArea);
-  }
-  for (const [navQn, navDef] of allNavQns) {
-    if (navDef.workspaces !== undefined && navDef.workspaces.length > 0) {
-      allowlist.add(navQn);
-    }
-    if (navDef.adminArea !== undefined && collectedAreas.has(navDef.adminArea)) {
-      allowlist.add(navQn);
-    }
-  }
-  return allowlist;
+  const workspaces = [...allWorkspaceQns.values()];
+  const collectedAreas = new Set(workspaces.map((ws) => ws.collectAdminArea));
+  const isPlacedInAWorkspace = (nav: NavDefinition): boolean =>
+    (nav.workspaces?.length ?? 0) > 0 ||
+    (nav.adminArea !== undefined && collectedAreas.has(nav.adminArea));
+  const listed = workspaces.flatMap((ws) => ws.nav ?? []);
+  const placed = [...allNavQns].filter(([, nav]) => isPlacedInAWorkspace(nav)).map(([qn]) => qn);
+  return new Set([...listed, ...placed]);
 }
 
 // App-provided navAllowlist always wins (app knowledge beats derivation).
@@ -103,10 +89,7 @@ export function resolveNavAllowlist(
 export function validateDefaultWorkspaceUniqueness(
   allWorkspaceQns: ReadonlyMap<string, WorkspaceDefinition & { readonly featureName: string }>,
 ): void {
-  const defaults: string[] = [];
-  for (const [qn, ws] of allWorkspaceQns) {
-    if (ws.default === true) defaults.push(qn);
-  }
+  const defaults = [...allWorkspaceQns].filter(([, ws]) => ws.default === true).map(([qn]) => qn);
   if (defaults.length > 1) {
     throw bootRuleError(NAV_RULES.multipleDefaultWorkspaces, {
       message:

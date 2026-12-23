@@ -7,7 +7,12 @@ import type {
 } from "@cosmicdrift/kumiko-types/handlers";
 import type { SessionUser } from "../engine/types/index.ts";
 
-import { InternalError, type WriteErrorInfo, writeFailure } from "../errors/index.ts";
+import {
+  InternalError,
+  type WriteErrorInfo,
+  type WriteFailure,
+  writeFailure,
+} from "../errors/index.ts";
 import { toWriteErrorInfo } from "../errors/write-error-info.ts";
 
 import { createFallbackLogger } from "../logging/utils.ts";
@@ -107,9 +112,56 @@ async function releaseAll(ctx: DispatchContext, releases: readonly ReservationRe
   }
 }
 
+type PreparedCommand =
+  { readonly isSuccess: true; readonly reservation: ConsumedReservation } | WriteFailure;
+
 // Same gates as the in-transaction run, but before any transaction: a caller who is rate limited,
 // denied or sends an invalid payload never reserves or prepares anything, so a rejected request
-// cannot consume capacity or trigger external calls.
+// cannot consume capacity or trigger external calls. Every release is pushed as soon as it exists,
+// so a later failure or throw still frees it.
+async function prepareCommand(
+  ctx: DispatchContext,
+  handler: WriteHandlerDef,
+  { type, payload }: BatchCommand,
+  user: SessionUser,
+  inheritedOrigin: WriteOrigin | undefined,
+  releases: ReservationRelease[],
+): Promise<PreparedCommand> {
+  const gates = await runPreHandlerGates(ctx, handler, type, payload, user, "charge");
+  if (!gates.isSuccess) return gates;
+
+  const origin = effectiveWriteOrigin(rootWriteOrigin(ctx.registry, type, user), inheritedOrigin);
+  const event = { type, payload: gates.payload, user };
+
+  let confirmInTransaction: ReservationConfirm | undefined;
+  if (handler.reserveBeforeTransaction) {
+    const reservationContext = await buildHandlerContext(ctx, type, user, origin, {
+      phase: "reservation",
+    });
+    const handle = toReservationHandle(
+      await handler.reserveBeforeTransaction(event, reservationContext),
+    );
+    if (handle) releases.push(handle.release);
+    confirmInTransaction = handle?.confirmInTransaction;
+  }
+
+  let prepared: unknown;
+  if (handler.beforeTransaction) {
+    const phaseContext = await buildHandlerContext(ctx, type, user, origin, {
+      phase: "beforeTransaction",
+    });
+    const phase = await handler.beforeTransaction(event, phaseContext);
+    if (!phase.isSuccess) return { isSuccess: false, error: phase.error };
+    if (phase.release) releases.push(phase.release);
+    prepared = phase.data;
+  }
+
+  return {
+    isSuccess: true,
+    reservation: { confirmInTransaction, prepared, parsedPayload: gates.payload },
+  };
+}
+
 export async function reserveBeforeTransaction(
   ctx: DispatchContext,
   commands: readonly BatchCommand[],
@@ -127,56 +179,12 @@ export async function reserveBeforeTransaction(
       const handler = ctx.registry.getWriteHandler(command.type);
       if (!handler || !hasPreTransactionPhase(handler)) continue;
 
-      const gates = await runPreHandlerGates(
-        ctx,
-        handler,
-        command.type,
-        command.payload,
-        user,
-        "charge",
-      );
-      if (!gates.isSuccess) {
+      const outcome = await prepareCommand(ctx, handler, command, user, inheritedOrigin, releases);
+      if (!outcome.isSuccess) {
         await releaseAll(ctx, releases);
-        return { isSuccess: false, error: gates.error, failedIndex: index };
+        return { isSuccess: false, error: outcome.error, failedIndex: index };
       }
-
-      const origin = effectiveWriteOrigin(
-        rootWriteOrigin(ctx.registry, command.type, user),
-        inheritedOrigin,
-      );
-      const event = { type: command.type, payload: gates.payload, user };
-
-      let confirmInTransaction: ReservationConfirm | undefined;
-      if (handler.reserveBeforeTransaction) {
-        const reservationContext = await buildHandlerContext(ctx, command.type, user, origin, {
-          phase: "reservation",
-        });
-        const handle = toReservationHandle(
-          await handler.reserveBeforeTransaction(event, reservationContext),
-        );
-        if (handle) releases.push(handle.release);
-        confirmInTransaction = handle?.confirmInTransaction;
-      }
-
-      let prepared: unknown;
-      if (handler.beforeTransaction) {
-        const phaseContext = await buildHandlerContext(ctx, command.type, user, origin, {
-          phase: "beforeTransaction",
-        });
-        const phase = await handler.beforeTransaction(event, phaseContext);
-        if (!phase.isSuccess) {
-          await releaseAll(ctx, releases);
-          return { isSuccess: false, error: phase.error, failedIndex: index };
-        }
-        if (phase.release) releases.push(phase.release);
-        prepared = phase.data;
-      }
-
-      reservedCommands.set(index, {
-        confirmInTransaction,
-        prepared,
-        parsedPayload: gates.payload,
-      });
+      reservedCommands.set(index, outcome.reservation);
     } catch (error) {
       await releaseAll(ctx, releases);
       return { isSuccess: false, error: toWriteErrorInfo(wrapToKumiko(error)), failedIndex: index };

@@ -33,6 +33,25 @@ function eventValues(event: StoredEvent, verb: AutoVerb): Record<string, unknown
   return isPlainObject(changes) ? changes : {};
 }
 
+function mayReadUnconditionally(
+  access: Parameters<typeof normalizeAccessEntry>[0],
+  user: SessionUser,
+): boolean {
+  const accessMap = normalizeAccessEntry(access);
+  return accessMap === undefined || user.roles.some((role) => accessMap[role] === "all");
+}
+
+// Ownership rules (from/where) cannot be checked against a past event, so a field behind one counts as restricted (audit rule 2026-11-17).
+function mayReadPastField(entity: EntityDefinition, fieldName: string, user: SessionUser): boolean {
+  if (isFrameworkSystemUser(user)) return true;
+  const field = entity.fields[fieldName];
+  if (field === undefined) return true;
+  const hasRestrictedSubField =
+    field.type === "embedded" &&
+    Object.values(field.schema).some((sub) => !mayReadUnconditionally(sub.access?.read, user));
+  return !hasRestrictedSubField && mayReadUnconditionally(field.access?.read, user);
+}
+
 // Mirrors applyEntityEvent.
 function foldRowsAsOf(
   events: readonly StoredEvent[],
@@ -106,24 +125,6 @@ export function createHistoryVerbs(
     );
   }
 
-  // Ownership rules (from/where) cannot be checked against a past event, so a field behind one counts as restricted (audit rule 2026-11-17).
-  function mayReadPastField(fieldName: string, user: SessionUser): boolean {
-    if (isFrameworkSystemUser(user)) return true;
-    const field = entity.fields[fieldName];
-    if (field === undefined) return true;
-    if (
-      field.type === "embedded" &&
-      Object.values(field.schema).some((sub) => {
-        const subMap = normalizeAccessEntry(sub.access?.read);
-        return subMap !== undefined && !user.roles.some((role) => subMap[role] === "all");
-      })
-    ) {
-      return false;
-    }
-    const accessMap = normalizeAccessEntry(field.access?.read);
-    return accessMap === undefined || user.roles.some((role) => accessMap[role] === "all");
-  }
-
   // The fold reads a whole tenant's streams, so another tenant needs the same db binding writes require.
   function assertStreamTenantBinding(
     db: TenantDb,
@@ -145,9 +146,31 @@ export function createHistoryVerbs(
       degradeUndecryptable: () => {},
     });
     const kept = Object.fromEntries(
-      Object.entries(ctx.stripSensitive(decrypted)).filter(([key]) => mayReadPastField(key, user)),
+      Object.entries(ctx.stripSensitive(decrypted)).filter(([key]) =>
+        mayReadPastField(entity, key, user),
+      ),
     );
     return maskWriteOnlyFields(entity, kept);
+  }
+
+  // A past row cannot be checked against parentRef, readGate or SQL ownership, so each refuses.
+  function assertCheckableAsOf(user: SessionUser, db: TenantDb): void {
+    const refusal = (guard: string) =>
+      new AccessDeniedError({
+        message: `listAsOf of "${entityName}": rows behind ${guard} cannot be checked as of a past instant`,
+      });
+    if (entity.parentRef !== undefined || entity.readGate !== undefined) {
+      throw refusal("parentRef or readGate");
+    }
+    const ownership = resolveReadOwnership(
+      ctx,
+      String(schemaTableName(table)),
+      user,
+      db,
+      undefined,
+      { includeDeleted: false, narrowTypes: undefined },
+    );
+    if (ownership.kind !== "pass") throw refusal("a row read ownership");
   }
 
   return {
@@ -182,25 +205,7 @@ export function createHistoryVerbs(
     },
 
     async listAsOf(payload, user, db, options) {
-      if (entity.parentRef !== undefined || entity.readGate !== undefined) {
-        throw new AccessDeniedError({
-          message: `listAsOf of "${entityName}": rows behind parentRef or readGate cannot be checked as of a past instant`,
-        });
-      }
-      // A past row cannot be checked against SQL ownership, so any ownership clause refuses.
-      const ownership = resolveReadOwnership(
-        ctx,
-        String(schemaTableName(table)),
-        user,
-        db,
-        undefined,
-        { includeDeleted: false, narrowTypes: undefined },
-      );
-      if (ownership.kind !== "pass") {
-        throw new AccessDeniedError({
-          message: `listAsOf of "${entityName}": rows behind a row read ownership cannot be checked as of a past instant`,
-        });
-      }
+      assertCheckableAsOf(user, db);
       const requestedStreamTenant = options?.streamTenantId;
       assertStreamTenantBinding(db, requestedStreamTenant, "listAsOf");
       const streamTenant = ctx.streamTenantFor(user, requestedStreamTenant);

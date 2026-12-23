@@ -1,3 +1,4 @@
+import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import {
   type AccessRule,
@@ -84,20 +85,11 @@ function mapIsUniformForRoles(map: OwnershipMap, roles: readonly string[]): bool
 }
 
 function collectEntityReadMaps(entity: EntityDefinition): OwnershipMap[] {
-  const maps: OwnershipMap[] = [];
-  const own = entity.access?.read;
-  if (own !== undefined) maps.push(own);
-  for (const field of Object.values(entity.fields)) {
-    const fieldMap = normalizeAccessEntry(field.access?.read);
-    if (fieldMap !== undefined) maps.push(fieldMap);
-    if (field.type === "embedded") {
-      for (const subField of Object.values(field.schema)) {
-        const subMap = normalizeAccessEntry(subField.access?.read);
-        if (subMap !== undefined) maps.push(subMap);
-      }
-    }
-  }
-  return maps;
+  const fields = Object.values(entity.fields).flatMap((field) =>
+    field.type === "embedded" ? [field, ...Object.values(field.schema)] : [field],
+  );
+  const fieldMaps = fields.map((field) => normalizeAccessEntry(field.access?.read));
+  return [entity.access?.read, ...fieldMaps].filter((map) => map !== undefined);
 }
 
 // The entity's own generated list query, when its answer depends on the caller's roles alone.
@@ -152,12 +144,10 @@ function planEntityRows(registry: Registry, entityName: string): EntityRowPlan |
 // that merely names it in liveEntities never qualifies.
 function ownListQueryName(registry: Registry, entityName: string): string | undefined {
   const suffix = `:query:${toKebab(entityName)}:list`;
-  const matches: string[] = [];
-  for (const queryName of registry.getAllQueryHandlers().keys()) {
-    if (queryName.endsWith(suffix) && registry.getHandlerEntity(queryName) === entityName) {
-      matches.push(queryName);
-    }
-  }
+  const matches = [...registry.getAllQueryHandlers().keys()].filter(
+    (queryName) =>
+      queryName.endsWith(suffix) && registry.getHandlerEntity(queryName) === entityName,
+  );
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -178,7 +168,7 @@ function isSessionWithoutOwnIdentity(user: SessionUser): boolean {
 }
 
 function sortedRolesOf(user: SessionUser): readonly string[] {
-  return [...user.roles].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return [...user.roles].sort(compareByCodepoint);
 }
 
 function groupKeyOf(user: SessionUser, aggregateType: string): string {

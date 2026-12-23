@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
-  DEFAULT_IMAGE_FIELD_ACCEPT,
-  resolveServedContentType,
-  SNIFF_PREFIX_BYTE_COUNT,
-  sniffMimeType,
   validateFile,
   validateFileContent,
   validateFileHead,
   verifyDeclaredMimeType,
-} from "../types.ts";
+} from "../file-validation.ts";
+import {
+  resolveServedContentType,
+  SNIFF_PREFIX_BYTE_COUNT,
+  sniffMimeType,
+} from "../mime-sniffing.ts";
+import { DEFAULT_IMAGE_FIELD_ACCEPT } from "../types.ts";
 
 const fromHex = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex, "hex"));
 

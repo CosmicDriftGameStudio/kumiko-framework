@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Logger } from "../../logging/types.ts";
-import { createJobLogger } from "../job-runner-helpers.ts";
+import { createJobLogger } from "../job-run-record.ts";
 import type { JobLogEntry } from "../job-runner-types.ts";
 
 type PodLine = {

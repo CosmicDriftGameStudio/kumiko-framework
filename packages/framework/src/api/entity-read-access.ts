@@ -34,11 +34,8 @@ export function assertNoAggregateTypeKeyCollisions(registry: Registry): void {
 // Every source name some query declares in liveSources, including dispatchOnly queries: the
 // collision check must hold regardless of who may call the query.
 export function collectDeclaredLiveSources(registry: Registry): ReadonlySet<string> {
-  const sources = new Set<string>();
-  for (const handler of registry.getAllQueryHandlers().values()) {
-    for (const sourceName of handler.liveSources ?? []) sources.add(sourceName);
-  }
-  return sources;
+  const handlers = [...registry.getAllQueryHandlers().values()];
+  return new Set(handlers.flatMap((handler) => handler.liveSources ?? []));
 }
 
 // Only the "<entity>:detail" handler counts: other "<entity>:...:detail"
@@ -101,16 +98,12 @@ export function collectEntityReadAccess(
       // Executors may write under the kebab-case form of the camelCase r.entity() name
       // (document-extract for documentExtract); the signal carries that aggregate type.
       for (const aggregateType of new Set([entityName, toKebab(entityName)])) {
-        const rules = rulesByEntity.get(aggregateType) ?? [];
-        rules.push(handler.access);
-        rulesByEntity.set(aggregateType, rules);
+        rulesByEntity.getOrInsertComputed(aggregateType, () => []).push(handler.access);
       }
     }
     // Sources are signalled under their exact registered name only; they open a signal, never rows.
     for (const sourceName of new Set(handler.liveSources ?? [])) {
-      const rules = rulesByEntity.get(sourceName) ?? [];
-      rules.push(handler.access);
-      rulesByEntity.set(sourceName, rules);
+      rulesByEntity.getOrInsertComputed(sourceName, () => []).push(handler.access);
     }
   }
   return rulesByEntity;
@@ -128,9 +121,7 @@ export function collectEntityQueryAccess(
     const entityName = registry.getHandlerEntity(handlerName);
     if (entityName === undefined) continue;
     for (const key of new Set([entityName, toKebab(entityName)])) {
-      const rules = rulesByEntity.get(key) ?? [];
-      rules.push(handler.access);
-      rulesByEntity.set(key, rules);
+      rulesByEntity.getOrInsertComputed(key, () => []).push(handler.access);
     }
   }
   return rulesByEntity;

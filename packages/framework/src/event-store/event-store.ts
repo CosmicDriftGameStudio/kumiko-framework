@@ -6,6 +6,7 @@ import {
   UNATTRIBUTED_ORIGIN,
 } from "@cosmicdrift/kumiko-types/event-store-types";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import type { WhereObject } from "@cosmicdrift/kumiko-types/where-clause-types";
 import { requestContext } from "../api/request-context.ts";
 
 import { encryptEventPayloadPii } from "../crypto/event-pii.ts";
@@ -121,10 +122,12 @@ export async function append(db: DbRunner, event: EventToAppend): Promise<Stored
         if (seedCreatedAt !== undefined && toStore.expectedVersion > 0) {
           await assertSeedTimeNotBeforePredecessor(runner, toStore, seedCreatedAt);
         }
-        const inserted =
-          toStore.expectedVersion === 0
-            ? await insertFirstEvent(runner, toStore, newVersion, eventVersion, seedCreatedAt)
-            : await insertSubsequentEvent(runner, toStore, newVersion, eventVersion, seedCreatedAt);
+        const inserted = await insertEvent(
+          runner,
+          toStore,
+          { newVersion, eventVersion },
+          seedCreatedAt,
+        );
         // NOTIFY after the INSERT and inside the same transaction: PG delivers it on
         // commit, so the dispatcher cannot wake before the row is visible.
         await notifyPgChannel(runner, EVENTS_PUBSUB_CHANNEL);
@@ -205,53 +208,33 @@ async function assertSeedTimeNotBeforePredecessor(
 
 export type InsertReturn = { id: bigint; createdAt: Temporal.Instant };
 
-async function insertFirstEvent(
+// Creates (expectedVersion 0) skip the predecessor check; every later event must
+// find its predecessor in the same tenant.
+async function insertEvent(
   db: DbRunner,
   event: EventToAppend,
-  newVersion: number,
-  eventVersion: number,
+  versions: { readonly newVersion: number; readonly eventVersion: number },
   seedCreatedAt: Temporal.Instant | undefined,
 ): Promise<InsertReturn> {
-  const row = await insertFirstEventRow(db, {
+  const values = {
     aggregateId: event.aggregateId,
     aggregateType: event.aggregateType,
     tenantId: event.tenantId,
-    newVersion,
+    newVersion: versions.newVersion,
     type: event.type,
-    eventVersion,
+    eventVersion: versions.eventVersion,
     payload: event.payload,
     metadata: event.metadata,
     createdBy: event.metadata.userId,
     createdAt: seedCreatedAt && instantToTimestamptzParam(seedCreatedAt),
-  });
-  if (!row) throw await versionConflictWithCurrentVersion(db, event);
-  return insertReturnOf(row);
-}
-
-// Subsequent event — predecessor must exist AND belong to the same tenant.
-// INSERT … SELECT … WHERE EXISTS is awkward in the typed builder, so this
-// one stays raw. Uses ${eventsTable} for the table reference so renames
-// don't silently break the statement.
-async function insertSubsequentEvent(
-  db: DbRunner,
-  event: EventToAppend,
-  newVersion: number,
-  eventVersion: number,
-  seedCreatedAt: Temporal.Instant | undefined,
-): Promise<InsertReturn> {
-  const row = await insertSubsequentEventRow(db, {
-    aggregateId: event.aggregateId,
-    aggregateType: event.aggregateType,
-    tenantId: event.tenantId,
-    newVersion,
-    type: event.type,
-    eventVersion,
-    payload: event.payload,
-    metadata: event.metadata,
-    createdBy: event.metadata.userId,
-    expectedVersion: event.expectedVersion,
-    createdAt: seedCreatedAt && instantToTimestamptzParam(seedCreatedAt),
-  });
+  };
+  const row =
+    event.expectedVersion === 0
+      ? await insertFirstEventRow(db, values)
+      : await insertSubsequentEventRow(db, {
+          ...values,
+          expectedVersion: event.expectedVersion,
+        });
   if (!row) throw await versionConflictWithCurrentVersion(db, event);
   return insertReturnOf(row);
 }
@@ -298,6 +281,14 @@ export function buildStoredEvent(
   };
 }
 
+// Callers put tenantId into `where`; this only fixes the order and the row mapping.
+async function selectStreamEvents(db: DbRunner, where: WhereObject): Promise<StoredEvent[]> {
+  const rows = await selectMany<SelectedEvent>(db, eventsTable, where, {
+    orderBy: { col: "version", direction: "asc" },
+  });
+  return rows.map(toStoredEvent);
+}
+
 // Load all events for an aggregate, ordered by version. Tenant check is
 // belt + suspenders: even if a caller passes a correct aggregate_id by
 // mistake, the tenant filter prevents cross-tenant reads.
@@ -332,22 +323,13 @@ export async function loadAggregate(
     throw new Error("loadAggregate: aggregateType must be a non-empty string when provided");
   }
   return inEventStreamScope(tenantId, async () => {
-    if (!options?.includeArchived) {
-      const archived = await isStreamArchived(db, tenantId, aggregateId);
-      if (archived) return [];
-    }
-    const rows = await selectMany<SelectedEvent>(
-      db,
-      eventsTable,
-      {
-        aggregateId,
-        tenantId,
-        ...(options?.aggregateType !== undefined && { aggregateType: options.aggregateType }),
-        ...(options?.atVersion !== undefined && { version: options.atVersion }),
-      },
-      { orderBy: { col: "version", direction: "asc" } },
-    );
-    return rows.map(toStoredEvent);
+    if (!options?.includeArchived && (await isStreamArchived(db, tenantId, aggregateId))) return [];
+    return selectStreamEvents(db, {
+      aggregateId,
+      tenantId,
+      ...(options?.aggregateType !== undefined && { aggregateType: options.aggregateType }),
+      ...(options?.atVersion !== undefined && { version: options.atVersion }),
+    });
   });
 }
 
@@ -396,13 +378,7 @@ export async function loadAggregateForWriting(
     if (await isStreamArchived(db, tenantId, aggregateId)) {
       return { events: [], streamVersion: await getStreamVersion(db, aggregateId, tenantId) };
     }
-    const rows = await selectMany<SelectedEvent>(
-      db,
-      eventsTable,
-      { aggregateId, tenantId },
-      { orderBy: { col: "version", direction: "asc" } },
-    );
-    const all = rows.map(toStoredEvent);
+    const all = await selectStreamEvents(db, { aggregateId, tenantId });
     return {
       events: all.filter((e) => e.aggregateType === options.aggregateType),
       streamVersion: all.at(-1)?.version ?? 0,
@@ -424,22 +400,13 @@ export async function loadAggregateAsOf(
     throw new Error("loadAggregateAsOf: aggregateType must be a non-empty string when provided");
   }
   return inEventStreamScope(tenantId, async () => {
-    if (!options?.includeArchived) {
-      const archived = await isStreamArchived(db, tenantId, aggregateId);
-      if (archived) return [];
-    }
-    const rows = await selectMany<SelectedEvent>(
-      db,
-      eventsTable,
-      {
-        aggregateId,
-        tenantId,
-        createdAt: { lte: asOf },
-        ...(options?.aggregateType !== undefined && { aggregateType: options.aggregateType }),
-      },
-      { orderBy: { col: "version", direction: "asc" } },
-    );
-    return rows.map(toStoredEvent);
+    if (!options?.includeArchived && (await isStreamArchived(db, tenantId, aggregateId))) return [];
+    return selectStreamEvents(db, {
+      aggregateId,
+      tenantId,
+      createdAt: { lte: asOf },
+      ...(options?.aggregateType !== undefined && { aggregateType: options.aggregateType }),
+    });
   });
 }
 
@@ -547,15 +514,9 @@ export async function loadEventsAfterVersion(
   tenantId: TenantId,
   afterVersion: number,
 ): Promise<readonly StoredEvent[]> {
-  return inEventStreamScope(tenantId, async () => {
-    const rows = await selectMany<SelectedEvent>(
-      db,
-      eventsTable,
-      { aggregateId, tenantId, version: { gt: afterVersion } },
-      { orderBy: { col: "version", direction: "asc" } },
-    );
-    return rows.map(toStoredEvent);
-  });
+  return inEventStreamScope(tenantId, () =>
+    selectStreamEvents(db, { aggregateId, tenantId, version: { gt: afterVersion } }),
+  );
 }
 
 // Stream every event for an aggregate_type across all tenants, batchwise

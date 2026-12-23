@@ -23,7 +23,7 @@ import {
 import type { FileContext } from "./file-handle.ts";
 import { fileRefsTable } from "./file-ref-table.ts";
 import { readFilesRouteOptions } from "./file-routes.ts";
-import { assertSafeStorageKey, isOwnUploadKey } from "./types.ts";
+import { assertSafeStorageKey, isOwnUploadKey } from "./storage-keys.ts";
 
 export type { CreatedFileRef, UploadedFileBytes };
 

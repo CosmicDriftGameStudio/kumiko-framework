@@ -33,84 +33,19 @@ import type {
   NameOrRef,
   QualifiedEventName,
 } from "@cosmicdrift/kumiko-types/handlers";
-import { escapeHatchGrantsProblem } from "@cosmicdrift/kumiko-types/handlers";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type * as z from "zod";
 import type { ZodType } from "zod";
-import { isValidIanaTimeZone } from "../time/iana.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
 import { DEFINITION_CONFIG_EVENTS_JOBS_RULES } from "./boot-validator/definition-config-events-jobs-rules.ts";
-import { reasonProblem } from "./escape-hatch-reason.ts";
 import { createEventDef } from "./event-def.ts";
+import { registerEventMigration } from "./event-migration.ts";
 import type { FeatureBuilderState } from "./feature-builder-state.ts";
 import { resolveName } from "./handler-helpers.ts";
+import { assertJobDefinition, resolveJobTrigger } from "./job-definition.ts";
 import { QnTypes, qn, toKebab } from "./qualified-name.ts";
-import { ANONYMOUS_ROLE, SYSTEM_ROLE } from "./system-user.ts";
 import type { EventPiiStance } from "./types/index.ts";
 
-function jobRunAsProblem(runAs: JobDefinition["runAs"]): string | undefined {
-  if (runAs === undefined) return undefined;
-  if (runAs.roles.length === 0) return "roles is empty; omit runAs instead";
-  const reserved = runAs.roles.find((role) => role === SYSTEM_ROLE || role === ANONYMOUS_ROLE);
-  if (reserved !== undefined) return `"${reserved}" is reserved and cannot be a job role`;
-  return undefined;
-}
-
-function assertScheduleTrigger(
-  featureName: string,
-  jobName: string,
-  trigger: JobDefinition["trigger"],
-): void {
-  if ("maintenance" in trigger && trigger.maintenance !== true) {
-    throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.jobMaintenanceTriggerInvalid, {
-      message:
-        `[Feature ${featureName}] r.job("${jobName}") declares trigger { maintenance: ${JSON.stringify(trigger.maintenance)} } — ` +
-        "the only valid value is true; the run time comes from KUMIKO_MAINTENANCE_WINDOW.",
-    });
-  }
-  if ("wakesSleepingApp" in trigger && trigger.wakesSleepingApp !== undefined) {
-    const isScheduled = "cron" in trigger || "maintenance" in trigger;
-    if (!isScheduled || trigger.wakesSleepingApp !== false) {
-      throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.jobWakesSleepingAppInvalid, {
-        message:
-          `[Feature ${featureName}] r.job("${jobName}") declares trigger { wakesSleepingApp: ${JSON.stringify(trigger.wakesSleepingApp)} } — ` +
-          "only false is valid, and only on a cron or maintenance trigger; leave it out to wake the app.",
-      });
-    }
-  }
-  if ("cron" in trigger && trigger.tz !== undefined && !isValidIanaTimeZone(trigger.tz)) {
-    throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.jobCronTimezoneInvalid, {
-      message:
-        `[Feature ${featureName}] r.job("${jobName}") declares trigger { cron, tz: ${JSON.stringify(trigger.tz)} } — ` +
-        'tz must be an IANA time zone name such as "Europe/Berlin".',
-    });
-  }
-}
-
 // Builds config/secrets/claims/events/jobs/notifications registrar methods.
-// Boolean opt-ins are stored only when true, so an absent flag and an explicit false stay identical.
-function notificationFlags(definition: {
-  readonly optionalTemplate?: boolean;
-  readonly systemOnly?: boolean;
-  readonly unsubscribe?: boolean;
-  readonly requiresOptIn?: boolean;
-  readonly tenantTransport?: boolean;
-}): {
-  optionalTemplate?: true;
-  systemOnly?: true;
-  unsubscribe?: true;
-  requiresOptIn?: true;
-  tenantTransport?: true;
-} {
-  return {
-    ...(definition.optionalTemplate === true ? { optionalTemplate: true } : {}),
-    ...(definition.systemOnly === true ? { systemOnly: true } : {}),
-    ...(definition.unsubscribe === true ? { unsubscribe: true } : {}),
-    ...(definition.requiresOptIn === true ? { requiresOptIn: true } : {}),
-    ...(definition.tenantTransport === true ? { tenantTransport: true } : {}),
-  };
-}
-
 export function buildConfigEventsJobsMethods<TName extends string>(
   state: FeatureBuilderState,
   name: TName,
@@ -155,87 +90,12 @@ export function buildConfigEventsJobsMethods<TName extends string>(
     return handles;
   }
 
-  // Shared by defineEvent's `migrations` option — each entry registers a
-  // single upcast step, same validation/dedup as the old standalone
-  // r.eventMigration() call (folded into defineEvent).
-  function registerEventMigration(
-    eventName: string,
-    fromVersion: number,
-    toVersion: number,
-    transform: EventUpcastFn | DeclarativeEventMigration,
-    piiFieldNames: ReadonlySet<string>,
-  ): void {
-    if (toVersion !== fromVersion + 1) {
-      throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.eventMigrationStepSize, {
-        message:
-          `[Feature ${name}] defineEvent("${eventName}") migrations: only single-step migrations are allowed — toVersion must be fromVersion + 1 (got ${fromVersion} -> ${toVersion}). ` +
-          `Chain larger jumps by declaring each step separately.`,
-      });
-    }
-    if (!Number.isInteger(fromVersion) || fromVersion < 1) {
-      throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.eventMigrationFromVersionInvalid, {
-        message: `[Feature ${name}] defineEvent("${eventName}") migrations: fromVersion must be >= 1, got ${String(fromVersion)}`,
-      });
-    }
-    const qualified = qn(toKebab(name), "event", toKebab(eventName));
-    const list = state.eventMigrations[eventName] ?? [];
-    if (list.some((m) => m.fromVersion === fromVersion)) {
-      throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.eventMigrationDuplicateStep, {
-        message: `[Feature ${name}] defineEvent("${eventName}") migrations: a migration from v${fromVersion} is already declared. Each step may only be declared once.`,
-      });
-    }
-    const transformFn =
-      typeof transform === "function"
-        ? transform
-        : compileEventMigration(eventName, transform, piiFieldNames);
-    list.push({ eventName: qualified, fromVersion, toVersion, transform: transformFn });
-    state.eventMigrations[eventName] = list;
-  }
-
   return {
     config,
     job(definition: JobDefinition): void {
       const { name: jobName, handler: jobHandler, ...jobOptions } = definition;
-      const jobReasonProblem =
-        jobOptions.escapeHatch !== undefined
-          ? reasonProblem(jobOptions.escapeHatch.reason)
-          : undefined;
-      if (jobReasonProblem !== undefined) {
-        throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.jobEscapeHatchInvalid, {
-          message: `[Feature ${name}] r.job("${jobName}") declares an invalid escapeHatch — ${jobReasonProblem}`,
-        });
-      }
-      const jobGrantsProblem =
-        jobOptions.escapeHatch && escapeHatchGrantsProblem(jobOptions.escapeHatch);
-      if (jobGrantsProblem) {
-        throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.jobEscapeHatchInvalid, {
-          message: `[Feature ${name}] r.job("${jobName}") declares an invalid escapeHatch — ${jobGrantsProblem}`,
-        });
-      }
-      const runAsProblem = jobRunAsProblem(jobOptions.runAs);
-      if (runAsProblem !== undefined) {
-        throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.jobRunAsInvalid, {
-          message: `[Feature ${name}] r.job("${jobName}") declares an invalid runAs — ${runAsProblem}`,
-        });
-      }
-      assertScheduleTrigger(name, jobName, jobOptions.trigger);
-      // Resolve NameOrRef(s) in trigger.on. For the multi-trigger form, arrays
-      // become arrays of resolved strings while a single value remains a string;
-      // the job runner distinguishes them with Array.isArray.
-      const trigger =
-        "on" in jobOptions.trigger
-          ? {
-              on: Array.isArray(jobOptions.trigger.on)
-                ? jobOptions.trigger.on.map(resolveName)
-                : resolveName(jobOptions.trigger.on as NameOrRef), // @cast-boundary engine-bridge
-              ...(jobOptions.trigger.where !== undefined
-                ? { where: jobOptions.trigger.where }
-                : {}),
-              ...(jobOptions.trigger.catchUp !== undefined
-                ? { catchUp: jobOptions.trigger.catchUp }
-                : {}),
-            }
-          : jobOptions.trigger;
+      assertJobDefinition(name, jobName, jobOptions);
+      const trigger = resolveJobTrigger(jobOptions.trigger);
       state.jobs[jobName] = { ...jobOptions, trigger, name: jobName, handler: jobHandler };
     },
     notification(
@@ -258,35 +118,29 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         readonly catalog?: NotificationCatalogEntry;
       },
     ): void {
-      const { name: notificationName, ...resolvedDefinition } = definition;
+      const { name: notificationName, trigger, recipient, data, templates } = definition;
+      const { variables, record, template, meta, localizedTemplate, renamedFrom } = definition;
+      const { optionalTemplate, systemOnly, unsubscribe, requiresOptIn } = definition;
+      const { tenantTransport, catalog } = definition;
+      // Boolean opt-ins are stored only when true, so an absent flag and an explicit false stay identical.
       state.notifications[notificationName] = {
         name: notificationName,
-        ...(resolvedDefinition.trigger !== undefined
-          ? { trigger: { on: resolveName(resolvedDefinition.trigger.on) } }
-          : {}),
-        ...(resolvedDefinition.recipient !== undefined
-          ? { recipient: resolvedDefinition.recipient }
-          : {}),
-        ...(resolvedDefinition.data !== undefined ? { data: resolvedDefinition.data } : {}),
-        templates: resolvedDefinition.templates,
-        ...(resolvedDefinition.variables !== undefined
-          ? { variables: resolvedDefinition.variables }
-          : {}),
-        ...(resolvedDefinition.record !== undefined ? { record: resolvedDefinition.record } : {}),
-        ...(resolvedDefinition.template !== undefined
-          ? { template: resolvedDefinition.template }
-          : {}),
-        ...(resolvedDefinition.meta !== undefined ? { meta: resolvedDefinition.meta } : {}),
-        ...(resolvedDefinition.localizedTemplate !== undefined
-          ? { localizedTemplate: resolvedDefinition.localizedTemplate }
-          : {}),
-        ...(resolvedDefinition.renamedFrom !== undefined
-          ? { renamedFrom: resolvedDefinition.renamedFrom }
-          : {}),
-        ...notificationFlags(resolvedDefinition),
-        ...(resolvedDefinition.catalog !== undefined
-          ? { catalog: resolvedDefinition.catalog }
-          : {}),
+        ...(trigger !== undefined && { trigger: { on: resolveName(trigger.on) } }),
+        ...(recipient !== undefined && { recipient }),
+        ...(data !== undefined && { data }),
+        templates,
+        ...(variables !== undefined && { variables }),
+        ...(record !== undefined && { record }),
+        ...(template !== undefined && { template }),
+        ...(meta !== undefined && { meta }),
+        ...(localizedTemplate !== undefined && { localizedTemplate }),
+        ...(renamedFrom !== undefined && { renamedFrom }),
+        ...(optionalTemplate === true && { optionalTemplate }),
+        ...(systemOnly === true && { systemOnly }),
+        ...(unsubscribe === true && { unsubscribe }),
+        ...(requiresOptIn === true && { requiresOptIn }),
+        ...(tenantTransport === true && { tenantTransport }),
+        ...(catalog !== undefined && { catalog }),
       };
     },
     translations(def: TranslationsDef): void {
@@ -326,7 +180,7 @@ export function buildConfigEventsJobsMethods<TName extends string>(
         options.piiFields === "none" ? [] : Object.keys(options.piiFields),
       );
       for (const m of options.migrations ?? []) {
-        registerEventMigration(eventName, m.fromVersion, m.toVersion, m.transform, piiFieldNames);
+        registerEventMigration(state, name, eventName, m, piiFieldNames);
       }
       return def;
     },
@@ -433,56 +287,5 @@ export function buildConfigEventsJobsMethods<TName extends string>(
     authClaims(fn: AuthClaimsFn): void {
       state.authClaimsHooks.push(fn);
     },
-  };
-}
-
-// Compile the declarative {rename, default, map} migration spec into an
-// EventUpcastFn. Fixed order: rename → default → map.
-function compileEventMigration(
-  eventName: string,
-  spec: DeclarativeEventMigration,
-  piiFieldNames: ReadonlySet<string>,
-): EventUpcastFn {
-  // A ciphertext is bound to its field name (AAD = subjectKey|field), and a migration has no
-  // KMS access to re-seal it, so renaming a personal field would make every old value unreadable.
-  for (const [from, to] of Object.entries(spec.rename ?? {})) {
-    if (piiFieldNames.has(from) || piiFieldNames.has(to)) {
-      throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.eventMigrationRenamePiiField, {
-        message: `Declarative event migration of "${eventName}": rename "${from}" -> "${to}" touches a piiFields entry. Its ciphertext is bound to the field name and cannot be moved by a migration, so every historical value would become unreadable. Keep the old name in the payload, or add the new field and let the app re-encrypt through a data job.`,
-      });
-    }
-  }
-  // Registration-time (not replay-time) check: two rename sources mapping to
-  // the same target would silently drop one value on every future replay —
-  // event migrations run against the full production event history, so a
-  // typo here must fail loud at defineEvent() registration time, not at replay.
-  const renameTargets = new Map<string, string>();
-  for (const [from, to] of Object.entries(spec.rename ?? {})) {
-    const existing = renameTargets.get(to);
-    if (existing !== undefined) {
-      throw bootRuleError(DEFINITION_CONFIG_EVENTS_JOBS_RULES.eventMigrationRenameCollision, {
-        message: `Declarative event migration: rename collision — both "${existing}" and "${from}" rename to "${to}". Only one source may map to a given target.`,
-      });
-    }
-    renameTargets.set(to, from);
-  }
-  return (payload) => {
-    if (!isPlainObject(payload)) {
-      throw new Error("Declarative event migration expects an object payload");
-    }
-    const next = { ...payload };
-    for (const [from, to] of Object.entries(spec.rename ?? {})) {
-      if (from in next) {
-        next[to] = next[from];
-        delete next[from];
-      }
-    }
-    for (const [key, value] of Object.entries(spec.default ?? {})) {
-      if (!(key in next)) next[key] = value;
-    }
-    for (const [key, fn] of Object.entries(spec.map ?? {})) {
-      if (key in next) next[key] = fn(next[key]);
-    }
-    return next;
   };
 }

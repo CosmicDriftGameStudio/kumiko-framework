@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { zipWithEntries } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  DEFAULT_IMAGE_FIELD_ACCEPT,
-  effectiveFileFieldAccept,
-  sniffMimeType,
-  validateFile,
-  validateFileContent,
-  verifyDeclaredMimeType,
-} from "../types.ts";
+import { validateFile, validateFileContent, verifyDeclaredMimeType } from "../file-validation.ts";
+import { sniffMimeType } from "../mime-sniffing.ts";
+import { DEFAULT_IMAGE_FIELD_ACCEPT, effectiveFileFieldAccept } from "../types.ts";
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const PDF_BYTES = encode("%PDF-1.4 sample");

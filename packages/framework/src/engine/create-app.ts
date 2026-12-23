@@ -1,3 +1,4 @@
+import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-types/screen";
 import { type ValidateBootOptions, validateBoot } from "./boot-validator.ts";
 import { dedupeFeatures } from "./dedupe-features.ts";
@@ -62,127 +63,118 @@ function validateLiteralCurrencyCode(
   }
 }
 
-export function createApp(config: AppConfig): App {
-  const features = dedupeFeatures(config.features);
-  const validRoles = new Set(config.roles);
+// Special config-key roles that don't need to be in the app's role list
+const SYSTEM_ROLES: ReadonlySet<string> = new Set(["all", "system"]);
 
-  // "system" is reserved for SYSTEM_USER — cannot be used as an app role
-  if (validRoles.has("system")) {
-    throw new Error('Role "system" is reserved for SYSTEM_USER and cannot be used as an app role');
-  }
-
-  // Special roles that don't need to be in the app's role list
-  const systemRoles = new Set(["all", "system"]);
-
-  // Validate all roles referenced by features exist in app-defined roles.
-  // openToAll access has no role list — nothing to validate there.
-  for (const feature of features) {
-    for (const handler of Object.values(feature.writeHandlers)) {
-      if (handler.access && "roles" in handler.access) {
-        for (const role of handler.access.roles) {
-          if (!validRoles.has(role)) {
-            throw new Error(
-              `Unknown role "${role}" in write handler "${handler.name}" of feature "${feature.name}". Valid roles: ${config.roles.join(", ")}`,
-            );
-          }
-        }
-      }
-    }
-    for (const handler of Object.values(feature.queryHandlers)) {
-      if (handler.access && "roles" in handler.access) {
-        for (const role of handler.access.roles) {
-          if (!validRoles.has(role)) {
-            throw new Error(
-              `Unknown role "${role}" in query handler "${handler.name}" of feature "${feature.name}". Valid roles: ${config.roles.join(", ")}`,
-            );
-          }
-        }
-      }
-    }
-    for (const handler of Object.values(feature.streamHandlers)) {
-      if (handler.access && "roles" in handler.access) {
-        for (const role of handler.access.roles) {
-          if (!validRoles.has(role)) {
-            throw new Error(
-              `Unknown role "${role}" in stream handler "${handler.name}" of feature "${feature.name}". Valid roles: ${config.roles.join(", ")}`,
-            );
-          }
-        }
-      }
-    }
-    for (const [key, keyDef] of Object.entries(feature.configKeys)) {
-      for (const role of [...keyDef.access.read, ...keyDef.access.write]) {
-        if (!systemRoles.has(role) && !validRoles.has(role)) {
-          throw new Error(
-            `Unknown role "${role}" in config key "${feature.name}.${key}" of feature "${feature.name}". Valid roles: ${config.roles.join(", ")}`,
-          );
-        }
+// Every role a feature references must be an app-defined role.
+// openToAll access has no role list — nothing to validate there.
+function validateReferencedRoles(feature: FeatureDefinition, roles: readonly string[]): void {
+  const assertKnownRole = (role: string, referencedBy: string): void => {
+    if (roles.includes(role)) return;
+    throw new Error(
+      `Unknown role "${role}" in ${referencedBy} of feature "${feature.name}". Valid roles: ${roles.join(", ")}`,
+    );
+  };
+  const handlersByKind = [
+    ["write", feature.writeHandlers],
+    ["query", feature.queryHandlers],
+    ["stream", feature.streamHandlers],
+  ] as const;
+  for (const [kind, handlers] of handlersByKind) {
+    for (const handler of Object.values(handlers)) {
+      if (!handler.access || !("roles" in handler.access)) continue;
+      for (const role of handler.access.roles) {
+        assertKnownRole(role, `${kind} handler "${handler.name}"`);
       }
     }
   }
+  for (const [key, keyDef] of Object.entries(feature.configKeys)) {
+    for (const role of [...keyDef.access.read, ...keyDef.access.write]) {
+      if (!SYSTEM_ROLES.has(role)) assertKnownRole(role, `config key "${feature.name}.${key}"`);
+    }
+  }
+}
 
-  const softDeleteDefault = config.softDelete ?? true;
+// A top-level money field isn't the only way an entity can hold money — an embedded-list's
+// sub-schema (e.g. invoice lines) can carry a money cell with no top-level money field at all.
+// Missing those, such an entity's cells/totals render in the entity.defaultCurrency ?? "EUR"
+// fallback regardless of the app's actual currency.
+function holdsMoney(entity: EntityDefinition): boolean {
+  return Object.values(entity.fields).some(
+    (field) =>
+      field.type === "money" ||
+      (field.type === "embedded" && Object.values(field.schema).some((s) => s.type === "money")),
+  );
+}
 
-  // Merge default + custom currencies, deduplicate
-  const currencies = [...new Set([...DEFAULT_CURRENCIES, ...(config.currencies ?? [])])];
+function validateEntityCurrency(
+  where: string,
+  entity: EntityDefinition,
+  currencies: readonly string[],
+): void {
+  if (entity.defaultCurrency && !currencies.includes(entity.defaultCurrency)) {
+    throw new Error(
+      `${where} has defaultCurrency "${entity.defaultCurrency}" which is not in the currencies list. Available: ${currencies.join(", ")}`,
+    );
+  }
+  if (holdsMoney(entity) && !entity.defaultCurrency) {
+    throw new Error(
+      `${where} has money fields but no defaultCurrency. Set defaultCurrency on the entity definition.`,
+    );
+  }
+  for (const [fieldName, field] of Object.entries(entity.fields)) {
+    validateLiteralCurrencyCode(`${where}, money field "${fieldName}"`, field, currencies);
+  }
+}
 
-  // Validate defaultCurrency on entities that have money fields
-  for (const feature of features) {
-    for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
-      // A top-level money field isn't the only way an entity can hold money —
-      // an embedded-list's sub-schema (e.g. invoice lines) can carry a money
-      // cell with no top-level money field at all. Without this, that entity
-      // slips past the defaultCurrency check and its cells/totals render in
-      // the entity.defaultCurrency ?? "EUR" fallback regardless of the app's
-      // actual currency.
-      const hasMoneyField = Object.values(entity.fields).some(
-        (f) =>
-          f.type === "money" ||
-          (f.type === "embedded" && Object.values(f.schema).some((s) => s.type === "money")),
-      );
-      if (entity.defaultCurrency && !currencies.includes(entity.defaultCurrency)) {
-        throw new Error(
-          `Entity "${entityName}" in feature "${feature.name}" has defaultCurrency "${entity.defaultCurrency}" which is not in the currencies list. Available: ${currencies.join(", ")}`,
-        );
-      }
-      if (hasMoneyField && !entity.defaultCurrency) {
-        throw new Error(
-          `Entity "${entityName}" in feature "${feature.name}" has money fields but no defaultCurrency. Set defaultCurrency on the entity definition.`,
-        );
-      }
-      for (const [fieldName, field] of Object.entries(entity.fields)) {
+function validateFeatureCurrencies(
+  feature: FeatureDefinition,
+  currencies: readonly string[],
+): void {
+  for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
+    validateEntityCurrency(
+      `Entity "${entityName}" in feature "${feature.name}"`,
+      entity,
+      currencies,
+    );
+  }
+  // A money-flagged config key derives a money field on the generated mask,
+  // which never appears in feature.screens.
+  for (const [key, keyDef] of Object.entries(feature.configKeys)) {
+    validateLiteralCurrencyCode(
+      `Config key "${feature.name}.${key}"`,
+      { type: "money", currency: keyDef.currency },
+      currencies,
+    );
+  }
+  // A money field on an entity-less form screen names its own currency
+  // source — a literal code has to be one the app actually knows,
+  // same rule the entity `defaultCurrency` check above applies.
+  for (const [screenId, screen] of Object.entries(feature.screens ?? {})) {
+    for (const fields of inlineFormFieldMaps(screen)) {
+      for (const [fieldName, field] of Object.entries(fields)) {
         validateLiteralCurrencyCode(
-          `Entity "${entityName}" in feature "${feature.name}", money field "${fieldName}"`,
+          `Screen "${screenId}" in feature "${feature.name}", money field "${fieldName}"`,
           field,
           currencies,
         );
       }
     }
-    // A money-flagged config key derives a money field on the generated mask,
-    // which never appears in feature.screens.
-    for (const [key, keyDef] of Object.entries(feature.configKeys)) {
-      validateLiteralCurrencyCode(
-        `Config key "${feature.name}.${key}"`,
-        { type: "money", currency: keyDef.currency },
-        currencies,
-      );
-    }
-    // A money field on an entity-less form screen names its own currency
-    // source — a literal code has to be one the app actually knows,
-    // same rule the entity `defaultCurrency` check above applies.
-    for (const [screenId, screen] of Object.entries(feature.screens ?? {})) {
-      const inlineFields = inlineFormFieldMaps(screen);
-      for (const fields of inlineFields) {
-        for (const [fieldName, field] of Object.entries(fields)) {
-          validateLiteralCurrencyCode(
-            `Screen "${screenId}" in feature "${feature.name}", money field "${fieldName}"`,
-            field,
-            currencies,
-          );
-        }
-      }
-    }
   }
+}
+
+export function createApp(config: AppConfig): App {
+  const features = dedupeFeatures(config.features);
+
+  // "system" is reserved for SYSTEM_USER — cannot be used as an app role
+  if (config.roles.includes("system")) {
+    throw new Error('Role "system" is reserved for SYSTEM_USER and cannot be used as an app role');
+  }
+  for (const feature of features) validateReferencedRoles(feature, config.roles);
+
+  // Merge default + custom currencies, deduplicate
+  const currencies = [...new Set([...DEFAULT_CURRENCIES, ...(config.currencies ?? [])])];
+  for (const feature of features) validateFeatureCurrencies(feature, currencies);
 
   // Run boot-time validation before creating registry
   validateBoot(features, config.validateBootOptions);
@@ -190,7 +182,7 @@ export function createApp(config: AppConfig): App {
   return {
     registry: createRegistry(features),
     roles: config.roles,
-    softDeleteDefault,
+    softDeleteDefault: config.softDelete ?? true,
     currencies,
   };
 }

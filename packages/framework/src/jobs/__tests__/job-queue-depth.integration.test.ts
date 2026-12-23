@@ -10,8 +10,8 @@ import { createRegistry, defineFeature } from "../../engine/index.ts";
 import type { AppContext, Registry } from "../../engine/types/index.ts";
 import { createPrometheusMeter } from "../../observability/index.ts";
 import { registerStandardMetrics } from "../../observability/standard-metrics.ts";
+import { startQueueDepthPolling } from "../job-queue-depth.ts";
 import { createJobRunner } from "../job-runner.ts";
-import { startQueueDepthPolling } from "../job-runner-helpers.ts";
 import { purgeRawRedisKeys } from "./purge-raw-redis-keys.ts";
 
 let testRedis: TestRedis;

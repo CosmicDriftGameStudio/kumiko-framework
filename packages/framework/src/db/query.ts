@@ -177,17 +177,11 @@ export async function runInSavepoint<T, TRunner extends DbRunner>(
 // since there's no BEGIN left to nest into. That is now a programming error, not something
 // to paper over by re-running `fn` without the savepoint's isolation.
 const CONNECTION_CLOSED_CODE = "ERR_POSTGRES_CONNECTION_CLOSED";
-const SAVEPOINT_ON_COMMITTED_CODES: ReadonlySet<string> = new Set([
+const DEAD_TRANSACTION_SAVEPOINT_CODES: ReadonlySet<string> = new Set([
+  CONNECTION_CLOSED_CODE,
   "25P01",
   "ERR_POSTGRES_INVALID_TRANSACTION_STATE",
 ]);
-
-function isSavepointOnDeadTransactionCode(code: string | undefined): boolean {
-  return (
-    code !== undefined &&
-    (code === CONNECTION_CLOSED_CODE || SAVEPOINT_ON_COMMITTED_CODES.has(code))
-  );
-}
 
 export function runInSavepointIfSupported<T>(
   db: ExecutorManagedRunner,
@@ -212,7 +206,7 @@ export async function runInSavepointIfSupported<T, TRunner extends DbRunner>(
     });
   } catch (e) {
     const code = extractPgError(e)?.code;
-    if (!fnStarted && isSavepointOnDeadTransactionCode(code)) {
+    if (!fnStarted && code !== undefined && DEAD_TRANSACTION_SAVEPOINT_CODES.has(code)) {
       throw new InternalError({
         message:
           code === CONNECTION_CLOSED_CODE
@@ -257,17 +251,21 @@ type TenantDbDelegate = {
   ): Promise<readonly AggregateRow[]>;
 };
 
+const TENANT_DB_METHODS = [
+  "selectMany",
+  "fetchOne",
+  "insertOne",
+  "updateMany",
+  "deleteMany",
+] as const;
+
 // Duck-types TenantDb: five scoped methods + tenantId, no `.unsafe` of its own.
 // A throwing systemScope guard Proxy fails closed here too — intended, not a bug.
 function isTenantDbShape(db: unknown): db is TenantDbDelegate {
   if (typeof db !== "object" || db === null) return false;
   if (typeof propertyOf(db, "unsafe") === "function") return false;
   return (
-    typeof propertyOf(db, "selectMany") === "function" &&
-    typeof propertyOf(db, "fetchOne") === "function" &&
-    typeof propertyOf(db, "insertOne") === "function" &&
-    typeof propertyOf(db, "updateMany") === "function" &&
-    typeof propertyOf(db, "deleteMany") === "function" &&
+    TENANT_DB_METHODS.every((method) => typeof propertyOf(db, method) === "function") &&
     "tenantId" in db
   );
 }
@@ -402,29 +400,17 @@ export async function unsafeReadRetrying<TRow>(
   params: readonly unknown[],
 ): Promise<readonly TRow[]> {
   const raw = asRawClient(db);
-  try {
-    return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
-  } catch (err) {
-    if (!isPooledClient(raw) || !isRetryableReadError(err)) {
-      logClosedConnection(raw, err, 1);
+  for (let call = 1; ; call++) {
+    try {
+      return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
+    } catch (err) {
+      // Enough retries to flush every dead pooled connection plus one fresh one; total calls = pool max + 2.
+      const canRetry =
+        isPooledClient(raw) && isRetryableReadError(err) && call <= poolMaxOf(raw) + 1;
+      if (canRetry) continue;
+      logClosedConnection(raw, err, call);
       throw err;
     }
-    // Enough retries to flush every dead pooled connection plus one fresh one; total calls = maxRetries + 1.
-    const maxRetries = poolMaxOf(raw) + 1;
-    let lastErr: unknown = err;
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
-      try {
-        return await unsafeBehindPendingUnits<TRow>(raw, sqlText, params);
-      } catch (retryErr) {
-        lastErr = retryErr;
-        if (!isRetryableReadError(retryErr)) {
-          logClosedConnection(raw, retryErr, attempt + 2);
-          throw retryErr;
-        }
-      }
-    }
-    logClosedConnection(raw, lastErr, maxRetries + 1);
-    throw lastErr;
   }
 }
 

@@ -15,13 +15,10 @@ import type {
 } from "../observability/escape-hatch-report.ts";
 
 import type { DistributedLock } from "../pipeline/distributed-lock.ts";
-import {
-  handlerPayloadOf,
-  jobSubjectKey,
-  jobsActivatedBefore,
-  type parseRedisOpts,
-  tenantIdOfJobData,
-} from "./job-runner-helpers.ts";
+import { jobsActivatedBefore } from "./job-defer.ts";
+import type { parseRedisOpts } from "./job-redis-connection.ts";
+import { handlerPayloadOf, tenantIdOfJobData } from "./job-run-data.ts";
+import { jobSubjectKey } from "./job-run-record.ts";
 import type { JobRunner, JobRunnerOptions } from "./job-runner-types.ts";
 
 export type JobRunnerScope = {

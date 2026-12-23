@@ -1,6 +1,4 @@
 import { SELECT_OPTION_TONES } from "@cosmicdrift/kumiko-types/fields";
-import { isFileField } from "../field-helpers.ts";
-import { findEntity } from "../find-entity.ts";
 import {
   isAboveTabsStepList,
   isExtensionEditSection,
@@ -15,25 +13,14 @@ import type {
   EditFieldsSection,
   EditRelatedListSection,
   EditSectionSpec,
-  EditWriteFormFooterSection,
-  EditWriteFormSection,
   MetricSpec,
   ProjectionDetailScreenDefinition,
   RecordHeaderSubtitlePart,
-  RowAction,
-  RowActionWriteHandler,
 } from "../types/screen.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { validateRelativeTimeFormat } from "./relative-time-format.ts";
-import {
-  assertWriteHandlerRegistered,
-  validateActionHasIcon,
-  validateDrawerTargetAction,
-  validatePrimaryActionTarget,
-} from "./screens-actions.ts";
+import { validateActionHasIcon, validatePrimaryActionTarget } from "./screens-actions.ts";
 import { validateDetailChartSection } from "./screens-dashboard-chart.ts";
-import { rejectFieldActions } from "./screens-field-actions.ts";
-import { rejectWriteOnlyFormField, validateFormSelectOptions } from "./screens-forms-fields.ts";
 import { validateFieldsXorGroups, validateTabSections } from "./screens-forms-layout.ts";
 import { validateProjectionDetailGuidance } from "./screens-kind-projection-detail-guidance.ts";
 import { PROJECTION_DETAIL_RULES } from "./screens-kind-projection-detail-rules.ts";
@@ -41,6 +28,11 @@ import {
   validateRelatedListSectionOptions,
   validateSectionStacking,
 } from "./screens-kind-projection-detail-section-options.ts";
+import {
+  validateProjectionDetailFooter,
+  validateProjectionDetailWriteForm,
+  validateSubmitWithSection,
+} from "./screens-kind-projection-detail-write-form.ts";
 import {
   assertExtensionSectionHasComponent,
   editSectionLabel,
@@ -57,13 +49,14 @@ import {
   resolveRowActionNavigateTarget,
   validateNavigateActionTab,
 } from "./screens-navigate-target.ts";
-import {
-  isSensitiveOrPasswordField,
-  renderedEditFieldNames,
-  rowFieldExtractorKeys,
-} from "./screens-prefill.ts";
 import { validateRelatedListSection } from "./screens-related-list.ts";
 import { isSelectOptionTone } from "./select-option-tone.ts";
+
+const invalidPresentation = (message: string): Error =>
+  bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, { message });
+
+const invalidInitialTab = (message: string): Error =>
+  bootRuleError(PROJECTION_DETAIL_RULES.initialTabInvalid, { message });
 
 function validateProjectionDetailFlags(
   site: ScreenSite<"projectionDetail">,
@@ -106,31 +99,28 @@ function validateProjectionDetailTabs(
 ): void {
   if (screen.layout.mode !== "tabs") {
     const aboveTabs = screen.layout.sections.find(isAboveTabsStepList);
-    if (aboveTabs !== undefined) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-        message:
-          `${site.where} stepList ` +
-          `"${aboveTabs.id ?? aboveTabs.field}" sets placement "above-tabs" without layout.mode "tabs" — ` +
-          `there is no tab strip to sit above. Set layout.mode "tabs" or drop the placement.`,
-      });
-    }
-  }
-  if (screen.layout.mode === "tabs") {
-    // An above-tabs step list sits outside the tab strip, so it needs no title, id or tab slot.
-    validateTabSections(
-      site,
-      screen.layout.sections.filter((section) => !isAboveTabsStepList(section)),
+    // skip: no step list asks to sit above a tab strip
+    if (aboveTabs === undefined) return;
+    throw invalidPresentation(
+      `${site.where} stepList ` +
+        `"${aboveTabs.id ?? aboveTabs.field}" sets placement "above-tabs" without layout.mode "tabs" — ` +
+        `there is no tab strip to sit above. Set layout.mode "tabs" or drop the placement.`,
     );
-    for (const section of screen.layout.sections) {
-      if (isFieldsEditSection(section) && "groups" in section && section.actions !== undefined) {
-        throw bootRuleError(PROJECTION_DETAIL_RULES.tabsSectionGroupsAndActions, {
-          message:
-            `${site.where} section "${section.id}" ` +
-            `declares both groups and actions in tabs mode — actions has no single group's Card to sit ` +
-            `in, and an extra title-less Card around the group cards would nest a Card inside a Card. ` +
-            `Move the actions onto one group's title, or drop groups for a flat fields grid.`,
-        });
-      }
+  }
+  // An above-tabs step list sits outside the tab strip, so it needs no title, id or tab slot.
+  validateTabSections(
+    site,
+    screen.layout.sections.filter((section) => !isAboveTabsStepList(section)),
+  );
+  for (const section of screen.layout.sections) {
+    if (isFieldsEditSection(section) && "groups" in section && section.actions !== undefined) {
+      throw bootRuleError(PROJECTION_DETAIL_RULES.tabsSectionGroupsAndActions, {
+        message:
+          `${site.where} section "${section.id}" ` +
+          `declares both groups and actions in tabs mode — actions has no single group's Card to sit ` +
+          `in, and an extra title-less Card around the group cards would nest a Card inside a Card. ` +
+          `Move the actions onto one group's title, or drop groups for a flat fields grid.`,
+      });
     }
   }
 }
@@ -141,142 +131,61 @@ function validateProjectionDetailInitialTab(
 ): void {
   const { where } = site;
   if (screen.footerHint !== undefined && (screen.footerActions ?? []).length === 0) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.initialTabInvalid, {
-      message: `${where} sets footerHint without footerActions — the footer bar only exists with footer actions.`,
-    });
+    throw invalidInitialTab(
+      `${where} sets footerHint without footerActions — the footer bar only exists with footer actions.`,
+    );
   }
   // skip: the first tab opens first
   if (screen.initialTab === undefined) return;
   if (screen.layout.mode !== "tabs") {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.initialTabInvalid, {
-      message: `${where} sets initialTab without layout.mode "tabs".`,
-    });
+    throw invalidInitialTab(`${where} sets initialTab without layout.mode "tabs".`);
   }
   for (const rule of screen.initialTab) {
-    if (!screen.layout.sections.some((section) => section.id === rule.tab)) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.initialTabInvalid, {
-        message: `${where} initialTab names tab "${rule.tab}", which is not a section id on this screen.`,
-      });
-    }
     const target = screen.layout.sections.find((section) => section.id === rule.tab);
-    if (target !== undefined && isAboveTabsStepList(target)) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.initialTabInvalid, {
-        message: `${where} initialTab names "${rule.tab}", a stepList with placement "above-tabs" that is no tab. Name a tab section id or drop the placement.`,
-      });
+    if (target === undefined) {
+      throw invalidInitialTab(
+        `${where} initialTab names tab "${rule.tab}", which is not a section id on this screen.`,
+      );
+    }
+    if (isAboveTabsStepList(target)) {
+      throw invalidInitialTab(
+        `${where} initialTab names "${rule.tab}", a stepList with placement "above-tabs" that is no tab. Name a tab section id or drop the placement.`,
+      );
     }
   }
-}
-
-type FooterDrawerAction = Extract<RowAction, { readonly kind: "drawer" }>;
-
-// A drawer action sends its `params` (as prefill), a writeHandler action its `payload`.
-function payloadKeysOf(
-  action:
-    | Exclude<RowAction, { readonly kind: "navigate" | "drawer" | "clientAction" }>
-    | FooterDrawerAction,
-): string[] {
-  if (action.kind === "drawer") {
-    return action.params === undefined ? [] : [...rowFieldExtractorKeys(action.params)];
-  }
-  const { payload } = action;
-  if (payload === undefined) return ["id"];
-  return "pick" in payload ? [...payload.pick] : Object.keys(payload.map);
 }
 
 type DetailSection = ProjectionDetailScreenDefinition["layout"]["sections"][number];
 
-function validateSectionPresentationFlags(
-  where: string,
-  label: string,
+// What is wrong with the section's presentation flags, as the end of the boot message.
+function presentationProblemOf(
   section: DetailSection,
   layout: ProjectionDetailScreenDefinition["layout"],
-): void {
+): string | undefined {
   const isTabs = layout.mode === "tabs";
   if (section.tabLabel !== undefined && !isTabs) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} section "${label}" sets tabLabel without layout.mode "tabs".`,
-    });
+    return `sets tabLabel without layout.mode "tabs".`;
   }
   if (section.tabBadge !== undefined && !isTabs) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} section "${label}" sets tabBadge without layout.mode "tabs".`,
-    });
+    return `sets tabBadge without layout.mode "tabs".`;
   }
   if (section.hideOnNarrow === true && section.showOnNarrowOnly === true) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} section "${label}" sets both hideOnNarrow and showOnNarrowOnly — the section would never show.`,
-    });
+    return "sets both hideOnNarrow and showOnNarrowOnly — the section would never show.";
   }
   if (section.width !== undefined && layout.sectionStyle !== "cards") {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} section "${label}" sets width without layout.sectionStyle "cards".`,
-    });
+    return `sets width without layout.sectionStyle "cards".`;
   }
   if (section.width !== undefined && section.showOnNarrowOnly === true) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} section "${label}" sets width "${section.width}" with showOnNarrowOnly — it never shows from lg up, so it can't share a row.`,
-    });
+    return `sets width "${section.width}" with showOnNarrowOnly — it never shows from lg up, so it can't share a row.`;
   }
   if (
     section.kind === "relatedList" &&
     section.photoGrid?.badgeFirst === true &&
     section.photoGrid.badgeField === undefined
   ) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} section "${label}" sets photoGrid.badgeFirst without badgeField.`,
-    });
+    return "sets photoGrid.badgeFirst without badgeField.";
   }
-}
-
-function validateSubmitWithSection(
-  where: string,
-  screen: ProjectionDetailScreenDefinition,
-  section: EditWriteFormSection,
-  submitWithIds: Set<string>,
-): void {
-  const { submitWith } = section;
-  const label = editSectionLabel(section);
-  // skip: a form without submitWith submits itself
-  if (submitWith === undefined) return;
-  const action = (screen.actions ?? []).find((a) => a.id === submitWith);
-  if (
-    action === undefined ||
-    action.kind === "navigate" ||
-    action.kind === "drawer" ||
-    action.kind === "clientAction" ||
-    action.kind === "download"
-  ) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.submitWithInvalid, {
-      message: `${where} section "${label}" sets submitWith "${submitWith}", which is not a writeHandler action in screen.actions.`,
-    });
-  }
-  if (submitWithIds.has(submitWith)) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.submitWithInvalid, {
-      message: `${where} action "${submitWith}" is the submitWith of more than one writeForm — it can send one form only.`,
-    });
-  }
-  submitWithIds.add(submitWith);
-  // In tabs mode only the active tab's form is mounted, so the action must not show on any other tab.
-  if (
-    screen.layout.mode === "tabs" &&
-    (section.id === undefined ||
-      action.showOnTabs === undefined ||
-      action.showOnTabs.length === 0 ||
-      action.showOnTabs.some((tab) => tab !== section.id))
-  ) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.submitWithInvalid, {
-      message: `${where} action "${action.id}" is the submitWith of section "${label}" in a tabs layout, so it needs an id on that section and showOnTabs: ["<that id>"] — a form on another tab is not mounted and would not be sent.`,
-    });
-  }
-  const payloadKeys = payloadKeysOf(action);
-  const clash = section.fields
-    .map((f) => normalizeEditField(f).field)
-    .find((name) => payloadKeys.includes(name));
-  if (clash !== undefined) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.submitWithInvalid, {
-      message: `${where} section "${label}" has the field "${clash}", which action "${action.id}" also sends in its payload — the write would be ambiguous. Rename the field or the payload key.`,
-    });
-  }
+  return undefined;
 }
 
 // A wrong submitWith or a flag the renderer would ignore must fail at boot, not silently do nothing.
@@ -287,24 +196,50 @@ function validateProjectionDetailPresentation(
   const { where } = site;
   const isTabs = screen.layout.mode === "tabs";
   if (screen.layout.narrowTabs !== undefined && !isTabs) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} sets layout.narrowTabs without layout.mode "tabs".`,
-    });
+    throw invalidPresentation(`${where} sets layout.narrowTabs without layout.mode "tabs".`);
   }
   if (screen.layout.sectionStyle === "cards" && screen.photosBeside === true) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.presentationOptionInvalid, {
-      message: `${where} sets photosBeside with layout.sectionStyle "cards" — cards mode stacks the sections and ignores photosBeside.`,
-    });
+    throw invalidPresentation(
+      `${where} sets photosBeside with layout.sectionStyle "cards" — cards mode stacks the sections and ignores photosBeside.`,
+    );
   }
   const submitWithIds = new Set<string>();
   for (const [index, section] of screen.layout.sections.entries()) {
     const label = editSectionLabel(section);
-    validateSectionPresentationFlags(where, label, section, screen.layout);
+    const problem = presentationProblemOf(section, screen.layout);
+    if (problem !== undefined) {
+      throw invalidPresentation(`${where} section "${label}" ${problem}`);
+    }
     validateSectionStacking(where, label, section, index, screen.layout.sectionStyle);
     validateRelatedListSectionOptions(where, label, section);
     if (isWriteFormEditSection(section)) {
       validateSubmitWithSection(where, screen, section, submitWithIds);
     }
+  }
+}
+
+function validateMetricTab(
+  site: ScreenSite<"projectionDetail">,
+  screen: ProjectionDetailScreenDefinition,
+  field: string,
+  tab: string | undefined,
+): void {
+  // skip: the metric navigates to no tab
+  if (tab === undefined) return;
+  const target = screen.layout.sections.find((section) => section.id === tab);
+  if (target === undefined) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.metricNavigateTabUnknown, {
+      message:
+        `${site.where} metric "${field}" ` +
+        `navigates to tab "${tab}", which is not a section id on this screen. Navigate to an existing section id or remove navigate.tab.`,
+    });
+  }
+  if (isAboveTabsStepList(target)) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.metricNavigateTabUnknown, {
+      message:
+        `${site.where} metric "${field}" ` +
+        `navigates to "${tab}", a stepList with placement "above-tabs" that is no tab. Navigate to a tab section id or remove navigate.tab.`,
+    });
   }
 }
 
@@ -327,24 +262,7 @@ function validateProjectionDetailMetric(
   // skip: a metric without navigate is not clickable
   if (navigate === undefined) return;
   if (navigate.screen === undefined && navigate.entity === undefined) {
-    const tabTarget =
-      navigate.tab === undefined
-        ? undefined
-        : screen.layout.sections.find((section) => section.id === navigate.tab);
-    if (navigate.tab !== undefined && tabTarget === undefined) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.metricNavigateTabUnknown, {
-        message:
-          `${site.where} metric "${field}" ` +
-          `navigates to tab "${navigate.tab}", which is not a section id on this screen. Navigate to an existing section id or remove navigate.tab.`,
-      });
-    }
-    if (tabTarget !== undefined && isAboveTabsStepList(tabTarget)) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.metricNavigateTabUnknown, {
-        message:
-          `${site.where} metric "${field}" ` +
-          `navigates to "${navigate.tab}", a stepList with placement "above-tabs" that is no tab. Navigate to a tab section id or remove navigate.tab.`,
-      });
-    }
+    validateMetricTab(site, screen, field, navigate.tab);
   } else {
     // Also runs without `tab`: a typo'd screen/entity or an entity
     // target without entityId would otherwise render a clickable
@@ -400,8 +318,10 @@ function validateProjectionDetailHeader(
   site: ScreenSite<"projectionDetail">,
   screen: ProjectionDetailScreenDefinition,
 ): void {
-  const header = screen.header;
-  for (const [statusValue, tone] of Object.entries(header?.statusTones ?? {})) {
+  const { header } = screen;
+  // skip: no header declared
+  if (header === undefined) return;
+  for (const [statusValue, tone] of Object.entries(header.statusTones ?? {})) {
     if (tone !== "violet" && !isSelectOptionTone(tone)) {
       throw bootRuleError(PROJECTION_DETAIL_RULES.statusToneInvalid, {
         message:
@@ -412,21 +332,21 @@ function validateProjectionDetailHeader(
       });
     }
   }
-  if (header?.statusFormat !== undefined && header.status === undefined) {
+  if (header.statusFormat !== undefined && header.status === undefined) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
       message:
         `${site.where} sets header.statusFormat ` +
         `without header.status — there is no status badge to format. Set header.status or remove statusFormat.`,
     });
   }
-  if (header?.secondaryStatusFormat !== undefined && header.secondaryStatus === undefined) {
+  if (header.secondaryStatusFormat !== undefined && header.secondaryStatus === undefined) {
     throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
       message:
         `${site.where} sets header.secondaryStatusFormat ` +
         `without header.secondaryStatus — there is no second badge to format. Set header.secondaryStatus or remove secondaryStatusFormat.`,
     });
   }
-  if (header !== undefined && Array.isArray(header.subtitle)) {
+  if (Array.isArray(header.subtitle)) {
     validateProjectionDetailSubtitleParts(ctx, site, header.subtitleHref, header.subtitle);
   }
 }
@@ -490,112 +410,6 @@ function validateProjectionDetailRelatedList(
   );
 }
 
-// A form file is stored pending until a handler saves it; only an upload stored as the host
-// entity's field is bound by that entity's executor, so the form must name that entity.
-function validateWriteFormUploadEntity(
-  ctx: ScreenValidationContext,
-  site: ScreenSite<"projectionDetail">,
-  section: EditWriteFormSection,
-): void {
-  const where = `${site.where} section ` + `"${section.title}" (writeForm)`;
-  const entityName = section.uploadEntity;
-  const entity = entityName === undefined ? undefined : findEntity(ctx.featureMap, entityName);
-  for (const [defName, fdef] of Object.entries(section.fieldDefs)) {
-    if (!isFileField(fdef)) continue;
-    if (entityName === undefined) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormUploadEntityInvalid, {
-        message:
-          `${where} has the file field "${defName}" but no uploadEntity — without it the ` +
-          `upload cannot be bound and fails. Set uploadEntity to the entity that has a file field "${defName}".`,
-      });
-    }
-    if (entity === undefined) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormUploadEntityInvalid, {
-        message:
-          `${where} has uploadEntity "${entityName}", which is not a registered entity. ` +
-          `Name an entity that has a file field "${defName}".`,
-      });
-    }
-    if (!isFileField(entity.fields[defName])) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormUploadEntityInvalid, {
-        message:
-          `${where} has the file field "${defName}", but entity "${entityName}" has no file field ` +
-          `of that name. Add it to the entity or rename the form field.`,
-      });
-    }
-  }
-}
-
-function validateProjectionDetailWriteForm(
-  ctx: ScreenValidationContext,
-  site: ScreenSite<"projectionDetail">,
-  screen: ProjectionDetailScreenDefinition,
-  section: EditWriteFormSection,
-): void {
-  const { screenId } = site;
-  const featureName = ctx.feature.name;
-  if (Object.keys(section.fieldDefs).length === 0) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormFieldDefsEmpty, {
-      message:
-        `${site.where} section "${section.title}" ` +
-        `(writeForm) has an empty fieldDefs map — declare at least one field type.`,
-    });
-  }
-  if (section.fields.length === 0) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormFieldsEmpty, {
-      message:
-        `${site.where} section "${section.title}" ` +
-        `(writeForm) has zero fields — drop the section or add fields to it.`,
-    });
-  }
-  validateWriteFormUploadEntity(ctx, site, section);
-  // A ref to a fieldDef the form never renders would never resolve.
-  const writeFormFieldNames = new Set(section.fields.map((f) => normalizeEditField(f).field));
-  for (const [defName, fdef] of Object.entries(section.fieldDefs)) {
-    validateFormSelectOptions(
-      site,
-      `projectionDetail section "${section.title}" writeForm`,
-      defName,
-      fdef,
-      writeFormFieldNames,
-    );
-    rejectWriteOnlyFormField(
-      site,
-      `projectionDetail section "${section.title}" writeForm`,
-      defName,
-      fdef,
-    );
-  }
-  for (const f of section.fields) {
-    rejectFieldActions(site, "projectionDetail writeForm", f);
-    const fieldName = normalizeEditField(f).field;
-    if (section.fieldDefs[fieldName] === undefined) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.writeFormFieldWithoutDef, {
-        message:
-          `${site.where} section "${section.title}" ` +
-          `(writeForm) field "${fieldName}" has no entry in fieldDefs — every rendered field needs ` +
-          `a type declared there. Add the field to fieldDefs.`,
-      });
-    }
-  }
-  if (screen.layout.mode === "wizard") {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.wizardWriteForm, {
-      message:
-        `${site.where} section "${section.title}" ` +
-        `is kind "writeForm" in a wizard layout — a self-persisting form is not supported in a ` +
-        `stepped form. Remove mode: "wizard" or drop the writeForm section.`,
-    });
-  }
-  // skip: a footer form has no handler of its own, its actions write
-  if (section.placement === "footer") return;
-  assertWriteHandlerRegistered(
-    featureName,
-    `Screen "${screenId}" (projectionDetail) section "${section.title}" (writeForm)`,
-    section.handler,
-    ctx.allWriteHandlerQns,
-  );
-}
-
 function withoutFooterSections(
   screen: ProjectionDetailScreenDefinition,
 ): ProjectionDetailScreenDefinition {
@@ -606,122 +420,6 @@ function withoutFooterSections(
       sections: screen.layout.sections.filter((section) => !isFooterWriteForm(section)),
     },
   };
-}
-
-// A drawer action submits the footer input by prefilling its actionForm, so that form must take
-// every footer field; one it does not render, or marks sensitive, would be dropped without a trace.
-function validateFooterDrawerTarget(
-  ctx: ScreenValidationContext,
-  site: ScreenSite<"projectionDetail">,
-  action: FooterDrawerAction,
-  footerFields: ReadonlySet<string>,
-): void {
-  const where = `${site.where} footer writeForm`;
-  validateDrawerTargetAction(ctx, site, "action", action);
-  const target = ctx.feature.screens[action.screen];
-  // skip: validateDrawerTargetAction rejected every other target type
-  if (target?.type !== "actionForm") return;
-  const about = `${where} action "${action.id}" opens drawer-target "${action.screen}"`;
-  const invalid = (message: string): Error =>
-    bootRuleError(PROJECTION_DETAIL_RULES.footerWriteFormInvalid, { message });
-  if (target.load !== undefined) {
-    throw invalid(
-      `${about}, which declares load — a loaded form takes its values from the record, so it would ignore the footer input. Point the action at an actionForm without load.`,
-    );
-  }
-  const rendered = renderedEditFieldNames(target.layout.sections);
-  const missing = [...footerFields].filter((name) => !rendered.has(name));
-  if (missing.length > 0) {
-    throw invalid(
-      `${about}, whose layout does not list the footer field(s) ${missing
-        .map((name) => `"${name}"`)
-        .join(
-          ", ",
-        )} — the footer input would be lost on submit. List each footer field in the target's layout (visible: false is enough).`,
-    );
-  }
-  const withheld = [...footerFields].find((name) =>
-    isSensitiveOrPasswordField(target.fields[name]),
-  );
-  if (withheld !== undefined) {
-    throw invalid(
-      `${about}, which marks the footer field "${withheld}" as sensitive or password — the renderer never prefills those, so the input would be lost on submit. Use a non-sensitive field in the target.`,
-    );
-  }
-}
-
-// Footer actions send the form's values with their own payload, so a missing writeHandler action
-// leaves a form nothing could submit, and a shared key would make the write ambiguous.
-function validateProjectionDetailFooter(
-  ctx: ScreenValidationContext,
-  site: ScreenSite<"projectionDetail">,
-  screen: ProjectionDetailScreenDefinition,
-  footers: readonly EditWriteFormFooterSection[],
-): void {
-  const [section] = footers;
-  // skip: the screen declares no footer form
-  if (section === undefined) return;
-  const where = `${site.where} footer writeForm`;
-  const invalid = (message: string): Error =>
-    bootRuleError(PROJECTION_DETAIL_RULES.footerWriteFormInvalid, { message });
-  if (footers.length > 1) {
-    throw invalid(
-      `${where} is declared ${footers.length} times — a screen has at most one footer form.`,
-    );
-  }
-  if (
-    section.handler !== undefined ||
-    section.submitLabel !== undefined ||
-    section.submitWith !== undefined
-  ) {
-    throw invalid(
-      `${where} sets handler, submitLabel or submitWith — a footer form has no submit button of its own; its actions send it.`,
-    );
-  }
-  if (screen.layout.mode === "wizard") {
-    throw invalid(
-      `${where} is not supported in a wizard layout. Remove mode: "wizard" or the footer.`,
-    );
-  }
-  validateRecordSectionActions(ctx, site, section);
-  validateProjectionDetailWriteForm(ctx, site, screen, section);
-  const writeActions = (section.actions ?? []).filter(
-    (action): action is RowActionWriteHandler =>
-      action.kind === undefined || action.kind === "writeHandler",
-  );
-  if (writeActions.length === 0) {
-    throw invalid(
-      `${where} has no writeHandler action in its actions — nothing would submit the form.`,
-    );
-  }
-  const fieldNames = new Set(section.fields.map((f) => normalizeEditField(f).field));
-  const submittingActions = (section.actions ?? []).filter(
-    (action): action is RowActionWriteHandler | FooterDrawerAction =>
-      action.kind === undefined || action.kind === "writeHandler" || action.kind === "drawer",
-  );
-  for (const action of submittingActions) {
-    if ((screen.actions ?? []).some((own) => own.id === action.id)) {
-      throw invalid(
-        `${where} action "${action.id}" has the id of an action of the screen — the form registry and the buttons are keyed by action id, so the two would collide. Rename the footer action.`,
-      );
-    }
-    if (action.kind === "drawer") {
-      validateFooterDrawerTarget(ctx, site, action, fieldNames);
-    } else {
-      assertWriteHandlerRegistered(
-        ctx.feature.name,
-        `${where} action "${action.id}"`,
-        action.handler,
-        ctx.allWriteHandlerQns,
-      );
-    }
-    const clash = payloadKeysOf(action).find((key) => fieldNames.has(key));
-    if (clash !== undefined) {
-      throw invalid(
-        `${where} has the field "${clash}", which action "${action.id}" also sends in its payload — the write would be ambiguous. Rename the field or the payload key.`,
-      );
-    }
-  }
 }
 
 function validateProjectionDetailFieldsSection(
@@ -760,35 +458,43 @@ function validateProjectionDetailFieldsSection(
   }
 }
 
+function validateRelatedListEmptyStateAction(
+  ctx: ScreenValidationContext,
+  site: ScreenSite<"projectionDetail">,
+  section: EditRelatedListSection,
+): void {
+  const action = section.emptyState?.action;
+  // skip: the empty state offers no action
+  if (action === undefined) return;
+  const { screenId } = site;
+  const sectionLabel = editSectionLabel(section);
+  validateActionHasIcon(
+    ctx.feature.name,
+    screenId,
+    "projectionDetail",
+    `section "${sectionLabel}" emptyState action`,
+    action,
+  );
+  validateListActionTargets(
+    ctx,
+    listActionSite(
+      site,
+      undefined,
+      `Screen "${screenId}" (projectionDetail) section "${sectionLabel}"`,
+    ),
+    action,
+    { actionLabel: "emptyState action" },
+  );
+}
+
 function validateProjectionDetailSection(
   ctx: ScreenValidationContext,
   site: ScreenSite<"projectionDetail">,
   screen: ProjectionDetailScreenDefinition,
   section: EditSectionSpec,
 ): void {
-  const { screenId } = site;
-  const featureName = ctx.feature.name;
   validateRecordSectionActions(ctx, site, section);
-  if (section.kind === "relatedList" && section.emptyState?.action !== undefined) {
-    const sectionLabel = editSectionLabel(section);
-    validateActionHasIcon(
-      featureName,
-      screenId,
-      "projectionDetail",
-      `section "${sectionLabel}" emptyState action`,
-      section.emptyState.action,
-    );
-    validateListActionTargets(
-      ctx,
-      listActionSite(
-        site,
-        undefined,
-        `Screen "${screenId}" (projectionDetail) section "${sectionLabel}"`,
-      ),
-      section.emptyState.action,
-      { actionLabel: "emptyState action" },
-    );
-  }
+  if (section.kind === "relatedList") validateRelatedListEmptyStateAction(ctx, site, section);
   if (isExtensionEditSection(section)) {
     validateProjectionDetailExtensionSection(site, section);
   } else if (section.kind === "relatedList") {

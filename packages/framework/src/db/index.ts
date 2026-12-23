@@ -98,16 +98,16 @@ export { acquireNamespacedAdvisoryLock } from "./queries/advisory-lock.ts";
 export { queryDatabaseNow, readDatabaseNow } from "./queries/database-now.ts";
 export { enableEsMaintenance, withEsMaintenance } from "./queries/es-maintenance.ts";
 export { listEventTenantIds } from "./queries/event-tenants.ts";
+export {
+  alignLiveRowVersionsWithStreams,
+  type LiveRowVersionAlignResult,
+} from "./queries/live-row-version-alignment.ts";
 export { toPostgresArrayLiteral } from "./queries/postgres-array-literal.ts";
 export { executeRawQuery } from "./queries/raw-sql.ts";
 export {
   tryWithSessionAdvisoryLock,
   withSessionAdvisoryLock,
 } from "./queries/session-advisory-lock.ts";
-export {
-  alignLiveRowVersionsWithStreams,
-  type LiveRowVersionAlignResult,
-} from "./queries/shadow-swap.ts";
 export type {
   JsonTextMatch,
   SelectOptions,

@@ -7,10 +7,10 @@ import {
 } from "../observability/escape-hatch-report.ts";
 import { getFallbackTracer } from "../observability/fallback.ts";
 import { registerStandardMetrics } from "../observability/standard-metrics.ts";
+import { parseRedisOpts } from "./job-redis-connection.ts";
 import { dispatchJob } from "./job-runner-dispatch.ts";
 import { createJobEventTriggers } from "./job-runner-event-triggers.ts";
 import { defaultGetActiveTenantIds } from "./job-runner-gates.ts";
-import { parseRedisOpts } from "./job-runner-helpers.ts";
 import { startJobRunner, stopJobRunner } from "./job-runner-lifecycle.ts";
 import { createRunnerConnections, resolveJobRetention } from "./job-runner-redis.ts";
 import {
@@ -22,7 +22,7 @@ import {
 } from "./job-runner-scope.ts";
 import type { JobRunner, JobRunnerOptions } from "./job-runner-types.ts";
 
-export { serializeJobSubject } from "./job-runner-helpers.ts";
+export { serializeJobSubject } from "./job-run-record.ts";
 export {
   bootJobIdForJobName,
   ORPHAN_SCHEDULER_GRACE_MS,

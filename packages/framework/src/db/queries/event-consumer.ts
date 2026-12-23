@@ -87,11 +87,10 @@ export async function selectEventIdHorizonWithMissingRanges(
   const first = rows[0];
   if (first === undefined)
     throw new Error("selectEventIdHorizonWithMissingRanges: no row returned");
-  const gaps: PendingGapEntry[] = [];
-  for (const row of rows) {
-    if (row.gap_from === null || row.gap_to === null || row.gap_xmax === null) continue;
-    gaps.push({ from: row.gap_from, to: row.gap_to, xmax: row.gap_xmax });
-  }
+  // A horizon without any gap still returns one row, with the gap columns NULL.
+  const gaps = rows.flatMap(({ gap_from: from, gap_to: to, gap_xmax: xmax }): PendingGapEntry[] =>
+    from === null || to === null || xmax === null ? [] : [{ from, to, xmax }],
+  );
   return { horizon: BigInt(first.horizon), gaps };
 }
 

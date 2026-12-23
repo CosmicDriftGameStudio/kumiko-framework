@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseRedisOpts } from "../job-runner-helpers.ts";
+import { parseRedisOpts } from "../job-redis-connection.ts";
 
 describe("parseRedisOpts", () => {
   test("keeps host, port and db of a plain URL", () => {

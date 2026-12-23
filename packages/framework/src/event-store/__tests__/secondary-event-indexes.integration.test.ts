@@ -8,7 +8,7 @@ import {
   MEMBERSHIP_PAYLOAD_USER_INDEX_NAME,
   TENANT_ID_INDEX_NAME,
   TYPE_ID_INDEX_NAME,
-} from "../../db/queries/event-store.ts";
+} from "../../db/queries/event-store-indexes.ts";
 import { asRawClient } from "../../db/query.ts";
 import { createEventsTable } from "../events-schema.ts";
 

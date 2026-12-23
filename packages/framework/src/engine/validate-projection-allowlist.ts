@@ -25,7 +25,7 @@
 
 import type { WriteEvent } from "@cosmicdrift/kumiko-types/handlers";
 import { KUMIKO_META_SYMBOL } from "@cosmicdrift/kumiko-types/schema-table-types";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
+import { errorMessageOf, isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { resolveTableName } from "../db/entity-table-meta.ts";
 import { schemaTableName } from "../db/table-introspection.ts";
 import { getStep } from "./define-step.ts";
@@ -41,6 +41,15 @@ import { walkStepInstances } from "./walk-step-instances.ts";
 // for scenarios that can't happen).
 const UNSAFE_PROJECTION_KINDS = new Set(["unsafeProjectionUpsert", "unsafeProjectionDelete"]);
 
+function hasTableName(value: unknown): value is { readonly tableName: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "tableName" in value &&
+    typeof value.tableName === "string"
+  );
+}
+
 // table()/buildEntityTable spread column handles as enumerable props, so an
 // entity field named `tableName`/`source` would shadow the matching meta key —
 // the canonical meta under KUMIKO_META_SYMBOL is the only collision-safe source.
@@ -48,18 +57,9 @@ function resolveTableNameFromStep(table: unknown): string {
   if (typeof table === "object" && table !== null) {
     // Canonical meta under the unshadowable symbol — preferred path.
     const meta: unknown = Reflect.get(table, KUMIKO_META_SYMBOL);
-    if (
-      typeof meta === "object" &&
-      meta !== null &&
-      "tableName" in meta &&
-      typeof meta.tableName === "string"
-    ) {
-      return meta.tableName;
-    }
+    if (hasTableName(meta)) return meta.tableName;
     // Plain meta (deriveEntityTableMeta / defineUnmanagedTable — no handle-spread).
-    if ("source" in table && "tableName" in table && typeof table.tableName === "string") {
-      return table.tableName;
-    }
+    if ("source" in table && hasTableName(table)) return table.tableName;
     const name = schemaTableName(table);
     if (name !== undefined) return name;
   }
@@ -72,21 +72,15 @@ const DUMMY_USER: SessionUser = {
   roles: [],
 };
 
-/**
- * Validate every feature's pipeline-form writeHandlers against:
- *   1. the owning feature's r.requires.projection allowlist
- *   2. the cross-feature aggregate-table set (registered via r.entity)
- *
- * Throws on the first violation (fail-fast, consistent with other
- * boot-validations).
- */
-export function validateProjectionAllowlist(features: readonly FeatureDefinition[]): void {
-  // Aggregate-tables across all features. Map table-name → owning feature.
-  // Two features registering r.entity on the same table is always a bug —
-  // physical PG-collision aside, the second feature's writes would replay
-  // the first feature's projections (and vice-versa). Detect and surface
-  // here so the error names BOTH owners; without this, the silent-set
-  // would point any later unsafeProjection-error at the wrong feature.
+// Aggregate-tables across all features, table-name → owning feature.
+// Two features registering r.entity on the same table is always a bug —
+// physical PG-collision aside, the second feature's writes would replay
+// the first feature's projections (and vice-versa). Detect and surface
+// here so the error names BOTH owners; without this, the silent-set
+// would point any later unsafeProjection-error at the wrong feature.
+function collectAggregateTables(
+  features: readonly FeatureDefinition[],
+): ReadonlyMap<string, string> {
   const aggregateTables = new Map<string, string>();
   for (const f of features) {
     for (const [entityName, entity] of Object.entries(f.entities ?? {})) {
@@ -107,68 +101,86 @@ export function validateProjectionAllowlist(features: readonly FeatureDefinition
       aggregateTables.set(tableName, f.name);
     }
   }
+  return aggregateTables;
+}
+
+function buildStepsAtBoot(
+  perform: Parameters<typeof buildPipelineSteps>[0],
+  handlerName: string,
+  where: string,
+): readonly StepInstance[] {
+  const dummyEvent: WriteEvent<unknown> = { type: handlerName, payload: {}, user: DUMMY_USER };
+  try {
+    return buildPipelineSteps(perform, dummyEvent);
+  } catch (err) {
+    throw new Error(
+      `${where} pipeline-closure threw at boot: ${errorMessageOf(err)}. ` +
+        `Closure body must produce the step list without reading event-payload fields ` +
+        `(those belong inside step resolvers).`,
+    );
+  }
+}
+
+function assertProjectionStepAllowed(
+  step: StepInstance,
+  feature: FeatureDefinition,
+  where: string,
+  aggregateTables: ReadonlyMap<string, string>,
+): void {
+  const stepTable = isPlainObject(step.args) ? step.args["table"] : undefined;
+  if (!stepTable) {
+    throw new Error(`${where} has a ${step.kind} step without a \`table\` argument.`);
+  }
+  const tableName = resolveTableNameFromStep(stepTable);
+
+  const aggregateOwner = aggregateTables.get(tableName);
+  if (aggregateOwner) {
+    throw new Error(
+      `${where} uses ${step.kind} on table "${tableName}", ` +
+        `but that table is the aggregate-projection of feature "${aggregateOwner}" (registered via r.entity). ` +
+        `Aggregate-tables MUST be mutated through r.step.aggregate.* — see step-vocabulary.md Q10.`,
+    );
+  }
+
+  if (!feature.requiredProjections.has(tableName)) {
+    throw new Error(
+      `${where} uses ${step.kind} on table "${tableName}", ` +
+        `but the feature did not declare it via r.requires.projection("${tableName}"). ` +
+        `Add the declaration in defineFeature("${feature.name}", r => { r.requires.projection("${tableName}"); ... }).`,
+    );
+  }
+}
+
+/**
+ * Validate every feature's pipeline-form writeHandlers against:
+ *   1. the owning feature's r.requires.projection allowlist
+ *   2. the cross-feature aggregate-table set (registered via r.entity)
+ *
+ * Throws on the first violation (fail-fast, consistent with other
+ * boot-validations).
+ */
+export function validateProjectionAllowlist(features: readonly FeatureDefinition[]): void {
+  const aggregateTables = collectAggregateTables(features);
 
   for (const f of features) {
     for (const [handlerName, handler] of Object.entries(f.writeHandlers)) {
       const perform = handler.perform;
       if (perform?.__kind !== "pipeline") continue;
 
-      let steps: readonly StepInstance[];
-      try {
-        const dummyEvent: WriteEvent<unknown> = {
-          type: handlerName,
-          payload: {},
-          user: DUMMY_USER,
-        };
-        steps = buildPipelineSteps(perform, dummyEvent);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        throw new Error(
-          `[Feature ${f.name}] writeHandler "${handlerName}" pipeline-closure threw at boot: ${message}. ` +
-            `Closure body must produce the step list without reading event-payload fields ` +
-            `(those belong inside step resolvers).`,
-        );
-      }
-
-      for (const step of walkStepInstances(
-        steps,
-        `[Feature ${f.name}] writeHandler "${handlerName}"`,
-      )) {
+      const where = `[Feature ${f.name}] writeHandler "${handlerName}"`;
+      const steps = buildStepsAtBoot(perform, handlerName, where);
+      for (const step of walkStepInstances(steps, where)) {
         // Tier-2 step-discovery: require explicit opt-in via
         // r.requires.step("<kind>") for any tier-2+ step. Tier-1 is implicit.
-        const def = getStep(step.kind);
-        if (def?.tier === 2 && !f.requiredSteps.has(step.kind)) {
+        if (getStep(step.kind)?.tier === 2 && !f.requiredSteps.has(step.kind)) {
           throw new Error(
-            `[Feature ${f.name}] writeHandler "${handlerName}" uses tier-2 step "${step.kind}" ` +
+            `${where} uses tier-2 step "${step.kind}" ` +
               `but did not declare it via r.requires.step("${step.kind}"). ` +
               `Add the declaration in defineFeature("${f.name}", r => { r.requires.step("${step.kind}"); ... }).`,
           );
         }
-        if (!UNSAFE_PROJECTION_KINDS.has(step.kind)) continue;
-        const stepTable = isPlainObject(step.args) ? step.args["table"] : undefined;
-        if (!stepTable) {
-          throw new Error(
-            `[Feature ${f.name}] writeHandler "${handlerName}" has a ${step.kind} step ` +
-              `without a \`table\` argument.`,
-          );
-        }
-        const tableName = resolveTableNameFromStep(stepTable);
-
-        const aggregateOwner = aggregateTables.get(tableName);
-        if (aggregateOwner) {
-          throw new Error(
-            `[Feature ${f.name}] writeHandler "${handlerName}" uses ${step.kind} on table "${tableName}", ` +
-              `but that table is the aggregate-projection of feature "${aggregateOwner}" (registered via r.entity). ` +
-              `Aggregate-tables MUST be mutated through r.step.aggregate.* — see step-vocabulary.md Q10.`,
-          );
-        }
-
-        if (!f.requiredProjections.has(tableName)) {
-          throw new Error(
-            `[Feature ${f.name}] writeHandler "${handlerName}" uses ${step.kind} on table "${tableName}", ` +
-              `but the feature did not declare it via r.requires.projection("${tableName}"). ` +
-              `Add the declaration in defineFeature("${f.name}", r => { r.requires.projection("${tableName}"); ... }).`,
-          );
+        if (UNSAFE_PROJECTION_KINDS.has(step.kind)) {
+          assertProjectionStepAllowed(step, f, where, aggregateTables);
         }
       }
     }

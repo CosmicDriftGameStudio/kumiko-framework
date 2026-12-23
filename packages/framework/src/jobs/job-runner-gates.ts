@@ -11,16 +11,9 @@ import { InternalError } from "../errors/index.ts";
 import { scrubLogText } from "../logging/index.ts";
 import { createEscapeHatchReporter } from "../observability/escape-hatch-report.ts";
 import { attachOutsideTransaction } from "../pipeline/attach-outside-transaction.ts";
+import { DEFER_COUNT_KEY, deferDelayMs, isQueuedRun, priorDeferCountOf } from "./job-defer.ts";
+import { attemptNumberOf, buildRetryBullOpts, isFinalAttempt } from "./job-retry-policy.ts";
 import { type JobRun, prepareJobRun } from "./job-runner-context.ts";
-import {
-  attemptNumberOf,
-  buildRetryBullOpts,
-  DEFER_COUNT_KEY,
-  deferDelayMs,
-  isFinalAttempt,
-  isQueuedRun,
-  priorDeferCountOf,
-} from "./job-runner-helpers.ts";
 import { ACTIVE_TENANT_IDS_QUERY_NAME, perTenantChildJobId } from "./job-runner-schedulers.ts";
 import {
   announceQueued,

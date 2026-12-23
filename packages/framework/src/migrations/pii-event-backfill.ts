@@ -106,14 +106,13 @@ export async function ensureInfraTable(
 }
 
 export function piiAnnotationEntries(registry: Registry): readonly string[] {
-  const entries: string[] = [];
-  for (const [name, entity] of registry.getAllEntities()) {
-    for (const field of collectPiiSubjectFields(entity)) entries.push(`entity:${name}.${field}`);
-  }
-  for (const [eventType, fields] of configuredEventPiiCatalog()) {
-    for (const field of Object.keys(fields)) entries.push(`event:${eventType}.${field}`);
-  }
-  return entries.sort(compareByCodepoint);
+  const entityEntries = [...registry.getAllEntities()].flatMap(([name, entity]) =>
+    collectPiiSubjectFields(entity).map((field) => `entity:${name}.${field}`),
+  );
+  const eventEntries = [...configuredEventPiiCatalog()].flatMap(([eventType, fields]) =>
+    Object.keys(fields).map((field) => `event:${eventType}.${field}`),
+  );
+  return [...entityEntries, ...eventEntries].sort(compareByCodepoint);
 }
 
 // Bump when the backfill gains a transform stage: completed states keyed by the
@@ -476,16 +475,8 @@ export async function rebuildQueuedTables(
   if (ownRows.length === 0) return null;
 
   const tableToProjection = buildProjectionTableIndex(registry);
-  const rowsByProjection = new Map<string, (typeof ownRows)[number][]>();
-  const skippedTables: string[] = [];
-  for (const row of ownRows) {
-    const projection = tableToProjection.get(row.tableName);
-    if (projection === undefined) {
-      skippedTables.push(row.tableName);
-      continue;
-    }
-    rowsByProjection.set(projection, [...(rowsByProjection.get(projection) ?? []), row]);
-  }
+  const rowsByProjection = Map.groupBy(ownRows, (row) => tableToProjection.get(row.tableName));
+  const skippedTables = (rowsByProjection.get(undefined) ?? []).map((row) => row.tableName);
   if (skippedTables.length > 0) {
     log.warn(
       "Queued tables have no projection in this process and stay queued for a process that mounts them",
@@ -496,6 +487,8 @@ export async function rebuildQueuedTables(
   const rebuilt: { projection: string; eventsProcessed: number }[] = [];
   const failed: { projection: string; error: string }[] = [];
   for (const [projection, rows] of rowsByProjection) {
+    // Tables without a projection here, reported as skippedTables above.
+    if (projection === undefined) continue;
     if (signal?.aborted) break;
     try {
       const result = await rebuildProjectionOrMultiStream(projection, {

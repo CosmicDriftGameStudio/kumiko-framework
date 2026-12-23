@@ -1,4 +1,8 @@
-import type { EmbeddedSubFieldDef, FieldDefinition } from "@cosmicdrift/kumiko-types/fields";
+import type {
+  EmbeddedSubFieldDef,
+  EntityDefinition,
+  FieldDefinition,
+} from "@cosmicdrift/kumiko-types/fields";
 import type { ClaimKeyDefinition } from "@cosmicdrift/kumiko-types/handlers";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { compareByCodepoint } from "../../utils/compare.ts";
@@ -100,80 +104,63 @@ export function validateOwnershipRules(
   // role/column/where-lint pass as a registered entity.
   const entries = [...Object.entries(feature.entities ?? {}), ...readModelEntitiesOf(feature)];
   for (const [entityName, entity] of entries) {
-    const columnNames = new Set<string>(Object.keys(entity.fields));
-    // Framework-managed columns that rules are allowed to reference too.
-    // These are the base columns buildEntityTable adds unconditionally.
-    const frameworkColumns = ["id", "tenantId", "version", "insertedAt", "modifiedAt"];
-    for (const col of frameworkColumns) columnNames.add(col);
+    const shared = {
+      columnNames: ruleColumnNamesOf(entity.fields),
+      allClaimKeys,
+      knownRoles,
+      featureName: feature.name,
+      probe: whereRuleProbeOf(entityName, entity),
+    };
 
-    let probe: WhereRuleProbe | undefined;
-    try {
-      const table = buildEntityTable({ ...entity, name: entityName });
-      const columns = tableColumnSqlNames(table);
-      if (columns.size > 0) {
-        probe = { table, tableName: tableNameOf(table), columns };
-      }
-    } catch {
-      // skip: table cannot be built outside the real boot sequence here —
-      // the runtime backstop in ruleToFragment still covers this entity.
-      probe = undefined;
-    }
-
-    // Entity-level access
-    if (entity.access?.read) {
-      checkOwnershipMap({
-        map: entity.access.read,
-        columnNames,
-        allClaimKeys,
-        knownRoles,
-        scope: `entity "${entityName}".access.read`,
-        entityFields: entity.fields,
-        featureName: feature.name,
-        probe,
-        path: "read",
-      });
-    }
-    if (entity.access?.write) {
-      checkOwnershipMap({
-        map: entity.access.write,
-        columnNames,
-        allClaimKeys,
-        knownRoles,
-        scope: `entity "${entityName}".access.write`,
-        entityFields: entity.fields,
-        featureName: feature.name,
-        probe,
-        path: "write",
-      });
+    for (const path of ["read", "write"] as const) {
+      const map = entity.access?.[path];
+      if (!map) continue;
+      const scope = `entity "${entityName}".access.${path}`;
+      checkOwnershipMap({ ...shared, map, scope, entityFields: entity.fields, path });
     }
 
     // Field-level access: OwnershipMap via checkOwnershipMap, the role-list shorthand via
     // checkRoleListAccess; both reject unknown role names.
     for (const [fieldName, field] of Object.entries(entity.fields)) {
+      const fieldScope = `${entityName}.${fieldName}`;
       checkFieldAccess({
+        ...shared,
         access: field.access?.read,
-        columnNames,
-        allClaimKeys,
-        knownRoles,
-        scope: `${entityName}.${fieldName}.access.read`,
-        featureName: feature.name,
-        probe,
+        scope: `${fieldScope}.access.read`,
         path: "fieldRead",
       });
       if (field.type === "embedded") {
-        rejectWhereInEmbeddedRead(field.schema, `${entityName}.${fieldName}`, feature.name);
+        rejectWhereInEmbeddedRead(field.schema, fieldScope, feature.name);
       }
       checkFieldAccess({
+        ...shared,
         access: field.access?.write,
-        columnNames,
-        allClaimKeys,
-        knownRoles,
-        scope: `${entityName}.${fieldName}.access.write`,
-        featureName: feature.name,
-        probe,
+        scope: `${fieldScope}.access.write`,
         path: "write",
       });
     }
+  }
+}
+
+// Besides the entity's own fields, rules may reference the base columns buildEntityTable
+// adds unconditionally.
+function ruleColumnNamesOf(fields: Readonly<Record<string, FieldDefinition>>): Set<string> {
+  const baseColumns = ["id", "tenantId", "version", "insertedAt", "modifiedAt"];
+  return new Set([...Object.keys(fields), ...baseColumns]);
+}
+
+function whereRuleProbeOf(
+  entityName: string,
+  entity: EntityDefinition,
+): WhereRuleProbe | undefined {
+  try {
+    const table = buildEntityTable({ ...entity, name: entityName });
+    const columns = tableColumnSqlNames(table);
+    return columns.size > 0 ? { table, tableName: tableNameOf(table), columns } : undefined;
+  } catch {
+    // skip: table cannot be built outside the real boot sequence here —
+    // the runtime backstop in ruleToFragment still covers this entity.
+    return undefined;
   }
 }
 
@@ -187,29 +174,15 @@ export function checkFieldAccess(args: {
   readonly probe?: WhereRuleProbe;
   readonly path: AccessPath;
 }): void {
+  const { access, ...mapArgs } = args;
   // skip: no access rules on this field, nothing to validate
-  if (!args.access) return;
-  if (Array.isArray(args.access)) {
-    // Role-list shorthand: every entry is a role name, no claim refs.
-    checkRoleListAccess(
-      args.access as readonly string[], // @cast-boundary schema-walk
-      args.knownRoles,
-      args.scope,
-      args.featureName,
-    );
-    // skip: role list validated, the OwnershipMap check below doesn't apply
-    return;
+  if (!access) return;
+  // Role-list shorthand: every entry is a role name, no claim refs.
+  if (isRoleList(access)) {
+    checkRoleListAccess(access, args.knownRoles, args.scope, args.featureName);
+  } else {
+    checkOwnershipMap({ ...mapArgs, map: access });
   }
-  checkOwnershipMap({
-    map: args.access as OwnershipMap, // @cast-boundary schema-walk
-    columnNames: args.columnNames,
-    allClaimKeys: args.allClaimKeys,
-    knownRoles: args.knownRoles,
-    scope: args.scope,
-    featureName: args.featureName,
-    probe: args.probe,
-    path: args.path,
-  });
 }
 
 export function checkRoleListAccess(
@@ -394,14 +367,15 @@ function rejectWhereInEmbeddedRead(
     const map = sub.access?.read;
     if (!map || isRoleList(map)) continue;
     for (const [roleName, rule] of Object.entries(map)) {
-      if (rule !== "all" && rule.kind === "parent") {
+      if (rule === "all") continue;
+      if (rule.kind === "parent") {
         throw bootRuleError(OWNERSHIP_RULES.parentOnFieldAccess, {
           message:
             `[Kumiko Ownership] ${parentScope}.${subName}.access.read uses fromParent(...) (role: "${roleName}", ` +
             `feature: "${featureName}"), which is only valid in an entity-level access map.`,
         });
       }
-      if (rule !== "all" && rule.kind === "where") {
+      if (rule.kind === "where") {
         throw bootRuleError(OWNERSHIP_RULES.whereOnFieldRead, {
           message: buildWhereOnFieldReadMessage(
             roleName,

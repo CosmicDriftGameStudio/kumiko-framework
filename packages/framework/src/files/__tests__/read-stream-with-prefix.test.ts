@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { SNIFF_PREFIX_BYTE_COUNT, sniffMimeType } from "../mime-sniffing.ts";
 import { readStreamWithPrefix } from "../read-stream-with-prefix.ts";
-import { SNIFF_PREFIX_BYTE_COUNT, sniffMimeType } from "../types.ts";
 
 async function* chunksOf(...chunks: Uint8Array[]): AsyncGenerator<Uint8Array> {
   for (const chunk of chunks) yield chunk;

@@ -50,30 +50,16 @@ function escapeLabelValue(v: string | number | boolean): string {
   return String(v).replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n");
 }
 
-function renderLabels(labels: MetricLabels | undefined): string {
-  if (!labels) return "";
-  const entries = Object.entries(labels).sort(([a], [b]) => a.localeCompare(b));
+function renderLabels(labels: MetricLabels | undefined, extra: MetricLabels = {}): string {
+  const entries = [...Object.entries(labels ?? {}), ...Object.entries(extra)].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
   if (entries.length === 0) return "";
   const inner = entries.map(([k, v]) => `${k}="${escapeLabelValue(v)}"`).join(",");
   return `{${inner}}`;
 }
 
-function renderLabelsWithExtra(
-  labels: MetricLabels | undefined,
-  extra: readonly [string, string][],
-): string {
-  const entries: [string, string][] = labels
-    ? Object.entries(labels).map(([k, v]) => [k, String(v)])
-    : [];
-  for (const [k, v] of extra) entries.push([k, v]);
-  entries.sort(([a], [b]) => a.localeCompare(b));
-  if (entries.length === 0) return "";
-  const inner = entries.map(([k, v]) => `${k}="${escapeLabelValue(v)}"`).join(",");
-  return `{${inner}}`;
-}
-
-type CounterState = { labels: MetricLabels | undefined; value: number };
-type GaugeState = { labels: MetricLabels | undefined; value: number };
+type ValueState = { labels: MetricLabels | undefined; value: number };
 type HistogramState = {
   labels: MetricLabels | undefined;
   buckets: number[]; // cumulative counts, indexed by boundary position
@@ -82,39 +68,27 @@ type HistogramState = {
   boundaries: readonly number[]; // pinned at first observe so late-changes don't skew
 };
 
-// Shared slot-accumulator. counter.inc, gauge.inc, gauge.dec all boil
-// down to "add `delta` to the existing slot or create a new slot with
-// `delta`". The only variance is the sign — extracted once so counter
-// and gauge don't each reimplement the same get-or-create-and-add.
-// CounterState and GaugeState are structurally identical — if that
-// ever diverges, this helper becomes per-type and the call-sites move
-// to their own accumulator.
 function addToSlot(
-  slots: Map<string, { labels: MetricLabels | undefined; value: number }>,
+  slots: Map<string, ValueState>,
   labels: MetricLabels | undefined,
   delta: number,
 ): void {
   const key = labelsKey(labels);
-  const existing = slots.get(key);
-  if (existing) {
-    existing.value += delta;
-  } else {
-    slots.set(key, { labels, value: delta });
-  }
+  const slot = slots.get(key);
+  if (slot) slot.value += delta;
+  else slots.set(key, { labels, value: delta });
 }
 
 class PrometheusCounter implements Counter {
-  constructor(private readonly slots: Map<string, CounterState>) {}
+  constructor(private readonly slots: Map<string, ValueState>) {}
   inc(value?: number, labels?: MetricLabels): void {
     addToSlot(this.slots, labels, value ?? 1);
   }
 }
 
 class PrometheusGauge implements Gauge {
-  constructor(private readonly slots: Map<string, GaugeState>) {}
+  constructor(private readonly slots: Map<string, ValueState>) {}
   set(value: number, labels?: MetricLabels): void {
-    // set() overwrites wholesale — can't go through addToSlot which only
-    // knows about delta accumulation.
     this.slots.set(labelsKey(labels), { labels, value });
   }
   inc(value?: number, labels?: MetricLabels): void {
@@ -131,34 +105,22 @@ class PrometheusHistogram implements Histogram {
     private readonly slots: Map<string, HistogramState>,
   ) {}
   observe(value: number, labels?: MetricLabels): void {
-    const key = labelsKey(labels);
-    let state = this.slots.get(key);
-    if (!state) {
+    const state = this.slots.getOrInsertComputed(labelsKey(labels), () => {
       const boundaries = this.def.buckets ?? DEFAULT_BUCKETS;
-      state = {
-        labels,
-        buckets: new Array(boundaries.length).fill(0),
-        sum: 0,
-        count: 0,
-        boundaries,
-      };
-      this.slots.set(key, state);
-    }
+      const buckets = new Array(boundaries.length).fill(0);
+      return { labels, buckets, sum: 0, count: 0, boundaries };
+    });
     state.sum += value;
     state.count += 1;
-    for (let i = 0; i < state.boundaries.length; i++) {
-      // biome-ignore lint/style/noNonNullAssertion: bounded by loop guard
-      if (value <= state.boundaries[i]!) {
-        // biome-ignore lint/style/noNonNullAssertion: bounded by loop guard
-        state.buckets[i]!++;
-      }
+    for (const [i, boundary] of state.boundaries.entries()) {
+      if (value <= boundary) state.buckets[i] = (state.buckets[i] ?? 0) + 1;
     }
   }
 }
 
 export type PrometheusMeterSnapshot = ReadonlyMap<
   string,
-  { def: MetricDefinition; slots: ReadonlyArray<CounterState | GaugeState | HistogramState> }
+  { def: MetricDefinition; slots: ReadonlyArray<ValueState | HistogramState> }
 >;
 
 export interface PrometheusMeter extends Meter {
@@ -168,14 +130,32 @@ export interface PrometheusMeter extends Meter {
   snapshot(): PrometheusMeterSnapshot;
 }
 
+function registeredOrThrow<Instrument>(
+  instruments: ReadonlyMap<string, Instrument>,
+  kind: "Counter" | "Gauge" | "Histogram",
+  name: string,
+): Instrument {
+  const instrument = instruments.get(name);
+  if (!instrument) {
+    throw new Error(`[Kumiko Observability] ${kind} "${name}" not registered or wrong type.`);
+  }
+  return instrument;
+}
+
 export function createPrometheusMeter(): PrometheusMeter {
   const defs = new Map<string, MetricDefinition>();
-  const counterSlots = new Map<string, Map<string, CounterState>>();
-  const gaugeSlots = new Map<string, Map<string, GaugeState>>();
-  const histogramSlots = new Map<string, Map<string, HistogramState>>();
+  const slotsByName = new Map<string, ReadonlyMap<string, ValueState | HistogramState>>();
   const counters = new Map<string, Counter>();
   const gauges = new Map<string, Gauge>();
   const histograms = new Map<string, Histogram>();
+
+  function createSlots<State extends ValueState | HistogramState>(
+    name: string,
+  ): Map<string, State> {
+    const slots = new Map<string, State>();
+    slotsByName.set(name, slots);
+    return slots;
+  }
 
   return {
     registerMetric(def) {
@@ -185,110 +165,57 @@ export function createPrometheusMeter(): PrometheusMeter {
       for (const label of def.labels ?? []) validateLabelKey(label);
       defs.set(def.name, def);
       if (def.type === "counter") {
-        const slots = new Map<string, CounterState>();
-        counterSlots.set(def.name, slots);
-        counters.set(def.name, new PrometheusCounter(slots));
+        counters.set(def.name, new PrometheusCounter(createSlots(def.name)));
       } else if (def.type === "gauge") {
-        const slots = new Map<string, GaugeState>();
-        gaugeSlots.set(def.name, slots);
-        gauges.set(def.name, new PrometheusGauge(slots));
+        gauges.set(def.name, new PrometheusGauge(createSlots(def.name)));
       } else {
-        const slots = new Map<string, HistogramState>();
-        histogramSlots.set(def.name, slots);
-        histograms.set(def.name, new PrometheusHistogram(def, slots));
+        histograms.set(def.name, new PrometheusHistogram(def, createSlots(def.name)));
       }
     },
-    // guard:dup-ok map lookup or throw is coincidental shape; unrelated to other registries
-    counter(name) {
-      const c = counters.get(name);
-      if (!c)
-        throw new Error(`[Kumiko Observability] Counter "${name}" not registered or wrong type.`);
-      return c;
-    },
-    // guard:dup-ok map lookup or throw is coincidental shape; unrelated to other registries
-    gauge(name) {
-      const g = gauges.get(name);
-      if (!g)
-        throw new Error(`[Kumiko Observability] Gauge "${name}" not registered or wrong type.`);
-      return g;
-    },
-    // guard:dup-ok map lookup or throw is coincidental shape; unrelated to other registries
-    histogram(name) {
-      const h = histograms.get(name);
-      if (!h)
-        throw new Error(`[Kumiko Observability] Histogram "${name}" not registered or wrong type.`);
-      return h;
-    },
+    counter: (name) => registeredOrThrow(counters, "Counter", name),
+    gauge: (name) => registeredOrThrow(gauges, "Gauge", name),
+    histogram: (name) => registeredOrThrow(histograms, "Histogram", name),
     definitions() {
       return defs;
     },
     snapshot() {
-      const out = new Map<
-        string,
-        { def: MetricDefinition; slots: (CounterState | GaugeState | HistogramState)[] }
-      >();
-      for (const [name, def] of defs) {
-        let slots: (CounterState | GaugeState | HistogramState)[];
-        if (def.type === "counter") {
-          slots = [...(counterSlots.get(name)?.values() ?? [])];
-        } else if (def.type === "gauge") {
-          slots = [...(gaugeSlots.get(name)?.values() ?? [])];
-        } else {
-          slots = [...(histogramSlots.get(name)?.values() ?? [])];
-        }
-        out.set(name, { def, slots });
-      }
-      return out;
+      return new Map(
+        [...defs].map(([name, def]) => [
+          name,
+          { def, slots: [...(slotsByName.get(name)?.values() ?? [])] },
+        ]),
+      );
     },
   };
 }
 
 // --- OpenMetrics text-format serializer -----------------------------------
 
+// Cumulative bucket counts, the +Inf terminator and the sum/count suffixes.
+function histogramLines(name: string, state: HistogramState): string[] {
+  const bucketLine = (le: string, count: number | undefined) =>
+    `${name}_bucket${renderLabels(state.labels, { le })} ${count}`;
+  return [
+    ...state.boundaries.map((boundary, i) => bucketLine(String(boundary), state.buckets[i])),
+    bucketLine("+Inf", state.count),
+    `${name}_sum${renderLabels(state.labels)} ${state.sum}`,
+    `${name}_count${renderLabels(state.labels)} ${state.count}`,
+  ];
+}
+
 export function serializeOpenMetrics(meter: PrometheusMeter): string {
-  const lines: string[] = [];
-  const snap = meter.snapshot();
-  // Sort metric names for deterministic output — diff-friendly in tests,
+  // Sorted by name for deterministic output — diff-friendly in tests,
   // Prometheus doesn't care but humans do.
-  const names = [...snap.keys()].sort(compareByCodepoint);
-
-  for (const name of names) {
-    const entry = snap.get(name);
-    if (!entry) continue;
-    const { def } = entry;
-    if (def.description) lines.push(`# HELP ${name} ${def.description}`);
-    lines.push(`# TYPE ${name} ${def.type}`);
-
-    if (def.type === "counter") {
-      const counterSlots = entry.slots as CounterState[]; // @cast-boundary engine-bridge
-      for (const s of counterSlots) {
-        lines.push(`${name}${renderLabels(s.labels)} ${s.value}`);
-      }
-    } else if (def.type === "gauge") {
-      const gaugeSlots = entry.slots as GaugeState[]; // @cast-boundary engine-bridge
-      for (const s of gaugeSlots) {
-        lines.push(`${name}${renderLabels(s.labels)} ${s.value}`);
-      }
-    } else {
-      const histSlots = entry.slots as HistogramState[]; // @cast-boundary engine-bridge
-      for (const s of histSlots) {
-        // Cumulative bucket counts + +Inf terminator + sum/count suffixes.
-        let cumulative = 0;
-        for (let i = 0; i < s.boundaries.length; i++) {
-          // biome-ignore lint/style/noNonNullAssertion: bounded by loop guard
-          cumulative = s.buckets[i]!;
-          // biome-ignore lint/style/noNonNullAssertion: bounded by loop guard
-          const le = String(s.boundaries[i]!);
-          lines.push(
-            `${name}_bucket${renderLabelsWithExtra(s.labels, [["le", le]])} ${cumulative}`,
-          );
-        }
-        lines.push(`${name}_bucket${renderLabelsWithExtra(s.labels, [["le", "+Inf"]])} ${s.count}`);
-        lines.push(`${name}_sum${renderLabels(s.labels)} ${s.sum}`);
-        lines.push(`${name}_count${renderLabels(s.labels)} ${s.count}`);
-      }
-    }
-  }
+  const metrics = [...meter.snapshot()].sort(([a], [b]) => compareByCodepoint(a, b));
+  const lines = metrics.flatMap(([name, { def, slots }]) => [
+    ...(def.description ? [`# HELP ${name} ${def.description}`] : []),
+    `# TYPE ${name} ${def.type}`,
+    ...slots.flatMap((slot) =>
+      "buckets" in slot
+        ? histogramLines(name, slot)
+        : [`${name}${renderLabels(slot.labels)} ${slot.value}`],
+    ),
+  ]);
 
   // OpenMetrics requires a trailing newline + `# EOF` — Prometheus ignores
   // but conformant scrapers rely on it.

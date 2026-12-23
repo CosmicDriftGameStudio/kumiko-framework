@@ -38,9 +38,11 @@ export {
   readFilesRouteOptions,
   resolveMaxUploadBodyBytes,
 } from "./file-routes.ts";
+export { validateFile } from "./file-validation.ts";
 export type { InMemoryFileProvider } from "./in-memory-provider.ts";
 export { createInMemoryFileProvider } from "./in-memory-provider.ts";
 export { createLocalProvider } from "./local-provider.ts";
+export { normalizeMimeType, sniffMimeType } from "./mime-sniffing.ts";
 export type {
   FileProviderContext,
   FileProviderPlugin,
@@ -67,6 +69,17 @@ export type {
 } from "./rebind-file-ref.ts";
 export { rebindFileRef } from "./rebind-file-ref.ts";
 export {
+  assertSafeStorageKey,
+  buildNoBackupStorageKey,
+  buildStorageKey,
+  isOwnUploadKey,
+  NO_BACKUP_STORAGE_PREFIX,
+  tenantExportPrefix,
+  tenantKeyCategoryPrefix,
+  tenantNoBackupPrefix,
+  tenantStoragePrefixes,
+} from "./storage-keys.ts";
+export {
   FILES_STORAGE_TRACKING_FEATURE,
   filesStorageTrackingFeature,
   tenantStorageUsageTable,
@@ -76,21 +89,7 @@ export type {
   FileStorageProvider,
   SignedUrlOptions,
 } from "./types.ts";
-export {
-  assertSafeStorageKey,
-  buildNoBackupStorageKey,
-  buildStorageKey,
-  FileObjectMissingError,
-  isOwnUploadKey,
-  NO_BACKUP_STORAGE_PREFIX,
-  normalizeMimeType,
-  sniffMimeType,
-  tenantExportPrefix,
-  tenantKeyCategoryPrefix,
-  tenantNoBackupPrefix,
-  tenantStoragePrefixes,
-  validateFile,
-} from "./types.ts";
+export { FileObjectMissingError } from "./types.ts";
 export {
   fileUploadLedgerTable,
   withUploadLedger,

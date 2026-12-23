@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { createRegistry } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { ensureTemporalPolyfill } from "../../time/index.ts";
-import { handleUncaughtRouteError } from "../routes.ts";
+import { handleUncaughtRouteError } from "../route-error-responses.ts";
 import { buildServer } from "../server.ts";
 
 await ensureTemporalPolyfill();

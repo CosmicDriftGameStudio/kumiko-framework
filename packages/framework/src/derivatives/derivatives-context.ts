@@ -14,7 +14,8 @@ import type { Registry, TenantId } from "../engine/types/index.ts";
 import { InternalError, NotFoundError } from "../errors/index.ts";
 import type { FileContext } from "../files/file-handle.ts";
 import { fileRefsTable } from "../files/file-ref-table.ts";
-import { assertSafeStorageKey, normalizeMimeType } from "../files/types.ts";
+import { normalizeMimeType } from "../files/mime-sniffing.ts";
+import { assertSafeStorageKey } from "../files/storage-keys.ts";
 import { variantSuffix } from "./variant-key.ts";
 
 export type DerivativesContextDeps = {

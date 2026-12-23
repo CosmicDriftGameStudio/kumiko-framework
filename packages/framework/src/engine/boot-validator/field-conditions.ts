@@ -1,4 +1,5 @@
 import type {
+  EmbeddedDerivedCellDef,
   EmbeddedFieldDef,
   EmbeddedFileSubFieldDef,
   EmbeddedSubFieldDef,
@@ -21,8 +22,6 @@ import { conditionComparisonValues } from "./entity-select-conditional-options.t
 import { FIELD_CONDITION_RULES } from "./field-conditions-rules.ts";
 import { LOCKABLE_FIELD_TYPES } from "./locked-when.ts";
 
-type Condition = NonBooleanFieldCondition;
-type LeafCondition = FieldConditionLeaf;
 type StateKey = keyof FieldStateConditions;
 
 const STATE_KEYS: readonly StateKey[] = ["visibleWhen", "requiredWhen"];
@@ -60,7 +59,7 @@ function assertNoRequiredConflict(
 function assertComparisonValuesAreOptions(
   where: string,
   key: StateKey,
-  condition: LeafCondition,
+  condition: FieldConditionLeaf,
   options: readonly string[],
 ): void {
   for (const value of conditionComparisonValues(condition)) {
@@ -76,7 +75,7 @@ function assertTopLevelCondition(
   where: string,
   key: StateKey,
   fieldName: string,
-  whole: Condition,
+  whole: NonBooleanFieldCondition,
   entity: EntityDefinition,
 ): void {
   assertConditionShape(`${where} ${key}`, whole);
@@ -107,7 +106,7 @@ function assertSubFieldCondition(
   where: string,
   key: StateKey | "when",
   subName: string | undefined,
-  whole: Condition,
+  whole: NonBooleanFieldCondition,
   embedded: EmbeddedFieldDef,
 ): void {
   assertConditionShape(`${where} ${key}`, whole);
@@ -203,8 +202,7 @@ function assertSubFields(where: string, embedded: EmbeddedFieldDef): void {
 }
 
 function assertNumericSources(
-  where: string,
-  derivedName: string,
+  cellWhere: string,
   embedded: EmbeddedFieldDef,
   from: readonly string[],
 ): void {
@@ -212,45 +210,53 @@ function assertNumericSources(
     const sourceType = embedded.schema[source]?.type;
     if (sourceType === undefined || !NUMERIC_SUB_TYPES.has(sourceType)) {
       throw bootRuleError(FIELD_CONDITION_RULES.derivedSourceNotNumeric, {
-        message: `${where} has a derived cell "${derivedName}" reading "${source}", which is not a number, decimal or money sub-field.`,
+        message: `${cellWhere} reading "${source}", which is not a number, decimal or money sub-field.`,
       });
     }
   }
 }
 
+function assertDerivedTarget(
+  cellWhere: string,
+  cell: EmbeddedDerivedCellDef,
+  target: EmbeddedSubFieldDef | undefined,
+): void {
+  if (cell.op !== "inRange") {
+    if (target !== undefined && NUMERIC_SUB_TYPES.has(target.type)) return;
+    throw bootRuleError(FIELD_CONDITION_RULES.derivedTargetNotNumeric, {
+      message: `${cellWhere} with op "${cell.op}", whose target must be a number, decimal or money sub-field.`,
+    });
+  }
+  if (cell.from.length !== 3) {
+    throw bootRuleError(FIELD_CONDITION_RULES.inRangeNeedsThreeSources, {
+      message: `${cellWhere} with op "inRange", which needs exactly three sources (value, min, max).`,
+    });
+  }
+  const offersBoth =
+    target?.type === "select" &&
+    target.options.includes(cell.inside) &&
+    target.options.includes(cell.outside);
+  if (!offersBoth) {
+    throw bootRuleError(FIELD_CONDITION_RULES.inRangeTargetNotSelect, {
+      message: `${cellWhere} with op "inRange", whose target must be a select sub-field with the options "${cell.inside}" and "${cell.outside}".`,
+    });
+  }
+}
+
 function assertDerivedCells(where: string, embedded: EmbeddedFieldDef): void {
   for (const [name, cell] of Object.entries(embedded.derived ?? {})) {
-    const target = embedded.schema[name];
-    assertNumericSources(where, name, embedded, cell.from);
-    if (cell.op === "inRange") {
-      if (cell.from.length !== 3) {
-        throw bootRuleError(FIELD_CONDITION_RULES.inRangeNeedsThreeSources, {
-          message: `${where} has a derived cell "${name}" with op "inRange", which needs exactly three sources (value, min, max).`,
-        });
-      }
-      if (
-        target?.type !== "select" ||
-        !target.options.includes(cell.inside) ||
-        !target.options.includes(cell.outside)
-      ) {
-        throw bootRuleError(FIELD_CONDITION_RULES.inRangeTargetNotSelect, {
-          message: `${where} has a derived cell "${name}" with op "inRange", whose target must be a select sub-field with the options "${cell.inside}" and "${cell.outside}".`,
-        });
-      }
-    } else if (target === undefined || !NUMERIC_SUB_TYPES.has(target.type)) {
-      throw bootRuleError(FIELD_CONDITION_RULES.derivedTargetNotNumeric, {
-        message: `${where} has a derived cell "${name}" with op "${cell.op}", whose target must be a number, decimal or money sub-field.`,
+    const cellWhere = `${where} has a derived cell "${name}"`;
+    assertNumericSources(cellWhere, embedded, cell.from);
+    assertDerivedTarget(cellWhere, cell, embedded.schema[name]);
+    if (cell.when === undefined) continue;
+    assertSubFieldCondition(`${where}.${name}`, "when", undefined, cell.when, embedded);
+    const derivedRead = conditionLeaves(cell.when).find(
+      (leaf) => leaf.field in (embedded.derived ?? {}),
+    );
+    if (derivedRead !== undefined) {
+      throw bootRuleError(FIELD_CONDITION_RULES.derivedWhenReadsDerived, {
+        message: `${cellWhere} whose when reads the derived cell "${derivedRead.field}". Read a stored sub-field.`,
       });
-    }
-    if (cell.when !== undefined) {
-      assertSubFieldCondition(`${where}.${name}`, "when", undefined, cell.when, embedded);
-      for (const leaf of conditionLeaves(cell.when)) {
-        if (leaf.field in (embedded.derived ?? {})) {
-          throw bootRuleError(FIELD_CONDITION_RULES.derivedWhenReadsDerived, {
-            message: `${where} has a derived cell "${name}" whose when reads the derived cell "${leaf.field}". Read a stored sub-field.`,
-          });
-        }
-      }
     }
   }
 }

@@ -12,6 +12,17 @@ import { scrubLogText } from "../logging/index.ts";
 import { withEscapeHatchAuditScope } from "../observability/escape-hatch-report.ts";
 import { emitJobLastSuccess } from "../observability/standard-metrics.ts";
 
+import {
+  DEFAULT_MAX_DEFERS,
+  HANDLER_DEFER_COUNT_KEY,
+  hasDeferBudgetLeft,
+  isJobDeferral,
+  isQueuedRun,
+  priorDeferCountOf,
+} from "./job-defer.ts";
+import { resolveJobTz } from "./job-handler-deps.ts";
+import { readTraceContext } from "./job-run-data.ts";
+import { tenantFailureMessageKey } from "./job-run-record.ts";
 import type { JobRun } from "./job-runner-context.ts";
 import {
   claimSequentialSlot,
@@ -22,17 +33,6 @@ import {
   resolveJobDefinitionOrFail,
   startJobRun,
 } from "./job-runner-gates.ts";
-import {
-  DEFAULT_MAX_DEFERS,
-  HANDLER_DEFER_COUNT_KEY,
-  hasDeferBudgetLeft,
-  isJobDeferral,
-  isQueuedRun,
-  priorDeferCountOf,
-  readTraceContext,
-  resolveJobTz,
-  tenantFailureMessageKey,
-} from "./job-runner-helpers.ts";
 import { type JobRunnerScope, laneForJob, logFailedAttempt } from "./job-runner-scope.ts";
 import type { JobInvocation, JobOutcomeMeta } from "./job-runner-types.ts";
 

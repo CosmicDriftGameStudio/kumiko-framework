@@ -8,7 +8,7 @@ import {
   tenantKeyCategoryPrefix,
   tenantNoBackupPrefix,
   tenantStoragePrefixes,
-} from "../types.ts";
+} from "../storage-keys.ts";
 
 describe("buildStorageKey", () => {
   test("uses the lowercased extension for a normal filename", () => {

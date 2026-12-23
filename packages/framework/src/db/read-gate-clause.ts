@@ -145,36 +145,28 @@ function hasRowReadRule(entity: EntityDefinition): boolean {
 // A read model is served by hand-written queries that filter rows themselves; only its own
 // access.read can be reproduced here, so without one every role of its detail query would read every row.
 function ownerSources(option: ParentVisibilityOption): OwnerSource[] {
-  const sources: OwnerSource[] = [...option.entities].map(([name, entity]) => ({ name, entity }));
-  for (const [name, { entity, table }] of option.readModelEntities ?? []) {
-    if (!option.entities.has(name) && hasRowReadRule(entity)) {
-      sources.push({ name, entity, projectionTable: table });
-    }
-  }
-  return sources;
+  const registered = [...option.entities].map(([name, entity]) => ({ name, entity }));
+  const readModels = [...(option.readModelEntities ?? [])]
+    .filter(([name, { entity }]) => !option.entities.has(name) && hasRowReadRule(entity))
+    .map(([name, { entity, table }]) => ({ name, entity, projectionTable: table }));
+  return [...registered, ...readModels];
 }
 
 // Join rows and gated entities are left out: their readability is not resolvable without recursion.
 function ownerCandidates(input: GateInput, selfName: string | undefined): OwnerCandidate[] {
   const { option } = input;
-  const owners: OwnerCandidate[] = [];
-  for (const { name, entity, projectionTable } of ownerSources(option)) {
-    if (name === FILE_REF_ENTITY_NAME || name === selfName) continue;
-    if (entity.parentRef !== undefined || entity.readGate !== undefined) continue;
-    if (entity.idType !== undefined && entity.idType !== "uuid") continue;
-    if (option.canReadEntity?.(name) !== true) continue;
+  return ownerSources(option).flatMap(({ name, entity, projectionTable }) => {
+    if (name === FILE_REF_ENTITY_NAME || name === selfName) return [];
+    if (entity.parentRef !== undefined || entity.readGate !== undefined) return [];
+    if (entity.idType !== undefined && entity.idType !== "uuid") return [];
+    if (option.canReadEntity?.(name) !== true) return [];
     const fileFields = Object.entries(entity.fields)
       .filter(([, field]) => isFileField(field))
       .map(([fieldName]) => fieldName);
-    if (fileFields.length === 0) continue;
-    owners.push({
-      name,
-      entity,
-      table: projectionTable ?? tableOf(option, name, entity),
-      fileFields,
-    });
-  }
-  return owners;
+    if (fileFields.length === 0) return [];
+    const table = projectionTable ?? tableOf(option, name, entity);
+    return [{ name, entity, table, fileFields }];
+  });
 }
 
 function ownerBranch(
@@ -196,20 +188,22 @@ function ownerBranch(
   );
   if (ownership.kind === "empty") return undefined;
 
-  const readableAnywhere: string[] = [];
-  const fieldArms: Array<{ field: string; clause: OwnershipClause }> = [];
-  for (const field of owner.fileFields) {
-    const fieldRead = buildOwnershipClause(
+  const fieldRules = owner.fileFields.map((field) => ({
+    field,
+    clause: buildOwnershipClause(
       user,
       normalizeAccessEntry(owner.entity.fields[field]?.access?.read),
       ownerTable,
       1,
       ownerTableName,
-    );
-    if (fieldRead.kind === "empty") continue;
-    if (fieldRead.kind === "pass") readableAnywhere.push(field);
-    else fieldArms.push({ field, clause: fieldRead });
-  }
+    ),
+  }));
+  const readableAnywhere = fieldRules
+    .filter(({ clause }) => clause.kind === "pass")
+    .map(({ field }) => field);
+  const fieldArms = fieldRules.flatMap(({ field, clause }) =>
+    clause.kind === "sql" ? [{ field, clause }] : [],
+  );
   if (readableAnywhere.length === 0 && fieldArms.length === 0) return undefined;
 
   const typeSql = `${quoteIdent(FILE_ALIAS)}.${quoteIdent(physicalColumnName(refTable, "entityType"))} = ${sql.bind(owner.name)}`;
@@ -221,10 +215,11 @@ function ownerBranch(
   if (readableAnywhere.length > 0) {
     arms.push(`${fieldCol} IN (${readableAnywhere.map((f) => sql.bind(f)).join(", ")})`);
   }
-  for (const arm of fieldArms) {
-    if (arm.clause.kind !== "sql") continue;
-    arms.push(`(${fieldCol} = ${sql.bind(arm.field)} AND ${sql.embed(arm.clause)})`);
-  }
+  arms.push(
+    ...fieldArms.map(
+      ({ field, clause }) => `(${fieldCol} = ${sql.bind(field)} AND ${sql.embed(clause)})`,
+    ),
+  );
   const conditions = [
     `${quoteIdent(ownerTableName)}.${quoteIdent(physicalColumnName(ownerTable, "id"))} = (CASE WHEN ${idCol} ~ ${uuidPattern} THEN ${idCol} END)::uuid`,
     ...tenantScopeSql(sql, db, ownerTable, ownerTableName),
@@ -254,10 +249,10 @@ function fileOwnerClause(input: GateInput, field: string): OwnershipClause {
       `(${quoteIdent(FILE_ALIAS)}.${quoteIdent(physicalColumnName(refTable, "entityType"))} = ${selfType} AND ${quoteIdent(FILE_ALIAS)}.${quoteIdent(physicalColumnName(refTable, "entityId"))} = ${quoteIdent(tableName)}.${quoteIdent(physicalColumnName(table, "id"))}::text)`,
     );
   }
-  for (const owner of ownerCandidates(input, selfName)) {
-    const branch = ownerBranch(input, owner, refTable, sql);
-    if (branch !== undefined) branches.push(branch);
-  }
+  const ownerBranches = ownerCandidates(input, selfName)
+    .map((owner) => ownerBranch(input, owner, refTable, sql))
+    .filter((branch) => branch !== undefined);
+  branches.push(...ownerBranches);
   if (branches.length === 0) return EMPTY;
 
   const conditions = [

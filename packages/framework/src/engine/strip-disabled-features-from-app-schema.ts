@@ -12,7 +12,9 @@
 // pointed at them. The one reference it does not resolve is a nav `parent`
 // pointing at a missing nav; that is pruned here.
 
+import type { NavDefinition } from "@cosmicdrift/kumiko-types/nav";
 import { fallbackTargets } from "@cosmicdrift/kumiko-types/screen";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import type { AppSchema, FeatureSchema } from "../ui-types/app-schema.ts";
 import { compareByCodepoint } from "../utils/compare.ts";
@@ -49,7 +51,7 @@ export async function resolveDisabledFeatureNames(
       } catch (error) {
         schemaLogger.warn("trial gate failed, treating feature as not unlocked", {
           featureName,
-          error: scrubLogText(error instanceof Error ? error.message : String(error)),
+          error: scrubLogText(errorMessageOf(error)),
         });
         return false;
       }
@@ -61,54 +63,53 @@ export async function resolveDisabledFeatureNames(
     .sort(compareByCodepoint);
 }
 
-function navParentQn(featureName: string, parent: string): string {
-  return isValidQn(parent) ? parent : qualifyEntityName(featureName, "nav", parent);
-}
+type PlacedNav = {
+  readonly featureName: string;
+  readonly nav: NavDefinition;
+  readonly qn: string;
+  readonly parentQn: string | undefined;
+};
 
-function navQnsByParent(features: readonly FeatureSchema[]): ReadonlyMap<string, string[]> {
-  const childrenByParent = new Map<string, string[]>();
-  for (const feature of features) {
-    for (const nav of feature.navs ?? []) {
-      if (nav.parent === undefined) continue;
-      const parentQn = navParentQn(feature.featureName, nav.parent);
-      const children = childrenByParent.get(parentQn) ?? [];
-      children.push(qualifyEntityName(feature.featureName, "nav", nav.id));
-      childrenByParent.set(parentQn, children);
-    }
-  }
-  return childrenByParent;
+function placeNavs(features: readonly FeatureSchema[]): readonly PlacedNav[] {
+  return features.flatMap(({ featureName, navs }) =>
+    (navs ?? []).map((nav) => ({
+      featureName,
+      nav,
+      qn: qualifyEntityName(featureName, "nav", nav.id),
+      parentQn:
+        nav.parent === undefined || isValidQn(nav.parent)
+          ? nav.parent
+          : qualifyEntityName(featureName, "nav", nav.parent),
+    })),
+  );
 }
 
 // Navs of enabled features whose parent chain ends in a removed nav, plus pure grouping
 // navs whose children are all removed (an empty section the role projection cannot drop,
 // because it only drops groups that still have children).
 function collectOrphanedNavQns(
-  features: readonly FeatureSchema[],
+  navs: readonly PlacedNav[],
   removedNavQns: Set<string>,
 ): ReadonlySet<string> {
+  const childrenByParent = Map.groupBy(navs, (placed) => placed.parentQn);
+  const isOrphan = ({ nav, qn, parentQn }: PlacedNav) => {
+    if (parentQn !== undefined && removedNavQns.has(parentQn)) return true;
+    const children = childrenByParent.get(qn) ?? [];
+    return (
+      isPureGroupingNav(nav) &&
+      children.length > 0 &&
+      children.every((child) => removedNavQns.has(child.qn))
+    );
+  };
   const orphaned = new Set<string>();
-  const childrenByParent = navQnsByParent(features);
   let changed = true;
   while (changed) {
     changed = false;
-    for (const feature of features) {
-      for (const nav of feature.navs ?? []) {
-        const qn = qualifyEntityName(feature.featureName, "nav", nav.id);
-        if (removedNavQns.has(qn)) continue;
-        const parentRemoved =
-          nav.parent !== undefined &&
-          removedNavQns.has(navParentQn(feature.featureName, nav.parent));
-        const children = childrenByParent.get(qn) ?? [];
-        const emptiedGroup =
-          isPureGroupingNav(nav) &&
-          children.length > 0 &&
-          children.every((childQn) => removedNavQns.has(childQn));
-        if (parentRemoved || emptiedGroup) {
-          removedNavQns.add(qn);
-          orphaned.add(qn);
-          changed = true;
-        }
-      }
+    for (const placed of navs) {
+      if (removedNavQns.has(placed.qn) || !isOrphan(placed)) continue;
+      removedNavQns.add(placed.qn);
+      orphaned.add(placed.qn);
+      changed = true;
     }
   }
   return orphaned;
@@ -136,6 +137,45 @@ function screensKeptForFallback(feature: FeatureSchema): FeatureSchema["screens"
   return feature.screens.filter((screen) => kept.has(qnOf(screen.id)));
 }
 
+function disabledFeatureSchema(feature: FeatureSchema): FeatureSchema {
+  const {
+    navs: _navs,
+    contentCollections: _collections,
+    workspaces: _ws,
+    queryLiveEntities: _live,
+    ...rest
+  } = feature;
+  return { ...rest, screens: screensKeptForFallback(feature) };
+}
+
+function withoutNavs(feature: FeatureSchema, removed: ReadonlySet<string>): FeatureSchema {
+  if (removed.size === 0 || feature.navs === undefined) return feature;
+  const navs = feature.navs.filter(
+    (nav) => !removed.has(qualifyEntityName(feature.featureName, "nav", nav.id)),
+  );
+  if (navs.length === feature.navs.length) return feature;
+  const { navs: _navs, ...rest } = feature;
+  return navs.length > 0 ? { ...rest, navs } : rest;
+}
+
+// Workspace ids are unique per feature only, so the owner decides. A definition the build did
+// not register (schema assembled elsewhere) falls back to the short id.
+function enabledWorkspaces(
+  schema: AppSchema,
+  registry: Registry,
+  disabled: ReadonlySet<string>,
+): AppSchema["workspaces"] {
+  const disabledWorkspaceIds = new Set(
+    [...disabled].flatMap((featureName) =>
+      Object.keys(registry.features.get(featureName)?.workspaces ?? {}),
+    ),
+  );
+  return schema.workspaces?.filter((ws) => {
+    const owner = workspaceOwnerOf(ws.definition);
+    return owner === undefined ? !disabledWorkspaceIds.has(ws.definition.id) : !disabled.has(owner);
+  });
+}
+
 export function stripDisabledFeaturesFromAppSchema(
   schema: AppSchema,
   registry: Registry,
@@ -144,47 +184,18 @@ export function stripDisabledFeaturesFromAppSchema(
   if (disabledFeatureNames.length === 0) return schema;
   const disabled = new Set(disabledFeatureNames);
 
-  const removedNavQns = new Set<string>();
-  for (const feature of schema.features) {
-    if (!disabled.has(feature.featureName)) continue;
-    for (const nav of feature.navs ?? []) {
-      removedNavQns.add(qualifyEntityName(feature.featureName, "nav", nav.id));
-    }
-  }
-  const orphanedNavQns = collectOrphanedNavQns(schema.features, removedNavQns);
-
-  const features = schema.features.map((feature) => {
-    if (disabled.has(feature.featureName)) {
-      const {
-        navs: _navs,
-        contentCollections: _collections,
-        workspaces: _ws,
-        queryLiveEntities: _live,
-        ...rest
-      } = feature;
-      return { ...rest, screens: screensKeptForFallback(feature) };
-    }
-    if (orphanedNavQns.size === 0 || feature.navs === undefined) return feature;
-    const navs = feature.navs.filter(
-      (nav) => !orphanedNavQns.has(qualifyEntityName(feature.featureName, "nav", nav.id)),
-    );
-    if (navs.length === feature.navs.length) return feature;
-    const { navs: _navs, ...rest } = feature;
-    return navs.length > 0 ? { ...rest, navs } : rest;
-  });
-
-  // Workspace ids are unique per feature only, so the owner decides. A definition the build did
-  // not register (schema assembled elsewhere) falls back to the short id.
-  const disabledWorkspaceIds = new Set(
-    disabledFeatureNames.flatMap((featureName) =>
-      Object.keys(registry.features.get(featureName)?.workspaces ?? {}),
-    ),
+  const navs = placeNavs(schema.features);
+  const removedNavQns = new Set(
+    navs.filter((placed) => disabled.has(placed.featureName)).map((placed) => placed.qn),
   );
-  const workspaces = schema.workspaces?.filter((ws) => {
-    const owner = workspaceOwnerOf(ws.definition);
-    return owner === undefined ? !disabledWorkspaceIds.has(ws.definition.id) : !disabled.has(owner);
-  });
+  const orphanedNavQns = collectOrphanedNavQns(navs, removedNavQns);
+  const features = schema.features.map((feature) =>
+    disabled.has(feature.featureName)
+      ? disabledFeatureSchema(feature)
+      : withoutNavs(feature, orphanedNavQns),
+  );
 
+  const workspaces = enabledWorkspaces(schema, registry, disabled);
   const { workspaces: _original, ...restSchema } = schema;
   return {
     ...restSchema,

@@ -123,14 +123,19 @@ export function deriveEntityTableMeta(
   const tableName = resolveTableName(entityName, entity, options?.featureName);
   const source = options?.source ?? "managed";
   const idType = entity.idType ?? "uuid";
-  if (source === "unmanaged") assertUnmanagedRules(entityName, entity, tableName, idType);
+  if (source === "unmanaged") {
+    assertUnmanagedTableName(tableName, "deriveEntityTableMeta");
+    if (idType === "serial") assertRecordSubjectsShreddable(entityName, entity);
+  }
 
   const layout = collectEntityColumns(entity, idType);
   const indexes: IndexMeta[] = [
     { name: `${tableName}_tenant_id_idx`, columns: ["tenant_id"] },
     ...foreignKeyIndexes(tableName, entity, options?.relations, layout.fieldNameToSnake),
     ...blindIndexIndexes(tableName, layout.bidxSnakeByFieldSnake),
-    ...declaredIndexes(tableName, entity, layout),
+    ...(entity.indexes ?? []).flatMap((def) =>
+      declaredIndexWithBidxCounterpart(tableName, entity, def, layout),
+    ),
   ];
 
   const piiSubjectFields = collectPiiEncryptedFields(entity);
@@ -151,16 +156,6 @@ type EntityColumnLayout = {
   readonly fieldNameToSnake: ReadonlyMap<string, string>;
   readonly bidxSnakeByFieldSnake: ReadonlyMap<string, string>;
 };
-
-function assertUnmanagedRules(
-  entityName: string,
-  entity: EntityDefinition,
-  tableName: string,
-  idType: "uuid" | "serial",
-): void {
-  assertUnmanagedTableName(tableName, "deriveEntityTableMeta");
-  if (idType === "serial") assertRecordSubjectsShreddable(entityName, entity);
-}
 
 // Unmanaged direct-write stores bypass validateRecordOwnedSubjects (it only walks
 // feature.entities), yet encryptForDirectWrite still keys recordOwned and
@@ -184,8 +179,8 @@ function collectEntityColumns(
   entity: EntityDefinition,
   idType: "uuid" | "serial",
 ): EntityColumnLayout {
-  const colByName = new Map<string, ColumnMeta>();
-  for (const c of fullBaseColumns(idType, entity.softDelete === true)) colByName.set(c.name, c);
+  const baseColumns = fullBaseColumns(idType, entity.softDelete === true);
+  const colByName = new Map(baseColumns.map((c) => [c.name, c]));
 
   const fieldNameToSnake = new Map<string, string>();
   const bidxSnakeByFieldSnake = new Map<string, string>();
@@ -203,25 +198,30 @@ function collectEntityColumns(
   return { columns: [...colByName.values()], fieldNameToSnake, bidxSnakeByFieldSnake };
 }
 
+function columnNameOfField(
+  fieldName: string,
+  fieldNameToSnake: ReadonlyMap<string, string>,
+): string {
+  return fieldNameToSnake.get(fieldName) ?? toSnakeCase(fieldName);
+}
+
 function foreignKeyIndexes(
   tableName: string,
   entity: EntityDefinition,
   relations: EntityRelations | undefined,
   fieldNameToSnake: ReadonlyMap<string, string>,
 ): IndexMeta[] {
-  const fkSnakeNames = new Set<string>();
-  for (const [name, field] of Object.entries(entity.fields)) {
-    if (field.type === "file" || field.type === "image") fkSnakeNames.add(toSnakeCase(name));
-  }
-  for (const name of autoIndexedReferenceFieldNames(entity)) {
-    fkSnakeNames.add(fieldNameToSnake.get(name) ?? toSnakeCase(name));
-  }
-  for (const rel of Object.values(relations ?? {})) {
-    if (rel.type === "belongsTo") {
-      fkSnakeNames.add(fieldNameToSnake.get(rel.foreignKey) ?? toSnakeCase(rel.foreignKey));
-    }
-  }
-  return [...fkSnakeNames].map((snake) => ({
+  const fileColumns = Object.entries(entity.fields)
+    .filter(([, field]) => field.type === "file" || field.type === "image")
+    .map(([name]) => toSnakeCase(name));
+  const referenceColumns = autoIndexedReferenceFieldNames(entity).map((name) =>
+    columnNameOfField(name, fieldNameToSnake),
+  );
+  const belongsToColumns = Object.values(relations ?? {}).flatMap((rel) =>
+    rel.type === "belongsTo" ? [columnNameOfField(rel.foreignKey, fieldNameToSnake)] : [],
+  );
+  const fkColumns = new Set([...fileColumns, ...referenceColumns, ...belongsToColumns]);
+  return [...fkColumns].map((snake) => ({
     name: `${tableName}_${snake}_idx`,
     columns: [snake],
   }));
@@ -238,16 +238,6 @@ function blindIndexIndexes(
   }));
 }
 
-function declaredIndexes(
-  tableName: string,
-  entity: EntityDefinition,
-  layout: EntityColumnLayout,
-): IndexMeta[] {
-  return (entity.indexes ?? []).flatMap((def) =>
-    declaredIndexWithBidxCounterpart(tableName, entity, def, layout),
-  );
-}
-
 // `def.where` is a SqlExpression renderable via `.text`; unknown where-shapes
 // stay needsManualWhere.
 function declaredIndexWithBidxCounterpart(
@@ -256,21 +246,16 @@ function declaredIndexWithBidxCounterpart(
   def: EntityIndexDef,
   layout: EntityColumnLayout,
 ): IndexMeta[] {
-  const cols = def.columns.map(
-    (fieldName) => layout.fieldNameToSnake.get(fieldName) ?? toSnakeCase(fieldName),
-  );
+  const cols = def.columns.map((name) => columnNameOfField(name, layout.fieldNameToSnake));
   const suffix = def.unique === true ? "unique" : "idx";
-  const indexName = def.name ?? `${tableName}_${cols.join("_")}_${suffix}`;
-  const explicitWhereSql = sqlExpressionText(def.where);
+  const explicitWhereSql = isSqlExpression(def.where) ? def.where.text : undefined;
   // Soft-deleted rows keep their value, so a full unique index would
   // permanently block reuse; kept in lock-step with table-builder.ts.
-  const whereSql =
-    explicitWhereSql ??
-    (def.where === undefined && def.unique === true && entity.softDelete === true
-      ? SOFT_DELETE_LIVE_ROW_PREDICATE
-      : undefined);
+  const isLimitedToLiveRows =
+    def.where === undefined && def.unique === true && entity.softDelete === true;
+  const whereSql = isLimitedToLiveRows ? SOFT_DELETE_LIVE_ROW_PREDICATE : explicitWhereSql;
   const declared: IndexMeta = {
-    name: indexName,
+    name: def.name ?? `${tableName}_${cols.join("_")}_${suffix}`,
     columns: cols,
     ...(def.unique === true && { unique: true }),
     ...(whereSql !== undefined && { whereSql }),
@@ -278,8 +263,7 @@ function declaredIndexWithBidxCounterpart(
   };
   if (def.unique !== true || def.where !== undefined) return [declared];
   const counterpart = bidxUniqueCounterpart(
-    indexName,
-    cols,
+    declared,
     entity.softDelete === true,
     layout.bidxSnakeByFieldSnake,
   );
@@ -290,8 +274,7 @@ function declaredIndexWithBidxCounterpart(
 // uniqueness also holds for encrypted rows; IS NOT NULL because bidx is NULL
 // for erased/key-less rows.
 function bidxUniqueCounterpart(
-  indexName: string,
-  cols: readonly string[],
+  { name, columns: cols }: IndexMeta,
   softDelete: boolean,
   bidxSnakeByFieldSnake: ReadonlyMap<string, string>,
 ): IndexMeta | undefined {
@@ -302,15 +285,11 @@ function bidxUniqueCounterpart(
   // restored row could not reuse a value a soft-deleted sibling still holds.
   const whereParts = softDelete ? [...notNullParts, SOFT_DELETE_LIVE_ROW_PREDICATE] : notNullParts;
   return {
-    name: `${indexName}_bidx`,
+    name: `${name}_bidx`,
     columns: bidxCols,
     unique: true,
     whereSql: whereParts.join(" AND "),
   };
-}
-
-function sqlExpressionText(where: unknown): string | undefined {
-  return isSqlExpression(where) ? where.text : undefined;
 }
 
 // Validates that a backing Drizzle table (declared via `r.entity({ name, ...def,
@@ -326,7 +305,7 @@ export function assertBackingTableSuperset(
   fieldMeta: EntityTableMeta,
   tableMeta: EntityTableMeta,
 ): void {
-  const tableCols = columnsByNameMeta(tableMeta);
+  const tableCols = new Map(tableMeta.columns.map((c) => [c.name, c]));
   for (const fieldCol of fieldMeta.columns) {
     const tableCol = tableCols.get(fieldCol.name);
     if (!tableCol) {
@@ -346,12 +325,6 @@ export function assertBackingTableSuperset(
       );
     }
   }
-}
-
-function columnsByNameMeta(meta: EntityTableMeta): Map<string, ColumnMeta> {
-  const m = new Map<string, ColumnMeta>();
-  for (const c of meta.columns) m.set(c.name, c);
-  return m;
 }
 
 /**

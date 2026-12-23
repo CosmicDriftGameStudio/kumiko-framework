@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ConfigAccessor } from "@cosmicdrift/kumiko-types/config";
 import type { Logger } from "../../logging/types.ts";
-import { resolveJobTz } from "../job-runner-helpers.ts";
+import { resolveJobTz } from "../job-handler-deps.ts";
 
 function recordingLogger(): { logger: Pick<Logger, "warn">; warnings: string[] } {
   const warnings: string[] = [];

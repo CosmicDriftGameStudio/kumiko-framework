@@ -21,13 +21,10 @@ import { fileRefEntity } from "./file-ref-entity.ts";
 import { type FileAccess, notFound, type ReadableFile } from "./file-route-access.ts";
 import type { FileRef } from "./file-route-contract.ts";
 import { foreignTenantFileReadDb } from "./foreign-tenant-file-read.ts";
+import { resolveServedContentType, SNIFF_PREFIX_BYTE_COUNT } from "./mime-sniffing.ts";
 import { readStreamWithPrefix } from "./read-stream-with-prefix.ts";
 import { neutralFileNameForMimeType } from "./resolve-content-type.ts";
-import {
-  type FileStorageProvider,
-  resolveServedContentType,
-  SNIFF_PREFIX_BYTE_COUNT,
-} from "./types.ts";
+import type { FileStorageProvider } from "./types.ts";
 
 // 15 minutes — long enough for a download to start, short enough that a
 // leaked URL (e.g. from a browser history screenshot) isn't a long-lived

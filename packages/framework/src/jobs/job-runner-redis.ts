@@ -11,7 +11,7 @@ import {
   COMPLETED_JOB_RETENTION_AGE_SEC,
   FAILED_JOB_RETENTION_AGE_SEC,
   maxRetryWindowMs,
-} from "./job-runner-helpers.ts";
+} from "./job-retry-policy.ts";
 import { DEFAULT_QUEUE_NAME_PREFIX, queueNameFor } from "./job-runner-schedulers.ts";
 import type { JobRunnerState } from "./job-runner-scope.ts";
 import type { JobRunnerOptions } from "./job-runner-types.ts";

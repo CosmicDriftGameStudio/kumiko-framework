@@ -28,38 +28,50 @@ export type PreHandlerGateMode = "charge" | "recheck";
 export type PreHandlerGateResult =
   { readonly isSuccess: true; readonly payload: unknown } | WriteFailure;
 
-async function rejectDisabledFeature(
-  ctx: DispatchContext,
-  handler: WriteHandlerDef,
-  type: string,
-  user: SessionUser,
-): Promise<WriteFailure | undefined> {
+// The command under check; travels through every gate unchanged.
+type GatedCommand = {
+  readonly ctx: DispatchContext;
+  readonly handler: WriteHandlerDef;
+  readonly type: string;
+  readonly user: SessionUser;
+  readonly mode: PreHandlerGateMode;
+};
+
+async function rejectDisabledFeature({
+  ctx,
+  handler,
+  type,
+  user,
+}: GatedCommand): Promise<WriteFailure | undefined> {
   // skip: a revocation only removes access, so a switched-off feature must not block it
   if (handler.runsWhenFeatureOff) return undefined;
   const disabledErr = await checkFeatureEnabled(ctx, type, user.tenantId);
   return disabledErr ? writeFailure(disabledErr) : undefined;
 }
 
-async function rejectRateLimited(
-  ctx: DispatchContext,
-  handler: WriteHandlerDef,
-  type: string,
-  user: SessionUser,
-  resolveCostOverride?: () => number,
-): Promise<WriteFailure | undefined> {
+async function asWriteFailure(enforce: () => Promise<void>): Promise<WriteFailure | undefined> {
   try {
-    await enforceRateLimit(ctx, {
-      handlerName: type,
-      user,
-      rateLimit: handler.rateLimit,
-      isSystemScope: ctx.registry.isHandlerSystemScoped(type),
-      cost: resolveCostOverride?.(),
-    });
+    await enforce();
   } catch (e) {
     if (isKumikoError(e)) return writeFailure(e);
     throw e;
   }
   return undefined;
+}
+
+function rejectRateLimited(
+  { ctx, handler, type, user }: GatedCommand,
+  resolveCostOverride?: () => number,
+): Promise<WriteFailure | undefined> {
+  return asWriteFailure(() =>
+    enforceRateLimit(ctx, {
+      handlerName: type,
+      user,
+      rateLimit: handler.rateLimit,
+      isSystemScope: ctx.registry.isHandlerSystemScoped(type),
+      cost: resolveCostOverride?.(),
+    }),
+  );
 }
 
 function normalizeRateLimitCost(handlerName: string, cost: number): number {
@@ -71,25 +83,18 @@ function normalizeRateLimitCost(handlerName: string, cost: number): number {
   return Math.max(1, Math.ceil(cost));
 }
 
-async function rejectPayloadRateLimited(
-  ctx: DispatchContext,
-  handler: WriteHandlerDef,
-  type: string,
-  user: SessionUser,
+function rejectPayloadRateLimited(
+  { ctx, handler, type, user }: GatedCommand,
   payload: unknown,
 ): Promise<WriteFailure | undefined> {
-  try {
-    await enforcePayloadRateLimits(ctx, {
+  return asWriteFailure(() =>
+    enforcePayloadRateLimits(ctx, {
       handlerName: type,
       user,
       limits: handler.additionalRateLimits,
       payload,
-    });
-  } catch (e) {
-    if (isKumikoError(e)) return writeFailure(e);
-    throw e;
-  }
-  return undefined;
+    }),
+  );
 }
 
 function rejectInvalidByHooks(
@@ -113,10 +118,8 @@ function rejectInvalidByHooks(
 // Role-only gate; ownership-level row matching runs later in the executor where oldRow is loaded,
 // so updates with partial changes still pass here and get their full evaluation at save time.
 function rejectDeniedFieldRoles(
-  ctx: DispatchContext,
-  type: string,
+  { ctx, type, user }: GatedCommand,
   payload: unknown,
-  user: SessionUser,
 ): WriteFailure | undefined {
   const { registry } = ctx;
   const entityName = registry.getHandlerEntity(type);
@@ -139,17 +142,12 @@ function rejectDeniedFieldRoles(
   );
 }
 
-async function rejectBeforeParse(
-  ctx: DispatchContext,
-  handler: WriteHandlerDef,
-  type: string,
-  user: SessionUser,
-  mode: PreHandlerGateMode,
-): Promise<WriteFailure | undefined> {
-  const disabled = await rejectDisabledFeature(ctx, handler, type, user);
+async function rejectBeforeParse(command: GatedCommand): Promise<WriteFailure | undefined> {
+  const { handler, type, user, mode } = command;
+  const disabled = await rejectDisabledFeature(command);
   if (disabled) return disabled;
   if (mode === "charge" && !handler.rateLimitCost) {
-    const rateLimited = await rejectRateLimited(ctx, handler, type, user);
+    const rateLimited = await rejectRateLimited(command);
     if (rateLimited) return rateLimited;
   }
   // Default-deny: boot validation refuses handlers without an access rule, so this only guards
@@ -158,31 +156,34 @@ async function rejectBeforeParse(
   return undefined;
 }
 
-async function rejectAfterParse(
-  ctx: DispatchContext,
-  handler: WriteHandlerDef,
-  type: string,
-  user: SessionUser,
+async function rejectOverRateLimits(
+  command: GatedCommand,
   payload: unknown,
-  mode: PreHandlerGateMode,
 ): Promise<WriteFailure | undefined> {
-  const overrideDenied = tenantOverrideDenied(user, payload);
-  if (overrideDenied) return writeFailure(overrideDenied);
-  if (mode === "charge" && handler.rateLimitCost) {
+  const { type } = command;
+  const { rateLimitCost } = command.handler;
+  if (rateLimitCost) {
     // Cost comes from the validated payload, so this bucket is billed after the parse instead of before it.
-    const { rateLimitCost } = handler;
-    const rateLimited = await rejectRateLimited(ctx, handler, type, user, () =>
+    const rateLimited = await rejectRateLimited(command, () =>
       normalizeRateLimitCost(type, rateLimitCost(payload)),
     );
     if (rateLimited) return rateLimited;
   }
+  return rejectPayloadRateLimited(command, payload);
+}
+
+async function rejectAfterParse(
+  command: GatedCommand,
+  payload: unknown,
+): Promise<WriteFailure | undefined> {
+  const { ctx, type, user, mode } = command;
+  const overrideDenied = tenantOverrideDenied(user, payload);
+  if (overrideDenied) return writeFailure(overrideDenied);
   if (mode === "charge") {
-    const rateLimited = await rejectPayloadRateLimited(ctx, handler, type, user, payload);
+    const rateLimited = await rejectOverRateLimits(command, payload);
     if (rateLimited) return rateLimited;
   }
-  return (
-    rejectInvalidByHooks(ctx, type, payload) ?? rejectDeniedFieldRoles(ctx, type, payload, user)
-  );
+  return rejectInvalidByHooks(ctx, type, payload) ?? rejectDeniedFieldRoles(command, payload);
 }
 
 // Every check that runs before a write handler may do work, in dispatch order. A handler that
@@ -195,11 +196,12 @@ export async function runPreHandlerGates(
   user: SessionUser,
   mode: PreHandlerGateMode,
 ): Promise<PreHandlerGateResult> {
-  const beforeParse = await rejectBeforeParse(ctx, handler, type, user, mode);
+  const command: GatedCommand = { ctx, handler, type, user, mode };
+  const beforeParse = await rejectBeforeParse(command);
   if (beforeParse) return beforeParse;
   const parsed = handler.schema.safeParse(rawPayload);
   if (!parsed.success) return writeFailure(validationErrorFromZod(parsed.error));
-  const afterParse = await rejectAfterParse(ctx, handler, type, user, parsed.data, mode);
+  const afterParse = await rejectAfterParse(command, parsed.data);
   if (afterParse) return afterParse;
   return { isSuccess: true, payload: parsed.data };
 }

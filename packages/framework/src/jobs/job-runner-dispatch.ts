@@ -2,13 +2,9 @@ import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
 import type { Tracer } from "@cosmicdrift/kumiko-types/observability";
 import type { Queue } from "bullmq";
 import { requestContext } from "../api/request-context.ts";
+import { buildRetryBullOpts } from "./job-retry-policy.ts";
+import { captureTraceContext, stampGatedWriteOrigin, TRACE_CONTEXT_KEY } from "./job-run-data.ts";
 import { PER_TENANT_PREFIX } from "./job-runner-gates.ts";
-import {
-  buildRetryBullOpts,
-  captureTraceContext,
-  stampGatedWriteOrigin,
-  TRACE_CONTEXT_KEY,
-} from "./job-runner-helpers.ts";
 import {
   announceDropped,
   announceQueued,

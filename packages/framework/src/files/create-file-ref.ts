@@ -11,19 +11,16 @@ import { resolveConfigEditUploadKey } from "./action-form-upload.ts";
 import { generateFileClaim } from "./file-claim.ts";
 import { FILE_REF_ENTITY_NAME, fileRefEntity } from "./file-ref-entity.ts";
 import { fileRefsTable } from "./file-ref-table.ts";
-import { resolveContentType } from "./resolve-content-type.ts";
 import {
-  buildNoBackupStorageKey,
-  buildStorageKey,
-  effectiveFileFieldAccept,
-  isValidKeyCategory,
-  parseMaxSize,
   resolveUploadMimeType,
   validateFile,
   validateFileContent,
   validateFileHead,
   verifyDeclaredMimeType,
-} from "./types.ts";
+} from "./file-validation.ts";
+import { resolveContentType } from "./resolve-content-type.ts";
+import { buildNoBackupStorageKey, buildStorageKey, isValidKeyCategory } from "./storage-keys.ts";
+import { effectiveFileFieldAccept, parseMaxSize } from "./types.ts";
 import { type AttachTargets, resolveUploadField } from "./upload-field-resolution.ts";
 import { takeUploadLedgerEntry } from "./upload-ledger.ts";
 
@@ -169,9 +166,7 @@ function acceptFileContent(
   const contentValidation = headOnly
     ? validateFileHead(fileName, data, accept)
     : validateFileContent(fileName, data, accept);
-  if (contentValidation.kind === "rejected") {
-    return { kind: "rejected", error: contentValidation.error };
-  }
+  if (contentValidation.kind === "rejected") return contentValidation;
 
   // A normalized upload's real type is already known from the sniffed
   // bytes — resolveUploadMimeType's alias/rewrite step only applies to the
@@ -184,14 +179,12 @@ function acceptFileContent(
     };
   }
   const verified = verifyDeclaredMimeType(declaredMimeType, data, accept);
-  if (verified.kind === "rejected") return { kind: "rejected", error: verified.error };
+  if (verified.kind === "rejected") return verified;
   if (verified.kind === "replaced") {
     return { kind: "accepted", mimeType: verified.mimeType, extension: verified.extension };
   }
   const mimeTypeResolution = resolveUploadMimeType(fileName, declaredMimeType, data);
-  if (mimeTypeResolution.kind === "rejected") {
-    return { kind: "rejected", error: mimeTypeResolution.error };
-  }
+  if (mimeTypeResolution.kind === "rejected") return mimeTypeResolution;
   return {
     kind: "accepted",
     mimeType: resolveContentType({
@@ -340,12 +333,15 @@ export type StoreStreamDeps = Pick<
 // a buffer upload hands them the whole file.
 const STREAM_HEAD_BYTES = 64 * 1024;
 
-function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
+// Copies the first `length` bytes of the chunks, never more of an oversized chunk.
+function concatChunks(chunks: readonly Uint8Array[], length: number): Uint8Array {
+  const out = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
+    if (offset >= length) break;
+    const part = chunk.subarray(0, length - offset);
+    out.set(part, offset);
+    offset += part.byteLength;
   }
   return out;
 }
@@ -364,36 +360,19 @@ export async function readStreamHead(
 ): Promise<StreamHead> {
   const chunks: Uint8Array[] = [];
   let total = 0;
-  let ended = false;
-  while (total < STREAM_HEAD_BYTES) {
+  let open = true;
+  const readChunk = async (): Promise<boolean> => {
     const next = await reader.read();
-    if (next.done) {
-      ended = true;
-      break;
-    }
+    if (next.done) return false;
     chunks.push(next.value);
     total += next.value.byteLength;
-  }
-  if (!ended) {
-    // One more read tells a stream that ends right at the head boundary from a longer one.
-    const next = await reader.read();
-    if (next.done) ended = true;
-    else {
-      chunks.push(next.value);
-      total += next.value.byteLength;
-    }
-  }
-  const complete = ended && total <= STREAM_HEAD_BYTES;
-  if (complete) return { chunks, head: concatChunks(chunks), complete };
-  const head = new Uint8Array(Math.min(total, STREAM_HEAD_BYTES));
-  let offset = 0;
-  for (const chunk of chunks) {
-    if (offset >= head.byteLength) break;
-    const part = chunk.subarray(0, head.byteLength - offset);
-    head.set(part, offset);
-    offset += part.byteLength;
-  }
-  return { chunks, head, complete };
+    return true;
+  };
+  while (open && total < STREAM_HEAD_BYTES) open = await readChunk();
+  // One more read tells a stream that ends right at the head boundary from a longer one.
+  if (open) open = await readChunk();
+  const head = concatChunks(chunks, Math.min(total, STREAM_HEAD_BYTES));
+  return { chunks, head, complete: !open && total <= STREAM_HEAD_BYTES };
 }
 
 type StreamTally = {
@@ -540,15 +519,13 @@ async function createRowForUpload(
   deps: Omit<StoreFileDeps, "writeBytes">,
   uploaded: UploadedFileBytes,
 ): Promise<StoreFileOutcome> {
-  const upload = { uploaded };
-
   // A failed create deletes the bytes again; a later rollback of an enclosing transaction or a
   // crash cannot, so the upload ledger sweep removes those bytes after its grace period.
   // Losing a row on append-failure is acceptable; a committed row with a missing binary is not.
   // A throwing projection on fileRef.created fails the create by exception, not by WriteFailure.
   const deleteUploadedBytes = async (): Promise<void> => {
     try {
-      await deps.deleteBytes(upload.uploaded.storageKey);
+      await deps.deleteBytes(uploaded.storageKey);
     } catch {
       // skip: the create failure is the error worth reporting; the leftover bytes stay in storage.
     }
@@ -556,11 +533,7 @@ async function createRowForUpload(
   const claim = isAnonymousSessionUser(deps.user) ? generateFileClaim() : undefined;
   const createRow = async (rowDb: TenantDb) => {
     if (await deps.isAttachTargetLocked?.(rowDb)) throw new AttachTargetLockedError();
-    return createFileRefRow(
-      { user: deps.user, tenantDb: rowDb },
-      upload.uploaded,
-      claim?.claimHash,
-    );
+    return createFileRefRow({ user: deps.user, tenantDb: rowDb }, uploaded, claim?.claimHash);
   };
   let row: Awaited<ReturnType<typeof createFileRefRow>>;
   try {

@@ -45,13 +45,13 @@ function candidateStaticsFor(
 
 function staticsOf(table: Table): CandidateStatics {
   const tableName = String(schemaTableName(table));
+  const columnIfPresent = (field: string): string | undefined =>
+    table[field] === undefined ? undefined : physicalColumnName(table, field);
   return {
     table,
     tableName,
-    tenantIdCol:
-      table["tenantId"] !== undefined ? physicalColumnName(table, "tenantId") : undefined,
-    isDeletedCol:
-      table["isDeleted"] !== undefined ? physicalColumnName(table, "isDeleted") : undefined,
+    tenantIdCol: columnIfPresent("tenantId"),
+    isDeletedCol: columnIfPresent("isDeleted"),
   };
 }
 
@@ -60,26 +60,22 @@ function staticsOf(table: Table): CandidateStatics {
 function selectCandidates(
   parentRef: NonNullable<EntityDefinition["parentRef"]>,
   option: ParentVisibilityOption,
-  narrowTypes: ReadonlySet<string> | undefined,
-  requireReadHandler: boolean,
+  { narrowTypes, requireReadHandler }: ParentRefGateOptions,
 ): ReadonlyArray<readonly [string, EntityDefinition]> {
-  const candidates: Array<readonly [string, EntityDefinition]> = [];
-  for (const [name, candidate] of option.entities) {
-    if (!parentRef.allowedTypes.includes(name)) continue;
-    if (narrowTypes && !narrowTypes.has(name)) continue;
+  return [...option.entities].filter(([name, candidate]) => {
+    if (!parentRef.allowedTypes.includes(name)) return false;
+    if (narrowTypes && !narrowTypes.has(name)) return false;
     // No recursive gating — a host that is itself a join-row entity would
     // need its own visibility resolved first, which this function doesn't do.
-    if (candidate.parentRef !== undefined) continue;
+    if (candidate.parentRef !== undefined) return false;
     // A readGate host would need its own gate resolved first; unreadable beats a widened read.
-    if (candidate.readGate !== undefined) continue;
-    if (requireReadHandler && option.canReadEntity?.(name) !== true) continue;
-    if (option.canReadHostByRole !== undefined && !option.canReadHostByRole(name)) continue;
+    if (candidate.readGate !== undefined) return false;
+    if (requireReadHandler === true && option.canReadEntity?.(name) !== true) return false;
+    if (option.canReadHostByRole !== undefined && !option.canReadHostByRole(name)) return false;
     // event-store-executor-context.ts rejects non-uuid idType at executor
     // build time, so there is no read path to check such a candidate against.
-    if (candidate.idType !== undefined && candidate.idType !== "uuid") continue;
-    candidates.push([name, candidate]);
-  }
-  return candidates;
+    return candidate.idType === undefined || candidate.idType === "uuid";
+  });
 }
 
 type ParentRefGateOptions = {
@@ -141,12 +137,7 @@ export function buildParentRefGate(
   const typeCol = physicalColumnName(table, parentRef.entityTypeField);
   const idCol = physicalColumnName(table, parentRef.entityIdField);
 
-  const candidates = selectCandidates(
-    parentRef,
-    option,
-    opts.narrowTypes,
-    opts.requireReadHandler === true,
-  );
+  const candidates = selectCandidates(parentRef, option, opts);
   if (candidates.length === 0) return { kind: "empty" };
 
   const { branches, params } = collectGateBranches(candidates, mode, {

@@ -1,8 +1,8 @@
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { JobRunIn } from "../engine/types/index.ts";
 import { isScheduledTrigger, scheduleRepeatOptions } from "./cron-repeat-options.ts";
+import { buildRetryBullOpts } from "./job-retry-policy.ts";
 import { PER_TENANT_PREFIX } from "./job-runner-gates.ts";
-import { buildRetryBullOpts, upsertJobSchedulerRetryOnCollision } from "./job-runner-helpers.ts";
 import {
   claimSchedulerRecreate,
   listJobSchedulerIds,
@@ -12,6 +12,7 @@ import {
   removeOrphanJobSchedulers,
   removeRecreatedSchedulersBesideOtherFlag,
   schedulerIdForJobName,
+  upsertJobSchedulerRetryOnCollision,
 } from "./job-runner-schedulers.ts";
 import { type JobRunnerScope, laneForJob } from "./job-runner-scope.ts";
 

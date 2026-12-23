@@ -154,12 +154,38 @@ export function matchesRule(
 }
 
 function resolveUserValue(rule: FromRule, user: SessionUser): unknown {
-  if (rule.refKind === "user") {
-    if (rule.refPath === "id") return user.id;
-    return user.tenantId;
-  }
+  if (rule.refKind === "user") return rule.refPath === "id" ? user.id : user.tenantId;
   // claim refPath is the full QN ("feature:shortName") — direct key lookup.
   return user.claims?.[rule.refPath];
+}
+
+// An absent or empty map restricts nobody.
+function isRestricting(accessMap: OwnershipMap | undefined): accessMap is OwnershipMap {
+  return !!accessMap && Object.keys(accessMap).length > 0;
+}
+
+// One entry per role of the user that the map names; undefined for a map that restricts nobody.
+function rulesHeldBy(
+  user: SessionUser,
+  accessMap: OwnershipMap | undefined,
+): readonly { readonly role: string; readonly rule: OwnershipRule }[] | undefined {
+  if (!isRestricting(accessMap)) return undefined;
+  return user.roles.flatMap((role) => {
+    const rule = accessMap[role];
+    return rule ? [{ role, rule }] : [];
+  });
+}
+
+// where- and parent-rules are SQL-layer only, matchesRule can't evaluate them in memory. The boot
+// validator rejects them on field maps and access.write, so this only fails closed for maps that
+// bypassed it instead of throwing.
+function matchesInMemory(
+  rule: OwnershipRule,
+  user: SessionUser,
+  row: Readonly<Record<string, unknown>>,
+): boolean {
+  if (rule !== "all" && (rule.kind === "where" || rule.kind === "parent")) return false;
+  return matchesRule(rule, user, row);
 }
 
 // Multi-role-atomic passer for field-level READ. The caller supplies the
@@ -171,18 +197,8 @@ export function userCanReadFieldRow(
   accessMap: OwnershipMap | undefined,
   row: Readonly<Record<string, unknown>>,
 ): boolean {
-  if (!accessMap || Object.keys(accessMap).length === 0) return true; // public
-  for (const role of user.roles) {
-    const rule = accessMap[role];
-    if (!rule) continue;
-    // where-rules are SQL predicates; matchesRule can't evaluate them in-memory.
-    // The boot validator rejects them on field maps, so this only fails closed
-    // for maps that bypassed boot validation.
-    // skip: where-rules are SQL-layer only — fail closed instead of throwing.
-    if (rule !== "all" && (rule.kind === "where" || rule.kind === "parent")) continue;
-    if (matchesRule(rule, user, row)) return true;
-  }
-  return false;
+  const held = rulesHeldBy(user, accessMap);
+  return held === undefined || held.some(({ rule }) => matchesInMemory(rule, user, row));
 }
 
 // Multi-role-atomic check for field-level WRITE with Straddle-prevention.
@@ -197,16 +213,13 @@ export function userCanWriteFieldRow(
   oldRow: Readonly<Record<string, unknown>>,
   newRow: Readonly<Record<string, unknown>>,
 ): boolean {
-  if (!accessMap || Object.keys(accessMap).length === 0) return true; // public
-  for (const role of user.roles) {
-    const rule = accessMap[role];
-    if (!rule) continue;
-    if (rule === "all") return true;
-    // skip: where-rules are SQL-layer only — fail closed instead of throwing.
-    if (rule.kind === "where" || rule.kind === "parent") continue;
-    if (matchesRule(rule, user, oldRow) && matchesRule(rule, user, newRow)) return true;
-  }
-  return false;
+  const held = rulesHeldBy(user, accessMap);
+  return (
+    held === undefined ||
+    held.some(
+      ({ rule }) => matchesInMemory(rule, user, oldRow) && matchesInMemory(rule, user, newRow),
+    )
+  );
 }
 
 // Grants a role the child rows whose `field` references a parent row that same role may
@@ -225,11 +238,7 @@ export function normalizeAccessEntry(
   if (!entry) return undefined;
   if (Array.isArray(entry)) {
     if (entry.length === 0) return undefined;
-    const map: Record<string, OwnershipRule> = {};
-    for (const role of entry) {
-      map[role] = "all";
-    }
-    return map;
+    return Object.fromEntries(entry.map((role: string) => [role, "all" as const]));
   }
   return entry as OwnershipMap; // @cast-boundary schema-walk
 }
@@ -242,18 +251,8 @@ export function userCanCreateFieldRow(
   accessMap: OwnershipMap | undefined,
   newRow: Readonly<Record<string, unknown>>,
 ): boolean {
-  if (!accessMap || Object.keys(accessMap).length === 0) return true;
-  for (const role of user.roles) {
-    const rule = accessMap[role];
-    if (!rule) continue;
-    if (rule === "all") return true;
-    // skip: where-rules are SQL-layer only — fail closed instead of throwing.
-    // Mirrors userCanWriteFieldRow; a create has no row to run SQL against
-    // at all, so the boot-validator rejects the shape on access.write.
-    if (rule.kind === "where" || rule.kind === "parent") continue;
-    if (matchesRule(rule, user, newRow)) return true;
-  }
-  return false;
+  const held = rulesHeldBy(user, accessMap);
+  return held === undefined || held.some(({ rule }) => matchesInMemory(rule, user, newRow));
 }
 
 const PASS_CLAUSE: OwnershipClause = { kind: "pass" };
@@ -310,45 +309,31 @@ export function buildOwnershipClause(
   tableNameOverride?: string,
   parents?: ParentRuleResolver,
 ): OwnershipClause {
-  if (!accessMap || Object.keys(accessMap).length === 0) return PASS_CLAUSE;
+  const held = rulesHeldBy(user, accessMap);
+  if (held === undefined) return PASS_CLAUSE;
 
   const clauses: SqlFragment[] = [];
-  let anyRoleMatched = false;
-  let everyRuleCollapsedToEmpty = true;
   let nextParamIdx = paramStart;
-
-  for (const role of user.roles) {
-    const rule = accessMap[role];
-    if (!rule) continue;
-    anyRoleMatched = true;
+  for (const { role, rule } of held) {
     if (rule === "all") return PASS_CLAUSE;
     const resolved = ruleToFragment(
       rule,
-      user,
-      table,
-      nextParamIdx,
-      tableNameOverride,
-      role,
-      parents,
+      { user, role, parents },
+      { table, tableNameOverride, paramStart: nextParamIdx },
     );
     if (resolved.kind === "sql") {
       clauses.push({ sqlText: resolved.sqlText, params: resolved.params });
       nextParamIdx += resolved.params.length;
-      everyRuleCollapsedToEmpty = false;
     }
   }
 
-  if (!anyRoleMatched) return EMPTY_CLAUSE;
-  if (everyRuleCollapsedToEmpty && clauses.length === 0) return EMPTY_CLAUSE;
-  if (clauses.length === 1) {
-    const only = clauses[0];
-    if (!only) return EMPTY_CLAUSE;
-    return { kind: "sql", sqlText: `(${only.sqlText})`, params: only.params };
+  const [first, ...others] = clauses;
+  if (!first) return EMPTY_CLAUSE;
+  if (others.length === 0) {
+    return { kind: "sql", sqlText: `(${first.sqlText})`, params: first.params };
   }
   const sqlText = clauses.map((c) => `(${c.sqlText})`).join(" OR ");
-  const params: unknown[] = [];
-  for (const c of clauses) for (const p of c.params) params.push(p);
-  return { kind: "sql", sqlText: `(${sqlText})`, params };
+  return { kind: "sql", sqlText: `(${sqlText})`, params: clauses.flatMap((c) => c.params) };
 }
 
 // AND-combine two independently built read clauses. Both are built at
@@ -376,12 +361,7 @@ const columnSqlNamesByTable = new WeakMap<object, ReadonlySet<string>>();
 
 function cachedTableColumnSqlNames(table: unknown): ReadonlySet<string> {
   if (table === null || typeof table !== "object") return tableColumnSqlNames(table);
-  let names = columnSqlNamesByTable.get(table);
-  if (!names) {
-    names = tableColumnSqlNames(table);
-    columnSqlNamesByTable.set(table, names);
-  }
-  return names;
+  return columnSqlNamesByTable.getOrInsertComputed(table, tableColumnSqlNames);
 }
 
 // The rule a role holds on the parent entity; an entity without an access map is open to every role.
@@ -389,34 +369,38 @@ export function parentRuleOfRole(
   accessMap: OwnershipMap | undefined,
   role: string,
 ): OwnershipRule | undefined {
-  if (!accessMap || Object.keys(accessMap).length === 0) return "all";
+  if (!isRestricting(accessMap)) return "all";
   return accessMap[role];
 }
 
+type RuleScope = {
+  readonly user: SessionUser;
+  readonly role: string;
+  readonly parents: ParentRuleResolver | undefined;
+};
+
+type FragmentTarget = {
+  readonly table: unknown;
+  readonly tableNameOverride: string | undefined;
+  readonly paramStart: number;
+};
+
 function parentRuleToFragment(
   rule: ParentRule,
-  user: SessionUser,
-  table: unknown,
-  paramStart: number,
-  tableNameOverride: string | undefined,
-  role: string,
-  parents: ParentRuleResolver | undefined,
+  scope: RuleScope,
+  { table, tableNameOverride, paramStart }: FragmentTarget,
 ): RuleFragmentResult {
-  const target = parents?.(rule.entity);
+  const target = scope.parents?.(rule.entity);
   if (!target) return { kind: "empty" };
   const childColumn = columnSqlName(table, rule.field);
   if (!childColumn) return { kind: "empty" };
-  const innerRule = parentRuleOfRole(target.accessMap, role);
+  const innerRule = parentRuleOfRole(target.accessMap, scope.role);
   if (!innerRule) return { kind: "empty" };
-  const inner = ruleToFragment(
-    innerRule,
-    user,
-    target.table,
+  const inner = ruleToFragment(innerRule, scope, {
+    table: target.table,
+    tableNameOverride: target.tableName,
     paramStart,
-    target.tableName,
-    role,
-    parents,
-  );
+  });
   if (inner.kind === "empty") return { kind: "empty" };
 
   const outer = tableNameOverride ?? tableNameOf(table);
@@ -439,18 +423,16 @@ function parentRuleToFragment(
 
 function ruleToFragment(
   rule: OwnershipRule,
-  user: SessionUser,
-  table: unknown,
-  paramStart: number,
-  tableNameOverride: string | undefined,
-  role: string,
-  parents: ParentRuleResolver | undefined,
+  scope: RuleScope,
+  at: FragmentTarget,
 ): RuleFragmentResult {
+  const { user } = scope;
+  const { table, tableNameOverride, paramStart } = at;
   if (rule === "all") {
     return { kind: "sql", sqlText: "TRUE", params: [] };
   }
   if (rule.kind === "parent") {
-    return parentRuleToFragment(rule, user, table, paramStart, tableNameOverride, role, parents);
+    return parentRuleToFragment(rule, scope, at);
   }
   if (rule.kind === "where") {
     const tableName = tableNameOverride ?? tableNameOf(table);

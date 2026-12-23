@@ -22,7 +22,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { collectTableMetas } from "../db/collect-table-metas.ts";
 import type { DbConnection } from "../db/connection.ts";
-import type { EntityTableMeta } from "../db/entity-table-meta.ts";
 import { loadSnapshotJson } from "../db/migrate-generator.ts";
 import { fetchAppliedMigrations, loadMigrationsFromDir } from "../db/migrate-runner.ts";
 import { PRODUCTION_SCHEMA_COMMAND_HINT } from "../db/production-schema-command-hint.ts";
@@ -62,6 +61,15 @@ export class SchemaDriftError extends Error {
   }
 }
 
+type SnapshotDrift = Pick<
+  KumikoDriftReport,
+  "missingTables" | "missingColumns" | "tablesMissingFromSnapshot"
+>;
+
+function noSnapshotDrift(): SnapshotDrift {
+  return { missingTables: [], missingColumns: [], tablesMissingFromSnapshot: [] };
+}
+
 export async function detectKumikoDrift(
   db: DbConnection,
   migrationsDir: string,
@@ -76,11 +84,22 @@ export async function detectKumikoDrift(
       migrationsDirMissing: true,
       pending: [],
       checksumMismatches: [],
-      missingTables: [],
-      missingColumns: [],
-      tablesMissingFromSnapshot: [],
+      ...noSnapshotDrift(),
     };
   }
+  const drift = {
+    ...(await detectMigrationDrift(db, migrationsDir)),
+    ...(await detectSnapshotDrift(db, migrationsDir, bootedFeatures)),
+  };
+  const ok = Object.values(drift).every((findings) => findings.length === 0);
+  return { migrationsDirMissing: false, ok, ...drift };
+}
+
+// Layer 1 — every local migration is applied, unchanged.
+async function detectMigrationDrift(
+  db: DbConnection,
+  migrationsDir: string,
+): Promise<Pick<KumikoDriftReport, "pending" | "checksumMismatches">> {
   const local = loadMigrationsFromDir(migrationsDir);
   // A fresh database may not have the tracking table because `bun /app/kumiko.js schema apply`
   // has never run. Treat that as no applied migrations, so all local migrations are
@@ -90,100 +109,81 @@ export async function detectKumikoDrift(
     ? new Map((await fetchAppliedMigrations(db)).map((a) => [a.id, a.checksum] as const))
     : new Map<string, string>();
 
-  const pending: string[] = [];
-  const checksumMismatches: ChecksumMismatch[] = [];
-  for (const m of local) {
-    const appliedChecksum = applied.get(m.id);
-    if (appliedChecksum === undefined) {
-      pending.push(m.id);
-    } else if (appliedChecksum !== m.checksum) {
-      checksumMismatches.push({ id: m.id, expected: appliedChecksum, actual: m.checksum });
-    }
-  }
+  const pending = local.filter((m) => !applied.has(m.id)).map((m) => m.id);
+  const checksumMismatches = local.flatMap((m) => {
+    const expected = applied.get(m.id);
+    if (expected === undefined || expected === m.checksum) return [];
+    return [{ id: m.id, expected, actual: m.checksum }];
+  });
+  return { pending, checksumMismatches };
+}
 
-  // Layer 2 — tables from the latest snapshot must exist. No snapshot (app
-  // hasn't generated one yet) → skip table-existence, the migrations-applied
-  // layer still gates.
+// Layers 2 to 4 — compared against the latest snapshot. No snapshot (app hasn't
+// generated one yet) → nothing to compare, the migrations-applied layer still gates.
+async function detectSnapshotDrift(
+  db: DbConnection,
+  migrationsDir: string,
+  bootedFeatures: readonly FeatureDefinition[] | undefined,
+): Promise<SnapshotDrift> {
   const snapshot = loadSnapshotJson(join(migrationsDir, SNAPSHOT_FILENAME));
-  const missingTables: string[] = [];
-  const missingColumns: MissingColumns[] = [];
+  if (!snapshot) return noSnapshotDrift();
+
   let tablesMissingFromSnapshot: readonly string[] = [];
-  if (snapshot) {
-    if (bootedFeatures !== undefined) {
-      const inSnapshot = new Set(snapshot.tables.map((t) => t.tableName));
-      tablesMissingFromSnapshot = collectTableMetas(bootedFeatures)
-        .map((meta) => meta.tableName)
-        .filter((name) => !inSnapshot.has(name));
-    }
-    const existence = await Promise.all(
-      snapshot.tables.map((t) => tableExists(db, t.tableName).then((exists) => ({ t, exists }))),
-    );
-    const present: EntityTableMeta[] = [];
-    for (const { t, exists } of existence) {
-      if (exists) present.push(t);
-      else missingTables.push(t.tableName);
-    }
-    // Layer 3 — column-diff for tables that DO exist.
-    const columnChecks = await Promise.all(
-      present.map((t) =>
+  if (bootedFeatures !== undefined) {
+    const inSnapshot = new Set(snapshot.tables.map((t) => t.tableName));
+    tablesMissingFromSnapshot = collectTableMetas(bootedFeatures)
+      .map((meta) => meta.tableName)
+      .filter((name) => !inSnapshot.has(name));
+  }
+  const existence = await Promise.all(
+    snapshot.tables.map((t) => tableExists(db, t.tableName).then((exists) => ({ t, exists }))),
+  );
+  const missingTables = existence.filter((e) => !e.exists).map((e) => e.t.tableName);
+  // Column diff only for tables that exist.
+  const columnChecks = await Promise.all(
+    existence
+      .filter((e) => e.exists)
+      .map(({ t }) =>
         columnNamesOf(db, t.tableName).then((live) => ({
           table: t.tableName,
           columns: t.columns.map((c) => c.name).filter((n) => !live.has(n)),
         })),
       ),
-    );
-    for (const c of columnChecks) if (c.columns.length > 0) missingColumns.push(c);
-  }
+  );
+  const missingColumns = columnChecks.filter((c) => c.columns.length > 0);
+  return { missingTables, missingColumns, tablesMissingFromSnapshot };
+}
 
-  return {
-    migrationsDirMissing: false,
-    ok:
-      pending.length === 0 &&
-      checksumMismatches.length === 0 &&
-      missingTables.length === 0 &&
-      missingColumns.length === 0 &&
-      tablesMissingFromSnapshot.length === 0,
-    pending,
-    checksumMismatches,
-    missingTables,
-    missingColumns,
-    tablesMissingFromSnapshot,
-  };
+// One heading with its indented items, nothing when there are no items.
+function reportSection(heading: string, items: readonly string[]): string[] {
+  return items.length === 0 ? [] : [heading, ...items.map((item) => `    - ${item}`)];
 }
 
 export function formatKumikoDriftReport(report: KumikoDriftReport): string {
   if (report.ok) return "Schema is current.";
-  const lines: string[] = ["Schema drift detected:"];
-  if (report.migrationsDirMissing) {
-    lines.push("  migrations directory is missing — kumiko/migrations/ must be part of the image.");
-  }
-  if (report.pending.length > 0) {
-    lines.push(`  ${report.pending.length} unapplied migration(s):`);
-    for (const id of report.pending) lines.push(`    - ${id}`);
-  }
-  if (report.checksumMismatches.length > 0) {
-    lines.push(`  ${report.checksumMismatches.length} edited-after-apply migration(s):`);
-    for (const m of report.checksumMismatches) {
-      lines.push(`    - ${m.id}: db ${m.expected.slice(0, 12)}…, file ${m.actual.slice(0, 12)}…`);
-    }
-  }
-  if (report.missingTables.length > 0) {
-    lines.push(`  ${report.missingTables.length} missing table(s):`);
-    for (const t of report.missingTables) lines.push(`    - ${t}`);
-  }
-  if (report.missingColumns.length > 0) {
-    const count = report.missingColumns.reduce((n, m) => n + m.columns.length, 0);
-    lines.push(`  ${count} missing column(s):`);
-    for (const m of report.missingColumns) {
-      lines.push(`    - ${m.table}: ${m.columns.join(", ")}`);
-    }
-  }
-  if (report.tablesMissingFromSnapshot.length > 0) {
-    lines.push(
+  const missingColumnCount = report.missingColumns.reduce((n, m) => n + m.columns.length, 0);
+  const lines = [
+    "Schema drift detected:",
+    ...(report.migrationsDirMissing
+      ? ["  migrations directory is missing — kumiko/migrations/ must be part of the image."]
+      : []),
+    ...reportSection(`  ${report.pending.length} unapplied migration(s):`, report.pending),
+    ...reportSection(
+      `  ${report.checksumMismatches.length} edited-after-apply migration(s):`,
+      report.checksumMismatches.map(
+        (m) => `${m.id}: db ${m.expected.slice(0, 12)}…, file ${m.actual.slice(0, 12)}…`,
+      ),
+    ),
+    ...reportSection(`  ${report.missingTables.length} missing table(s):`, report.missingTables),
+    ...reportSection(
+      `  ${missingColumnCount} missing column(s):`,
+      report.missingColumns.map((m) => `${m.table}: ${m.columns.join(", ")}`),
+    ),
+    ...reportSection(
       `  ${report.tablesMissingFromSnapshot.length} booted table(s) missing from the snapshot:`,
-    );
-    for (const t of report.tablesMissingFromSnapshot) lines.push(`    - ${t}`);
-  }
+      report.tablesMissingFromSnapshot,
+    ),
+  ];
   return [...lines, "", ...driftRemediationLines(report)].join("\n");
 }
 

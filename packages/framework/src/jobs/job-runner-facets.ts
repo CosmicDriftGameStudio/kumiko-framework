@@ -31,7 +31,7 @@ import { bindContractQuery, bindContractWrite } from "../pipeline/contract-dispa
 import { createGatedIdentitySwitch } from "../pipeline/system-identity-switch.ts";
 import { buildPersonalDataGate } from "../pipeline/write-origin.ts";
 import { isScheduledTrigger } from "./cron-repeat-options.ts";
-import { isQueuedRun } from "./job-runner-helpers.ts";
+import { isQueuedRun } from "./job-defer.ts";
 import type { JobRunnerScope } from "./job-runner-scope.ts";
 import type { JobInvocation, JobLogEntry } from "./job-runner-types.ts";
 

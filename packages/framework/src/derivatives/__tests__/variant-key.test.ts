@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deriveKey } from "../../files/file-handle.ts";
-import { buildStorageKey } from "../../files/types.ts";
+import { buildStorageKey } from "../../files/storage-keys.ts";
 import {
   derivativeListPrefix,
   isDerivativeKeyOf,

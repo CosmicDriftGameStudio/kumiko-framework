@@ -4,14 +4,8 @@ import type { Tracer } from "@cosmicdrift/kumiko-types/observability";
 import type { JobsOptions, Queue } from "bullmq";
 import { requestContext } from "../api/request-context.ts";
 import type { JobRunIn, Registry, SessionUser } from "../engine/types/index.ts";
-import {
-  buildRetryBullOpts,
-  captureTraceContext,
-  eventTriggeredJobId,
-  eventTriggerMatches,
-  stampGatedWriteOrigin,
-  TRACE_CONTEXT_KEY,
-} from "./job-runner-helpers.ts";
+import { buildRetryBullOpts } from "./job-retry-policy.ts";
+import { captureTraceContext, stampGatedWriteOrigin, TRACE_CONTEXT_KEY } from "./job-run-data.ts";
 import {
   announceQueued,
   isOverPerTenantLimit,
@@ -21,6 +15,35 @@ import {
 import { acquireTenantCapLock } from "./job-runner-tenant-cap-lock.ts";
 import type { JobRunner } from "./job-runner-types.ts";
 import { resolveMaxPerTenant } from "./max-per-tenant.ts";
+
+// Equality filter on top-level payload fields for a job's trigger.where —
+// lets N jobs share one broad event QN, partitioned by a payload
+// discriminant instead of needing N distinct event types.
+function payloadMatchesTriggerFilter(
+  where: Readonly<Record<string, string | number | boolean>> | undefined,
+  payload: Record<string, unknown>,
+): boolean {
+  if (!where) return true;
+  return Object.entries(where).every(([key, value]) => payload[key] === value);
+}
+
+type EventJobTrigger = Extract<JobDefinition["trigger"], { readonly on: unknown }>;
+
+function eventTriggerMatches(
+  trigger: EventJobTrigger,
+  eventName: string,
+  payload: Record<string, unknown>,
+): boolean {
+  const matches = Array.isArray(trigger.on)
+    ? trigger.on.includes(eventName)
+    : trigger.on === eventName;
+  return matches && payloadMatchesTriggerFilter(trigger.where, payload);
+}
+
+// BullMQ rejects ":" in custom ids; job QNs and event ids contain them or dashes.
+function eventTriggeredJobId(jobName: string, eventId: string): string {
+  return `event.${jobName.replaceAll(":", ".")}.${eventId}`;
+}
 
 export type JobEventTriggerDeps = {
   readonly scope: JobRunnerScope;

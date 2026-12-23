@@ -9,6 +9,7 @@
 // by parseEnv drives the output here — single source of truth.
 
 import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
+import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type * as z from "zod";
 import { zodShape } from "./_zod-introspect.ts";
 import type { DryRunOptions } from "./dry-run-internals.ts";
@@ -25,14 +26,14 @@ export type DryRunEnvMode = DryRunMode | "boot";
 
 export const DRY_RUN_ENV_VAR = "KUMIKO_DRY_RUN_ENV";
 
+const NAMED_MODES = ["human", "json", "pulumi", "k8s", "boot"] as const;
+
 /** Reads `KUMIKO_DRY_RUN_ENV`. `1` and `true` mean `human`; an unknown value
  *  returns undefined, so the caller decides whether to warn or boot. */
 export function parseDryRunEnvMode(raw: string | undefined): DryRunEnvMode | undefined {
-  if (!raw) return undefined;
-  const value = raw.toLowerCase();
-  if (value === "1" || value === "true" || value === "human") return "human";
-  if (value === "json" || value === "pulumi" || value === "k8s" || value === "boot") return value;
-  return undefined;
+  const value = raw?.toLowerCase();
+  if (value === "1" || value === "true") return "human";
+  return isOneOf(NAMED_MODES, value) ? value : undefined;
 }
 
 /** True while any dry-run mode is requested, for code that runs at module
@@ -50,35 +51,43 @@ type EnvField = {
   readonly source: string; // feature name or "app" or "unknown"
 };
 
+const FIELD_CLASSES: readonly EnvFieldClass[] = ["required", "optional", "withDefault"];
+
+const SECTION_TITLES: Record<EnvFieldClass, string> = {
+  required: "Required env-vars:",
+  optional: "Optional env-vars:",
+  withDefault: "Defaulted env-vars:",
+};
+
+// Stable ordering matters for snapshot-tests + grep-ability.
+function byClassSourceName(
+  a: Pick<EnvField, "klass" | "source" | "name">,
+  b: Pick<EnvField, "klass" | "source" | "name">,
+): number {
+  return (
+    FIELD_CLASSES.indexOf(a.klass) - FIELD_CLASSES.indexOf(b.klass) ||
+    a.source.localeCompare(b.source) ||
+    a.name.localeCompare(b.name)
+  );
+}
+
 function collectFields(
   schema: z.ZodObject<z.ZodRawShape>,
   sources: Readonly<Record<string, string>>,
 ): readonly EnvField[] {
-  const out: EnvField[] = [];
-  for (const [name, field] of Object.entries(zodShape(schema))) {
-    const f = field;
-    const klass = classifyField(f);
-    out.push({
-      name,
-      field: f,
-      klass,
-      description: getFieldDescription(f),
-      ...(klass === "withDefault" ? { defaultValue: getDefaultValue(f) } : {}),
-      source: sources[name] ?? "unknown",
-    });
-  }
-  // Sort by class (required first), then by source, then by name. Stable
-  // ordering matters for snapshot-tests + grep-ability.
-  const order: Record<EnvFieldClass, number> = {
-    required: 0,
-    optional: 1,
-    withDefault: 2,
-  };
-  return out.sort((a, b) => {
-    if (order[a.klass] !== order[b.klass]) return order[a.klass] - order[b.klass];
-    if (a.source !== b.source) return a.source.localeCompare(b.source);
-    return a.name.localeCompare(b.name);
-  });
+  return Object.entries(zodShape(schema))
+    .map(([name, field]): EnvField => {
+      const klass = classifyField(field);
+      return {
+        name,
+        field,
+        klass,
+        description: getFieldDescription(field),
+        ...(klass === "withDefault" ? { defaultValue: getDefaultValue(field) } : {}),
+        source: sources[name] ?? "unknown",
+      };
+    })
+    .sort(byClassSourceName);
 }
 
 export function renderDryRun(
@@ -100,47 +109,26 @@ export function renderDryRun(
   }
 }
 
-function renderHuman(fields: readonly EnvField[]): string {
-  const grouped: Record<EnvFieldClass, EnvField[]> = {
-    required: [],
-    optional: [],
-    withDefault: [],
-  };
-  for (const f of fields) grouped[f.klass].push(f);
+function ofClass(fields: readonly EnvField[], klass: EnvFieldClass): readonly EnvField[] {
+  return fields.filter((f) => f.klass === klass);
+}
 
-  const lines: string[] = [];
-  const sectionTitle: Record<EnvFieldClass, string> = {
-    required: "Required env-vars:",
-    optional: "Optional env-vars:",
-    withDefault: "Defaulted env-vars:",
-  };
+function renderHuman(fields: readonly EnvField[]): string {
   const longest = fields.reduce((m, f) => Math.max(m, f.name.length), 0);
-  let first = true;
-  for (const klass of ["required", "optional", "withDefault"] as const) {
-    const items = grouped[klass];
-    if (items.length === 0) continue;
-    if (!first) lines.push("");
-    first = false;
-    lines.push(sectionTitle[klass]);
-    for (const f of items) {
-      const padded = f.name.padEnd(longest, " ");
-      const src = `(${f.source})`;
-      const dflt =
-        f.klass === "withDefault" && f.defaultValue !== undefined
-          ? ` [default: ${JSON.stringify(f.defaultValue)}]`
-          : "";
-      const desc = f.description ? ` — ${f.description}` : "";
-      lines.push(`  ${padded}  ${src}${dflt}${desc}`);
-    }
-  }
-  return `${lines.join("\n")}\n`;
+  const row = (f: EnvField): string => {
+    const dflt =
+      f.defaultValue === undefined ? "" : ` [default: ${JSON.stringify(f.defaultValue)}]`;
+    const desc = f.description ? ` — ${f.description}` : "";
+    return `  ${f.name.padEnd(longest, " ")}  (${f.source})${dflt}${desc}`;
+  };
+  const sections = FIELD_CLASSES.flatMap((klass) => {
+    const items = ofClass(fields, klass);
+    return items.length === 0 ? [] : [[SECTION_TITLES[klass], ...items.map(row)].join("\n")];
+  });
+  return `${sections.join("\n\n")}\n`;
 }
 
 function renderJson(fields: readonly EnvField[], options: DryRunOptions): string {
-  const required = fields.filter((f) => f.klass === "required");
-  const optional = fields.filter((f) => f.klass === "optional");
-  const withDefault = fields.filter((f) => f.klass === "withDefault");
-
   const toEntry = (f: EnvField) => ({
     name: f.name,
     feature: f.source,
@@ -148,12 +136,13 @@ function renderJson(fields: readonly EnvField[], options: DryRunOptions): string
     ...(f.defaultValue !== undefined ? { default: f.defaultValue } : {}),
     pulumiName: pulumiConfigKey(f.name, f.field, options.pulumiPrefix),
   });
+  const entries = (klass: EnvFieldClass) => ofClass(fields, klass).map(toEntry);
 
   return `${JSON.stringify(
     {
-      required: required.map(toEntry),
-      optional: optional.map(toEntry),
-      withDefault: withDefault.map(toEntry),
+      required: entries("required"),
+      optional: entries("optional"),
+      withDefault: entries("withDefault"),
     },
     null,
     2,
@@ -162,8 +151,9 @@ function renderJson(fields: readonly EnvField[], options: DryRunOptions): string
 
 // A newline in a `.describe()` text would end the `#` comment, so the rest of
 // the description would run as a shell command or break the YAML.
-function oneLineDescription(f: EnvField): string | undefined {
-  return f.description === undefined ? undefined : collapseLineBreaks(f.description, " ");
+function descriptionSuffix(f: EnvField): string {
+  const oneLine = collapseLineBreaks(f.description ?? "", " ");
+  return oneLine ? `: ${oneLine}` : "";
 }
 
 function pulumiConfigSetLine(f: EnvField, options: DryRunOptions): string {
@@ -171,23 +161,19 @@ function pulumiConfigSetLine(f: EnvField, options: DryRunOptions): string {
   const key = pulumiConfigKey(f.name, f.field, options.pulumiPrefix);
   const secretFlag = meta.pulumi?.secret ? " --secret" : "";
   const value = meta.pulumi?.generator ? `"$(${meta.pulumi.generator})"` : `"<set-me>"`;
-  const description = oneLineDescription(f);
-  const comment = description
-    ? ` # ${f.name} (${f.source}): ${description}`
-    : ` # ${f.name} (${f.source})`;
+  const comment = ` # ${f.name} (${f.source})${descriptionSuffix(f)}`;
   return `pulumi config set${secretFlag} ${key} ${value}${comment}`;
 }
 
 function renderPulumi(fields: readonly EnvField[], options: DryRunOptions): string {
   // Defaulted vars are skipped — the framework provides them, ops doesn't.
   // Optional vars stay commented out: setting one turns its feature on.
-  const required = fields.filter((f) => f.klass === "required");
-  const optional = fields.filter((f) => f.klass === "optional");
-  const lines: string[] = required.map((f) => pulumiConfigSetLine(f, options));
+  const lines = ofClass(fields, "required").map((f) => pulumiConfigSetLine(f, options));
+  const optional = ofClass(fields, "optional");
   if (optional.length > 0) {
     if (lines.length > 0) lines.push("");
     lines.push("# Optional (uncomment and set to enable):");
-    for (const f of optional) lines.push(`# ${pulumiConfigSetLine(f, options)}`);
+    lines.push(...optional.map((f) => `# ${pulumiConfigSetLine(f, options)}`));
   }
   return `${lines.join("\n")}\n`;
 }
@@ -203,18 +189,14 @@ function renderK8s(fields: readonly EnvField[], options: DryRunOptions): string 
     `  namespace: ${namespace}`,
     "type: Opaque",
     "stringData:",
+    ...ofClass(fields, "required").map((f) => `  ${f.name}: "<set-me>"`),
   ];
-  for (const f of fields) {
-    if (f.klass === "required") lines.push(`  ${f.name}: "<set-me>"`);
-  }
-  const optional = fields.filter((f) => f.klass === "optional");
+  const optional = ofClass(fields, "optional");
   if (optional.length > 0) {
     lines.push("  # Optional (uncomment and set to enable):");
-    for (const f of optional) {
-      const description = oneLineDescription(f);
-      const comment = description ? ` # (${f.source}): ${description}` : ` # (${f.source})`;
-      lines.push(`  # ${f.name}: "<set-me>"${comment}`);
-    }
+    lines.push(
+      ...optional.map((f) => `  # ${f.name}: "<set-me>" # (${f.source})${descriptionSuffix(f)}`),
+    );
   }
   return `${lines.join("\n")}\n`;
 }
@@ -227,18 +209,14 @@ function inspectionStatus(row: EnvFieldInspection): string {
  *  whether it is required, and whether it is set. Values are never printed. */
 export function renderEnvInspection(rows: readonly EnvFieldInspection[]): string {
   const header = { name: "VARIABLE", source: "SOURCE", klass: "KIND" };
-  const nameWidth = Math.max(header.name.length, ...rows.map((r) => r.name.length));
-  const sourceWidth = Math.max(header.source.length, ...rows.map((r) => r.source.length));
-  const klassWidth = Math.max(header.klass.length, ...rows.map((r) => r.klass.length));
+  const widthOf = (column: keyof typeof header) =>
+    Math.max(header[column].length, ...rows.map((r) => r[column].length));
+  const nameWidth = widthOf("name");
+  const sourceWidth = widthOf("source");
+  const klassWidth = widthOf("klass");
   const line = (name: string, source: string, klass: string, status: string) =>
     `  ${name.padEnd(nameWidth)}  ${source.padEnd(sourceWidth)}  ${klass.padEnd(klassWidth)}  ${status}`;
-  const order: Record<EnvFieldClass, number> = { required: 0, optional: 1, withDefault: 2 };
-  const sorted = [...rows].sort(
-    (a, b) =>
-      order[a.klass] - order[b.klass] ||
-      a.source.localeCompare(b.source) ||
-      a.name.localeCompare(b.name),
-  );
+  const sorted = [...rows].sort(byClassSourceName);
   const missing = rows.filter((r) => r.status === "missing").length;
   const invalid = rows.filter((r) => r.status === "invalid").length;
   const lines = [

@@ -1,3 +1,4 @@
+import type { StreamHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import { accessInvalidationCredentialFor } from "../api/sse-broker.ts";
 import { scheduleTokenExpiry } from "../api/token-expiry-timer.ts";
 import { hasAccess } from "../engine/access.ts";
@@ -45,18 +46,14 @@ export async function* executeStream(
   );
 }
 
-async function* executeStreamInner(
+// Every check before the handler may produce a chunk; returns the validated payload.
+async function passStreamGates(
   ctx: DispatchContext,
+  handler: StreamHandlerDef,
   type: string,
   payload: unknown,
   user: SessionUser,
-  origin: WriteOrigin,
-  options: StreamOptions | undefined,
-): AsyncGenerator<unknown> {
-  const { registry } = ctx;
-  const handler = registry.getStreamHandler(type);
-  if (!handler) throw new NotFoundError("handler", type);
-
+): Promise<unknown> {
   // A resolved member principal (ctx.dispatch.queryAsMember) is read-only — streams
   // are excluded the same way executeWriteInner excludes writes.
   if (isMemberResolutionPrincipal(user)) {
@@ -69,7 +66,7 @@ async function* executeStreamInner(
     handlerName: type,
     user,
     rateLimit: handler.rateLimit,
-    isSystemScope: registry.isHandlerSystemScoped(type),
+    isSystemScope: ctx.registry.isHandlerSystemScoped(type),
   });
 
   if (!hasAccess(user, handler.access)) {
@@ -83,23 +80,30 @@ async function* executeStreamInner(
 
   const overrideDenied = tenantOverrideDenied(user, parsed.data);
   if (overrideDenied) throw overrideDenied;
+  return parsed.data;
+}
+
+async function* executeStreamInner(
+  ctx: DispatchContext,
+  type: string,
+  payload: unknown,
+  user: SessionUser,
+  origin: WriteOrigin,
+  options: StreamOptions | undefined,
+): AsyncGenerator<unknown> {
+  const handler = ctx.registry.getStreamHandler(type);
+  if (!handler) throw new NotFoundError("handler", type);
+  const input = await passStreamGates(ctx, handler, type, payload, user);
 
   // Idle (heartbeat-only) streams must also cut on access revoke or token expiry — race each
-  // pull against an ended Deferred instead of a post-chunk boolean.
-  let resolveEnded: ((reason: "revoked" | "expired") => void) | undefined;
-  const ended = new Promise<"revoked" | "expired">((resolve) => {
-    resolveEnded = resolve;
-  });
+  // pull against `ended` instead of a post-chunk boolean.
+  const { promise: ended, resolve: end } = Promise.withResolvers<"revoked" | "expired">();
   const unsubscribeAccessInvalidation = ctx.sseBroker?.subscribeAccessInvalidation(
     user.id,
-    () => {
-      resolveEnded?.("revoked");
-    },
+    () => end("revoked"),
     accessInvalidationCredentialFor(user),
   );
-  const expiryTimer = scheduleTokenExpiry(options?.tokenExpiresAtSec, () => {
-    resolveEnded?.("expired");
-  });
+  const expiryTimer = scheduleTokenExpiry(options?.tokenExpiresAtSec, () => end("expired"));
 
   let iterator: AsyncIterator<unknown> | undefined;
   // When access is revoked mid-pull, `iterator.next()` is still in flight.
@@ -109,7 +113,7 @@ async function* executeStreamInner(
   let abandonedForInvalidation = false;
   try {
     const handlerContext = await buildHandlerContext(ctx, type, user, origin);
-    const chunks = handler.handler({ type, payload: parsed.data, user }, handlerContext);
+    const chunks = handler.handler({ type, payload: input, user }, handlerContext);
     iterator = chunks[Symbol.asyncIterator]();
 
     while (true) {

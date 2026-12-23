@@ -7,6 +7,7 @@ import type {
   DashboardStatPanel,
   EditLayout,
   EditRelatedListSection,
+  EntityListScreenDefinition,
   FieldCondition,
   ListColumnSpec,
   ListRowAction,
@@ -44,6 +45,10 @@ import { getZodArrayFieldElementShape, getZodObjectShape, getZodRowShape } from 
 // this runs every `query` string here already resolves.
 
 type ShapeLookup = Record<string, ZodType>;
+type QueryHandlers = ReadonlyMap<string, QueryHandlerDef>;
+
+// The fields a query is known to answer with; no shape means nothing can be checked.
+type QuerySource = { readonly query: string; readonly shape: ShapeLookup | undefined };
 
 function checkFieldExists(
   shape: ShapeLookup | undefined,
@@ -55,38 +60,34 @@ function checkFieldExists(
   throw bootRuleError(QUERY_RULES.outputFieldMissing, { message: buildMessage() });
 }
 
-function checkReferencedField(
-  shape: ShapeLookup | undefined,
-  field: string,
-  subject: string,
-  query: string,
-): void {
+function checkReferencedField(source: QuerySource, field: string, subject: string): void {
   checkFieldExists(
-    shape,
+    source.shape,
     field,
     () =>
-      `${subject} references field "${field}" which is not present in query "${query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+      `${subject} references field "${field}" which is not present in query "${source.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
   );
 }
 
 // Unlike entity-list-screens.ts, `label` does not exempt a column here: query
 // screens label nearly every column, so that exemption would leave the check
 // validating nothing. Only an explicit `virtual: true` skips the shape check.
-function checkColumnField(
-  rowShape: ShapeLookup | undefined,
-  column: ListColumnSpec,
+function checkColumnFields(
+  rows: QuerySource,
+  columns: readonly ListColumnSpec[],
   where: string,
-  query: string,
 ): void {
-  const { field, virtual } = normalizeListColumn(column);
-  // skip: virtual column is a computed cell drawn by a renderer, not a row field
-  if (virtual === true) return;
-  checkFieldExists(
-    rowShape,
-    field,
-    () =>
-      `${where} column "${field}" is not present in query "${query}"'s outputSchema — check for a typo, or set virtual: true on it to mark it a virtual/computed column.`,
-  );
+  for (const column of columns) {
+    const { field, virtual } = normalizeListColumn(column);
+    // A virtual column is a computed cell drawn by a renderer, not a row field.
+    if (virtual === true) continue;
+    checkFieldExists(
+      rows.shape,
+      field,
+      () =>
+        `${where} column "${field}" is not present in query "${rows.query}"'s outputSchema — check for a typo, or set virtual: true on it to mark it a virtual/computed column.`,
+    );
+  }
 }
 
 // A paged handler (definePagedQueryHandler) whose outputSchema describes the
@@ -96,9 +97,7 @@ function checkColumnField(
 // when none are. Catches only the realistic mistake (envelope has no "rows"
 // field at all) — an introspectable schema that isn't even a ZodObject is
 // still "capability absent" per the module policy above.
-function checkPagedHandlerOutputSchemaShape(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-): void {
+function checkPagedHandlerOutputSchemaShape(queryHandlers: QueryHandlers): void {
   for (const [qn, handler] of queryHandlers) {
     if (!isPagedQueryHandler(handler) || handler.outputSchema === undefined) continue;
     const shape = getZodObjectShape(handler.outputSchema);
@@ -128,66 +127,58 @@ function listRowShapeOf(
   });
 }
 
-function resolveListRowShape(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  queryQn: string,
-  usage: string,
-): ShapeLookup | undefined {
-  return listRowShapeOf(queryHandlers.get(queryQn)?.outputSchema, queryQn, usage);
+function resolveListRows(queryHandlers: QueryHandlers, query: string, usage: string): QuerySource {
+  const shape = listRowShapeOf(queryHandlers.get(query)?.outputSchema, query, usage);
+  return { query, shape };
 }
 
 // Row fields a projectionList may name: its list rows plus the rowDecoration rows. An
 // undeclared decoration outputSchema could add any field, so then nothing can be pinned.
-function listRowShapeWithDecoration(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  rowShape: ShapeLookup | undefined,
-  decoration: ProjectionListScreenDefinition["rowDecoration"],
+function resolveProjectionListRows(
+  queryHandlers: QueryHandlers,
   usage: string,
-): ShapeLookup | undefined {
-  if (rowShape === undefined || decoration === undefined) return rowShape;
-  const decorationShape = resolveListRowShape(queryHandlers, decoration.query, usage);
-  return decorationShape === undefined ? undefined : { ...rowShape, ...decorationShape };
+  screen: ProjectionListScreenDefinition,
+): QuerySource {
+  const rows = resolveListRows(queryHandlers, screen.query, usage);
+  const { rowDecoration } = screen;
+  if (rows.shape === undefined || rowDecoration === undefined) return rows;
+  const decoration = resolveListRows(
+    queryHandlers,
+    rowDecoration.query,
+    `${usage} rowDecoration`,
+  ).shape;
+  const shape = decoration === undefined ? undefined : { ...rows.shape, ...decoration };
+  return { query: screen.query, shape };
 }
 
 function checkProjectionListOutputColumns(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   screen: ProjectionListScreenDefinition,
 ): void {
-  const usage = `[Feature ${featureName}] Screen "${screenId}" (projectionList)`;
-  const rowShape = listRowShapeWithDecoration(
-    queryHandlers,
-    resolveListRowShape(queryHandlers, screen.query, usage),
-    screen.rowDecoration,
-    `${usage} rowDecoration`,
-  );
-  for (const column of screen.columns) {
-    checkColumnField(rowShape, column, usage, screen.query);
-  }
-  checkRowActionTypeToConfirmFields(rowShape, screen.rowActions, usage, screen.query);
+  const rows = resolveProjectionListRows(queryHandlers, site.where, screen);
+  checkColumnFields(rows, screen.columns, site.where);
+  checkRowActionTypeToConfirmFields(rows, screen.rowActions, site.where);
   for (const { option, field } of listGuidanceFieldRefs(screen)) {
-    checkReferencedField(rowShape, field, `${usage} ${option}`, screen.query);
+    checkReferencedField(rows, field, `${site.where} ${option}`);
   }
 }
 
 function checkEditLayoutOutputColumns(
+  queryHandlers: QueryHandlers,
   site: ScreenSite,
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   layout: EditLayout,
 ): void {
   for (const section of layout.sections) {
     if (section.kind !== "relatedList") continue;
     const where = `${site.where} relatedList section "${section.title}"`;
-    const rowShape = resolveListRowShape(queryHandlers, section.query, where);
-    for (const column of section.columns) {
-      checkColumnField(rowShape, column, where, section.query);
-    }
-    checkRelatedListColumnEditFields(rowShape, section, where);
+    const rows = resolveListRows(queryHandlers, section.query, where);
+    checkColumnFields(rows, section.columns, where);
+    checkRelatedListColumnEditFields(rows, section, where);
     for (const { option, field } of listGuidanceFieldRefs({ columns: section.columns })) {
-      checkReferencedField(rowShape, field, `${where} ${option}`, section.query);
+      checkReferencedField(rows, field, `${where} ${option}`);
     }
-    checkRelatedListRowConditions(rowShape, section, where);
+    checkRelatedListRowConditions(rows, section, where);
   }
 }
 
@@ -195,7 +186,7 @@ function checkEditLayoutOutputColumns(
 // section query's rows; a missing one leaves placeholder cells, an editor
 // writing { id: "" } or a `when` that evaluates against undefined.
 function checkRelatedListColumnEditFields(
-  rowShape: ShapeLookup | undefined,
+  rows: QuerySource,
   section: EditRelatedListSection,
   where: string,
 ): void {
@@ -203,41 +194,33 @@ function checkRelatedListColumnEditFields(
     const { edit, field } = normalizeListColumn(column);
     if (edit === undefined) continue;
     const label = `column "${field}" edit`;
-    const editField = edit.field ?? field;
-    checkReferencedField(rowShape, editField, `${where} ${label}.field`, section.query);
-    checkReferencedField(rowShape, "id", `${where} ${label}`, section.query);
-    checkVisibleWhenFields(
-      rowShape,
-      edit.when,
-      `${label}.when`,
-      section.query,
-      `${where} ${label}.when`,
-    );
+    checkReferencedField(rows, edit.field ?? field, `${where} ${label}.field`);
+    checkReferencedField(rows, "id", `${where} ${label}`);
+    checkVisibleWhenFields(rows, edit.when, `${label}.when`, `${where} ${label}.when`);
   }
 }
 
 // The confirm dialog reads typeToConfirm.field from the row; a name the row lacks keeps it locked.
 function checkRowActionTypeToConfirmFields(
-  rowShape: ShapeLookup | undefined,
+  rows: QuerySource,
   rowActions: readonly ListRowAction[] | undefined,
   where: string,
-  query: string,
 ): void {
   for (const action of rowActions ?? []) {
     const typeToConfirm = "typeToConfirm" in action ? action.typeToConfirm : undefined;
     if (typeToConfirm === undefined || !("field" in typeToConfirm)) continue;
     const subject = `${where} rowAction "${action.id}" typeToConfirm.field`;
-    checkReferencedField(rowShape, typeToConfirm.field, subject, query);
+    checkReferencedField(rows, typeToConfirm.field, subject);
   }
 }
 
 // rowTone rules and rowAction `active` read the section's own row, like columns do.
 function checkRelatedListRowConditions(
-  rowShape: ShapeLookup | undefined,
+  rows: QuerySource,
   section: EditRelatedListSection,
   where: string,
 ): void {
-  checkRowActionTypeToConfirmFields(rowShape, section.rowActions, where, section.query);
+  checkRowActionTypeToConfirmFields(rows, section.rowActions, where);
   for (const action of section.rowActions ?? []) {
     if (
       action.kind === "navigate" ||
@@ -247,91 +230,93 @@ function checkRelatedListRowConditions(
       continue;
     }
     checkVisibleWhenFields(
-      rowShape,
+      rows,
       action.active?.when,
       `rowAction "${action.id}" active.when`,
-      section.query,
       `${where} rowAction "${action.id}" active.field`,
     );
   }
   const toneRules = section.rowTone === undefined ? [] : [section.rowTone].flat();
   for (const rule of toneRules) {
-    checkVisibleWhenFields(rowShape, rule, "rowTone", section.query, `${where} rowTone`);
+    checkVisibleWhenFields(rows, rule, "rowTone", `${where} rowTone`);
   }
 }
 
 // The shape check runs first: an empty `all` has no fields, so the field check
 // below would pass it and `evalFieldCondition` would treat it as true.
 function checkVisibleWhenFields(
-  shape: ShapeLookup | undefined,
+  source: QuerySource,
   visibleWhen: FieldCondition | undefined,
   where: string,
-  query: string,
   subject = where,
 ): void {
   if (visibleWhen === undefined || typeof visibleWhen === "boolean") return;
   assertConditionShape(where, visibleWhen);
   for (const field of conditionFields(visibleWhen)) {
-    checkReferencedField(shape, field, subject, query);
+    checkReferencedField(source, field, subject);
+  }
+}
+
+type DetailHeader = NonNullable<ProjectionDetailScreenDefinition["header"]>;
+
+const OPTIONAL_HEADER_FIELDS = [
+  "shortTitle",
+  "narrowSubtitle",
+  "subtitleHref",
+  "status",
+  "secondaryStatus",
+  "statusToneField",
+] as const;
+
+function checkHeaderFields(
+  header: DetailHeader,
+  checkRecordField: (field: string, option: string) => void,
+): void {
+  checkRecordField(header.title, "header.title");
+  const { subtitle } = header;
+  for (const part of typeof subtitle === "string" ? [subtitle] : (subtitle ?? [])) {
+    if (typeof part === "string") {
+      checkRecordField(part, "header.subtitle");
+      continue;
+    }
+    checkRecordField(part.field, "header.subtitle");
+    if (part.navigate?.entityId !== undefined) {
+      checkRecordField(part.navigate.entityId, "header.subtitle");
+    }
+  }
+  for (const part of OPTIONAL_HEADER_FIELDS) {
+    const field = header[part];
+    if (field !== undefined) checkRecordField(field, `header.${part}`);
   }
 }
 
 function checkProjectionDetailOutputFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   screen: ProjectionDetailScreenDefinition,
 ): void {
-  const recordShape = getZodObjectShape(queryHandlers.get(screen.query)?.outputSchema);
-  const prefix = `[Feature ${featureName}] Screen "${screenId}" (projectionDetail)`;
+  const record = {
+    query: screen.query,
+    shape: getZodObjectShape(queryHandlers.get(screen.query)?.outputSchema),
+  };
   const checkRecordField = (field: string, option: string): void =>
-    checkReferencedField(recordShape, field, `${prefix} ${option}`, screen.query);
+    checkReferencedField(record, field, `${site.where} ${option}`);
   const { header, recordTitleField } = screen;
-  if (header !== undefined) {
-    checkRecordField(header.title, "header.title");
-    const { subtitle } = header;
-    for (const part of typeof subtitle === "string" ? [subtitle] : (subtitle ?? [])) {
-      if (typeof part === "string") {
-        checkRecordField(part, "header.subtitle");
-        continue;
-      }
-      checkRecordField(part.field, "header.subtitle");
-      if (part.navigate?.entityId !== undefined) {
-        checkRecordField(part.navigate.entityId, "header.subtitle");
-      }
-    }
-    const optionalParts = [
-      "shortTitle",
-      "narrowSubtitle",
-      "subtitleHref",
-      "status",
-      "secondaryStatus",
-      "statusToneField",
-    ] as const;
-    for (const part of optionalParts) {
-      const field = header[part];
-      if (field !== undefined) checkRecordField(field, `header.${part}`);
-    }
-  }
+  if (header !== undefined) checkHeaderFields(header, checkRecordField);
   if (recordTitleField !== undefined) checkRecordField(recordTitleField, "recordTitleField");
   for (const metric of screen.metrics ?? []) {
     checkRecordField(metric.field, "metrics");
     checkVisibleWhenFields(
-      recordShape,
+      record,
       metric.visibleWhen,
-      `${prefix} metric "${metric.field}" visibleWhen`,
-      screen.query,
+      `${site.where} metric "${metric.field}" visibleWhen`,
     );
   }
   for (const { option, field } of detailGuidanceFieldRefs(screen)) {
     checkRecordField(field, option);
   }
-  checkDetailSectionFields(recordShape, prefix, screen);
-  checkRecordActionFieldRefs(
-    recordShape,
-    screenSite(featureName, screenId, "projectionDetail"),
-    screen,
-  );
+  checkDetailSectionFields(record, site.where, screen.layout);
+  checkRecordActionFieldRefs(record.shape, site, screen);
 }
 
 // relatedList toolbarActions and field actions evaluate against the ENCLOSING
@@ -372,14 +357,17 @@ function checkRecordActionFieldRefs(
 
 type DetailSection = ProjectionDetailScreenDefinition["layout"]["sections"][number];
 
+function detailSectionWhere(prefix: string, section: DetailSection): string {
+  return `${prefix} section "${section.title ?? section.id ?? "(untitled)"}"`;
+}
+
 function checkSeriesSectionFields(
-  recordShape: ShapeLookup | undefined,
+  record: QuerySource,
   prefix: string,
-  screen: ProjectionDetailScreenDefinition,
   section: Extract<DetailSection, { kind: "stepList" | "chart" }>,
 ): void {
   const where = `${prefix} ${section.kind} section "${section.title ?? section.id ?? "(untitled)"}"`;
-  checkReferencedField(recordShape, section.field, where, screen.query);
+  checkReferencedField(record, section.field, where);
   const optionFields =
     section.kind === "stepList"
       ? ([
@@ -389,39 +377,36 @@ function checkSeriesSectionFields(
       : ([["subtitleField", section.subtitleField]] as const);
   for (const [option, field] of optionFields) {
     if (field === undefined) continue;
-    checkReferencedField(recordShape, field, `${where} ${option}`, screen.query);
+    checkReferencedField(record, field, `${where} ${option}`);
   }
 }
 
 function checkSectionReferenceFields(
-  recordShape: ShapeLookup | undefined,
+  record: QuerySource,
   prefix: string,
-  screen: ProjectionDetailScreenDefinition,
   section: DetailSection,
 ): void {
-  const where = `${prefix} section "${section.title ?? section.id ?? "(untitled)"}"`;
+  const where = detailSectionWhere(prefix, section);
   const countField = "countField" in section ? section.countField : undefined;
   if (countField !== undefined) {
     const subject = `${prefix} section "${section.title ?? "(untitled)"}" countField`;
-    checkReferencedField(recordShape, countField, subject, screen.query);
+    checkReferencedField(record, countField, subject);
   }
   if (section.kind === "relatedList") {
     if (section.descriptionField !== undefined) {
-      const subject = `${where} descriptionField`;
-      checkReferencedField(recordShape, section.descriptionField, subject, screen.query);
+      checkReferencedField(record, section.descriptionField, `${where} descriptionField`);
     }
     for (const facet of section.facets ?? []) {
       if (facet.type !== "select" || facet.optionTonesField === undefined) continue;
       const subject = `${where} facet "${facet.field}" optionTonesField`;
-      checkReferencedField(recordShape, facet.optionTonesField, subject, screen.query);
+      checkReferencedField(record, facet.optionTonesField, subject);
     }
   }
-  checkVisibleWhenFields(recordShape, section.visibleWhen, `${where} visibleWhen`, screen.query);
+  checkVisibleWhenFields(record, section.visibleWhen, `${where} visibleWhen`);
   checkVisibleWhenFields(
-    recordShape,
+    record,
     section.kind === "relatedList" ? section.rowActionsWhen : undefined,
     `${where} rowActionsWhen`,
-    screen.query,
   );
 }
 
@@ -429,69 +414,73 @@ function checkSectionReferenceFields(
 // is a silently-empty cell. writeForm sections are skipped on purpose: their
 // fields are form inputs defined by `fieldDefs`, not necessarily record keys.
 function checkDetailSectionFields(
-  recordShape: ShapeLookup | undefined,
+  record: QuerySource,
   prefix: string,
-  screen: ProjectionDetailScreenDefinition,
+  layout: ProjectionDetailScreenDefinition["layout"],
 ): void {
-  for (const section of screen.layout.sections) {
-    checkSectionReferenceFields(recordShape, prefix, screen, section);
+  for (const section of layout.sections) {
+    checkSectionReferenceFields(record, prefix, section);
     if (section.kind === "stepList" || section.kind === "chart") {
-      checkSeriesSectionFields(recordShape, prefix, screen, section);
+      checkSeriesSectionFields(record, prefix, section);
       continue;
     }
     if (section.kind !== undefined && section.kind !== "fields") continue;
-    const where = `${prefix} section "${section.title ?? section.id ?? "(untitled)"}"`;
+    const where = detailSectionWhere(prefix, section);
     for (const entry of sectionFieldSpecs(section)) {
       const field = typeof entry === "string" ? entry : entry.field;
-      checkReferencedField(recordShape, field, where, screen.query);
+      checkReferencedField(record, field, where);
     }
   }
 }
 
 // A panel with resultField reads one field of the answer, so its field checks run against that field's schema.
 function panelOutputSchema(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  queryHandlers: QueryHandlers,
   panel: { readonly query: string; readonly resultField?: string },
   owner: string,
 ): ZodType | undefined {
   const outputSchema = queryHandlers.get(panel.query)?.outputSchema;
   const { resultField } = panel;
   if (resultField === undefined) return outputSchema;
-  const answerShape = getZodObjectShape(outputSchema);
-  checkReferencedField(answerShape, resultField, `${owner} resultField`, panel.query);
-  return answerShape?.[resultField];
+  const answer = { query: panel.query, shape: getZodObjectShape(outputSchema) };
+  checkReferencedField(answer, resultField, `${owner} resultField`);
+  return answer.shape?.[resultField];
 }
+
+const STAT_PANEL_FIELD_SLOTS = [
+  "valueField",
+  "labelField",
+  "subField",
+  "subToneField",
+  "toneField",
+  "deltaField",
+  "deltaDirectionField",
+  "deltaToneField",
+] as const;
 
 // Stat panels' query contract is a flat record (not the paged `{ rows }`
 // envelope) — see DashboardStatPanel's doc in screen.ts — so this checks
 // the handler's outputSchema shape directly, not its row shape.
 function checkDashboardStatPanelFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   panel: DashboardStatPanel,
 ): void {
-  const prefix = `[Feature ${featureName}] Screen "${screenId}" (dashboard) panel "${panel.id}"`;
-  const recordShape = getZodObjectShape(panelOutputSchema(queryHandlers, panel, prefix));
-  const checkPanelField = (part: string, field: string | undefined): void => {
-    // skip: this stat-panel field slot is optional and wasn't declared — nothing to validate
-    if (field === undefined) return;
-    checkReferencedField(recordShape, field, `${prefix} ${part}`, panel.query);
+  const where = `${site.where} panel "${panel.id}"`;
+  const record = {
+    query: panel.query,
+    shape: getZodObjectShape(panelOutputSchema(queryHandlers, panel, where)),
   };
-  checkPanelField("valueField", panel.valueField);
-  checkPanelField("labelField", panel.labelField);
-  checkPanelField("subField", panel.subField);
-  checkPanelField("subToneField", panel.subToneField);
-  checkPanelField("toneField", panel.toneField);
-  checkPanelField("deltaField", panel.deltaField);
-  checkPanelField("deltaDirectionField", panel.deltaDirectionField);
-  checkPanelField("deltaToneField", panel.deltaToneField);
+  for (const slot of STAT_PANEL_FIELD_SLOTS) {
+    const field = panel[slot];
+    if (field !== undefined) checkReferencedField(record, field, `${where} ${slot}`);
+  }
 }
 
 // visibleWhen reads a flat record like stat panels; a typo'd field would hide
 // the panel or screen forever without any message.
 function checkVisibleWhenField(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  queryHandlers: QueryHandlers,
   visibleWhen: DashboardPanelVisibility | undefined,
   owner: string,
 ): void {
@@ -499,13 +488,12 @@ function checkVisibleWhenField(
   if (visibleWhen === undefined) return;
   const { query, field } = visibleWhen;
   const shape = getZodObjectShape(queryHandlers.get(query)?.outputSchema);
-  checkReferencedField(shape, field, `${owner} visibleWhen`, query);
+  checkReferencedField({ query, shape }, field, `${owner} visibleWhen`);
 }
 
 // Without an introspectable output shape the only fields known to exist are the panel's own columns.
 function checkRowFieldsAreColumns(
-  featureName: string,
-  screenId: string,
+  site: ScreenSite,
   panel: DashboardListPanel,
   refs: readonly { readonly option: string; readonly field: string }[],
 ): void {
@@ -518,27 +506,21 @@ function checkRowFieldsAreColumns(
     throw bootRuleError(
       isNarrow ? DASHBOARD_RULES.listNarrowFieldUnknown : DASHBOARD_RULES.listRowLinkInvalid,
       {
-        message: `[Feature ${featureName}] Screen "${screenId}" (dashboard) list-panel "${panel.id}" ${option} names "${field}", but query "${panel.query}" declares no outputSchema, so only a column of the panel can be checked. Declare the outputSchema or use a column.`,
+        message: `${site.where} list-panel "${panel.id}" ${option} names "${field}", but query "${panel.query}" declares no outputSchema, so only a column of the panel can be checked. Declare the outputSchema or use a column.`,
       },
     );
   }
 }
 
 function checkDashboardListPanelFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   panel: DashboardListPanel,
 ): void {
-  const usage = `[Feature ${featureName}] Screen "${screenId}" (dashboard) panel "${panel.id}"`;
-  const rowShape = listRowShapeOf(
-    panelOutputSchema(queryHandlers, panel, usage),
-    panel.query,
-    usage,
-  );
-  for (const column of panel.columns) {
-    checkColumnField(rowShape, column, usage, panel.query);
-  }
+  const usage = `${site.where} panel "${panel.id}"`;
+  const outputSchema = panelOutputSchema(queryHandlers, panel, usage);
+  const rows = { query: panel.query, shape: listRowShapeOf(outputSchema, panel.query, usage) };
+  checkColumnFields(rows, panel.columns, usage);
   const { rowLink, narrow } = panel;
   const rowLinkRefs = [
     { option: "rowLink.paramField", field: rowLink?.paramField },
@@ -547,60 +529,51 @@ function checkDashboardListPanelFields(
     { option: "narrow.titleField", field: narrow?.titleField },
     { option: "narrow.field", field: narrow?.field },
   ].flatMap(({ option, field }) => (field === undefined ? [] : [{ option, field }]));
-  if (rowShape === undefined) {
-    checkRowFieldsAreColumns(featureName, screenId, panel, rowLinkRefs);
-  }
+  if (rows.shape === undefined) checkRowFieldsAreColumns(site, panel, rowLinkRefs);
   for (const { option, field } of [...listGuidanceFieldRefs(panel), ...rowLinkRefs]) {
-    const subject = `[Feature ${featureName}] Screen "${screenId}" (dashboard) list-panel "${panel.id}" ${option}`;
-    checkReferencedField(rowShape, field, subject, panel.query);
+    checkReferencedField(rows, field, `${site.where} list-panel "${panel.id}" ${option}`);
   }
 }
 
 function checkDashboardOutputFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   screen: DashboardScreenDefinition,
 ): void {
   const { headerSubtitle } = screen;
   if (headerSubtitle !== undefined) {
     const { query, field } = headerSubtitle;
     const shape = getZodObjectShape(queryHandlers.get(query)?.outputSchema);
-    const subject = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerSubtitle`;
-    checkReferencedField(shape, field, subject, query);
+    checkReferencedField({ query, shape }, field, `${site.where} headerSubtitle`);
   }
   for (const action of screen.headerNavigation ?? []) {
-    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
+    const where = `${site.where} headerNavigation "${action.id}"`;
     if (typeof action.disabled === "object") {
       checkVisibleWhenField(queryHandlers, action.disabled, `${where} disabled`);
     }
     checkVisibleWhenField(queryHandlers, action.visibleWhen, where);
   }
   for (const panel of screen.panels) {
-    checkDashboardPanelOutputFields(queryHandlers, featureName, screenId, panel);
+    checkDashboardPanelOutputFields(queryHandlers, site, panel);
   }
 }
 
 function checkDashboardPanelOutputFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   panel: DashboardScreenDefinition["panels"][number],
 ): void {
-  checkVisibleWhenField(
-    queryHandlers,
-    panel.visibleWhen,
-    `[Feature ${featureName}] Screen "${screenId}" (dashboard) ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}"`,
-  );
-  const owner = `[Feature ${featureName}] Screen "${screenId}" (dashboard) panel "${panel.id}"`;
+  const noun = panel.kind === "screen" ? "screen-panel" : "panel";
+  checkVisibleWhenField(queryHandlers, panel.visibleWhen, `${site.where} ${noun} "${panel.id}"`);
+  const owner = `${site.where} panel "${panel.id}"`;
   if (panel.kind === "stat") {
-    checkDashboardStatPanelFields(queryHandlers, featureName, screenId, panel);
+    checkDashboardStatPanelFields(queryHandlers, site, panel);
   } else if (panel.kind === "stat-group") {
     for (const stat of panel.stats) {
-      checkDashboardStatPanelFields(queryHandlers, featureName, screenId, stat);
+      checkDashboardStatPanelFields(queryHandlers, site, stat);
     }
   } else if (panel.kind === "list") {
-    checkDashboardListPanelFields(queryHandlers, featureName, screenId, panel);
+    checkDashboardListPanelFields(queryHandlers, site, panel);
   } else if (panel.kind === "chart" || panel.kind === "feed" || panel.kind === "progress-list") {
     // Fixed query-result contract, no author-declared field names; only resultField is checked.
     panelOutputSchema(queryHandlers, panel, owner);
@@ -617,13 +590,12 @@ function checkDashboardPanelOutputFields(
 }
 
 function checkToolbarVisibleWhenFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   screen: Extract<ScreenDefinition, { readonly type: "projectionList" | "entityList" }>,
 ): void {
   for (const action of screen.toolbarActions ?? []) {
-    const owner = `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) toolbarAction "${action.id}"`;
+    const owner = `${site.where} toolbarAction "${action.id}"`;
     checkVisibleWhenField(queryHandlers, action.visibleWhen, owner);
     if (typeof action.disabled === "object") {
       checkVisibleWhenField(queryHandlers, action.disabled, owner);
@@ -631,62 +603,53 @@ function checkToolbarVisibleWhenFields(
   }
 }
 
+function checkExpandableRowColumns(
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
+  expandableRow: EntityListScreenDefinition["expandableRow"],
+): void {
+  // skip: no expandableRow declared
+  if (expandableRow === undefined) return;
+  const where = `${site.where} expandableRow "${expandableRow.title}"`;
+  const rows = resolveListRows(queryHandlers, expandableRow.query, where);
+  checkColumnFields(rows, expandableRow.columns, where);
+}
+
 function checkScreenOutputColumns(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   screen: ScreenDefinition,
 ): void {
-  checkVisibleWhenField(
-    queryHandlers,
-    screen.visibleWhen,
-    `[Feature ${featureName}] Screen "${screenId}" (${screen.type})`,
-  );
+  checkVisibleWhenField(queryHandlers, screen.visibleWhen, site.where);
   if (screen.type === "projectionList") {
-    checkToolbarVisibleWhenFields(queryHandlers, featureName, screenId, screen);
-    checkProjectionListOutputColumns(queryHandlers, featureName, screenId, screen);
+    checkToolbarVisibleWhenFields(queryHandlers, site, screen);
+    checkProjectionListOutputColumns(queryHandlers, site, screen);
   } else if (screen.type === "entityList") {
-    checkToolbarVisibleWhenFields(queryHandlers, featureName, screenId, screen);
-    const { expandableRow } = screen;
-    if (expandableRow !== undefined) {
-      const where = `[Feature ${featureName}] Screen "${screenId}" (entityList) expandableRow "${expandableRow.title}"`;
-      const rowShape = resolveListRowShape(queryHandlers, expandableRow.query, where);
-      for (const column of expandableRow.columns) {
-        checkColumnField(rowShape, column, where, expandableRow.query);
-      }
-    }
+    checkToolbarVisibleWhenFields(queryHandlers, site, screen);
+    checkExpandableRowColumns(queryHandlers, site, screen.expandableRow);
   } else if (screen.type === "projectionDetail") {
-    checkProjectionDetailOutputFields(queryHandlers, featureName, screenId, screen);
-    checkEditLayoutOutputColumns(
-      screenSite(featureName, screenId, "projectionDetail"),
-      queryHandlers,
-      screen.layout,
-    );
+    checkProjectionDetailOutputFields(queryHandlers, site, screen);
+    checkEditLayoutOutputColumns(queryHandlers, site, screen.layout);
   } else if (
     screen.type === "entityEdit" ||
     screen.type === "actionForm" ||
     screen.type === "configEdit" ||
     screen.type === "secretMint"
   ) {
-    checkEditLayoutOutputColumns(
-      screenSite(featureName, screenId, screen.type),
-      queryHandlers,
-      screen.layout,
-    );
+    checkEditLayoutOutputColumns(queryHandlers, site, screen.layout);
     if (screen.type === "actionForm") {
-      checkSummaryLoadFields(queryHandlers, featureName, screenId, screen);
-      checkPreviewOutputFields(queryHandlers, featureName, screenId, screen);
+      checkSummaryLoadFields(queryHandlers, site, screen);
+      checkPreviewOutputFields(queryHandlers, site, screen);
     }
   } else if (screen.type === "dashboard") {
-    checkDashboardOutputFields(queryHandlers, featureName, screenId, screen);
+    checkDashboardOutputFields(queryHandlers, site, screen);
   }
 }
 
 // summary.paramsFromLoad reads the raw load result, so each name must be an output field of the load query.
 function checkSummaryLoadFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   screen: ActionFormScreenDefinition,
 ): void {
   const shape = getZodObjectShape(
@@ -697,16 +660,15 @@ function checkSummaryLoadFields(
       shape,
       field,
       () =>
-        `[Feature ${featureName}] Screen "${screenId}" (actionForm) summary.paramsFromLoad references field "${field}" which is not present in load query "${screen.load?.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
+        `${site.where} summary.paramsFromLoad references field "${field}" which is not present in load query "${screen.load?.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`,
     );
   }
 }
 
 // preview facts and list read the preview query's result, so each name must be an output field of it.
 function checkPreviewOutputFields(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  queryHandlers: QueryHandlers,
+  site: ScreenSite,
   screen: ActionFormScreenDefinition,
 ): void {
   const { preview } = screen;
@@ -715,7 +677,7 @@ function checkPreviewOutputFields(
   const outputSchema = queryHandlers.get(preview.query)?.outputSchema;
   const shape = getZodObjectShape(outputSchema);
   const missing = (what: string, field: string): string =>
-    `[Feature ${featureName}] Screen "${screenId}" (actionForm) preview ${what} "${field}" is not present in query "${preview.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`;
+    `${site.where} preview ${what} "${field}" is not present in query "${preview.query}"'s outputSchema. Check the field name for a typo or add the field to the outputSchema.`;
   for (const fact of preview.facts ?? []) {
     checkFieldExists(shape, fact.field, () => missing("fact", fact.field));
   }
@@ -733,7 +695,8 @@ export function validateQueryOutputColumns(features: readonly FeatureDefinition[
   checkPagedHandlerOutputSchemaShape(queryHandlers);
   for (const feature of features) {
     for (const [screenId, screen] of Object.entries(feature.screens)) {
-      checkScreenOutputColumns(queryHandlers, feature.name, screenId, screen);
+      const site = screenSite(feature.name, screenId, screen.type);
+      checkScreenOutputColumns(queryHandlers, site, screen);
     }
   }
 }

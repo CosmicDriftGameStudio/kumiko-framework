@@ -16,6 +16,7 @@ import { bootRuleError } from "./boot-rule.ts";
 import { LIST_ROW_GUIDANCE_RULES } from "./list-row-guidance-rules.ts";
 import { buildQueryHandlerMap } from "./projection-list-screens.ts";
 import { QUERY_RULES } from "./query-rules.ts";
+import { type ScreenSite, screenSite } from "./screens-nav-targets.ts";
 import { getZodObjectShape } from "./zod-shape.ts";
 
 const NOT_REGISTERED_SUFFIX =
@@ -82,23 +83,29 @@ function checkVisibleWhenQueryRef(
   });
 }
 
-function screenPrefix(featureName: string, screenId: string, screenType: string): string {
-  return `[Feature ${featureName}] Screen "${screenId}" (${screenType})`;
-}
-
 function checkDownloadQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  where: string,
-  actionNoun: "rowAction" | "action",
+  actionPrefix: string,
   actions: readonly (ListRowAction | ProjectionDetailAction)[] | undefined,
 ): void {
   for (const action of actions ?? []) {
     if (action.kind !== "download") continue;
-    checkQueryRef(
-      queryHandlers,
-      action.query,
-      () => `${where} ${actionNoun} "${action.id}" download`,
-    );
+    checkQueryRef(queryHandlers, action.query, () => `${actionPrefix} "${action.id}" download`);
+  }
+}
+
+function checkFieldsSectionQueryRefs(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  where: string,
+  section: Parameters<typeof sectionFieldSpecs>[0],
+): void {
+  for (const fieldSpec of sectionFieldSpecs(section)) {
+    const { field, fillAction, aiAssist } = normalizeEditField(fieldSpec);
+    if (aiAssist !== undefined) {
+      checkQueryRef(queryHandlers, aiAssist.query, () => `${where} field "${field}" aiAssist`);
+    }
+    if (fillAction === undefined) continue;
+    checkQueryRef(queryHandlers, fillAction.query, () => `${where} field "${field}" fillAction`);
   }
 }
 
@@ -112,24 +119,11 @@ function checkEditLayoutQueryRefs(
   layout: EditLayout,
 ): void {
   for (const section of layout.sections) {
-    if (isFieldsEditSection(section)) {
-      for (const fieldSpec of sectionFieldSpecs(section)) {
-        const { field, fillAction, aiAssist } = normalizeEditField(fieldSpec);
-        if (aiAssist !== undefined) {
-          checkQueryRef(queryHandlers, aiAssist.query, () => `${where} field "${field}" aiAssist`);
-        }
-        if (fillAction === undefined) continue;
-        checkQueryRef(
-          queryHandlers,
-          fillAction.query,
-          () => `${where} field "${field}" fillAction`,
-        );
-      }
-    }
+    if (isFieldsEditSection(section)) checkFieldsSectionQueryRefs(queryHandlers, where, section);
     if (section.kind !== "relatedList") continue;
     const sectionWhere = `${where} relatedList section "${section.title}"`;
     checkQueryRef(queryHandlers, section.query, () => sectionWhere);
-    checkDownloadQueryRefs(queryHandlers, sectionWhere, "rowAction", section.rowActions);
+    checkDownloadQueryRefs(queryHandlers, `${sectionWhere} rowAction`, section.rowActions);
   }
 }
 
@@ -221,18 +215,13 @@ function checkFormFieldQueryRefs(
       );
     }
     if (field.type !== "select" && field.type !== "multiSelect") continue;
-    if (field.optionsQuery !== undefined) {
+    for (const option of ["optionsQuery", "optionsAvailabilityQuery"] as const) {
+      const query = field[option];
+      if (query === undefined) continue;
       checkQueryRef(
         queryHandlers,
-        field.optionsQuery,
-        () => `${where} ${field.type} field "${fieldName}" optionsQuery`,
-      );
-    }
-    if (field.optionsAvailabilityQuery !== undefined) {
-      checkQueryRef(
-        queryHandlers,
-        field.optionsAvailabilityQuery,
-        () => `${where} ${field.type} field "${fieldName}" optionsAvailabilityQuery`,
+        query,
+        () => `${where} ${field.type} field "${fieldName}" ${option}`,
       );
     }
   }
@@ -243,29 +232,38 @@ type EditFormScreenDefinition = Extract<
   { readonly type: "entityEdit" | "actionForm" | "configEdit" | "secretMint" }
 >;
 
+function checkFormLoadQueryRef(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  where: string,
+  screen: Extract<ScreenDefinition, { readonly type: "actionForm" | "secretMint" }>,
+): void {
+  // skip: no load declared
+  if (screen.load === undefined) return;
+  checkQueryRef(queryHandlers, screen.load.query, () => `${where} load`);
+  // A singleton load sends no id, so a query that requires input would fail on every open.
+  const loadHandler = queryHandlers.get(screen.load.query);
+  if (
+    (screen.type === "secretMint" || screen.load.singleton === true) &&
+    loadHandler !== undefined &&
+    !loadHandler.schema.safeParse({}).success
+  ) {
+    throw bootRuleError(QUERY_RULES.singletonLoadRequiresInput, {
+      message:
+        `${where} ${screen.type === "secretMint" ? "load" : "load.singleton"} query "${screen.load.query}" ` +
+        "requires input; a singleton load runs with an empty payload. Make the query's input fields optional.",
+    });
+  }
+}
+
 function checkEditFormScreenQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  site: ScreenSite,
   screen: EditFormScreenDefinition,
 ): void {
-  const where = screenPrefix(featureName, screenId, screen.type);
+  const { featureName, screenId, where } = site;
   checkEditLayoutQueryRefs(queryHandlers, where, screen.layout);
-  if ((screen.type === "actionForm" || screen.type === "secretMint") && screen.load !== undefined) {
-    checkQueryRef(queryHandlers, screen.load.query, () => `${where} load`);
-    // A singleton load sends no id, so a query that requires input would fail on every open.
-    const loadHandler = queryHandlers.get(screen.load.query);
-    if (
-      (screen.type === "secretMint" || screen.load.singleton === true) &&
-      loadHandler !== undefined &&
-      !loadHandler.schema.safeParse({}).success
-    ) {
-      throw bootRuleError(QUERY_RULES.singletonLoadRequiresInput, {
-        message:
-          `${where} ${screen.type === "secretMint" ? "load" : "load.singleton"} query "${screen.load.query}" ` +
-          "requires input; a singleton load runs with an empty payload. Make the query's input fields optional.",
-      });
-    }
+  if (screen.type === "actionForm" || screen.type === "secretMint") {
+    checkFormLoadQueryRef(queryHandlers, where, screen);
   }
   if (screen.type === "actionForm" && screen.preview !== undefined) {
     checkQueryRef(queryHandlers, screen.preview.query, () => `${where} preview`);
@@ -277,7 +275,7 @@ function checkEditFormScreenQueryRefs(
     checkFormFieldQueryRefs(queryHandlers, where, screen.fields);
   }
   if (screen.type === "secretMint" && screen.confirm !== undefined) {
-    const confirmWhere = screenPrefix(featureName, screenId, "secretMint confirm");
+    const confirmWhere = screenSite(featureName, screenId, "secretMint confirm").where;
     checkFormFieldQueryRefs(queryHandlers, confirmWhere, screen.confirm.fields);
   }
 }
@@ -308,10 +306,10 @@ function checkRowDecorationQueryRef(
 
 function checkListScreenQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  where: string,
+  site: ScreenSite,
   screen: ListScreenDefinition,
 ): void {
+  const { featureName, where } = site;
   if (screen.type === "projectionList") {
     checkQueryRef(queryHandlers, screen.query, () => where);
   } else {
@@ -326,7 +324,7 @@ function checkListScreenQueryRefs(
       checkQueryRef(queryHandlers, action.query, () => `${actionWhere} ${action.kind}`);
     }
   }
-  checkDownloadQueryRefs(queryHandlers, where, "rowAction", screen.rowActions);
+  checkDownloadQueryRefs(queryHandlers, `${where} rowAction`, screen.rowActions);
   checkRowDecorationQueryRef(queryHandlers, where, screen);
   for (const ref of screen.namedFilters ?? []) {
     const query = ref.emptyState?.paramsQuery;
@@ -343,13 +341,26 @@ function checkListScreenQueryRefs(
   }
 }
 
+function checkTimelineQueryRefs(
+  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
+  where: string,
+  screen: Extract<ScreenDefinition, { readonly type: "timeline" }>,
+): void {
+  for (const lane of screen.lanes) {
+    checkQueryRef(queryHandlers, lane.query, () => `${where} lane "${lane.id}"`);
+  }
+  checkDashboardPanelQueryRefs(queryHandlers, where, screen.panels ?? []);
+  if (screen.actionsRecordQuery !== undefined) {
+    checkQueryRef(queryHandlers, screen.actionsRecordQuery, () => `${where} actionsRecordQuery`);
+  }
+}
+
 function checkScreenQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  site: ScreenSite,
   screen: ScreenDefinition,
 ): void {
-  const where = screenPrefix(featureName, screenId, screen.type);
+  const { where } = site;
   if (screen.visibleWhen !== undefined) {
     const { query, idParam } = screen.visibleWhen;
     if (idParam !== undefined && screen.type !== "projectionDetail") {
@@ -362,28 +373,22 @@ function checkScreenQueryRefs(
     checkVisibleWhenQueryRef(queryHandlers, query, () => `${where} visibleWhen`, idParam);
   }
   if (screen.type === "projectionList" || screen.type === "entityList") {
-    checkListScreenQueryRefs(queryHandlers, featureName, where, screen);
+    checkListScreenQueryRefs(queryHandlers, site, screen);
   } else if (screen.type === "projectionDetail") {
     checkQueryRef(queryHandlers, screen.query, () => where);
     checkEditLayoutQueryRefs(queryHandlers, where, screen.layout);
-    checkDownloadQueryRefs(queryHandlers, where, "action", screen.actions);
+    checkDownloadQueryRefs(queryHandlers, `${where} action`, screen.actions);
   } else if (
     screen.type === "entityEdit" ||
     screen.type === "actionForm" ||
     screen.type === "configEdit" ||
     screen.type === "secretMint"
   ) {
-    checkEditFormScreenQueryRefs(queryHandlers, featureName, screenId, screen);
+    checkEditFormScreenQueryRefs(queryHandlers, site, screen);
   } else if (screen.type === "dashboard") {
     checkDashboardQueryRefs(queryHandlers, where, screen);
   } else if (screen.type === "timeline") {
-    for (const lane of screen.lanes) {
-      checkQueryRef(queryHandlers, lane.query, () => `${where} lane "${lane.id}"`);
-    }
-    checkDashboardPanelQueryRefs(queryHandlers, where, screen.panels ?? []);
-    if (screen.actionsRecordQuery !== undefined) {
-      checkQueryRef(queryHandlers, screen.actionsRecordQuery, () => `${where} actionsRecordQuery`);
-    }
+    checkTimelineQueryRefs(queryHandlers, where, screen);
   }
 }
 
@@ -407,7 +412,7 @@ export function validateQueryRefs(features: readonly FeatureDefinition[]): void 
       );
     }
     for (const [screenId, screen] of Object.entries(feature.screens)) {
-      checkScreenQueryRefs(queryHandlers, feature.name, screenId, screen);
+      checkScreenQueryRefs(queryHandlers, screenSite(feature.name, screenId, screen.type), screen);
     }
   }
 }

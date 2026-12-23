@@ -36,11 +36,9 @@ import {
   type StreamHandlerDefinition,
   type WriteHandlerDefinition,
 } from "./define-handler.ts";
+import { assertEscapeHatchAccessIsSystemAdminOnly } from "./entity-cross-tenant.ts";
 import type { RegisterEntityCrudOptions } from "./entity-handlers.ts";
-import {
-  assertEscapeHatchAccessIsSystemAdminOnly,
-  registerCrudHandlers,
-} from "./entity-handlers.ts";
+import { registerCrudHandlers } from "./entity-handlers.ts";
 import { assertReason } from "./escape-hatch-reason.ts";
 import type { FeatureBuilderState } from "./feature-builder-state.ts";
 import { agentSlots, httpEntryFlags, transactionPhaseSlots } from "./handler-definition-slots.ts";

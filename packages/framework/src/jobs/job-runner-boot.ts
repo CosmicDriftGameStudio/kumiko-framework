@@ -1,17 +1,20 @@
 import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { JobRunIn } from "../engine/types/index.ts";
-import { handleJob } from "./job-runner-execution.ts";
-import { PER_TENANT_PREFIX } from "./job-runner-gates.ts";
 import {
-  BOOT_GATE_SLOW_WARN_MS,
   BOOT_REDIS_TIMEOUT_MS,
-  buildRetryBullOpts,
   STOP_QUEUE_READY_TIMEOUT_MS,
   timeoutReject,
-} from "./job-runner-helpers.ts";
+} from "./job-redis-connection.ts";
+import { buildRetryBullOpts } from "./job-retry-policy.ts";
+import { handleJob } from "./job-runner-execution.ts";
+import { PER_TENANT_PREFIX } from "./job-runner-gates.ts";
 import { bootJobIdForJobName } from "./job-runner-schedulers.ts";
 import { type JobRunnerLifecycle, type JobRunnerScope, laneForJob } from "./job-runner-scope.ts";
+
+// A gate without an explicit `timeout` may legitimately run long (migration-style
+// checks), so it is never rejected; a hang just must not stay silent.
+const BOOT_GATE_SLOW_WARN_MS = 60_000;
 
 export async function awaitWithin(
   work: Promise<unknown>,

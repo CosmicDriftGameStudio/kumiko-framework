@@ -1,16 +1,8 @@
 import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
-import type {
-  EditRelatedListSection,
-  ProjectionListScreenDefinition,
-} from "@cosmicdrift/kumiko-types/screen";
-import { compareByCodepoint } from "../../utils/compare.ts";
-import {
-  isListQueryWithoutSearchableFields,
-  resolveEntityBehindListQuery,
-} from "../entity-list-searchability.ts";
+import type { ProjectionListScreenDefinition } from "@cosmicdrift/kumiko-types/screen";
+import { isListQueryWithoutSearchableFields } from "../entity-list-searchability.ts";
 import { findEntity } from "../find-entity.ts";
 import { QnTypes, qualifyEntityName } from "../qualified-name.ts";
-import { isEditLayoutScreen } from "../screen-helpers.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { SEARCHABLE_FALSE_WHITELIST } from "./entity-list-screens.ts";
@@ -30,13 +22,14 @@ import { getZodObjectShape } from "./zod-shape.ts";
 export function buildQueryHandlerMap(
   features: readonly FeatureDefinition[],
 ): ReadonlyMap<string, QueryHandlerDef> {
-  const out = new Map<string, QueryHandlerDef>();
-  for (const feature of features) {
-    for (const [name, handler] of Object.entries(feature.queryHandlers ?? {})) {
-      out.set(qualifyEntityName(feature.name, QnTypes.query, name), handler);
-    }
-  }
-  return out;
+  return new Map(
+    features.flatMap((feature) =>
+      Object.entries(feature.queryHandlers ?? {}).map(
+        ([name, handler]) =>
+          [qualifyEntityName(feature.name, QnTypes.query, name), handler] as const,
+      ),
+    ),
+  );
 }
 
 // Non-ZodObject schemas (e.g. a z.union across payload shapes) and
@@ -81,7 +74,9 @@ function validateOneProjectionListScreen(
     findEntity(featureMap, name),
   );
 
-  if (screen.searchable === true && !schemaAccepts(schema, "search")) {
+  const hasSearchParam = schemaAccepts(schema, "search");
+
+  if (screen.searchable === true && !hasSearchParam) {
     throw bootRuleError(LIST_QUERY_RULES.searchableWithoutSearchParam, {
       message: `${prefix}: searchable: true but query "${screen.query}" has no "search" parameter in its Zod schema. Add a "search" field to the query schema or remove searchable: true.`,
     });
@@ -93,12 +88,8 @@ function validateOneProjectionListScreen(
     });
   }
 
-  if (
-    screen.searchable === false &&
-    schemaAccepts(schema, "search") &&
-    !searchDerivedOff &&
-    !SEARCHABLE_FALSE_WHITELIST.has(screen.id)
-  ) {
+  const disablesWorkingSearch = screen.searchable === false && hasSearchParam && !searchDerivedOff;
+  if (disablesWorkingSearch && !SEARCHABLE_FALSE_WHITELIST.has(screen.id)) {
     throw bootRuleError(LIST_QUERY_RULES.searchableFalseDisablesSearch, {
       message: `${prefix}: query "${screen.query}" accepts "search" but searchable: false disables it — remove searchable: false or add "${screen.id}" to SEARCHABLE_FALSE_WHITELIST`,
     });
@@ -106,8 +97,7 @@ function validateOneProjectionListScreen(
 
   rejectHandAuthoredDerivedFlags(prefix, screen);
 
-  const searchActive =
-    screen.searchable !== false && !searchDerivedOff && schemaAccepts(schema, "search");
+  const searchActive = screen.searchable !== false && !searchDerivedOff && hasSearchParam;
   const sortActive = schemaAccepts(schema, "sort");
   if ((searchActive || sortActive) && screen.defaultSort === undefined) {
     throw bootRuleError(LIST_QUERY_RULES.defaultSortRequired, {
@@ -162,16 +152,14 @@ function validateProjectionListNamedFilterCountAcceptance(
   screen: ProjectionListScreenDefinition,
   schema: QueryHandlerDef["schema"] | undefined,
 ): void {
-  if (screen.namedFilterFacet?.showCounts !== true && screen.namedFilterFacet?.hideEmpty !== true) {
-    return;
-  }
+  const facet = screen.namedFilterFacet;
+  if (facet?.showCounts !== true && facet?.hideEmpty !== true) return;
   const missing = ["limit", "totalCount"].filter((key) => !schemaAccepts(schema, key));
   if (missing.length === 0) return;
+  const flag = facet.showCounts === true ? "showCounts" : "hideEmpty";
+  const quotedKeys = missing.map((key) => `"${key}"`).join(" and ");
   throw bootRuleError(NAMED_FILTER_RULES.projectionQueryAcceptsCount, {
-    message:
-      `${prefix}: namedFilterFacet.${screen.namedFilterFacet.showCounts === true ? "showCounts" : "hideEmpty"} needs query "${screen.query}" to accept ${missing
-        .map((key) => `"${key}"`)
-        .join(" and ")} in its Zod schema ` + `- add them or drop showCounts and hideEmpty.`,
+    message: `${prefix}: namedFilterFacet.${flag} needs query "${screen.query}" to accept ${quotedKeys} in its Zod schema - add them or drop showCounts and hideEmpty.`,
   });
 }
 
@@ -198,14 +186,6 @@ function validateProjectionListNamedFilterSortAcceptance(
   });
 }
 
-// facets send `payload.filters` — same failure mode as search/sort:
-// definePagedQueryHandler doesn't auto-merge params into the
-// handler's own Zod schema, so a declared facet would 422 on every query
-// unless the author added `filters` themselves.
-// A dateRange facet sends its two bounds as the top-level payload
-// keys it names in `params`, not as a `filters` entry — so the query has to
-// accept exactly those keys. Catches the facet pointed at a field the query
-// can't narrow by, which would otherwise 422 on the first date the user picks.
 // Keys buildListQueryPayload owns — a facet param naming one of them would
 // silently replace the list's own paging/sorting on every pick.
 const RESERVED_LIST_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
@@ -243,6 +223,10 @@ function validateProjectionListParamFacets(
   }
 }
 
+// A dateRange facet sends its two bounds as the top-level payload
+// keys it names in `params`, not as a `filters` entry — so the query has to
+// accept exactly those keys. Catches the facet pointed at a field the query
+// can't narrow by, which would otherwise 422 on the first date the user picks.
 function validateProjectionListDateRangeFacets(
   prefix: string,
   screen: ProjectionListScreenDefinition,
@@ -251,6 +235,31 @@ function validateProjectionListDateRangeFacets(
   // Shared params overwrite each other in the payload, silently dropping the first pick.
   // (Two facets on one field are already rejected by the generic duplicate-facet check.)
   const usedParams = new Set<string>();
+  const claimParam = (field: string, param: string): void => {
+    if (RESERVED_LIST_PAYLOAD_KEYS.has(param)) {
+      throw bootRuleError(LIST_QUERY_RULES.dateRangeReservedParam, {
+        message:
+          `${prefix}: dateRange facet on "${field}" names "${param}" as a bound, ` +
+          `which is a reserved list-payload key — pick the query's own time-bound param names.`,
+      });
+    }
+    if (usedParams.has(param)) {
+      throw bootRuleError(LIST_QUERY_RULES.dateRangeParamReused, {
+        message:
+          `${prefix}: dateRange facet on "${field}" names "${param}" which another dateRange ` +
+          `facet on this screen already uses — the facets would overwrite each other's bound. Give each dateRange facet its own param names.`,
+      });
+    }
+    usedParams.add(param);
+    if (schemaAccepts(schema, param)) return;
+    throw bootRuleError(LIST_QUERY_RULES.dateRangeParamMissing, {
+      message:
+        `${prefix}: dateRange facet on "${field}" sends "${param}" but query ` +
+        `"${screen.query}" has no "${param}" parameter in its Zod schema — add ` +
+        `${param}: z.iso.datetime().optional() to the handler's schema, or point ` +
+        `params at the keys it already accepts.`,
+    });
+  };
   for (const facet of screen.facets ?? []) {
     if (facet.type !== "dateRange") continue;
     if (facet.params.from === facet.params.to) {
@@ -260,34 +269,15 @@ function validateProjectionListDateRangeFacets(
           `"${facet.params.from}" for both bounds. Use two different param names for from and to.`,
       });
     }
-    for (const param of [facet.params.from, facet.params.to]) {
-      if (RESERVED_LIST_PAYLOAD_KEYS.has(param)) {
-        throw bootRuleError(LIST_QUERY_RULES.dateRangeReservedParam, {
-          message:
-            `${prefix}: dateRange facet on "${facet.field}" names "${param}" as a bound, ` +
-            `which is a reserved list-payload key — pick the query's own time-bound param names.`,
-        });
-      }
-      if (usedParams.has(param)) {
-        throw bootRuleError(LIST_QUERY_RULES.dateRangeParamReused, {
-          message:
-            `${prefix}: dateRange facet on "${facet.field}" names "${param}" which another dateRange ` +
-            `facet on this screen already uses — the facets would overwrite each other's bound. Give each dateRange facet its own param names.`,
-        });
-      }
-      usedParams.add(param);
-      if (schemaAccepts(schema, param)) continue;
-      throw bootRuleError(LIST_QUERY_RULES.dateRangeParamMissing, {
-        message:
-          `${prefix}: dateRange facet on "${facet.field}" sends "${param}" but query ` +
-          `"${screen.query}" has no "${param}" parameter in its Zod schema — add ` +
-          `${param}: z.iso.datetime().optional() to the handler's schema, or point ` +
-          `params at the keys it already accepts.`,
-      });
-    }
+    claimParam(facet.field, facet.params.from);
+    claimParam(facet.field, facet.params.to);
   }
 }
 
+// facets send `payload.filters` — same failure mode as search/sort:
+// definePagedQueryHandler doesn't auto-merge params into the
+// handler's own Zod schema, so a declared facet would 422 on every query
+// unless the author added `filters` themselves.
 function validateProjectionListFacetsSchemaAcceptance(
   prefix: string,
   screen: ProjectionListScreenDefinition,
@@ -295,15 +285,11 @@ function validateProjectionListFacetsSchemaAcceptance(
 ): void {
   validateProjectionListDateRangeFacets(prefix, screen, schema);
   validateProjectionListParamFacets(prefix, screen, schema);
-  // skip: no facets that travel via `filters` — nothing to reject.
-  if (
-    screen.facets === undefined ||
-    !screen.facets.some((f) => f.type !== "dateRange" && f.type !== "param")
-  ) {
-    return;
-  }
-  // skip: the schema already accepts filters — nothing to reject.
-  if (schemaAccepts(schema, "filters")) return;
+  const usesFiltersPayload = screen.facets?.some(
+    (f) => f.type !== "dateRange" && f.type !== "param",
+  );
+  // skip: no facet travels via `filters`, or the schema already accepts it — nothing to reject.
+  if (!usesFiltersPayload || schemaAccepts(schema, "filters")) return;
   throw bootRuleError(LIST_QUERY_RULES.facetsWithoutFiltersParam, {
     message:
       `${prefix}: declares facets but query "${screen.query}" has no "filters" parameter in its ` +
@@ -319,143 +305,6 @@ export function validateProjectionListScreens(features: readonly FeatureDefiniti
     for (const screen of Object.values(feature.screens)) {
       if (screen.type !== "projectionList") continue;
       validateOneProjectionListScreen(feature, screen, queryHandlers, featureMap);
-    }
-  }
-}
-
-function validateRelatedListSearchable(
-  prefix: string,
-  section: EditRelatedListSection,
-  schema: QueryHandlerDef["schema"] | undefined,
-): void {
-  // skip: not searchable, or the schema already accepts search — nothing to reject.
-  if (section.searchable !== true || schemaAccepts(schema, "search")) return;
-  throw bootRuleError(LIST_QUERY_RULES.searchableWithoutSearchParam, {
-    message: `${prefix}: searchable: true but query "${section.query}" has no "search" parameter in its Zod schema. Add a "search" field to the query schema or remove searchable: true.`,
-  });
-}
-
-function validateRelatedListFacets(
-  prefix: string,
-  section: EditRelatedListSection,
-  schema: QueryHandlerDef["schema"] | undefined,
-): void {
-  // skip: no facets declared — nothing to reject.
-  if (section.facets === undefined || section.facets.length === 0) return;
-  // skip: the schema already accepts filters — nothing to reject.
-  if (schemaAccepts(schema, "filters")) return;
-  throw bootRuleError(LIST_QUERY_RULES.facetsWithoutFiltersParam, {
-    message: `${prefix}: declares facets but query "${section.query}" has no "filters" parameter in its Zod schema — add filters: z.array(z.object({ field: z.string(), op: z.literal("in"), value: z.unknown() })).optional() (or reuse entityListSchema's shape) to the handler's schema.`,
-  });
-}
-
-function validateRelatedListCount(
-  prefix: string,
-  section: EditRelatedListSection,
-  layoutMode: string | undefined,
-  schema: QueryHandlerDef["schema"] | undefined,
-): void {
-  // skip: no count badge declared — nothing to reject.
-  if (section.count !== true) return;
-  if (layoutMode !== "tabs") {
-    throw bootRuleError(LIST_QUERY_RULES.countNeedsTabsLayout, {
-      message: `${prefix}: count: true only renders in a layout with mode "tabs".`,
-    });
-  }
-  if (section.countField !== undefined) {
-    throw bootRuleError(LIST_QUERY_RULES.countAndCountField, {
-      message: `${prefix}: declares both count and countField — pick one badge source.`,
-    });
-  }
-  for (const key of ["totalCount", "limit"]) {
-    if (schemaAccepts(schema, key)) continue;
-    throw bootRuleError(LIST_QUERY_RULES.countParamMissing, {
-      message: `${prefix}: count: true needs query "${section.query}" to accept "${key}" in its Zod schema (the badge asks for limit: 1, totalCount: true).`,
-    });
-  }
-}
-
-// parentFilter lets a relatedList reuse the
-// generic `<entity>:list` query instead of a bespoke child-rows handler —
-// same 422 footgun as facets/filter above, plus its own mutual-exclusivity
-// and field-existence checks.
-function validateRelatedListParentFilter(
-  prefix: string,
-  section: EditRelatedListSection,
-  handler: QueryHandlerDef | undefined,
-  featureMap: ReadonlyMap<string, FeatureDefinition>,
-): void {
-  const schema = handler?.schema;
-  // skip: no parentFilter declared — nothing to reject.
-  if (section.parentFilter === undefined) return;
-  if (section.parentParam !== undefined) {
-    throw bootRuleError(LIST_QUERY_RULES.parentFilterAndParentParam, {
-      message:
-        `${prefix}: declares both parentFilter and parentParam — parentFilter replaces the implicit ` +
-        `{ [parentParam]: parentId } payload key with a server-side "filter" clause, so the two can't ` +
-        `be combined. Remove parentParam or drop parentFilter.`,
-    });
-  }
-  if (!schemaAccepts(schema, "filter")) {
-    throw bootRuleError(LIST_QUERY_RULES.parentFilterParamMissing, {
-      message:
-        `${prefix}: declares parentFilter but query "${section.query}" has no "filter" parameter in its ` +
-        `Zod schema — add filter: z.object({ field: z.string(), op: z.enum(["eq","ne","lt","gt","lte","gte","in"]), ` +
-        `value: z.unknown() }).optional() (or reuse entityListSchema's shape) to the handler's schema.`,
-    });
-  }
-  const entity = resolveEntityBehindListQuery(section.query, handler, (name) =>
-    findEntity(featureMap, name),
-  );
-  if (entity !== undefined && entity.fields[section.parentFilter.field] === undefined) {
-    throw bootRuleError(LIST_QUERY_RULES.parentFilterFieldUnknown, {
-      message:
-        `${prefix}: parentFilter.field "${section.parentFilter.field}" is not a declared field on the ` +
-        `entity behind query "${section.query}". Known fields: ${Object.keys(entity.fields)
-          .sort(compareByCodepoint)
-          .join(", ")}.`,
-    });
-  }
-}
-
-// relatedList sections declare search/facets the same way a projectionList
-// screen does, and hit the same 422 footgun: definePagedQueryHandler doesn't
-// auto-merge params into the handler's own Zod schema, so an
-// undeclared param would fail every query instead of failing at boot.
-// Reachable on projectionDetail only (screens.ts rejects relatedList
-// elsewhere), but the layout walk stays uniform so lifting that restriction
-// doesn't quietly skip these checks.
-export function validateRelatedListSectionQueries(features: readonly FeatureDefinition[]): void {
-  const queryHandlers = buildQueryHandlerMap(features);
-  const featureMap = new Map(features.map((f) => [f.name, f] as const));
-  const validateSectionQuery = (prefix: string, section: EditRelatedListSection): void => {
-    const handler = queryHandlers.get(section.query);
-    const schema = handler?.schema;
-    validateRelatedListSearchable(prefix, section, schema);
-    validateRelatedListFacets(prefix, section, schema);
-    validateRelatedListParentFilter(prefix, section, handler, featureMap);
-    validateListTableAggregateQuery({ prefix, ...section, handler, featureMap });
-  };
-  for (const feature of features) {
-    for (const screen of Object.values(feature.screens)) {
-      if (screen.type === "entityList" && screen.expandableRow !== undefined) {
-        validateSectionQuery(
-          `[Feature ${feature.name}] Screen "${screen.id}" (entityList) expandableRow "${screen.expandableRow.title}"`,
-          screen.expandableRow,
-        );
-      }
-      if (!isEditLayoutScreen(screen)) continue;
-      for (const section of screen.layout.sections) {
-        if (section.kind !== "relatedList") continue;
-        const sectionPrefix = `[Feature ${feature.name}] Screen "${screen.id}" (${screen.type}) relatedList section "${section.title}"`;
-        validateSectionQuery(sectionPrefix, section);
-        validateRelatedListCount(
-          sectionPrefix,
-          section,
-          screen.layout.mode,
-          queryHandlers.get(section.query)?.schema,
-        );
-      }
     }
   }
 }
