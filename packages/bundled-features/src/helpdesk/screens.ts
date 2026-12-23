@@ -268,7 +268,6 @@ const requestListScreen: EntityListScreenDefinition = {
       id: "mark-done",
       label: `${HELPDESK_FEATURE}:action.mark-done`,
       handler: HelpdeskHandlers.markDone,
-      payload: { pick: ["id"] },
       visible: { field: "status", ne: HELPDESK_STATUS.Done },
     },
   ],

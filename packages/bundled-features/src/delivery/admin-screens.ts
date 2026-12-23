@@ -27,7 +27,6 @@ const LIFT_ACTION = {
   handler: DeliveryHandlers.liftAddressBlock,
   payload: { pick: ["addressHash", "tenantId"] },
   confirm: { key: "delivery.address.lift.confirm", params: { workspace: "tenantName" } },
-  confirmLabel: i18nKey("delivery.address.lift"),
   successMessage: i18nKey("delivery.address.lift.done"),
   visible: { field: "canLift", eq: true },
 } as const;

@@ -1,9 +1,7 @@
 import type { FieldDefinition } from "./fields.ts";
-import type { AccessRule, AgentScreenHints } from "./handlers.ts";
-import type { PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
-import type { ScreenVisibility } from "./screen-dashboard.ts";
+import type { AccessRule } from "./handlers.ts";
+import type { PlatformComponent, ScreenFrame, ScreenSlots } from "./screen.ts";
 import type { EditLayout } from "./screen-entity-edit.ts";
-import type { ScreenFallback } from "./screen-fallback.ts";
 
 // --- custom ---
 
@@ -15,13 +13,8 @@ export type CustomScreenRoute = {
   readonly component: PlatformComponent;
 };
 
-export type CustomScreenDefinition = {
-  readonly id: string;
+export type CustomScreenDefinition = ScreenFrame & {
   readonly type: "custom";
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  readonly agent?: AgentScreenHints;
   readonly renderer: PlatformComponent;
   readonly routes?: readonly CustomScreenRoute[];
   /** Native shell status of this hand-built screen. `kumiko check` warns for screens that declare neither;
@@ -29,21 +22,6 @@ export type CustomScreenDefinition = {
   readonly native?: "web-only" | "implemented";
   /** Parent list screen for breadcrumb when this detail is not in nav. */
   readonly listScreenId?: string;
-  readonly access?: AccessRule;
-  /** This screen is registered without a self-owned `r.nav()` entry by
-   *  design — an app opts in by navving it explicitly (e.g. a settings-area
-   *  self-service screen). `createKumikoApp`'s boot diagnostic skips dormant
-   *  screens instead of flagging every consumer that doesn't mount the client
-   *  plugin as a false positive. Only set this on screens the feature itself
-   *  never navs — a screen the feature DOES nav still needs its client plugin
-   *  mounted by every consumer, and should keep triggering the diagnostic if
-   *  it's missing. Also gates the boot-validator's nav-area check, same as
-   *  `dormant` on other screens. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
 };
 
 // --- configEdit ---
@@ -120,23 +98,11 @@ export type ConfigEditPreview = {
   readonly foot?: readonly ConfigEditPreviewLine[];
 };
 
-export type ConfigEditScreenDefinition = {
-  readonly id: string;
+export type ConfigEditScreenDefinition = ScreenFrame & {
   readonly type: "configEdit";
   /** Default true: the form fills the shell content height with a pinned
    *  footer. `false` restores the card layout with the footer in the flow. */
   readonly fillHeight?: boolean;
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
   /** scope for config:write:set calls. Must match the scope declaration of
    *  the keys referenced in `configKeys` — the boot validator checks that
    *  against the registry. */
@@ -178,7 +144,6 @@ export type ConfigEditScreenDefinition = {
   /** Handler buttons drawn as their own row after `afterField` (settings-list layout). */
   readonly actions?: readonly ConfigEditAction[];
   readonly slots?: ScreenSlots;
-  readonly access?: AccessRule;
 };
 
 // Self-populating counterpart of ConfigEditScreenDefinition for `r.secret(...)`
@@ -190,20 +155,8 @@ export type SecretsEditSection = {
   readonly fields: readonly string[];
 };
 
-export type SecretsEditScreenDefinition = {
-  readonly id: string;
+export type SecretsEditScreenDefinition = ScreenFrame & {
   readonly type: "secretsEdit";
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
   /** field id -> qualified secret name (`<feature>:secret:<kebab>`). */
   readonly secretKeys: Readonly<Record<string, string>>;
   /** field id -> i18n key for the label. */
@@ -217,5 +170,4 @@ export type SecretsEditScreenDefinition = {
    *  authoritative. */
   readonly fieldAccess?: Readonly<Record<string, AccessRule>>;
   readonly sections: readonly SecretsEditSection[];
-  readonly access?: AccessRule;
 };

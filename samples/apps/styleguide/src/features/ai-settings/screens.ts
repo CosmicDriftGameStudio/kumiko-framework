@@ -29,7 +29,6 @@ export const connectionListScreen: ScreenDefinition = {
   type: "entityList",
   entity: "connection",
   columns: ["name", "provider"],
-  pagination: "pages",
   pageSize: 25,
   defaultSort: { field: "name", dir: "asc" },
   rowActions: [

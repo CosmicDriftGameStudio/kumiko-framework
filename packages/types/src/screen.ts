@@ -1,4 +1,6 @@
+import type { AgentScreenHints } from "./agent-hints.ts";
 import type { SelectOptionTone } from "./fields.ts";
+import type { AccessRule } from "./handlers.ts";
 import type { NavIconKey } from "./nav-icon.ts";
 import type {
   ActionFormScreenDefinition,
@@ -9,9 +11,10 @@ import type {
   CustomScreenDefinition,
   SecretsEditScreenDefinition,
 } from "./screen-custom-config.ts";
-import type { DashboardScreenDefinition } from "./screen-dashboard.ts";
+import type { DashboardScreenDefinition, ScreenVisibility } from "./screen-dashboard.ts";
 import type { EntityEditScreenDefinition } from "./screen-entity-edit.ts";
 import type { EntityListScreenDefinition } from "./screen-entity-list.ts";
+import type { ScreenFallback } from "./screen-fallback.ts";
 import type {
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
@@ -202,6 +205,35 @@ export type {
 
 // --- shared slots (Level 4 from ui-architecture.md) ---
 
+// Part of every variant rather than of the `ScreenDefinition` union only, so a screen typed as its
+// own concrete kind (`const screen: CustomScreenDefinition = {...}`) still accepts all of these.
+export type ScreenFrame = {
+  readonly id: string;
+  readonly nav?: ScreenNavSugar;
+  readonly detailFor?: string;
+  readonly description?: string;
+  readonly agent?: AgentScreenHints;
+  /** Screen has no nav entry by design (opened via link, or navved by the app, e.g. a
+   *  settings-area self-service screen); exempts it from the nav-area boot check. On a `custom`
+   *  screen, `createKumikoApp`'s boot diagnostic also skips it instead of flagging every consumer
+   *  that doesn't mount the client plugin. Only set it on screens the feature itself never navs:
+   *  one the feature does nav still needs its client plugin mounted by every consumer. */
+  readonly dormant?: boolean;
+  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
+  readonly visibleWhen?: ScreenVisibility;
+  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
+  readonly fallback?: ScreenFallback;
+  readonly access?: AccessRule;
+};
+
+export type ScreenFillHeight = {
+  /** Default true: the screen fills the shell content height, its body scrolls
+   *  inside and the pager / action bar stays pinned. `false` restores page
+   *  scroll (table grows with its rows, pager below the last row, form footer
+   *  in the flow). */
+  readonly fillHeight?: boolean;
+};
+
 export type ScreenSlots = {
   readonly header?: PlatformComponent;
   /** entityEdit / actionForm: rendered on the right of the form title, same row. */
@@ -239,12 +271,6 @@ export type ScreenNavSugar = {
   readonly order?: number;
 };
 
-// `nav`/`detailFor`/`description`/`agent` live directly on every variant (not only via this
-// union) so a screen typed as its own concrete kind — e.g. `const screen:
-// CustomScreenDefinition = {...}` in a module split out of `feature.ts` —
-// still accepts all four; a union-only intersection drops them the
-// moment a caller narrows to one member.
-//
 // `detailFor` applies to any screen kind because any kind can be the
 // detail view for an entity — including `custom`: in app repos, detail
 // screens are overwhelmingly custom screens today (projectionDetail

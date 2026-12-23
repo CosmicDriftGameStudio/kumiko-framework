@@ -159,7 +159,6 @@ const customerListScreen: EntityListScreenDefinition = {
       id: "forget",
       label: "shorts-demo:actions.forget",
       handler: FORGET_CUSTOMER,
-      payload: { pick: ["id"] },
       confirm: "shorts-demo:confirms.forget",
       confirmLabel: "shorts-demo:actions.forgetConfirm",
       style: "danger",

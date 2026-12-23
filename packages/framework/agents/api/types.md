@@ -5790,9 +5790,7 @@ type EditFieldPrefill =
     property: "displayName" | "email" | "id";
   }
 ;
-type EditFieldsSectionBase = EditSectionPresentation & {
-  id?: string; // Kebab-case tab id, used as the `?tab=` value.
-  visibleWhen?: Exclude<FieldCondition, boolean>; // projectionDetail only: shows the section (and its tab) only while the loaded record matches, same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`.
+type EditFieldsSectionBase = EditSectionShared & {
   kind?: "fields";
   title?: string; // Optional.
   description?: string; // Optional help text under the block heading (i18n key or raw string, like `title`) — makes a form usable without training instead of falling back to custom JSX for help text.
@@ -5817,9 +5815,11 @@ type EditSectionPresentation = { // Presentation options every section kind of a
   width?: "half" | "third" | "two-thirds"; // Needs `layout.sectionStyle: "cards"`.
   stackWithPrevious?: true; // Needs `layout.sectionStyle: "cards"` and a rendered section before it: from `lg` up the section stands in the same grid cell as the section before it, under that card, instead of taking a cell of its own (e.g. a second card under a `"third"` card beside a `"two-thirds"` one).
 };
-type EditWriteFormShared = EditSectionPresentation & {
+type EditSectionShared = EditSectionPresentation & {
   id?: string; // Kebab-case tab id, used as the `?tab=` value.
   visibleWhen?: Exclude<FieldCondition, boolean>; // projectionDetail only: shows the section (and its tab) only while the loaded record matches, same `{ field, eq | ne | in | notIn }` syntax as a field's `visibleWhen`.
+};
+type EditWriteFormShared = EditSectionShared & {
   kind: "writeForm";
   title?: string;
   description?: string;
@@ -5841,6 +5841,32 @@ type EntityWriteExcludedFields = {
 ## packages/types/src/screen-entity-list.ts
 
 ```ts
+type ActionConfirm<TText, TTyped> = {
+  confirm?: TText; // i18n key of the confirm dialog text; the action then asks before it runs.
+  typeToConfirm?: TTyped; // The confirm dialog also asks to type a value; confirming stays locked until the input matches exactly.
+  confirmLabel?: string; // i18n key of the confirm button; default `label`.
+  confirmTitle?: TText; // i18n key of the dialog heading; default `label`.
+};
+type ActionFace = { // The parts every action shares, whatever it does and wherever it sits.
+  id: string; // Stable id, kebab-case, unique within the action set.
+  icon?: IconKey; // Overrides the id-derived default icon (see ACTION_ICON_BY_ID; a download falls back to `download`).
+  intent?: ActionIntent; // Kind of the action for native shells; the web ignores it.
+};
+type ActionStyle = {
+  style?: "primary" | "secondary" | "danger"; // "danger" forces a confirm dialog on an action that acts at once (writeHandler, clientAction).
+};
+type DownloadSource = {
+  kind: "download";
+  query: string; // Qualified name of a query that returns `{ fileName: string; url: string }`; the browser downloads the url (http(s) or a same-origin path).
+};
+type DrawerTarget = {
+  kind: "drawer";
+  screen: string; // Short, unqualified id of an `actionForm` screen in the same feature; a record action may also name a `projectionDetail`, which opens the clicked row's record (its `id` is the record id, `params` is not needed).
+  title?: string; // Drawer heading (i18n key) instead of `label`.
+  subtitle?: string; // Line under the heading (i18n key or a bare `{name}` template), resolved like `title`.
+  headingFields?: string[]; // Record fields that only feed `{name}` placeholders; never prefilled into the form or sent.
+  width?: "wide" | "popup"; // `"wide"` opens a broad panel (up to 1280px) instead of the standard width; `"popup"` fills the viewport minus a 24px margin.
+};
 type EntityListFacetExtraOption = { // An extra choice on a facet next to the field's own options: a named bundle of values ("Running" = several statuses) or "no filter" (`values: []`, e.g. "All").
   id: string;
   label: string; // i18n key.
@@ -5852,25 +5878,44 @@ type EntityListTrash = Readonly<Record<string, never>>;
 const LIST_BADGE_TONES: ["positive", "warn", "negative", "neutral", "info", "violet"]; // `info` is blue and `violet` is violet; both come from the theme's status tokens.
 type ListBadgeTone = (typeof LIST_BADGE_TONES)[number];
 type ListColumnDisplay = "bar" | "badge" | "datetime" | "button";
+type ListHeaderAction = ActionFace & { // An action above a list.
+  label: string;
+  visibleWhen?: DashboardPanelVisibility; // Shown only while the query's `field` equals `eq` (live, empty payload).
+  disabled?: true | DashboardPanelVisibility; // Shown but not clickable.
+  disabledReason?: string; // i18n key of the sentence that says why the action is disabled; shown as tooltip.
+};
 type ListPaginationMode = "pages" | "infinite" | false;
-type RowActionNavigateBase = {
+type Pressable = {
+  active?: RowActionActive; // Pressed look for an inline button while the row matches; keeps its full colour when also disabled.
+};
+type RecordAction = ActionFace & { // An action bound to a record: a clicked row, or the shown record for header, section and banner actions.
+  label: string | RowI18nRef; // Display text (i18n key).
+  visible?: FieldCondition;
+  disabled?: FieldCondition; // Shown but not clickable while the condition holds.
+  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint.
+  showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
+  display?: RowActionDisplay; // Inline render form in the row-action column, see `RowActionDisplay`.
+};
+type RecordPayload = {
+  payload?: RowFieldExtractor; // Picked from the record.
+};
+type RecordPrefill = {
+  params?: RowFieldExtractor; // Values picked from the record that prefill the target form (URL search params on navigate).
+};
+type RowActionNavigateBase = Omit<RecordAction, "icon"> & ActionStyle & RowClickTarget & RecordPrefill & {
   kind: "navigate";
-  id: string;
-  label: string | RowI18nRef; // Display text (i18n key); a `RowI18nRef` only on record and banner actions.
-  entityId?: string; // Field name whose value is embedded as entityId in the URL path (`/<workspace>/<screen>/<entityId>`).
-  params?: RowFieldExtractor; // Declarative URL search params extracted from the clicked row.
+  icon?: IconKey | false; // Like every action icon; `false` draws none, not even the id-derived default.
+  entityId?: string; // Field whose value becomes the entityId in the URL path (`/<workspace>/<screen>/<entityId>`); entityEdit reads the id only from the path.
   filter?: { field: string; label?: string; labelField?: string; } & ({ value: string; valueField?: never; } | { valueField: string; value?: never; }); // Opens the target list screen with one facet already selected (visible and removable there): `field` is a facet or `param` facet of the target screen; the value is fixed (`value`) or read from the row (`valueField`).
   tab?: string; // Section id of the tab to activate on the target projectionDetail (layout.mode "tabs"); merged into the navigate search params next to returnTo.
   optional?: boolean; // The target screen may belong to a feature that is not mounted: boot does not reject a missing `screen` target, and the action is dropped from the schema the client gets.
-  visible?: FieldCondition; // Conditional visibility per row.
-  disabled?: FieldCondition; // Shown but not clickable while the condition holds.
-  disabledReason?: string | RowI18nRef; // i18n key of the sentence that says why the action is disabled; shown as tooltip and hint while `disabled` holds.
-  showOnTabs?: string[]; // projectionDetail header action only: shown while one of these tab (section) ids is active.
-  style?: "primary" | "secondary" | "danger"; // Visual style only — unlike the writeHandler variants, "danger" does not force a confirm dialog here: the target form is the confirmation.
-  rowClick?: boolean; // When true, a click on the whole row (not just the action menu) triggers this navigate action.
+};
+type RowClickTarget = { // An action that opens a record; only these may claim the row click, a click must not trigger an unconfirmed write.
+  rowClick?: boolean; // A click on the whole row triggers this action.
   inMenu?: boolean; // `false` keeps this action out of the row menu and action column in every row action mode, so a `rowClick` action does not leave a "..." column behind; the row click still runs it.
-  icon?: IconKey | false; // Overrides the id-based default icon (see ACTION_ICON_BY_ID in kumiko-renderer) — closed IconKey vocabulary into the ICONS registry (renderer/web), analogous to EditFieldSpec.icon.
-  display?: RowActionDisplay; // Inline render form in the row-action column — see `RowActionDisplay`.
+};
+type SafeActionStyle = { // A download destroys nothing, so there is no danger form.
+  style?: "primary" | "secondary";
 };
 type ScreenFilter = {
   field: string;
@@ -6016,6 +6061,20 @@ type NumberFormatOptions = {
   grouping?: boolean;
   minimumFractionDigits?: number; // Intl `minimumFractionDigits` / `maximumFractionDigits` (integers 0..20, min <= max).
   maximumFractionDigits?: number;
+};
+type ScreenFillHeight = {
+  fillHeight?: boolean; // Default true: the screen fills the shell content height, its body scrolls inside and the pager / action bar stays pinned.
+};
+type ScreenFrame = {
+  id: string;
+  nav?: ScreenNavSugar;
+  detailFor?: string;
+  description?: string;
+  agent?: AgentScreenHints;
+  dormant?: boolean; // Screen has no nav entry by design (opened via link, or navved by the app, e.g. a settings-area self-service screen); exempts it from the nav-area boot check.
+  visibleWhen?: ScreenVisibility; // UI-only gate, also on direct URL access; handlers still enforce access.
+  fallback?: ScreenFallback; // Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice).
+  access?: AccessRule;
 };
 type ScreenNavSugar = {
   label: string;

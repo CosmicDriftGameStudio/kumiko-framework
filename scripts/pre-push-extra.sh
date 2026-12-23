@@ -27,6 +27,7 @@ steps=(
   --step "changeset required" "BASE_REF=main bash scripts/changeset-required-check.sh"
   --step "changes-json guard (base=$MERGE_BASE)" "GITHUB_BASE_SHA=$MERGE_BASE bun scripts/guard-changes-json.ts"
   --step "test length" "bun scripts/guard-test-length.ts"
+  --step "new screen options" "bun scripts/guard-new-screen-options.ts"
   --step "migration guide generated (CI parity)" "bun scripts/gen-migration-guide.ts && git diff --exit-code docs/reference/migration-guide.md"
 )
 

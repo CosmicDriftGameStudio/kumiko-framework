@@ -191,7 +191,6 @@ export const campaignListScreen: EntityListScreenDefinition = {
         icon: "check",
         label: "vehicles.action.markPosted",
         handler: VEHICLES_WRITES.markPosted,
-        payload: { pick: ["id"] },
         visible: { field: "status", eq: "geplant" },
       },
     ],

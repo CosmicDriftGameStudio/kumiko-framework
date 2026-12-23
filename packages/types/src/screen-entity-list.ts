@@ -1,6 +1,5 @@
 import type { ActionIntent } from "./action-intent.ts";
 import type { FieldCondition } from "./fields.ts";
-import type { AccessRule, AgentScreenHints } from "./handlers.ts";
 import type {
   ListSortDir,
   ListSortOption,
@@ -9,12 +8,17 @@ import type {
   NamedListFilterRef,
 } from "./named-list-filters.ts";
 import type { IconKey } from "./nav-icon.ts";
-import type { FieldRenderer, PlatformComponent, ScreenNavSugar, ScreenSlots } from "./screen.ts";
+import type {
+  FieldRenderer,
+  PlatformComponent,
+  ScreenFillHeight,
+  ScreenFrame,
+  ScreenSlots,
+} from "./screen.ts";
 import type { ActionFormRedirect } from "./screen-action-form.ts";
-import type { DashboardPanelVisibility, ScreenVisibility } from "./screen-dashboard.ts";
+import type { DashboardPanelVisibility } from "./screen-dashboard.ts";
 import type { ListEmptyStateSpec, PageHelpSpec } from "./screen-entity-edit.ts";
 import type { EntityListExpandableRow } from "./screen-expandable-row.ts";
-import type { ScreenFallback } from "./screen-fallback.ts";
 import type { ListBulkAction } from "./screen-list-bulk.ts";
 import type {
   ListColumnPin,
@@ -621,134 +625,117 @@ export type ListNotice = {
   };
 };
 
-export type EntityListScreenDefinition = {
-  readonly id: string;
-  readonly type: "entityList";
-  /** Default true: the screen fills the shell content height, its body scrolls
-   *  inside and the pager / action bar stays pinned. `false` restores page
-   *  scroll (table grows with its rows, pager below the last row, form footer
-   *  in the flow). */
-  readonly fillHeight?: boolean;
-  readonly nav?: ScreenNavSugar;
-  readonly detailFor?: string;
-  readonly description?: string;
-  /** Full-width note above the table. */
-  readonly notice?: ListNotice;
-  readonly agent?: AgentScreenHints;
-  /** Screen has no nav entry by design (opened via link or navved by the
-   *  app); exempts it from the nav-area boot check. */
-  readonly dormant?: boolean;
-  /** UI-only gate, also on direct URL access; handlers still enforce access. Unmet or failed renders `fallback`. */
-  readonly visibleWhen?: ScreenVisibility;
-  /** Same-feature short id or cross-feature QN `<feature>:screen:<id>` shown when `visibleWhen` is unmet (default: standard notice). */
-  readonly fallback?: ScreenFallback;
-  readonly entity: string;
-  /** Short screen id (same feature) the create button opens instead of the entity's default edit screen. */
-  readonly createScreen?: string;
-  /** Set by the role projection when `createScreen` is not reachable for the role: the renderer then shows no create button instead of falling back to the entity's edit screen. Not for app authors. */
-  readonly createUnavailable?: boolean;
-  /** `false` hides this list's "+ New" button (and the empty-state create CTA) while the entity's edit screen keeps its create branch for other entry points, e.g. a prefilled action. Default `true`. */
-  readonly allowCreate?: boolean;
-  /** `false` suppresses the auto-generated "Edit" row action; declared `rowActions` are unaffected. Default `true`. */
-  readonly allowEdit?: boolean;
-  readonly columns: readonly ListColumnSpec[];
-  /** Row field holding a SelectOptionTone; the row is toned like relatedList `rowTone`, other values leave it untoned. */
-  readonly rowToneField?: string;
-  /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
-  readonly mutedRowField?: string;
-  /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `trash: {}` is the opt-in. The view shows "permanently deleted after N days" with the tenant's soft-delete period (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces. */
-  readonly trash?: EntityListTrash;
-  /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
-  readonly rowDecoration?: ListRowDecoration;
-  // Row renderer (Desktop) — when omitted, renderer draws the default table
-  // from `columns`. Compact layouts draw cards from the column roles.
-  readonly rowRenderer?: PlatformComponent;
-  /** Per-row actions, rendered as an actions column on the right.
-   *  Adaptive (default, see `rowActionMode`): the primary action as a link,
-   *  the rest in the kebab menu; actions with an explicit `display` stay
-   *  inline. Array order is UI order. */
-  readonly rowActions?: readonly ListRowAction[];
-  /** Layout of the row-action column — see `RowActionMode`. */
-  readonly rowActionMode?: RowActionMode;
-  /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */
-  readonly bulkActions?: readonly ListBulkAction[];
-  /** Toolbar actions (list header). "Open Incident", "Schedule Maintenance"
-   *  etc. — next to "+ New" if present. Array order = UI order,
-   *  primary-style links. */
-  readonly toolbarActions?: readonly ToolbarAction[];
-  /** Expandable area under each row: a relatedList of the row's record
-   *  (parentId = the row's `id`). Rows get a toggle button; several rows can
-   *  be open at once. Its own row actions run against the sub-list rows, and
-   *  a successful write also reloads this list. */
-  readonly expandableRow?: EntityListExpandableRow;
-  /** Server-side filter, fixed on the screen — three buckets of the same
-   *  entity without custom pages (e.g. "Upcoming" / "Active" / "Past"
-   *  Maintenance). The user-side q search runs ON the filtered set on top.
-   *  The boot validator pins that the field exists in the entity. */
-  readonly filter?: ScreenFilter;
-  // Pagination mode (default "pages"). Determines the UI (pager vs scroll
-  // sentinel) and whether the server has to return `total`.
-  readonly pagination?: ListPaginationMode;
-  // Page size. Default 50 — a good compromise between "lots visible" and
-  // "DB responds quickly". Apps with expensive reads (joins, computed
-  // fields) go lower; power-user lists (e.g. internal analytics) go
-  // higher.
-  readonly pageSize?: number;
-  /** Opt-in table behaviour: remembered state, reset, column picker, density. */
-  readonly table?: ListTableOptions;
-  // Default sort on first mount. If the URL param `?sort=…` is set, that
-  // wins; otherwise RenderList uses this default. `field` must be
-  // sortable: true in the entity — the boot validator pins that.
-  readonly defaultSort?: ListSortSpec;
-  /** Choices of the "Sorted by" select in the toolbar (and the narrow-width sort control) instead of one entry per column; every field must be sortable. */
-  readonly sortOptions?: readonly ListSortOption[];
-  /** Initial facet selection, per filterable field: option values (string
-   *  facets) or a boolean. Applies only while the URL carries no value for
-   *  that field, so a link or the user's own choice wins; picking "no filter"
-   *  (an `extraOptions` entry with `values: []`, or clearing the facet) is
-   *  remembered in the URL and is not overridden again. */
-  readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
-  /** Per-facet display options for the entity's `filterable` fields, keyed by
-   *  field name. `false` hides the facet's control (its filter stays usable
-   *  through `defaultFilters` and the URL). Fields without an entry keep the
-   *  default dropdown. */
-  readonly facets?: Readonly<Record<string, EntityListFacetConfig | false>>;
-  /** Named work-queue rules offered on this list: ids declared in `EntityDefinition.namedFilters`,
-   *  `label` an i18n key. Selected through the `<screenId>.filter` URL key; a dashboard stat's
-   *  `navigate.namedFilter` links here. While one is active `defaultFilters` are not applied. */
-  readonly namedFilters?: readonly NamedListFilterRef[];
-  /** Presentation of `namedFilters` in the toolbar; needs `namedFilters`. */
-  readonly namedFilterFacet?: NamedFilterFacetOptions;
-  /** Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected. The user switches to another chip; the default itself cannot be switched off. While it applies, `defaultFilters` are not applied. */
-  readonly defaultNamedFilter?: string;
-  /** Replaces the default empty-list title/hint; the create button stays when the list can create. */
-  readonly emptyState?: ListEmptyStateSpec;
-  /** i18n key for the primary create button label (default `kumiko.actions.create`). */
-  readonly createLabel?: string;
-  /** Icon of the create button, default "plus". */
-  readonly createIcon?: IconKey;
-  /** `CapSpec.id` of a `cap-overview` cap this list's create counts against. While its usage has reached its limit, the create button is disabled and says "Limit reached" instead of opening a form that only fails on save; the start page's create menu disables the entry the same way. Fits only a cap without tolerance (a hard slot count or a hard own count): with `burstable`, `storage` or `egress` the server still accepts writes over the limit. A cap with `showLimit: false` never locks: `caps:usage` sends no limit for it. Without `usageVisibleTo` on `createCapOverviewFeature` only admin roles may read the usage, so the button stays enabled for other members. Without `cap-overview`, or while the usage is unknown, the button stays enabled and the server still rejects. */
-  readonly createCap?: string;
-  /** Emphasis of the create button next to the list header, default "primary". "secondary" lets another header action (a toolbar action with `style: "primary"`) be the main button while create stays reachable. */
-  readonly createVariant?: "primary" | "secondary";
-  /** "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header. Default "header". Needs a create button (no `allowCreate: false`). */
-  readonly createPlacement?: "header" | "toolbar";
-  /** From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable. */
-  readonly toolbarSort?: true;
-  /** "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged. */
-  readonly narrowFacets?: ListNarrowFacets;
-  /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
-  readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
-  /** General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections. */
-  readonly pageHelp?: PageHelpSpec;
-  /** i18n key of the plural noun for the list size in the phone sort line (`{count}` pluralised). Default `<feature>:entity:<entity>:noun`. */
-  readonly itemNounKey?: string;
-  /** i18n key for the search field placeholder (default `kumiko.list.search-placeholder`). */
-  readonly searchPlaceholder?: string;
-  // Search toolbar in the UI on/off. Server search ALWAYS goes through the
-  // SearchAdapter (Meilisearch) — no DB-ILIKE drift. Default true if the
-  // entity has searchable fields, otherwise false.
-  readonly searchable?: boolean;
-  readonly slots?: ScreenSlots;
-  readonly access?: AccessRule;
-};
+export type EntityListScreenDefinition = ScreenFrame &
+  ScreenFillHeight & {
+    readonly type: "entityList";
+    /** Full-width note above the table. */
+    readonly notice?: ListNotice;
+    readonly entity: string;
+    /** Short screen id (same feature) the create button opens instead of the entity's default edit screen. */
+    readonly createScreen?: string;
+    /** Set by the role projection when `createScreen` is not reachable for the role: the renderer then shows no create button instead of falling back to the entity's edit screen. Not for app authors. */
+    readonly createUnavailable?: boolean;
+    /** `false` hides this list's "+ New" button (and the empty-state create CTA) while the entity's edit screen keeps its create branch for other entry points, e.g. a prefilled action. Default `true`. */
+    readonly allowCreate?: boolean;
+    /** `false` suppresses the auto-generated "Edit" row action; declared `rowActions` are unaffected. Default `true`. */
+    readonly allowEdit?: boolean;
+    readonly columns: readonly ListColumnSpec[];
+    /** Row field holding a SelectOptionTone; the row is toned like relatedList `rowTone`, other values leave it untoned. */
+    readonly rowToneField?: string;
+    /** Row field (boolean): a row with a true value is drawn entirely in the muted text colour. */
+    readonly mutedRowField?: string;
+    /** Adds a "Trash" toggle to the filter row: it lists only the soft-deleted rows, each with a restore action. The entity needs `softDelete` and a restore handler. `trash: {}` is the opt-in. The view shows "permanently deleted after N days" with the tenant's soft-delete period (`soft-delete:config:grace-days`, default 30), which the framework's cleanup job enforces. */
+    readonly trash?: EntityListTrash;
+    /** Computed row fields from an app query, readable by `rowToneField`, column `hint`, `linkScreenField`/`linkParamsField` and rowAction `visible`/`params`/`payload`; a column may name a decoration field. */
+    readonly rowDecoration?: ListRowDecoration;
+    // Row renderer (Desktop) — when omitted, renderer draws the default table
+    // from `columns`. Compact layouts draw cards from the column roles.
+    readonly rowRenderer?: PlatformComponent;
+    /** Per-row actions, rendered as an actions column on the right.
+     *  Adaptive (default, see `rowActionMode`): the primary action as a link,
+     *  the rest in the kebab menu; actions with an explicit `display` stay
+     *  inline. Array order is UI order. */
+    readonly rowActions?: readonly ListRowAction[];
+    /** Layout of the row-action column — see `RowActionMode`. */
+    readonly rowActionMode?: RowActionMode;
+    /** Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action. Adds a checkbox column and a selection bar; without it the list has no checkboxes. */
+    readonly bulkActions?: readonly ListBulkAction[];
+    /** Toolbar actions (list header). "Open Incident", "Schedule Maintenance"
+     *  etc. — next to "+ New" if present. Array order = UI order,
+     *  primary-style links. */
+    readonly toolbarActions?: readonly ToolbarAction[];
+    /** Expandable area under each row: a relatedList of the row's record
+     *  (parentId = the row's `id`). Rows get a toggle button; several rows can
+     *  be open at once. Its own row actions run against the sub-list rows, and
+     *  a successful write also reloads this list. */
+    readonly expandableRow?: EntityListExpandableRow;
+    /** Server-side filter, fixed on the screen — three buckets of the same
+     *  entity without custom pages (e.g. "Upcoming" / "Active" / "Past"
+     *  Maintenance). The user-side q search runs ON the filtered set on top.
+     *  The boot validator pins that the field exists in the entity. */
+    readonly filter?: ScreenFilter;
+    // Pagination mode (default "pages"). Determines the UI (pager vs scroll
+    // sentinel) and whether the server has to return `total`.
+    readonly pagination?: ListPaginationMode;
+    // Page size. Default 50 — a good compromise between "lots visible" and
+    // "DB responds quickly". Apps with expensive reads (joins, computed
+    // fields) go lower; power-user lists (e.g. internal analytics) go
+    // higher.
+    readonly pageSize?: number;
+    /** Opt-in table behaviour: remembered state, reset, column picker, density. */
+    readonly table?: ListTableOptions;
+    // Default sort on first mount. If the URL param `?sort=…` is set, that
+    // wins; otherwise RenderList uses this default. `field` must be
+    // sortable: true in the entity — the boot validator pins that.
+    readonly defaultSort?: ListSortSpec;
+    /** Choices of the "Sorted by" select in the toolbar (and the narrow-width sort control) instead of one entry per column; every field must be sortable. */
+    readonly sortOptions?: readonly ListSortOption[];
+    /** Initial facet selection, per filterable field: option values (string
+     *  facets) or a boolean. Applies only while the URL carries no value for
+     *  that field, so a link or the user's own choice wins; picking "no filter"
+     *  (an `extraOptions` entry with `values: []`, or clearing the facet) is
+     *  remembered in the URL and is not overridden again. */
+    readonly defaultFilters?: Readonly<Record<string, readonly string[] | boolean>>;
+    /** Per-facet display options for the entity's `filterable` fields, keyed by
+     *  field name. `false` hides the facet's control (its filter stays usable
+     *  through `defaultFilters` and the URL). Fields without an entry keep the
+     *  default dropdown. */
+    readonly facets?: Readonly<Record<string, EntityListFacetConfig | false>>;
+    /** Named work-queue rules offered on this list: ids declared in `EntityDefinition.namedFilters`,
+     *  `label` an i18n key. Selected through the `<screenId>.filter` URL key; a dashboard stat's
+     *  `navigate.namedFilter` links here. While one is active `defaultFilters` are not applied. */
+    readonly namedFilters?: readonly NamedListFilterRef[];
+    /** Presentation of `namedFilters` in the toolbar; needs `namedFilters`. */
+    readonly namedFilterFacet?: NamedFilterFacetOptions;
+    /** Id from `namedFilters` that is active while the URL names none, so the list opens filtered and its chip shows as selected. The user switches to another chip; the default itself cannot be switched off. While it applies, `defaultFilters` are not applied. */
+    readonly defaultNamedFilter?: string;
+    /** Replaces the default empty-list title/hint; the create button stays when the list can create. */
+    readonly emptyState?: ListEmptyStateSpec;
+    /** i18n key for the primary create button label (default `kumiko.actions.create`). */
+    readonly createLabel?: string;
+    /** Icon of the create button, default "plus". */
+    readonly createIcon?: IconKey;
+    /** `CapSpec.id` of a `cap-overview` cap this list's create counts against. While its usage has reached its limit, the create button is disabled and says "Limit reached" instead of opening a form that only fails on save; the start page's create menu disables the entry the same way. Fits only a cap without tolerance (a hard slot count or a hard own count): with `burstable`, `storage` or `egress` the server still accepts writes over the limit. A cap with `showLimit: false` never locks: `caps:usage` sends no limit for it. Without `usageVisibleTo` on `createCapOverviewFeature` only admin roles may read the usage, so the button stays enabled for other members. Without `cap-overview`, or while the usage is unknown, the button stays enabled and the server still rejects. */
+    readonly createCap?: string;
+    /** Emphasis of the create button next to the list header, default "primary". "secondary" lets another header action (a toolbar action with `style: "primary"`) be the main button while create stays reachable. */
+    readonly createVariant?: "primary" | "secondary";
+    /** "toolbar": from `md` up (below md the compact header keeps its "+") the create button ends the filter row instead of standing in the header. Default "header". Needs a create button (no `allowCreate: false`). */
+    readonly createPlacement?: "header" | "toolbar";
+    /** From `sm` up, a "Sorted by" select in the filter row (same options as the narrow sort control); column headers stay sortable. */
+    readonly toolbarSort?: true;
+    /** "pills": below `sm` the select facets render as rounded pill triggers with a stronger border; from `sm` up unchanged. */
+    readonly narrowFacets?: ListNarrowFacets;
+    /** "toolbar": from `md` up the `toolbarActions` end the filter row, after the "Sorted by" select and the create button, instead of standing in the page header. Below `md` they stay in the header. Default "header": only `style: "primary"` actions without confirm stand in the page header. Set "header" explicitly and every action without confirm stands there, with its own style. Needs `toolbarActions`. */
+    readonly toolbarActionsPlacement?: ListToolbarActionsPlacement;
+    /** General help of the page: a button labelled "Explanations" (icon only below `sm`) in the shell header opens a drawer with the sections. */
+    readonly pageHelp?: PageHelpSpec;
+    /** i18n key of the plural noun for the list size in the phone sort line (`{count}` pluralised). Default `<feature>:entity:<entity>:noun`. */
+    readonly itemNounKey?: string;
+    /** i18n key for the search field placeholder (default `kumiko.list.search-placeholder`). */
+    readonly searchPlaceholder?: string;
+    // Search toolbar in the UI on/off. Server search ALWAYS goes through the
+    // SearchAdapter (Meilisearch) — no DB-ILIKE drift. Default true if the
+    // entity has searchable fields, otherwise false.
+    readonly searchable?: boolean;
+    readonly slots?: ScreenSlots;
+  };
