@@ -18,32 +18,43 @@ import { ToastActionNotifier } from "../app/toast-action-notifier.tsx";
 import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
 import { ShellHeader } from "../layout/shell-header.tsx";
 import { ToastProvider } from "../primitives/toast.tsx";
-import {
-  createMockDispatcher,
-  render,
-  renderWithSidebar,
-  screen,
-  waitFor,
-  within,
-} from "./test-utils.tsx";
+import * as testUtils from "./test-utils.tsx";
 
+const { createMockDispatcher, render, renderWithSidebar, screen, waitFor, within } = testUtils;
 const FEATURE = "plan";
 const YEAR = new Date().getFullYear();
+const on = (monthDay: string) => `${YEAR}-${monthDay}`;
+const WHOLE_YEAR = { from: on("01-01"), to: on("12-31") };
+const INVALID = "This lane answered in an unexpected shape.";
 
 function BrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
   const nav = useBrowserNavApi({ hasWorkspaces: false });
   return <NavProvider value={nav}>{children}</NavProvider>;
 }
 
+const seasonsLane = { id: "seasons", label: "Seasons", query: "plan:query:seasons" };
+const eventsLane = { id: "events", label: "Events", query: "plan:query:events" };
 const definition: TimelineScreenDefinition = {
   id: "schedule",
   type: "timeline",
   defaultView: "year",
-  lanes: [
-    { id: "seasons", label: "Seasons", query: "plan:query:seasons" },
-    { id: "events", label: "Events", query: "plan:query:events" },
-  ],
+  lanes: [seasonsLane, eventsLane],
 };
+const quarterView: TimelineScreenDefinition = { ...definition, defaultView: "quarter" };
+const marketFilter = {
+  payloadKey: "market",
+  label: "Market",
+  options: [{ value: "de", label: "Germany" }],
+};
+const gapsStat = {
+  kind: "stat" as const,
+  id: "gaps",
+  label: "Gaps",
+  query: "plan:query:gaps",
+  valueField: "count",
+};
+const gapsPanel = { kind: "stat-group" as const, id: "kpis", stats: [gapsStat] };
+const gapsAnswer = { "plan:query:gaps": { count: "42" } };
 
 type Row = {
   id: string;
@@ -57,9 +68,21 @@ type Row = {
   params?: Record<string, string>;
   clientAction?: { action: string; payload?: Record<string, unknown> };
 };
+type RowExtra = Partial<Omit<Row, "id" | "start" | "title">>;
+
+const flag = (id: string, start: string, title: string, extra: RowExtra = {}): Row => ({
+  id,
+  start: on(start),
+  title,
+  kind: "flag",
+  ...extra,
+});
+const bar = (id: string, start: string, end: string, title: string, extra: RowExtra = {}): Row =>
+  flag(id, start, title, { end: on(end), kind: "bar", ...extra });
+const events = (...rows: Row[]) => ({ "plan:query:events": rows });
 
 function renderTimeline(
-  rowsByQuery: Readonly<Record<string, readonly Row[]>>,
+  rowsByQuery: Readonly<Record<string, readonly Row[]>> = {},
   screenDefinition: TimelineScreenDefinition = definition,
   options: {
     readonly answers?: Readonly<Record<string, unknown>>;
@@ -71,25 +94,20 @@ function renderTimeline(
     /** Renders below the app shell page-header slot like the real app. */
     readonly shell?: boolean;
   } = {},
-): {
-  readonly payloads: Record<string, unknown>[];
-  readonly payloadsByQuery: Map<string, unknown>;
-} {
+) {
   const payloads: Record<string, unknown>[] = [];
   const payloadsByQuery = new Map<string, unknown>();
   const dispatcher = createMockDispatcher({
     query: async (type: string, payload: unknown) => {
-      payloads.push(isRecord(payload) ? payload : {});
+      const record = isRecord(payload) ? payload : {};
+      payloads.push(record);
       payloadsByQuery.set(type, payload);
-      if (options.pendingQueries?.includes(type)) return new Promise<never>(() => {});
-      if (options.pendingWhen?.(type, isRecord(payload) ? payload : {})) {
+      if (options.pendingQueries?.includes(type) || options.pendingWhen?.(type, record)) {
         return new Promise<never>(() => {});
       }
       if (options.failingQueries?.includes(type)) {
-        return {
-          isSuccess: false,
-          error: { code: "BOOM", httpStatus: 500, i18nKey: "errors.boom", message: "boom" },
-        };
+        const error = { code: "BOOM", httpStatus: 500, i18nKey: "errors.boom", message: "boom" };
+        return { isSuccess: false, error };
       }
       const answer = options.answers?.[type];
       return { isSuccess: true, data: answer ?? { rows: rowsByQuery[type] ?? [] } };
@@ -125,28 +143,57 @@ function renderTimeline(
   return { payloads, payloadsByQuery };
 }
 
+const okHandler = () =>
+  mock(async (_payload: Readonly<Record<string, unknown>>) => ({ ok: true as const }));
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const findButton = (name: string) => screen.findByRole("button", { name });
+const region = (name: string) => screen.queryByRole("region", { name });
+const findRegion = (name: string) => screen.findByRole("region", { name });
+const disabled = (element: HTMLElement) => element.hasAttribute("disabled");
+const pressed = (element: HTMLElement) => element.getAttribute("aria-pressed");
+const labelSide = (element: HTMLElement) => element.getAttribute("data-label");
+const rowOf = (title: string) => screen.getByTitle(title).parentElement;
+const location = () => decodeURIComponent(window.location.pathname + window.location.search);
+const twoRequests = (payloads: readonly unknown[]) =>
+  waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
+
+function useLaidOutTrack(): void {
+  const originalObserver = globalThis.ResizeObserver;
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  beforeEach(() => {
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element): void {
+        const entry = { target, contentRect: { width: 1000 } } as ResizeObserverEntry;
+        this.callback([entry], this as unknown as ResizeObserver);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+    HTMLCanvasElement.prototype.getContext = (() => ({
+      font: "",
+      measureText: (text: string) => ({ width: text.length * 6 }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = originalObserver;
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+  });
+}
+
 describe("timeline screen", () => {
   test("overlapping entries of one lane get a second row", async () => {
-    renderTimeline({
-      "plan:query:seasons": [
-        { id: "a", start: `${YEAR}-02-01`, end: `${YEAR}-04-30`, title: "A", kind: "bar" },
-        { id: "b", start: `${YEAR}-03-01`, end: `${YEAR}-05-31`, title: "B", kind: "bar" },
-      ],
-    });
+    const overlapping = [bar("a", "02-01", "04-30", "A"), bar("b", "03-01", "05-31", "B")];
+    renderTimeline({ "plan:query:seasons": overlapping });
     await screen.findByTitle("A");
-    const rowOfA = screen.getByTitle("A").parentElement;
-    expect(rowOfA).not.toBe(screen.getByTitle("B").parentElement);
+    expect(rowOf("A")).not.toBe(rowOf("B"));
   });
 
   test("two entries with the same id both show, without a duplicate key warning", async () => {
     const errors = spyOn(console, "error").mockImplementation(() => {});
     try {
-      renderTimeline({
-        "plan:query:seasons": [
-          { id: "dup", start: `${YEAR}-02-01`, end: `${YEAR}-02-10`, title: "First", kind: "bar" },
-          { id: "dup", start: `${YEAR}-02-01`, end: `${YEAR}-02-10`, title: "Second", kind: "bar" },
-        ],
-      });
+      const twins = ["First", "Second"].map((title) => bar("dup", "02-01", "02-10", title));
+      renderTimeline({ "plan:query:seasons": twins });
       await screen.findByText("First");
       await screen.findByText("Second");
       expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
@@ -158,101 +205,66 @@ describe("timeline screen", () => {
   test("a row that breaks the contract is dropped with a banner, the valid rows stay", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      renderTimeline({
-        "plan:query:seasons": [
-          { id: "ok", start: `${YEAR}-02-01`, end: `${YEAR}-02-10`, title: "Fine", kind: "bar" },
-          { id: "bad", start: "nope", title: "Broken", kind: "bar" },
-        ],
-      });
+      const broken: Row = { id: "bad", start: "nope", title: "Broken", kind: "bar" };
+      renderTimeline({ "plan:query:seasons": [bar("ok", "02-01", "02-10", "Fine"), broken] });
       await screen.findByText("Fine");
       expect(screen.queryByText("Broken")).toBeNull();
-      const banner = await screen.findByText("This lane answered in an unexpected shape.");
-      expect(banner.textContent).toBe("This lane answered in an unexpected shape.");
+      expect((await screen.findByText(INVALID)).textContent).toBe(INVALID);
     } finally {
       warn.mockRestore();
     }
   });
 
+  test("a lane answer that breaks the contract shows the invalid banner", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const broken = { rows: [{ broken: true }] };
+    const answers = { "plan:query:seasons": broken, "plan:query:events": broken };
+    renderTimeline({}, definition, { answers });
+    expect(await screen.findAllByText(INVALID)).toHaveLength(definition.lanes.length);
+    warn.mockRestore();
+  });
+
   test("the year view shows twelve month columns and does not scroll sideways", async () => {
-    renderTimeline({});
-    const monthLabels = Array.from({ length: 12 }, (_, month) =>
-      new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" }).format(
-        Date.UTC(YEAR, month, 1),
-      ),
-    );
-    for (const label of monthLabels) await screen.findByText(label);
+    renderTimeline();
+    const format = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" });
+    for (let month = 0; month < 12; month++) {
+      await screen.findByText(format.format(Date.UTC(YEAR, month, 1)));
+    }
     expect(document.body.innerHTML).not.toContain("overflow-x");
   });
 
   test("a lane query receives the visible window as ISO dates", async () => {
-    const { payloads } = renderTimeline({});
-    await waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
-    expect(payloads[0]).toMatchObject({ from: `${YEAR}-01-01`, to: `${YEAR}-12-31` });
+    const { payloads } = renderTimeline();
+    await twoRequests(payloads);
+    expect(payloads[0]).toMatchObject(WHOLE_YEAR);
   });
 
   test("clicking an entry with a screen navigates with its id", async () => {
-    renderTimeline({
-      "plan:query:events": [
-        {
-          id: "ev-7",
-          start: `${YEAR}-06-01`,
-          end: `${YEAR}-06-20`,
-          title: "Gala",
-          kind: "bar",
-          screen: "event-detail",
-        },
-      ],
-    });
-    await userEvent.click(await screen.findByRole("button", { name: "Gala" }));
+    renderTimeline(events(bar("ev-7", "06-01", "06-20", "Gala", { screen: "event-detail" })));
+    await userEvent.click(await findButton("Gala"));
     expect(window.location.pathname + window.location.search).toContain("event-detail");
-    expect(decodeURIComponent(window.location.search + window.location.pathname)).toContain("ev-7");
+    expect(location()).toContain("ev-7");
   });
 
-  test("a bar opens its screen with its own entityId and params, not the composite row id", async () => {
-    renderTimeline({
-      "plan:query:events": [
-        {
-          id: "staffel:ev-9",
-          start: `${YEAR}-06-01`,
-          end: `${YEAR}-06-20`,
-          title: "Finale",
-          kind: "bar",
-          screen: "event-detail",
-          entityId: "ev-9",
-          params: { tab: "episodes" },
-        },
-      ],
-    });
-    await userEvent.click(await screen.findByRole("button", { name: "Finale" }));
-    const location = decodeURIComponent(window.location.pathname + window.location.search);
-    expect(location).toContain("event-detail");
-    expect(location).toContain("ev-9");
-    expect(location).not.toContain("staffel:");
+  test("a bar opens its screen with its own entityId and params, not the row id", async () => {
+    const target = { screen: "event-detail", entityId: "ev-9", params: { tab: "episodes" } };
+    renderTimeline(events(bar("staffel:ev-9", "06-01", "06-20", "Finale", target)));
+    await userEvent.click(await findButton("Finale"));
+    expect(location()).toContain("event-detail");
+    expect(location()).toContain("ev-9");
+    expect(location()).not.toContain("staffel:");
     expect(new URLSearchParams(window.location.search).get("tab")).toBe("episodes");
   });
 
   test("a gap with a clientAction runs it with its payload and shows no toast", async () => {
-    const handler = mock(async (_payload: Readonly<Record<string, unknown>>) => ({
-      ok: true as const,
-    }));
-    renderTimeline(
-      {
-        "plan:query:events": [
-          {
-            id: "gap-1",
-            start: `${YEAR}-06-01`,
-            end: `${YEAR}-06-20`,
-            title: "Free slot",
-            kind: "gap",
-            screen: "event-detail",
-            clientAction: { action: "plan:suggest", payload: { day: "x" } },
-          },
-        ],
-      },
-      definition,
-      { clientActions: { "plan:suggest": handler } },
-    );
-    await userEvent.click(await screen.findByRole("button", { name: "Free slot" }));
+    const handler = okHandler();
+    const gap = bar("gap-1", "06-01", "06-20", "Free slot", {
+      kind: "gap",
+      screen: "event-detail",
+      clientAction: { action: "plan:suggest", payload: { day: "x" } },
+    });
+    renderTimeline(events(gap), definition, { clientActions: { "plan:suggest": handler } });
+    await userEvent.click(await findButton("Free slot"));
     await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
     expect(handler.mock.calls[0]?.[0]).toEqual({ day: "x" });
     expect(screen.queryByRole("status")).toBeNull();
@@ -260,206 +272,107 @@ describe("timeline screen", () => {
   });
 
   test("a gap without a target is not a button", async () => {
-    renderTimeline({
-      "plan:query:events": [
-        {
-          id: "gap-2",
-          start: `${YEAR}-06-01`,
-          end: `${YEAR}-06-20`,
-          title: "Idle",
-          kind: "gap",
-        },
-      ],
-    });
+    renderTimeline(events(bar("gap-2", "06-01", "06-20", "Idle", { kind: "gap" })));
     await screen.findByTitle("Idle");
     expect(screen.queryByRole("button", { name: "Idle" })).toBeNull();
   });
 
-  test("picking a filter option adds its payload key to the lane query and 'all' removes it", async () => {
-    const { payloads } = renderTimeline(
-      {},
-      {
-        ...definition,
-        filter: {
-          payloadKey: "market",
-          label: "Market",
-          options: [{ value: "de", label: "Germany" }],
-        },
-      },
-    );
-    const germany = await screen.findByRole("button", { name: "Germany" });
-    await waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
+  test("a filter option adds its payload key to the lane query, 'All' removes it", async () => {
+    const { payloads } = renderTimeline({}, { ...definition, filter: marketFilter });
+    const germany = await findButton("Germany");
+    await twoRequests(payloads);
     expect(payloads.every((payload) => !("market" in payload))).toBe(true);
-    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+    expect(pressed(button("All"))).toBe("true");
 
     await userEvent.click(germany);
     await waitFor(() => expect(payloads.at(-1)).toMatchObject({ market: "de" }));
-    expect(germany.getAttribute("aria-pressed")).toBe("true");
+    expect(pressed(germany)).toBe("true");
 
     const callsBeforeAll = payloads.length;
-    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.click(button("All"));
     await waitFor(() => expect(payloads.length).toBeGreaterThan(callsBeforeAll));
     expect("market" in (payloads.at(-1) ?? {})).toBe(false);
   });
 
   test("a filter with allLabel names its clearing chip with that label", async () => {
-    renderTimeline(
-      {},
-      {
-        ...definition,
-        filter: {
-          payloadKey: "market",
-          label: "Market",
-          allLabel: "All markets",
-          options: [{ value: "de", label: "Germany" }],
-        },
-      },
-    );
-    const allMarkets = await screen.findByRole("button", { name: "All markets" });
-    expect(allMarkets.getAttribute("aria-pressed")).toBe("true");
+    renderTimeline({}, { ...definition, filter: { ...marketFilter, allLabel: "All markets" } });
+    expect(pressed(await findButton("All markets"))).toBe("true");
     expect(screen.queryByRole("button", { name: "All" })).toBeNull();
-  });
-
-  test("a lane answer that breaks the contract shows the invalid banner", async () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: { rows: [{ broken: true }] } }),
-    });
-    const schema: FeatureSchema = { featureName: FEATURE, entities: {}, screens: [definition] };
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <TimelineBodyProvider value={WebTimelineBody}>
-            <KumikoScreen schema={schema} qn={`${FEATURE}:screen:${definition.id}`} />
-          </TimelineBodyProvider>
-        </DispatcherProvider>
-      </BrowserNav>,
-    );
-    const banners = await screen.findAllByText("This lane answered in an unexpected shape.");
-    expect(banners).toHaveLength(definition.lanes.length);
-    warn.mockRestore();
   });
 
   test("a panel shows its query value and the query got the window and the filter", async () => {
     const { payloadsByQuery } = renderTimeline(
       {},
-      {
-        ...definition,
-        filter: {
-          payloadKey: "market",
-          label: "Market",
-          options: [{ value: "de", label: "Germany" }],
-        },
-        panels: [
-          {
-            kind: "stat-group",
-            id: "kpis",
-            stats: [
-              {
-                kind: "stat",
-                id: "gaps",
-                label: "Gaps",
-                query: "plan:query:gaps",
-                valueField: "count",
-              },
-            ],
-          },
-        ],
-      },
-      { answers: { "plan:query:gaps": { count: "42" } } },
+      { ...definition, filter: marketFilter, panels: [gapsPanel] },
+      { answers: gapsAnswer },
     );
     await screen.findByText("42");
-    expect(payloadsByQuery.get("plan:query:gaps")).toMatchObject({
-      from: `${YEAR}-01-01`,
-      to: `${YEAR}-12-31`,
-    });
+    expect(payloadsByQuery.get("plan:query:gaps")).toMatchObject(WHOLE_YEAR);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Germany" }));
+    await userEvent.click(await findButton("Germany"));
     await waitFor(() =>
       expect(payloadsByQuery.get("plan:query:gaps")).toMatchObject({ market: "de" }),
     );
   });
 
-  test("an action button runs its clientAction with the payload picked from the actionsRecordQuery answer", async () => {
-    const handler = mock(async (_payload: Readonly<Record<string, unknown>>) => ({
-      ok: true as const,
-    }));
+  const suggestAction = {
+    kind: "clientAction" as const,
+    id: "suggest",
+    label: "Suggest",
+    action: "plan:suggest",
+    payload: { map: { prompt: "askPrompt" } },
+  };
+  const openPlanAction = {
+    kind: "navigate" as const,
+    id: "open-plan",
+    label: "Open plan",
+    screen: "plan-detail",
+  };
+  const publishAction = {
+    kind: "writeHandler" as const,
+    id: "publish",
+    label: "Publish",
+    handler: "plan:write:publish",
+    disabled: false,
+  };
+  const rowDependentActions: TimelineScreenDefinition = {
+    ...definition,
+    actionsRecordQuery: "plan:query:next-gap",
+    actions: [suggestAction, openPlanAction],
+  };
+
+  test("an action button runs its clientAction with the payload from actionsRecordQuery", async () => {
+    const handler = okHandler();
     const { payloadsByQuery } = renderTimeline(
       {},
-      {
-        ...definition,
-        actionsRecordQuery: "plan:query:next-gap",
-        actions: [
-          {
-            kind: "clientAction",
-            id: "suggest",
-            label: "Suggest",
-            action: "plan:suggest",
-            payload: { map: { prompt: "askPrompt" } },
-          },
-        ],
-      },
+      { ...rowDependentActions, actions: [suggestAction] },
       {
         answers: { "plan:query:next-gap": { askPrompt: "Fill 2027-03-01" } },
         clientActions: { "plan:suggest": handler },
       },
     );
-    const button = await screen.findByRole("button", { name: "Suggest" });
-    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
-    expect(payloadsByQuery.get("plan:query:next-gap")).toMatchObject({
-      from: `${YEAR}-01-01`,
-      to: `${YEAR}-12-31`,
-    });
-    await userEvent.click(button);
+    const suggest = await findButton("Suggest");
+    await waitFor(() => expect(disabled(suggest)).toBe(false));
+    expect(payloadsByQuery.get("plan:query:next-gap")).toMatchObject(WHOLE_YEAR);
+    await userEvent.click(suggest);
     await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
     expect(handler.mock.calls[0]?.[0]).toEqual({ prompt: "Fill 2027-03-01" });
   });
 
-  const rowDependentActions: TimelineScreenDefinition = {
-    ...definition,
-    actionsRecordQuery: "plan:query:next-gap",
-    actions: [
-      {
-        kind: "clientAction",
-        id: "suggest",
-        label: "Suggest",
-        action: "plan:suggest",
-        payload: { map: { prompt: "askPrompt" } },
-      },
-      { kind: "navigate", id: "open-plan", label: "Open plan", screen: "plan-detail" },
-    ],
-  };
-
-  const gatedWriteActions: TimelineScreenDefinition = {
-    ...definition,
-    actionsRecordQuery: "plan:query:next-gap",
-    actions: [
-      { kind: "navigate", id: "open-plan", label: "Open plan", screen: "plan-detail" },
-      {
-        kind: "writeHandler",
-        id: "publish",
-        label: "Publish",
-        handler: "plan:write:publish",
-        disabled: false,
-      },
-    ],
-  };
-
-  test("a writeHandler with a disabled condition is locked while the row loads", async () => {
-    renderTimeline({}, gatedWriteActions, { pendingQueries: ["plan:query:next-gap"] });
-    const publish = await screen.findByRole("button", { name: "Publish" });
-    expect(publish.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Open plan" }).hasAttribute("disabled")).toBe(false);
+  test.each([
+    ["a writeHandler with a disabled condition", [openPlanAction, publishAction], "Publish"],
+    ["an action that reads the row", [suggestAction, openPlanAction], "Suggest"],
+  ])("while the actions row loads, only %s is locked", async (_case, actions, locked) => {
+    renderTimeline(
+      {},
+      { ...rowDependentActions, actions },
+      { pendingQueries: ["plan:query:next-gap"] },
+    );
+    expect(disabled(await findButton(locked))).toBe(true);
+    expect(disabled(button("Open plan"))).toBe(false);
   });
 
-  test("while the actions row loads, only actions that read it are locked", async () => {
-    renderTimeline({}, rowDependentActions, { pendingQueries: ["plan:query:next-gap"] });
-    const suggest = await screen.findByRole("button", { name: "Suggest" });
-    expect(suggest.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Open plan" }).hasAttribute("disabled")).toBe(false);
-  });
-
-  test("after a window change the actions stay locked until the row of the new window arrives", async () => {
+  test("after a window change the actions stay locked until the new row arrives", async () => {
     let firstFrom: string | undefined;
     renderTimeline({}, rowDependentActions, {
       answers: { "plan:query:next-gap": { askPrompt: "Fill" } },
@@ -469,81 +382,61 @@ describe("timeline screen", () => {
         return payload["from"] !== firstFrom;
       },
     });
-    const suggest = await screen.findByRole("button", { name: "Suggest" });
-    await waitFor(() => expect(suggest.hasAttribute("disabled")).toBe(false));
+    const suggest = await findButton("Suggest");
+    await waitFor(() => expect(disabled(suggest)).toBe(false));
 
-    await userEvent.click(screen.getByRole("button", { name: /^Next/ }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Suggest" }).hasAttribute("disabled")).toBe(true),
-    );
+    await userEvent.click(button(/^Next/));
+    await waitFor(() => expect(disabled(button("Suggest"))).toBe(true));
   });
 
   test("when the actions row query fails, the navigate action stays clickable", async () => {
     renderTimeline({}, rowDependentActions, { failingQueries: ["plan:query:next-gap"] });
-    const open = await screen.findByRole("button", { name: "Open plan" });
-    await waitFor(() => expect(open.hasAttribute("disabled")).toBe(false));
+    const open = await findButton("Open plan");
+    await waitFor(() => expect(disabled(open)).toBe(false));
     await userEvent.click(open);
     expect(window.location.pathname + window.location.search).toContain("plan-detail");
   });
 
   test("a lane chip hides its lane and shows it again", async () => {
-    renderTimeline({});
-    await screen.findByRole("region", { name: "Events" });
-    await userEvent.click(screen.getByRole("button", { name: "Events" }));
-    expect(screen.queryByRole("region", { name: "Seasons" })).toBeNull();
+    renderTimeline();
+    await findRegion("Events");
+    await userEvent.click(button("Events"));
+    expect(region("Seasons")).toBeNull();
     screen.getByRole("region", { name: "Events" });
-    await userEvent.click(screen.getByRole("button", { name: "Seasons" }));
-    await screen.findByRole("region", { name: "Seasons" });
+    await userEvent.click(button("Seasons"));
+    await findRegion("Seasons");
     // Every lane shows again, which is the "All lanes" state: the next pick narrows once more.
-    expect(screen.getByRole("button", { name: "All lanes" }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Events" }));
-    expect(screen.queryByRole("region", { name: "Seasons" })).toBeNull();
+    expect(pressed(button("All lanes"))).toBe("true");
+    await userEvent.click(button("Events"));
+    expect(region("Seasons")).toBeNull();
   });
 
-  test("'All lanes' is the only pressed chip while every lane shows; picking a lane narrows to it and 'All lanes' resets", async () => {
-    renderTimeline({});
-    const all = await screen.findByRole("button", { name: "All lanes" });
-    const events = screen.getByRole("button", { name: "Events" });
-    const seasons = screen.getByRole("button", { name: "Seasons" });
-    expect(all.getAttribute("aria-pressed")).toBe("true");
-    expect(events.getAttribute("aria-pressed")).toBe("false");
-    expect(seasons.getAttribute("aria-pressed")).toBe("false");
+  test("'All lanes' is pressed while every lane shows, a lane pick narrows, it resets", async () => {
+    renderTimeline();
+    const all = await findButton("All lanes");
+    const chips = [all, button("Events"), button("Seasons")];
+    expect(chips.map(pressed)).toEqual(["true", "false", "false"]);
 
-    await userEvent.click(events);
-    expect(all.getAttribute("aria-pressed")).toBe("false");
-    expect(events.getAttribute("aria-pressed")).toBe("true");
-    expect(seasons.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(button("Events"));
+    expect(chips.map(pressed)).toEqual(["false", "true", "false"]);
 
     await userEvent.click(all);
-    await screen.findByRole("region", { name: "Seasons" });
-    expect(all.getAttribute("aria-pressed")).toBe("true");
-    expect(events.getAttribute("aria-pressed")).toBe("false");
+    await findRegion("Seasons");
+    expect(pressed(all)).toBe("true");
+    expect(pressed(button("Events"))).toBe("false");
   });
 
-  test("the shell header carries the navigation, the view switch and every action in one place", async () => {
-    renderTimeline(
-      {},
-      {
-        ...definition,
-        actions: [
-          { kind: "clientAction", id: "one", label: "One", action: "plan:one" },
-          { kind: "clientAction", id: "two", label: "Two", action: "plan:two" },
-          { kind: "clientAction", id: "three", label: "Three", action: "plan:three" },
-        ],
-      },
-      { shell: true },
-    );
+  test("the shell header carries navigation, view switch and every action in one place", async () => {
+    const actions = ["One", "Two", "Three"].map((label) => ({
+      kind: "clientAction" as const,
+      id: label.toLowerCase(),
+      label,
+      action: `plan:${label.toLowerCase()}`,
+    }));
+    renderTimeline({}, { ...definition, actions }, { shell: true });
     const header = await screen.findByRole("banner");
-    for (const name of [
-      `Previous ${YEAR - 1}`,
-      "Today",
-      `Next ${YEAR + 1}`,
-      "One",
-      "Two",
-      "Three",
-    ]) {
+    const navigation = [`Previous ${YEAR - 1}`, "Today", `Next ${YEAR + 1}`];
+    for (const name of [...navigation, "One", "Two", "Three"]) {
       await within(header).findByRole("button", { name });
     }
     within(header).getByRole("group", { name: "View" });
@@ -552,95 +445,81 @@ describe("timeline screen", () => {
     expect(body === null ? null : within(body).queryByRole("button", { name: "Today" })).toBeNull();
   });
 
-  test("the quarter is a rolling window: 17 weeks from the Monday before this week, stepped by 13 weeks", async () => {
-    const { payloads } = renderTimeline({}, { ...definition, defaultView: "quarter" });
-    await waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
+  const daysBetween = (fromMs: number, isoDate: string | undefined) =>
+    (Date.parse(`${isoDate}T00:00:00Z`) - fromMs) / 86_400_000;
+
+  test("the quarter rolls: 17 weeks from last week's Monday, stepped by 13 weeks", async () => {
+    const { payloads } = renderTimeline({}, quarterView);
+    await twoRequests(payloads);
     const first = payloads[0] as { from: string; to: string };
     const fromMs = Date.parse(`${first.from}T00:00:00Z`);
     expect(new Date(fromMs).getUTCDay()).toBe(1);
-    expect((Date.parse(`${first.to}T00:00:00Z`) - fromMs) / 86_400_000).toBe(17 * 7 - 1);
+    expect(daysBetween(fromMs, first.to)).toBe(17 * 7 - 1);
     await screen.findByText("Week");
 
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(button("Next"));
     await waitFor(() => {
       const last = payloads.at(-1) as { from: string };
-      expect((Date.parse(`${last.from}T00:00:00Z`) - fromMs) / 86_400_000).toBe(13 * 7);
+      expect(daysBetween(fromMs, last.from)).toBe(13 * 7);
     });
   });
 
   test("picking the active view again keeps the shown window", async () => {
-    const { payloads } = renderTimeline({}, { ...definition, defaultView: "quarter" });
-    await waitFor(() => expect(payloads.length).toBeGreaterThanOrEqual(2));
-    const first = payloads[0] as { from: string; to: string };
-    const quarterButton = await screen.findByRole("button", { name: "Quarter" });
+    const { payloads } = renderTimeline({}, quarterView);
+    await twoRequests(payloads);
+    const firstFrom = payloads[0]?.["from"];
+    const quarterButton = await findButton("Quarter");
     await userEvent.click(quarterButton);
     await userEvent.click(quarterButton);
-    expect(new Set(payloads.map((payload) => payload["from"]))).toEqual(new Set([first.from]));
+    expect(new Set(payloads.map((payload) => payload["from"]))).toEqual(new Set([firstFrom]));
   });
 
   test("the year view's arrows name the neighbouring years", async () => {
-    renderTimeline({});
-    const previous = await screen.findByRole("button", { name: `Previous ${YEAR - 1}` });
-    expect(previous.textContent).toBe(String(YEAR - 1));
-    expect(screen.getByRole("button", { name: `Next ${YEAR + 1}` }).textContent).toBe(
-      String(YEAR + 1),
-    );
+    renderTimeline();
+    expect((await findButton(`Previous ${YEAR - 1}`)).textContent).toBe(String(YEAR - 1));
+    expect(button(`Next ${YEAR + 1}`).textContent).toBe(String(YEAR + 1));
   });
 
-  test("two thin bars close together do not share a row, because each reserves room for its label", async () => {
-    renderTimeline({
-      "plan:query:events": [
-        { id: "a", start: `${YEAR}-06-01`, end: `${YEAR}-06-03`, title: "First", kind: "bar" },
-        { id: "b", start: `${YEAR}-06-10`, end: `${YEAR}-06-12`, title: "Second", kind: "bar" },
-        { id: "c", start: `${YEAR}-09-01`, end: `${YEAR}-09-03`, title: "Third", kind: "bar" },
-      ],
-    });
-    const first = await screen.findByTitle("First");
-    expect(first.parentElement).not.toBe(screen.getByTitle("Second").parentElement);
-    expect(first.parentElement).toBe(screen.getByTitle("Third").parentElement);
+  test("two thin bars close together do not share a row, each reserves its label room", async () => {
+    renderTimeline(
+      events(
+        bar("a", "06-01", "06-03", "First"),
+        bar("b", "06-10", "06-12", "Second"),
+        bar("c", "09-01", "09-03", "Third"),
+      ),
+    );
+    await screen.findByTitle("First");
+    expect(rowOf("First")).not.toBe(rowOf("Second"));
+    expect(rowOf("First")).toBe(rowOf("Third"));
   });
 
   test("a bar too narrow for its title shows the label beside it, a wide one carries it", async () => {
-    renderTimeline({
-      "plan:query:events": [
-        { id: "thin", start: `${YEAR}-06-01`, end: `${YEAR}-06-03`, title: "Thin", kind: "bar" },
-        { id: "wide", start: `${YEAR}-02-01`, end: `${YEAR}-04-30`, title: "Wide", kind: "bar" },
-        { id: "edge", start: `${YEAR}-12-28`, end: `${YEAR}-12-30`, title: "Edge", kind: "bar" },
-      ],
-    });
+    renderTimeline(
+      events(
+        bar("thin", "06-01", "06-03", "Thin"),
+        bar("wide", "02-01", "04-30", "Wide"),
+        bar("edge", "12-28", "12-30", "Edge"),
+      ),
+    );
     const thin = await screen.findByTitle("Thin");
-    expect(thin.getAttribute("data-label")).toBe("right");
+    expect(labelSide(thin)).toBe("right");
     expect(within(thin).getByText("Thin").textContent).toBe("Thin");
-    expect(screen.getByTitle("Wide").getAttribute("data-label")).toBe("inside");
-    expect(screen.getByTitle("Edge").getAttribute("data-label")).toBe("left");
+    expect(labelSide(screen.getByTitle("Wide"))).toBe("inside");
+    expect(labelSide(screen.getByTitle("Edge"))).toBe("left");
   });
 
   test("a flag shows its label with the subtitle and flips left at the right edge", async () => {
-    renderTimeline({
-      "plan:query:events": [
-        { id: "a", start: `${YEAR}-03-10`, title: "Easter", subtitle: "Sun", kind: "flag" },
-        { id: "b", start: `${YEAR}-12-30`, title: "Eve", kind: "flag" },
-      ],
-    });
+    const easterFlag = flag("a", "03-10", "Easter", { subtitle: "Sun" });
+    renderTimeline(events(easterFlag, flag("b", "12-30", "Eve")));
     const easter = await screen.findByTitle("Easter — Sun");
     expect(easter.textContent).toBe("EasterSun");
-    expect(easter.getAttribute("data-label")).toBe("right");
-    expect(screen.getByTitle("Eve").getAttribute("data-label")).toBe("left");
+    expect(labelSide(easter)).toBe("right");
+    expect(labelSide(screen.getByTitle("Eve"))).toBe("left");
   });
 
   test("a lane with an icon shows it before its name", async () => {
-    renderTimeline(
-      {},
-      {
-        ...definition,
-        lanes: [
-          { id: "seasons", label: "Seasons", query: "plan:query:seasons", icon: "film" },
-          { id: "events", label: "Events", query: "plan:query:events" },
-        ],
-      },
-    );
-    const withIcon = await screen.findByRole("region", { name: "Seasons" });
-    expect(withIcon.querySelector("h3 svg")).not.toBeNull();
+    renderTimeline({}, { ...definition, lanes: [{ ...seasonsLane, icon: "film" }, eventsLane] });
+    expect((await findRegion("Seasons")).querySelector("h3 svg")).not.toBeNull();
     expect(screen.getByRole("region", { name: "Events" }).querySelector("h3 svg")).toBeNull();
   });
 
@@ -650,53 +529,19 @@ describe("timeline screen", () => {
       id,
       label: `Panel ${id}`,
       visibleWhen: { query: "plan:query:gate", field: "ready", eq },
-      stats: [
-        {
-          kind: "stat" as const,
-          id: `${id}-stat`,
-          label: `Stat ${id}`,
-          query: "plan:query:gaps",
-          valueField: "count",
-        },
-      ],
+      stats: [{ ...gapsStat, id: `${id}-stat`, label: `Stat ${id}` }],
     });
     renderTimeline(
       {},
       { ...definition, panels: [panel("shown", true), panel("hidden", false)] },
-      {
-        answers: {
-          "plan:query:gate": { ready: true },
-          "plan:query:gaps": { count: "42" },
-        },
-      },
+      { answers: { "plan:query:gate": { ready: true }, ...gapsAnswer } },
     );
     await screen.findByText("Stat shown");
     expect(screen.queryByText("Stat hidden")).toBeNull();
   });
 
   test("panels stand below the lanes", async () => {
-    renderTimeline(
-      {},
-      {
-        ...definition,
-        panels: [
-          {
-            kind: "stat-group",
-            id: "kpis",
-            stats: [
-              {
-                kind: "stat",
-                id: "gaps",
-                label: "Gaps",
-                query: "plan:query:gaps",
-                valueField: "count",
-              },
-            ],
-          },
-        ],
-      },
-      { answers: { "plan:query:gaps": { count: "42" } } },
-    );
+    renderTimeline({}, { ...definition, panels: [gapsPanel] }, { answers: gapsAnswer });
     const value = await screen.findByText("42");
     const lanes = screen.getByRole("region", { name: "Events" });
     expect(lanes.compareDocumentPosition(value) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -704,122 +549,71 @@ describe("timeline screen", () => {
 });
 
 describe("timeline screen: lane views, action icon, measured labels", () => {
+  const storeLane = { id: "store", label: "Store", query: "plan:query:store" };
+  const withStoreLane: TimelineScreenDefinition = {
+    ...definition,
+    lanes: [seasonsLane, { ...storeLane, views: ["quarter", "month"] }],
+  };
+
   test("a lane limited to the quarter view and its chip are absent in the year view", async () => {
-    renderTimeline(
-      {},
-      {
-        ...definition,
-        lanes: [
-          { id: "seasons", label: "Seasons", query: "plan:query:seasons" },
-          { id: "store", label: "Store", query: "plan:query:store", views: ["quarter", "month"] },
-        ],
-      },
-    );
-    await screen.findByRole("region", { name: "Seasons" });
-    expect(screen.queryByRole("region", { name: "Store" })).toBeNull();
+    renderTimeline({}, withStoreLane);
+    await findRegion("Seasons");
+    expect(region("Store")).toBeNull();
     expect(screen.queryByRole("button", { name: "Store" })).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Quarter" }));
-    await screen.findByRole("region", { name: "Store" });
-    screen.getByRole("button", { name: "Store" });
+    await userEvent.click(button("Quarter"));
+    await findRegion("Store");
+    button("Store");
   });
 
   test("lanes stay visible when the view switch leaves only hidden ones", async () => {
-    renderTimeline(
-      {},
-      {
-        ...definition,
-        lanes: [
-          { id: "seasons", label: "Seasons", query: "plan:query:seasons" },
-          { id: "store", label: "Store", query: "plan:query:store", views: ["quarter", "month"] },
-        ],
-      },
-    );
-    await userEvent.click(await screen.findByRole("button", { name: "Quarter" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Store" }));
-    await userEvent.click(screen.getByRole("button", { name: "Year" }));
-    await screen.findByRole("region", { name: "Seasons" });
-    expect(screen.queryByRole("region", { name: "Store" })).toBeNull();
+    renderTimeline({}, withStoreLane);
+    await userEvent.click(await findButton("Quarter"));
+    await userEvent.click(await findButton("Store"));
+    await userEvent.click(button("Year"));
+    await findRegion("Seasons");
+    expect(region("Store")).toBeNull();
   });
 
   test("a header action shows its icon", async () => {
-    renderTimeline(
-      {},
+    const actions: TimelineScreenDefinition["actions"] = [
       {
-        ...definition,
-        actions: [
-          {
-            kind: "clientAction",
-            id: "suggest",
-            label: "Suggest",
-            action: "plan:suggest",
-            icon: "sparkles",
-          },
-        ],
+        kind: "clientAction",
+        id: "suggest",
+        label: "Suggest",
+        action: "plan:suggest",
+        icon: "sparkles",
       },
-      { shell: true },
-    );
-    const button = await screen.findByRole("button", { name: "Suggest" });
-    expect(button.querySelector("svg")).not.toBeNull();
+    ];
+    renderTimeline({}, { ...definition, actions }, { shell: true });
+    expect((await findButton("Suggest")).querySelector("svg")).not.toBeNull();
   });
 
   describe("with a laid-out track", () => {
-    const TRACK_PX = 1000;
-    const CHAR_PX = 6;
-    const originalObserver = globalThis.ResizeObserver;
-    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    useLaidOutTrack();
 
-    beforeEach(() => {
-      globalThis.ResizeObserver = class {
-        constructor(private readonly callback: ResizeObserverCallback) {}
-        observe(target: Element): void {
-          const entry = { target, contentRect: { width: TRACK_PX } } as ResizeObserverEntry;
-          this.callback([entry], this as unknown as ResizeObserver);
-        }
-        unobserve(): void {}
-        disconnect(): void {}
-      };
-      HTMLCanvasElement.prototype.getContext = (() => ({
-        font: "",
-        measureText: (text: string) => ({ width: text.length * CHAR_PX }),
-      })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    test("pins whose measured labels fit between them share a row", async () => {
+      renderTimeline(events(flag("a", "03-01", "Pin"), flag("b", "04-03", "Pin B")));
+      await screen.findByTitle("Pin");
+      expect(rowOf("Pin")).toBe(rowOf("Pin B"));
     });
 
-    afterEach(() => {
-      globalThis.ResizeObserver = originalObserver;
-      HTMLCanvasElement.prototype.getContext = originalGetContext;
-    });
-
-    test("pins whose measured labels fit between them share a row, where the fixed share would stack them", async () => {
-      renderTimeline({
-        "plan:query:events": [
-          { id: "a", start: `${YEAR}-03-01`, title: "Pin", kind: "flag" },
-          { id: "b", start: `${YEAR}-04-03`, title: "Pin B", kind: "flag" },
-        ],
-      });
-      const first = await screen.findByTitle("Pin");
-      expect(first.parentElement).toBe(screen.getByTitle("Pin B").parentElement);
-    });
-
-    test("a bar carries its title only when the measured title fits, else the label stands beside it", async () => {
+    test("a bar carries its title only when the measured title fits, else beside it", async () => {
       const longTitle = "Weihnachten, Neujahr und der ganze Rest";
-      renderTimeline({
-        "plan:query:events": [
-          { id: "n", start: `${YEAR}-03-01`, end: `${YEAR}-04-30`, title: longTitle, kind: "bar" },
-          { id: "s", start: `${YEAR}-07-01`, end: `${YEAR}-08-30`, title: "Short", kind: "bar" },
-        ],
-      });
+      renderTimeline(
+        events(bar("n", "03-01", "04-30", longTitle), bar("s", "07-01", "08-30", "Short")),
+      );
       const narrow = await screen.findByTitle(longTitle);
-      expect(narrow.getAttribute("data-label")).toBe("right");
+      expect(labelSide(narrow)).toBe("right");
       expect(narrow.textContent).toContain(longTitle);
-      expect(screen.getByTitle("Short").getAttribute("data-label")).toBe("inside");
+      expect(labelSide(screen.getByTitle("Short"))).toBe("inside");
     });
   });
 });
 
 describe("timeline screen: header priorities", () => {
   test("the header names only the month; quarter and year leave the room to the title", async () => {
-    renderTimeline({}, { ...definition, defaultView: "quarter" }, { shell: true });
+    renderTimeline({}, quarterView, { shell: true });
     const header = await screen.findByRole("banner");
     const group = within(header).getByRole("group", { name: "View" });
     expect(group.previousElementSibling?.tagName).toBe("BUTTON");
@@ -830,53 +624,17 @@ describe("timeline screen: header priorities", () => {
   });
 
   describe("with a laid-out track", () => {
-    const originalObserver = globalThis.ResizeObserver;
-    const originalGetContext = HTMLCanvasElement.prototype.getContext;
-    beforeEach(() => {
-      globalThis.ResizeObserver = class {
-        constructor(private readonly callback: ResizeObserverCallback) {}
-        observe(target: Element): void {
-          const entry = { target, contentRect: { width: 1000 } } as ResizeObserverEntry;
-          this.callback([entry], this as unknown as ResizeObserver);
-        }
-        unobserve(): void {}
-        disconnect(): void {}
-      };
-      HTMLCanvasElement.prototype.getContext = (() => ({
-        font: "",
-        measureText: (text: string) => ({ width: text.length * 6 }),
-      })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
-    });
-    afterEach(() => {
-      globalThis.ResizeObserver = originalObserver;
-      HTMLCanvasElement.prototype.getContext = originalGetContext;
-    });
+    useLaidOutTrack();
 
     test("a bar whose title fits but whose subtitle does not puts the label beside it", async () => {
-      renderTimeline({
-        "plan:query:events": [
-          {
-            id: "yt",
-            start: `${YEAR}-03-01`,
-            end: `${YEAR}-03-20`,
-            title: "YT",
-            subtitle: "F5 bis F8 und mehr",
-            kind: "bar",
-          },
-          {
-            id: "ok",
-            start: `${YEAR}-07-01`,
-            end: `${YEAR}-08-30`,
-            title: "OK",
-            subtitle: "F1",
-            kind: "bar",
-          },
-        ],
-      });
-      expect((await screen.findByTitle("YT — F5 bis F8 und mehr")).getAttribute("data-label")).toBe(
-        "right",
+      renderTimeline(
+        events(
+          bar("yt", "03-01", "03-20", "YT", { subtitle: "F5 bis F8 und mehr" }),
+          bar("ok", "07-01", "08-30", "OK", { subtitle: "F1" }),
+        ),
       );
-      expect(screen.getByTitle("OK — F1").getAttribute("data-label")).toBe("inside");
+      expect(labelSide(await screen.findByTitle("YT — F5 bis F8 und mehr"))).toBe("right");
+      expect(labelSide(screen.getByTitle("OK — F1"))).toBe("inside");
     });
   });
 });

@@ -1,23 +1,19 @@
-// Unit tests for the projectionDetail screen type (read-only single-row
-// inspector). Covers the path that integration and E2E tests do not check
-// (the E2E generator explicitly skips projectionDetail because it has no CRUD):
-//   - Fetches the row through idParam and displays the query response values
-//   - Every field is read-only, with no submit button (hasEditableSection=false)
-//   - A missing entityId shows an error banner instead of crashing
+// Unit tests for the projectionDetail screen type (read-only single-row inspector), which the
+// E2E generator skips explicitly because it has no CRUD.
 
 import { describe, expect, test } from "bun:test";
 import type {
   ActionFormScreenDefinition,
   ProjectionDetailScreenDefinition,
+  ScreenDefinition,
   SecretMintScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import { type ReactElement, type ReactNode, useState } from "react";
-import type { Dispatcher, QueryResult } from "../../headless/index.ts";
+import { type ReactNode, useState } from "react";
+import type { QueryResult } from "../../headless/index.ts";
 import { isRecord } from "../../headless/is-record.ts";
 import type { ExtensionSectionProps, FeatureSchema, NavApi, NavTarget } from "../../index.ts";
 import {
-  AppFeaturesProvider,
   DispatcherProvider,
   ExtensionSectionsProvider,
   KumikoScreen,
@@ -35,6 +31,8 @@ import {
   fireEvent,
   type MockQueryHandler,
   type MockWriteHandler,
+  type MountScreenOptions,
+  mountScreen,
   render,
   renderWithSidebar,
   screen,
@@ -42,150 +40,141 @@ import {
   within,
 } from "./test-utils.tsx";
 
-const detailScreen: ProjectionDetailScreenDefinition = {
+type DetailScreen = ProjectionDetailScreenDefinition;
+type Section = DetailScreen["layout"]["sections"][number];
+
+const detailScreen: DetailScreen = {
   id: "session-detail",
   type: "projectionDetail",
   query: "sessions:query:user-session:detail",
   idParam: "id",
-  layout: {
-    sections: [{ title: "Session", fields: ["userId", "createdAt"] }],
-  },
+  layout: { sections: [{ title: "Session", fields: ["userId", "createdAt"] }] },
   fieldLabels: {
     userId: "sessions.detail.field.userId",
     createdAt: "sessions.detail.field.createdAt",
   },
 };
 
-const schema: FeatureSchema = {
-  featureName: "sessions",
-  entities: {},
-  screens: [detailScreen],
+const record = { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" };
+const paymentsQuery = "sessions:query:user-session:payments";
+const paymentRows = [{ id: "pay-1", amount: "42" }];
+const openUser = {
+  kind: "navigate" as const,
+  id: "open-user",
+  label: "sessions.detail.action.openUser",
+  screen: "user-detail",
+};
+const overviewTab: Section = { id: "overview", title: "Session", fields: ["userId"] };
+const metaTab: Section = { id: "meta", title: "Meta", fields: ["createdAt"] };
+const paymentsSection = {
+  kind: "relatedList" as const,
+  title: "Payments",
+  query: paymentsQuery,
+  columns: [{ field: "amount", label: "Amount" }],
+};
+const notesExtension = {
+  kind: "extension" as const,
+  title: "Notes",
+  component: { react: { __component: "SessionNotes" } },
+  entityName: "user-session",
 };
 
+const detail = (overrides: Partial<DetailScreen>): DetailScreen => ({
+  ...detailScreen,
+  ...overrides,
+});
+const withSections = (...extra: Section[]): DetailScreen =>
+  detail({ layout: { sections: [...detailScreen.layout.sections, ...extra] } });
+const tabbed = (...sections: Section[]): DetailScreen =>
+  detail({ layout: { mode: "tabs", sections } });
+
+/** mountScreen on record "sess-1" of feature `sessions`, every query answering with `record`. */
+function mount(
+  definition: ScreenDefinition = detailScreen,
+  { screens = [], ...options }: MountScreenOptions & { screens?: FeatureSchema["screens"] } = {},
+) {
+  return mountScreen(definition, {
+    data: record,
+    entityId: "sess-1",
+    feature: { featureName: "sessions", screens },
+    appFeatures: [],
+    ...options,
+  });
+}
+
+const formLoaded = () => screen.findByTestId("render-edit-form");
+const cards = (container: HTMLElement) => container.querySelectorAll('[data-slot="card"]');
+
+function inputIn(container: HTMLElement, testId: string): HTMLInputElement {
+  const input = within(container).getByTestId(testId).querySelector("input");
+  if (input === null) throw new Error(`expected an <input> inside ${testId}`);
+  return input;
+}
+
+function expectBefore(first: HTMLElement, second: HTMLElement): void {
+  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
 describe("KumikoScreen / projectionDetail", () => {
-  test("fetches the row via idParam and renders its fields read-only, no submit button", async () => {
-    const querySpy: MockQueryHandler = async (_qn: string, payload: unknown) => {
-      expect(payload).toEqual({ id: "sess-1" });
-      return {
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      };
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({ query: querySpy });
+  test("fetches the row via idParam and renders it read-only, no submit button", async () => {
+    mount(detailScreen, {
+      server: {
+        query: async (_qn, payload) => {
+          expect(payload).toEqual({ id: "sess-1" });
+          return { isSuccess: true, data: record };
+        },
+      },
+    });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="sessions:screen:session-detail" entityId="sess-1" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    // projectionDetail defaults to text display — a readOnly field
-    // renders its value as plain text, not a disabled Input.
+    await formLoaded();
+    // Text display by default: a readOnly field renders plain text, not a disabled Input.
     expect(screen.getByTestId("field-userId").textContent).toContain("user-42");
     expect(screen.getByTestId("field-userId").querySelector("input")).toBeNull();
-
-    // hasEditableSection() reads readOnly on every field — projectionDetail
-    // forces it hard in the shim, so RenderEdit must never draw a Save button.
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
   });
 
-  // synthesizeProjectionDetailEntity (projection-detail-shim.ts)
-  // stamps every field as type:"text" — the shim has no access to the query's
-  // real field types. field.renderer is the only way this screen
-  // type reaches real per-type formatting; without it a timestamp field would
-  // render its raw ISO string. Mirrors the sessions bundled feature's actual
-  // session-detail screen (feature.ts).
+  // The shim stamps every field as type:"text", so field.renderer is the only per-type format.
   test("field.renderer formats a value past the shim's synthesized type:'text' field", async () => {
-    const timestampScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        sections: [
-          {
-            title: "Session",
-            fields: ["userId", { field: "createdAt", renderer: { format: "timestamp" } }],
-          },
-        ],
-      },
-    };
-    const timestampSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [timestampScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
+    mount(
+      detail({
+        layout: {
+          sections: [
+            {
+              title: "Session",
+              fields: ["userId", { field: "createdAt", renderer: { format: "timestamp" } }],
+            },
+          ],
+        },
       }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={timestampSchema}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
     );
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    await formLoaded();
     const rendered = screen.getByTestId("field-value-createdAt").textContent;
     expect(rendered).not.toBe("2026-07-01T00:00:00Z");
     expect(rendered).not.toBe("");
   });
 
-  // synthesizeProjectionDetailScreen rebuilds `layout` from `sections` alone
-  // (structural readOnly:true proof) — a naive rebuild would drop sibling
-  // layout fields like `width`.
+  // The shim rebuilds `layout` from `sections`; a naive rebuild would drop `width`.
   test("layout.width survives the projectionDetail → entityEdit shim", async () => {
-    const wideDetailScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: { ...detailScreen.layout, width: "full" },
-    };
-    const wideSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [wideDetailScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={wideSchema} qn="sessions:screen:session-detail" entityId="sess-1" />
-      </DispatcherProvider>,
-    );
-
-    const form = await waitFor(() => screen.getByTestId("render-edit-form"));
-    expect(form.querySelector(".max-w-full")).not.toBeNull();
+    mount(detail({ layout: { ...detailScreen.layout, width: "full" } }));
+    expect((await formLoaded()).querySelector(".max-w-full")).not.toBeNull();
   });
 
   test("missing entityId shows an error banner instead of crashing", async () => {
     let resolveQuery: (value: QueryResult) => void = () => {};
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: () =>
-        new Promise<QueryResult>((resolve) => {
-          resolveQuery = resolve;
-        }),
+    mount(detailScreen, {
+      entityId: undefined,
+      server: {
+        query: () =>
+          new Promise<QueryResult>((resolve) => {
+            resolveQuery = resolve;
+          }),
+      },
     });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="sessions:screen:session-detail" />
-      </DispatcherProvider>,
-    );
 
     screen.getByTestId("kumiko-screen-projection-detail-missing-id");
 
-    // Screen skips the record entirely without entityId, but useQuery's
-    // effect still fired (unconditional hook call) — settle it so its async
-    // setState doesn't land after the test unmounts.
+    // useQuery's effect fired anyway (unconditional hook): settle it before unmount.
     await act(async () => {
       resolveQuery({ isSuccess: true, data: {} });
       await Promise.resolve();
@@ -193,484 +182,153 @@ describe("KumikoScreen / projectionDetail", () => {
   });
 
   test("record not found shows the not-found empty state", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: null }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="sessions:screen:session-detail" entityId="sess-missing" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("kumiko-screen-record-missing"));
+    mount(detailScreen, { data: null, entityId: "sess-missing" });
+    await screen.findByTestId("kumiko-screen-record-missing");
   });
 
-  describe("record not found: back button", () => {
-    const missingDispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: null }),
-    });
-    const listScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      listScreenId: "session-list",
-    };
-    const callerScreen = {
-      id: "account-detail",
-      type: "projectionDetail",
-      query: "sessions:query:account:detail",
-      idParam: "id",
-      layout: { sections: [{ title: "Account", fields: ["name"] }] },
-    } satisfies ProjectionDetailScreenDefinition;
-    const backSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [listScreen, callerScreen],
-    };
+  const listed = detail({ listScreenId: "session-list" });
+  const caller: DetailScreen = {
+    id: "account-detail",
+    type: "projectionDetail",
+    query: "sessions:query:account:detail",
+    idParam: "id",
+    layout: { sections: [{ title: "Account", fields: ["name"] }] },
+  };
+  const toCaller = { screenId: "account-detail", entityId: "acc-1" };
+  const returnTo = { returnTo: "account-detail/acc-1" };
 
-    function renderMissing(
-      searchParams: Record<string, string>,
-      screens: FeatureSchema["screens"] = backSchema.screens,
-    ): { navigated: NavTarget[]; searchParamUpdates: unknown[] } {
-      const navigated: NavTarget[] = [];
-      const searchParamUpdates: unknown[] = [];
-      const nav = createStubNav({
+  test.each<[string, DetailScreen, Record<string, string>, NavTarget]>([
+    ["with returnTo it goes to the caller, not the list", listed, returnTo, toCaller],
+    ["with returnTo and no list screen it still offers it", detailScreen, returnTo, toCaller],
+    ["without returnTo it goes to the listScreenId", listed, {}, { screenId: "session-list" }],
+  ])("record-not-found back button: %s", async (_name, definition, searchParams, target) => {
+    const navigated: NavTarget[] = [];
+    mount(definition, {
+      data: null,
+      entityId: "sess-missing",
+      screens: [caller],
+      // Inside an app, unlike the other cases: the button checks which targets the app knows.
+      appFeatures: undefined,
+      nav: {
         route: { screenId: "session-detail" },
-        navigate: (target) => navigated.push(target),
+        navigate: (to) => navigated.push(to),
         searchParams,
-        setSearchParams: (updates) => searchParamUpdates.push(updates),
-      });
-      const withScreens: FeatureSchema = { ...backSchema, screens };
-      render(
-        <NavProvider value={nav}>
-          <DispatcherProvider dispatcher={missingDispatcher}>
-            <AppFeaturesProvider features={[withScreens]}>
-              <KumikoScreen
-                schema={withScreens}
-                qn="sessions:screen:session-detail"
-                entityId="sess-missing"
-              />
-            </AppFeaturesProvider>
-          </DispatcherProvider>
-        </NavProvider>,
-      );
-      return { navigated, searchParamUpdates };
-    }
-
-    test("with returnTo it navigates back to the caller instead of the list", async () => {
-      const { navigated } = renderMissing({ returnTo: "account-detail/acc-1" });
-      fireEvent.click(await waitFor(() => screen.getByTestId("kumiko-screen-record-missing-back")));
-      expect(navigated).toEqual([{ screenId: "account-detail", entityId: "acc-1" }]);
+      },
     });
-
-    test("with returnTo and no list screen it still offers the back button", async () => {
-      const { navigated } = renderMissing({ returnTo: "account-detail/acc-1" }, [
-        detailScreen,
-        callerScreen,
-      ]);
-      fireEvent.click(await waitFor(() => screen.getByTestId("kumiko-screen-record-missing-back")));
-      expect(navigated).toEqual([{ screenId: "account-detail", entityId: "acc-1" }]);
-    });
-
-    test("without returnTo it navigates to the listScreenId screen", async () => {
-      const { navigated } = renderMissing({});
-      fireEvent.click(await waitFor(() => screen.getByTestId("kumiko-screen-record-missing-back")));
-      expect(navigated).toEqual([{ screenId: "session-list" }]);
-    });
+    fireEvent.click(await screen.findByTestId("kumiko-screen-record-missing-back"));
+    expect(navigated).toEqual([target]);
   });
 
-  // A projectionDetail has no write path, so there's nothing for a "Cancel"
-  // button to discard — RenderEdit's Cancel is never wired up for this
-  // screen type, regardless of `listScreenId`. Back-navigation goes through
-  // the breadcrumb instead (shell-breadcrumb.ts resolves `listScreenId`
-  // independently of the footer — see shell-breadcrumb.test.ts).
-  test("never shows Cancel, even when listScreenId is set", async () => {
-    const withListScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      listScreenId: "session-list",
-    };
-    const withListSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [withListScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={withListSchema}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    expect(screen.queryByTestId("render-edit-cancel")).toBeNull();
-  });
-
-  // Regression: declared `actions` used to disappear along with Cancel
-  // whenever a screen hid its RenderEdit footer to get rid of the latter —
-  // both now render independently of each other.
-  test("declared actions render alongside no Cancel button", async () => {
-    const withActionsScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      listScreenId: "session-list",
-      actions: [
-        {
-          kind: "navigate",
-          id: "open-user",
-          label: "sessions.detail.action.openUser",
-          screen: "user-detail",
-        },
-      ],
-    };
-    const withActionsSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [withActionsScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={withActionsSchema}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-action-open-user"));
+  // No write path means nothing to discard; back navigation is the breadcrumb's job. Declared
+  // actions once disappeared along with a footer hidden to get rid of Cancel.
+  test.each<[string, Partial<DetailScreen>, string]>([
+    ["even when listScreenId is set", {}, "render-edit-form"],
+    [
+      "while declared actions still render",
+      { actions: [openUser] },
+      "render-edit-action-open-user",
+    ],
+  ])("never shows Cancel, %s", async (_name, overrides, loadedTestId) => {
+    mount(detail({ listScreenId: "session-list", ...overrides }));
+    await screen.findByTestId(loadedTestId);
     expect(screen.queryByTestId("render-edit-cancel")).toBeNull();
   });
 
   test("valueDisplay:'form' opts back into the disabled-Input look", async () => {
-    const formDisplayScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      valueDisplay: "form",
-    };
-    const formDisplaySchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [formDisplayScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={formDisplaySchema}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    mount(detail({ valueDisplay: "form" }));
+    await formLoaded();
     const userIdInput = screen.getByTestId("field-userId").querySelector("input");
     expect(userIdInput?.value).toBe("user-42");
     expect(userIdInput?.disabled).toBe(true);
   });
 });
 
-// `relatedList` sections run their own query against the shown
-// record's id, independent of the detail query above.
+// relatedList sections run their own query against the record's id, apart from the detail query.
 describe("KumikoScreen / projectionDetail relatedList section", () => {
-  const relatedListSection = {
-    kind: "relatedList" as const,
-    title: "Payments",
-    query: "sessions:query:user-session:payments",
-    columns: [{ field: "amount", label: "Amount" }],
-    rowClick: { entity: "payment" },
-  };
+  const clickable = { ...paymentsSection, rowClick: { entity: "payment" } };
 
-  const detailScreenWithRelatedList: ProjectionDetailScreenDefinition = {
-    ...detailScreen,
-    layout: { sections: [...detailScreen.layout.sections, relatedListSection] },
-  };
-
-  const relatedListSchema: FeatureSchema = {
-    featureName: "sessions",
-    entities: {},
-    screens: [detailScreenWithRelatedList],
-  };
-
-  function makeRelatedListDispatcher(paymentsRows: readonly Readonly<Record<string, unknown>>[]): {
-    readonly dispatcher: Dispatcher;
-    readonly calls: { readonly type: string; readonly payload: unknown }[];
-  } {
+  function paymentsServer(rows: readonly Record<string, unknown>[]) {
     const calls: { type: string; payload: unknown }[] = [];
-    const query: MockQueryHandler = async (type: string, payload: unknown) => {
+    const query: MockQueryHandler = async (type, payload) => {
       calls.push({ type, payload });
-      if (type === "sessions:query:user-session:detail") {
-        return {
-          isSuccess: true,
-          data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-        };
-      }
-      return { isSuccess: true, data: { rows: paymentsRows, nextCursor: null } };
+      const data = type === detailScreen.query ? record : { rows, nextCursor: null };
+      return { isSuccess: true, data };
     };
-    return { dispatcher: createMockDispatcher({ query }), calls };
+    return { calls, query };
   }
 
-  test("runs its own query with the route entityId under the default `id` parentParam, renders its rows, and leaves the parent's own fields read-only", async () => {
-    const { dispatcher, calls } = makeRelatedListDispatcher([{ id: "pay-1", amount: "42" }]);
+  test("queries with the entityId as default parentParam `id`, parent stays read-only", async () => {
+    const { calls, query } = paymentsServer(paymentRows);
+    mount(withSections(clickable), { server: { query } });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={relatedListSchema}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
+    await screen.findByTestId("row-pay-1");
 
-    await waitFor(() => screen.getByTestId("row-pay-1"));
-
-    // The shim's isFieldsEditSection flip must not regress the structural
-    // readOnly proof from the first test above.
+    // The shim's isFieldsEditSection flip must not regress the structural readOnly proof.
     expect(screen.getByTestId("field-userId").querySelector("input")).toBeNull();
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
-
-    const relatedCall = calls.find((c) => c.type === "sessions:query:user-session:payments");
-    expect(relatedCall?.payload).toEqual({ id: "sess-1" });
+    expect(calls.find((c) => c.type === paymentsQuery)?.payload).toEqual({ id: "sess-1" });
     expect(screen.getByTestId("cell-pay-1-amount").textContent).toBe("42");
   });
 
-  test("a custom parentParam sends the route entityId under that key instead of `id`", async () => {
-    const customParamScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        sections: [
-          ...detailScreen.layout.sections,
-          { ...relatedListSection, parentParam: "sessionId" },
-        ],
-      },
-    };
-    const customParamSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [customParamScreen],
-    };
-    const { dispatcher, calls } = makeRelatedListDispatcher([]);
+  test("a custom parentParam sends the entityId under that key instead of `id`", async () => {
+    const { calls, query } = paymentsServer([]);
+    mount(withSections({ ...clickable, parentParam: "sessionId" }), { server: { query } });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={customParamSchema}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() =>
-      expect(calls.some((c) => c.type === "sessions:query:user-session:payments")).toBe(true),
-    );
-    const relatedCall = calls.find((c) => c.type === "sessions:query:user-session:payments");
-    expect(relatedCall?.payload).toEqual({ sessionId: "sess-1" });
+    await waitFor(() => expect(calls.some((c) => c.type === paymentsQuery)).toBe(true));
+    expect(calls.find((c) => c.type === paymentsQuery)?.payload).toEqual({ sessionId: "sess-1" });
   });
 
-  test("clicking a row with rowClick set navigates with the exact ObjectTarget", async () => {
-    const { dispatcher } = makeRelatedListDispatcher([{ id: "pay-1", amount: "42" }]);
+  test.each<[string, Section, NavTarget | undefined]>([
+    ["with rowClick navigates to the ObjectTarget", clickable, { entity: "payment", id: "pay-1" }],
+    ["without rowClick does not navigate", paymentsSection, undefined],
+  ])("clicking a row %s", async (_name, section, target) => {
     let navigated: NavTarget | undefined;
-    const navApi = createStubNav({
-      navigate: (target) => {
-        navigated = target;
+    mount(withSections(section), {
+      server: { query: paymentsServer(paymentRows).query },
+      nav: {
+        navigate: (to) => {
+          navigated = to;
+        },
       },
     });
 
-    render(
-      <NavProvider value={navApi}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={relatedListSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
+    fireEvent.click(await screen.findByTestId("row-pay-1"));
 
-    const row = await waitFor(() => screen.getByTestId("row-pay-1"));
-    fireEvent.click(row);
-
-    expect(navigated).toEqual({ entity: "payment", id: "pay-1" });
-  });
-
-  test("without rowClick, clicking a row does not navigate", async () => {
-    const noRowClickScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        sections: [
-          ...detailScreen.layout.sections,
-          {
-            kind: "relatedList",
-            title: "Payments",
-            query: "sessions:query:user-session:payments",
-            columns: [{ field: "amount", label: "Amount" }],
-          },
-        ],
-      },
-    };
-    const noRowClickSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [noRowClickScreen],
-    };
-    const { dispatcher } = makeRelatedListDispatcher([{ id: "pay-1", amount: "42" }]);
-    let navigated: NavTarget | undefined;
-    const navApi = createStubNav({
-      navigate: (target) => {
-        navigated = target;
-      },
-    });
-
-    render(
-      <NavProvider value={navApi}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={noRowClickSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-
-    const row = await waitFor(() => screen.getByTestId("row-pay-1"));
-    fireEvent.click(row);
-
-    expect(navigated).toBeUndefined();
+    expect(navigated).toEqual(target);
   });
 });
 
-// A hand-written NotesSection block had no declarative equivalent
-// on projectionDetail. Extension sections without contributesToFormSubmit
-// (self-persisting, e.g. via their own dispatcher writes) are now allowed.
-const SessionNotes = ({
-  entityName,
-  entityId,
-}: {
-  entityName: string;
-  entityId: string | null;
-}) => (
-  <div data-testid="session-notes">
-    {entityName}:{entityId ?? "(none)"}
-  </div>
-);
+function SessionNotes({ entityName, entityId }: ExtensionSectionProps): ReactNode {
+  return (
+    <div data-testid="session-notes">
+      {entityName}:{entityId ?? "(none)"}
+    </div>
+  );
+}
 
+// Extension sections without contributesToFormSubmit persist themselves and are allowed here.
 describe("KumikoScreen / projectionDetail extension section", () => {
-  test("mounts and receives the route entityId and the section's declared entityName, no submit button", async () => {
-    const extensionScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        sections: [
-          ...detailScreen.layout.sections,
-          {
-            kind: "extension",
-            title: "Notes",
-            component: { react: { __component: "SessionNotes" } },
-            entityName: "user-session",
-          },
-        ],
-      },
-    };
-    const extensionSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [extensionScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
+  const extensions = { SessionNotes };
+  const notesTabs = tabbed(overviewTab, { id: "notes", ...notesExtension });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <ExtensionSectionsProvider value={{ SessionNotes }}>
-          <KumikoScreen
-            schema={extensionSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+  test("receives the entityId and the declared entityName, no submit button", async () => {
+    mount(withSections(notesExtension), { extensions });
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    // Declared entityName ("user-session") must win over the shim's internal
-    // placeholder entity name — otherwise a self-persisting section like
-    // NotesSection would filter/write against the wrong domain entity.
+    await formLoaded();
+    // The declared entityName must win over the shim's placeholder, or the section would
+    // filter and write against the wrong entity.
     expect(screen.getByTestId("session-notes").textContent).toBe("user-session:sess-1");
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
   });
 
+  // Zero fields synthesized: the same shape as a fieldless secretMint form, which has a submit.
   test("a layout of only extension sections still renders no submit button", async () => {
-    // No fields section means the synthesized entity has zero fields — the
-    // same shape as a fieldless secretMint form, which does get a submit.
-    const extensionOnlyScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        sections: [
-          {
-            kind: "extension",
-            title: "Notes",
-            component: { react: { __component: "SessionNotes" } },
-            entityName: "user-session",
-          },
-        ],
-      },
-    };
-    const extensionOnlySchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [extensionOnlyScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <ExtensionSectionsProvider value={{ SessionNotes }}>
-          <KumikoScreen
-            schema={extensionOnlySchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("session-notes"));
+    mount(detail({ layout: { sections: [notesExtension] } }), { extensions });
+    await screen.findByTestId("session-notes");
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
   });
 
-  test("a fieldless secretMint form (not a projectionDetail) keeps its submit button enabled", async () => {
+  test("a fieldless secretMint form keeps its submit button enabled", async () => {
     const fieldlessMint: SecretMintScreenDefinition = {
       id: "mint-token",
       type: "secretMint",
@@ -679,643 +337,259 @@ describe("KumikoScreen / projectionDetail extension section", () => {
       layout: { sections: [{ title: "Mint", fields: [] }] },
       reveal: { fields: [{ field: "token", label: "Token" }] },
     };
-    const mintSchema: FeatureSchema = {
-      featureName: "shop",
-      entities: {},
-      screens: [fieldlessMint],
-    };
+    mountScreen(fieldlessMint, { feature: { featureName: "shop" }, appFeatures: [] });
 
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <KumikoScreen schema={mintSchema} qn="shop:screen:mint-token" />
-      </DispatcherProvider>,
-    );
-
-    const submit = await waitFor(() => screen.getByTestId("render-edit-submit"));
+    const submit = await screen.findByTestId("render-edit-submit");
     expect((submit as HTMLButtonElement).disabled).toBe(false);
   });
 
-  test("layout.mode: 'tabs' — mounts only when its tab is active, not on first render of another tab", async () => {
-    const tabsExtensionScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Session", fields: ["userId"] },
-          {
-            id: "notes",
-            kind: "extension",
-            title: "Notes",
-            component: { react: { __component: "SessionNotes" } },
-            entityName: "user-session",
-          },
-        ],
-      },
-    };
-    const tabsExtensionSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [tabsExtensionScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
-    function navWithTab(tab: string | undefined): NavApi {
-      return createStubNav({ searchParams: tab !== undefined ? { tab } : {} });
-    }
-
-    const { unmount } = render(
-      <NavProvider value={navWithTab(undefined)}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <ExtensionSectionsProvider value={{ SessionNotes }}>
-            <KumikoScreen
-              schema={tabsExtensionSchema}
-              qn="sessions:screen:session-detail"
-              entityId="sess-1"
-            />
-          </ExtensionSectionsProvider>
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+  test("tabs: mounts only while its tab is active", async () => {
+    const { unmount } = mount(notesTabs, { extensions, nav: {} });
+    await formLoaded();
     expect(screen.queryByTestId("session-notes")).toBeNull();
     unmount();
 
-    render(
-      <NavProvider value={navWithTab("notes")}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <ExtensionSectionsProvider value={{ SessionNotes }}>
-            <KumikoScreen
-              schema={tabsExtensionSchema}
-              qn="sessions:screen:session-detail"
-              entityId="sess-1"
-            />
-          </ExtensionSectionsProvider>
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    await waitFor(() => screen.getByTestId("session-notes"));
+    mount(notesTabs, { extensions, nav: { searchParams: { tab: "notes" } } });
+    await screen.findByTestId("session-notes");
     expect(screen.getByTestId("session-notes").textContent).toBe("user-session:sess-1");
     expect(screen.queryByTestId("field-userId")).toBeNull();
     // The tab strip already labels the panel; the section must not repeat it.
     expect(within(screen.getByTestId("section-extension-Notes")).queryByText("Notes")).toBeNull();
   });
 
-  test("layout.mode: 'tabs' — the active extension tab renders in an unframed padded panel", async () => {
-    const tabsExtensionScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Session", fields: ["userId"] },
-          {
-            id: "notes",
-            kind: "extension",
-            title: "Notes",
-            component: { react: { __component: "SessionNotes" } },
-            entityName: "user-session",
-          },
-        ],
-      },
-    };
-    const tabsExtensionSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [tabsExtensionScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
+  test("tabs: the active extension tab renders in an unframed padded panel", async () => {
+    const { container } = mount(notesTabs, {
+      extensions,
+      nav: { searchParams: { tab: "notes" } },
     });
-    const nav = createStubNav({ searchParams: { tab: "notes" } });
-
-    const { container } = render(
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <ExtensionSectionsProvider value={{ SessionNotes }}>
-            <KumikoScreen
-              schema={tabsExtensionSchema}
-              qn="sessions:screen:session-detail"
-              entityId="sess-1"
-            />
-          </ExtensionSectionsProvider>
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    await waitFor(() => screen.getByTestId("session-notes"));
-    // The extension content sits in a padded panel without card chrome.
+    await screen.findByTestId("session-notes");
     const panel = screen.getByTestId("session-notes").closest('[data-slot="card"]');
     expect(panel).not.toBeNull();
     expect(panel?.className).not.toContain("bg-card");
     expect(panel?.className).not.toContain("shadow");
     expect(panel?.innerHTML).toContain("p-[var(--card-padding)]");
-    expect(container.querySelectorAll('[data-slot="card"]')).toHaveLength(1);
+    expect(cards(container)).toHaveLength(1);
     // The tab strip already labels the panel (only one "Notes" on screen).
     expect(screen.getAllByText("Notes")).toHaveLength(1);
   });
+});
 
-  test("layout.mode: 'tabs' with a header — the head card plus one card for the active tab's fields", async () => {
-    const tabsHeaderScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      header: { title: "userId" },
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Overview", fields: ["userId"] },
-          { id: "meta", title: "Meta", fields: ["createdAt"] },
-        ],
-      },
-    };
-    const tabsHeaderSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [tabsHeaderScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-    });
-
-    const nav = createStubNav();
-
-    const { container } = render(
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={tabsHeaderSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    // Head card plus one titled card for the fields tab — checked via the
-    // card's structural marker, not a Tailwind class string.
-    expect(container.querySelectorAll('[data-slot="card"]')).toHaveLength(2);
+describe("KumikoScreen / projectionDetail tabs layout", () => {
+  const noteCountBadge = "kumiko-screen-projection-detail-tabs-notes-count";
+  const countedNotes = tabbed(
+    { id: "overview", title: "Overview", fields: ["userId"] },
+    {
+      id: "notes",
+      kind: "relatedList",
+      title: "Notes",
+      query: "sessions:query:note:list",
+      columns: ["id"],
+      count: true,
+    },
+  );
+  const noteTotal = (total: number) => ({
+    isSuccess: true as const,
+    data: { rows: [], nextCursor: null, total },
   });
 
-  test("layout.mode: 'tabs' — the active relatedList tab runs full-bleed without a Card frame", async () => {
-    const tabsRelatedListScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Session", fields: ["userId"] },
-          {
-            id: "payments",
-            kind: "relatedList",
-            title: "Payments",
-            query: "sessions:query:user-session:payments",
-            columns: [{ field: "amount", label: "Amount" }],
-          },
-        ],
-      },
-    };
-    const tabsRelatedListSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [tabsRelatedListScreen],
-    };
-    const query: MockQueryHandler = async (type: string) => {
-      if (type === "sessions:query:user-session:detail") {
-        return {
-          isSuccess: true,
-          data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-        };
-      }
-      return { isSuccess: true, data: { rows: [{ id: "pay-1", amount: "42" }], nextCursor: null } };
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({ query });
-    const nav = createStubNav({ searchParams: { tab: "payments" } });
+  test("with a header: the head card plus one card for the active tab's fields", async () => {
+    const definition = tabbed({ id: "overview", title: "Overview", fields: ["userId"] }, metaTab);
+    const { container } = mount({ ...definition, header: { title: "userId" } });
+    await formLoaded();
+    expect(cards(container)).toHaveLength(2);
+  });
 
-    const { container } = render(
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={tabsRelatedListSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    await waitFor(() => screen.getByTestId("row-pay-1"));
+  test("the active relatedList tab runs full-bleed without a Card frame", async () => {
+    const { container } = mount(tabbed(overviewTab, { id: "payments", ...paymentsSection }), {
+      nav: { searchParams: { tab: "payments" } },
+      server: {
+        query: async (type) =>
+          type === detailScreen.query
+            ? { isSuccess: true, data: record }
+            : { isSuccess: true, data: { rows: paymentRows, nextCursor: null } },
+      },
+    });
+    await screen.findByTestId("row-pay-1");
     expect(container.querySelector('[data-slot="card"]')).toBeNull();
     expect(screen.getByTestId("row-pay-1").closest(".p-6")).toBeNull();
   });
 
-  test("layout.mode: 'tabs' — the active writeForm tab renders inside the same Card frame as other tab kinds", async () => {
-    const tabsWriteFormScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Session", fields: ["userId"] },
-          {
-            id: "note",
-            kind: "writeForm",
-            title: "Add note",
-            fieldDefs: { body: { type: "text" } },
-            fields: ["body"],
-            handler: "sessions:write:add-note",
-          },
-        ],
-      },
+  test("the active writeForm tab renders inside the same Card frame as other tabs", async () => {
+    const noteTab: Section = {
+      id: "note",
+      kind: "writeForm",
+      title: "Add note",
+      fieldDefs: { body: { type: "text" } },
+      fields: ["body"],
+      handler: "sessions:write:add-note",
     };
-    const tabsWriteFormSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [tabsWriteFormScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
+    const { container } = mount(tabbed(overviewTab, noteTab), {
+      nav: { searchParams: { tab: "note" } },
     });
-    const nav = createStubNav({ searchParams: { tab: "note" } });
-
-    const { container } = render(
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={tabsWriteFormSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    await waitFor(() => screen.getByTestId("write-form-section-submit"));
-    expect(container.querySelectorAll('[data-slot="card"]')).toHaveLength(1);
-    // The tab is the whole page, so its submit sits in the form footer, not the tab's title row.
-    expect(
-      screen
-        .getByTestId("write-form-section-submit")
-        .closest('[data-testid^="render-edit-form-actions"]'),
-    ).not.toBeNull();
+    const submit = await screen.findByTestId("write-form-section-submit");
+    expect(cards(container)).toHaveLength(1);
+    // The tab is the whole page, so its submit sits in the form footer, not the title row.
+    expect(submit.closest('[data-testid^="render-edit-form-actions"]')).not.toBeNull();
   });
 
-  test("layout.mode: 'tabs' with countField — tab label carries the record's count, sections without it stay unchanged", async () => {
-    const tabsCountScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Overview", fields: ["userId"], countField: "openCount" },
-          { id: "meta", title: "Meta", fields: ["createdAt"] },
-        ],
-      },
-    };
-    const tabsCountSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [tabsCountScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z", openCount: 3 },
-      }),
-    });
-    const nav = createStubNav();
-
-    render(
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={tabsCountSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
+  test("countField: the tab label carries the record's count, other tabs stay unchanged", async () => {
+    mount(
+      tabbed(
+        { id: "overview", title: "Overview", fields: ["userId"], countField: "openCount" },
+        metaTab,
+      ),
+      { data: { ...record, openCount: 3 } },
     );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    await formLoaded();
     expect(
       screen.getByTestId("kumiko-screen-projection-detail-tabs-overview-count").textContent,
     ).toBe("3");
     expect(screen.queryByTestId("kumiko-screen-projection-detail-tabs-meta-count")).toBeNull();
   });
 
-  test("layout.mode: 'tabs' with relatedList count — badge is the section query's total, asked with limit 1 and totalCount", async () => {
-    const countScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Overview", fields: ["userId"] },
-          {
-            id: "notes",
-            kind: "relatedList",
-            title: "Notes",
-            query: "sessions:query:note:list",
-            columns: ["id"],
-            count: true,
-          },
-        ],
-      },
-    };
-    const countSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [countScreen],
-    };
+  test("relatedList count: badge is the query's total, asked with limit 1 and totalCount", async () => {
     const noteCountPayloads: unknown[] = [];
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string, payload: unknown) => {
-        if (qn === "sessions:query:note:list") {
+    mount(countedNotes, {
+      server: {
+        query: async (qn, payload) => {
+          if (qn !== "sessions:query:note:list") return { isSuccess: true, data: record };
           noteCountPayloads.push(payload);
-          return { isSuccess: true, data: { rows: [], nextCursor: null, total: 5 } };
-        }
-        return { isSuccess: true, data: { userId: "user-42" } };
+          return noteTotal(5);
+        },
       },
     });
-    const nav = createStubNav();
 
-    render(
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={countSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("kumiko-screen-projection-detail-tabs-notes-count").textContent,
-      ).toBe("5"),
-    );
+    await waitFor(() => expect(screen.getByTestId(noteCountBadge).textContent).toBe("5"));
     expect(noteCountPayloads[0]).toEqual({ id: "sess-1", limit: 1, totalCount: true });
     expect(screen.queryByTestId("kumiko-screen-projection-detail-tabs-overview-count")).toBeNull();
   });
 
-  test("relatedList count badge of the previous record disappears when navigating to another record", async () => {
-    const countScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Overview", fields: ["userId"] },
-          {
-            id: "notes",
-            kind: "relatedList",
-            title: "Notes",
-            query: "sessions:query:note:list",
-            columns: ["id"],
-            count: true,
-          },
-        ],
-      },
-    };
-    const countSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [countScreen],
-    };
+  test("relatedList count badge of the previous record disappears on the next record", async () => {
     let resolveSecondRecord: () => void = () => {};
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string, payload: unknown) => {
-        if (qn === "sessions:query:note:list") {
-          if (isRecord(payload) && payload["id"] === "sess-2") {
-            await new Promise<void>((resolve) => {
-              resolveSecondRecord = resolve;
-            });
-            return { isSuccess: true, data: { rows: [], nextCursor: null, total: 2 } };
-          }
-          return { isSuccess: true, data: { rows: [], nextCursor: null, total: 5 } };
-        }
-        return { isSuccess: true, data: { userId: "user-42" } };
+    const view = mount(countedNotes, {
+      server: {
+        query: async (qn, payload) => {
+          if (qn !== "sessions:query:note:list") return { isSuccess: true, data: record };
+          if (!isRecord(payload) || payload["id"] !== "sess-2") return noteTotal(5);
+          await new Promise<void>((resolve) => {
+            resolveSecondRecord = resolve;
+          });
+          return noteTotal(2);
+        },
       },
     });
-    const nav = createStubNav();
-    const tree = (entityId: string): ReactElement => (
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={countSchema}
-            qn="sessions:screen:session-detail"
-            entityId={entityId}
-          />
-        </DispatcherProvider>
-      </NavProvider>
-    );
-    const badgeId = "kumiko-screen-projection-detail-tabs-notes-count";
+    await waitFor(() => expect(screen.getByTestId(noteCountBadge).textContent).toBe("5"));
 
-    const view = render(tree("sess-1"));
-    await waitFor(() => expect(screen.getByTestId(badgeId).textContent).toBe("5"));
-
-    view.rerender(tree("sess-2"));
-    await waitFor(() => expect(screen.queryByTestId(badgeId)).toBeNull());
+    view.update({ entityId: "sess-2" });
+    await waitFor(() => expect(screen.queryByTestId(noteCountBadge)).toBeNull());
     await act(async () => {
       resolveSecondRecord();
     });
-    await waitFor(() => expect(screen.getByTestId(badgeId).textContent).toBe("2"));
+    await waitFor(() => expect(screen.getByTestId(noteCountBadge).textContent).toBe("2"));
   });
 
-  test("layout with no sections left (all relatedList tabs stripped) renders without crashing", async () => {
-    const emptyScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: { mode: "tabs", sections: [] },
-    };
-    const emptySchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [emptyScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42" },
-      }),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={emptySchema} qn="sessions:screen:session-detail" entityId="sess-1" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+  test("no sections left (all relatedList tabs stripped) renders without crashing", async () => {
+    mount(tabbed());
+    await formLoaded();
     expect(screen.queryAllByTestId(/^kumiko-screen-projection-detail-tabs-/)).toHaveLength(0);
   });
 });
 
-// projectionDetail.actions kind:"drawer" — same shared DrawerHost
-// as toolbarActions/rowActions, wired into ProjectionDetailBody's own
-// headerActions builder (ProjectionDetailBody owns the Drawer directly,
-// unlike relatedList sections which only forward through onOpenDrawer).
-describe("KumikoScreen / projectionDetail actions drawer-kind", () => {
-  const noteForm: ActionFormScreenDefinition = {
-    id: "session-note-drawer",
+async function typeNoteAndSubmit(drawer: HTMLElement): Promise<void> {
+  const noteInput = inputIn(drawer, "field-note");
+  await act(async () => {
+    fireEvent.change(noteInput, { target: { value: "hello" } });
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByTestId("render-edit-submit"));
+  });
+}
+
+function noteForm(id: string, recordField: string): ActionFormScreenDefinition {
+  return {
+    id,
     type: "actionForm",
-    handler: "sessions:write:session:note",
-    fields: { userId: { type: "text" }, note: { type: "text", required: true } },
-    layout: { sections: [{ fields: ["userId", "note"] }] },
+    handler: `sessions:write:${id}`,
+    fields: { [recordField]: { type: "text" }, note: { type: "text", required: true } },
+    layout: { sections: [{ fields: [recordField, "note"] }] },
   };
-  const screenWithDrawerAction: ProjectionDetailScreenDefinition = {
-    ...detailScreen,
-    actions: [
-      {
-        kind: "drawer",
-        id: "add-note",
-        label: "actions.addNote",
-        screen: "session-note-drawer",
-        params: { pick: ["userId"] },
-      },
-    ],
-  };
-  const drawerSchema: FeatureSchema = {
-    featureName: "sessions",
-    entities: {},
-    screens: [screenWithDrawerAction, noteForm],
-  };
+}
 
-  test("Click opens the Drawer prefilled from the record; submit dispatches, closes without navigating, and reloads the detail", async () => {
+describe("KumikoScreen / projectionDetail drawer actions", () => {
+  test("a screen action opens the Drawer prefilled, submit closes it and reloads", async () => {
     let queryCallCount = 0;
-    const write: MockWriteHandler = async (_type: string, _payload: unknown) => ({
-      isSuccess: true,
-      data: {},
+    const definition = detail({
+      actions: [
+        {
+          kind: "drawer",
+          id: "add-note",
+          label: "actions.addNote",
+          screen: "session-note-drawer",
+          params: { pick: ["userId"] },
+        },
+      ],
     });
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => {
-        queryCallCount += 1;
-        return {
-          isSuccess: true,
-          data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-        };
+    mount(definition, {
+      screens: [noteForm("session-note-drawer", "userId")],
+      server: {
+        query: async () => {
+          queryCallCount += 1;
+          return { isSuccess: true, data: record };
+        },
       },
-      write,
     });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={drawerSchema} qn="sessions:screen:session-detail" entityId="sess-1" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    await formLoaded();
     expect(screen.queryByTestId("field-note")).toBeNull();
 
     fireEvent.click(screen.getByTestId("render-edit-action-add-note"));
-    // The outer detail RenderEdit and the drawer's own ActionFormBody
-    // RenderEdit are both mounted at once — scope queries to the drawer
-    // container so they don't collide with the outer screen's own
-    // render-edit-form/field-userId testids.
-    const drawer = () => within(screen.getByTestId("toolbar-drawer-add-note"));
-    await waitFor(() => drawer().getByTestId("field-note"));
-    const userIdInput = drawer().getByTestId("field-userId").querySelector("input");
-    if (userIdInput === null) throw new Error("expected an <input> inside field-userId");
-    expect(userIdInput.value).toBe("user-42");
+    // Outer RenderEdit and the drawer's own are both mounted, so queries are scoped.
+    const drawer = () => screen.getByTestId("toolbar-drawer-add-note");
+    await waitFor(() => within(drawer()).getByTestId("field-note"));
+    expect(inputIn(drawer(), "field-userId").value).toBe("user-42");
     const queryCallsBeforeSubmit = queryCallCount;
 
-    const noteInput = drawer().getByTestId("field-note").querySelector("input");
-    if (noteInput === null) throw new Error("expected an <input> inside field-note");
-    await act(async () => {
-      fireEvent.change(noteInput, { target: { value: "hello" } });
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
+    await typeNoteAndSubmit(drawer());
 
     await waitFor(() => expect(screen.queryByTestId("field-note")).toBeNull());
     await waitFor(() => expect(queryCallCount).toBeGreaterThan(queryCallsBeforeSubmit));
     expect(screen.getByTestId("field-userId").textContent).toContain("user-42");
   });
-});
 
-describe("KumikoScreen / projectionDetail relatedList rowActions drawer-kind", () => {
-  const paymentNoteForm: ActionFormScreenDefinition = {
-    id: "payment-note",
-    type: "actionForm",
-    handler: "sessions:write:payment:note",
-    fields: { paymentId: { type: "text" }, note: { type: "text", required: true } },
-    layout: { sections: [{ fields: ["paymentId", "note"] }] },
-  };
-  const detailWithDrawerRow: ProjectionDetailScreenDefinition = {
-    ...detailScreen,
-    layout: {
-      sections: [
-        ...detailScreen.layout.sections,
+  test("a relatedList row action opens it prefilled from the row and refetches", async () => {
+    let paymentsQueryCount = 0;
+    const annotatable = withSections({
+      ...paymentsSection,
+      rowActions: [
         {
-          kind: "relatedList" as const,
-          title: "Payments",
-          query: "sessions:query:user-session:payments",
-          columns: [{ field: "amount", label: "Amount" }],
-          rowActions: [
-            {
-              kind: "drawer" as const,
-              id: "annotate",
-              label: "actions.annotate",
-              screen: "payment-note",
-              params: { map: { paymentId: "id" } },
-            },
-          ],
+          kind: "drawer" as const,
+          id: "annotate",
+          label: "actions.annotate",
+          screen: "payment-note",
+          params: { map: { paymentId: "id" } },
         },
       ],
-    },
-  };
-
-  test("a relatedList row action opens the drawer prefilled from the row; a successful submit closes it and refetches the related list", async () => {
-    let paymentsQueryCount = 0;
-    const dispatcher: Dispatcher = createMockDispatcher({
-      write: async () => ({ isSuccess: true, data: {} }),
-      query: async (type: string) => {
-        if (type === "sessions:query:user-session:payments") paymentsQueryCount += 1;
-        return type === "sessions:query:user-session:detail"
-          ? { isSuccess: true, data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" } }
-          : {
-              isSuccess: true,
-              data: { rows: [{ id: "pay-1", amount: "42" }], nextCursor: null },
-            };
+    });
+    mount(annotatable, {
+      screens: [noteForm("payment-note", "paymentId")],
+      server: {
+        query: async (type) => {
+          if (type === paymentsQuery) paymentsQueryCount += 1;
+          return type === detailScreen.query
+            ? { isSuccess: true, data: record }
+            : { isSuccess: true, data: { rows: paymentRows, nextCursor: null } };
+        },
       },
     });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={{
-            featureName: "sessions",
-            entities: {},
-            screens: [detailWithDrawerRow, paymentNoteForm],
-          }}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("row-pay-1"));
+    await screen.findByTestId("row-pay-1");
 
     fireEvent.click(screen.getByTestId("row-pay-1-action-annotate"));
 
-    const drawer = await waitFor(() => screen.getByTestId("toolbar-drawer-annotate"));
-    const paymentIdInput = within(drawer).getByTestId("field-paymentId").querySelector("input");
-    if (paymentIdInput === null) throw new Error("expected an <input> inside field-paymentId");
-    expect(paymentIdInput.value).toBe("pay-1");
+    const drawer = await screen.findByTestId("toolbar-drawer-annotate");
+    expect(inputIn(drawer, "field-paymentId").value).toBe("pay-1");
     screen.getByTestId("row-pay-1");
     const queriesBeforeSubmit = paymentsQueryCount;
 
-    const noteInput = within(drawer).getByTestId("field-note").querySelector("input");
-    if (noteInput === null) throw new Error("expected an <input> inside field-note");
-    await act(async () => {
-      fireEvent.change(noteInput, { target: { value: "hello" } });
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-    });
+    await typeNoteAndSubmit(drawer);
 
     await waitFor(() => expect(screen.queryByTestId("toolbar-drawer-annotate")).toBeNull());
     expect(screen.queryByTestId("drawer-discard-dialog")).toBeNull();
@@ -1323,29 +597,14 @@ describe("KumikoScreen / projectionDetail relatedList rowActions drawer-kind", (
   });
 });
 
-// mounts extension sections (ExtensionSectionMount, render-edit.tsx)
-// INSIDE RenderEdit's own host <form testId="render-edit-form"> (render-edit.tsx:1059).
-// A section that renders its own <form> — the pattern ChangeEmailSection/
-// ChangePasswordSection used via BareFormProvider — used to
-// produce two nested <form> elements, invalid DOM that let real browsers
-// silently degrade the inner submit into a native GET navigation of the
-// OUTER form (offlot-app e2e, currentPassword leaked into the URL).
-// fixes the cause in DefaultForm (primitives/index.tsx): it degrades to a
-// <div> whenever InsideFormContext says it is already nested in a form, and
-// intercepts a click on its own submit button (onClickCapture +
-// preventDefault) instead of relying on the browser to associate the button
-// with a form. The tests below assert that structurally (exactly one
-// <form>) and prove the degraded section's own submit still reaches its
-// dispatcher, without depending on the button-to-form association the
-// removed nested <form> used to rely on.
+// Extension sections mount inside RenderEdit's <form>, so a section with its own <Form> would
+// nest forms: browsers then degrade the inner submit to a GET of the outer form (a password
+// once leaked into a URL). DefaultForm degrades to a <div> and preventDefaults its own submit.
 function FormExtensionSection({ entityId }: ExtensionSectionProps): ReactNode {
   const dispatcher = useDispatcher();
   const { Form, Button } = usePrimitives();
   const onSubmit = (): void => {
-    void dispatcher.write("sessions:write:user-session:update", {
-      id: entityId,
-      note: "updated",
-    });
+    void dispatcher.write("sessions:write:user-session:update", { id: entityId, note: "updated" });
   };
   return (
     <BareFormProvider>
@@ -1365,70 +624,33 @@ function FormExtensionSection({ entityId }: ExtensionSectionProps): ReactNode {
 }
 
 describe("KumikoScreen / projectionDetail extension section with its own <form>", () => {
-  function renderFormExtensionScreen(overrides: { write?: MockWriteHandler } = {}) {
-    const extensionScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: {
-        sections: [
-          ...detailScreen.layout.sections,
-          {
-            kind: "extension",
-            title: "Note",
-            component: { react: { __component: "FormExtensionSection" } },
-            entityName: "user-session",
-          },
-        ],
-      },
+  function mountFormSection(write?: MockWriteHandler) {
+    const section: Section = {
+      kind: "extension",
+      title: "Note",
+      component: { react: { __component: "FormExtensionSection" } },
+      entityName: "user-session",
     };
-    const extensionSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [extensionScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
-      ...overrides,
+    return mount(withSections(section), {
+      extensions: { FormExtensionSection },
+      server: { write },
     });
-
-    return render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <ExtensionSectionsProvider value={{ FormExtensionSection }}>
-          <KumikoScreen
-            schema={extensionSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
   }
 
-  test("mounted through KumikoScreen -> ProjectionDetailBody -> RenderEdit, the section's own form degrades to a <div> so only one <form> lands in the DOM", async () => {
-    const { container } = renderFormExtensionScreen();
-
-    await waitFor(() => screen.getByTestId("nested-section-form"));
-    // Structural proof of the fix: RenderEdit renders one
-    // <form testId="render-edit-form"> around the whole screen. The
-    // nested section's own <Form> (still wrapped in BareFormProvider) must
-    // degrade to a <div> (FormRoot, primitives/index.tsx) instead of
-    // adding a second <form>.
+  test("the section's own form degrades to a <div>, only one <form> in the DOM", async () => {
+    const { container } = mountFormSection();
+    await screen.findByTestId("nested-section-form");
     expect(container.querySelectorAll("form")).toHaveLength(1);
   });
 
-  test("clicking the nested section's own submit button dispatches its write, even though FormRoot degraded its <Form> to a <div>", async () => {
-    const writes: Array<{ type: string; payload: unknown }> = [];
-    renderFormExtensionScreen({
-      write: async (type: string, payload: unknown) => {
-        writes.push({ type, payload });
-        return { isSuccess: true, data: {} };
-      },
+  test("the nested section's submit button still dispatches its write", async () => {
+    const writes: { type: string; payload: unknown }[] = [];
+    mountFormSection(async (type, payload) => {
+      writes.push({ type, payload });
+      return { isSuccess: true, data: {} };
     });
 
-    await waitFor(() => screen.getByTestId("nested-section-submit"));
-    fireEvent.click(screen.getByTestId("nested-section-submit"));
+    fireEvent.click(await screen.findByTestId("nested-section-submit"));
 
     await waitFor(() => {
       if (writes.length === 0) throw new Error("no write dispatched yet");
@@ -1439,19 +661,10 @@ describe("KumikoScreen / projectionDetail extension section with its own <form>"
     });
   });
 
-  // Complements the dispatch test above: with the section's own <Form>
-  // degraded to a <div>, its submit button sits inside the SAME real <form>
-  // as render-edit-form. Without FormRoot's onClickCapture + preventDefault,
-  // activating that type="submit" button would fire the OUTER form's native
-  // submit instead of routing to the section's onSubmit — the exact
-  // hazard the nested-<form> version produced, just surfacing here as a
-  // wrong dispatch target rather than a URL GET (the dispatch test above
-  // cannot tell the two apart: RenderEdit's own handleSubmit is a no-op for
-  // this readOnly projectionDetail screen either way).
-  test("clicking the nested section's own submit button does not also fire a native submit on the outer host <form>", async () => {
-    const { container } = renderFormExtensionScreen();
-
-    await waitFor(() => screen.getByTestId("nested-section-submit"));
+  // The dispatch test cannot see this: the outer handleSubmit is a no-op on a readOnly screen.
+  test("the nested submit button does not also fire a native submit on the host <form>", async () => {
+    const { container } = mountFormSection();
+    await screen.findByTestId("nested-section-submit");
     const outerForm = container.querySelector('[data-testid="render-edit-form"]');
     expect(outerForm).not.toBeNull();
     let outerSubmitFired = false;
@@ -1465,14 +678,9 @@ describe("KumikoScreen / projectionDetail extension section with its own <form>"
   });
 });
 
-// a fields section's own `actions` render in that section's Card
-// title row (not the screen-level head region covered below) and
-// dispatch against the same record, with the same navigate/params
-// evaluation as a screen-level action.
 describe("KumikoScreen / projectionDetail section actions", () => {
-  test("a section action renders in the section's title row and navigates with record-derived params", async () => {
-    const sectionActionScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
+  test("renders in the section's title row and navigates with record params", async () => {
+    const definition = detail({
       layout: {
         sections: [
           {
@@ -1491,434 +699,190 @@ describe("KumikoScreen / projectionDetail section actions", () => {
           },
         ],
       },
-    };
-    const sectionActionSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [sectionActionScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
     });
     let navigated: NavTarget | undefined;
     let searchParams: Record<string, string | null> | undefined;
-    const nav = createStubNav({
-      navigate: (target) => {
-        navigated = target;
-      },
-      setSearchParams: (params) => {
-        searchParams = params;
+    mount(definition, {
+      nav: {
+        navigate: (target) => {
+          navigated = target;
+        },
+        setSearchParams: (params) => {
+          searchParams = params;
+        },
       },
     });
 
-    render(
-      <NavProvider value={nav}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={sectionActionSchema}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
+    const button = await screen.findByTestId("render-edit-action-open-user");
+    // Inside the section's own Card, not in the screen-level head region.
+    const card = button.closest('[data-slot="card"]');
+    expect(card?.querySelector('[data-testid="field-userId"]')).not.toBeNull();
 
-    const actionButton = await waitFor(() => screen.getByTestId("render-edit-action-open-user"));
-    // Renders inside the section's own Card, in its title row — not the
-    // screen-level head region's own actions render there instead).
-    expect(
-      actionButton.closest('[data-slot="card"]')?.querySelector('[data-testid="field-userId"]'),
-    ).not.toBeNull();
-
-    fireEvent.click(actionButton);
+    fireEvent.click(button);
     expect(navigated).toEqual({ entity: "user", id: "user-42" });
     expect(searchParams).toEqual({ createdAt: "2026-07-01T00:00:00Z" });
   });
 });
 
-// `actions` are on the record the head shows, not on whichever tab
-// is open — they used to render in the card footer, below the active tab's
-// content, so a long tab pushed them off-screen and they visually "moved"
-// as the tab content's length changed. They now render inside the head
-// region (title/status/metrics), before any tab content, in both layout
-// modes — `single` gets the same treatment as `tabs` since the actions
-// belong to the header regardless of how the body is laid out.
 const HubHeader = (): ReactNode => <div data-testid="hub-header">hub</div>;
 
 function StatefulTabNav({ children }: { readonly children: ReactNode }): ReactNode {
   const [tab, setTab] = useState<string | undefined>("overview");
-  const navApi = createStubNav({
+  const navApi: NavApi = createStubNav({
     searchParams: tab !== undefined ? { tab } : {},
-    setSearchParams: (updates) => {
-      const next = updates["tab"];
-      setTab(next === null || next === undefined ? undefined : next);
-    },
+    setSearchParams: (updates) => setTab(updates["tab"] ?? undefined),
   });
   return <NavProvider value={navApi}>{children}</NavProvider>;
 }
 
+// Record-header actions once rendered below the active tab and moved with its length; they
+// belong to the head region in both layout modes.
 describe("KumikoScreen / projectionDetail header actions placement", () => {
-  const dispatcher: Dispatcher = createMockDispatcher({
-    query: async () => ({
-      isSuccess: true,
-      data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-    }),
+  const slotted = detail({
+    layout: { mode: "tabs", sections: detailScreen.layout.sections },
+    slots: { header: { react: { __component: "HubHeader" } } },
   });
+  const headed = detail({ header: { title: "userId" }, actions: [openUser] });
+  const headedTabs: DetailScreen = {
+    ...headed,
+    layout: { mode: "tabs", sections: [overviewTab, metaTab] },
+  };
+
+  async function renderInShell(screens: FeatureSchema["screens"]): Promise<HTMLElement> {
+    const schema: FeatureSchema = { featureName: "sessions", entities: {}, screens };
+    const dispatcher = createMockDispatcher({
+      query: async () => ({ isSuccess: true, data: record }),
+    });
+    const nav = createStubNav({ route: { screenId: "session-detail", entityId: "sess-1" } });
+    renderWithSidebar(
+      <NavProvider value={nav}>
+        <DispatcherProvider dispatcher={dispatcher}>
+          <ExtensionSectionsProvider value={{ HubHeader }}>
+            <PageHeaderSlotProvider>
+              <ShellHeader schema={{ features: [schema] }} />
+              <KumikoScreen schema={schema} qn="sessions:screen:session-detail" entityId="sess-1" />
+            </PageHeaderSlotProvider>
+          </ExtensionSectionsProvider>
+        </DispatcherProvider>
+      </NavProvider>,
+    );
+    return screen.findByTestId("hub-header");
+  }
 
   test("slots.header shares one card with the header actions", async () => {
-    const screenWithSlot: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      layout: { mode: "tabs", sections: detailScreen.layout.sections },
-      slots: { header: { react: { __component: "HubHeader" } } },
-      actions: [
-        {
-          kind: "navigate",
-          id: "open-user",
-          label: "sessions.detail.action.openUser",
-          screen: "user-detail",
-        },
-      ],
-    };
-    const schemaWithSlot: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [screenWithSlot],
-    };
+    mount({ ...slotted, actions: [openUser] }, { extensions: { HubHeader } });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <ExtensionSectionsProvider value={{ HubHeader }}>
-          <KumikoScreen
-            schema={schemaWithSlot}
-            qn="sessions:screen:session-detail"
-            entityId="sess-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
-
-    const slot = await waitFor(() => screen.getByTestId("hub-header"));
+    const slot = await screen.findByTestId("hub-header");
     const actionButton = screen.getByTestId("render-edit-action-open-user");
     const slotCard = slot.closest('[data-slot="card"]');
     expect(slotCard).not.toBeNull();
     expect(actionButton.closest('[data-slot="card"]')).toBe(slotCard);
   });
 
-  test("layout.mode: 'tabs' — a fields tab renders as a padded panel without card frame", async () => {
-    const tabsFieldsSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [
-        {
-          ...detailScreen,
-          layout: {
-            mode: "tabs",
-            sections: [{ id: "overview", title: "Session", fields: ["userId"] }],
-          },
-        },
-      ],
-    };
-    const { container } = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={tabsFieldsSchema}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("field-userId"));
-    const panel = screen.getByTestId("field-userId").closest('[data-slot="card"]');
+  test("tabs: a fields tab renders as a padded panel without card frame", async () => {
+    const { container } = mount(tabbed(overviewTab));
+    const panel = (await screen.findByTestId("field-userId")).closest('[data-slot="card"]');
     expect(panel).not.toBeNull();
     expect(panel?.className).not.toContain("bg-card");
     expect(panel?.innerHTML).toContain("p-[var(--card-padding)]");
-    expect(container.querySelectorAll('[data-slot="card"]')).toHaveLength(1);
+    expect(cards(container)).toHaveLength(1);
   });
 
-  describe("recordTitleField", () => {
-    async function breadcrumbTitles(recordTitleField: string | undefined): Promise<string[]> {
-      const titledSchema: FeatureSchema = {
-        featureName: "sessions",
-        entities: {},
-        screens: [
-          { id: "session-list", type: "entityList", entity: "session", columns: ["userId"] },
-          {
-            ...detailScreen,
-            listScreenId: "session-list",
-            layout: { mode: "tabs", sections: detailScreen.layout.sections },
-            slots: { header: { react: { __component: "HubHeader" } } },
-            ...(recordTitleField !== undefined && { recordTitleField }),
-          },
-        ],
-      };
-      renderWithSidebar(
-        <NavProvider
-          value={createStubNav({ route: { screenId: "session-detail", entityId: "sess-1" } })}
-        >
-          <DispatcherProvider dispatcher={dispatcher}>
-            <ExtensionSectionsProvider value={{ HubHeader }}>
-              <PageHeaderSlotProvider>
-                <ShellHeader schema={{ features: [titledSchema] }} />
-                <KumikoScreen
-                  schema={titledSchema}
-                  qn="sessions:screen:session-detail"
-                  entityId="sess-1"
-                />
-              </PageHeaderSlotProvider>
-            </ExtensionSectionsProvider>
-          </DispatcherProvider>
-        </NavProvider>,
+  describe("recordTitleField breadcrumb", () => {
+    const list: ScreenDefinition = {
+      id: "session-list",
+      type: "entityList",
+      entity: "session",
+      columns: ["userId"],
+    };
+    const listedSlotted: DetailScreen = { ...slotted, listScreenId: "session-list" };
+
+    function breadcrumbTitles(): string[] {
+      const items = document.querySelectorAll(
+        "[data-kumiko-layout='shell-header'] [data-slot='breadcrumb-item']",
       );
-      await waitFor(() => screen.getByTestId("hub-header"));
-      return readBreadcrumbTitles();
+      return [...items].map((item) => item.textContent ?? "");
     }
 
-    function readBreadcrumbTitles(): string[] {
-      return [
-        ...document.querySelectorAll(
-          "[data-kumiko-layout='shell-header'] [data-slot='breadcrumb-item']",
-        ),
-      ].map((item) => item.textContent ?? "");
-    }
-
-    test("the record's field value is the last breadcrumb, right after the list crumb", async () => {
-      await breadcrumbTitles("userId");
+    test("the record's field value is the last breadcrumb, after the list crumb", async () => {
+      await renderInShell([list, { ...listedSlotted, recordTitleField: "userId" }]);
       // The record title arrives with the query result, after the static hub header is up.
-      await waitFor(() => expect(readBreadcrumbTitles()).toEqual([expect.any(String), "user-42"]));
+      await waitFor(() => expect(breadcrumbTitles()).toEqual([expect.any(String), "user-42"]));
     });
 
     test("without recordTitleField the screen title is the last breadcrumb", async () => {
-      await breadcrumbTitles(undefined);
+      await renderInShell([list, listedSlotted]);
       // Only meaningful once the record is loaded; before that no crumb could show it anyway.
       await waitFor(() =>
         expect(screen.getByTestId("field-userId").textContent).toContain("user-42"),
       );
-      expect(readBreadcrumbTitles()).toEqual([expect.any(String), "screen:session-detail.title"]);
+      expect(breadcrumbTitles()).toEqual([expect.any(String), "screen:session-detail.title"]);
     });
   });
 
-  describe("slots.header inside the shell page-header slot", () => {
-    const screenWithSlot: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      header: { title: "userId" },
-      layout: { mode: "tabs", sections: detailScreen.layout.sections },
-      slots: { header: { react: { __component: "HubHeader" } } },
-      actions: [
-        {
-          kind: "navigate",
-          id: "open-user",
-          label: "sessions.detail.action.openUser",
-          screen: "user-detail",
-        },
-      ],
-    };
-    const slotSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [screenWithSlot],
-    };
+  test("in the shell header slot: title and actions move up, slot content is unframed", async () => {
+    const slot = await renderInShell([
+      { ...slotted, header: { title: "userId" }, actions: [openUser] },
+    ]);
 
-    test("title and actions go to the shell header and the slot content renders unframed", async () => {
-      renderWithSidebar(
-        <NavProvider
-          value={createStubNav({ route: { screenId: "session-detail", entityId: "sess-1" } })}
-        >
-          <DispatcherProvider dispatcher={dispatcher}>
-            <ExtensionSectionsProvider value={{ HubHeader }}>
-              <PageHeaderSlotProvider>
-                <ShellHeader schema={{ features: [slotSchema] }} />
-                <KumikoScreen
-                  schema={slotSchema}
-                  qn="sessions:screen:session-detail"
-                  entityId="sess-1"
-                />
-              </PageHeaderSlotProvider>
-            </ExtensionSectionsProvider>
-          </DispatcherProvider>
-        </NavProvider>,
-      );
-
-      const slot = await waitFor(() => screen.getByTestId("hub-header"));
-      const headerActions = document.querySelector("[data-kumiko-layout='page-header-actions']");
-      expect(headerActions?.contains(screen.getByTestId("render-edit-action-open-user"))).toBe(
-        true,
-      );
-      // The body title block holds the page's only h1; the shell header names the record as a plain crumb.
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("user-42");
-      expect(
-        within(document.querySelector("header") as HTMLElement).queryByRole("heading", {
-          level: 1,
-        }),
-      ).toBeNull();
-      expect(slot.closest('[data-slot="card"]')).toBeNull();
-      // The metric band owns the horizontal inset; the slot must sit inside it.
-      expect(
-        slot.closest('[data-testid="kumiko-screen-projection-detail-metrics"]'),
-      ).not.toBeNull();
-      // Own unstyled row, not inside the muted subtitle line.
-      const lead = slot.closest("[data-kumiko-layout='metric-band-lead']");
-      expect(lead).not.toBeNull();
-      expect(lead?.className ?? "").toBe("");
-    });
+    const headerActions = document.querySelector("[data-kumiko-layout='page-header-actions']");
+    expect(headerActions?.contains(screen.getByTestId("render-edit-action-open-user"))).toBe(true);
+    // The body title block holds the only h1; the shell header names the record as a plain crumb.
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("user-42");
+    const shellHeader = document.querySelector("header") as HTMLElement;
+    expect(within(shellHeader).queryByRole("heading", { level: 1 })).toBeNull();
+    expect(slot.closest('[data-slot="card"]')).toBeNull();
+    // The metric band owns the horizontal inset; the slot must sit inside it.
+    expect(slot.closest('[data-testid="kumiko-screen-projection-detail-metrics"]')).not.toBeNull();
+    // Own unstyled row, not inside the muted subtitle line.
+    const lead = slot.closest("[data-kumiko-layout='metric-band-lead']");
+    expect(lead).not.toBeNull();
+    expect(lead?.className ?? "").toBe("");
   });
 
-  test("with actions declared: the action button renders in the head region, before the tab content, not in the form footer", async () => {
-    const screenWithActions: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      header: { title: "userId" },
-      layout: { mode: "tabs", sections: detailScreen.layout.sections },
-      actions: [
-        {
-          kind: "navigate",
-          id: "open-user",
-          label: "sessions.detail.action.openUser",
-          screen: "user-detail",
-        },
-      ],
-    };
-    const schemaWithActions: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [screenWithActions],
-    };
+  test("with actions: the button is in the head region, not in the form footer", async () => {
+    mount({ ...headed, layout: { mode: "tabs", sections: detailScreen.layout.sections } });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={schemaWithActions}
-          qn="sessions:screen:session-detail"
-          entityId="sess-1"
-        />
-      </DispatcherProvider>,
-    );
-
-    const actionButton = await waitFor(() => screen.getByTestId("render-edit-action-open-user"));
+    const button = await screen.findByTestId("render-edit-action-open-user");
     // Record-header actions are text-only (board layout).
-    expect(actionButton.querySelector("svg")).toBeNull();
-    // The footer regions RenderEdit's Form would otherwise draw the action
-    // into are gone entirely — the action moved out, it didn't just gain a
-    // second home.
+    expect(button.querySelector("svg")).toBeNull();
+    // The action moved out of the footer, it did not just gain a second home.
     expect(screen.queryByTestId("render-edit-form-actions")).toBeNull();
     expect(screen.queryByTestId("render-edit-form-actions-secondary")).toBeNull();
-    // The action sits in the head Card, ahead of the field it shares a
-    // screen with in document order — i.e. inside headerRegion, not the
-    // card body below it.
-    const field = screen.getByTestId("field-userId");
-    expect(
-      actionButton.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expectBefore(button, screen.getByTestId("field-userId"));
   });
 
-  test("without actions: no action area renders at all (no empty strip, no leftover footer)", async () => {
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="sessions:screen:session-detail" entityId="sess-1" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+  test("without actions: no action area, no empty strip, no leftover footer", async () => {
+    mount();
+    await formLoaded();
     expect(screen.queryByTestId("kumiko-screen-projection-detail-actions")).toBeNull();
     expect(screen.queryByTestId("render-edit-form-actions")).toBeNull();
     expect(screen.queryByTestId("render-edit-form-actions-secondary")).toBeNull();
   });
 
-  test("initial tab: same head placement regardless of which tab the screen starts on", async () => {
-    const tabsScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      header: { title: "userId" },
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Session", fields: ["userId"] },
-          { id: "meta", title: "Meta", fields: ["createdAt"] },
-        ],
-      },
-      actions: [
-        {
-          kind: "navigate",
-          id: "open-user",
-          label: "sessions.detail.action.openUser",
-          screen: "user-detail",
-        },
-      ],
-    };
-    const tabsSchema: FeatureSchema = {
-      featureName: "sessions",
-      entities: {},
-      screens: [tabsScreen],
-    };
-    function navWithTab(tab: string | undefined): NavApi {
-      return createStubNav({ searchParams: tab !== undefined ? { tab } : {} });
-    }
-
-    const { unmount } = render(
-      <NavProvider value={navWithTab("overview")}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={tabsSchema} qn="sessions:screen:session-detail" entityId="sess-1" />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    const buttonOnOverview = await waitFor(() =>
-      screen.getByTestId("render-edit-action-open-user"),
-    );
-    expect(buttonOnOverview.textContent).toBe("sessions.detail.action.openUser");
-    unmount();
-
-    render(
-      <NavProvider value={navWithTab("meta")}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={tabsSchema} qn="sessions:screen:session-detail" entityId="sess-1" />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    const buttonOnMeta = await waitFor(() => screen.getByTestId("render-edit-action-open-user"));
-    expect(buttonOnMeta.textContent).toBe("sessions.detail.action.openUser");
-    // Same head placement on both tabs — ahead of whichever field the
-    // active tab shows, not trailing it.
-    const fieldOnMeta = screen.getByTestId("field-createdAt");
-    expect(
-      buttonOnMeta.compareDocumentPosition(fieldOnMeta) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+  test.each([
+    ["overview", "field-userId"],
+    ["meta", "field-createdAt"],
+  ])("initial tab %s: same head placement of the action", async (tab, fieldTestId) => {
+    mount(headedTabs, { nav: { searchParams: { tab } } });
+    const button = await screen.findByTestId("render-edit-action-open-user");
+    expect(button.textContent).toBe("sessions.detail.action.openUser");
+    expectBefore(button, screen.getByTestId(fieldTestId));
   });
 
-  test("switching tabs within one mount keeps the same action node in the head and keeps an open action error", async () => {
-    const tabsScreen: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      header: { title: "userId" },
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "overview", title: "Session", fields: ["userId"] },
-          { id: "meta", title: "Meta", fields: ["createdAt"] },
-        ],
-      },
-      actions: [
-        {
-          kind: "navigate",
-          id: "open-user",
-          label: "sessions.detail.action.openUser",
-          screen: "user-detail",
-        },
-        {
-          id: "archive",
-          label: "sessions.detail.action.archive",
-          handler: "sessions:write:archive",
-        },
-      ],
+  test("switching tabs keeps the same action node and an open action error", async () => {
+    const archive = {
+      id: "archive",
+      label: "sessions.detail.action.archive",
+      handler: "sessions:write:archive",
     };
-    const tabsSchema: FeatureSchema = {
+    const schema: FeatureSchema = {
       featureName: "sessions",
       entities: {},
-      screens: [tabsScreen],
+      screens: [{ ...headedTabs, actions: [openUser, archive] }],
     };
-    const failingWriteDispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
-      }),
+    const dispatcher = createMockDispatcher({
+      query: async () => ({ isSuccess: true, data: record }),
       write: async () => ({
         isSuccess: false,
         error: { code: "BOOM", httpStatus: 500, i18nKey: "errors.boom", message: "archive failed" },
@@ -1928,26 +892,24 @@ describe("KumikoScreen / projectionDetail header actions placement", () => {
 
     render(
       <StatefulTabNav>
-        <DispatcherProvider dispatcher={failingWriteDispatcher}>
-          <KumikoScreen schema={tabsSchema} qn="sessions:screen:session-detail" entityId="sess-1" />
+        <DispatcherProvider dispatcher={dispatcher}>
+          <KumikoScreen schema={schema} qn="sessions:screen:session-detail" entityId="sess-1" />
         </DispatcherProvider>
       </StatefulTabNav>,
     );
-    const buttonBefore = await waitFor(() => screen.getByTestId("render-edit-action-open-user"));
+    const buttonBefore = await screen.findByTestId("render-edit-action-open-user");
     expect(screen.queryByTestId("field-createdAt")).toBeNull();
 
     await user.click(screen.getByTestId("render-edit-action-archive"));
-    const banner = await waitFor(() => screen.getByTestId("render-edit-action-error"));
+    const banner = await screen.findByTestId("render-edit-action-error");
     expect(banner.textContent).toContain("archive failed");
 
     await user.click(screen.getByTestId("kumiko-screen-projection-detail-tabs-meta"));
-    const fieldOnMeta = await waitFor(() => screen.getByTestId("field-createdAt"));
+    const fieldOnMeta = await screen.findByTestId("field-createdAt");
     expect(screen.queryByTestId("field-userId")).toBeNull();
 
     expect(screen.getByTestId("render-edit-action-open-user")).toBe(buttonBefore);
-    expect(
-      buttonBefore.compareDocumentPosition(fieldOnMeta) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expectBefore(buttonBefore, fieldOnMeta);
     expect(screen.getByTestId("render-edit-action-error").textContent).toContain("archive failed");
   });
 });

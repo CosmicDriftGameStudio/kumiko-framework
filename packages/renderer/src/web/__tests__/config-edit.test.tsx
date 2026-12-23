@@ -7,70 +7,142 @@
 //   - Save-button disabling via controller.rebase after success
 //   - Loading state while config:query:values is pending
 
-import { describe, expect, type Mock, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type { ConfigEditScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { BatchResult, Dispatcher, QueryResult, WriteResult } from "../../headless/index.ts";
-import type { FeatureSchema } from "../../index.ts";
-import { DispatcherProvider, KumikoScreen } from "../../index.ts";
+import type { BatchResult, Command, QueryResult, WriteResult } from "../../headless/index.ts";
 import {
   mountSecretScreen,
   renderSecretScreen,
   SECRET_MASK,
 } from "./_config-edit-secret-helpers.tsx";
 import {
-  createMockDispatcher,
   type MockBatchHandler,
-  render,
+  type MockDispatcherOptions,
+  mountScreen,
   screen,
   waitFor,
 } from "./test-utils.tsx";
 
-const settingsScreen: ConfigEditScreenDefinition = {
-  id: "settings",
-  type: "configEdit",
-  scope: "tenant",
-  configKeys: {
-    siteName: "demo:config:site-name",
-    maxUploadMb: "demo:config:max-upload-mb",
-  },
-  fields: {
-    siteName: { type: "text", required: true },
-    maxUploadMb: { type: "number" },
+function configScreen(
+  id: string,
+  configKeys: Record<string, string>,
+  fields: Record<string, unknown>,
+  variant?: "settings-list",
+): ConfigEditScreenDefinition {
+  return {
+    id,
+    type: "configEdit",
+    scope: "tenant",
+    configKeys,
     // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-  } as ConfigEditScreenDefinition["fields"],
-  layout: {
-    sections: [{ title: "Basics", fields: ["siteName", "maxUploadMb"] }],
-  },
-};
+    fields: fields as ConfigEditScreenDefinition["fields"],
+    layout: {
+      ...(variant !== undefined && { variant }),
+      sections: [{ title: "Basics", fields: Object.keys(configKeys) }],
+    },
+  };
+}
 
-// A money-typed field is a legitimate FieldDefinition (screen.fields reuses
-// the entity field-shape, render-field.tsx money case)
-// even though ConfigKeyType (write-helpers.ts) never carries "money" — the
-// server side of a config key is always a bare scalar.
-const moneySettingsScreen: ConfigEditScreenDefinition = {
-  id: "money-settings",
-  type: "configEdit",
-  scope: "tenant",
-  configKeys: { priceLimit: "demo:config:price-limit" },
-  fields: {
-    priceLimit: { type: "money" },
-    // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-  } as ConfigEditScreenDefinition["fields"],
-  layout: { sections: [{ title: "Basics", fields: ["priceLimit"] }] },
+const siteKeys = {
+  siteName: "demo:config:site-name",
+  maxUploadMb: "demo:config:max-upload-mb",
 };
+const settingsScreen = configScreen("settings", siteKeys, {
+  siteName: { type: "text", required: true },
+  maxUploadMb: { type: "number" },
+});
 
-const moneySchema: FeatureSchema = {
-  featureName: "demo",
-  entities: {},
-  screens: [moneySettingsScreen],
-};
+// A money field is a legitimate FieldDefinition although ConfigKeyType has no "money":
+// the server side of a config key is always a bare scalar.
+const moneyScreen = configScreen(
+  "money-settings",
+  { priceLimit: "demo:config:price-limit" },
+  { priceLimit: { type: "money" } },
+);
 
-const schema: FeatureSchema = {
-  featureName: "demo",
-  entities: {},
-  screens: [settingsScreen],
-};
+function mountDemo(
+  definition: ConfigEditScreenDefinition,
+  server: MockDispatcherOptions,
+  otherScreens: readonly ConfigEditScreenDefinition[] = [],
+) {
+  return mountScreen(definition, {
+    server,
+    appFeatures: [],
+    feature: { featureName: "demo", screens: otherScreens },
+  });
+}
+
+const stored = (values: Record<string, unknown>, source?: "tenant-row") =>
+  Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [
+      key,
+      { value, scope: "tenant", ...(source !== undefined && { source }) },
+    ]),
+  );
+
+const level = (source: string, value: string, isActive: boolean) => ({
+  source,
+  label: source,
+  value,
+  isActive,
+  hasValue: true,
+});
+
+function cascadeFor(value: string, fallback: string) {
+  return {
+    value,
+    source: "tenant-row",
+    levels: [level("tenant-row", value, true), level("default", fallback, false)],
+  };
+}
+
+/** Answers the cascade query with `cascade`, every other query with `values`. */
+const answer =
+  (values: Record<string, unknown>, cascade: Record<string, unknown> = values) =>
+  async (qn: string) => ({
+    isSuccess: true as const,
+    data: qn === "config:query:cascade" ? cascade : values,
+  });
+
+const okBatch = () =>
+  mock<MockBatchHandler>(async () => ({ isSuccess: true as const, results: [] }));
+
+const openForm = () => screen.findByTestId("render-edit-form");
+
+function inputOf(field: string): HTMLInputElement {
+  const input = screen.getByTestId(`field-${field}`).querySelector("input");
+  if (!input) throw new Error(`expected ${field} input`);
+  return input;
+}
+
+async function retype(
+  user: ReturnType<typeof userEvent.setup>,
+  input: HTMLInputElement,
+  value: string,
+): Promise<void> {
+  await user.clear(input);
+  await user.type(input, value);
+}
+
+const save = () => screen.getByTestId("render-edit-submit");
+
+const setCommand = (key: string, value: unknown) => ({
+  type: "config:write:set",
+  payload: { key: `demo:config:${key}`, value, scope: "tenant" },
+});
+const resetCommand = (key: string) => ({
+  type: "config:write:reset",
+  payload: { key: `demo:config:${key}`, scope: "tenant" },
+});
+
+const acmeValues = stored({
+  "demo:config:site-name": "Acme",
+  "demo:config:max-upload-mb": 25,
+});
+const acmeOnly = stored({ "demo:config:site-name": "Acme" });
+const acmeFromTenant = stored({ "demo:config:site-name": "Acme" }, "tenant-row");
+const acmeCascade = { "demo:config:site-name": cascadeFor("Acme", "fallback") };
 
 describe("KumikoScreen / configEdit", () => {
   test("loading state while config:query:values is pending", async () => {
@@ -78,194 +150,89 @@ describe("KumikoScreen / configEdit", () => {
     const queryPending = new Promise<QueryResult>((resolve) => {
       resolveQuery = resolve;
     });
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: () => queryPending,
-    });
+    mountDemo(settingsScreen, { query: () => queryPending });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
-
-    // While the query is pending, ConfigEditBody renders the loading banner
-    // rather than a form or a prematurely empty field.
     screen.getByTestId("kumiko-screen-loading");
 
-    // Cleanup: resolve the query so the useEffect subscriber can unmount
-    // cleanly without an open-handle warning.
+    // Resolve so the subscriber can unmount without an open-handle warning.
     resolveQuery({ isSuccess: true, data: {} });
     await waitFor(() => screen.queryByTestId("render-edit-form"));
   });
 
   test("loaded values pre-fill the form (string + numeric coercion)", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          "demo:config:site-name": { value: "Acme", scope: "tenant" },
-          "demo:config:max-upload-mb": { value: 25, scope: "tenant" },
-        },
-      }),
-    });
+    mountDemo(settingsScreen, { query: answer(acmeValues) });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const siteInput = screen.getByTestId("field-siteName").querySelector("input");
-    const maxInput = screen.getByTestId("field-maxUploadMb").querySelector("input");
-    expect(siteInput?.value).toBe("Acme");
-    expect(maxInput?.value).toBe("25");
+    await openForm();
+    expect(inputOf("siteName").value).toBe("Acme");
+    expect(inputOf("maxUploadMb").value).toBe("25");
   });
 
-  test("dirty footer: counts changed fields, Discard restores the loaded values client-side", async () => {
-    const batchSpy = mock<MockBatchHandler>(async () => ({
-      isSuccess: true as const,
-      results: [],
-    }));
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          "demo:config:site-name": { value: "Acme", scope: "tenant" },
-          "demo:config:max-upload-mb": { value: 25, scope: "tenant" },
-        },
-      }),
-      batch: batchSpy,
-    });
+  test("dirty footer: counts changed fields, Discard restores the values client-side", async () => {
+    const batchSpy = okBatch();
+    mountDemo(settingsScreen, { query: answer(acmeValues), batch: batchSpy });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    await openForm();
     const status = () => document.querySelector("[data-testid$='-unsaved']")?.textContent ?? "";
     expect(status()).toContain("No unsaved changes");
     expect(screen.queryByTestId("render-edit-discard")).toBeNull();
 
-    const siteInput = screen
-      .getByTestId("field-siteName")
-      .querySelector("input") as HTMLInputElement;
-    const maxInput = screen
-      .getByTestId("field-maxUploadMb")
-      .querySelector("input") as HTMLInputElement;
-    await user.clear(siteInput);
-    await user.type(siteInput, "Other");
-    await user.clear(maxInput);
-    await user.type(maxInput, "30");
+    await retype(user, inputOf("siteName"), "Other");
+    await retype(user, inputOf("maxUploadMb"), "30");
     expect(status()).toContain("2 unsaved changes");
-    expect(screen.getByTestId("render-edit-submit").textContent).toBe("Save changes");
+    expect(save().textContent).toBe("Save changes");
 
     await user.click(screen.getByTestId("render-edit-discard"));
-    expect(
-      (screen.getByTestId("field-siteName").querySelector("input") as HTMLInputElement).value,
-    ).toBe("Acme");
-    expect(
-      (screen.getByTestId("field-maxUploadMb").querySelector("input") as HTMLInputElement).value,
-    ).toBe("25");
+    expect(inputOf("siteName").value).toBe("Acme");
+    expect(inputOf("maxUploadMb").value).toBe("25");
     expect(status()).toContain("No unsaved changes");
     expect(batchSpy).not.toHaveBeenCalled();
   });
 
   test("submit dispatches one /api/batch with one command per changed field", async () => {
-    const batchSpy = mock<MockBatchHandler>(
-      async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({
-        isSuccess: true as const,
-        results: [],
-      }),
-    );
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          "demo:config:site-name": { value: "Acme", scope: "tenant" },
-          "demo:config:max-upload-mb": { value: 25, scope: "tenant" },
-        },
-      }),
-      batch: batchSpy,
-    });
-
+    const batchSpy = okBatch();
+    mountDemo(settingsScreen, { query: answer(acmeValues), batch: batchSpy });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
+    await openForm();
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const siteInput = screen.getByTestId("field-siteName").querySelector("input");
-    if (!siteInput) throw new Error("expected siteName input");
-
-    // Changes ONLY siteName — the batch must contain exactly one command,
-    // leaving the unchanged field out.
-    await user.clear(siteInput);
-    await user.type(siteInput, "Globex");
-    await user.click(screen.getByTestId("render-edit-submit"));
+    // Only siteName changes: the unchanged field must stay out of the batch.
+    await retype(user, inputOf("siteName"), "Globex");
+    await user.click(save());
 
     await waitFor(() => expect(batchSpy).toHaveBeenCalled());
     expect(batchSpy).toHaveBeenCalledTimes(1);
-    const commands = batchSpy.mock.calls[0]?.[0];
-    if (!commands) throw new Error("batchSpy not called");
-    expect(commands).toHaveLength(1);
-    expect(commands[0]).toEqual({
-      type: "config:write:set",
-      payload: { key: "demo:config:site-name", value: "Globex", scope: "tenant" },
-    });
+    expect(batchSpy.mock.calls[0]?.[0]).toEqual([setCommand("site-name", "Globex")]);
   });
 
   describe("server validation errors from the batch", () => {
-    const twoTextScreen: ConfigEditScreenDefinition = {
-      id: "two-text",
-      type: "configEdit",
-      scope: "tenant",
-      configKeys: { firstName: "demo:config:first", secondName: "demo:config:second" },
-      fields: {
-        firstName: { type: "text" },
-        secondName: { type: "text" },
-        // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-      } as ConfigEditScreenDefinition["fields"],
-      layout: { sections: [{ title: "Basics", fields: ["firstName", "secondName"] }] },
-    };
-    const twoTextSchema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [twoTextScreen],
-    };
+    const twoTextScreen = configScreen(
+      "two-text",
+      { firstName: "demo:config:first", secondName: "demo:config:second" },
+      { firstName: { type: "text" }, secondName: { type: "text" } },
+    );
 
     async function submitBothChanged(batchResult: BatchResult) {
-      const dispatcher: Dispatcher = createMockDispatcher({
-        query: async () => ({
-          isSuccess: true,
-          data: {
-            "demo:config:first": { value: "a", scope: "tenant" },
-            "demo:config:second": { value: "b", scope: "tenant" },
-          },
-        }),
+      mountDemo(twoTextScreen, {
+        query: answer(stored({ "demo:config:first": "a", "demo:config:second": "b" })),
         batch: async () => batchResult,
       });
       const user = userEvent.setup();
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={twoTextSchema} qn="demo:screen:two-text" />
-        </DispatcherProvider>,
-      );
-      await waitFor(() => screen.getByTestId("render-edit-form"));
+      await openForm();
       for (const fieldName of ["firstName", "secondName"]) {
-        const input = screen.getByTestId(`field-${fieldName}`).querySelector("input");
-        if (!input) throw new Error(`expected ${fieldName} input`);
-        await user.clear(input);
-        await user.type(input, "changed");
+        await retype(user, inputOf(fieldName), "changed");
       }
-      await user.click(screen.getByTestId("render-edit-submit"));
+      await user.click(save());
     }
 
+    const textOf = (field: string) => screen.getByTestId(`field-${field}`).textContent;
+
     test("pattern error from the failed command shows at its field, not in the banner", async () => {
+      const fieldError = {
+        path: "value",
+        code: "invalid_format",
+        i18nKey: "errors.validation.invalid_format",
+        params: { pattern: "^[a-z]+$" },
+      };
       await submitBothChanged({
         isSuccess: false,
         failedIndex: 1,
@@ -275,23 +242,12 @@ describe("KumikoScreen / configEdit", () => {
           httpStatus: 400,
           i18nKey: "errors.validation.failed",
           message: "Invalid input.",
-          details: {
-            fields: [
-              {
-                path: "value",
-                code: "invalid_format",
-                i18nKey: "errors.validation.invalid_format",
-                params: { pattern: "^[a-z]+$" },
-              },
-            ],
-          },
+          details: { fields: [fieldError] },
         },
       });
 
-      await waitFor(() =>
-        expect(screen.getByTestId("field-secondName").textContent).toContain("Invalid format."),
-      );
-      expect(screen.getByTestId("field-firstName").textContent).not.toContain("Invalid format.");
+      await waitFor(() => expect(textOf("secondName")).toContain("Invalid format."));
+      expect(textOf("firstName")).not.toContain("Invalid format.");
       expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
     });
 
@@ -308,344 +264,132 @@ describe("KumikoScreen / configEdit", () => {
         },
       });
 
-      await waitFor(() => screen.getByTestId("render-edit-form-error"));
-      expect(screen.getByTestId("field-secondName").textContent).not.toContain("Invalid format.");
+      await screen.findByTestId("render-edit-form-error");
+      expect(textOf("secondName")).not.toContain("Invalid format.");
     });
   });
 
-  // RenderField's money case now always emits the
-  // entityEdit `{amount, currency}` payload shape. A config key's server
-  // value is always a bare scalar (ConfigKeyType has no "money" variant) —
-  // customSubmit must unwrap back to `.amount` before dispatching, or the
-  // batch's config:write:set value fails its `string | number | boolean`
-  // schema entirely (regression guard for that unwrap).
+  // The money field emits `{amount, currency}`; config:write:set only takes a scalar.
   test("money field submit unwraps {amount, currency} back to a bare number", async () => {
-    const batchSpy = mock<MockBatchHandler>(
-      async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({
-        isSuccess: true as const,
-        results: [],
-      }),
-    );
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:price-limit": { value: 1299, scope: "tenant" } },
-      }),
+    const batchSpy = okBatch();
+    mountDemo(moneyScreen, {
+      query: answer(stored({ "demo:config:price-limit": 1299 })),
       batch: batchSpy,
     });
-
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={moneySchema} qn="demo:screen:money-settings" />
-      </DispatcherProvider>,
-    );
+    await openForm();
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const priceInput = screen.getByTestId("field-priceLimit").querySelector("input");
-    if (!priceInput) throw new Error("expected priceLimit input");
-
-    await user.clear(priceInput);
-    await user.type(priceInput, "15.00");
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await retype(user, inputOf("priceLimit"), "15.00");
+    await user.click(save());
 
     await waitFor(() => expect(batchSpy).toHaveBeenCalled());
-    const commands = batchSpy.mock.calls[0]?.[0];
-    if (!commands) throw new Error("batchSpy not called");
-    expect(commands).toHaveLength(1);
-    expect(commands[0]).toEqual({
-      type: "config:write:set",
-      payload: { key: "demo:config:price-limit", value: 1500, scope: "tenant" },
-    });
+    expect(batchSpy.mock.calls[0]?.[0]).toEqual([setCommand("price-limit", 1500)]);
   });
 
   test("save-button disabled after successful submit (rebase fired)", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:site-name": { value: "Acme", scope: "tenant" } },
-      }),
-      batch: async () => ({
-        isSuccess: true,
-        results: [],
-      }),
+    mountDemo(settingsScreen, {
+      query: answer(acmeOnly),
+      batch: async () => ({ isSuccess: true, results: [] }),
     });
-
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
+    await openForm();
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const siteInput = screen.getByTestId("field-siteName").querySelector("input");
-    if (!siteInput) throw new Error("expected siteName input");
-
-    await user.clear(siteInput);
-    await user.type(siteInput, "Globex");
-    const submit = screen.getByTestId("render-edit-submit") as HTMLButtonElement;
+    await retype(user, inputOf("siteName"), "Globex");
+    const submit = save() as HTMLButtonElement;
     await user.click(submit);
 
-    // After rebase, draft == server-snapshot and isUnchanged=true, so the
-    // button is disabled. Without the customSubmit rebase wiring, this
-    // state remained stale (regression guard).
     await waitFor(() => expect(submit.disabled).toBe(true));
   });
 
-  // RenderEdit passed the same appendix callback as both labelAppendix and
-  // fieldAppendix, so the badge and standard disclosure appeared twice,
-  // before and after the input, on every settings screen with default values.
+  // The same appendix callback used to be passed as label and field appendix, so badge
+  // and disclosure showed twice. Now the cascade below the input is the one status place.
   test("Source badge and standard disclosure appear exactly once per field", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string) => {
-        if (qn === "config:query:cascade") {
-          return {
-            isSuccess: true,
-            data: {
-              "demo:config:site-name": {
-                value: "Acme",
-                source: "tenant-row",
-                levels: [
-                  {
-                    source: "tenant-row",
-                    label: "tenant-row",
-                    value: "Acme",
-                    isActive: true,
-                    hasValue: true,
-                  },
-                  {
-                    source: "default",
-                    label: "default",
-                    value: "fallback",
-                    isActive: false,
-                    hasValue: true,
-                  },
-                ],
-              },
-            },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: "Acme", scope: "tenant", source: "tenant-row" },
-          },
-        };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    mountDemo(settingsScreen, { query: answer(acmeFromTenant, acmeCascade) });
+    await openForm();
     const field = screen.getByTestId("field-siteName");
+
     await waitFor(() =>
       expect(field.querySelectorAll('[data-testid="config-cascade"]')).toHaveLength(1),
     );
-    // Each field has one status location: the cascade disclosure below the
-    // input shows the source and value. The former label badge was redundant
-    // and was removed (user feedback: "2× Fehlt").
     expect(field.querySelectorAll('[data-testid="config-source-badge"]')).toHaveLength(0);
     const label = field.querySelector("label");
     expect(label?.querySelector('[data-testid="config-source-badge"]')).toBeNull();
     expect(label?.querySelector('[data-testid="config-cascade"]')).toBeNull();
   });
 
-  // After "Save", the cascade disclosure showed the old value until a page
-  // reload: customSubmit rebased only the form state (controller.rebase) but
-  // did not refetch values or the cascade, unlike onReset.
-  // After a successful save, both queries must run again.
-  test("save refetches values + cascade — Disclosure is up to date after saving, not only after reloading", async () => {
+  test("save refetches values + cascade, so the disclosure is up to date", async () => {
     const queryCalls: Record<string, number> = {};
-    const dispatcher: Dispatcher = createMockDispatcher({
+    const query = answer(acmeFromTenant, acmeCascade);
+    mountDemo(settingsScreen, {
       query: async (qn: string) => {
         queryCalls[qn] = (queryCalls[qn] ?? 0) + 1;
-        if (qn === "config:query:cascade") {
-          return {
-            isSuccess: true,
-            data: {
-              "demo:config:site-name": {
-                value: "Acme",
-                source: "tenant-row",
-                levels: [
-                  {
-                    source: "tenant-row",
-                    label: "tenant-row",
-                    value: "Acme",
-                    isActive: true,
-                    hasValue: true,
-                  },
-                  {
-                    source: "default",
-                    label: "default",
-                    value: "fallback",
-                    isActive: false,
-                    hasValue: true,
-                  },
-                ],
-              },
-            },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: "Acme", scope: "tenant", source: "tenant-row" },
-          },
-        };
+        return query(qn);
       },
       batch: async () => ({ isSuccess: true, results: [] }),
     });
-
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    await openForm();
     const cascadeBefore = queryCalls["config:query:cascade"] ?? 0;
     const valuesBefore = queryCalls["config:query:values"] ?? 0;
 
-    const siteInput = screen.getByTestId("field-siteName").querySelector("input");
-    if (!siteInput) throw new Error("expected siteName input");
-    await user.clear(siteInput);
-    await user.type(siteInput, "Globex");
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await retype(user, inputOf("siteName"), "Globex");
+    await user.click(save());
 
-    // Without the refetch in customSubmit, both counts remain unchanged (failure).
     await waitFor(() => {
       expect(queryCalls["config:query:cascade"] ?? 0).toBeGreaterThan(cascadeBefore);
     });
     expect(queryCalls["config:query:values"] ?? 0).toBeGreaterThan(valuesBefore);
   });
 
-  // The cascade disclosure button (below the input) opens and closes
-  // the level panel; the open/close cycle is pinned here as an interaction.
   test("cascade disclosure toggles the level panel open and closed", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string) => {
-        if (qn === "config:query:cascade") {
-          return {
-            isSuccess: true,
-            data: {
-              "demo:config:site-name": {
-                value: "Acme",
-                source: "tenant-row",
-                levels: [
-                  {
-                    source: "tenant-row",
-                    label: "tenant-row",
-                    value: "Acme",
-                    isActive: true,
-                    hasValue: true,
-                  },
-                  {
-                    source: "default",
-                    label: "default",
-                    value: "fallback",
-                    isActive: false,
-                    hasValue: true,
-                  },
-                  {
-                    source: "system-row",
-                    label: "system-row",
-                    value: "platform",
-                    isActive: false,
-                    hasValue: true,
-                  },
-                ],
-              },
-            },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: "Acme", scope: "tenant", source: "tenant-row" },
-          },
-        };
-      },
+    const cascade = cascadeFor("Acme", "fallback");
+    const levels = [...cascade.levels, level("system-row", "platform", false)];
+    mountDemo(settingsScreen, {
+      query: answer(acmeFromTenant, { "demo:config:site-name": { ...cascade, levels } }),
     });
-
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    await openForm();
     const field = screen.getByTestId("field-siteName");
     await waitFor(() =>
       expect(field.querySelector('[data-testid="config-cascade"]')).not.toBeNull(),
     );
 
-    // collapsed: panel is absent → the inactive default level ("fallback")
-    // is not in the DOM (the trigger only shows the active value "Acme").
+    // Collapsed: the inactive default level is not in the DOM.
     expect(screen.queryByText("fallback")).toBeNull();
 
-    // below-control: the cascade sits after the input so inputs stay on one line.
+    // The cascade sits after the input so inputs stay on one line.
     const input = field.querySelector("input");
-    const cascade = field.querySelector('[data-testid="config-cascade"]');
-    if (!input || !cascade) throw new Error("input or cascade missing");
-    expect(input.compareDocumentPosition(cascade) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const disclosure = field.querySelector('[data-testid="config-cascade"]');
+    if (!input || !disclosure) throw new Error("input or cascade missing");
+    const position = input.compareDocumentPosition(disclosure);
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const toggle = screen.getByRole("button", { name: "Show all levels" });
-
-    // open → panel renders all levels incl. the inactive default value
     await user.click(toggle);
     await waitFor(() => screen.getByText("fallback"));
-
-    // close → panel gone again
     await user.click(toggle);
     await waitFor(() => expect(screen.queryByText("fallback")).toBeNull());
   });
 
   test("a changed field gets the changed marker, an untouched one does not", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:site-name": { value: "Acme", scope: "tenant" } },
-      }),
-    });
+    mountDemo(settingsScreen, { query: answer(acmeOnly) });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
+    await openForm();
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
     expect(screen.queryByTestId("field-siteName-changed")).toBeNull();
-    const siteInput = screen.getByTestId("field-siteName").querySelector("input");
-    if (!siteInput) throw new Error("site name input not found");
-    await user.type(siteInput, "!");
-    await waitFor(() => screen.getByTestId("field-siteName-changed"));
+    await user.type(inputOf("siteName"), "!");
+    await screen.findByTestId("field-siteName-changed");
     expect(screen.queryByTestId("field-maxUploadMb-changed")).toBeNull();
   });
 
   test("fieldDescriptions render as help text under the label", async () => {
-    const describedSchema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [
-        { ...settingsScreen, fieldDescriptions: { siteName: "Shown in the browser tab." } },
-      ],
+    const described = {
+      ...settingsScreen,
+      fieldDescriptions: { siteName: "Shown in the browser tab." },
     };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: {} }),
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={describedSchema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
+    mountDemo(described, { query: answer({}) });
+    await openForm();
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
     expect(screen.getByTestId("field-siteName-description").textContent).toBe(
       "Shown in the browser tab.",
     );
@@ -654,7 +398,7 @@ describe("KumikoScreen / configEdit", () => {
 
   test("a failed values query shows the error with a retry that refetches", async () => {
     let calls = 0;
-    const dispatcher: Dispatcher = createMockDispatcher({
+    mountDemo(settingsScreen, {
       query: async () => {
         calls += 1;
         if (calls === 1) {
@@ -667,33 +411,20 @@ describe("KumikoScreen / configEdit", () => {
       },
     });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
 
-    await waitFor(() => screen.getByTestId("kumiko-screen-error"));
+    await screen.findByTestId("kumiko-screen-error");
     await user.click(screen.getByTestId("kumiko-screen-retry"));
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    await openForm();
     expect(screen.queryByTestId("kumiko-screen-error")).toBeNull();
   });
 
-  test("a failed refetch after saving keeps the form and its input and shows the error with retry", async () => {
+  test("a failed refetch after saving keeps form and input and shows error + retry", async () => {
     let valuesCalls = 0;
-    const dispatcher: Dispatcher = createMockDispatcher({
+    mountDemo(settingsScreen, {
       query: async (name: string) => {
         if (name !== "config:query:values") return { isSuccess: true, data: {} };
         valuesCalls += 1;
-        if (valuesCalls === 1) {
-          return {
-            isSuccess: true,
-            data: {
-              "demo:config:site-name": { value: "Acme", scope: "tenant" },
-              "demo:config:max-upload-mb": { value: 25, scope: "tenant" },
-            },
-          };
-        }
+        if (valuesCalls === 1) return { isSuccess: true, data: acmeValues };
         return {
           isSuccess: false,
           error: {
@@ -707,25 +438,15 @@ describe("KumikoScreen / configEdit", () => {
       batch: async () => ({ isSuccess: true, results: [] }),
     });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
+    await openForm();
+    const siteInput = inputOf("siteName");
+    await retype(user, siteInput, "Other");
+    await user.click(save());
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const siteInput = screen.getByTestId("field-siteName").querySelector("input");
-    if (!siteInput) throw new Error("expected siteName input");
-    await user.clear(siteInput);
-    await user.type(siteInput, "Other");
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => screen.getByTestId("kumiko-screen-error"));
+    await screen.findByTestId("kumiko-screen-error");
     screen.getByTestId("render-edit-form");
-    const uploadInput = screen.getByTestId("field-maxUploadMb").querySelector("input");
-    if (!uploadInput) throw new Error("expected maxUploadMb input");
-    await user.clear(uploadInput);
-    await user.type(uploadInput, "30");
+    const uploadInput = inputOf("maxUploadMb");
+    await retype(user, uploadInput, "30");
     expect(uploadInput.value).toBe("30");
     expect(siteInput.value).toBe("Other");
     screen.getByTestId("kumiko-screen-retry");
@@ -733,47 +454,22 @@ describe("KumikoScreen / configEdit", () => {
 });
 
 describe("KumikoScreen / configEdit bounds and row alignment", () => {
-  const boundedScreen: ConfigEditScreenDefinition = {
-    ...settingsScreen,
-    fields: {
-      siteName: { type: "text", required: true },
-      maxUploadMb: { type: "number", min: 1, max: 1000 },
-      // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-    } as ConfigEditScreenDefinition["fields"],
-  };
-  const boundedSchema: FeatureSchema = {
-    featureName: "demo",
-    entities: {},
-    screens: [boundedScreen],
-  };
+  const boundedScreen = configScreen("settings", siteKeys, {
+    siteName: { type: "text", required: true },
+    maxUploadMb: { type: "number", min: 1, max: 1000 },
+  });
 
   test("a number above its max is rejected on the field and never written", async () => {
-    const batchSpy = mock<MockBatchHandler>(
-      async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({
-        isSuccess: true as const,
-        results: [],
-      }),
-    );
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:max-upload-mb": { value: 25, scope: "tenant" } },
-      }),
+    const batchSpy = okBatch();
+    mountDemo(boundedScreen, {
+      query: answer(stored({ "demo:config:max-upload-mb": 25 })),
       batch: batchSpy,
     });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={boundedSchema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
+    await openForm();
 
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const input = screen.getByTestId("field-maxUploadMb").querySelector("input");
-    if (!input) throw new Error("max upload input not found");
-    await user.clear(input);
-    await user.type(input, "5000");
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await retype(user, inputOf("maxUploadMb"), "5000");
+    await user.click(save());
 
     await waitFor(() =>
       expect(screen.getByTestId("field-maxUploadMb").textContent).toContain("Must be 1000 or less"),
@@ -782,37 +478,15 @@ describe("KumikoScreen / configEdit bounds and row alignment", () => {
   });
 
   test("a row with a below-control appendix aligns its cells to the top", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string) =>
-        qn === "config:query:cascade"
-          ? {
-              isSuccess: true,
-              data: {
-                "demo:config:site-name": {
-                  value: "Acme",
-                  source: "tenant-row",
-                  levels: [
-                    {
-                      source: "tenant-row",
-                      label: "tenant-row",
-                      value: "Acme",
-                      isActive: true,
-                      hasValue: true,
-                    },
-                  ],
-                },
-              },
-            }
-          : { isSuccess: true, data: {} },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={boundedSchema} qn="demo:screen:settings" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    const cascade = {
+      value: "Acme",
+      source: "tenant-row",
+      levels: [level("tenant-row", "Acme", true)],
+    };
+    mountDemo(boundedScreen, { query: answer({}, { "demo:config:site-name": cascade }) });
+    await openForm();
     const field = screen.getByTestId("field-siteName");
+
     await waitFor(() => expect(field.hasAttribute("data-appendix-below")).toBe(true));
     expect(screen.getByTestId("field-maxUploadMb").hasAttribute("data-appendix-below")).toBe(false);
     const row = field.closest('[class*="has-[[data-appendix-below]]:items-start"]');
@@ -821,9 +495,16 @@ describe("KumikoScreen / configEdit bounds and row alignment", () => {
 });
 
 describe("KumikoScreen / configEdit write-only secret keys", () => {
-  const MASK = SECRET_MASK;
+  const secretCommand = (type: string, value?: string) => ({
+    type,
+    payload: {
+      key: "demo:config:api-key",
+      ...(value !== undefined && { value }),
+      scope: "system",
+    },
+  });
 
-  test("a stored secret shows a set marker with Replace, and Replace reveals an empty input", async () => {
+  test("a stored secret shows a set marker; Replace reveals an empty input", async () => {
     const { user } = await mountSecretScreen(true);
     const marker = await screen.findByTestId("field-write-only-set-apiKey");
     expect(marker.textContent).toBe("•••••••••• set");
@@ -838,7 +519,7 @@ describe("KumikoScreen / configEdit write-only secret keys", () => {
 
     expect(input.value).toBe("");
     expect(input.placeholder).toBe("Set — leave empty to keep it");
-    expect(document.body.textContent).not.toContain(MASK);
+    expect(document.body.textContent).not.toContain(SECRET_MASK);
   });
 
   test("saving without touching the secret sends nothing", async () => {
@@ -846,9 +527,9 @@ describe("KumikoScreen / configEdit write-only secret keys", () => {
 
     await user.type(input, "x");
     await user.clear(input);
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await user.click(save());
 
-    await waitFor(() => screen.getByTestId("render-edit-submit"));
+    await waitFor(() => save());
     expect(batchSpy).not.toHaveBeenCalled();
   });
 
@@ -856,22 +537,19 @@ describe("KumikoScreen / configEdit write-only secret keys", () => {
     const { batchSpy, user, input } = await renderSecretScreen(true);
 
     await user.type(input, "sk_new_value");
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await user.click(save());
 
     await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
     expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      {
-        type: "config:write:set",
-        payload: { key: "demo:config:api-key", value: "sk_new_value", scope: "system" },
-      },
+      secretCommand("config:write:set", "sk_new_value"),
     ]);
   });
 
-  test("after a successful save the typed secret is gone from the form and the masked row is back", async () => {
+  test("after a successful save the typed secret is gone and the masked row is back", async () => {
     const { batchSpy, user, input } = await renderSecretScreen(true);
 
     await user.type(input, "sk_typed_plaintext");
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await user.click(save());
 
     await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
     await screen.findByTestId("field-write-only-set-apiKey");
@@ -883,12 +561,10 @@ describe("KumikoScreen / configEdit write-only secret keys", () => {
     const { batchSpy, user } = await renderSecretScreen(true);
 
     await user.click(screen.getByRole("button", { name: "Remove stored value" }));
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await user.click(save());
 
     await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      { type: "config:write:reset", payload: { key: "demo:config:api-key", scope: "system" } },
-    ]);
+    expect(batchSpy.mock.calls[0]?.[0]).toEqual([secretCommand("config:write:reset")]);
   });
 
   test("a value inherited from another scope does not count as set here", async () => {
@@ -908,423 +584,118 @@ describe("KumikoScreen / configEdit write-only secret keys", () => {
 });
 
 describe("KumikoScreen / configEdit empty number fields", () => {
-  const limitScreen: ConfigEditScreenDefinition = {
-    id: "limits",
-    type: "configEdit",
-    scope: "tenant",
-    configKeys: {
+  const limitScreen = configScreen(
+    "limits",
+    {
       siteName: "demo:config:site-name",
       limit: "demo:config:limit",
       retries: "demo:config:retries",
     },
-    fields: {
+    {
       siteName: { type: "text" },
       limit: { type: "number" },
       retries: { type: "number", default: 3 },
-      // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-    } as ConfigEditScreenDefinition["fields"],
-    layout: { sections: [{ title: "Limits", fields: ["siteName", "limit", "retries"] }] },
-  };
-  const limitSchema: FeatureSchema = { featureName: "demo", entities: {}, screens: [limitScreen] };
+    },
+  );
 
-  async function renderLimitScreen(stored: Record<string, unknown>) {
-    const batchSpy = mock<MockBatchHandler>(
-      async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({
-        isSuccess: true as const,
-        results: [],
-      }),
-    );
-    const data = Object.fromEntries(
-      Object.entries(stored).map(([key, value]) => [key, { value, scope: "tenant" }]),
-    );
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data }),
-      batch: batchSpy,
-    });
+  async function renderLimitScreen(values: Record<string, unknown>) {
+    const batchSpy = okBatch();
+    mountDemo(limitScreen, { query: answer(stored(values)), batch: batchSpy });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={limitSchema} qn="demo:screen:limits" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const inputOf = (field: string): HTMLInputElement => {
-      const input = screen.getByTestId(`field-${field}`).querySelector("input");
-      if (!input) throw new Error(`expected ${field} input`);
-      return input;
-    };
-    return { batchSpy, user, inputOf };
+    await openForm();
+    return { batchSpy, user };
   }
 
-  test("a number field without default and without stored value renders empty", async () => {
-    const { inputOf } = await renderLimitScreen({});
+  async function expectSaved(
+    { batchSpy, user }: Awaited<ReturnType<typeof renderLimitScreen>>,
+    command: Command,
+  ): Promise<void> {
+    await user.click(save());
+    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
+    expect(batchSpy.mock.calls[0]?.[0]).toEqual([command]);
+  }
 
-    expect(inputOf("limit").value).toBe("");
+  test.each([
+    ["without default and without stored value renders empty", "limit", ""],
+    ["with a default and no stored value shows the default", "retries", "3"],
+  ])("a number field %s", async (_name, field, value) => {
+    await renderLimitScreen({});
+
+    expect(inputOf(field).value).toBe(value);
   });
 
   test("saving another field sends no command for the untouched empty number", async () => {
-    const { batchSpy, user, inputOf } = await renderLimitScreen({});
+    const view = await renderLimitScreen({});
 
-    await user.type(inputOf("siteName"), "Globex");
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      {
-        type: "config:write:set",
-        payload: { key: "demo:config:site-name", value: "Globex", scope: "tenant" },
-      },
-    ]);
+    await view.user.type(inputOf("siteName"), "Globex");
+    await expectSaved(view, setCommand("site-name", "Globex"));
   });
 
   test("an explicitly typed 0 is saved as a set; a stored 0 shows as 0", async () => {
-    const { batchSpy, user, inputOf } = await renderLimitScreen({});
+    const view = await renderLimitScreen({});
 
-    await user.type(inputOf("limit"), "0");
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      {
-        type: "config:write:set",
-        payload: { key: "demo:config:limit", value: 0, scope: "tenant" },
-      },
-    ]);
+    await view.user.type(inputOf("limit"), "0");
+    await expectSaved(view, setCommand("limit", 0));
 
     document.body.innerHTML = "";
-    const reloaded = await renderLimitScreen({ "demo:config:limit": 0 });
-    expect(reloaded.inputOf("limit").value).toBe("0");
-  });
-
-  test("a number field with a default and no stored value shows the default", async () => {
-    const { inputOf } = await renderLimitScreen({});
-
-    expect(inputOf("retries").value).toBe("3");
+    await renderLimitScreen({ "demo:config:limit": 0 });
+    expect(inputOf("limit").value).toBe("0");
   });
 
   test("clearing a stored number sends a reset for that key", async () => {
-    const { batchSpy, user, inputOf } = await renderLimitScreen({ "demo:config:limit": 25 });
+    const view = await renderLimitScreen({ "demo:config:limit": 25 });
 
-    await user.clear(inputOf("limit"));
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      { type: "config:write:reset", payload: { key: "demo:config:limit", scope: "tenant" } },
-    ]);
+    await view.user.clear(inputOf("limit"));
+    await expectSaved(view, resetCommand("limit"));
   });
 
   test("clearing a stored money value sends a reset for that key", async () => {
-    const batchSpy = mock<MockBatchHandler>(
-      async (_commands: ReadonlyArray<{ type: string; payload: unknown }>) => ({
-        isSuccess: true as const,
-        results: [],
-      }),
-    );
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { "demo:config:price-limit": { value: 1299, scope: "tenant" } },
-      }),
+    const batchSpy = okBatch();
+    mountDemo(moneyScreen, {
+      query: answer(stored({ "demo:config:price-limit": 1299 })),
       batch: batchSpy,
     });
     const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={moneySchema} qn="demo:screen:money-settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    const priceInput = screen.getByTestId("field-priceLimit").querySelector("input");
-    if (!priceInput) throw new Error("expected priceLimit input");
+    await openForm();
 
-    await user.clear(priceInput);
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      { type: "config:write:reset", payload: { key: "demo:config:price-limit", scope: "tenant" } },
-    ]);
+    await user.clear(inputOf("priceLimit"));
+    await expectSaved({ batchSpy, user }, resetCommand("price-limit"));
   });
 });
 
 describe("KumikoScreen / configEdit — tenant value shows in the control", () => {
-  const layoutScreen: ConfigEditScreenDefinition = {
-    id: "site-settings",
-    type: "configEdit",
-    scope: "tenant",
-    configKeys: {
-      siteName: "demo:config:site-name",
-      layout: "demo:config:layout",
-    },
-    fields: {
+  const layoutScreen = configScreen(
+    "site-settings",
+    { siteName: "demo:config:site-name", layout: "demo:config:layout" },
+    {
       siteName: { type: "text" },
       layout: { type: "select", options: ["minimal", "centered", "wide"] },
-      // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-    } as ConfigEditScreenDefinition["fields"],
-    layout: {
-      variant: "settings-list",
-      sections: [{ title: "Site", fields: ["siteName", "layout"] }],
     },
+    "settings-list",
+  );
+
+  const layoutValues = stored(
+    { "demo:config:site-name": "Acme", "demo:config:layout": "wide" },
+    "tenant-row",
+  );
+  const layoutCascade = {
+    "demo:config:site-name": cascadeFor("Acme", "Site"),
+    "demo:config:layout": cascadeFor("wide", "centered"),
   };
-  const layoutSchema: FeatureSchema = {
-    featureName: "demo",
-    entities: {},
-    screens: [layoutScreen],
-  };
 
-  function cascadeFor(value: string, fallback: string) {
-    return {
-      value,
-      source: "tenant-row",
-      levels: [
-        { source: "tenant-row", label: "tenant-row", value, isActive: true, hasValue: true },
-        { source: "default", label: "default", value: fallback, isActive: false, hasValue: true },
-      ],
-    };
-  }
-
-  test("a set tenant value prefills the text input and marks the select option without opening the cascade", async () => {
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string) => {
-        if (qn === "config:query:cascade") {
-          return {
-            isSuccess: true,
-            data: {
-              "demo:config:site-name": cascadeFor("Acme", "Site"),
-              "demo:config:layout": cascadeFor("wide", "centered"),
-            },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: "Acme", scope: "tenant", source: "tenant-row" },
-            "demo:config:layout": { value: "wide", scope: "tenant", source: "tenant-row" },
-          },
-        };
-      },
-    });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={layoutSchema} qn="demo:screen:site-settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("field-siteName").querySelector('[data-testid="config-cascade"]'),
-      ).toBeTruthy(),
-    );
-    expect(screen.getByTestId("field-siteName").querySelector("input")?.value).toBe("Acme");
-    const wide = screen
-      .getByTestId("field-layout")
-      .querySelector('[role="radio"][aria-checked="true"]');
-    expect(wide?.textContent).toBe("wide");
-  });
-
-  test("switching to another config screen shows that screen's stored values, not the previous form state", async () => {
-    const otherScreen: ConfigEditScreenDefinition = {
-      id: "other-settings",
-      type: "configEdit",
-      scope: "tenant",
-      configKeys: { tagline: "demo:config:tagline", mode: "demo:config:mode" },
-      fields: {
-        tagline: { type: "text" },
-        mode: { type: "select", options: ["a", "b"] },
-        // @cast-boundary inline schema-author shape — FieldDefinition union too narrow
-      } as ConfigEditScreenDefinition["fields"],
-      layout: {
-        variant: "settings-list",
-        sections: [{ title: "Other", fields: ["tagline", "mode"] }],
-      },
-    };
-    const twoScreenSchema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [layoutScreen, otherScreen],
-    };
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string) => {
-        if (qn === "config:query:cascade") return { isSuccess: true, data: {} };
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: "Acme", scope: "tenant", source: "tenant-row" },
-            "demo:config:layout": { value: "wide", scope: "tenant", source: "tenant-row" },
-            "demo:config:tagline": { value: "Hello", scope: "tenant", source: "tenant-row" },
-            "demo:config:mode": { value: "b", scope: "tenant", source: "tenant-row" },
-          },
-        };
-      },
-    });
-    const view = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={twoScreenSchema} qn="demo:screen:site-settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    view.rerender(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={twoScreenSchema} qn="demo:screen:other-settings" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByTestId("field-tagline"));
-    expect(screen.getByTestId("field-tagline").querySelector("input")?.value).toBe("Hello");
-    expect(
-      screen.getByTestId("field-mode").querySelector('[role="radio"][aria-checked="true"]')
-        ?.textContent,
-    ).toBe("b");
-  });
-
-  test("reset only marks the field: the inherited value shows, nothing is written until Save sends the reset", async () => {
-    const writes: string[] = [];
-    const batchSpy = mock<MockBatchHandler>(async () => ({
-      isSuccess: true as const,
-      results: [],
-    }));
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string) => {
-        if (qn === "config:query:cascade") {
-          return {
-            isSuccess: true,
-            data: {
-              "demo:config:site-name": cascadeFor("Acme", "Site"),
-              "demo:config:layout": cascadeFor("wide", "centered"),
-            },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: "Acme", scope: "tenant", source: "tenant-row" },
-            "demo:config:layout": { value: "wide", scope: "tenant", source: "tenant-row" },
-          },
-        };
-      },
-      write: async (type: string) => {
-        writes.push(type);
-        return { isSuccess: true, data: null };
-      },
-      batch: batchSpy,
-    });
-    const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={layoutSchema} qn="demo:screen:site-settings" />
-      </DispatcherProvider>,
-    );
-    const siteField = await waitFor(() => {
-      const field = screen.getByTestId("field-siteName");
-      if (field.querySelector('[data-testid="config-cascade-reset"]') === null) {
-        throw new Error("reset not rendered yet");
-      }
-      return field;
-    });
-    const resetButton = siteField.querySelector('[data-testid="config-cascade-reset"]');
-    if (!(resetButton instanceof HTMLElement)) throw new Error("reset button missing");
-    expect(resetButton.getAttribute("aria-label")).toBe("Reset to default");
-    expect(resetButton.getAttribute("title")).toBe("Reset to default");
-    expect(resetButton.textContent).toBe("");
-
-    await user.click(resetButton);
-
-    await waitFor(() => expect(siteField.querySelector("input")?.value).toBe("Site"));
-    expect(writes).toEqual([]);
-    expect(batchSpy).not.toHaveBeenCalled();
-
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      { type: "config:write:reset", payload: { key: "demo:config:site-name", scope: "tenant" } },
-    ]);
-    expect(writes).toEqual([]);
-  });
-
-  test("typing after a reset saves the typed value instead of the reset", async () => {
-    const batchSpy = mock<MockBatchHandler>(async () => ({
-      isSuccess: true as const,
-      results: [],
-    }));
-    const dispatcher: Dispatcher = createMockDispatcher({
-      query: async (qn: string) => {
-        if (qn === "config:query:cascade") {
-          return {
-            isSuccess: true,
-            data: { "demo:config:site-name": cascadeFor("Acme", "Site") },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: "Acme", scope: "tenant", source: "tenant-row" },
-          },
-        };
-      },
-      batch: batchSpy,
-    });
-    const user = userEvent.setup();
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={layoutSchema} qn="demo:screen:site-settings" />
-      </DispatcherProvider>,
-    );
-    const resetButton = await waitFor(() => {
-      const button = screen
-        .getByTestId("field-siteName")
-        .querySelector('[data-testid="config-cascade-reset"]');
-      if (!(button instanceof HTMLElement)) throw new Error("reset not rendered yet");
-      return button;
-    });
-    await user.click(resetButton);
-    const input = screen.getByTestId("field-siteName").querySelector("input");
-    if (!input) throw new Error("siteName input missing");
-    await waitFor(() => expect(input.value).toBe("Site"));
-
-    await user.clear(input);
-    await user.type(input, "Beta");
-    await user.click(screen.getByTestId("render-edit-submit"));
-
-    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      {
-        type: "config:write:set",
-        payload: { key: "demo:config:site-name", value: "Beta", scope: "tenant" },
-      },
-    ]);
-  });
-
-  function renderSiteNameOverride(
-    tenantValue: string,
-    inheritedValue: string,
-    writeResult: WriteResult<unknown> = { isSuccess: true, data: null },
-  ): {
-    readonly writes: { type: string; payload: unknown }[];
-    readonly batchSpy: Mock<MockBatchHandler>;
-    readonly queries: string[];
-  } {
+  function mountSiteSettings({
+    values = layoutValues,
+    cascade = layoutCascade as Record<string, unknown>,
+    writeResult = { isSuccess: true, data: null } as WriteResult<unknown>,
+  } = {}) {
     const writes: { type: string; payload: unknown }[] = [];
     const queries: string[] = [];
-    const batchSpy = mock<MockBatchHandler>(async () => ({
-      isSuccess: true as const,
-      results: [],
-    }));
-    const dispatcher: Dispatcher = createMockDispatcher({
+    const batchSpy = okBatch();
+    const query = answer(values, cascade);
+    mountDemo(layoutScreen, {
       query: async (qn: string) => {
         queries.push(qn);
-        if (qn === "config:query:cascade") {
-          return {
-            isSuccess: true,
-            data: { "demo:config:site-name": cascadeFor(tenantValue, inheritedValue) },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: {
-            "demo:config:site-name": { value: tenantValue, scope: "tenant", source: "tenant-row" },
-          },
-        };
+        return query(qn);
       },
       write: async (type: string, payload: unknown) => {
         writes.push({ type, payload });
@@ -1332,65 +703,130 @@ describe("KumikoScreen / configEdit — tenant value shows in the control", () =
       },
       batch: batchSpy,
     });
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={layoutSchema} qn="demo:screen:site-settings" />
-      </DispatcherProvider>,
-    );
-    return { writes, batchSpy, queries };
+    return { writes, queries, batchSpy };
   }
 
-  async function clickSiteNameReset(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-    const resetButton = await waitFor(() => {
+  const siteNameOverride = (tenantValue: string, inheritedValue: string) => ({
+    values: stored({ "demo:config:site-name": tenantValue }, "tenant-row"),
+    cascade: { "demo:config:site-name": cascadeFor(tenantValue, inheritedValue) },
+  });
+
+  const checkedRadio = (field: string) =>
+    screen.getByTestId(`field-${field}`).querySelector('[role="radio"][aria-checked="true"]')
+      ?.textContent;
+
+  async function findResetButton(): Promise<HTMLElement> {
+    return waitFor(() => {
       const button = screen
         .getByTestId("field-siteName")
         .querySelector('[data-testid="config-cascade-reset"]');
       if (!(button instanceof HTMLElement)) throw new Error("reset not rendered yet");
       return button;
     });
-    await user.click(resetButton);
   }
 
-  test("a discarded reset is forgotten: typing the inherited value later saves it as the tenant's own", async () => {
-    const { batchSpy } = renderSiteNameOverride("Acme", "Site");
+  test("a tenant value prefills text and select without opening the cascade", async () => {
+    mountSiteSettings();
+    await openForm();
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("field-siteName").querySelector('[data-testid="config-cascade"]'),
+      ).toBeTruthy(),
+    );
+    expect(inputOf("siteName").value).toBe("Acme");
+    expect(checkedRadio("layout")).toBe("wide");
+  });
+
+  test("switching to another config screen shows that screen's stored values", async () => {
+    const otherScreen = configScreen(
+      "other-settings",
+      { tagline: "demo:config:tagline", mode: "demo:config:mode" },
+      { tagline: { type: "text" }, mode: { type: "select", options: ["a", "b"] } },
+      "settings-list",
+    );
+    const values = {
+      ...layoutValues,
+      ...stored({ "demo:config:tagline": "Hello", "demo:config:mode": "b" }, "tenant-row"),
+    };
+    const view = mountDemo(layoutScreen, { query: answer(values, {}) }, [otherScreen]);
+    await openForm();
+
+    view.update({ qn: "demo:screen:other-settings" });
+
+    await screen.findByTestId("field-tagline");
+    expect(inputOf("tagline").value).toBe("Hello");
+    expect(checkedRadio("mode")).toBe("b");
+  });
+
+  test("reset only marks the field: nothing is written until Save sends the reset", async () => {
+    const { writes, batchSpy } = mountSiteSettings();
     const user = userEvent.setup();
-    await clickSiteNameReset(user);
-    const input = screen.getByTestId("field-siteName").querySelector("input");
-    if (!input) throw new Error("siteName input missing");
+    const resetButton = await findResetButton();
+    expect(resetButton.getAttribute("aria-label")).toBe("Reset to default");
+    expect(resetButton.getAttribute("title")).toBe("Reset to default");
+    expect(resetButton.textContent).toBe("");
+
+    await user.click(resetButton);
+
+    await waitFor(() => expect(inputOf("siteName").value).toBe("Site"));
+    expect(writes).toEqual([]);
+    expect(batchSpy).not.toHaveBeenCalled();
+
+    await user.click(save());
+
+    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
+    expect(batchSpy.mock.calls[0]?.[0]).toEqual([resetCommand("site-name")]);
+    expect(writes).toEqual([]);
+  });
+
+  test("typing after a reset saves the typed value instead of the reset", async () => {
+    const { batchSpy } = mountSiteSettings(siteNameOverride("Acme", "Site"));
+    const user = userEvent.setup();
+    await user.click(await findResetButton());
+    const input = inputOf("siteName");
+    await waitFor(() => expect(input.value).toBe("Site"));
+
+    await retype(user, input, "Beta");
+    await user.click(save());
+
+    await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
+    expect(batchSpy.mock.calls[0]?.[0]).toEqual([setCommand("site-name", "Beta")]);
+  });
+
+  test("a discarded reset is forgotten: typing the inherited value saves an own value", async () => {
+    const { batchSpy } = mountSiteSettings(siteNameOverride("Acme", "Site"));
+    const user = userEvent.setup();
+    await user.click(await findResetButton());
+    const input = inputOf("siteName");
     await waitFor(() => expect(input.value).toBe("Site"));
 
     await user.click(screen.getByTestId("render-edit-discard"));
     await waitFor(() => expect(input.value).toBe("Acme"));
-    await user.clear(input);
-    await user.type(input, "Site");
-    await user.click(screen.getByTestId("render-edit-submit"));
+    await retype(user, input, "Site");
+    await user.click(save());
 
     await waitFor(() => expect(batchSpy).toHaveBeenCalledTimes(1));
-    expect(batchSpy.mock.calls[0]?.[0]).toEqual([
-      {
-        type: "config:write:set",
-        payload: { key: "demo:config:site-name", value: "Site", scope: "tenant" },
-      },
-    ]);
+    expect(batchSpy.mock.calls[0]?.[0]).toEqual([setCommand("site-name", "Site")]);
   });
 
   test("resetting an override that equals the inherited value removes the override", async () => {
-    const { writes } = renderSiteNameOverride("Site", "Site");
+    const { writes } = mountSiteSettings(siteNameOverride("Site", "Site"));
     const user = userEvent.setup();
-    await clickSiteNameReset(user);
+    await user.click(await findResetButton());
 
-    await waitFor(() =>
-      expect(writes).toEqual([
-        { type: "config:write:reset", payload: { key: "demo:config:site-name", scope: "tenant" } },
-      ]),
-    );
+    await waitFor(() => expect(writes).toEqual([resetCommand("site-name")]));
   });
 
-  test("a refused immediate reset shows the error like a refused save and reloads nothing", async () => {
+  test("a refused immediate reset shows the error and reloads nothing", async () => {
     const error = { code: "access_denied", httpStatus: 403, i18nKey: "errors.access.denied" };
-    const refused = { isSuccess: false, error: { ...error, message: "denied" } } as const;
-    const { writes, queries } = renderSiteNameOverride("Site", "Site", refused);
-    await clickSiteNameReset(userEvent.setup());
+    const writeResult = { isSuccess: false, error: { ...error, message: "denied" } } as const;
+    const { writes, queries } = mountSiteSettings({
+      ...siteNameOverride("Site", "Site"),
+      writeResult,
+    });
+    await userEvent.setup().click(await findResetButton());
+
     const banner = await screen.findByTestId("render-edit-form-error");
     expect(banner.textContent).toContain("You don't have permission to do this.");
     expect(writes).toHaveLength(1);

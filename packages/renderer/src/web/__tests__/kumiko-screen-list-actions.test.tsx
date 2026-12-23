@@ -6,25 +6,81 @@ import type {
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { Dispatcher } from "../../headless/index.ts";
-import type { FeatureSchema, NavTarget } from "../../index.ts";
-import { DispatcherProvider, KumikoScreen, NavProvider, UserRolesProvider } from "../../index.ts";
-import { createStubNav } from "../../testing.ts";
+import type { NavTarget } from "../../index.ts";
+import { DispatcherProvider, KumikoScreen, UserRolesProvider } from "../../index.ts";
 import { clickSubmitOnceEnabled, schema } from "./_kumiko-screen-helpers.tsx";
 import {
   fireEvent,
-  type MockWriteHandler,
+  type MockQueryHandler,
+  type MountScreenOptions,
   makeDispatcher,
+  mountScreen,
   render,
   screen,
   waitFor,
 } from "./test-utils.tsx";
 
+type Rows = readonly Record<string, unknown>[];
+
+function recordingList(rows: Rows = []) {
+  const queries: { type: string; payload: unknown }[] = [];
+  const query: MockQueryHandler = async (type: string, payload: unknown) => {
+    queries.push({ type, payload });
+    return { isSuccess: true, data: { rows, nextCursor: null } };
+  };
+  return { queries, query };
+}
+
+const loaded = () =>
+  waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
+
+const inputOf = (field: string) =>
+  screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
+
+const taskList = (extra: Partial<EntityListScreenDefinition> = {}): EntityListScreenDefinition => ({
+  id: "task-list",
+  type: "entityList",
+  entity: "task",
+  columns: ["title"],
+  ...extra,
+});
+
+async function mountTasks(
+  definition: EntityListScreenDefinition,
+  others: ActionFormScreenDefinition[] = [],
+  options: MountScreenOptions = {},
+) {
+  const feature = { ...schema, screens: others };
+  mountScreen(definition, { feature, appFeatures: [], ...options });
+  await loaded();
+}
+
+// Opens the drawer, fills the note, submits, and waits until the drawer closed and the
+// list was queried again.
+async function submitNoteInDrawer(button: string, queries: unknown[]) {
+  await userEvent.setup().click(screen.getByTestId(button));
+  screen.getByTestId("render-edit-form");
+  const queriesBeforeSubmit = queries.length;
+  fireEvent.change(inputOf("note"), { target: { value: "hello" } });
+  await clickSubmitOnceEnabled();
+  return async () => {
+    await waitFor(() => expect(screen.queryByTestId("render-edit-form")).toBeNull());
+    await waitFor(() => expect(queries.length).toBeGreaterThan(queriesBeforeSubmit));
+  };
+}
+
+function recordingWrites() {
+  const writes: { type: string; payload: unknown }[] = [];
+  const write = async (type: string, payload: unknown) => {
+    writes.push({ type, payload });
+    return { isSuccess: true as const, data: {} };
+  };
+  return { writes, write };
+}
+
 describe("KumikoScreen", () => {
-  // toolbarActions kind:"drawer": mounts the referenced actionForm
-  // in the Drawer primitive instead of navigating — reuses ActionFormBody
-  // (no second form renderer), so submit/cancel/field-rendering all go
-  // through the same RenderEdit path entityEdit/actionForm already use.
+  // A drawer toolbarAction mounts the referenced actionForm (ActionFormBody) in the Drawer
+  // instead of navigating, so it goes through the same RenderEdit path.
   describe("entityList toolbarActions drawer-kind", () => {
     const noteForm: ActionFormScreenDefinition = {
       id: "task-note",
@@ -33,119 +89,58 @@ describe("KumikoScreen", () => {
       fields: { note: { type: "text", required: true } },
       layout: { sections: [{ fields: ["note"] }] },
     };
-    const screenWithDrawer: EntityListScreenDefinition = {
-      id: "task-list",
-      type: "entityList",
-      entity: "task",
-      columns: ["title"],
+    const withDrawer = taskList({
       toolbarActions: [
         { kind: "drawer", id: "add-note", label: "actions.addNote", screen: "task-note" },
       ],
-    };
+    });
+    const rows = [{ id: "r1", title: "x", count: 0, done: false }];
+    const addNote = "render-list-toolbar-action-add-note";
 
     test("Click opens the Drawer with the referenced actionForm's fields", async () => {
-      const dispatcher = makeDispatcher({
-        query: async () => ({
-          isSuccess: true,
-          data: { rows: [{ id: "r1", title: "x", count: 0, done: false }], nextCursor: null },
-        }),
-      });
-      const user = userEvent.setup();
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={{ ...schema, screens: [screenWithDrawer, noteForm] }}
-            qn="tasks:screen:task-list"
-          />
-        </DispatcherProvider>,
-      );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
+      await mountTasks(withDrawer, [noteForm], { server: { query: recordingList(rows).query } });
       expect(screen.queryByTestId("field-note")).toBeNull();
 
-      await user.click(screen.getByTestId("render-list-toolbar-action-add-note"));
+      await userEvent.setup().click(screen.getByTestId(addNote));
       screen.getByTestId("render-edit-form");
       screen.getByTestId("field-note");
     });
 
     test("Successful submit calls the actionForm's handler, closes the Drawer, and reloads the list", async () => {
-      const writeCalls: { type: string; payload: unknown }[] = [];
-      let queryCallCount = 0;
-      const dispatcher = makeDispatcher({
-        query: async () => {
-          queryCallCount += 1;
-          return { isSuccess: true, data: { rows: [], nextCursor: null } };
-        },
-        write: async (type: string, payload: unknown) => {
-          writeCalls.push({ type, payload });
-          return { isSuccess: true, data: {} };
-        },
-      });
-      const user = userEvent.setup();
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen
-            schema={{ ...schema, screens: [screenWithDrawer, noteForm] }}
-            qn="tasks:screen:task-list"
-          />
-        </DispatcherProvider>,
-      );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-      await user.click(screen.getByTestId("render-list-toolbar-action-add-note"));
-      screen.getByTestId("render-edit-form");
-      const queryCallsBeforeSubmit = queryCallCount;
+      const { queries, query } = recordingList();
+      const { writes, write } = recordingWrites();
+      await mountTasks(withDrawer, [noteForm], { server: { query, write } });
 
-      // field-note's testId sits on the Field wrapper (label + errors +
-      // control), not the <input> itself — grab the actual control to type
-      // into it, same DOM-level approach as other RenderEdit field tests.
-      const noteInput = screen.getByTestId("field-note").querySelector("input");
-      if (noteInput === null) throw new Error("expected an <input> inside field-note");
-      fireEvent.change(noteInput, { target: { value: "hello" } });
-      await clickSubmitOnceEnabled();
+      const expectClosedAndReloaded = await submitNoteInDrawer(addNote, queries);
 
-      await waitFor(() => expect(writeCalls.length).toBe(1));
-      expect(writeCalls[0]?.type).toBe("tasks:write:task:note");
-      await waitFor(() => expect(screen.queryByTestId("render-edit-form")).toBeNull());
-      await waitFor(() => expect(queryCallCount).toBeGreaterThan(queryCallsBeforeSubmit));
+      await waitFor(() => expect(writes.length).toBe(1));
+      expect(writes[0]?.type).toBe("tasks:write:task:note");
+      await expectClosedAndReloaded();
     });
 
-    // Mirrors kind:"navigate": access is enforced when the target renders,
-    // not by hiding the toolbar button — same as a role-gated navigate
-    // target still shows its button but denies the destination.
+    // Like kind:"navigate": access is enforced when the target renders, not by hiding the button.
     test("User without access to the target screen: button still triggers, but sees Access denied instead of the form", async () => {
-      const restrictedNoteForm: ActionFormScreenDefinition = {
-        ...noteForm,
-        access: { roles: ["Admin"] },
-      };
-      const dispatcher = makeDispatcher({
-        query: async () => ({
-          isSuccess: true,
-          data: { rows: [{ id: "r1", title: "x", count: 0, done: false }], nextCursor: null },
-        }),
-      });
-      const user = userEvent.setup();
+      const restricted = { ...noteForm, access: { roles: ["Admin"] } };
       render(
-        <DispatcherProvider dispatcher={dispatcher}>
+        <DispatcherProvider dispatcher={makeDispatcher({ query: recordingList(rows).query })}>
           <UserRolesProvider roles={["Viewer"]}>
             <KumikoScreen
-              schema={{ ...schema, screens: [screenWithDrawer, restrictedNoteForm] }}
+              schema={{ ...schema, screens: [withDrawer, restricted] }}
               qn="tasks:screen:task-list"
             />
           </UserRolesProvider>
         </DispatcherProvider>,
       );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
+      await loaded();
 
-      const button = screen.getByTestId("render-list-toolbar-action-add-note");
-      await user.click(button);
+      await userEvent.setup().click(screen.getByTestId(addNote));
 
       screen.getByTestId("kumiko-toolbar-drawer-access-denied");
       expect(screen.queryByTestId("field-note")).toBeNull();
     });
   });
 
-  // rowActions kind:"drawer": row-level pendant to toolbarActions
-  // kind:"drawer" above — same DrawerHost/useDrawerAction
-  // machinery, generalized to also serve a row-derived prefill.
+  // Row-level pendant of the toolbar drawer: same DrawerHost, plus a row-derived prefill.
   describe("entityList rowActions drawer-kind", () => {
     const noteForm: ActionFormScreenDefinition = {
       id: "task-note-drawer",
@@ -158,337 +153,147 @@ describe("KumikoScreen", () => {
       },
       layout: { sections: [{ fields: ["title", "note", "secret"] }] },
     };
-    // A single rowAction keeps the DataTable's inline-button rendering
-    // (>2 actions collapse to a kebab dropdown, see ListColumnSpec.rowActions
-    // doc) — each test below only exercises one action at a time.
-    function screenWithRowAction(
-      rowAction: NonNullable<EntityListScreenDefinition["rowActions"]>[number],
-    ): EntityListScreenDefinition {
-      return {
-        id: "task-list",
-        type: "entityList",
-        entity: "task",
-        columns: ["title"],
-        rowActions: [rowAction],
-      };
-    }
-
-    function makeRowDrawerDispatcher(write?: MockWriteHandler): {
-      dispatcher: Dispatcher;
-      getQueryCallCount: () => number;
-    } {
-      let queryCallCount = 0;
-      const dispatcher = makeDispatcher({
-        query: async () => {
-          queryCallCount += 1;
-          return {
-            isSuccess: true,
-            data: {
-              rows: [{ id: "r1", title: "Alpha", count: 1, done: false, secret: "topsecret" }],
-              nextCursor: null,
-            },
-          };
-        },
-        ...(write !== undefined && { write }),
+    const rows = [{ id: "r1", title: "Alpha", count: 1, done: false, secret: "topsecret" }];
+    type Params = Extract<
+      NonNullable<EntityListScreenDefinition["rowActions"]>[number],
+      { kind: "drawer" }
+    >["params"];
+    // One rowAction per test keeps inline buttons (more than 2 collapse into a kebab).
+    const withRowDrawer = (id: string, label: string, params: Params) =>
+      taskList({
+        rowActions: [{ kind: "drawer", id, label, screen: "task-note-drawer", params }],
       });
-      return { dispatcher, getQueryCallCount: () => queryCallCount };
-    }
 
-    test("Click opens the Drawer with the row's value prefilled via `pick`", async () => {
-      const rowDrawerSchema: FeatureSchema = {
-        ...schema,
-        screens: [
-          screenWithRowAction({
-            kind: "drawer",
-            id: "add-note",
-            label: "actions.addNote",
-            screen: "task-note-drawer",
-            params: { pick: ["title"] },
-          }),
-          noteForm,
-        ],
-      };
-      const { dispatcher } = makeRowDrawerDispatcher();
-      const user = userEvent.setup();
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={rowDrawerSchema} qn="tasks:screen:task-list" />
-        </DispatcherProvider>,
-      );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-      expect(screen.queryByTestId("field-title")).toBeNull();
+    test.each<[string, string, string, Params, string, string]>([
+      [
+        "Click opens the Drawer with the row's value prefilled via `pick`",
+        "add-note",
+        "actions.addNote",
+        { pick: ["title"] },
+        "title",
+        "Alpha",
+      ],
+      [
+        "Click opens the Drawer with the row's value prefilled via `map`",
+        "add-note-mapped",
+        "actions.addNoteMapped",
+        { map: { note: "title" } },
+        "note",
+        "Alpha",
+      ],
+      // The `sensitive` gate of mergeSearchParamsIntoInitial on the drawer's override path.
+      [
+        "A sensitive field named by `params` is not prefilled",
+        "reveal",
+        "actions.reveal",
+        { pick: ["secret"] },
+        "secret",
+        "",
+      ],
+    ])("%s", async (_name, id, label, params, field, expected) => {
+      await mountTasks(withRowDrawer(id, label, params), [noteForm], {
+        server: { query: recordingList(rows).query },
+      });
+      expect(screen.queryByTestId(`field-${field}`)).toBeNull();
 
-      await user.click(screen.getByTestId("row-r1-action-add-note"));
+      await userEvent.setup().click(screen.getByTestId(`row-r1-action-${id}`));
       screen.getByTestId("render-edit-form");
-      const titleInput = screen.getByTestId("field-title").querySelector("input");
-      if (titleInput === null) throw new Error("expected an <input> inside field-title");
-      expect(titleInput.value).toBe("Alpha");
-    });
-
-    test("Click opens the Drawer with the row's value prefilled via `map`", async () => {
-      const rowDrawerSchema: FeatureSchema = {
-        ...schema,
-        screens: [
-          screenWithRowAction({
-            kind: "drawer",
-            id: "add-note-mapped",
-            label: "actions.addNoteMapped",
-            screen: "task-note-drawer",
-            params: { map: { note: "title" } },
-          }),
-          noteForm,
-        ],
-      };
-      const { dispatcher } = makeRowDrawerDispatcher();
-      const user = userEvent.setup();
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={rowDrawerSchema} qn="tasks:screen:task-list" />
-        </DispatcherProvider>,
-      );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-
-      await user.click(screen.getByTestId("row-r1-action-add-note-mapped"));
-      screen.getByTestId("render-edit-form");
-      const noteInput = screen.getByTestId("field-note").querySelector("input");
-      if (noteInput === null) throw new Error("expected an <input> inside field-note");
-      expect(noteInput.value).toBe("Alpha");
-    });
-
-    // Locks in the mergeSearchParamsIntoInitial `sensitive` gate for the
-    // drawer's direct-object overrides path — a `params` extractor naming a
-    // sensitive field must not leak the row's value into the form.
-    test("A sensitive field named by `params` is not prefilled", async () => {
-      const rowDrawerSchema: FeatureSchema = {
-        ...schema,
-        screens: [
-          screenWithRowAction({
-            kind: "drawer",
-            id: "reveal",
-            label: "actions.reveal",
-            screen: "task-note-drawer",
-            params: { pick: ["secret"] },
-          }),
-          noteForm,
-        ],
-      };
-      const { dispatcher } = makeRowDrawerDispatcher();
-      const user = userEvent.setup();
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={rowDrawerSchema} qn="tasks:screen:task-list" />
-        </DispatcherProvider>,
-      );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-
-      await user.click(screen.getByTestId("row-r1-action-reveal"));
-      screen.getByTestId("render-edit-form");
-      const secretInput = screen.getByTestId("field-secret").querySelector("input");
-      if (secretInput === null) throw new Error("expected an <input> inside field-secret");
-      expect(secretInput.value).toBe("");
+      expect(inputOf(field).value).toBe(expected);
     });
 
     test("Successful submit dispatches the handler, closes the Drawer without navigating, and reloads the list", async () => {
-      const rowDrawerSchema: FeatureSchema = {
-        ...schema,
-        screens: [
-          screenWithRowAction({
-            kind: "drawer",
-            id: "add-note",
-            label: "actions.addNote",
-            screen: "task-note-drawer",
-            params: { pick: ["title"] },
-          }),
-          noteForm,
-        ],
-      };
-      const writeCalls: { type: string; payload: unknown }[] = [];
-      const { dispatcher, getQueryCallCount } = makeRowDrawerDispatcher(
-        async (type: string, payload: unknown) => {
-          writeCalls.push({ type, payload });
-          return { isSuccess: true, data: {} };
+      const { queries, query } = recordingList(rows);
+      const { writes, write } = recordingWrites();
+      const navigated: NavTarget[] = [];
+      await mountTasks(
+        withRowDrawer("add-note", "actions.addNote", { pick: ["title"] }),
+        [noteForm],
+        {
+          nav: {
+            route: { screenId: "task-list" },
+            navigate: (target) => navigated.push(target),
+          },
+          server: { query, write },
         },
       );
-      const navigateCalls: unknown[] = [];
-      const memoryNav = createStubNav({
-        route: { screenId: "task-list" },
-        navigate: (target: NavTarget) => {
-          navigateCalls.push(target);
-        },
-      });
-      const user = userEvent.setup();
-      render(
-        <NavProvider value={memoryNav}>
-          <DispatcherProvider dispatcher={dispatcher}>
-            <KumikoScreen schema={rowDrawerSchema} qn="tasks:screen:task-list" />
-          </DispatcherProvider>
-        </NavProvider>,
-      );
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-      await user.click(screen.getByTestId("row-r1-action-add-note"));
-      screen.getByTestId("render-edit-form");
-      const queryCallsBeforeSubmit = getQueryCallCount();
 
-      const noteInput = screen.getByTestId("field-note").querySelector("input");
-      if (noteInput === null) throw new Error("expected an <input> inside field-note");
-      fireEvent.change(noteInput, { target: { value: "hello" } });
-      await clickSubmitOnceEnabled();
+      const expectClosedAndReloaded = await submitNoteInDrawer("row-r1-action-add-note", queries);
 
-      await waitFor(() => expect(writeCalls.length).toBe(1));
-      expect(writeCalls[0]?.type).toBe("tasks:write:task:note");
-      await waitFor(() => expect(screen.queryByTestId("render-edit-form")).toBeNull());
-      await waitFor(() => expect(getQueryCallCount()).toBeGreaterThan(queryCallsBeforeSubmit));
-      expect(navigateCalls).toEqual([]);
+      await waitFor(() => expect(writes.length).toBe(1));
+      expect(writes[0]?.type).toBe("tasks:write:task:note");
+      await expectClosedAndReloaded();
+      expect(navigated).toEqual([]);
     });
   });
 
-  // Screen-level filter is propagated from the schema into the
-  // query payload. Three buckets ("scheduled" / "active" / "done")
-  // share the same query handler; the filter decides which rows come.
+  async function firstListQuery(
+    definition: EntityListScreenDefinition,
+    options: MountScreenOptions = {},
+  ) {
+    const { queries, query } = recordingList();
+    const feature = { ...schema, screens: [] };
+    mountScreen(definition, { feature, appFeatures: [], server: { query }, ...options });
+    await waitFor(() => expect(queries.length).toBeGreaterThan(0));
+    return queries[0];
+  }
+
+  // Several buckets ("scheduled" / "active" / "done") share one query handler.
   test("entityList screen-filter: schema.filter is included in the query payload", async () => {
-    const queryCalls: { type: string; payload: unknown }[] = [];
-    const dispatcher = makeDispatcher({
-      query: async (type: string, payload: unknown) => {
-        queryCalls.push({ type, payload });
-        return {
-          isSuccess: true,
-          data: { rows: [], nextCursor: null },
-        };
-      },
-    });
+    const filter = { field: "status", op: "eq" as const, value: "scheduled" };
+    const call = await firstListQuery(taskList({ filter }));
 
-    const filteredScreen: EntityListScreenDefinition = {
-      id: "task-list",
-      type: "entityList",
-      entity: "task",
-      columns: ["title"],
-      filter: { field: "status", op: "eq", value: "scheduled" },
-    };
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={{ ...schema, screens: [filteredScreen] }}
-          qn="tasks:screen:task-list"
-        />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
-
-    const firstCall = queryCalls[0];
-    expect(firstCall?.type).toBe("tasks:query:task:list");
-    const payload = firstCall?.payload as { filter?: unknown };
-    expect(payload.filter).toEqual({ field: "status", op: "eq", value: "scheduled" });
+    expect(call?.type).toBe("tasks:query:task:list");
+    expect(call?.payload).toHaveProperty("filter", filter);
   });
 
-  // TagFilter drop-in (core edit): a faceted filter on `id` — a base column NOT
-  // in entity.fields — must still pass through as an op:"in" id-set so a header-
-  // slot control can narrow ANY list to a resolved set of row ids. Before the
-  // edit, `id` was silently dropped (only entity.fields facets survived).
+  // `id` is a base column, not in entity.fields; it was silently dropped before, so a
+  // header-slot control (TagFilter) could not narrow a list to a set of row ids.
   test("entityList faceted id-filter → payload.filters carries an op:'in' id-set", async () => {
-    const queryCalls: { type: string; payload: unknown }[] = [];
-    const dispatcher = makeDispatcher({
-      query: async (type: string, payload: unknown) => {
-        queryCalls.push({ type, payload });
-        return { isSuccess: true, data: { rows: [], nextCursor: null } };
+    // useListUrlState reads `<screenId>.f.<field>` (comma-joined) from nav.
+    const call = await firstListQuery(taskList(), {
+      nav: {
+        hrefFor: (target) => ("screenId" in target ? `/${target.screenId}` : ""),
+        searchParams: { "task-list.f.id": "r1,r2" },
       },
     });
-    // useListUrlState reads `<screenId>.f.<field>` (comma-joined) from nav —
-    // listScreen.id is "task-list", so this seeds an id-facet of two row ids.
-    const navWithIdFilter = createStubNav({
-      hrefFor: (t) => ("screenId" in t ? `/${t.screenId}` : ""),
-      searchParams: { "task-list.f.id": "r1,r2" },
-    });
 
-    render(
-      <NavProvider value={navWithIdFilter}>
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={schema} qn="tasks:screen:task-list" />
-        </DispatcherProvider>
-      </NavProvider>,
-    );
-    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
-
-    const payload = queryCalls[0]?.payload as { filters?: unknown };
-    expect(payload.filters).toEqual([{ field: "id", op: "in", value: ["r1", "r2"] }]);
+    expect(call?.payload).toHaveProperty("filters", [
+      { field: "id", op: "in", value: ["r1", "r2"] },
+    ]);
   });
 
-  // Regression guard: the default path (no screen.filter) must NOT send a
-  // filter field in the queryPayload. Otherwise Zod strict would reject an
-  // empty `filter: undefined` as 400, or a "match-none" default drift would
-  // arise.
+  // A `filter: undefined` would be rejected by Zod strict as 400.
   test("entityList without screen.filter: queryPayload has no filter field", async () => {
-    const queryCalls: { type: string; payload: unknown }[] = [];
-    const dispatcher = makeDispatcher({
-      query: async (type: string, payload: unknown) => {
-        queryCalls.push({ type, payload });
-        return {
-          isSuccess: true,
-          data: { rows: [], nextCursor: null },
-        };
-      },
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="tasks:screen:task-list" />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(queryCalls.length).toBeGreaterThan(0));
-
-    const payload = queryCalls[0]?.payload as { filter?: unknown };
-    expect("filter" in payload).toBe(false);
+    const call = await firstListQuery(taskList());
+    expect(call?.payload).toBeDefined();
+    expect(call?.payload).not.toHaveProperty("filter");
   });
 
   test("entityList rowActions visible-filter: hidden action does not appear in the DOM", async () => {
-    const dispatcher = makeDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          rows: [
-            { id: "r1", title: "Open", status: "scheduled", count: 0, done: false },
-            { id: "r2", title: "Done", status: "completed", count: 0, done: true },
-          ],
-          nextCursor: null,
-        },
+    const rows = [
+      { id: "r1", title: "Open", status: "scheduled", count: 0, done: false },
+      { id: "r2", title: "Done", status: "completed", count: 0, done: true },
+    ];
+    await mountTasks(
+      taskList({
+        rowActions: [
+          {
+            id: "start",
+            label: "actions.start",
+            handler: "tasks:write:task:start",
+            visible: { field: "status", eq: "scheduled" },
+          },
+        ],
       }),
-    });
-
-    const screenWithVisible: EntityListScreenDefinition = {
-      id: "task-list",
-      type: "entityList",
-      entity: "task",
-      columns: ["title"],
-      rowActions: [
-        {
-          id: "start",
-          label: "actions.start",
-          handler: "tasks:write:task:start",
-          visible: { field: "status", eq: "scheduled" },
-        },
-      ],
-    };
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen
-          schema={{ ...schema, screens: [screenWithVisible] }}
-          qn="tasks:screen:task-list"
-        />
-      </DispatcherProvider>,
+      [],
+      { data: { rows, nextCursor: null } },
     );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
 
     expect(screen.queryByTestId("row-r1-action-start")).not.toBeNull();
     expect(screen.queryByTestId("row-r2-action-start")).toBeNull();
   });
 });
 
-// --- entityList status cells + row actions ---
-// Both are leftovers: the tone heuristic and the icon-only
-// collapse existed, but neither reached a list cell. These render the real
-// entityList pipeline (KumikoScreen -> EntityListBody -> RenderList ->
-// DataTable) against the real web primitives.
 describe("KumikoScreen: entityList cell rendering", () => {
   const orderEntity = {
     fields: {
@@ -497,156 +302,91 @@ describe("KumikoScreen: entityList cell rendering", () => {
     },
   } as unknown as EntityDefinition;
 
-  const statusListScreen: EntityListScreenDefinition = {
-    id: "order-list",
-    type: "entityList",
-    entity: "order",
-    columns: ["title", "status"],
-  };
-
-  // No action here is id:"edit", so the primary+kebab split (bedienkonzept
-  // L3/L4) falls back to the first declared action ("publish").
-  const rowActionListScreen: EntityListScreenDefinition = {
-    id: "order-list-actions",
+  const orderList = (
+    id: string,
+    extra: Partial<EntityListScreenDefinition>,
+  ): EntityListScreenDefinition => ({
+    id,
     type: "entityList",
     entity: "order",
     columns: ["title"],
-    rowActions: [
-      { id: "publish", label: "Publish", handler: "orders:write:order:publish" },
-      { id: "archive", label: "Archive", handler: "orders:write:order:archive" },
-      { id: "duplicate", label: "Duplicate", handler: "orders:write:order:duplicate" },
-    ],
-  };
+    ...extra,
+  });
+  const statusList = orderList("order-list", { columns: ["title", "status"] });
 
-  // "review" has no icon in ACTION_ICON_BY_ID — proves the primary+kebab
-  // split no longer depends on every action resolving an icon.
-  const mixedActionListScreen: EntityListScreenDefinition = {
-    id: "order-list-mixed",
-    type: "entityList",
-    entity: "order",
-    columns: ["title"],
-    rowActions: [
-      { id: "publish", label: "Publish", handler: "orders:write:order:publish" },
-      { id: "archive", label: "Archive", handler: "orders:write:order:archive" },
-      { id: "review", label: "Review", handler: "orders:write:order:review" },
-    ],
-  };
+  async function renderOrderList(
+    definition: EntityListScreenDefinition | ProjectionListScreenDefinition,
+    row: Record<string, unknown> = {},
+  ) {
+    mountScreen(definition, {
+      feature: { featureName: "orders", entities: { order: orderEntity } },
+      appFeatures: [],
+      data: { rows: [{ id: "r1", title: "First", ...row }], nextCursor: null },
+    });
+    await loaded();
+  }
 
-  // projectionList reaches the same RenderList/DataTable path, so the
-  // primary+kebab split has to hold there too.
-  const projectionActionListScreen: ProjectionListScreenDefinition = {
+  const statusBadge = () => screen.getByTestId("cell-r1-status").firstElementChild;
+
+  test("a known status value renders a toned badge, not the muted default", async () => {
+    await renderOrderList(statusList, { status: "active" });
+
+    expect(statusBadge()?.className).toContain("text-status-ok");
+    expect(statusBadge()?.className).not.toContain("text-muted-foreground");
+    expect(statusBadge()?.textContent).toBe("Active");
+  });
+
+  test.each([
+    ["an unmapped select value keeps the neutral pill", "unmapped-value"],
+    ["an Object.prototype key is not mistaken for a tone", "constructor"],
+  ])("%s", async (_name, status) => {
+    await renderOrderList(statusList, { status });
+
+    expect(statusBadge()?.className).toContain("text-muted-foreground");
+    expect(statusBadge()?.className).not.toContain("text-status-ok");
+  });
+
+  const orderActions = (ids: readonly string[]) =>
+    ids.map((id) => ({
+      id,
+      label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`,
+      handler: `orders:write:order:${id}`,
+    }));
+  const three = ["publish", "archive", "duplicate"];
+  // projectionList reaches the same RenderList/DataTable path.
+  const projectionList: ProjectionListScreenDefinition = {
     id: "order-projection-actions",
     type: "projectionList",
     query: "orders:query:order:list",
     columns: [{ field: "title", label: "Title" }],
-    rowActions: [
-      {
-        kind: "writeHandler",
-        id: "publish",
-        label: "Publish",
-        handler: "orders:write:order:publish",
-      },
-      {
-        kind: "writeHandler",
-        id: "archive",
-        label: "Archive",
-        handler: "orders:write:order:archive",
-      },
-      {
-        kind: "writeHandler",
-        id: "duplicate",
-        label: "Duplicate",
-        handler: "orders:write:order:duplicate",
-      },
-    ],
+    rowActions: orderActions(three).map((action) => ({ kind: "writeHandler", ...action })),
   };
 
-  const orderSchema: FeatureSchema = {
-    featureName: "orders",
-    entities: { order: orderEntity },
-    screens: [
-      statusListScreen,
-      rowActionListScreen,
-      mixedActionListScreen,
-      projectionActionListScreen,
+  // No action is id:"edit", so the primary+kebab split (bedienkonzept L3/L4) falls back to the
+  // first declared one. "review" has no icon in ACTION_ICON_BY_ID: the split must not need one.
+  test.each<[string, EntityListScreenDefinition | ProjectionListScreenDefinition, string[]]>([
+    [
+      'three row actions, none id:"edit" → the first is the primary text button, the rest sit in the kebab (bedienkonzept L3/L4)',
+      orderList("order-list-actions", { rowActions: orderActions(three) }),
+      ["archive", "duplicate"],
     ],
-  };
-
-  function orderDispatcher(rows: readonly Record<string, unknown>[]): Dispatcher {
-    return makeDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { rows, nextCursor: null },
+    [
+      "projectionList row actions split the same way (bedienkonzept L3/L4)",
+      projectionList,
+      ["archive", "duplicate"],
+    ],
+    [
+      "a row-action group with an icon-less member still gets the primary+kebab split (bedienkonzept L3/L4)",
+      orderList("order-list-mixed", {
+        rowActions: orderActions(["publish", "archive", "review"]),
       }),
-    });
-  }
-
-  async function renderOrderList(
-    qn: string,
-    rows: readonly Record<string, unknown>[],
-  ): Promise<void> {
-    render(
-      <DispatcherProvider dispatcher={orderDispatcher(rows)}>
-        <KumikoScreen schema={orderSchema} qn={qn} />
-      </DispatcherProvider>,
-    );
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull());
-  }
-
-  test("a known status value renders a toned badge, not the muted default", async () => {
-    await renderOrderList("orders:screen:order-list", [
-      { id: "r1", title: "First", status: "active" },
-    ]);
-
-    const badge = screen.getByTestId("cell-r1-status").firstElementChild;
-    expect(badge?.className).toContain("text-status-ok");
-    expect(badge?.className).not.toContain("text-muted-foreground");
-    expect(badge?.textContent).toBe("Active");
-  });
-
-  test("an unmapped select value keeps the neutral pill", async () => {
-    await renderOrderList("orders:screen:order-list", [
-      { id: "r1", title: "First", status: "unmapped-value" },
-    ]);
-
-    const badge = screen.getByTestId("cell-r1-status").firstElementChild;
-    expect(badge?.className).toContain("text-muted-foreground");
-    expect(badge?.className).not.toContain("text-status-ok");
-  });
-
-  test("an Object.prototype key is not mistaken for a tone", async () => {
-    await renderOrderList("orders:screen:order-list", [
-      { id: "r1", title: "First", status: "constructor" },
-    ]);
-
-    const badge = screen.getByTestId("cell-r1-status").firstElementChild;
-    expect(badge?.className).toContain("text-muted-foreground");
-  });
-
-  test('three row actions, none id:"edit" → the first is the primary text button, the rest sit in the kebab (bedienkonzept L3/L4)', async () => {
-    await renderOrderList("orders:screen:order-list-actions", [{ id: "r1", title: "First" }]);
+      ["archive", "review"],
+    ],
+  ])("%s", async (_name, definition, inKebab) => {
+    await renderOrderList(definition);
 
     expect(screen.getByTestId("row-r1-action-publish").textContent).toBe("Publish");
-    expect(screen.queryByTestId("row-r1-action-archive")).toBeNull();
-    expect(screen.queryByTestId("row-r1-action-duplicate")).toBeNull();
-    expect(screen.queryByTestId("row-r1-actions-menu")).not.toBeNull();
-  });
-
-  test("projectionList row actions split the same way (bedienkonzept L3/L4)", async () => {
-    await renderOrderList("orders:screen:order-projection-actions", [{ id: "r1", title: "First" }]);
-
-    expect(screen.getByTestId("row-r1-action-publish").textContent).toBe("Publish");
-    expect(screen.queryByTestId("row-r1-action-archive")).toBeNull();
-    expect(screen.queryByTestId("row-r1-action-duplicate")).toBeNull();
-    expect(screen.queryByTestId("row-r1-actions-menu")).not.toBeNull();
-  });
-
-  test("a row-action group with an icon-less member still gets the primary+kebab split (bedienkonzept L3/L4)", async () => {
-    await renderOrderList("orders:screen:order-list-mixed", [{ id: "r1", title: "First" }]);
-
-    expect(screen.getByTestId("row-r1-action-publish").textContent).toBe("Publish");
-    expect(screen.queryByTestId("row-r1-action-archive")).toBeNull();
-    expect(screen.queryByTestId("row-r1-action-review")).toBeNull();
+    for (const id of inKebab) expect(screen.queryByTestId(`row-r1-action-${id}`)).toBeNull();
     expect(screen.queryByTestId("row-r1-actions-menu")).not.toBeNull();
   });
 });
