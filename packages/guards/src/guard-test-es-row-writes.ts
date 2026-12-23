@@ -1,6 +1,4 @@
 #!/usr/bin/env bun
-import type { SourceFile } from "ts-morph";
-import { Node } from "ts-morph";
 /**
  * Guard: tests do not write event-sourced rows past the event store.
  * Flags updateRows/deleteRows from kumiko-testing/helpers and seedRow on an entity table
@@ -13,6 +11,9 @@ import { Node } from "ts-morph";
  * Usage:
  *   bun packages/guards/src/guard-test-es-row-writes.ts
  */
+
+import type { SourceFile } from "ts-morph";
+import { Node } from "ts-morph";
 import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,

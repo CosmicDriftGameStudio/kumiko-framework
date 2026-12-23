@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { Node, type SourceFile, SyntaxKind } from "ts-morph";
 /**
  * Guard: apps must not locally reimplement the e2e/screenshot template that
  * `@cosmicdrift/kumiko-testing` already owns. Flags, in Playwright
@@ -33,6 +32,8 @@ import { Node, type SourceFile, SyntaxKind } from "ts-morph";
  * Consumer (via the published `kumiko-guards` CLI):
  *   kumiko-guards guards --guard=test-template-drift
  */
+
+import { Node, type SourceFile, SyntaxKind } from "ts-morph";
 import { callExpressionsOf, propertyAssignmentsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,

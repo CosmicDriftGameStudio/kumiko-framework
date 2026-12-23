@@ -1,6 +1,4 @@
 #!/usr/bin/env bun
-import type { SourceFile } from "ts-morph";
-import { Node, SyntaxKind } from "ts-morph";
 /**
  * Guard: store_access_log is written only from audit/access-log.ts, and only by insert; rows leave it solely through pruneExpiredAccessLog and accessLogTenantDestroyHook.
  * Any write call that names accessLogTable (or its meta), and any raw INSERT/UPDATE/DELETE/TRUNCATE
@@ -11,6 +9,9 @@ import { Node, SyntaxKind } from "ts-morph";
  * Usage:
  *   bun packages/guards/src/guard-access-log-append-only.ts
  */
+
+import type { SourceFile } from "ts-morph";
+import { Node, SyntaxKind } from "ts-morph";
 import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
