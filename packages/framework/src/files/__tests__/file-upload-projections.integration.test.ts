@@ -2,12 +2,12 @@
 // projections on the file entity run in the upload's transaction: a failing projection rolls
 // the upload back and leaves no bytes behind.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { table as pgTable, text as pgText, uuid as pgUuid } from "../../db/dialect.ts";
 import { insertOne, selectMany } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -49,7 +49,6 @@ const projectionFeature = defineFeature("fupload", (r) => {
 const uploader = createTestUser({ id: 1, tenantId: testTenantId(1), roles: ["User"] });
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.4 minimal");
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
 async function upload(fileName: string): Promise<Response> {
@@ -64,17 +63,14 @@ async function upload(fileName: string): Promise<Response> {
   });
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), projectionFeature],
     files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(() => {

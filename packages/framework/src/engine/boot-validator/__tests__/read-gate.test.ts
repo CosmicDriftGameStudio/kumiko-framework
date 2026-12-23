@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
-import * as z from "zod";
 import { fileRefEntity } from "../../../files/file-ref-entity.ts";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { defineEntityListHandler } from "../../entity-handlers.ts";
 import { createEntity, createFileField, createTextField } from "../../factories.ts";
@@ -47,12 +47,7 @@ function check(docEntity: EntityDefinition, withFiles = true, handwrittenList = 
     r.entity({ ...docEntity, name: "doc" });
     r.entity(linkEntity);
     if (handwrittenList) {
-      r.queryHandler({
-        name: "doc:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("doc:list", { result: [] }));
     }
   });
   const files = defineFeature("files-stub", (r) => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import * as z from "zod";
 import { ROLES } from "../../../auth/roles.ts";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootRuleViolation, BootValidationError } from "../boot-rule.ts";
@@ -8,12 +8,9 @@ import { collectKnownRoles } from "../nav.ts";
 import { validateNotificationRecipientRoles } from "../notification-recipient-roles.ts";
 
 const roleSource = defineFeature("recipientRoleSource", (r) => {
-  r.queryHandler({
-    name: "catalog",
-    schema: z.object({}),
-    handler: async () => ({}),
-    access: { roles: [ROLES.SystemAdmin, ROLES.TenantAdmin] },
-  });
+  r.queryHandler(
+    stubQuery("catalog", { access: { roles: [ROLES.SystemAdmin, ROLES.TenantAdmin] }, result: {} }),
+  );
 });
 
 const featureWith = (roles: readonly string[]) =>

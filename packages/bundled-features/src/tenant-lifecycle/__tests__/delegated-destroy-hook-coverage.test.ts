@@ -5,16 +5,13 @@ import {
   defineFeature,
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/feature.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFoldersFeature } from "../../folders/index.ts";
 import { createLedgerFeature } from "../../ledger/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { createUserFeature } from "../../user/index.ts";
 import { TENANT_LIFECYCLE_BOOT_RULES } from "../boot-rules.ts";
-import { createTenantLifecycleFeature } from "../feature.ts";
 
 const appAccountEntity = createEntity({
   name: "account",
@@ -33,15 +30,6 @@ function appFeatureWithAccountEntity() {
   return defineFeature("app-accounts", (r) => {
     r.entity(appAccountEntity);
   });
-}
-
-function tenantLifecycleFeatures() {
-  return [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
-  ];
 }
 
 describe("tenant-lifecycle destroy-hook coverage for delegated ledger and folders hooks", () => {

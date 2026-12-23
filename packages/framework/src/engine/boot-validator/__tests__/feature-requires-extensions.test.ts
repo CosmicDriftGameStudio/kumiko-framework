@@ -1,24 +1,12 @@
 import { expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { createEntity } from "../../factories.ts";
 
 test("passes for valid features with no issues", () => {
   const features = [
     defineFeature("a", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("user", ["name"], "Users"));
     }),
   ];
   expect(() => validateBoot(features)).not.toThrow();
@@ -134,22 +122,8 @@ test("throws when extension preSave targets entity with no mapped write handlers
   });
   const consumer = defineFeature("money-horse", (r) => {
     r.requires({ features: ["cap-ext"] });
-    r.entity(
-      createEntity({
-        name: "credit",
-        table: "Credits",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-    r.writeHandler({
-      name: "doSomething",
-      schema: z.object({}),
-      handler: async () => ({
-        isSuccess: true as const,
-        data: {},
-      }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.entity(textEntity("credit", ["name"], "Credits"));
+    r.writeHandler(stubWrite("doSomething"));
     r.applyExtension({ name: "credit-cap", entity: "credit" });
   });
   expect(() => validateBoot([ext, consumer])).toThrow(

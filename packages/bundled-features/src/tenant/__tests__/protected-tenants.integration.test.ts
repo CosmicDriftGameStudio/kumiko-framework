@@ -7,17 +7,10 @@ import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
 // Hex letters, so an uppercase spelling differs from the configured id.
@@ -30,8 +23,6 @@ async function bootStack(protectedTenantIds: readonly TenantId[]): Promise<TestS
   const booted = await setupTestStack({
     features: [createConfigFeature(), createTenantFeature({ protectedTenantIds })],
   });
-  await unsafeCreateEntityTable(booted.db, tenantEntity);
-  await unsafePushTables(booted.db, { configValuesTable, tenantMembershipsTable });
   return booted;
 }
 

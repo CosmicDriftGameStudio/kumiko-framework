@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -16,19 +16,12 @@ import {
   createTestEnvelopeCipher,
   getSetCookieValue,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createSessionsFeature, userSessionTable } from "../../sessions/index.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
@@ -38,14 +31,13 @@ import {
   routeFetchToStack,
 } from "../../shared/__tests__/fetch-test-utils.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature, TenantHandlers } from "../../tenant/index.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/invitation-table.ts";
+import { TenantHandlers } from "../../tenant/index.ts";
+import { tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { getLockoutState } from "../lockout-store.ts";
 import { signVerificationToken } from "../verification-token.ts";
@@ -72,16 +64,14 @@ const UNLOCK_SECRET = randomBytes(32).toString("base64");
 const NEW_PASSWORD = "static-account-pw-1234";
 const TENANT_ID = "00000000-0000-4000-8000-0000000000a1" as TenantId;
 
-let stack: TestStack;
 const sessionCallbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -145,22 +135,12 @@ beforeAll(async () => {
       },
     },
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-  });
-  sessionCallbacks.set(createSessionCallbacks({ db: stack.db }));
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    userSessionTable,
-    notificationPreferencesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  sessionCallbacks.set(createSessionCallbacks({ db: stack.db }));
+  await seedAuthMailTemplates(stack);
 });
 
 afterEach(restoreFetch);

@@ -1,30 +1,23 @@
 // Code login over the real stack: request-login-code mails a 6-digit code, login-with-code
 // answers with the same shapes as POST /auth/login.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers, AuthQueries } from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
@@ -35,19 +28,16 @@ const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PLATFORM_TITLE = "Plattform Status";
 const loginCodePage = "https://app.example.com/login";
 
-let stack: TestStack;
 // The mfaStatusChecker stub challenges only this user, so one stack covers both outcomes.
 let mfaUserId: string | null = null;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures({ title: PLATFORM_TITLE }),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -77,20 +67,11 @@ beforeAll(async () => {
         loginHandler: AuthHandlers.loginWithCode,
       },
     },
-  });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

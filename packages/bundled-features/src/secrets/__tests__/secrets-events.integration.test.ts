@@ -5,7 +5,7 @@
 // pins both paths so a silent rename breaks here, not in a compliance
 // audit query.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -14,12 +14,7 @@ import {
   type MasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createSecretsFeature } from "../feature.ts";
 import {
   createSecretsContext,
@@ -43,10 +38,9 @@ type EventRow = {
 };
 const declared = createDeclaredKeysFeature();
 
-let stack: TestStack;
 let provider: MasterKeyProvider;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createEnvMasterKeyProvider({
     env: {
       KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
@@ -54,17 +48,12 @@ beforeAll(async () => {
     },
   });
 
-  stack = await setupTestStack({
+  return {
     features: [createSecretsFeature(), declared.feature],
     extraContext: ({ db, registry }) => ({
       secrets: createSecretsContext({ db, masterKeyProvider: provider, registry: registry }),
     }),
-  });
-  await unsafePushTables(stack.db, { tenantSecretsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

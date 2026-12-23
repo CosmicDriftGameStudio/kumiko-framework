@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { queryContract } from "@cosmicdrift/kumiko-types/handler-contract";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
@@ -31,16 +31,9 @@ const probeFeature = defineFeature("contract-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [probeFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [probeFeature] }));
 
 describe("ctx.dispatch.query with a handler contract", () => {
   test("a nested query through the contract returns the handler result", async () => {

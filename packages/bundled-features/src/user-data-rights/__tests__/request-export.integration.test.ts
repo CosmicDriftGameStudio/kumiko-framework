@@ -16,30 +16,23 @@
 //   - Status polling: users see their own jobs, with cross-user isolation and
 //     hasJob=false when no job exists
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
-import { EXPORT_JOB_STATUS, exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { changeExportJob } from "./export-job-writes.ts";
 
 const REQUEST_EXPORT = "user-data-rights:write:request-export";
 const EXPORT_STATUS = "user-data-rights:query:export-status";
-
-let stack: TestStack;
 
 const tenantA = testTenantId(1);
 const tenantB = testTenantId(2);
@@ -47,23 +40,9 @@ const aliceUser = createTestUser({ id: 42, tenantId: tenantA, roles: ["Member"] 
 const aliceFromB = createTestUser({ id: 42, tenantId: tenantB, roles: ["Member"] });
 const bobUser = createTestUser({ id: 43, tenantId: tenantA, roles: ["Member"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createUserFeature(), ...userDataRightsFeatures()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [exportJobsTable, eventsTable]);

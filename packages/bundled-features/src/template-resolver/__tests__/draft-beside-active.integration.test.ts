@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-
+import { describe, expect, test } from "bun:test";
 import {
   createEventStoreExecutor,
   createTenantDb,
@@ -12,11 +11,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
@@ -96,8 +91,6 @@ type WorkingVersion = {
   active: { version: number; since: string } | null;
 };
 
-let stack: TestStack;
-
 function mailPayload(name: string, body: string, extra: Record<string, unknown> = {}) {
   return {
     slug: slugOf(name),
@@ -148,21 +141,14 @@ function validationCodes(err: { details?: unknown }): string[] {
   });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      mailer,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature({ tenantEditable: TENANT_EDITABLE }),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    mailer,
+  ],
+}));
 
 describe("template-resolver :: draft beside the active version", () => {
   test("a draft over an active override leaves the served version alone", async () => {

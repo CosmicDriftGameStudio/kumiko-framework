@@ -17,6 +17,7 @@ import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
 import type { EntityDefinition, MultiSelectFieldDef } from "../types/fields.ts";
 import type { ProjectionListScreenDefinition } from "../types/screen.ts";
+import { listScreen, stubQuery, textEntity } from "./boot-fixtures.ts";
 
 describe("buildAppSchema", () => {
   test("Multi-Feature: each feature is projected with its own featureName", () => {
@@ -1195,41 +1196,44 @@ describe("buildAppSchema", () => {
 
     const f = defineFeature("ev", (r) => {
       r.entity(entity);
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "event",
-        columns: [
-          "id",
-          { field: "startedAt", renderer: { format: "timestamp" as const } },
-          { field: "priority", renderer: { format: "priority" as const, prefix: "P" } },
-          { field: "status" },
-        ],
-        rowActions: [
+      r.screen(
+        listScreen(
+          "list",
+          "event",
+          [
+            "id",
+            { field: "startedAt", renderer: { format: "timestamp" as const } },
+            { field: "priority", renderer: { format: "priority" as const, prefix: "P" } },
+            { field: "status" },
+          ],
           {
-            kind: "navigate",
-            id: "open",
-            label: "Öffnen",
-            screen: "detail",
-            rowClick: true,
-            visible: { field: "status", ne: "archived" },
+            rowActions: [
+              {
+                kind: "navigate",
+                id: "open",
+                label: "Öffnen",
+                screen: "detail",
+                rowClick: true,
+                visible: { field: "status", ne: "archived" },
+              },
+              {
+                kind: "navigate",
+                id: "archive",
+                label: "Archivieren",
+                screen: "archive",
+                visible: { field: "status", eq: "open" },
+              },
+              {
+                kind: "navigate",
+                id: "always",
+                label: "Immer",
+                screen: "view",
+                visible: true,
+              },
+            ],
           },
-          {
-            kind: "navigate",
-            id: "archive",
-            label: "Archivieren",
-            screen: "archive",
-            visible: { field: "status", eq: "open" },
-          },
-          {
-            kind: "navigate",
-            id: "always",
-            label: "Immer",
-            screen: "view",
-            visible: true,
-          },
-        ],
-      });
+        ),
+      );
     });
 
     const app = buildAppSchema(createRegistry([f]));
@@ -1288,12 +1292,7 @@ describe("buildAppSchema", () => {
 
     const f = defineFeature("credit", (r) => {
       r.entity(contractEntity);
-      r.screen({
-        id: "list",
-        type: "entityList",
-        entity: "contract",
-        columns: ["name", "phase", "balance"],
-      });
+      r.screen(listScreen("list", "contract", ["name", "phase", "balance"]));
     });
 
     const app = buildAppSchema(createRegistry([f]));
@@ -1312,16 +1311,15 @@ describe("buildAppSchema", () => {
   // deriveProjectionListCapabilities in build-app-schema.ts.
   test("projectionList: search/sort/cursor in the query schema become derived capabilities", () => {
     const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({
-          search: z.string().optional(),
-          sort: z.string().optional(),
-          cursor: z.string().optional(),
+      r.queryHandler(
+        stubQuery("schedule:list", {
+          schema: z.object({
+            search: z.string().optional(),
+            sort: z.string().optional(),
+            cursor: z.string().optional(),
+          }),
         }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      );
       r.screen({
         id: "schedule-list",
         type: "projectionList",
@@ -1339,12 +1337,7 @@ describe("buildAppSchema", () => {
 
   test("projectionList: a query schema without search/sort/cursor derives no capability", () => {
     const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("schedule:list"));
       r.screen({
         id: "schedule-list",
         type: "projectionList",
@@ -1364,11 +1357,7 @@ describe("buildAppSchema", () => {
     const listAccess = {
       access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
     };
-    const plainEntity = createEntity({
-      name: "plain",
-      table: "plain_things",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    });
+    const plainEntity = textEntity("plain", ["name"], "plain_things");
     const searchableEntity = createEntity({
       name: "searchable",
       table: "searchable_things",
@@ -1405,12 +1394,11 @@ describe("buildAppSchema", () => {
 
   test("projectionList: a non-ZodObject query schema (z.union) derives no capability and doesn't throw", () => {
     const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(
+        stubQuery("schedule:list", {
+          schema: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
+        }),
+      );
       r.screen({
         id: "schedule-list",
         type: "projectionList",
@@ -1431,15 +1419,9 @@ describe("buildAppSchema", () => {
 
   test("projectionList: author-written searchable:false survives even when the schema accepts search", () => {
     const f = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ search: z.string().optional() }),
-        handler: async () => ({
-          rows: [],
-          nextCursor: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(
+        stubQuery("schedule:list", { schema: z.object({ search: z.string().optional() }) }),
+      );
       r.screen({
         id: "schedule-list",
         type: "projectionList",

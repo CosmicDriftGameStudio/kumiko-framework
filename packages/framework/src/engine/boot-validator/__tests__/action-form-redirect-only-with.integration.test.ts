@@ -4,16 +4,14 @@
 import { describe, expect, test } from "bun:test";
 import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 
 function makeFeature(withOnlyWith: boolean) {
   return defineFeature("redirect-probe", (r) => {
-    r.writeHandler({
-      name: "send",
-      schema: z.object({ note: z.string() }),
-      access: { roles: ["User"] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
+    r.writeHandler(
+      stubWrite("send", { schema: z.object({ note: z.string() }), access: { roles: ["User"] } }),
+    );
     r.translations({
       keys: {
         "screen:cockpit.title": { de: "Cockpit", en: "Cockpit" },

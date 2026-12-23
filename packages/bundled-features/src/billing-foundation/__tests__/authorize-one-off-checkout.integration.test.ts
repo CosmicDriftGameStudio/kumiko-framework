@@ -1,22 +1,11 @@
 // The authorizeOneOffCheckout hook gates mode:"payment" checkouts per tenant,
 // before any provider call. Real stack, real HTTP.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type { OneOffCheckoutRequest, SubscriptionProviderPlugin } from "../types.ts";
 
@@ -49,38 +38,25 @@ const providerFeature = defineFeature("test-one-off-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: "mock", ...plugin });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({
-        baseUrl: "https://example.com",
-        authorizeOneOffCheckout: async (_ctx, request) => {
-          hookRequests.push(request);
-          return hookAllows
-            ? { allowed: true }
-            : {
-                allowed: false,
-                reason: DENIED_CODE,
-                i18nKey: "test.errors.packRequiresPaidTier",
-              };
-        },
-      }),
-      providerFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createBillingFoundationFeature({
+      baseUrl: "https://example.com",
+      authorizeOneOffCheckout: async (_ctx, request) => {
+        hookRequests.push(request);
+        return hookAllows
+          ? { allowed: true }
+          : {
+              allowed: false,
+              reason: DENIED_CODE,
+              i18nKey: "test.errors.packRequiresPaidTier",
+            };
+      },
+    }),
+    providerFeature,
+  ],
+}));
 
 function adminFor(tenantNumber: number) {
   return createTestUser({

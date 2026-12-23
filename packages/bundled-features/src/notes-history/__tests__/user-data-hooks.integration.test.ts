@@ -3,23 +3,16 @@
 // is a deliberate no-op (erasure runs via crypto-shredding, see user-data-hooks.ts) —
 // confirm it doesn't touch the row.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { noteEntryEntity } from "../../notes-history/entity.ts";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createNotesHistoryFeature, NotesHistoryHandlers } from "../../notes-history/index.ts";
 import { noteEntryDeleteHook, noteEntryExportHook } from "../user-data-hooks.ts";
 
-let stack: TestStack;
 // Distinct ids (default createTestUser() shares TestUsers.admin.id) —
 // this hook's whole point is per-author filtering.
 const author = createTestUser({ id: 1, roles: ["TenantMember"] });
@@ -50,21 +43,16 @@ const contactFixtureFeature = defineFeature("notes-user-data-test-contact-fixtur
 // one contact row is visible to both.
 const CONTACT_1 = "30000000-0000-4000-8000-000000000001";
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createNotesHistoryFeature({ parents: ["contact"] }), contactFixtureFeature],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createNotesHistoryFeature({ parents: ["contact"] }), contactFixtureFeature],
-  });
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(stack.db, contactEntity);
   await seedRowViaEventStore(stack.db, buildEntityTable(contactEntity), {
     id: CONTACT_1,
     tenantId: author.tenantId,
     name: "Contact 1",
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("noteEntryExportHook", () => {

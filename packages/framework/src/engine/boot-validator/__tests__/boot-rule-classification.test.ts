@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { listScreen } from "../../__tests__/boot-fixtures.ts";
 import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
@@ -85,13 +86,7 @@ describe("entity-list rules", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        searchable: false,
-      });
+      r.screen(listScreen("item-list", "item", ["name"], { searchable: false }));
       r.translations({
         keys: {
           "screen:item-list.title": { de: "Liste", en: "List" },
@@ -107,13 +102,11 @@ describe("entity-list rules", () => {
   test("unknown columns are collected per column", () => {
     const feature = defineFeature("demo", (r) => {
       r.entity(createEntity({ name: "item", table: "Items", fields: { name: text() } }));
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name", "ghost-one", "ghost-two"],
-        defaultSort: { field: "name", dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name", "ghost-one", "ghost-two"], {
+          defaultSort: { field: "name", dir: "asc" },
+        }),
+      );
     });
     const ruleIds = ruleIdsOf(() => validateBoot([feature]));
     expect(ruleIds.filter((id) => id === "entity-list/unknown-column")).toHaveLength(2);
@@ -124,13 +117,9 @@ describe("i18n rules", () => {
   test("two missing keys give two violations", () => {
     const feature = defineFeature("demo", (r) => {
       r.entity(createEntity({ name: "item", table: "Items", fields: { name: text() } }));
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name"], { defaultSort: { field: "name", dir: "asc" } }),
+      );
     });
     const missing = violationsOf(() => validateBoot([feature])).filter(
       (v) => v.ruleId === "i18n/missing-feature-key",
@@ -182,12 +171,7 @@ describe("list and action rules", () => {
           fields: { name: text(), a: text(), b: text(), c: text(), d: text() },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name", "a", "b", "c", "d"],
-      });
+      r.screen(listScreen("item-list", "item", ["name", "a", "b", "c", "d"]));
     });
     const error = thrownBy(() => validateCardMetaOverflow([feature]));
     expect(error).toBeInstanceOf(BootRuleViolation);

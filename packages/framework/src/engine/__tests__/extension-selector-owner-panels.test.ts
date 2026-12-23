@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ExtensionSelectorPanel } from "@cosmicdrift/kumiko-types/config";
 import type { DashboardScreenDefinition } from "@cosmicdrift/kumiko-types/screen";
-import * as z from "zod";
 import { SETTINGS_HUB_I18N } from "../../i18n/settings-hub-keys.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { buildAppSchema } from "../build-app-schema.ts";
@@ -11,8 +10,7 @@ import { defineFeature } from "../define-feature.ts";
 import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
 import type { FeatureDefinition } from "../types/index.ts";
-
-const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+import { stubQuery } from "./boot-fixtures.ts";
 
 const STATUS_PANEL: ExtensionSelectorPanel = {
   kind: "custom",
@@ -37,19 +35,9 @@ function mailFoundation(panels: readonly ExtensionSelectorPanel[], withStatusQue
       },
     });
     r.extendsRegistrar("mailTransport", { onRegister: () => undefined });
-    r.queryHandler({
-      name: "queue:list",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN,
-    });
+    r.queryHandler(stubQuery("queue:list"));
     if (withStatusQuery) {
-      r.queryHandler({
-        name: "queue:status",
-        schema: z.object({}),
-        handler: async () => ({ enabled: true }),
-        access: OPEN,
-      });
+      r.queryHandler(stubQuery("queue:status", { result: { enabled: true } }));
     }
     r.screen({
       id: "queue",

@@ -11,7 +11,6 @@
 //             crashing (the export runner has no per-hook try/catch).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-
 import {
   asRawClient,
   buildEntityTable,
@@ -23,17 +22,10 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createChannelInAppFeature, inAppMessagesTable } from "../../channel-in-app/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { configValueEntity, createConfigFeature } from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { createChannelInAppFeature } from "../../channel-in-app/index.ts";
+import { configValueEntity } from "../../config/index.ts";
 import { logAttempt } from "../../delivery/attempt-log.ts";
 import { DELIVERY_ATTEMPT_ADDRESS_ERASED_EVENT } from "../../delivery/constants.ts";
 import {
@@ -42,20 +34,15 @@ import {
   notificationPolicyEntity,
   notificationPreferenceEntity,
 } from "../../delivery/index.ts";
-import { createJobsFeature, jobRunLogsTable, jobRunsTable } from "../../jobs/index.ts";
+import { createJobsFeature } from "../../jobs/index.ts";
 import {
-  apiTokenEntity,
   createPersonalAccessTokensFeature,
   PatQueries,
   type PatScopeConfig,
 } from "../../personal-access-tokens/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
-import { createTenantFeature, tenantInvitationEntity } from "../../tenant/index.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import {
-  createUserDataRightsFeature,
-  exportDownloadTokenEntity,
-} from "../../user-data-rights/index.ts";
+import { tenantInvitationEntity } from "../../tenant/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { exportDownloadTokenEntity } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../feature.ts";
 import {
   exportDownloadTokenDeleteHook,
@@ -91,41 +78,22 @@ let minimal: TestStack;
 beforeAll(async () => {
   full = await setupTestStack({
     features: [
-      createUserFeature(),
+      ...identityFeatures(),
       createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createSessionsFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
+      ...userDataRightsFeatures(),
       createPersonalAccessTokensFeature({ scopes: PAT_SCOPES }),
-      createAuthFoundationFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       createJobsFeature(),
-      createUserDataRightsFeature(),
       createUserDataRightsDefaultsFeature(),
     ],
   });
-  await unsafeCreateEntityTable(full.db, userEntity);
-  await unsafeCreateEntityTable(full.db, userSessionEntity);
-  await unsafeCreateEntityTable(full.db, apiTokenEntity);
-  await unsafeCreateEntityTable(full.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(full.db, notificationPreferenceEntity);
-  await unsafeCreateEntityTable(full.db, notificationPolicyEntity);
-  await unsafeCreateEntityTable(full.db, configValueEntity);
-  await unsafeCreateEntityTable(full.db, exportDownloadTokenEntity);
-  await unsafePushTables(full.db, { inAppMessagesTable, jobRunsTable, jobRunLogsTable });
 
   minimal = await setupTestStack({
     features: [
       createUserFeature(),
       createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
+      ...userDataRightsFeatures(),
       createUserDataRightsDefaultsFeature(),
     ],
   });

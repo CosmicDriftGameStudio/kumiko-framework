@@ -1,14 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityListExpandableRow } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createDerivedField, createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { listScreen, stubWrite, validateBoot } from "./boot-fixtures.ts";
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
@@ -38,19 +33,8 @@ function campaignFeature(expandableRow: EntityListExpandableRow) {
       access: OPEN_TO_ALL,
       outputSchema: postsQuerySchema,
     });
-    r.writeHandler({
-      name: "mark-posted",
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: null }),
-      access: { roles: ["Admin"] },
-    });
-    r.screen({
-      id: "campaign-list",
-      type: "entityList",
-      entity: "campaign",
-      columns: ["name"],
-      expandableRow,
-    });
+    r.writeHandler(stubWrite("mark-posted", { access: { roles: ["Admin"] }, data: null }));
+    r.screen(listScreen("campaign-list", "campaign", ["name"], { expandableRow }));
   });
 }
 

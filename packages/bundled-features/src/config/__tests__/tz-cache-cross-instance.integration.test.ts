@@ -9,12 +9,10 @@ import {
   setupTestStack,
   type TestDb,
   type TestStack,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 
 const tenantFeature = defineFeature("tenant", (r) => {
   r.requires({ features: ["config"] });
@@ -53,7 +51,6 @@ async function bootPod(dbName: string, sharedRedisWith?: TestStack): Promise<Tes
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
   });
-  await unsafePushTables(pod.db, { configValuesTable });
   return pod;
 }
 

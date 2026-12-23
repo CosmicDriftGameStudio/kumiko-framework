@@ -1,7 +1,7 @@
 // A tier assignment stored before the binding existed (or written around it) must not keep the
 // reserved tier's features: the resolver falls back to the default tier's set.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -9,19 +9,13 @@ import {
   requireTierResolverPlugin,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { tierAssignmentEntity } from "../entity.ts";
 import { createTierEngineFeature } from "../feature.ts";
 import { createTierResolver } from "../tier-resolver.ts";
 import { TierEngineHandlers } from "../web/constants.ts";
@@ -40,24 +34,16 @@ const restricted = createTierEngineFeature({
   tierTenantRestrictions: { operator: [HOUSE_TENANT] },
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [createConfigFeature(), createTenantFeature(), unrestricted],
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("tierTenantRestrictions and assignments that already exist", () => {

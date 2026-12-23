@@ -14,13 +14,8 @@
 //   - JS throw (no SQL executed)
 //   - SQL error (aborts the tx → proves the savepoint is load-bearing)
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import * as z from "zod";
 import { EncryptionUnavailableError } from "../../crypto/index.ts";
@@ -146,24 +141,15 @@ const MSP = "poisontest:projection:poison-msp-counter";
 const MSP_EVENT = "poisontest:event:poison-noted";
 const GROUP = "00000000-0000-4000-8000-00000000cafe";
 
-let stack: TestStack;
 let tdb: TenantDb;
 
 const executor = createEventStoreExecutor(itemTable, itemEntity, { entityName: "poison-item" });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity, "poison-item");
-  await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, {
-    poisonCounter: counterTable,
-    poisonMspCounter: mspCounterTable,
-  });
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await createProjectionStateTable(stack.db);
+  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
 });
 
 beforeEach(async () => {

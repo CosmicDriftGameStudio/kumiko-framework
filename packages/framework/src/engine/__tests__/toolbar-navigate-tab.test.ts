@@ -1,23 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { listScreen, stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 describe("validateBoot — ToolbarAction.tab", () => {
   test("entityList toolbar navigate + unknown tab throws with the action id", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
@@ -30,27 +18,20 @@ describe("validateBoot — ToolbarAction.tab", () => {
           ],
         },
       });
-      r.entity(
-        createEntity({
-          name: "car",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("car", ["name"]));
+      r.screen(
+        listScreen("car-list", "car", ["name"], {
+          toolbarActions: [
+            {
+              kind: "navigate",
+              id: "view-channels",
+              label: "app.actions.viewChannels",
+              screen: "vehicle-detail",
+              tab: "unknown",
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "car-list",
-        type: "entityList",
-        entity: "car",
-        columns: ["name"],
-        toolbarActions: [
-          {
-            kind: "navigate",
-            id: "view-channels",
-            label: "app.actions.viewChannels",
-            screen: "vehicle-detail",
-            tab: "unknown",
-          },
-        ],
-      });
     });
     expect(() => validateBoot([feature])).toThrow(
       /toolbarAction "view-channels".*navigates to tab "unknown", which is not a section id on target screen/,
@@ -59,12 +40,7 @@ describe("validateBoot — ToolbarAction.tab", () => {
 
   test("entityList toolbar navigate + known tab boots cleanly", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
@@ -77,66 +53,47 @@ describe("validateBoot — ToolbarAction.tab", () => {
           ],
         },
       });
-      r.entity(
-        createEntity({
-          name: "car",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("car", ["name"]));
+      r.screen(
+        listScreen("car-list", "car", ["name"], {
+          toolbarActions: [
+            {
+              kind: "navigate",
+              id: "view-channels",
+              label: "app.actions.viewChannels",
+              screen: "vehicle-detail",
+              tab: "channels",
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "car-list",
-        type: "entityList",
-        entity: "car",
-        columns: ["name"],
-        toolbarActions: [
-          {
-            kind: "navigate",
-            id: "view-channels",
-            label: "app.actions.viewChannels",
-            screen: "vehicle-detail",
-            tab: "channels",
-          },
-        ],
-      });
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });
 
   test("entityList toolbar navigate targeting a non-tabs projectionDetail throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
         query: "app:query:vehicle:detail",
         layout: { sections: [{ title: "Overview", fields: ["name"] }] },
       });
-      r.entity(
-        createEntity({
-          name: "car",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("car", ["name"]));
+      r.screen(
+        listScreen("car-list", "car", ["name"], {
+          toolbarActions: [
+            {
+              kind: "navigate",
+              id: "view-channels",
+              label: "app.actions.viewChannels",
+              screen: "vehicle-detail",
+              tab: "overview",
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "car-list",
-        type: "entityList",
-        entity: "car",
-        columns: ["name"],
-        toolbarActions: [
-          {
-            kind: "navigate",
-            id: "view-channels",
-            label: "app.actions.viewChannels",
-            screen: "vehicle-detail",
-            tab: "overview",
-          },
-        ],
-      });
     });
     expect(() => validateBoot([feature])).toThrow(
       /is not a projectionDetail with layout.mode "tabs"/,
@@ -145,12 +102,7 @@ describe("validateBoot — ToolbarAction.tab", () => {
 
   test("projectionList toolbar navigate + unknown tab throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
@@ -163,12 +115,7 @@ describe("validateBoot — ToolbarAction.tab", () => {
           ],
         },
       });
-      r.queryHandler({
-        name: "car:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("car:list"));
       r.screen({
         id: "car-projection-list",
         type: "projectionList",
@@ -192,12 +139,7 @@ describe("validateBoot — ToolbarAction.tab", () => {
 
   test("relatedList section toolbar navigate + unknown tab throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "vehicle:detail",
-        schema: z.object({}),
-        handler: async () => ({ name: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
       r.screen({
         id: "vehicle-detail",
         type: "projectionDetail",
@@ -210,18 +152,8 @@ describe("validateBoot — ToolbarAction.tab", () => {
           ],
         },
       });
-      r.queryHandler({
-        name: "lease:detail",
-        schema: z.object({}),
-        handler: async () => ({ id: "1" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "lease:positions",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("lease:detail", { result: { id: "1" } }));
+      r.queryHandler(stubQuery("lease:positions"));
       r.screen({
         id: "lease-detail",
         type: "projectionDetail",

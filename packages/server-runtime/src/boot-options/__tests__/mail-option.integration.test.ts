@@ -1,13 +1,9 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   tenantMembershipEntity,
   tenantMembershipsTable,
 } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import {
-  createUserFeature,
-  userEntity,
-  userTable,
-} from "@cosmicdrift/kumiko-bundled-features/user";
+import { createUserFeature, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import {
   defineFeature,
   defineWriteHandler,
@@ -15,12 +11,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { type MailRecipientScope, resolveStoredUserEmail } from "../mail-option.ts";
 
@@ -57,20 +53,15 @@ const mailProbeFeature = defineFeature("mail-probe", (r) => {
   );
 });
 
-let stack: TestStack;
 const caller = createTestUser({ id: 9, tenantId: TENANT_A, roles: ["Member"] });
 const systemCaller = createTestUser({ id: 10, tenantId: SYSTEM_TENANT_ID, roles: ["Member"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createUserFeature(), mailProbeFeature],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createUserFeature(), mailProbeFeature],
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 async function seedUser(id: string, roles: string): Promise<void> {

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { createEventStoreExecutor, fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -17,23 +17,13 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  drainEventConsumers,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { drainEventConsumers } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { principalStatusPlugin } from "../../user/principal-status.ts";
 import { seedUser } from "../../user/seeding.ts";
@@ -49,7 +39,6 @@ const dpoUser = {
   roles: ["DataProtectionOfficer"],
 };
 
-let stack: TestStack;
 let registry: Registry;
 const USER_PROJECTION = "user:projection:user-entity";
 const userExecutor = createEventStoreExecutor(userTable, userEntity, { entityName: "user" });
@@ -57,26 +46,17 @@ const userExecutor = createEventStoreExecutor(userTable, userEntity, { entityNam
 function buildFeatures() {
   return [
     createCryptoShreddingFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createConfigFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createPersonalAccessTokensFeature({ scopes: {} }),
   ];
 }
 
+const stack = setupTestStackForSuite(() => ({ features: buildFeatures() }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: buildFeatures() });
   registry = createRegistry(buildFeatures());
   await createProjectionStateTable(stack.db);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafePushTables(stack.db, { tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 afterEach(() => {

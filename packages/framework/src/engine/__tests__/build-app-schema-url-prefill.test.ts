@@ -4,6 +4,7 @@ import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 import type { EntityDefinition } from "../types/fields.ts";
 import type { ScreenDefinition } from "../types/screen.ts";
+import { listScreen } from "./boot-fixtures.ts";
 
 const leaseEntity = {
   name: "lease",
@@ -17,42 +18,40 @@ const itemEntity = {
 const leasesFeature = defineFeature("leases", (r) => {
   r.entity(leaseEntity);
   r.entity(itemEntity);
-  r.screen({
-    id: "lease-list",
-    type: "entityList",
-    entity: "lease",
-    columns: ["name"],
-    rowActions: [
-      {
-        kind: "navigate",
-        id: "add-item",
-        label: "add",
-        screen: "item-create",
-        params: { map: { leaseId: "id" } },
-      },
-      {
-        kind: "navigate",
-        id: "pay",
-        label: "pay",
-        screen: "record-payment",
-        params: { pick: ["name"] },
-      },
-      {
-        kind: "navigate",
-        id: "edit",
-        label: "edit",
-        screen: "lease-edit",
-        params: { pick: ["iban"] },
-      },
-      {
-        kind: "drawer",
-        id: "note",
-        label: "note",
-        screen: "drawer-only-form",
-        params: { pick: ["note"] },
-      },
-    ],
-  });
+  r.screen(
+    listScreen("lease-list", "lease", ["name"], {
+      rowActions: [
+        {
+          kind: "navigate",
+          id: "add-item",
+          label: "add",
+          screen: "item-create",
+          params: { map: { leaseId: "id" } },
+        },
+        {
+          kind: "navigate",
+          id: "pay",
+          label: "pay",
+          screen: "record-payment",
+          params: { pick: ["name"] },
+        },
+        {
+          kind: "navigate",
+          id: "edit",
+          label: "edit",
+          screen: "lease-edit",
+          params: { pick: ["iban"] },
+        },
+        {
+          kind: "drawer",
+          id: "note",
+          label: "note",
+          screen: "drawer-only-form",
+          params: { pick: ["note"] },
+        },
+      ],
+    }),
+  );
   r.screen({
     id: "lease-edit",
     type: "entityEdit",
@@ -234,46 +233,42 @@ const leasesFeature = defineFeature("leases", (r) => {
 
 const billingFeature = defineFeature("billing", (r) => {
   r.entity({ name: "invoice", fields: { payee: { type: "text" } } } as unknown as EntityDefinition);
-  r.screen({
-    id: "invoice-list",
-    type: "entityList",
-    entity: "invoice",
-    columns: ["payee"],
-    rowActions: [
-      {
-        kind: "navigate",
-        id: "pay",
-        label: "pay",
-        screen: "record-payment",
-        params: { map: { name: "payee" } },
-      },
-      {
-        kind: "navigate",
-        id: "pay-by-qn",
-        label: "pay",
-        screen: "leases:screen:record-payment",
-        params: { map: { invoiceId: "id" } },
-      },
-    ],
-  });
+  r.screen(
+    listScreen("invoice-list", "invoice", ["payee"], {
+      rowActions: [
+        {
+          kind: "navigate",
+          id: "pay",
+          label: "pay",
+          screen: "record-payment",
+          params: { map: { name: "payee" } },
+        },
+        {
+          kind: "navigate",
+          id: "pay-by-qn",
+          label: "pay",
+          screen: "leases:screen:record-payment",
+          params: { map: { invoiceId: "id" } },
+        },
+      ],
+    }),
+  );
 });
 
 const leaseReportFeature = defineFeature("lease-reports", (r) => {
-  r.screen({
-    id: "lease-report",
-    type: "entityList",
-    entity: "lease",
-    columns: ["name"],
-    rowActions: [
-      {
-        kind: "navigate",
-        id: "open-lease",
-        label: "open",
-        screen: "lease-edit",
-        params: { pick: ["iban"] },
-      },
-    ],
-  });
+  r.screen(
+    listScreen("lease-report", "lease", ["name"], {
+      rowActions: [
+        {
+          kind: "navigate",
+          id: "open-lease",
+          label: "open",
+          screen: "lease-edit",
+          params: { pick: ["iban"] },
+        },
+      ],
+    }),
+  );
 });
 
 function urlPrefillFieldsOf(featureName: string, screenId: string): unknown {

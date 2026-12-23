@@ -3,13 +3,8 @@
 // declared field must not probe its value through a sort or filter on such a
 // column either: row order and match counts would leak what the row strips.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineFeature } from "../../engine/define-feature.ts";
 import {
   createEntity,
@@ -44,18 +39,10 @@ type OfferRow = { readonly id: string; readonly title: string };
 type ListResult = { readonly rows: readonly OfferRow[]; readonly total?: number };
 
 describe("list() gates companion columns by the declared field's read access", () => {
-  let stack: TestStack;
   let first: { id: string };
   let second: { id: string };
 
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [companionOffersFeature] });
-    await unsafeCreateEntityTable(stack.db, offerEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [companionOffersFeature] }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "fa_companion_offers"]);

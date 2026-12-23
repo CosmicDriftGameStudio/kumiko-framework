@@ -4,8 +4,8 @@ import type {
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { NavApi } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { DataTable } from "./_primitives-helpers.tsx";
 import {
   createMockDispatcher,
@@ -313,14 +313,7 @@ describe("projectionDetail record guidance blocks", () => {
 
   function renderTabbedSummary(tab: string): void {
     const query: MockQueryHandler = async () => ({ isSuccess: true, data: FULL });
-    const navApi: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: { tab },
-      setSearchParams: () => {},
-    };
+    const navApi = createStubNav({ searchParams: { tab } });
     render(
       <NavProvider value={navApi}>
         <DispatcherProvider dispatcher={createMockDispatcher({ query })}>

@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { type NavApi, NavProvider } from "../../app/nav.tsx";
+import { NavProvider } from "../../app/nav.tsx";
 import { useListTable } from "../../hooks/use-list-table.ts";
+import { createStubNav } from "../../testing.ts";
 import { DataTable } from "./_primitives-helpers.tsx";
 import { render, screen } from "./test-utils.tsx";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "/",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav({ hrefFor: () => "/" });
 
 const columns = [
   { field: "name", label: "Name", type: "string" as const, sortable: false },

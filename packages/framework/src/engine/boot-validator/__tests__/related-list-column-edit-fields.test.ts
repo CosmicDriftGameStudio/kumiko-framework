@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity } from "../../factories.ts";
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 function featureWith(rowFields: readonly string[], edit: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
@@ -39,12 +34,11 @@ function featureWith(rowFields: readonly string[], edit: Record<string, unknown>
         nextCursor: z.string().nullable(),
       }),
     });
-    r.writeHandler({
-      name: "item:set-status",
-      schema: z.object({ id: z.string(), value: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
+    r.writeHandler(
+      stubWrite("item:set-status", {
+        schema: z.object({ id: z.string(), value: z.string() }),
+      }),
+    );
     r.screen({
       id: "order-detail",
       type: "projectionDetail",

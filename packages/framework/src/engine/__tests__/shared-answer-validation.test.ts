@@ -6,8 +6,8 @@ import type {
 } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 type Overrides = {
   readonly access?: AccessRule;
@@ -26,13 +26,7 @@ const IP_LIMIT: RateLimitOption = { per: "ip", limit: 60, windowSeconds: 60 };
 function boot(overrides: Overrides = {}) {
   return createRegistry([
     defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "notice",
-          table: "demo_notices",
-          fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("notice", ["title"], "demo_notices"));
       r.queryHandler({
         name: "page",
         schema: overrides.schema ?? z.object({}),

@@ -3,12 +3,8 @@
 // handler returns (CRUD, custom, nested ctx.dispatch.write), while the write that sets
 // the lock itself passes. A call site opts out per executor call.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor, WritePurposes } from "../../db/event-store-executor.ts";
 import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
@@ -166,17 +162,9 @@ const lockFeature = defineFeature("lock", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [lockFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, ticketEntity, "ticket");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [lockFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await withEsMaintenance(stack.db, (tx) =>

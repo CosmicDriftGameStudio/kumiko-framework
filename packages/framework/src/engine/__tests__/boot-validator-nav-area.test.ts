@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { listScreen, stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 describe("validateBoot — every screen must resolve its own nav area", () => {
   test("a screen with no nav entry, no listScreenId and no resolvable parent → Throw naming listScreenId", () => {
@@ -40,12 +33,7 @@ describe("validateBoot — every screen must resolve its own nav area", () => {
 
   test("resolved via a list screen's rowAction navigate target → no throw", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "orphan:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("orphan:list"));
       r.nav({ id: "home", label: "app.nav.home", screen: "app:screen:orphan-list" });
       r.screen({
         id: "orphan-list",
@@ -80,12 +68,7 @@ describe("validateBoot — every screen must resolve its own nav area", () => {
 
   test("resolved via a list screen's toolbarAction navigate target → no throw", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "orphan:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("orphan:list"));
       r.nav({ id: "home", label: "app.nav.home", screen: "app:screen:orphan-list" });
       r.screen({
         id: "orphan-list",
@@ -101,12 +84,7 @@ describe("validateBoot — every screen must resolve its own nav area", () => {
 
   test("resolved via an entityList screen of the same entity → no throw", () => {
     const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "widget",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("widget", ["name"]));
       r.nav({ id: "home", label: "app.nav.home", screen: "app:screen:widget-list" });
       r.screen({ id: "widget-list", type: "entityList", entity: "widget", columns: ["name"] });
       r.screen({
@@ -121,20 +99,9 @@ describe("validateBoot — every screen must resolve its own nav area", () => {
 
   test("resolved via an entityList's createScreen → no throw", () => {
     const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "widget",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("widget", ["name"]));
       r.nav({ id: "home", label: "app.nav.home", screen: "app:screen:widget-list" });
-      r.screen({
-        id: "widget-list",
-        type: "entityList",
-        entity: "widget",
-        columns: ["name"],
-        createScreen: "widget-wizard",
-      });
+      r.screen(listScreen("widget-list", "widget", ["name"], { createScreen: "widget-wizard" }));
       r.screen({ id: "widget-wizard", type: "custom", renderer: { react: "Wizard" } });
     });
     expect(() => validateBoot([feature])).not.toThrow();
@@ -171,12 +138,7 @@ describe("validateBoot — every screen must resolve its own nav area", () => {
 
   test("a screen embedded as a dashboard panel is reached through that dashboard → no throw", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "queue:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("queue:list"));
       r.nav({ id: "home", label: "app.nav.home", screen: "app:screen:board" });
       r.screen({
         id: "queue",

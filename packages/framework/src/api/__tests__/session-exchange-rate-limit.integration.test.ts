@@ -1,8 +1,8 @@
 // POST /auth/session-exchange counts before dispatch and refunds only its own slot after a
 // success: NAT'd legitimate logins must not lock each other out, failures stay capped.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
 import { UnprocessableError, writeFailure } from "../../errors/index.ts";
@@ -11,7 +11,6 @@ import { createInMemoryLoginRateLimiter } from "../auth-routes.ts";
 
 const LIMIT = 10;
 let handlerCalls = 0;
-let stack: TestStack;
 let nextIp = 0;
 
 const probeFeature = defineFeature("exchangeprobe", (r) => {
@@ -28,21 +27,15 @@ const probeFeature = defineFeature("exchangeprobe", (r) => {
   });
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [probeFeature],
-    trustedProxyHops: 1,
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      sessionExchangeHandlers: { probe: "exchangeprobe:write:exchange" },
-      sessionExchangeRateLimit: createInMemoryLoginRateLimiter(LIMIT, 60_000),
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [probeFeature],
+  trustedProxyHops: 1,
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    sessionExchangeHandlers: { probe: "exchangeprobe:write:exchange" },
+    sessionExchangeRateLimit: createInMemoryLoginRateLimiter(LIMIT, 60_000),
+  },
+}));
 
 beforeEach(async () => {
   await stack.redis.flushNamespace();

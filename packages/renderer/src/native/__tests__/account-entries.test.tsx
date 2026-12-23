@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ReactElement } from "react";
 import type { FeatureSchema } from "../../app/feature-schema.ts";
-import type { NavApi, NavTarget } from "../../app/nav.tsx";
+import type { NavTarget } from "../../app/nav.tsx";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { AppFeaturesProvider, NavProvider, UserRolesProvider } from "../../index.ts";
-import { createMockDispatcher } from "../../testing.ts";
+import { createMockDispatcher, createStubNav } from "../../testing.ts";
 import { cleanup, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
@@ -46,16 +46,11 @@ function page(
   roles: readonly string[] = [],
   extra: Partial<ContextValue> = {},
 ): ReactElement {
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       navigations.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   return (
     <LocaleProvider
       resolver={createStaticLocaleResolver()}

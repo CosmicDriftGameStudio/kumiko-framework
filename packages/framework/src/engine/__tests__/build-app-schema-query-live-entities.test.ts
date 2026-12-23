@@ -5,6 +5,7 @@ import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 import { stripDisabledFeaturesFromAppSchema } from "../strip-disabled-features-from-app-schema.ts";
 import type { EntityDefinition } from "../types/fields.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 
 const bannerEntity = {
   name: "banner",
@@ -36,20 +37,10 @@ function features() {
       access: openAccess,
       liveEntities: ["banner"],
     });
-    r.queryHandler({
-      name: "banner:plain",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: openAccess,
-    });
+    r.queryHandler(stubQuery("banner:plain", { result: { rows: [] } }));
   });
   const other = defineFeature("other", (r) => {
-    r.queryHandler({
-      name: "thing:list",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: openAccess,
-    });
+    r.queryHandler(stubQuery("thing:list", { result: { rows: [] } }));
   });
   return [content, other];
 }
@@ -95,12 +86,7 @@ describe("buildAppSchema queryLiveEntities", () => {
         dispatchOnly: true,
         liveEntities: ["banner"],
       });
-      r.queryHandler({
-        name: "banner:overview",
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: openAccess,
-      });
+      r.queryHandler(stubQuery("banner:overview", { result: { rows: [] } }));
     });
     const app = buildAppSchema(createRegistry([content]));
     const projected = app.features.find((f) => f.featureName === "content")?.queryLiveEntities;

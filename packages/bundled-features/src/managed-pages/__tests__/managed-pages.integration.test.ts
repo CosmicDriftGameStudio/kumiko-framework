@@ -1,15 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   BRANDING_QN,
   BRANDING_TOKENS_QUERY_QN,
@@ -18,10 +12,9 @@ import {
 } from "../../branding/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createManagedPagesFeature } from "../feature.ts";
 import { seedPage } from "../seeding.ts";
-import { type PageRow, pageEntity, pagesTable } from "../table.ts";
+import { type PageRow, pagesTable } from "../table.ts";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
@@ -37,7 +30,6 @@ const otherAdmin = createTestUser({
 });
 const normalUser = createTestUser({ id: 12 });
 
-let stack: TestStack;
 // Frozen only by the rate-limit test: no token refills while the 61 requests run.
 let frozenNowMs: number | undefined;
 
@@ -54,13 +46,14 @@ const managed = createManagedPagesFeature({
 // managed-pages requires config + branding — both must be in the stack and `ctx.config` wired.
 const configFeature = createConfigFeature();
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // No defaultTenantId: it enables single-tenant mode and would reject the
   // per-page X-Tenant (≠ default) with 400 tenant_mismatch. Multi-tenant mode
   // uses the X-Tenant header (clientTenant wins), and tenantExists validates it.
   // This mirrors publicstatus' host-based tenantResolver without a fixed default.
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [configFeature, createBrandingFeature(), managed],
     rateLimitNowMs: () => frozenNowMs ?? Date.now(),
     anonymousAccess: {
@@ -72,10 +65,10 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
+  };
+});
 
+beforeAll(async () => {
   await seedPage(stack.db, {
     tenantId: TENANT_A,
     slug: "about",
@@ -105,10 +98,6 @@ beforeAll(async () => {
 afterEach(async () => {
   frozenNowMs = undefined;
   await stack.redis.flushNamespace();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("managed-pages :: server-render route rate limit", () => {
@@ -747,7 +736,6 @@ describe("managed-pages :: Branding (Config + Render)", () => {
 // rendering, the kill switch, and that the render sanitizer catches values that
 // bypassed the write-path validation.
 describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
-  let cssStack: TestStack;
   const cssAdminA = createTestUser({ id: 30, roles: ["TenantAdmin"], tenantId: TENANT_A });
   const cssAdminB = createTestUser({ id: 31, roles: ["TenantAdmin"], tenantId: TENANT_B });
 
@@ -762,9 +750,10 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
   const cssGate = createBrandingCssFeature();
   const cssConfigFeature = createConfigFeature();
 
-  beforeAll(async () => {
+  const cssStack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    cssStack = await setupTestStack({
+
+    return {
       features: [cssConfigFeature, brandingWithCss, managedWithCss, cssGate],
       anonymousAccess: {
         tenantExists: async (id) => id === TENANT_A || id === TENANT_B,
@@ -778,9 +767,10 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafeCreateEntityTable(cssStack.db, pageEntity);
-    await unsafePushTables(cssStack.db, { configValuesTable });
+    };
+  });
+
+  beforeAll(async () => {
     await seedPage(cssStack.db, {
       tenantId: TENANT_A,
       slug: "about",
@@ -797,10 +787,6 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
       body: "# B",
       published: true,
     });
-  });
-
-  afterAll(async () => {
-    await cssStack.cleanup();
   });
 
   test("custom-css Config-Key is registered when allowCustomCss (Write ok)", async () => {
@@ -889,7 +875,6 @@ describe("managed-pages :: Custom CSS (gated, sanitized render)", () => {
 // removes the internal HTTP round trip and passes the resolved tenantId in-process.
 // The fallback-free resolver and systemQuery path verify this behavior end to end.
 describe("managed-pages :: resolverTrust authoritative (host-based, as in publicstatus/show-pony)", () => {
-  let authStack: TestStack;
   const authManaged = createManagedPagesFeature({
     resolveApexTenant: (host) => {
       if (host.startsWith("a.")) return TENANT_A;
@@ -904,9 +889,10 @@ describe("managed-pages :: resolverTrust authoritative (host-based, as in public
     return null;
   };
 
-  beforeAll(async () => {
+  const authStack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    authStack = await setupTestStack({
+
+    return {
       features: [authConfigFeature, createBrandingFeature(), authManaged],
       anonymousAccess: {
         // No URL fallback—this mirrors publicstatus' real resolver
@@ -922,9 +908,10 @@ describe("managed-pages :: resolverTrust authoritative (host-based, as in public
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafeCreateEntityTable(authStack.db, pageEntity);
-    await unsafePushTables(authStack.db, { configValuesTable });
+    };
+  });
+
+  beforeAll(async () => {
     await seedPage(authStack.db, {
       tenantId: TENANT_A,
       slug: "about",
@@ -941,10 +928,6 @@ describe("managed-pages :: resolverTrust authoritative (host-based, as in public
       body: "# Hello from **B**",
       published: true,
     });
-  });
-
-  afterAll(async () => {
-    await authStack.cleanup();
   });
 
   test("published Page → 200 (systemQuery render path survives authoritative resolver)", async () => {

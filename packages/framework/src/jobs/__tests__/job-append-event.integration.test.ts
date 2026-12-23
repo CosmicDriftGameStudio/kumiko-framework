@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { UnsafeAppendEventFn } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { table as pgTable, text as pgText, uuid as pgUuid } from "../../db/dialect.ts";
@@ -113,18 +113,10 @@ const jobAppendFeature = defineFeature("jobappend", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [jobAppendFeature, otherFeature],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [jobAppendFeature, otherFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 afterEach(async () => {
   jobFailures.length = 0;

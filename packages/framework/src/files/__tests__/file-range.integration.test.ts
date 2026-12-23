@@ -1,24 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createInMemoryFileProvider } from "../in-memory-provider.ts";
 
-let stack: TestStack;
 let token: string;
 
 const SIZE = 100;
 const bytes = Uint8Array.from({ length: SIZE }, (_, i) => i);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [],
-    files: { storageProvider: createInMemoryFileProvider() },
-  });
-  token = await stack.jwt.sign(TestUsers.admin);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [],
+  files: { storageProvider: createInMemoryFileProvider() },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  token = await stack.jwt.sign(TestUsers.admin);
 });
 
 async function upload(fileName: string, mimeType: string, content: Uint8Array): Promise<string> {
@@ -141,20 +137,19 @@ describe("GET /api/files/:id content type", () => {
 });
 
 describe("GET /api/files/:id byte ranges with a provider that ignores ranges", () => {
-  let legacyStack: TestStack;
   let legacyToken: string;
 
-  beforeAll(async () => {
+  const legacyStack = setupTestStackForSuite(() => {
     const { readsByteRanges: _declared, ...inMemory } = createInMemoryFileProvider();
-    legacyStack = await setupTestStack({
+
+    return {
       features: [],
       files: { storageProvider: { ...inMemory, readStream: (key) => inMemory.readStream(key) } },
-    });
-    legacyToken = await legacyStack.jwt.sign(TestUsers.admin);
+    };
   });
 
-  afterAll(async () => {
-    await legacyStack.cleanup();
+  beforeAll(async () => {
+    legacyToken = await legacyStack.jwt.sign(TestUsers.admin);
   });
 
   test("206 still carries the requested bytes", async () => {

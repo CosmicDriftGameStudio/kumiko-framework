@@ -7,6 +7,7 @@ import { defineFeature } from "../define-feature.ts";
 import { createEmbeddedListField, createTextField } from "../factories.ts";
 
 import { withFormDerivations } from "../with-form-derivations.ts";
+import { stubWrite } from "./boot-fixtures.ts";
 
 const currency = { kind: "literal", code: "EUR" } as const;
 
@@ -42,12 +43,7 @@ function boot(derive: Record<string, FormFieldDerivation>, wrap: Wrap = "own"): 
       ? base
       : withFormDerivations(base, wrap === "own" ? screen : { fields, derive: { ...derive } });
   const feature = defineFeature("shop", (r) => {
-    r.writeHandler({
-      name: "receive",
-      schema,
-      handler: async () => ({ isSuccess: true, data: {} }) as never,
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.writeHandler(stubWrite("receive", { schema }));
     r.screen(screen);
   });
   validateBootRaw(withBootValidatorFixture([feature]));

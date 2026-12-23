@@ -10,24 +10,15 @@
 // The per-tenant signature and extension pickup are tested nowhere else with the real engine;
 // the dispatcher tests only show the signature works with a mock resolver.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { configValuesTable } from "@cosmicdrift/kumiko-bundled-features/config";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { tenantSecretsTable } from "@cosmicdrift/kumiko-bundled-features/secrets";
-import { tenantMembershipsTable, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenant } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
 import type { TierMap } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import {
   createTierEngineFeature,
   TierAssignmentSources,
-  tierAssignmentEntity,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
-import {
-  asRawClient,
-  buildEntityTable,
-  selectMany,
-  withEsMaintenance,
-} from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, selectMany, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   findTierResolverUsage,
@@ -38,12 +29,8 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 
 // App-specific cap shape (the TierMap is generic). Dummy caps here, the focus is feature
 // resolution, not caps.
@@ -70,8 +57,6 @@ const featProFeature = defineFeature("feat-pro", (r) => {
   });
 });
 
-const tierAssignmentTable = buildEntityTable(tierAssignmentEntity);
-
 const features = composeFeatures(
   [createTierEngineFeature({ tierMap: TEST_TIER_MAP }), featProFeature],
   { includeBundled: true },
@@ -91,29 +76,22 @@ const featuresWithTrial = composeFeatures(
   { includeBundled: true },
 );
 
-let stack: TestStack;
 const tenantA = "00000000-0000-4000-8000-0000000000a1" as TenantId;
 const tenantB = "00000000-0000-4000-8000-0000000000b2" as TenantId;
 const _adminA = createTestUser({ id: "u-a", tenantId: tenantA, roles: ["TenantAdmin"] });
 const _adminB = createTestUser({ id: "u-b", tenantId: tenantB, roles: ["TenantAdmin"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // setupTestStack with the extension-pickup path: fetch the plugin and build it manually,
   // because setupTestStack does not auto-pickup (that is runDevApp/runProdApp's job). The test
   // targets the feature implementation, not the wiring; a separate dev-server integration test
   // covers the wiring.
-  stack = await setupTestStack({ features });
-  await unsafePushTables(stack.db, {
-    config_values: configValuesTable,
-    users: userTable,
-    tenants: tenantTable,
-    tenant_memberships: tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-    tier_assignments: tierAssignmentTable,
-  });
+  return { features };
 });
 
-afterAll(async () => stack?.cleanup());
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
+});
 
 beforeEach(async () => {
   await withEsMaintenance(stack.db, (tx) =>

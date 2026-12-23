@@ -17,12 +17,10 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
 import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import {
@@ -31,13 +29,11 @@ import {
   PatQueries,
 } from "../../personal-access-tokens/web/constants.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
-import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
+import { tenantInvitationsTable } from "../invitation-table.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers } from "../web/constants.ts";
 
@@ -91,19 +87,13 @@ function useRevocationStack(
     stack = await setupTestStack({
       ...(effectiveFeatures && { effectiveFeatures }),
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthFoundationFeature(),
         switchableSessionsFeature,
         patFeature,
       ],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafeCreateEntityTable(stack.db, tenantEntity);
-    await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
     await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-    await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   });
 
   afterAll(async () => {

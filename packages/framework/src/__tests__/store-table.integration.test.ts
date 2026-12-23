@@ -3,12 +3,9 @@
 // INSERT/SELECT against the real DB roundtrip. Plan reference:
 // kumiko-platform/docs/plans/architecture/table-ddl-guard.md (Stufe 3).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { defineUnmanagedTable } from "../db/entity-table-meta.ts";
 import { asRawClient, insertOne, selectMany } from "../db/query.ts";
@@ -33,15 +30,7 @@ const webhookCacheFeature = defineFeature("webhook-cache", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [webhookCacheFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [webhookCacheFeature] }));
 
 describe("r.storeTable — DB roundtrip via setupTestStack", () => {
   test("table is auto-pushed and accepts INSERT + SELECT", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
@@ -30,19 +31,18 @@ type ListFeatureOptions = {
 
 function listFeature(options: ListFeatureOptions) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:list",
-      schema: options.listSchema ?? SORTABLE_LIST_SCHEMA,
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(
+      stubQuery("order:list", {
+        schema: options.listSchema ?? SORTABLE_LIST_SCHEMA,
+      }),
+    );
     if (options.summarySchema !== undefined) {
-      r.queryHandler({
-        name: "order:summary",
-        schema: options.summarySchema,
-        handler: async () => ({ items: [] }),
-        access: OPEN_TO_ALL,
-      });
+      r.queryHandler(
+        stubQuery("order:summary", {
+          schema: options.summarySchema,
+          result: { items: [] },
+        }),
+      );
     }
     r.screen({
       id: "orders",
@@ -136,12 +136,7 @@ describe("hint column width without table.resizing", () => {
 
 function dashboardFeature(panels: readonly Record<string, unknown>[]) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:now",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(stubQuery("order:now", { result: { rows: [] } }));
     r.screen({ id: "help", type: "custom", renderer: { react: "HelpScreen" } } as never);
     r.screen({
       id: "orders",

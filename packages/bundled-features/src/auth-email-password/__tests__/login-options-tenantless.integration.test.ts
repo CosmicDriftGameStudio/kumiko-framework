@@ -1,31 +1,27 @@
 // login-options on a host that resolves no tenant (apex): an anonymous POST /api/query runs under
 // the system tenant because the query is tenantlessAnonymous, instead of failing with tenant_required.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthHandlers, AuthQueries } from "../web/constants.ts";
 import { authMailRendererFeatures } from "./auth-mail-stack.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -49,11 +45,7 @@ beforeAll(async () => {
       },
     },
     trustedProxyHops: 1,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("login-options without a tenant", () => {

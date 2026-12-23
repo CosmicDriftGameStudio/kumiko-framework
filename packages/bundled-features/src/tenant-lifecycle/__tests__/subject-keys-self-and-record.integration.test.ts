@@ -2,7 +2,7 @@
 // tenant key and the member keys never reach them, yet their ciphertext stays in kumiko_events, so
 // the subject-keys stage must erase those keys with the tenant.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   configurePiiSubjectKms,
@@ -23,20 +23,13 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../feature.ts";
 import { driveDestructionToCompletion, seedDestroyingTenant } from "../testing.ts";
 
 const enquiryEntity = createEntity({
@@ -63,30 +56,18 @@ const probeFeature = defineFeature("destroy-probe", (r) => {
   r.crud({ ...noteEntity, name: "note" }, { verbs: noCrudVerbs, write });
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      probeFeature,
-    ],
+
+  return {
+    features: [...tenantLifecycleFeatures(), probeFeature],
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
       configEncryption: encryption,
     },
-  });
-  await unsafeCreateEntityTable(stack.db, enquiryEntity, "enquiry");
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

@@ -14,13 +14,11 @@ import {
   createAuthPasskeyFeature,
   PASSKEY_ADD_PANEL_COMPONENT,
 } from "../auth-passkey/index.ts";
-import { createConfigFeature } from "../config/feature.ts";
 import { createDeliveryFeature } from "../delivery/feature.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/index.ts";
 import { createSessionsFeature } from "../sessions/index.ts";
-import { createTenantFeature } from "../tenant/index.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 const authMfa = createAuthMfaFeature(testAuthMfaOptions);
 const passkeyOptions = { rpId: "localhost", rpName: "Test", origins: ["http://localhost"] };
@@ -31,9 +29,7 @@ const authPasskey = createAuthPasskeyFeature({
 
 function baseFeatures() {
   return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createPersonalAccessTokensFeature({ scopes: {} }),
     createSessionsFeature(),

@@ -1,6 +1,6 @@
 // A token reads what its owner sees in the UI: the auth claims an ownership rule depends on are
 // resolved live on every token request, over the real HTTP stack (/api/query and /api/mcp).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import {
@@ -12,34 +12,22 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
-import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
 const TENANT: TenantId = testTenantId(51);
@@ -118,7 +106,6 @@ const SCOPES = {
   parcels: { label: "Parcels", read: ["groups:query:parcel:*"] },
 };
 
-let stack: TestStack;
 let helpers: ReturnType<typeof makeSessionHelpers>;
 const admin: SessionUser = { ...TestUsers.admin, tenantId: TENANT };
 
@@ -187,13 +174,12 @@ async function titlesViaMcp(token: string): Promise<string[]> {
   return parsed.rows.map((row) => row.title).sort();
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ kinds: ["api", "mcp"], scopes: SCOPES }),
@@ -223,17 +209,10 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(TOKEN_LIMIT, 60_000),
     },
-  });
-  for (const entity of [
-    userEntity,
-    tenantEntity,
-    userSessionEntity,
-    apiTokenEntity,
-    parcelEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
+  };
+});
+
+beforeAll(async () => {
   helpers = makeSessionHelpers(stack, TENANT);
 
   for (const [groupId, title] of [
@@ -243,10 +222,6 @@ beforeAll(async () => {
   ] as const) {
     await stack.http.writeOk("groups:write:parcel:create", { groupId, title }, admin);
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("token reads the rows its owner sees", () => {

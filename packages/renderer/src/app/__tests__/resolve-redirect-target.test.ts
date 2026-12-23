@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { FeatureSchema } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { NavApi } from "../nav.tsx";
+import { createStubNav } from "../../testing.ts";
 import {
   navigateToRedirectTarget,
   resolveRedirectTarget,
@@ -115,16 +115,11 @@ describe("custom redirect target id", () => {
 describe("navigateToRedirectTarget", () => {
   test("passes search params and tab together to the navigation", () => {
     const calls: unknown[][] = [];
-    const nav: NavApi = {
-      route: undefined,
+    const nav = createStubNav({
       navigate: (...args) => {
         calls.push(args);
       },
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    });
     navigateToRedirectTarget(nav, {
       screenId: "cockpit",
       entityId: undefined,

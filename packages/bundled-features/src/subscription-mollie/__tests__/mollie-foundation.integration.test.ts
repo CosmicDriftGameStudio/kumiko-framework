@@ -18,32 +18,23 @@
 // unit tests (verify-webhook.test.ts), but only this test proves the
 // wiring from the factory to the foundation DB row.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createBillingFoundationFeature,
   createSubscriptionWebhookRoute,
   subscriptionAggregateId,
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   PaymentResponse as MolliePayment,
   SubscriptionResponse as MollieSubscription,
 } from "mollie-api-typescript/models";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { ledgerWriteAs } from "../../billing-foundation/__tests__/ledgered-subscription.ts";
 import { CHECKOUT_OPENED_EVENT_QN } from "../../billing-foundation/events.ts";
 import { SubscriptionFoundationHandlers } from "../../billing-foundation/web/constants.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createSubscriptionMollieFeature } from "../feature.ts";
 import type { MollieClientShape } from "../verify-webhook.ts";
 
@@ -121,11 +112,7 @@ const PRICE_TO_CONFIG = {
 // =============================================================================
 // Setup
 // =============================================================================
-
-let stack: TestStack;
-let db: DbConnection;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // Real factory with an injection port. This exercises factory logic
   // (drift validation, plugin registration) through the test path.
   const mollieFeature = createSubscriptionMollieFeature({
@@ -136,27 +123,11 @@ beforeAll(async () => {
     _clientShapeForTests: mollieMockClient,
   });
 
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature(),
-      mollieFeature,
-    ],
+  return {
+    features: [...tenantLifecycleFeatures(), createBillingFoundationFeature(), mollieFeature],
     extraRoutes: [createSubscriptionWebhookRoute()],
-  });
-  db = stack.db;
-  // subscriptionsProjectionTable is pushed automatically by setupTestStack
-  // (an r.projection with a `table` property is auto-pushed).
-  await unsafeCreateEntityTable(db, tenantEntity);
+  };
 });
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 beforeEach(() => {
   mockState.payments.clear();
   mockState.subscriptionsByCustomer.clear();
@@ -196,7 +167,7 @@ function buildMockSubscription(
 }
 
 async function stateEventsOf(tenantId: string) {
-  const events = await loadAggregate(db, subscriptionAggregateId(tenantId), tenantId);
+  const events = await loadAggregate(stack.db, subscriptionAggregateId(tenantId), tenantId);
   return events.filter((event) => event.type !== CHECKOUT_OPENED_EVENT_QN);
 }
 

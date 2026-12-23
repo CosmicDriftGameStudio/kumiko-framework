@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { buildEntityTable, createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -13,11 +13,7 @@ import {
   reindexTenantsSearch,
   type SearchAdapter,
 } from "@cosmicdrift/kumiko-framework/search";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
 const noteEntity = createEntity({
@@ -51,13 +47,11 @@ const noteFeature = defineFeature("reindex-tenants-test", (r) => {
   r.entity(platformNoteEntity);
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
+const stack = setupTestStackForSuite(() => ({ features: [noteFeature] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [noteFeature] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-  await unsafeCreateEntityTable(stack.db, platformNoteEntity, "platformNote");
   const executor = createEventStoreExecutor(noteTable, noteEntity, { entityName: "note" });
   const tenantDb = createTenantDb({
     db: stack.db,
@@ -67,10 +61,6 @@ beforeAll(async () => {
   });
   const created = await executor.create({ title: "Sweepable Note" }, admin, tenantDb);
   if (!created.isSuccess) throw new Error("seed failed");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function failingConfigureAdapter(): SearchAdapter {

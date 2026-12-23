@@ -1,7 +1,7 @@
 // A catalog mail goes out in the recipient's language, also when the app's template function
 // has no context parameter, and the footer speaks the same language.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createSystemDbView } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -14,30 +14,17 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliverySendJob, deliverySendJob } from "../jobs.ts";
 import type { NotificationLinkFor } from "../notification-link.ts";
-import {
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
 import { scopedForTest } from "./scoped-delivery-service.ts";
@@ -148,7 +135,6 @@ const silentLog: Logger = {
   child: () => silentLog,
 };
 
-let stack: TestStack;
 let service: DeliveryService;
 let counter = 0;
 
@@ -173,17 +159,11 @@ function jobContext(): JobContext {
   } as unknown as JobContext; // @cast-boundary test-seam — fields the delivery jobs read
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   localeDe();
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      mailProbe,
-      catalogFeature,
-    ],
+
+  return {
+    features: [...identityFeatures(), createDeliveryFeature(), mailProbe, catalogFeature],
     extraContext: (deps) => {
       const ctx = createDeliveryTestContext(deps, {
         jobRunner: runner as never, // @cast-boundary test-seam — the service only calls dispatch()
@@ -193,19 +173,7 @@ beforeAll(async () => {
       service = scopedForTest(ctx.deliveryService);
       return ctx;
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function annaWithGerman(): Promise<string> {

@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { RowActionDrawer } from "@cosmicdrift/kumiko-types/screen";
+import { listScreen, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 import { validateEntityListScreens } from "../entity-list-screens.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("projectionDetail as a drawer target", () => {
   test("a rowAction may open a projectionDetail in the drawer", () => {
@@ -118,14 +113,12 @@ describe("entity-list/detail-without-navigate with a drawer detail", () => {
         query: "shop:query:product-detail",
         layout: { sections: [{ fields: ["name"] }] },
       });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-        rowActions: [...opts.rowActions],
-      });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          defaultSort: { field: "name", dir: "asc" },
+          rowActions: [...opts.rowActions],
+        }),
+      );
     });
   }
 

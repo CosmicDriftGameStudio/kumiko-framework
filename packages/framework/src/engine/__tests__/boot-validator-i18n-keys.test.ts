@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
+import { listScreen } from "./boot-fixtures.ts";
 
 describe("validateBoot — i18n surface keys", () => {
   test("passes when screen-derived keys are in r.translations", () => {
@@ -15,13 +16,9 @@ describe("validateBoot — i18n surface keys", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name"], { defaultSort: { field: "name", dir: "asc" } }),
+      );
       r.translations({
         keys: {
           "screen:item-list.title": { de: "Liste", en: "List" },
@@ -43,13 +40,9 @@ describe("validateBoot — i18n surface keys", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name"], { defaultSort: { field: "name", dir: "asc" } }),
+      );
       r.translations({
         keys: {
           "demo:entity:item:field:name": { de: "Name", en: "Name" },
@@ -72,13 +65,9 @@ describe("validateBoot — i18n surface keys", () => {
           },
         }),
       );
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name"], { defaultSort: { field: "name", dir: "asc" } }),
+      );
     });
     expect(() => validateBoot([feature])).toThrow(/required translation key missing/);
   });

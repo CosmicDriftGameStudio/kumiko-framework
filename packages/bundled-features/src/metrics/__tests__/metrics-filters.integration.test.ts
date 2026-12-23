@@ -1,10 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { createMetricsFeature, createSystemMetricsFeature } from "../feature.ts";
 import type { MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -25,8 +22,6 @@ import {
   TENANT_B,
 } from "./metrics-fixtures.ts";
 
-let stack: TestStack;
-
 const tenantAdminA = createTestUser({ id: 7201, tenantId: TENANT_A, roles: ["TenantAdmin"] });
 const tenantAdminB = createTestUser({ id: 7202, tenantId: TENANT_B, roles: ["TenantAdmin"] });
 const systemAdmin = createTestUser({ id: 7203, tenantId: TENANT_A, roles: ["SystemAdmin"] });
@@ -40,23 +35,20 @@ const metrics = [
 const countName = metricQueryName("tenant", filesCountMetric.id);
 const byKindName = metricQueryName("tenant", filesByKindMetric.id);
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createMetricsFeature({ metrics, now: fixedClock }),
+    createSystemMetricsFeature({
+      metrics: [filesCountMetric, filesByKindMetric],
+      now: fixedClock,
+    }),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createMetricsFeature({ metrics, now: fixedClock }),
-      createSystemMetricsFeature({
-        metrics: [filesCountMetric, filesByKindMetric],
-        now: fixedClock,
-      }),
-    ],
-  });
   await unsafePushTables(stack.db, { filesTable, folderTreeTable });
   await seedFileRows(stack.db);
   await seedFolderTreeRows(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 const count = (payload: Record<string, unknown>, user = tenantAdminA): Promise<MetricResult> =>

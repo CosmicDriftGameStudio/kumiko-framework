@@ -3,13 +3,12 @@
 // come back with a stable code + i18nKey and the shape that the client SDK
 // and docs promise. If you change the contract, this is the file that moves.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  setupTestStackForSuite,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
 import { buildEntityTable } from "../db/table-builder.ts";
@@ -201,15 +200,10 @@ const errorFeature = defineFeature("errctr", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 const guest = createTestUser({ id: 2, roles: ["Guest"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [errorFeature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity);
-});
-afterAll(async () => stack?.cleanup());
+const stack = setupTestStackForSuite(() => ({ features: [errorFeature] }));
 beforeEach(async () => {
   stack.events.reset();
   await resetTestTables(stack.db, [itemTable, eventsTable]);

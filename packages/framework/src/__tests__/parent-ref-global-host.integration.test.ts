@@ -2,13 +2,12 @@
 // statement cannot read. Detail, list and the write-side row check still have to apply
 // the host check (host access.read, host soft delete) to such hosts.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { expectErrorIncludes, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  expectErrorIncludes,
+  seedRows,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { buildParentRefClause } from "../db/parent-ref-clause.ts";
 import { withGlobalParentHosts } from "../db/parent-ref-global-hosts.ts";
@@ -130,14 +129,9 @@ const GATED_LINK_ID = "e0000000-0000-4000-8000-000000000020";
 const TRASH_ONLY_LINK_ID = "e0000000-0000-4000-8000-000000000021";
 const FOREIGN_TENANT_ID = testTenantId(77);
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  await unsafeCreateEntityTable(stack.db, globalHostEntity, "globalHost");
-  await unsafeCreateEntityTable(stack.db, linkEntity, "link");
-  await unsafeCreateEntityTable(stack.db, gatedHostEntity, "gatedHost");
-  await unsafeCreateEntityTable(stack.db, membershipEntity, "membership");
   await seedRows(
     stack.db,
     globalHostTable,
@@ -161,10 +155,6 @@ beforeAll(async () => {
     [{ tenantId: FOREIGN_TENANT_ID, teamId: "team-a", userRef: teamA.id }],
     { projectionOnly: "fixture plants a membership row of another tenant without its event" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function createLink(hostId: string, label: string): Promise<{ id: string; version: number }> {

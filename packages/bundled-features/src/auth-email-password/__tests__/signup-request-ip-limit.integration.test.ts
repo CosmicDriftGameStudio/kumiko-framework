@@ -1,24 +1,12 @@
 // signup-request limits each client IP per hour. Over the limit the route still answers 200
 // (anti-enumeration), so the cap is only observable at the mail transport.
 
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { SIGNUP_REQUEST_IP_RATE_LIMIT } from "../handlers/signup-request.write.ts";
 import { AuthHandlers } from "../web/constants.ts";
@@ -32,53 +20,39 @@ const OTHER_IP = "10.90.0.2";
 
 const emailTransport = createInMemoryTransport();
 
-let stack: TestStack;
 let nowMs = 1_700_000_000_000;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
-      }),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      signup: {
-        requestHandler: AuthHandlers.signupRequest,
-        confirmHandler: AuthHandlers.signupConfirm,
-      },
+    createAuthEmailPasswordFeature({
+      signup: { tokenTtlMinutes: 60, appUrl: APP_ACTIVATION_URL },
+    }),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    signup: {
+      requestHandler: AuthHandlers.signupRequest,
+      confirmHandler: AuthHandlers.signupConfirm,
     },
-    trustedProxyHops: 1,
-    rateLimitNowMs: () => nowMs,
-  });
+  },
+  trustedProxyHops: 1,
+  rateLimitNowMs: () => nowMs,
+}));
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
+beforeAll(async () => {
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

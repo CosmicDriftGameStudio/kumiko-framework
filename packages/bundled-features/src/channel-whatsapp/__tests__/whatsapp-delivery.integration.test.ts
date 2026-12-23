@@ -23,40 +23,20 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { scopedForTest } from "../../delivery/__tests__/scoped-delivery-service.ts";
 import { hashUnsubscribeAddress, upsertAddressOptOut } from "../../delivery/address-opt-out.ts";
 import { DeliveryHandlers, DeliveryJobs } from "../../delivery/constants.ts";
 import { collectChannels, createDeliveryService } from "../../delivery/delivery-service.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
 import { deliverySendJob } from "../../delivery/jobs.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryHoldsTable,
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../../delivery/tables.ts";
+import { deliveryAttemptsTable, notificationAddressBlocksTable } from "../../delivery/tables.ts";
 import type { DeliveryService } from "../../delivery/types.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { WHATSAPP_SECRET_KEYS } from "../constants.ts";
 import { createChannelWhatsappFeature } from "../feature.ts";
@@ -162,12 +142,9 @@ beforeAll(async () => {
   });
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createDeliveryFeature(),
       createChannelWhatsappFeature({
         transport: meta.transport,
@@ -184,18 +161,6 @@ beforeAll(async () => {
     extraContext: ({ db, registry }) => ({
       secrets: createSecretsContext({ db, masterKeyProvider, registry }),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    deliveryHoldsTable,
   });
   secrets = createSecretsContext({ db: stack.db, masterKeyProvider, registry: stack.registry });
   for (const [admin, appSecret] of [

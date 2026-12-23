@@ -22,11 +22,10 @@ import {
   type InputProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 afterEach(cleanup);
@@ -164,14 +163,7 @@ async function mountEdit(actions: EntityEditScreenDefinition["actions"]): Promis
   dialogSpy.current = null as DialogProps | null;
   const calls: Calls = { writes: 0, detailQueries: 0 };
   const schema = schemaWith(actions);
-  const navApi: NavApi = {
-    route: { screenId: "app:screen:rent-edit" },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ route: { screenId: "app:screen:rent-edit" } });
   // Render inside act so the detail query, the form commit and its mount
   // effects (store subscription, dirty reporting) settle before the test
   // types and clicks. A waitFor on the input only proves the commit; under

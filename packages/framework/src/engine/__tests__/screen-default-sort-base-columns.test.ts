@@ -1,33 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { listScreen, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 function productEntity() {
-  return createEntity({
-    name: "product",
-    table: "products",
-    fields: {
-      name: createTextField({ personal: false, reason: "test_fixture" }),
-    },
-  });
+  return textEntity("product", ["name"], "products");
 }
 
 function featureWithDefaultSort(field: string, columns: readonly string[]) {
   return defineFeature("shop", (r) => {
     r.entity(productEntity());
-    r.screen({
-      id: "list",
-      type: "entityList",
-      entity: "product",
-      columns,
-      defaultSort: { field, dir: "desc" },
-    });
+    r.screen(listScreen("list", "product", columns, { defaultSort: { field, dir: "desc" } }));
   });
 }
 

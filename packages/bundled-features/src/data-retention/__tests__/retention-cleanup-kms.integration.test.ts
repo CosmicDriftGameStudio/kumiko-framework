@@ -5,7 +5,7 @@
 // subject is the REFERENCED user, whose key may still protect that user's
 // other live rows elsewhere — hardDelete of one row must never erase it.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -38,18 +38,14 @@ import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   resetPiiSubjectKmsForTests,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
 import { decryptStoredPii } from "../../shared/index.ts";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 // Entity A: `personal: { of: "id" }` → recordOwned — the row IS its own
@@ -260,34 +256,17 @@ const c9Feature = defineFeature("c9-retention-kms-fixtures", (r) => {
   });
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
 let pastIso: string;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createDataRetentionFeature(), c9Feature],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [createDataRetentionFeature(), c9Feature] });
-  for (const e of [
-    tenantRetentionOverrideEntity,
-    recordOwnedEntity,
-    userOwnedEntity,
-    selfFallbackEntity,
-    anonPiiEntity,
-    blockDeleteAnonEntity,
-    memoWithoutAnonymizeEntity,
-    anonWithOwnerEntity,
-    anonSelfEntity,
-    anonPlainEntity,
-    deletedRowEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, e);
-  }
   now = getTemporal().Now.instant();
   pastIso = now.subtract({ hours: 60 * 24 }).toString(); // 60 days old, past the cutoff
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

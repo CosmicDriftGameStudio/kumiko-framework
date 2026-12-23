@@ -36,7 +36,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { mailTextOf } from "../../broadcasts/notifications";
 import { mailParagraph } from "../../shared/index";
@@ -134,7 +134,6 @@ beforeAll(async () => {
     ],
     { includeBundled: false },
   );
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
   await seedNotificationTemplates(stack.db, stack.registry);
   plugin = selectRendererPlugin(collectRendererPlugins(stack.registry), "mail");
 });

@@ -1,12 +1,7 @@
 import { expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createDerivedField, createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 test("rejects longText field in entity.indexes (longText is not indexable)", () => {
   // Prevents a BTREE index from being built on a 1-MB text column, which could
@@ -33,13 +28,7 @@ test("rejects longText field in entity.indexes (longText is not indexable)", () 
 test("throws when extendSchema column conflicts with existing field", () => {
   const features = [
     defineFeature("a", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.extendsRegistrar("custom", {
         extendSchema: () => ({
           name: {
@@ -96,13 +85,7 @@ test("passes when derivedFields keys don't conflict with stored fields", () => {
 test("passes when extendSchema adds non-conflicting column", () => {
   const features = [
     defineFeature("a", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.extendsRegistrar("custom", {
         extendSchema: () => ({
           extra: {

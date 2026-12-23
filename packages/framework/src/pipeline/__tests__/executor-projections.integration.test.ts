@@ -2,18 +2,14 @@
 // TenantDb run the registry's custom projections themselves: a hook or job that
 // creates a second aggregate no longer leaves its read model stale, and the
 // dispatcher's own projection pass does not apply the same event twice.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { TenantDb } from "@cosmicdrift/kumiko-types/tenant-db-types";
 import * as z from "zod";
 import { configurePiiSubjectKms, InMemoryKmsAdapter, isPiiCiphertext } from "../../crypto/index.ts";
@@ -290,20 +286,10 @@ const exprojFeature = defineFeature("exproj", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [exprojFeature], jobs: { consumerLane: "worker" } });
-  await unsafeCreateEntityTable(stack.db, orderEntity, "order");
-  await unsafeCreateEntityTable(stack.db, auditEntity, "audit");
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
-  await unsafeCreateEntityTable(stack.db, vaultEntity, "vault");
-  await unsafeCreateEntityTable(stack.db, contactEntity, "contact");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [exprojFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 afterEach(async () => {
   projectionCalls.length = 0;

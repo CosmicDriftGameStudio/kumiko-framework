@@ -3,11 +3,11 @@ import {
   createStaticLocaleResolver,
   type ExtensionSectionProps,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import type { DispatcherError } from "@cosmicdrift/kumiko-renderer/headless";
+import { createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { mockModuleForFile } from "@cosmicdrift/kumiko-testing/helpers/mock-module";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -58,14 +58,10 @@ mockModuleForFile(
 
 const navigateSpy = mock((_target: unknown) => {});
 
-const navApi: NavApi = {
-  route: undefined,
+const navApi = createStubNav({
   navigate: navigateSpy,
-  replace: () => {},
   hrefFor: (target) => ("screenId" in target ? `/${target.screenId}` : "/"),
-  searchParams: {},
-  setSearchParams: () => {},
-};
+});
 
 const EN_COPY = {
   en: {

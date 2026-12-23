@@ -1,21 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { createStubNav } from "../../testing.ts";
 import { buildFilterFacets, resolveProjectionFacetSpecs } from "../list-facets.ts";
 import { buildNamedFilterFacet } from "../named-filter-facet.ts";
-import type { NavApi } from "../nav.tsx";
 import { buildSubtitleParts } from "../projection-detail-navigation.ts";
 
 const translate = (key: string): string => key;
 const OPEN = { id: "open", label: "Open" };
 const DUE = { id: "due", label: "Due", separatorAfter: true };
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 describe("named filter separatorAfter and narrowPlacement", () => {
   test("separatorAfter lands on the chip of that filter only", () => {

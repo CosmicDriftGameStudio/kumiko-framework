@@ -17,33 +17,19 @@ import {
   setupTestStack,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createJobsFeature } from "../../jobs/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import {
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
 import { createDeliveryTestContext } from "../testing.ts";
 import type { DeliveryService } from "../types.ts";
 import { createPlainFallbackEmailFeature } from "./plain-email-channel.ts";
@@ -80,9 +66,7 @@ beforeAll(async () => {
   configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createJobsFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
@@ -112,17 +96,6 @@ beforeAll(async () => {
       };
     },
     jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("collected-system") },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    inAppMessagesTable,
   });
   await seedAuthMailTemplates(stack);
 });

@@ -1,7 +1,7 @@
 // Switching the self-service off (selfService: false) removes the member's own start of an export
 // or deletion; admin requests, cancelling and downloading keep working.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -11,35 +11,25 @@ import {
   testTenantId,
   testUserId,
 } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createConfigResolver } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import type { SendDeletionRequestedEmailFn } from "../handlers/request-deletion.write.ts";
 import type { SendExportReadyEmailFn } from "../run-export-jobs.ts";
-import { exportDownloadTokenEntity } from "../schema/download-token.ts";
-import { exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { exportJobsTable } from "../schema/export-job.ts";
 import { UserDataRightsHandlers, UserDataRightsQueries } from "../web/constants.ts";
 
 const TENANT_A = testTenantId(1);
@@ -55,48 +45,32 @@ const configResolver = createConfigResolver({
   appOverrides: new Map([["file-foundation:config:provider", "inmemory"]]),
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFileFoundationFeature(),
-      createFileProviderInMemoryFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({
-        selfService: false,
-        appExportDownloadUrl: "https://app.example.test/export",
-        sendExportReadyEmail: async (args) => {
-          exportMails.push(args);
-        },
-        sendDeletionRequestedEmail: async (args) => {
-          deletionMails.push(args);
-        },
-      }),
-    ],
-    extraContext: (deps) => ({
-      configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFileFoundationFeature(),
+    createFileProviderInMemoryFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature({
+      selfService: false,
+      appExportDownloadUrl: "https://app.example.test/export",
+      sendExportReadyEmail: async (args) => {
+        exportMails.push(args);
+      },
+      sendDeletionRequestedEmail: async (args) => {
+        deletionMails.push(args);
+      },
     }),
-    jobs: { consumerLane: "worker" },
-  });
-  await unsafePushTables(stack.db, { configValuesTable });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+  ],
+  extraContext: (deps) => ({
+    configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(async () => {
   exportMails.length = 0;

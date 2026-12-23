@@ -1,13 +1,8 @@
 // What a SQL derived field must not reveal: rows or labels the viewer's ownership rules hide,
 // values behind a field the viewer cannot read, and entities no query handler lets the role read.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { defineEntityQueryHandler } from "../../engine/entity-handlers.ts";
 import {
@@ -158,22 +153,15 @@ const B1 = uid(3);
 type Page = { readonly rows: readonly Record<string, unknown>[] };
 
 describe("SQL derived fields: what the viewer must not learn", () => {
-  let stack: TestStack;
   const list = (payload: Record<string, unknown>, user: SessionUser): Promise<Page> =>
     stack.http.queryOk<Page>(LIST, { limit: 10, ...payload }, user);
   const ids = (page: Page): unknown[] => page.rows.map((row) => row["id"]);
   const cellOf = (page: Page, id: string, field: string): unknown =>
     page.rows.find((row) => row["id"] === id)?.[field];
 
+  const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [feature] });
-    for (const [entity, name] of [
-      [unitEntity, "dsqa-unit"],
-      [issueEntity, "dsqa-issue"],
-      [memoEntity, "dsqa-memo"],
-    ] as const) {
-      await unsafeCreateEntityTable(stack.db, entity, name);
-    }
     const tenantId = admin.tenantId;
     await seedRows(
       stack.db,
@@ -228,10 +216,6 @@ describe("SQL derived fields: what the viewer must not learn", () => {
       ],
       { projectionOnly: "fixture plants a projection row without its event" },
     );
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   test("a label target hidden by the ownership rule stays unnamed", async () => {

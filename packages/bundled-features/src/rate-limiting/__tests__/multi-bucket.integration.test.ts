@@ -1,10 +1,10 @@
 // Several rate-limit buckets on one handler over real HTTP and the Redis resolver: each bucket
 // applies on its own, and a request rejected by one bucket charges none of them.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRateLimitingFeature } from "../feature.ts";
 
@@ -24,17 +24,12 @@ const multiBucketFeature = defineFeature("rl-multi", (r) => {
   });
 });
 
-let stack: TestStack;
 const userA: SessionUser = TestUsers.admin;
 const userB = createTestUser({ id: 2001 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createRateLimitingFeature(), multiBucketFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createRateLimitingFeature(), multiBucketFeature],
+}));
 
 beforeEach(async () => {
   await stack.redis.flushNamespace();

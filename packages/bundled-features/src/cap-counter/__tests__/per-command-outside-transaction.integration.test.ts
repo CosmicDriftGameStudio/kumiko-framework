@@ -2,35 +2,27 @@
 // metering/provenance (what ai-foundation does through ctx.db.outsideTransaction): it holds no
 // transaction while the call runs, and outsideTransaction writes still work.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { asRawClient, type DbConnection } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
   type HandlerContext,
   type WriteHandlerDef,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { bookCapUsage } from "../book-cap-usage.ts";
-import { capCounterEntity } from "../entity.ts";
 import { createCapCounterFeature } from "../feature.ts";
 import { fetchCounterRow } from "./read-counter.ts";
 
 const CAP_NAME = "per-command-metering-cap";
 const PERIOD = "2026-08-01T00:00:00Z";
-
-let stack: TestStack;
-let db: DbConnection;
 const openTransactionsDuringExternalCall: number[] = [];
 
 // Stands in for a minutes-long provider call: the point is what the handler holds while it runs.
 async function countIdleInTransactionBackends(): Promise<number> {
-  const rows = await asRawClient(db).unsafe<{ count: number }>(
+  const rows = await asRawClient(stack.db).unsafe<{ count: number }>(
     `SELECT count(*)::int AS count FROM pg_stat_activity
      WHERE datname = current_database() AND state = 'idle in transaction' AND pid <> pg_backend_pid()`,
   );
@@ -66,15 +58,9 @@ const probeFeature = defineFeature("percommandprobe", (r) => {
   r.writeHandler(inTransactionHandler);
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCapCounterFeature(), probeFeature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, capCounterEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), probeFeature],
+}));
 
 function adminFor(tenantNumber: number) {
   return createTestUser({

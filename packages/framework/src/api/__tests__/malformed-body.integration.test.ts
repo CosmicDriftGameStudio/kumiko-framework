@@ -1,20 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { Routes } from "../api-constants.ts";
 
 const dispatchRoutes = [Routes.write, Routes.query, Routes.command, Routes.batch, Routes.stream];
 
-let stack: TestStack;
 let authorization: string;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
-  authorization = `Bearer ${await stack.jwt.sign(TestUsers.admin)}`;
-});
+const stack = setupTestStackForSuite(() => ({ features: [] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  authorization = `Bearer ${await stack.jwt.sign(TestUsers.admin)}`;
 });
 
 async function post(path: string, body: string): Promise<Response> {

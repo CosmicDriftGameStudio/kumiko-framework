@@ -1,31 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { createAuditFeature } from "../../audit/index.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createMcpServerFeature } from "../../mcp-server/index.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
-import { apiTokenEntity } from "../schema/api-token.ts";
 import { PatErrors, PatHandlers, PatQueries } from "../web/constants.ts";
 
 // Creating a token needs a sign-in from the last five minutes; the client signs in again on refusal.
@@ -39,17 +28,15 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 type Rows = { readonly rows: readonly { id: string }[] };
 
-let stack: TestStack;
 let sessions: ReturnType<typeof makeSessionHelpers>;
 let seq = 0;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ scopes, kinds: ["api", "mcp"] }),
@@ -75,17 +62,11 @@ beforeAll(async () => {
           raw,
         ),
     },
-  });
-  sessions = makeSessionHelpers(stack, TENANT);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  sessions = makeSessionHelpers(stack, TENANT);
 });
 
 async function actorFor(): Promise<SessionUser> {

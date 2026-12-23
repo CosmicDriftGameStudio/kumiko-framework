@@ -3,7 +3,7 @@ import { createTestStoredEvent } from "@cosmicdrift/kumiko-testing/helpers";
 import type { PostSaveHookFn, SaveContext } from "@cosmicdrift/kumiko-types/hooks";
 import * as z from "zod";
 import { createEntity, createRegistry, defineFeature, HookPhases } from "../index.ts";
-
+import { stubWrite } from "./boot-fixtures.ts";
 import { stubHandlerContext } from "./handler-context-stub.ts";
 
 const dummySaveContext: SaveContext = {
@@ -30,12 +30,7 @@ describe("HookPhases defaults", () => {
   test("postSave hook without options defaults to afterCommit phase", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("thing:create", { data: null }));
       r.hook({ type: "postSave", target: "thing:create", handler: noopSave });
     });
 
@@ -47,12 +42,7 @@ describe("HookPhases defaults", () => {
   test("postSave hook respects explicit phase option", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("thing:create", { data: null }));
       r.hook({
         type: "postSave",
         target: "thing:create",
@@ -68,15 +58,7 @@ describe("HookPhases defaults", () => {
   test("preDelete hook is always inTransaction (no option)", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:delete",
-        schema: z.object({ id: z.uuid() }),
-        handler: async () => ({
-          isSuccess: true,
-          data: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("thing:delete", { schema: z.object({ id: z.uuid() }), data: null }));
       r.hook({ type: "preDelete", target: "thing:delete", handler: async () => undefined });
     });
 
@@ -109,12 +91,7 @@ describe("Registry phase filtering", () => {
 
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("thing:create", { data: null }));
       r.hook({
         type: "postSave",
         target: "thing:create",
@@ -149,12 +126,7 @@ describe("Registry phase filtering", () => {
   test("getPostSaveHooks returns empty array when no hooks for handler", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("thing:create", { data: null }));
     });
 
     const registry = createRegistry([feature]);

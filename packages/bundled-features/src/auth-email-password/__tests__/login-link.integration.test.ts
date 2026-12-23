@@ -2,7 +2,7 @@
 // link signs in exactly once through POST /api/auth/session-exchange, and request-login-link
 // mails a fresh link without revealing whether the address exists.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
@@ -11,28 +11,18 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { revokeAllUserCredentials } from "../../auth-foundation/credential-revoker.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
 import { credentialsChangedSince } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { withinAccountMailBudget } from "../handlers/request-login-link.write.ts";
@@ -51,20 +41,17 @@ const LANDING_PATH = "/dealer/offers";
 const START = "2027-01-10T08:00:00Z";
 
 const emailTransport = createInMemoryTransport();
-let stack: TestStack;
 // The mfaStatusChecker stub challenges only this user, so one stack covers both outcomes.
 let mfaUserId: string | null = null;
 let claimWipesFactorsSinceMs: number | null = null;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
 
-  stack = await setupTestStack({
+  return {
     now: START,
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       ...authMailRendererFeatures(),
       createDeliveryFeature(),
       createChannelEmailFeature({
@@ -104,20 +91,11 @@ beforeAll(async () => {
         [LOGIN_LINK_SESSION_EXCHANGE_METHOD]: AuthHandlers.loginWithLink,
       },
     },
-  });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-  });
-  await seedAuthMailTemplates(stack);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {
@@ -453,22 +431,9 @@ describe("login-link-requested event", () => {
 });
 
 describe("without the loginLink option", () => {
-  let plain: TestStack;
-
-  beforeAll(async () => {
-    plain = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature({}),
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await plain.cleanup();
-  });
+  const plain = setupTestStackForSuite(() => ({
+    features: [...identityFeatures(), createAuthEmailPasswordFeature({})],
+  }));
 
   test("none of the three handlers exists", async () => {
     const userId = crypto.randomUUID();

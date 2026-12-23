@@ -19,6 +19,7 @@ import {
 import { createRegistry, defineFeature } from "../index.ts";
 
 import { buildMinimalCtx } from "./_pipeline-test-utils.ts";
+import { stubQuery, stubWrite, textEntity } from "./boot-fixtures.ts";
 
 // --- defineFeature ---
 
@@ -100,15 +101,7 @@ describe("defineFeature", () => {
   test("writeHandler returns typed HandlerRef", () => {
     let ref: { name: string } | undefined;
     defineFeature("test", (r) => {
-      ref = r.writeHandler({
-        name: "order:create",
-        schema: z.object({}),
-        handler: async () => ({
-          isSuccess: true,
-          data: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      ref = r.writeHandler(stubWrite("order:create", { data: null }));
     });
     expect(ref?.name).toBe("order:create");
   });
@@ -116,12 +109,7 @@ describe("defineFeature", () => {
   test("queryHandler returns typed HandlerRef", () => {
     let ref: { name: string } | undefined;
     defineFeature("test", (r) => {
-      ref = r.queryHandler({
-        name: "order:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      ref = r.queryHandler(stubQuery("order:list", { result: [] }));
     });
     expect(ref?.name).toBe("order:list");
   });
@@ -272,12 +260,13 @@ describe("defineFeature", () => {
 
   test("handlers can have access rules", () => {
     const feature = defineFeature("test", (r) => {
-      r.writeHandler({
-        name: "user:invite",
-        schema: z.object({ email: z.string() }),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { roles: ["Admin", "SystemAdmin"] },
-      });
+      r.writeHandler(
+        stubWrite("user:invite", {
+          schema: z.object({ email: z.string() }),
+          access: { roles: ["Admin", "SystemAdmin"] },
+          data: null,
+        }),
+      );
     });
 
     expect(rolesOf(feature.writeHandlers["user:invite"]?.access)).toEqual(["Admin", "SystemAdmin"]);
@@ -408,20 +397,10 @@ describe("createRegistry", () => {
 
   test("looks up handlers across features", () => {
     const f1 = defineFeature("admin", (r) => {
-      r.writeHandler({
-        name: "user:invite",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("user:invite", { data: null }));
     });
     const f2 = defineFeature("profile", (r) => {
-      r.queryHandler({
-        name: "profile:me",
-        schema: z.object({}),
-        handler: async () => ({ id: 1 }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("profile:me", { result: { id: 1 } }));
     });
 
     const registry = createRegistry([f1, f2]);
@@ -458,20 +437,10 @@ describe("createRegistry", () => {
 
   test("different features can have same handler short name (prefixed differently)", () => {
     const f1 = defineFeature("a", (r) => {
-      r.writeHandler({
-        name: "user:invite",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("user:invite", { data: null }));
     });
     const f2 = defineFeature("b", (r) => {
-      r.writeHandler({
-        name: "user:invite",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("user:invite", { data: null }));
     });
 
     // No error — "a:write:user:invite" and "b:write:user:invite" are distinct
@@ -551,12 +520,7 @@ describe("createRegistry", () => {
         }),
       );
       // Handler name "promote" has no entity prefix → can't be mapped
-      r.writeHandler({
-        name: "promote",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("promote", { data: null }));
     });
 
     expect(() => createRegistry([feature])).toThrow(/hr:write:promote.*not mapped.*entity:verb/i);
@@ -564,20 +528,9 @@ describe("createRegistry", () => {
 
   test("allows unmapped write handlers when feature has no field-access rules", () => {
     const feature = defineFeature("admin", (r) => {
-      r.entity(
-        createEntity({
-          name: "setting",
-          table: "settings",
-          fields: { key: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("setting", ["key"], "settings"));
       // No field-access rules on entity → "reset" without entity prefix is fine
-      r.writeHandler({
-        name: "reset",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("reset", { data: null }));
     });
 
     expect(() => createRegistry([feature])).not.toThrow();
@@ -600,15 +553,7 @@ describe("createRegistry", () => {
         }),
       );
       // "employee:promote" follows convention → mapped to entity "employee"
-      r.writeHandler({
-        name: "employee:promote",
-        schema: z.object({}),
-        handler: async () => ({
-          isSuccess: true,
-          data: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("employee:promote", { data: null }));
     });
 
     expect(() => createRegistry([feature])).not.toThrow();
@@ -702,22 +647,9 @@ describe("createRegistry", () => {
           },
         }),
       );
-      r.writeHandler({
-        name: "employee:create",
-        schema: z.object({}),
-        handler: async () => ({
-          isSuccess: true,
-          data: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("employee:create", { data: null }));
       // Typo: "emp" instead of "employee"
-      r.queryHandler({
-        name: "emp:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("emp:list", { result: [] }));
     });
 
     expect(() => createRegistry([feature])).toThrow(/emp:list.*entity-bound.*no matching entity/i);
@@ -738,15 +670,7 @@ describe("createRegistry", () => {
           },
         }),
       );
-      r.writeHandler({
-        name: "employee:create",
-        schema: z.object({}),
-        handler: async () => ({
-          isSuccess: true,
-          data: null,
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("employee:create", { data: null }));
       // Standalone queries — no colon, intentionally not entity-bound; they declare that no employee rows leave
       r.queryHandler({
         name: "dashboard",
@@ -794,13 +718,7 @@ describe("createRegistry", () => {
 
   test("returns searchable reference fields for entity, without leaking them into getSearchableFields", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "customer",
-          table: "Customers",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("customer", ["name"], "Customers"));
       r.entity(
         createEntity({
           name: "order",
@@ -831,13 +749,7 @@ describe("createRegistry", () => {
 
   test("throws at boot when a searchable reference field has no explicit labelField", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "customer",
-          table: "Customers",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("customer", ["name"], "Customers"));
       r.entity(
         createEntity({
           name: "order",
@@ -854,13 +766,7 @@ describe("createRegistry", () => {
 
   test("throws at boot when searchable is combined with multiple on a reference field", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "tag",
-          table: "Tags",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("tag", ["name"], "Tags"));
       r.entity(
         createEntity({
           name: "post",
@@ -969,13 +875,7 @@ describe("createRegistry", () => {
 
   test("returns sortable reference fields for entity, without leaking them into getSortableFields", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "customer",
-          table: "Customers",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("customer", ["name"], "Customers"));
       r.entity(
         createEntity({
           name: "order",
@@ -1005,13 +905,7 @@ describe("createRegistry", () => {
 
   test("resolves a cross-feature sortable reference to its bare entity name", () => {
     const users = defineFeature("users", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("user", ["email"], "Users"));
     });
     const crm = defineFeature("crm", (r) => {
       r.entity(
@@ -1038,19 +932,8 @@ describe("createRegistry", () => {
 
   test("optionsQuery leaves searchable/sortable on the labelField column", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "customer",
-          table: "Customers",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "customer:options",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.entity(textEntity("customer", ["name"], "Customers"));
+      r.queryHandler(stubQuery("customer:options", { result: [] }));
       r.entity(
         createEntity({
           name: "order",
@@ -1080,13 +963,7 @@ describe("createRegistry", () => {
 
   test("throws at boot when a sortable reference field has no explicit labelField", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "customer",
-          table: "Customers",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("customer", ["name"], "Customers"));
       r.entity(
         createEntity({
           name: "order",
@@ -1103,13 +980,7 @@ describe("createRegistry", () => {
 
   test("throws at boot when a sortable reference field uses labelField: 'id'", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "customer",
-          table: "Customers",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("customer", ["name"], "Customers"));
       r.entity(
         createEntity({
           name: "order",
@@ -1131,13 +1002,7 @@ describe("createRegistry", () => {
 
   test("throws at boot when sortable is combined with multiple on a reference field", () => {
     const feature = defineFeature("crm", (r) => {
-      r.entity(
-        createEntity({
-          name: "tag",
-          table: "Tags",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("tag", ["name"], "Tags"));
       r.entity(
         createEntity({
           name: "post",
@@ -1286,12 +1151,7 @@ describe("sortable fields", () => {
 describe("createApp", () => {
   test("validates feature roles against app-defined roles", () => {
     const feature = defineFeature("admin", (r) => {
-      r.writeHandler({
-        name: "admin.action",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { roles: ["SuperAdmin"] },
-      });
+      r.writeHandler(stubWrite("admin.action", { access: { roles: ["SuperAdmin"] }, data: null }));
     });
 
     expect(() =>
@@ -1304,12 +1164,7 @@ describe("createApp", () => {
 
   test("passes when all roles are valid", () => {
     const feature = defineFeature("admin", (r) => {
-      r.writeHandler({
-        name: "admin.action",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(stubWrite("admin.action", { access: { roles: ["Admin"] }, data: null }));
     });
 
     expect(() =>
@@ -1364,13 +1219,7 @@ describe("createApp", () => {
 
   test("softDeleteDefault is true by default, configurable via softDelete", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
     });
 
     const app1 = createApp({ roles: ["Admin"], features: [feature] });
@@ -1466,12 +1315,7 @@ describe("createApp", () => {
 
   test("rejects an unknown literal code on an actionForm screen field too", () => {
     const feature = defineFeature("test", (r) => {
-      r.writeHandler({
-        name: "invoice:pay",
-        schema: { _type: "stub" } as never,
-        handler: async () => ({ isSuccess: true, data: {} }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("invoice:pay", { schema: { _type: "stub" } as never }));
       r.screen({
         id: "invoice-pay",
         type: "actionForm",
@@ -2300,20 +2144,8 @@ describe("r.config() single-key overload", () => {
 describe("r.relation()", () => {
   test("registers belongsTo relation", () => {
     const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { departmentId: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.entity(
-        createEntity({
-          name: "department",
-          table: "Departments",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("user", ["departmentId"], "Users"));
+      r.entity(textEntity("department", ["name"], "Departments"));
       r.relation({
         entity: "user",
         name: "department",
@@ -2330,13 +2162,7 @@ describe("r.relation()", () => {
   test("registers manyToMany relation", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.entity(
-        createEntity({
-          name: "role",
-          table: "Roles",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("role", ["name"], "Roles"));
       r.relation({
         entity: "user",
         name: "roles",
@@ -2374,13 +2200,7 @@ describe("registry relations", () => {
   test("getRelations returns relations within same feature", () => {
     const f1 = defineFeature("users", (r) => {
       r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.entity(
-        createEntity({
-          name: "role",
-          table: "Roles",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("role", ["name"], "Roles"));
       r.relation({
         entity: "user",
         name: "roles",
@@ -2547,18 +2367,8 @@ describe("registry boot validation", () => {
   test("multi-trigger: r.job accepts an array of trigger refs", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(createEntity({ name: "order", table: "Orders", fields: {} }));
-      r.writeHandler({
-        name: "order:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "order:cancel",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("order:create", { data: null }));
+      r.writeHandler(stubWrite("order:cancel", { data: null }));
       // One job body, two triggers — a DRY pattern for fan-out cases.
       r.job({
         name: "fanout",
@@ -2577,12 +2387,7 @@ describe("registry boot validation", () => {
   test("multi-trigger: one of the targets is missing → boot rejection", () => {
     const feature = defineFeature("shop", (r) => {
       r.entity(createEntity({ name: "order", table: "Orders", fields: {} }));
-      r.writeHandler({
-        name: "order:create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("order:create", { data: null }));
       // order.created is an entity event, ghost.created names no entity — the second trigger is dangling
       r.job({
         name: "fanout",
@@ -2604,12 +2409,7 @@ describe("registry boot validation", () => {
   test("allows valid hook targets", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "item", table: "Items", fields: {} }));
-      r.writeHandler({
-        name: "item.create",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("item.create", { data: null }));
       r.hook({ type: "postSave", target: "item.create", handler: async () => {} });
     });
 

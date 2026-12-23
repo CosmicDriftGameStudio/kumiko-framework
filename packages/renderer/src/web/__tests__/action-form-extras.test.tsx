@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher, Translate } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
 const baseForm: ActionFormScreenDefinition = {
@@ -44,14 +45,12 @@ function renderForm(
   return render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "set-status" },
           navigate: options.navigate ?? (() => {}),
-          replace: () => {},
           hrefFor: () => "/set-status",
           searchParams: options.searchParams ?? {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={{ featureName: "tasks", entities: {}, screens: [screenDefinition] }}

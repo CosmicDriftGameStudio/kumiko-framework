@@ -2,9 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { textEntity } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import { BootValidationError } from "../boot-rule.ts";
 
 function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly string[] {
@@ -19,12 +19,7 @@ function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly st
 
 function entityListFeature(screen: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "item",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(textEntity("item", ["name"]));
     r.screen({
       id: "item-list",
       type: "entityList",

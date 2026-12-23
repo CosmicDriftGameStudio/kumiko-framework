@@ -1,7 +1,7 @@
 // The run-tenant-destruction cron judges "due" by ctx.tz.now(), so a test advances an injected
 // clock past the grace period instead of patching Temporal.Now.
 
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -12,21 +12,17 @@ import {
   createManualClock,
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { createTenantLifecycleFeature, TenantLifecycleHandlers } from "../index.ts";
+import { TenantLifecycleHandlers } from "../index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../lifecycle-gate.ts";
 
 const JOB = "tenant-lifecycle:job:run-tenant-destruction";
@@ -34,19 +30,15 @@ const SET_PROFILE = "compliance-profiles:write:set-profile";
 const tenantAdmin = TestUsers.admin;
 const clock = createManualClock(getTemporal().Now.instant());
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
-      createTenantLifecycleFeature(),
     ],
     extraContext: {
       configResolver: createConfigResolver({ cipher: encryption }),
@@ -54,11 +46,7 @@ beforeAll(async () => {
       clock,
     },
     jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

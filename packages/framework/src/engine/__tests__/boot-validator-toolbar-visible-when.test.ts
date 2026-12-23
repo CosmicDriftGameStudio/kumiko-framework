@@ -4,8 +4,7 @@ import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import type { DashboardPanelVisibility } from "../types/screen.ts";
-
-const OPEN_ACCESS = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 
 const itemEntity = createEntity({
   name: "item",
@@ -27,24 +26,14 @@ function listFeature(
 ) {
   return defineFeature("shop", (r) => {
     r.entity(itemEntity);
-    r.queryHandler({
-      name: "item:rows",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_ACCESS,
-    });
-    r.queryHandler({
-      name: "item:gate",
-      schema: gateSchema,
-      handler: async () => ({ canCreate: true }),
-      access: OPEN_ACCESS,
-    });
-    r.writeHandler({
-      name: "item:sync",
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_ACCESS,
-    });
+    r.queryHandler(stubQuery("item:rows"));
+    r.queryHandler(
+      stubQuery("item:gate", {
+        schema: gateSchema,
+        result: { canCreate: true },
+      }),
+    );
+    r.writeHandler(stubWrite("item:sync"));
     const toolbarActions = [
       {
         kind: "writeHandler" as const,

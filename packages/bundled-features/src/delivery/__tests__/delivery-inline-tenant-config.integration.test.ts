@@ -1,7 +1,7 @@
 // An immediate notify (no job runner) renders through the same tenant config
 // as the delivery.render job: the mail layout shows the tenant's name.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -10,17 +10,12 @@ import {
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { BRANDING_QN, createBrandingFeature } from "../../branding/index.ts";
 import { createChannelEmailFeature } from "../../channel-email/feature.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
@@ -52,12 +47,12 @@ const tenantAdmin = createTestUser({
 });
 const otherTenant: TenantId = testTenantId(52);
 
-let stack: TestStack;
 let deliveryService: DeliveryService;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -88,18 +83,16 @@ beforeAll(async () => {
         configAccessorFactory: accessorFactory,
       };
     },
-  });
-  await unsafePushTables(stack.db, { configValuesTable });
+  };
+});
+
+beforeAll(async () => {
   await seedNotificationTemplates(stack.db, stack.registry);
   await stack.http.writeOk(
     "config:write:set",
     { key: BRANDING_QN.title, value: "Muster AG", scope: "tenant" },
     tenantAdmin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function notifyImmediately(tenantId: TenantId, to: string) {

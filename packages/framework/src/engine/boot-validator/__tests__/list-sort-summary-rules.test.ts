@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
@@ -16,7 +17,6 @@ function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly st
   return [];
 }
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const SUMMARY_QUERY = "shop:query:order:summary";
 const URGENCY_OPTION = { field: "urgency", dir: "desc", label: "shop:sort:urgency" };
 const NUMBER_OPTION = { field: "number", dir: "asc", label: "shop:sort:number" };
@@ -26,14 +26,13 @@ function projectionListFeature(options: {
   readonly screen?: Record<string, unknown>;
 }) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:list",
-      schema:
-        options.listSchema ??
-        z.object({ sort: z.string().optional(), sortDirection: z.string().optional() }),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(
+      stubQuery("order:list", {
+        schema:
+          options.listSchema ??
+          z.object({ sort: z.string().optional(), sortDirection: z.string().optional() }),
+      }),
+    );
     r.screen({
       id: "orders",
       type: "projectionList",
@@ -59,12 +58,12 @@ function entityListFeature(
         },
       }),
     );
-    r.queryHandler({
-      name: "order:summary",
-      schema: summarySchema,
-      handler: async () => ({ items: [] }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(
+      stubQuery("order:summary", {
+        schema: summarySchema,
+        result: { items: [] },
+      }),
+    );
     r.screen({
       id: "item-list",
       type: "entityList",
@@ -237,12 +236,7 @@ describe("sortOptions list rules", () => {
 describe("summaryRow on a relatedList", () => {
   test("a relatedList section with summaryRow is list/summary-row-on-related-list", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "item:rows",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: OPEN_TO_ALL,
-      });
+      r.queryHandler(stubQuery("item:rows"));
       r.screen({
         id: "item-detail",
         type: "projectionDetail",
@@ -285,12 +279,7 @@ describe("summaryRow on a relatedList", () => {
 
 function dashboardFeature(panels: readonly Record<string, unknown>[]) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:now",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(stubQuery("order:now", { result: { rows: [] } }));
     r.screen({ id: "help", type: "custom", renderer: { react: "HelpScreen" } } as never);
     r.screen({
       id: "orders",

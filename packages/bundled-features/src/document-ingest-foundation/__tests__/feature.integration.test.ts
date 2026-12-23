@@ -5,7 +5,7 @@
 // cap. Mounts small test provider features instead of relying on any
 // hardcoded allowlist/cap — there is none anymore.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   buildAgentManifest,
   buildToolCatalog,
@@ -57,21 +57,13 @@ import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import {
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
   waitFor,
   zipWithEntries,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { documentIngestAggregateId } from "../aggregate-id.ts";
 import { documentExtractEntity, documentExtractsTable } from "../entity.ts";
 import {
@@ -187,7 +179,6 @@ const attachmentNoteFeature = defineFeature("ingest-attachment-notes", (r) => {
 
 const ATTACHMENT_NOTE_CREATE = "ingest-attachment-notes:write:note:create";
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
 const admin = TestUsers.admin;
@@ -235,15 +226,13 @@ const agentDeleteFileRefFeature = defineFeature("agent-tools-test-delete-fileref
   });
 });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createDocumentIngestFoundationFeature(),
       testProviderAFeature,
       testProviderBFeature,
@@ -258,13 +247,7 @@ beforeAll(async () => {
       consumerLane: "worker",
       queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation"),
     },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, attachmentNoteEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {
@@ -1089,30 +1072,19 @@ describe("orphan extract guard", () => {
 });
 
 describe("fileRef.created — no provider mounted", () => {
-  let noProviderStack: TestStack;
   let noProviderFileProvider: InMemoryFileProvider;
 
-  beforeAll(async () => {
+  const noProviderStack = setupTestStackForSuite(() => {
     noProviderFileProvider = createInMemoryFileProvider();
-    noProviderStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createDocumentIngestFoundationFeature(),
-      ],
+
+    return {
+      features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
       files: { storageProvider: noProviderFileProvider },
       jobs: {
         consumerLane: "worker",
         queueNamePrefix: testRunQueueNamePrefix("document-ingest-foundation-no-provider"),
       },
-    });
-    await unsafeCreateEntityTable(noProviderStack.db, tenantEntity);
-  });
-
-  afterAll(async () => {
-    await noProviderStack.cleanup();
+    };
   });
 
   test("pdf upload is skipped as unsupported-mime-type — mounting the feature with zero providers is valid", async () => {

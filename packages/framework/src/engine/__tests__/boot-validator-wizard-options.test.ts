@@ -1,14 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import type { EditLayout, EditSectionSpec } from "../types/screen.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubWrite, validateBoot } from "./boot-fixtures.ts";
 
 const textField = () => createTextField({ personal: false, reason: "test_fixture" });
 
@@ -80,12 +75,7 @@ describe("validateBoot: wizard options on an actionForm with extension steps", (
 
   function actionFormFeature(layout: EditLayout) {
     return defineFeature("shop", (r) => {
-      r.writeHandler({
-        name: "create",
-        schema: z.object({ name: z.string() }),
-        handler: async () => ({ isSuccess: true, data: {} }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("create", { schema: z.object({ name: z.string() }) }));
       r.screen({
         id: "create-form",
         type: "actionForm",

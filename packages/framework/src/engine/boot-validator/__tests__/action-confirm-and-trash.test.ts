@@ -1,15 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import { listScreen, stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 import type { EntityListScreenDefinition } from "../../types/screen.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 function listFeature(
   options: { readonly softDelete?: boolean; readonly withRestoreHandler?: boolean } & Partial<
@@ -28,12 +22,7 @@ function listFeature(
     for (const name of withRestoreHandler
       ? ["archive", "purge", "product:restore"]
       : ["archive", "purge"]) {
-      r.writeHandler({
-        name,
-        schema: z.object({}),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-      });
+      r.writeHandler(stubWrite(name));
     }
     r.screen({
       id: "product-list",
@@ -359,29 +348,22 @@ describe("confirmTitle", () => {
 describe("headingFields on a list toolbar", () => {
   test("a top-level entityList toolbar drawer action with headingFields fails boot", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen({ id: "product-form", type: "custom", renderer: { react: "stub" } });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          toolbarActions: [
+            {
+              kind: "navigate",
+              id: "open-form",
+              label: "actions.open",
+              screen: "product-form",
+              subtitle: "{name}",
+              headingFields: ["name"],
+            },
+          ] as never,
         }),
       );
-      r.screen({ id: "product-form", type: "custom", renderer: { react: "stub" } });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        toolbarActions: [
-          {
-            kind: "navigate",
-            id: "open-form",
-            label: "actions.open",
-            screen: "product-form",
-            subtitle: "{name}",
-            headingFields: ["name"],
-          },
-        ] as never,
-      });
     });
     expect(() => validateBoot([feature])).toThrow(/sets headingFields on a list toolbar/);
   });

@@ -2,9 +2,8 @@
 // provider-factory through the dispatcher so the real config-resolver
 // + secrets-context + tenant-scoped reads are exercised.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   createTenantConfig,
@@ -20,13 +19,8 @@ import {
   createMutableMasterKeyProvider,
   createTestEnvelopeCipher,
   type MutableMasterKeyProvider,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
@@ -35,16 +29,10 @@ import {
   type ConfigResolver,
   createConfigResolver,
 } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
 import { createFileProviderS3Feature, S3_SECRET_ACCESS_KEY } from "../../file-provider-s3/index.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createFileFoundationFeature, createFileProviderForTenant } from "../feature.ts";
 
 // --- Test-Handler that exercises the factory end-to-end ---
@@ -101,8 +89,6 @@ const testProbeFeature = defineFeature("file-test", (r) => {
 
 // --- Setup ---
 
-let stack: TestStack;
-let db: DbConnection;
 let resolver: ConfigResolver;
 let envOverrides: Map<string, string | number | boolean>;
 let providerRef: MutableMasterKeyProvider;
@@ -110,7 +96,7 @@ let providerRef: MutableMasterKeyProvider;
 const testEncryptionKey = randomBytes(32).toString("base64");
 const ENV_SELECTED_PROVIDER = "s3-env";
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
 
   const initialKp = createEnvMasterKeyProvider({
@@ -121,7 +107,7 @@ beforeAll(async () => {
   });
   providerRef = createMutableMasterKeyProvider(initialKp);
 
-  stack = await setupTestStack({
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -149,15 +135,7 @@ beforeAll(async () => {
         secrets: createSecretsContext({ db, masterKeyProvider: providerRef, registry: registry }),
       };
     },
-  });
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafePushTables(db, { configValuesTable, tenant_secrets: tenantSecretsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 function adminFor(tenantNumber: number) {

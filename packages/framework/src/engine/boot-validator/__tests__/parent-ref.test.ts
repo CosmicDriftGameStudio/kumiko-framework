@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
+import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   defineEntityDetailHandler,
@@ -83,12 +84,7 @@ describe("validateParentRefs", () => {
   test("an entity with no parentRef is not checked at all", () => {
     const feature = defineFeature("plain", (r) => {
       r.entity(hostEntity);
-      r.queryHandler({
-        name: "host:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("host:list"));
     });
     expect(() => validate(feature)).not.toThrow();
   });
@@ -152,12 +148,7 @@ describe("validateParentRefs", () => {
   test("rejects a hand-written list handler, which would bypass the read gate", () => {
     const feature = defineFeature("joins", (r) => {
       r.entity(joinEntity(validRef));
-      r.queryHandler({
-        name: "join:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("join:list"));
     });
     expect(() => validate(feature)).toThrow(/join:list/);
   });
@@ -165,12 +156,9 @@ describe("validateParentRefs", () => {
   test("rejects a hand-written detail handler too", () => {
     const feature = defineFeature("joins", (r) => {
       r.entity(joinEntity(validRef));
-      r.queryHandler({
-        name: "join:detail",
-        schema: z.object({ id: z.uuid() }),
-        handler: async () => null,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(
+        stubQuery("join:detail", { schema: z.object({ id: z.uuid() }), result: null }),
+      );
     });
     expect(() => validate(feature)).toThrow(/join:detail/);
   });
@@ -186,12 +174,7 @@ describe("validateParentRefs", () => {
     test(`rejects a hand-written ${verb} handler, which would bypass the parent visibility gate`, () => {
       const feature = defineFeature("joins", (r) => {
         r.entity(joinEntity(validRef));
-        r.writeHandler({
-          name: `join:${verb}`,
-          schema: z.object({ id: z.uuid() }),
-          handler: async () => ({ isSuccess: true as const, data: {} }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.writeHandler(stubWrite(`join:${verb}`, { schema: z.object({ id: z.uuid() }) }));
       });
       expect(() => validate(feature)).toThrow(new RegExp(`join:${verb}.*parentVisibilityFor`));
     });

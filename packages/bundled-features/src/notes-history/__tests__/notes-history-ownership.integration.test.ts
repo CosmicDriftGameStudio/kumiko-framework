@@ -29,13 +29,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createNoteEntryEntity, noteEntryEntity, noteMentionEntity } from "../entity.ts";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createNotesHistoryFeature } from "../feature.ts";
 import { NotesHistoryHandlers, NotesHistoryQueries } from "../web/constants.ts";
 
@@ -128,9 +127,6 @@ beforeAll(async () => {
       projectFixtureFeature,
     ],
   });
-  await unsafeCreateEntityTable(scopedStack.db, createNoteEntryEntity(teamOwnership, ["project"]));
-  await unsafeCreateEntityTable(scopedStack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(scopedStack.db, projectEntity);
   await asRawClient(scopedStack.db).unsafe(
     `CREATE TABLE IF NOT EXISTS ${TEAMS_TABLE} (entity_id text PRIMARY KEY, team_id text NOT NULL)`,
   );
@@ -143,9 +139,6 @@ beforeAll(async () => {
   defaultStack = await setupTestStack({
     features: [createNotesHistoryFeature({ parents: ["project"] }), projectFixtureFeature],
   });
-  await unsafeCreateEntityTable(defaultStack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(defaultStack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(defaultStack.db, projectEntity);
   await insertProjects(defaultStack, userA.tenantId, [PROJ_1]);
 });
 
@@ -272,9 +265,7 @@ describe("unqualified where-rule fails closed, not open", () => {
     },
   };
 
-  let unqualifiedStack: TestStack;
-
-  beforeAll(async () => {
+  const unqualifiedStack = setupTestStackForSuite(() => {
     // Reaching this point at all proves the boot guard doesn't false-positive
     // on this rule: PROBE_USER carries no claims, so `where()` throws before
     // the lint ever sees the bad SQL, and boot-validator/ownership.ts's
@@ -283,26 +274,19 @@ describe("unqualified where-rule fails closed, not open", () => {
     // add-note's parent-visibility check is unconditional, so this stack also
     // needs the PASS_CLAUSE project fixture mounted — this block otherwise
     // stays focused on the note-entry ownership rule.
-    unqualifiedStack = await setupTestStack({
+    return {
       features: [
         createNotesHistoryFeature({ parents: ["project"], ownership: unqualifiedOwnership }),
         projectFixtureFeature,
       ],
-    });
-    await unsafeCreateEntityTable(
-      unqualifiedStack.db,
-      createNoteEntryEntity(unqualifiedOwnership, ["project"]),
-    );
-    await unsafeCreateEntityTable(unqualifiedStack.db, noteMentionEntity);
-    await unsafeCreateEntityTable(unqualifiedStack.db, projectEntity);
+    };
+  });
+
+  beforeAll(async () => {
     await asRawClient(unqualifiedStack.db).unsafe(
       `CREATE TABLE IF NOT EXISTS ${TEAMS_TABLE} (entity_id text PRIMARY KEY, team_id text NOT NULL)`,
     );
     await insertProjects(unqualifiedStack, userB.tenantId, [PROJ_B]);
-  });
-
-  afterAll(async () => {
-    await unqualifiedStack.cleanup();
   });
 
   test("list() fails closed instead of leaking userB's row to userA", async () => {

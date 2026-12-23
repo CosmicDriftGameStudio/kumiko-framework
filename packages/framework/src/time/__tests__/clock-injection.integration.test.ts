@@ -1,8 +1,7 @@
 // extraContext.clock reaches ctx.tz in handlers (over HTTP) and in jobs.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createManualClock } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { createManualClock, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { defineFeature } from "../../engine/index.ts";
@@ -31,19 +30,11 @@ const clockFeature = defineFeature("clockprobe", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [clockFeature],
-    extraContext: { clock },
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [clockFeature],
+  extraContext: { clock },
+  jobs: { consumerLane: "worker" },
+}));
 
 describe("AppContext.clock", () => {
   test("a handler's ctx.tz.now returns the injected time over HTTP", async () => {

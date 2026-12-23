@@ -135,6 +135,9 @@
     "packages/testing/src/helpers/late-bound.ts": {
       "T": 1
     },
+    "packages/testing/src/helpers/test-stack-for-suite.ts": {
+      "TestStack": 1
+    },
     "packages/testing/src/preload/dom.ts": {
       "typeof import(\"@testing-library/react/pure\")": 1
     },

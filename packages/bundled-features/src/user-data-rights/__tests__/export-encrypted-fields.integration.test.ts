@@ -3,9 +3,7 @@
 // centrally — plaintext with a configured cipher, an explicit marker
 // (never the raw ciphertext) without one.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   asRawClient,
   buildEntityTable,
@@ -25,18 +23,12 @@ import {
   createTestEnvelopeCipher,
   resetEntityFieldEncryptionCacheForTests,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runUserExport } from "../run-user-export.ts";
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
@@ -78,23 +70,15 @@ const vaultFeature = defineFeature("vault", (r) => {
   });
 });
 
-let stack: TestStack;
 let registry: ReturnType<typeof createRegistry>;
 
+const stack = setupTestStackForSuite(() => ({ features: [] }));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   // user-data-rights hosts EXT_USER_DATA — without it the vault feature's
   // useExtension reference fails registry creation. Its hard requires
   // (user/data-retention/compliance-profiles/sessions) come along.
-  registry = createRegistry([
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-    vaultFeature,
-  ]);
+  registry = createRegistry([createUserFeature(), ...userDataRightsFeatures(), vaultFeature]);
 
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
@@ -130,10 +114,6 @@ beforeAll(async () => {
 
 afterEach(() => {
   resetEntityFieldEncryptionCacheForTests();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function exportedNote(field = "note"): Promise<unknown> {

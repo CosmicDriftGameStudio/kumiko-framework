@@ -4,27 +4,21 @@
 // tenant and gets no more than id + display name, while a SystemAdmin keeps the
 // global reach the roster gave them.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { REFERENCE_LOOKUP_SOURCES } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 import { TenantQueries } from "../web/constants.ts";
 
@@ -32,8 +26,6 @@ const ownTenantId = testTenantId(1);
 const foreignTenantId = testTenantId(2);
 
 type DirectoryRow = Readonly<Record<string, unknown>>;
-
-let stack: TestStack;
 
 function tenantAdmin(userId: string): SessionUser {
   return { id: userId, tenantId: ownTenantId, roles: ["TenantAdmin"] };
@@ -65,14 +57,9 @@ async function queryDirectory(
   return result.rows;
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: identityFeatures(),
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
@@ -86,10 +73,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetPiiSubjectKmsForTests();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("tenant:query:member-directory", () => {

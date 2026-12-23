@@ -1,37 +1,19 @@
 // Without managed-pages mounted there is no branding title config key, so the
 // document context fell back to an empty tenantName.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import {
-  createTenantFeature,
-  TenantHandlers,
-  tenantEntity,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { afterEach, describe, expect, test } from "bun:test";
+import { TenantHandlers } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import type { ConfigAccessor, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createLogger, setProcessLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { readDocumentFormat, readTenantName } from "../document-kit";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: identityFeatures(),
+}));
 
 describe("readTenantName without managed-pages", () => {
   test("falls back to the tenant record's name", async () => {

@@ -16,7 +16,6 @@
 // pins shut.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -28,15 +27,9 @@ import {
   type TestStack,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { createForgetSeeders, nowInstant } from "./forget-test-helpers.ts";
 
@@ -49,19 +42,10 @@ const seed = (db: unknown) =>
   createForgetSeeders(db as any, { write: async () => {} });
 
 function baseFeatures(): NonNullable<Parameters<typeof setupTestStack>[0]["features"]> {
-  return [
-    createUserFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ];
+  return [createUserFeature(), ...userDataRightsFeatures()];
 }
 
 async function bootBaseTables(stack: TestStack): Promise<void> {
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 }
 

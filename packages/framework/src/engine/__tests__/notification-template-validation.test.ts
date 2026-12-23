@@ -3,10 +3,10 @@ import type {
   NotificationLocalizedTemplate,
   TemplateVariables,
 } from "@cosmicdrift/kumiko-types/config";
-import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 import { templateVariable } from "../template-variables.ts";
+import { stubWrite } from "./boot-fixtures.ts";
 
 type NotificationDeclaration = {
   readonly trigger?: { readonly on: string };
@@ -24,12 +24,7 @@ type TemplateDeclaration = {
 
 function featureWithNotification(name: string, declaration: TemplateDeclaration) {
   return defineFeature("mailer", (r) => {
-    r.writeHandler({
-      name: "create",
-      schema: z.object({}),
-      access: { roles: ["TenantAdmin"] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
+    r.writeHandler(stubWrite("create", { access: { roles: ["TenantAdmin"] } }));
     r.notification({
       name,
       trigger: { on: "create" },

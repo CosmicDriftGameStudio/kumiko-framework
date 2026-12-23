@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature } from "../../../engine/define-feature.ts";
 import { TestUsers } from "../../../seeding/seed-users.ts";
@@ -30,18 +30,10 @@ const dispatchOnlyExportFeature = defineFeature("xd", (r) => {
 });
 
 describe("POST /api/export/xlsx with a dispatchOnly query", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [dispatchOnlyExportFeature],
-      authConfig: { membershipQuery: "xd:query:nonexistent" },
-    });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({
+    features: [dispatchOnlyExportFeature],
+    authConfig: { membershipQuery: "xd:query:nonexistent" },
+  }));
 
   test("answers 404 not_found instead of exporting the query's rows", async () => {
     const token = await stack.jwt.sign(TestUsers.admin);

@@ -8,13 +8,13 @@
 //   3. The table column types survive round-trip (bigint → number via
 //      Drizzle's mode:"number", so arithmetic in assertions Just Works).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
   sleep,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
@@ -32,7 +32,6 @@ import {
   tenantStorageUsageTable,
 } from "../index.ts";
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
 const admin = TestUsers.admin;
@@ -50,17 +49,14 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const SMALL = new Uint8Array([...PNG_SIGNATURE, ...Array(12).fill(0)]); // 20 bytes
 const LARGE = new Uint8Array([...PNG_SIGNATURE, ...Array(92).fill(0)]); // 100 bytes
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), filesStorageTrackingFeature],
     files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

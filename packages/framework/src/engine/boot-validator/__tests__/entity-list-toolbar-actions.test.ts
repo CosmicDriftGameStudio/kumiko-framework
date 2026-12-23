@@ -1,32 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { listScreen, stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("entityList toolbarAction navigate", () => {
   function makeFeature(targetScreen: string, withTarget: boolean) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          toolbarActions: [
+            { kind: "navigate", id: "open-form", label: "actions.open", screen: targetScreen },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        toolbarActions: [
-          { kind: "navigate", id: "open-form", label: "actions.open", screen: targetScreen },
-        ],
-      });
       if (withTarget) {
         r.screen({ id: targetScreen, type: "custom", renderer: { react: "stub" } });
       }
@@ -45,21 +31,14 @@ describe("entityList toolbarAction navigate", () => {
 
   test("navigate-target → screen in ANOTHER feature → no throw (cross-feature)", () => {
     const list = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          toolbarActions: [
+            { kind: "navigate", id: "new", label: "actions.new", screen: "product-editor" },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        toolbarActions: [
-          { kind: "navigate", id: "new", label: "actions.new", screen: "product-editor" },
-        ],
-      });
     });
     const consumer = defineFeature("app", (r) => {
       r.screen({ id: "product-editor", type: "custom", renderer: { react: "stub" } });
@@ -71,28 +50,16 @@ describe("entityList toolbarAction navigate", () => {
 describe("entityList toolbarAction writeHandler handler-QN", () => {
   function makeFeature(handlerQn: string, register: boolean) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          toolbarActions: [
+            { kind: "writeHandler", id: "sync", label: "actions.sync", handler: handlerQn },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        toolbarActions: [
-          { kind: "writeHandler", id: "sync", label: "actions.sync", handler: handlerQn },
-        ],
-      });
       if (register) {
-        r.writeHandler({
-          name: "sync",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
       }
     });
   }

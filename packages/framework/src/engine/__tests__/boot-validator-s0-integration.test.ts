@@ -24,6 +24,7 @@ import {
   createTimestampField,
   EXT_USER_DATA,
 } from "../index.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 
 describe("S0 Integration — full surface stack", () => {
   let warnSpy: ReturnType<typeof spyOn>;
@@ -39,12 +40,7 @@ describe("S0 Integration — full surface stack", () => {
   test("alle S0-Surfaces zusammen passen Boot-Validation", () => {
     const complianceProfiles = defineFeature("compliance-profiles", (r) => {
       r.exposesApi("compliance.forTenant");
-      r.queryHandler({
-        name: "compliance:query:for-tenant",
-        schema: z.object({}),
-        handler: async () => ({ profile: "eu-dsgvo" }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("compliance:query:for-tenant", { result: { profile: "eu-dsgvo" } }));
     });
 
     const userDataRights = defineFeature("user-data-rights", (r) => {
@@ -93,12 +89,7 @@ describe("S0 Integration — full surface stack", () => {
         }),
       );
 
-      r.queryHandler({
-        name: "user:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("user:list"));
 
       r.applyExtension({ name: EXT_USER_DATA, entity: "user", export: async () => null });
       r.applyExtension({ name: EXT_USER_DATA, entity: "comment", export: async () => null });

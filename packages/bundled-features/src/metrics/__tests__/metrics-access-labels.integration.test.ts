@@ -1,13 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createMetricsFeature } from "../feature.ts";
 import { defineMetric, type MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -85,21 +80,17 @@ const staffA = createTestUser({ id: 7201, tenantId: TENANT_A, roles: ["Staff"] }
 const plainUserA = createTestUser({ id: 7202, tenantId: TENANT_A, roles: ["User"] });
 const tenantAdminA = createTestUser({ id: 7203, tenantId: TENANT_A, roles: ["TenantAdmin"] });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    teamsFeature,
+    ticketsFeature,
+    createMetricsFeature({
+      metrics: [ticketsPerTeam, ticketsPerTeamAdminOnly, ticketsPerVaultTeam],
+    }),
+  ],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      teamsFeature,
-      ticketsFeature,
-      createMetricsFeature({
-        metrics: [ticketsPerTeam, ticketsPerTeamAdminOnly, ticketsPerVaultTeam],
-      }),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, teamEntity, "team");
-  await unsafeCreateEntityTable(stack.db, vaultTeamEntity, "vaultTeam");
-  await unsafeCreateEntityTable(stack.db, ticketEntity, "ticket");
   await seedRows(
     stack.db,
     teamTable,
@@ -123,10 +114,6 @@ beforeAll(async () => {
     })),
     { projectionOnly: "fixture plants a projection row without its event" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 const run = (id: string, user: typeof staffA) =>

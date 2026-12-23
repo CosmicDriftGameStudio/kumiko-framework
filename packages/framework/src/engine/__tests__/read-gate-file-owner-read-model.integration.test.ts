@@ -7,11 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { buildEntityTable } from "../../db/table-builder.ts";
 import { createFilesFeature } from "../../files/feature.ts";
@@ -20,6 +16,7 @@ import { createLocalProvider } from "../../files/local-provider.ts";
 import { createTestUser, testTenantId } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createFileField, createTextField } from "../factories.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 
 const text = () => createTextField({ personal: false, reason: "test_fixture" });
 
@@ -62,12 +59,13 @@ const feature = defineFeature("rmgate", (r) => {
     apply: { "rmgate:event:owner-seen": async () => {} },
   });
   for (const name of ["readable-owner", "rule-less-owner"]) {
-    r.queryHandler({
-      name: `${name}:detail`,
-      schema: z.object({ id: z.uuid() }),
-      access: { roles: name === "readable-owner" ? ["RoleA", "RoleC"] : ["RoleA"] },
-      handler: async () => null,
-    });
+    r.queryHandler(
+      stubQuery(`${name}:detail`, {
+        schema: z.object({ id: z.uuid() }),
+        access: { roles: name === "readable-owner" ? ["RoleA", "RoleC"] : ["RoleA"] },
+        result: null,
+      }),
+    );
   }
   r.crud(documentEntity, {
     write: { access: { roles: ["Admin"] } },
@@ -114,9 +112,6 @@ beforeAll(async () => {
     features: [createFilesFeature(), feature],
     files: { storageProvider: createLocalProvider(storagePath) },
   });
-  await unsafeCreateEntityTable(stack.db, readableOwnerEntity, "readable-owner");
-  await unsafeCreateEntityTable(stack.db, ruleLessOwnerEntity, "rule-less-owner");
-  await unsafeCreateEntityTable(stack.db, documentEntity, "document");
   await seedRows(
     stack.db,
     readableOwnerTable,

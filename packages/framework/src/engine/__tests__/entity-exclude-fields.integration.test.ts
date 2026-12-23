@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { asRawClient } from "../../db/query.ts";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -76,7 +72,6 @@ describe("excludeFields on the generic create/update handlers", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [carFeature] });
-    await unsafeCreateEntityTable(stack.db, carEntity);
   });
 
   afterAll(async () => {
@@ -145,7 +140,6 @@ describe("excludeFields on a required field with a default", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [defaultedFeature] });
-    await unsafeCreateEntityTable(stack.db, defaultedEntity, "thing");
   });
 
   afterAll(async () => {

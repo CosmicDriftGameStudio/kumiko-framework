@@ -9,9 +9,7 @@
 //   - the host entity's retention strategy (anonymize/blockDelete) does NOT
 //     block the shred: the note text is free PII, the strategy protects the row
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -25,7 +23,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createFilesFeature, fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
@@ -33,36 +31,25 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   ComplianceProfileHandlers,
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { tenantRetentionOverrideEntity } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
-  noteEntryEntity,
   noteEntryExecutor,
-  noteMentionEntity,
 } from "../../notes-history/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature, runForgetCleanup } from "../../user-data-rights/index.ts";
+import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { runForgetCleanup } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 import { noteMentionExportHook } from "../user-data-hooks.ts";
 
@@ -112,35 +99,21 @@ const CONTACT_1 = "40000000-0000-4000-8000-000000000001";
 const INVOICE_1 = "40000000-0000-4000-8000-000000000002";
 const SUBJECT_S = "40000000-0000-4000-8000-0000000000ff";
 
-let stack: TestStack;
 let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFilesFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
-      contactFixtureFeature,
-      invoiceFixtureFeature,
-    ],
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    ...userDataRightsFeatures(),
+    createFilesFeature(),
+    createUserDataRightsDefaultsFeature(),
+    createNotesHistoryFeature({ parents: ["contact", "invoice"] }),
+    contactFixtureFeature,
+    invoiceFixtureFeature,
+  ],
+}));
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity, "note-entry");
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity, "note-mention");
-  await unsafeCreateEntityTable(stack.db, contactEntity);
-  await unsafeCreateEntityTable(stack.db, invoiceEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafePushTables(stack.db, { fileRefsTable });
+beforeAll(async () => {
   // No tenant feature is mounted here, so the membership table the forget
   // cleanup iterates is created from its entity.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
@@ -160,10 +133,6 @@ beforeAll(async () => {
     tenantRetentionOverrideEntity,
     { entityName: "tenant-retention-override" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

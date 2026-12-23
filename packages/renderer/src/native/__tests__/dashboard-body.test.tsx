@@ -8,9 +8,9 @@ import {
   AppFeaturesProvider,
   DispatcherProvider,
   type FeatureSchema,
-  type NavApi,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -154,16 +154,11 @@ function inNativeDashboard(
   withDispatcher: Dispatcher = dispatcher,
   screenDefinition: DashboardScreenDefinition = dashboard,
 ): ReactElement {
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target, options) => {
       navigations.push([target, options]);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
       <NavProvider value={nav}>
@@ -542,16 +537,7 @@ function Harness(): ReactElement {
   const [quietShown, setQuietShown] = useState(true);
   return (
     <LocaleProvider resolver={createStaticLocaleResolver()}>
-      <NavProvider
-        value={{
-          route: undefined,
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
-      >
+      <NavProvider value={createStubNav()}>
         <StatBoardProvider>
           <Tile id="loud" answers />
           {quietShown ? <Tile id="quiet" answers={false} /> : null}

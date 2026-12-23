@@ -8,13 +8,12 @@ import {
   kumikoDefaultTranslations,
   LocaleProvider,
   mergeTranslations,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   UserRolesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import type { Dispatcher } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { documentDesignerClient } from "../client-plugin.tsx";
@@ -97,14 +96,10 @@ function fakeDispatcher(source: LayoutSourceView | null, calls: Call[]): Dispatc
   });
 }
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
+const nav = createStubNav({
   hrefFor: () => "#",
   searchParams: { kind: "mail-layout", slug: "default" },
-  setSearchParams: () => {},
-};
+});
 
 const BRANDING_FEATURE: FeatureSchema = {
   featureName: "branding",

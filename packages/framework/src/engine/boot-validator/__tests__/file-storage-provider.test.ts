@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { withBootValidatorFixture, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
@@ -7,10 +8,6 @@ import {
   FILE_STORAGE_PROVIDER_BOOT_SENTINEL,
 } from "../../extension-names.ts";
 import { createEntity } from "../../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 test("throws when file fields exist but FILE_STORAGE_PROVIDER not set", async () => {
   await withEnv({ FILE_STORAGE_PROVIDER: undefined }, () => {

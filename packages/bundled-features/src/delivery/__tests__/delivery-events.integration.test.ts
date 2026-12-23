@@ -6,29 +6,19 @@
 // aggregateType) fails loudly instead of breaking downstream consumers
 // (MSPs, audit-feature, event-replays) who subscribe by name.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature, tenantEntity } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { createTenantFeature } from "../../tenant/index.ts";
 import { DELIVERY_ATTEMPT_EVENT } from "../constants.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
 import { deliveryAttemptSchema } from "../events.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import type { DeliveryService } from "../types.ts";
 
 type EventRow = {
@@ -40,52 +30,33 @@ type EventRow = {
   readonly payload: unknown;
 };
 type AttemptRow = { readonly notificationType: string };
-
-let stack: TestStack;
-let db: DbConnection;
 let deliveryService: DeliveryService;
 
 const admin = TestUsers.admin;
 const recipient = createTestUser({ id: 42, roles: ["User"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createDeliveryFeature(),
-      // In-app channel is the simplest channel to wire up — no external
-      // transport needed, just writes rows to inAppMessagesTable.
-      createChannelInAppFeature(),
-    ],
-    extraContext: { configResolver: createConfigResolver() },
-  });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  // Events-table is auto-pushed by setupTestStack; we only need to add
-  // the feature-specific projection + lookup tables here. notificationPre-
-  // ferencesTable is explicit because delivery-service queries it on
-  // every notify() — without it, notify() crashes before the event append.
-  await unsafePushTables(db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-    notificationPreferencesTable,
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createDeliveryFeature(),
+    // In-app channel is the simplest channel to wire up — no external
+    // transport needed, just writes rows to inAppMessagesTable.
+    createChannelInAppFeature(),
+  ],
+  extraContext: { configResolver: createConfigResolver() },
+}));
 
+beforeAll(() => {
   deliveryService = createDeliveryService({
-    db,
+    db: stack.db,
     registry: stack.registry,
     channels: collectChannels(stack.registry),
   });
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 beforeEach(async () => {
-  await resetTestTables(db, [eventsTable, deliveryAttemptsTable]);
+  await resetTestTables(stack.db, [eventsTable, deliveryAttemptsTable]);
 });
 
 describe("delivery event shape", () => {
@@ -97,7 +68,7 @@ describe("delivery event shape", () => {
       admin.tenantId,
     );
 
-    const events = await selectMany<EventRow>(db, eventsTable, {
+    const events = await selectMany<EventRow>(stack.db, eventsTable, {
       aggregateType: "deliveryAttempt",
     });
 
@@ -128,7 +99,7 @@ describe("delivery event shape", () => {
       admin.tenantId,
     );
 
-    const [event] = await selectMany<EventRow>(db, eventsTable, {
+    const [event] = await selectMany<EventRow>(stack.db, eventsTable, {
       aggregateType: "deliveryAttempt",
     });
     if (!event) throw new Error("expected one event");
@@ -151,7 +122,7 @@ describe("delivery event shape", () => {
       admin.tenantId,
     );
 
-    const [event] = await selectMany<EventRow>(db, eventsTable, {
+    const [event] = await selectMany<EventRow>(stack.db, eventsTable, {
       aggregateType: "deliveryAttempt",
     });
     if (!event) throw new Error("expected one event");
@@ -161,7 +132,7 @@ describe("delivery event shape", () => {
     // + tenantSecretsTable: projection-row PK IS the event aggregateId, so
     // a replay of the same event conflicts on the PK rather than
     // duplicating the log row.
-    const [row] = await selectMany<AttemptRow>(db, deliveryAttemptsTable, {
+    const [row] = await selectMany<AttemptRow>(stack.db, deliveryAttemptsTable, {
       id: event.aggregateId,
     });
     expect(row).toBeDefined();

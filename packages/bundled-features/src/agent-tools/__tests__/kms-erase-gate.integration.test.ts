@@ -1,7 +1,7 @@
 // kms.eraseKey reached through configuredPiiSubjectKms() passes the same
 // agent-risk floor executor.forget()/delete() already enforce.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configuredPiiSubjectKms,
   configurePiiSubjectKms,
@@ -10,8 +10,10 @@ import {
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { buildAgentManifest } from "../agent-manifest.ts";
 import { buildToolCatalog, toolNameForQn } from "../tool-catalog.ts";
@@ -59,16 +61,9 @@ const kmsGateFeature = defineFeature("kms-erase-gate-test", (r) => {
   });
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [kmsGateFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [kmsGateFeature] }));
 
 beforeEach(async () => {
   kms = new InMemoryKmsAdapter();

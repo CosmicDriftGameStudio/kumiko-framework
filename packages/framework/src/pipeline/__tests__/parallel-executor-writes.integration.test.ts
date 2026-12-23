@@ -1,9 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -48,7 +44,6 @@ const appointmentCrud = createEventStoreExecutor(appointmentTable, appointmentEn
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 let lastParallelResults: ReadonlyArray<{ readonly isSuccess: boolean }> = [];
 
 const parallelFeature = defineFeature("pew", (r) => {
@@ -113,15 +108,7 @@ async function eventCountMentioning(marker: string): Promise<number> {
   ).length;
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [parallelFeature] });
-  await unsafeCreateEntityTable(stack.db, contactEntity);
-  await unsafeCreateEntityTable(stack.db, appointmentEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [parallelFeature] }));
 
 beforeEach(async () => {
   lastParallelResults = [];

@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import type { ActionFormRedirect, ScreenDefinition } from "../types/screen.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubWrite, validateBoot } from "./boot-fixtures.ts";
 
 describe("validateBoot — urlPrefillFields is derived, never authored", () => {
   test("a form screen that sets urlPrefillFields → Throw naming the screen", () => {
@@ -32,12 +27,11 @@ describe("validateBoot — redirect handOff", () => {
   const withRedirect = (redirect: ActionFormRedirect) =>
     defineFeature("billing", (r) => {
       for (const name of ["check", "confirm"]) {
-        r.writeHandler({
-          name,
-          schema: z.object({ code: z.string() }),
-          access: { openToAll: { reason: "test fixture" } },
-          handler: async () => ({ isSuccess: true as const, data: {} }),
-        });
+        r.writeHandler(
+          stubWrite(name, {
+            schema: z.object({ code: z.string() }),
+          }),
+        );
       }
       r.screen({
         id: "step-two",
@@ -76,12 +70,11 @@ describe("validateBoot — redirect handOff", () => {
 describe("validateBoot — linkPrefillFields", () => {
   test("a name that is no field of the form → Throw naming the field", () => {
     const feature = defineFeature("billing", (r) => {
-      r.writeHandler({
-        name: "check",
-        schema: z.object({ iban: z.string() }),
-        access: { openToAll: { reason: "test fixture" } },
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-      });
+      r.writeHandler(
+        stubWrite("check", {
+          schema: z.object({ iban: z.string() }),
+        }),
+      );
       r.screen({
         id: "record-payment",
         type: "actionForm",

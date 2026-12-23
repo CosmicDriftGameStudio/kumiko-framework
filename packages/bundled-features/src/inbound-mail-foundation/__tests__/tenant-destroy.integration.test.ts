@@ -18,46 +18,30 @@ import { createDistributedLock } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   ComplianceProfileHandlers,
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import {
   resetInboundInMemory,
   seedInboundMessage,
 } from "../../inbound-provider-inmemory/feature.ts";
 import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity } from "../../tenant/index.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
 } from "../../tenant-lifecycle/testing.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
 import { InboundMailFoundationHandlers } from "../constants.ts";
-import {
-  seenMessageEntity,
-  seenMessageTable,
-  syncCursorEntity,
-  syncCursorTable,
-} from "../entities.ts";
+import { seenMessageTable, syncCursorTable } from "../entities.ts";
 import { createInboundMailFoundationFeature } from "../feature.ts";
 import { createInboundMailSupervisor, type RawInboundMessage } from "../index.ts";
-import { ingestFailureEntity } from "../ingest-failures.ts";
-import { outboundMailSendEntity, outboundMailSendsTable } from "../outbound-send-entities.ts";
+import { outboundMailSendsTable } from "../outbound-send-entities.ts";
 import { inboundMessagesProjectionTable, mailAccountsProjectionTable } from "../projection.ts";
-import { quarantineEntity } from "../quarantine-entities.ts";
 import { runInboundMailRetention } from "../retention-sweep.ts";
 
 let stack: TestStack;
@@ -82,23 +66,12 @@ const outboundSurvivingTenant = adminFor(9106);
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createInboundMailFoundationFeature(),
       createInboundProviderInMemoryFeature(),
     ],
   });
   db = stack.db;
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(db, syncCursorEntity);
-  await unsafeCreateEntityTable(db, seenMessageEntity);
-  await unsafeCreateEntityTable(db, quarantineEntity);
-  await unsafeCreateEntityTable(db, ingestFailureEntity);
-  await unsafeCreateEntityTable(db, outboundMailSendEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 

@@ -10,7 +10,6 @@ import {
   type TestRedis,
   type TestStack,
   testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
 import type { SaveContext } from "@cosmicdrift/kumiko-types/hooks";
 import * as z from "zod";
@@ -205,7 +204,6 @@ describe("Observability (integration) — DB + pipeline hook spans", () => {
       observability: provider,
       systemHooks: [],
     });
-    await unsafeCreateEntityTable(stack.db, todoEntity, "todo");
   });
 
   afterEach(async () => {

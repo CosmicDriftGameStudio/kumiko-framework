@@ -4,8 +4,9 @@
 // Real HTTP + setupTestStack. The plaintext must not appear anywhere in any
 // response body, and server code (the executor) must still see it.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -109,15 +110,7 @@ const UPDATE = "wo:write:connection:update";
 const DETAIL = "wo:query:connection:detail";
 const LIST = "wo:query:connection:list";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 afterEach(async () => {
   hookSawApiKeys.length = 0;

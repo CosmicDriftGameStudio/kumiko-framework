@@ -2,7 +2,7 @@
 // (eventVersion 1: Storno = reference holds the reversed id, schedule period =
 // reference "schedule:<id>:<period>") must read as linked after a rebuild.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
 import { append, eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
@@ -11,31 +11,17 @@ import {
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createLedgerFeature } from "../feature.ts";
 import { LedgerHandlers, LedgerQueries } from "../web/constants.ts";
 
 const ledgerFeature = createLedgerFeature();
 const TRANSACTION_PROJECTION = "ledger:projection:transaction-entity";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [ledgerFeature] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [ledgerFeature] });
-  await unsafeCreateEntityTable(stack.db, accountEntity);
-  await unsafeCreateEntityTable(stack.db, transactionEntity);
-  await unsafeCreateEntityTable(stack.db, scheduleEntity);
   await createProjectionStateTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

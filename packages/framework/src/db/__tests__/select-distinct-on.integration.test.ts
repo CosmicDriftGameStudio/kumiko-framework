@@ -1,13 +1,9 @@
 // SelectOptions.distinctOn: newest-row-per-key through the tenant-scoped
 // ctx.db.selectMany, against a real Postgres.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   createEntity,
@@ -75,21 +71,13 @@ const distinctFeature = defineFeature("distinct", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 const otherTenantAdmin = {
   ...admin,
   tenantId: "00000000-0000-4000-8000-0000000000b0" as const,
 };
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [distinctFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, docEntity, "doc");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [distinctFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_distinct_on_docs"]);

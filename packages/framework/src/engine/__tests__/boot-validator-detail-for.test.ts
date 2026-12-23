@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
+import { textEntity } from "./boot-fixtures.ts";
 
 describe("validateBoot — detailFor screens", () => {
   test("two screens with the same detailFor fail boot, naming both screen ids", () => {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.screen({
         id: "item-detail-a",
         type: "custom",
@@ -40,13 +34,7 @@ describe("validateBoot — detailFor screens", () => {
 
   test("detailFor on an unknown entity fails boot", () => {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.screen({
         id: "item-detail",
         type: "custom",
@@ -65,13 +53,7 @@ describe("validateBoot — detailFor screens", () => {
 
   test("a valid detailFor on a custom screen passes boot", () => {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.screen({
         id: "item-detail",
         type: "custom",
@@ -90,13 +72,7 @@ describe("validateBoot — detailFor screens", () => {
 
   test("an entity without any detail screen passes boot", () => {
     const feature = defineFeature("demo", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("item", ["name"], "Items"));
       r.translations({
         keys: { "demo:entity:item:field:name": { de: "Name", en: "Name" } },
       });

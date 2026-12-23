@@ -10,8 +10,7 @@
 // directly) picks them up automatically. This suite is the evidence that
 // the promise holds end-to-end.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-
+import { beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -20,20 +19,12 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/index.ts";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -78,26 +69,9 @@ const adminWithAudit = createTestUser({ roles: ["TenantAdmin", "Admin"] });
 // `adminWithAudit` defaults to `testTenantId(1)` via `TestUsers.admin`.
 const otherTenantAdmin = TestUsers.otherTenant;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      customFieldsFeature,
-      propertyFeature,
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createAuditFeature(),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [customFieldsFeature, propertyFeature, ...identityFeatures(), createAuditFeature()],
+}));
 
 beforeEach(async () => {
   await resetEventStore(stack);

@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import type { ExtraRouteDefinition } from "../../api/extra-route.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -44,15 +44,7 @@ const extraRoutes: ExtraRouteDefinition[] = [
   },
 ];
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], extraRoutes });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature], extraRoutes }));
 
 describe("a returned query failure", () => {
   test("/api/query answers with the failure's status", async () => {

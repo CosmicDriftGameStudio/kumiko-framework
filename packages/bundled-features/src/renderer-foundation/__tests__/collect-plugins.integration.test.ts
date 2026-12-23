@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { selectRendererPlugin } from "../api.ts";
 import { RENDERER_EXTENSION, type RenderKind } from "../constants.ts";
@@ -8,8 +9,6 @@ import { collectRendererPlugins, createRendererFoundationFeature } from "../feat
 import type { RenderRequest, RenderResponse } from "../types.ts";
 
 const TEST_TENANT = "11111111-1111-4111-8111-111111111111" as TenantId;
-
-let stack: TestStack;
 
 // Mini-plugin registered through defineFeature + r.applyExtension, mirroring how
 // renderer plugins such as renderer-mail-html and renderer-puppeteer-client register.
@@ -43,20 +42,14 @@ function createTestPluginFeature(name: string, kinds: ReadonlyArray<RenderKind>)
   });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createTestPluginFeature("mail-html", ["mail"]),
-      createTestPluginFeature("puppeteer", ["document-pdf", "image-snapshot"]),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createTestPluginFeature("mail-html", ["mail"]),
+    createTestPluginFeature("puppeteer", ["document-pdf", "image-snapshot"]),
+  ],
+}));
 
 describe("renderer-foundation :: Plugin pool from registry", () => {
   test("collectRendererPlugins findet alle registrierten Plugins", () => {

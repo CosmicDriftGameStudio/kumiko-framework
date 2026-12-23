@@ -3,13 +3,8 @@
 // making `r.hook({ type: "preSave", ... })` a silent no-op. This exercises the real
 // HTTP dispatcher (not a hand-fed handler context) so the fix is proven at
 // the layer app authors actually depend on.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { type KumikoError, NotFoundError, UnprocessableError } from "../../errors/index.ts";
 import { eventsTable } from "../../event-store/index.ts";
@@ -144,18 +139,9 @@ const CODE_UPDATE = "presave-wiring-code:write:code:update";
 const THROWING_CREATE = "presave-wiring-throw:write:thing:create";
 
 describe("preSave hooks use the real dispatcher path", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [contactFeature, throwingFeature, codeFeature] });
-    await unsafeCreateEntityTable(stack.db, contactEntity);
-    await unsafeCreateEntityTable(stack.db, throwingEntity);
-    await unsafeCreateEntityTable(stack.db, codeEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({
+    features: [contactFeature, throwingFeature, codeFeature],
+  }));
 
   beforeEach(async () => {
     seenIsNew.length = 0;

@@ -14,9 +14,7 @@
 //   - For an orphan user with no memberships, the user-profile hook still
 //     runs through a pseudo-tenant.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -41,31 +39,16 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { configValueEntity, createConfigFeature } from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
-import {
-  createTenantFeature,
-  tenantInvitationEntity,
-  tenantInvitationsTable,
-} from "../../tenant/index.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantInvitationEntity, tenantInvitationsTable } from "../../tenant/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { fileRefExportHook } from "../../user-data-rights-defaults/hooks/file-ref.userdata-hook.ts";
 import { tenantInvitationExportHook } from "../../user-data-rights-defaults/hooks/tenant-invitation.userdata-hook.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runUserExport } from "../run-user-export.ts";
-
-let stack: TestStack;
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -78,36 +61,14 @@ const ALICE_ID = uuid(1);
 const BOB_ID = uuid(2);
 const ORPHAN_ID = uuid(3);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-    ],
-  });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(stack.db, configValueEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  // fileRef uses buildEntityTable for soft deletion; push the real entity table
-  // instead of creating it manually so is_deleted, deleted_at, and deleted_by_id
-  // are present.
-  await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createFilesFeature(),
+    ...userDataRightsFeatures(),
+    createUserDataRightsDefaultsFeature(),
+  ],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

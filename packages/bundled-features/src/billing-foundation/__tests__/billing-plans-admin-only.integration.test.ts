@@ -6,23 +6,12 @@
 // TenantAdmin/SystemAdmin: an app that restricts billing to a custom "Admin"
 // role locks TenantAdmin out of both the query and the purchase-handlers.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import { subscriptionsProjectionTable } from "../projection.ts";
@@ -88,29 +77,16 @@ const adminOnlyCatalog: BillingPlanCatalog<"pro"> = {
   providerName: "mock-admin-only-provider",
 };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog: adminOnlyCatalog,
-      }),
-      adminOnlyProviderFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createBillingFoundationFeature({
+      baseUrl: "https://app.example.com",
+      catalog: adminOnlyCatalog,
+    }),
+    adminOnlyProviderFeature,
+  ],
+}));
 
 describe("billing-plans catalog with viewRoles/purchaseRoles restricted to a custom Admin role", () => {
   test("an Admin can query the catalog and start a checkout through to the mock provider", async () => {

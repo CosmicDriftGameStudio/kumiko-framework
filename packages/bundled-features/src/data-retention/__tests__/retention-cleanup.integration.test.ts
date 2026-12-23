@@ -12,7 +12,7 @@
 // "createdAt", but the column is named inserted_at) and both active strategies
 // (batched hardDelete, softDelete).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import type { JobContext } from "@cosmicdrift/kumiko-framework/engine";
@@ -25,14 +25,14 @@ import {
 import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { seedRowViaEventStore, waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+  waitFor,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { createDataRetentionFeature } from "../feature.ts";
 import { runRetentionCleanup } from "../run-retention-cleanup.ts";
 
 // hardDelete, default-reference (createdAt → alias insertedAt → Spalte inserted_at).
@@ -189,35 +189,19 @@ const noopLogger: JobContext["obs"]["log"] = {
 const T1 = "11111111-1111-1111-1111-111111111111";
 const T2 = "22222222-2222-2222-2222-222222222222";
 
-let stack: TestStack;
 let now: ReturnType<ReturnType<typeof getTemporal>["Now"]["instant"]>;
 let pastIso: string;
 let withinIso: string;
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createDataRetentionFeature(), c7Feature],
+  jobs: { consumerLane: "worker", getActiveTenantIds: async () => [T1] },
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createDataRetentionFeature(), c7Feature],
-    jobs: { consumerLane: "worker", getActiveTenantIds: async () => [T1] },
-  });
-  for (const e of [
-    tenantRetentionOverrideEntity,
-    widgetEntity,
-    gadgetEntity,
-    plainEntity,
-    staleEntity,
-    retainedEntity,
-    anonEntity,
-    bareEntity,
-  ]) {
-    await unsafeCreateEntityTable(stack.db, e);
-  }
   now = getTemporal().Now.instant();
   pastIso = now.subtract({ hours: 60 * 24 }).toString(); // 60d old → past cutoff
   withinIso = now.subtract({ hours: 10 * 24 }).toString(); // 10d alt → innerhalb
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 // Back-dated create events give the row its inserted_at, the column the retention policy reads.

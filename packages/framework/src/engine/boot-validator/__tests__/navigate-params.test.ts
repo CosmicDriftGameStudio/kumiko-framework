@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import {
+  editScreen,
+  listScreen,
+  stubQuery,
+  stubWrite,
+  textEntity,
+  validateBoot,
+} from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
+import { createTextField } from "../../factories.ts";
 import type { RowFieldExtractor } from "../../types/screen.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 describe("submitPrefilled on navigate targets", () => {
   type TargetType = "secretMint" | "actionForm";
@@ -25,18 +27,14 @@ describe("submitPrefilled on navigate targets", () => {
     const targetType = opts.targetType ?? "secretMint";
     const params = opts.params === undefined ? { pick: ["id"] } : opts.params;
     return defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "products",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "rotate",
-        schema: z.object({ id: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.queryHandler(stubQuery("products"));
+      r.writeHandler(
+        stubWrite("rotate", {
+          schema: z.object({ id: z.string() }),
+          access: { roles: ["Admin"] },
+          data: null,
+        }),
+      );
       r.screen({
         id: "product-projection",
         type: "projectionList",
@@ -197,24 +195,19 @@ describe("submitPrefilled on navigate targets", () => {
       params: RowFieldExtractor | undefined,
     ) {
       return defineFeature("shop", (r) => {
-        r.queryHandler({
-          name: "order:detail",
-          schema: z.object({}),
-          handler: async () => ({ total: 1 }),
-          access: { roles: ["Admin"] },
-        });
-        r.queryHandler({
-          name: "order:items",
-          schema: z.object({}),
-          handler: async () => ({ rows: [] }),
-          access: { roles: ["Admin"] },
-        });
-        r.writeHandler({
-          name: "rotate",
-          schema: z.object({ id: z.string() }),
-          handler: async () => ({ isSuccess: true as const, data: null }),
-          access: { roles: ["Admin"] },
-        });
+        r.queryHandler(
+          stubQuery("order:detail", { access: { roles: ["Admin"] }, result: { total: 1 } }),
+        );
+        r.queryHandler(
+          stubQuery("order:items", { access: { roles: ["Admin"] }, result: { rows: [] } }),
+        );
+        r.writeHandler(
+          stubWrite("rotate", {
+            schema: z.object({ id: z.string() }),
+            access: { roles: ["Admin"] },
+            data: null,
+          }),
+        );
         r.screen({
           id: "order-detail",
           type: "projectionDetail",
@@ -297,12 +290,7 @@ describe("submitPrefilled on navigate targets", () => {
 
   test("submitPrefilled on an entityEdit screen (untyped schema) → throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -319,33 +307,21 @@ describe("submitPrefilled on navigate targets", () => {
 
 test("navigate with params targeting a dashboard screen without a filter → Throw (params would be a no-op)", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "view",
+            label: "actions.view",
+            screen: "product-dashboard",
+            params: { pick: ["name"] },
+          },
+        ],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "view",
-          label: "actions.view",
-          screen: "product-dashboard",
-          params: { pick: ["name"] },
-        },
-      ],
-    });
-    r.queryHandler({
-      name: "count",
-      schema: z.object({}),
-      handler: async () => ({ total: 0 }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
     r.screen({
       id: "product-dashboard",
       type: "dashboard",
@@ -367,33 +343,21 @@ test("navigate with params targeting a dashboard screen without a filter → Thr
 
 test("navigate with params targeting a dashboard screen with a matching filter → no throw (useFilterParams reads it)", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "view",
+            label: "actions.view",
+            screen: "product-dashboard",
+            params: { map: { category: "name" } },
+          },
+        ],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "view",
-          label: "actions.view",
-          screen: "product-dashboard",
-          params: { map: { category: "name" } },
-        },
-      ],
-    });
-    r.queryHandler({
-      name: "count",
-      schema: z.object({}),
-      handler: async () => ({ total: 0 }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
     r.screen({
       id: "product-dashboard",
       type: "dashboard",
@@ -419,33 +383,21 @@ test("navigate with params targeting a dashboard screen with a matching filter �
 
 test("navigate with params targeting a record-bound dashboard without a filter → no throw (record.param is read from the URL)", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "view",
+            label: "actions.view",
+            screen: "product-dashboard",
+            params: { map: { productId: "name" } },
+          },
+        ],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "view",
-          label: "actions.view",
-          screen: "product-dashboard",
-          params: { map: { productId: "name" } },
-        },
-      ],
-    });
-    r.queryHandler({
-      name: "count",
-      schema: z.object({}),
-      handler: async () => ({ total: 0 }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
     r.screen({
       id: "product-dashboard",
       type: "dashboard",
@@ -466,33 +418,21 @@ test("navigate with params targeting a record-bound dashboard without a filter �
 
 test("navigate with params targeting a record-bound dashboard whose record.param is not extracted → Throw", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "view",
+            label: "actions.view",
+            screen: "product-dashboard",
+            params: { map: { other: "name" } },
+          },
+        ],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "view",
-          label: "actions.view",
-          screen: "product-dashboard",
-          params: { map: { other: "name" } },
-        },
-      ],
-    });
-    r.queryHandler({
-      name: "count",
-      schema: z.object({}),
-      handler: async () => ({ total: 0 }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
     r.screen({
       id: "product-dashboard",
       type: "dashboard",
@@ -515,33 +455,21 @@ test("navigate with params targeting a record-bound dashboard whose record.param
 
 test("navigate with params targeting a dashboard screen whose filter id doesn't match any extracted key → Throw", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "view",
+            label: "actions.view",
+            screen: "product-dashboard",
+            params: { map: { productName: "name" } },
+          },
+        ],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "view",
-          label: "actions.view",
-          screen: "product-dashboard",
-          params: { map: { productName: "name" } },
-        },
-      ],
-    });
-    r.queryHandler({
-      name: "count",
-      schema: z.object({}),
-      handler: async () => ({ total: 0 }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("count", { result: { total: 0 } }));
     r.screen({
       id: "product-dashboard",
       type: "dashboard",
@@ -569,66 +497,42 @@ test("navigate with params targeting a dashboard screen whose filter id doesn't 
 
 test("navigate with params targeting a cross-entity entityList screen → no throw (list screens read URL search params for filter-prefill)", () => {
   const feature = defineFeature("housing", (r) => {
-    r.entity(
-      createEntity({
-        name: "unit",
-        fields: { id: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("unit", ["id"]));
+    r.entity(textEntity("contract", ["unitId"]));
+    r.screen(
+      listScreen("unit-list", "unit", ["id"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "view-contracts",
+            label: "actions.viewContracts",
+            screen: "contract-list",
+            params: { map: { "housing:contract-list.f.unitId": "id" } },
+          },
+        ],
       }),
     );
-    r.entity(
-      createEntity({
-        name: "contract",
-        fields: { unitId: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-    r.screen({
-      id: "unit-list",
-      type: "entityList",
-      entity: "unit",
-      columns: ["id"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "view-contracts",
-          label: "actions.viewContracts",
-          screen: "contract-list",
-          params: { map: { "housing:contract-list.f.unitId": "id" } },
-        },
-      ],
-    });
-    r.screen({
-      id: "contract-list",
-      type: "entityList",
-      entity: "contract",
-      columns: ["unitId"],
-    });
+    r.screen(listScreen("contract-list", "contract", ["unitId"]));
   });
   expect(() => validateBoot([feature])).not.toThrow();
 });
 
 test("navigate with params targeting a custom screen → no throw (author owns the component, may read searchParams itself)", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "view",
+            label: "actions.view",
+            screen: "product-dashboard",
+            params: { pick: ["name"] },
+          },
+        ],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "view",
-          label: "actions.view",
-          screen: "product-dashboard",
-          params: { pick: ["name"] },
-        },
-      ],
-    });
     r.screen({
       id: "product-dashboard",
       type: "custom",
@@ -643,33 +547,21 @@ test("navigate with params targeting a same-entity entityEdit screen → Throw (
   // runNavigate() auto-fills row["id"], landing in EntityEditUpdateBody,
   // which never reads searchParams. Params would silently no-op.
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "open",
+            label: "actions.open",
+            screen: "product-edit",
+            params: { pick: ["name"] },
+          },
+        ],
       }),
     );
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "open",
-          label: "actions.open",
-          screen: "product-edit",
-          params: { pick: ["name"] },
-        },
-      ],
-    });
-    r.screen({
-      id: "product-edit",
-      type: "entityEdit",
-      entity: "product",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-    });
+    r.screen(editScreen("product-edit", "product", ["name"]));
   });
   expect(() => validateBoot([feature])).toThrow(
     /resolves to UPDATE mode.*same entity "product" auto-fills row\["id"\]/,
@@ -678,40 +570,23 @@ test("navigate with params targeting a same-entity entityEdit screen → Throw (
 
 test("navigate with params + explicit entityId targeting an entityEdit screen → Throw (forced update mode)", () => {
   const feature = defineFeature("housing", (r) => {
-    r.entity(
-      createEntity({
-        name: "unit",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("unit", ["name"]));
+    r.entity(textEntity("contract", ["unitId"]));
+    r.screen(
+      listScreen("unit-list", "unit", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "edit-contract",
+            label: "actions.edit-contract",
+            screen: "contract-edit",
+            entityId: "name",
+            params: { pick: ["name"] },
+          },
+        ],
       }),
     );
-    r.entity(
-      createEntity({
-        name: "contract",
-        fields: { unitId: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-    r.screen({
-      id: "unit-list",
-      type: "entityList",
-      entity: "unit",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "edit-contract",
-          label: "actions.edit-contract",
-          screen: "contract-edit",
-          entityId: "name",
-          params: { pick: ["name"] },
-        },
-      ],
-    });
-    r.screen({
-      id: "contract-edit",
-      type: "entityEdit",
-      entity: "contract",
-      layout: { sections: [{ columns: 1, fields: ["unitId"] }] },
-    });
+    r.screen(editScreen("contract-edit", "contract", ["unitId"]));
   });
   expect(() => validateBoot([feature])).toThrow(
     /resolves to UPDATE mode \(explicit entityId "name"\)/,
@@ -723,12 +598,7 @@ test("navigate with params + explicit entityId targeting an entityEdit screen �
 test("projectionList rowAction: navigate with params to an entityEdit target + explicit entityId → Throw", () => {
   const feature = defineFeature("shop", (r) => {
     registerStubQueryHandler(r, "products");
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(textEntity("product", ["name"]));
     r.screen({
       id: "product-projection",
       type: "projectionList",
@@ -745,12 +615,7 @@ test("projectionList rowAction: navigate with params to an entityEdit target + e
         },
       ],
     });
-    r.screen({
-      id: "product-edit",
-      type: "entityEdit",
-      entity: "product",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-    });
+    r.screen(editScreen("product-edit", "product", ["name"]));
   });
   expect(() => validateBoot([feature])).toThrow(
     /\(projectionList\) rowAction "open".*resolves to UPDATE mode \(explicit entityId "name"\)/,
@@ -759,18 +624,8 @@ test("projectionList rowAction: navigate with params to an entityEdit target + e
 
 test("projectionList rowAction: navigate with params to an entityEdit-create target (no entityId) → no throw", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-    r.queryHandler({
-      name: "products",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.entity(textEntity("product", ["name"]));
+    r.queryHandler(stubQuery("products"));
     r.screen({
       id: "product-projection",
       type: "projectionList",
@@ -786,12 +641,7 @@ test("projectionList rowAction: navigate with params to an entityEdit-create tar
         },
       ],
     });
-    r.screen({
-      id: "product-edit",
-      type: "entityEdit",
-      entity: "product",
-      layout: { sections: [{ columns: 1, fields: ["name"] }] },
-    });
+    r.screen(editScreen("product-edit", "product", ["name"]));
   });
   expect(() => validateBoot([feature])).not.toThrow();
 });
@@ -802,72 +652,45 @@ test("navigate with params targeting a cross-entity entityEdit screen (no explic
   // renderer's same-entity row["id"] fallback does NOT fire, so this stays
   // in create mode and EntityEditCreateBody reads the params.
   const feature = defineFeature("housing", (r) => {
-    r.entity(
-      createEntity({
-        name: "unit",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("unit", ["name"]));
+    r.entity(textEntity("contract", ["unitId"]));
+    r.screen(
+      listScreen("unit-list", "unit", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "create-contract",
+            label: "actions.create-contract",
+            screen: "contract-edit",
+            params: { map: { unitId: "name" } },
+          },
+        ],
       }),
     );
-    r.entity(
-      createEntity({
-        name: "contract",
-        fields: { unitId: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
-    r.screen({
-      id: "unit-list",
-      type: "entityList",
-      entity: "unit",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "create-contract",
-          label: "actions.create-contract",
-          screen: "contract-edit",
-          params: { map: { unitId: "name" } },
-        },
-      ],
-    });
-    r.screen({
-      id: "contract-edit",
-      type: "entityEdit",
-      entity: "contract",
-      layout: { sections: [{ columns: 1, fields: ["unitId"] }] },
-    });
+    r.screen(editScreen("contract-edit", "contract", ["unitId"]));
   });
   expect(() => validateBoot([feature])).not.toThrow();
 });
 
 test("navigate with params targeting an actionForm screen → no throw", () => {
   const feature = defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "product",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+    r.entity(textEntity("product", ["name"]));
+    r.writeHandler(
+      stubWrite("create", { schema: z.object({ name: z.string() }), data: { id: "1" } }),
+    );
+    r.screen(
+      listScreen("product-list", "product", ["name"], {
+        rowActions: [
+          {
+            kind: "navigate",
+            id: "open-form",
+            label: "actions.form",
+            screen: "product-form",
+            params: { pick: ["name"] },
+          },
+        ],
       }),
     );
-    r.writeHandler({
-      name: "create",
-      schema: z.object({ name: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: { id: "1" } }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    r.screen({
-      id: "product-list",
-      type: "entityList",
-      entity: "product",
-      columns: ["name"],
-      rowActions: [
-        {
-          kind: "navigate",
-          id: "open-form",
-          label: "actions.form",
-          screen: "product-form",
-          params: { pick: ["name"] },
-        },
-      ],
-    });
     r.screen({
       id: "product-form",
       type: "actionForm",

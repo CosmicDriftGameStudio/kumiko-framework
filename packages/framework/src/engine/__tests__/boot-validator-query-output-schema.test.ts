@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   DashboardScreenDefinition,
   RecordHeaderSubtitlePart,
 } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { definePagedQueryHandler, defineQueryHandler } from "../define-handler.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 const rowSchema = z.object({ id: z.string(), name: z.string() });
 const pagedSchema = z.object({ rows: z.array(rowSchema), nextCursor: z.string().nullable() });
@@ -131,12 +125,7 @@ describe("validateBoot query output schema column refs", () => {
 
   test("projectionList without a declared outputSchema skips the column check entirely", () => {
     const feature = defineFeature("catalog", (r) => {
-      r.queryHandler({
-        name: "items:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("items:list"));
       r.screen({
         id: "items",
         type: "projectionList",
@@ -421,18 +410,8 @@ describe("validateBoot query output schema column refs", () => {
       readonly subtitleHref?: string;
     }) {
       return defineFeature("app", (r) => {
-        r.entity(
-          createEntity({
-            name: "unit",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.queryHandler({
-          name: "unit:detail",
-          schema: z.object({}),
-          handler: async () => ({ id: "1" }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.entity(textEntity("unit", ["name"]));
+        r.queryHandler(stubQuery("unit:detail", { result: { id: "1" } }));
         r.screen({
           id: "unit-detail",
           type: "projectionDetail",

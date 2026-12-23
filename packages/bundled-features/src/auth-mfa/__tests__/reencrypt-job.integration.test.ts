@@ -11,9 +11,8 @@
 //      UPDATE on the projection table — this test is the regression guard
 //      for that specific design choice.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-
 import {
   asRawClient,
   configureEntityFieldEncryption,
@@ -26,31 +25,22 @@ import {
   createEnvMasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { createMutableMasterKeyProvider } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+  createMutableMasterKeyProvider,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaReencryptJob } from "../handlers/reencrypt.job.ts";
-import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
+import { userMfaTable } from "../schema/user-mfa.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
 
 const SETUP_TOKEN_SECRET = "test-setup-token-secret-do-not-use-in-prod";
 const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 
-let stack: TestStack;
 const v1Key = randomBytes(32).toString("base64");
 const v2Key = randomBytes(32).toString("base64");
 const mutableProvider = createMutableMasterKeyProvider(
@@ -62,15 +52,14 @@ const mutableProvider = createMutableMasterKeyProvider(
   }),
 );
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const cipher = createEnvelopeCipher(mutableProvider, {});
   configureEntityFieldEncryption(cipher);
   const resolver = createConfigResolver({ cipher });
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthMfaFeature({
         setupTokenSecret: SETUP_TOKEN_SECRET,
         issuer: "Kumiko Test",
@@ -79,15 +68,7 @@ beforeAll(async () => {
     ],
     masterKeyProvider: mutableProvider,
     extraContext: { configResolver: resolver, configEncryption: cipher },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 type RawUserMfaRow = {

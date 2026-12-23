@@ -11,10 +11,10 @@ import {
   AppFeaturesProvider,
   DispatcherProvider,
   type FeatureSchema,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { cleanup, createMockDispatcher, render, screen } from "../../web/__tests__/test-utils.tsx";
 import { mockNativeStack } from "../test-setup/native-stack-fake.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
@@ -90,16 +90,11 @@ function renderList(listScreen: ProjectionListScreenDefinition | EntityListScree
   const schema = schemaWith(listScreen);
   const navigations: unknown[] = [];
   const drawnPages: string[] = [];
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       navigations.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   render(
     <LocaleProvider resolver={createStaticLocaleResolver()}>
       <PrimitivesProvider value={createNativePrimitives()}>

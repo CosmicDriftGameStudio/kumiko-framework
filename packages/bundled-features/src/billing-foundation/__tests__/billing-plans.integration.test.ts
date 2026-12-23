@@ -17,21 +17,13 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { subscriptionAggregateId } from "../aggregate-id.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import { subscriptionsProjectionTable } from "../projection.ts";
@@ -193,17 +185,12 @@ let stack: TestStack;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createBillingFoundationFeature({ baseUrl: "https://app.example.com", catalog: catalog() }),
       mockPlanProviderFeature,
       mockOtherProviderFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 });
 
@@ -798,7 +785,6 @@ describe("create-checkout-session — redirect + price hardening", () => {
 // =============================================================================
 
 describe("roles — view-only access without purchase rights", () => {
-  let roleStack: TestStack;
   const contactCard = {
     labelKey: "plan.enterprise.label",
     benefits: [{ labelKey: "plan.enterprise.benefit", params: { seats: 50 } }],
@@ -806,31 +792,20 @@ describe("roles — view-only access without purchase rights", () => {
     href: "mailto:sales@example.com",
   };
 
-  beforeAll(async () => {
-    roleStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createBillingFoundationFeature({
-          baseUrl: "https://app.example.com",
-          catalog: catalog({
-            viewRoles: ["TenantAdmin", "SystemAdmin", "Member"],
-            contact: contactCard,
-            priceNoteKey: "plan.priceNote",
-          }),
+  const roleStack = setupTestStackForSuite(() => ({
+    features: [
+      ...tenantLifecycleFeatures(),
+      createBillingFoundationFeature({
+        baseUrl: "https://app.example.com",
+        catalog: catalog({
+          viewRoles: ["TenantAdmin", "SystemAdmin", "Member"],
+          contact: contactCard,
+          priceNoteKey: "plan.priceNote",
         }),
-        mockPlanProviderFeature,
-      ],
-    });
-    await unsafeCreateEntityTable(roleStack.db, tenantEntity);
-    await unsafeCreateEntityTable(roleStack.db, tenantComplianceProfileEntity);
-  });
-
-  afterAll(async () => {
-    await roleStack.cleanup();
-  });
+      }),
+      mockPlanProviderFeature,
+    ],
+  }));
 
   test("a Member (view-only) sees canPurchase:false and unavailable actions", async () => {
     const member = createTestUser({ id: 7020, tenantId: testTenantId(7020), roles: ["Member"] });
@@ -874,16 +849,13 @@ describe("roles — view-only access without purchase rights", () => {
 
 describe("stale-incomplete subscription — injected clock", () => {
   let clock: () => Temporal.Instant;
-  let clockStack: TestStack;
 
-  beforeAll(async () => {
+  const clockStack = setupTestStackForSuite(() => {
     clock = () => Temporal.Now.instant();
-    clockStack = await setupTestStack({
+
+    return {
       features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
           baseUrl: "https://app.example.com",
           catalog: catalog(),
@@ -891,13 +863,7 @@ describe("stale-incomplete subscription — injected clock", () => {
         }),
         mockPlanProviderFeature,
       ],
-    });
-    await unsafeCreateEntityTable(clockStack.db, tenantEntity);
-    await unsafeCreateEntityTable(clockStack.db, tenantComplianceProfileEntity);
-  });
-
-  afterAll(async () => {
-    await clockStack.cleanup();
+    };
   });
 
   beforeEach(() => {
@@ -983,29 +949,16 @@ describe("create-portal-session — returnUrl computation", () => {
   });
 
   describe("with catalog.returnPath configured", () => {
-    let returnPathStack: TestStack;
-
-    beforeAll(async () => {
-      returnPathStack = await setupTestStack({
-        features: [
-          createConfigFeature(),
-          createTenantFeature(),
-          createComplianceProfilesFeature(),
-          createTenantLifecycleFeature(),
-          createBillingFoundationFeature({
-            baseUrl: "https://app.example.com",
-            catalog: catalog({ returnPath: "/billing/portal-return" }),
-          }),
-          mockPlanProviderFeature,
-        ],
-      });
-      await unsafeCreateEntityTable(returnPathStack.db, tenantEntity);
-      await unsafeCreateEntityTable(returnPathStack.db, tenantComplianceProfileEntity);
-    });
-
-    afterAll(async () => {
-      await returnPathStack.cleanup();
-    });
+    const returnPathStack = setupTestStackForSuite(() => ({
+      features: [
+        ...tenantLifecycleFeatures(),
+        createBillingFoundationFeature({
+          baseUrl: "https://app.example.com",
+          catalog: catalog({ returnPath: "/billing/portal-return" }),
+        }),
+        mockPlanProviderFeature,
+      ],
+    }));
 
     test("returnUrl is baseUrl + returnPath", async () => {
       const admin = adminFor(7029);
@@ -1027,29 +980,16 @@ describe("create-portal-session — returnUrl computation", () => {
 // =============================================================================
 
 describe("create-portal-session — catalog.purchaseRoles", () => {
-  let purchaseRoleStack: TestStack;
-
-  beforeAll(async () => {
-    purchaseRoleStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createBillingFoundationFeature({
-          baseUrl: "https://app.example.com",
-          catalog: catalog({ purchaseRoles: ["Admin"] }),
-        }),
-        mockPlanProviderFeature,
-      ],
-    });
-    await unsafeCreateEntityTable(purchaseRoleStack.db, tenantEntity);
-    await unsafeCreateEntityTable(purchaseRoleStack.db, tenantComplianceProfileEntity);
-  });
-
-  afterAll(async () => {
-    await purchaseRoleStack.cleanup();
-  });
+  const purchaseRoleStack = setupTestStackForSuite(() => ({
+    features: [
+      ...tenantLifecycleFeatures(),
+      createBillingFoundationFeature({
+        baseUrl: "https://app.example.com",
+        catalog: catalog({ purchaseRoles: ["Admin"] }),
+      }),
+      mockPlanProviderFeature,
+    ],
+  }));
 
   test("a user with only the configured purchase-role gets 200", async () => {
     const tenantId = testTenantId(7030);
@@ -1084,31 +1024,19 @@ describe("create-portal-session — catalog.purchaseRoles", () => {
 // =============================================================================
 
 describe("no subscription-provider mounted at all", () => {
-  let noProviderStack: TestStack;
   // Unnamed provider: nothing to resolve, so billing is simply not live yet.
   const { providerName: _providerName, ...unnamedProviderCatalog } = catalog();
 
-  beforeAll(async () => {
-    noProviderStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createBillingFoundationFeature({
-          baseUrl: "https://app.example.com",
-          catalog: unnamedProviderCatalog,
-        }),
-        // Deliberately no provider plugin mounted.
-      ],
-    });
-    await unsafeCreateEntityTable(noProviderStack.db, tenantEntity);
-    await unsafeCreateEntityTable(noProviderStack.db, tenantComplianceProfileEntity);
-  });
-
-  afterAll(async () => {
-    await noProviderStack.cleanup();
-  });
+  const noProviderStack = setupTestStackForSuite(() => ({
+    features: [
+      ...tenantLifecycleFeatures(),
+      createBillingFoundationFeature({
+        baseUrl: "https://app.example.com",
+        catalog: unnamedProviderCatalog,
+      }),
+      // Deliberately no provider plugin mounted.
+    ],
+  }));
 
   test("billing-plans: enabled:false, every plan unavailable", async () => {
     const admin = adminFor(7032);
@@ -1134,28 +1062,15 @@ describe("no subscription-provider mounted at all", () => {
 });
 
 describe("catalog.providerName names a provider that is not registered", () => {
-  let typoStack: TestStack;
-
-  beforeAll(async () => {
-    typoStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
-        createBillingFoundationFeature({
-          baseUrl: "https://app.example.com",
-          catalog: catalog({ providerName: "typo-provider" }),
-        }),
-      ],
-    });
-    await unsafeCreateEntityTable(typoStack.db, tenantEntity);
-    await unsafeCreateEntityTable(typoStack.db, tenantComplianceProfileEntity);
-  });
-
-  afterAll(async () => {
-    await typoStack.cleanup();
-  });
+  const typoStack = setupTestStackForSuite(() => ({
+    features: [
+      ...tenantLifecycleFeatures(),
+      createBillingFoundationFeature({
+        baseUrl: "https://app.example.com",
+        catalog: catalog({ providerName: "typo-provider" }),
+      }),
+    ],
+  }));
 
   test("billing-plans fails unconfigured instead of rendering disabled", async () => {
     const error = await typoStack.http.queryErr(
@@ -1223,10 +1138,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
   ): Promise<TestStack> {
     const built = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
           baseUrl: "https://app.example.com",
           catalog: catalog({ providerName, ...catalogExtras }),
@@ -1235,8 +1147,6 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
         extrasProviderFeature(providerName, capabilities),
       ],
     });
-    await unsafeCreateEntityTable(built.db, tenantEntity);
-    await unsafeCreateEntityTable(built.db, tenantComplianceProfileEntity);
     return built;
   }
 
@@ -1328,10 +1238,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
     const twoProviders = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createTenantFeature(),
-        createComplianceProfilesFeature(),
-        createTenantLifecycleFeature(),
+        ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
           baseUrl: "https://app.example.com",
           catalog: catalog({
@@ -1349,8 +1256,6 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
       ],
     });
     try {
-      await unsafeCreateEntityTable(twoProviders.db, tenantEntity);
-      await unsafeCreateEntityTable(twoProviders.db, tenantComplianceProfileEntity);
       const res = await twoProviders.http.write(
         "billing-foundation:write:create-checkout-session",
         {

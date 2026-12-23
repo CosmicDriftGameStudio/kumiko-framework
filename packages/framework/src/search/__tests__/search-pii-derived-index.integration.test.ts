@@ -1,13 +1,11 @@
 // Subject-annotated searchable fields: ciphertext in events,
 // plaintext in derived search index, purged on subject erase.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -79,19 +77,10 @@ const ghostSearchFeature = defineFeature("search-pii-ghost", (r) => {
   r.entity(ghostSearchEntity);
 });
 
-let stack: TestStack;
 let kms: InMemoryKmsAdapter;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [contactFeature, slipFeature] });
-  await unsafeCreateEntityTable(stack.db, contactEntity, "contact");
-  await unsafeCreateEntityTable(stack.db, slipEntity, "slip");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [contactFeature, slipFeature] }));
 
 beforeEach(() => {
   kms = new InMemoryKmsAdapter();

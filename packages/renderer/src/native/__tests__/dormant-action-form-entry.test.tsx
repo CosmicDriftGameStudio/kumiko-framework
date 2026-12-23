@@ -5,12 +5,12 @@ import {
   AppFeaturesProvider,
   DispatcherProvider,
   type FeatureSchema,
-  type NavApi,
   NavProvider,
   type NavRoute,
   PrimitivesProvider,
   UserRolesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { cleanup, createMockDispatcher, render, screen } from "../../web/__tests__/test-utils.tsx";
 import type { ScreenParams } from "../navigation.tsx";
 import { mockNativeStack } from "../test-setup/native-stack-fake.ts";
@@ -48,14 +48,7 @@ const schema: FeatureSchema = {
   screens: [dormantUploadScreen],
 };
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 async function routeAfterNavigatingTo(target: string): Promise<NavRoute> {
   const executed: NavRoute[] = [];

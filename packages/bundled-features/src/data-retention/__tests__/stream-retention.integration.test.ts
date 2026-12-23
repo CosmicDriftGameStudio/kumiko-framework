@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -10,8 +10,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { ConsumerLagError } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createDataRetentionFeature } from "../feature.ts";
 import { runStreamRetention } from "../run-stream-retention.ts";
 
@@ -50,15 +49,9 @@ const previewTable = buildEntityTable(previewEntity);
 const keptTable = buildEntityTable(keptEntity);
 const admin = TestUsers.admin;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createDataRetentionFeature(), srFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createDataRetentionFeature(), srFeature],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [eventsTable, previewTable, keptTable]);

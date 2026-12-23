@@ -4,6 +4,7 @@ import { buildAppSchema, findNonJsonSafePath } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
+import { listScreen } from "./boot-fixtures.ts";
 
 describe("buildAppSchema — named list filters", () => {
   test("function-valued namedFilters never reach the client schema", () => {
@@ -41,13 +42,7 @@ describe("buildAppSchema — named filter roles on entityList screens", () => {
           },
         }),
       );
-      r.screen({
-        id: "ticket-list",
-        type: "entityList",
-        entity: "ticket",
-        columns: ["status"],
-        namedFilters: refs,
-      });
+      r.screen(listScreen("ticket-list", "ticket", ["status"], { namedFilters: refs }));
     });
 
   function projectedRefs(refs: Parameters<typeof ticketFeature>[0]) {

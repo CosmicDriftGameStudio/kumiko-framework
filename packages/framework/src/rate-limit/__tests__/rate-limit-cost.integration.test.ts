@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
@@ -37,19 +37,12 @@ const bulkFeature = defineFeature("rl-cost", (r) => {
   }
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 const items = (count: number): { items: string[] } => ({
   items: Array.from({ length: count }, (_, index) => `item-${index}`),
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [bulkFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [bulkFeature] }));
 
 beforeEach(async () => {
   await stack.redis.flushNamespace();

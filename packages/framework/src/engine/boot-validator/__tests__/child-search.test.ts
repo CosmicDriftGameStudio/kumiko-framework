@@ -2,16 +2,13 @@
 // field of the target and the target needs something a search term can match.
 
 import { describe, expect, test } from "bun:test";
+import { textEntity } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createReferenceField, createTextField } from "../../factories.ts";
 import type { FeatureDefinition } from "../../types/index.ts";
 import { validateChildSearchRelations } from "../child-search.ts";
 
-const ticketEntity = createEntity({
-  name: "ticket",
-  table: "read_tickets",
-  fields: { subject: createTextField({ personal: false, reason: "test_fixture" }) },
-});
+const ticketEntity = textEntity("ticket", ["subject"], "read_tickets");
 
 function replyEntity(searchable: boolean) {
   return createEntity({

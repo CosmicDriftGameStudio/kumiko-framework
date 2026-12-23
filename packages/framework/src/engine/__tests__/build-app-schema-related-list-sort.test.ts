@@ -11,23 +11,20 @@ import {
 } from "../factories.ts";
 import { createRegistry } from "../registry.ts";
 import type { ScreenDefinition } from "../types/screen.ts";
+import { listScreen, stubQuery, textEntity } from "./boot-fixtures.ts";
 
 const openToAll = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
 function servedSection(querySchema: z.ZodType): EditRelatedListSection | undefined {
   const feature = defineFeature("ledger", (r) => {
-    r.queryHandler({
-      name: "booking:list",
-      schema: querySchema,
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: openToAll,
-    });
-    r.queryHandler({
-      name: "account:detail",
-      schema: z.object({ id: z.string() }),
-      handler: async () => ({}),
-      access: openToAll,
-    });
+    r.queryHandler(stubQuery("booking:list", { schema: querySchema, access: openToAll }));
+    r.queryHandler(
+      stubQuery("account:detail", {
+        schema: z.object({ id: z.string() }),
+        access: openToAll,
+        result: {},
+      }),
+    );
     r.screen({
       id: "account-detail",
       type: "projectionDetail",
@@ -132,13 +129,7 @@ describe("relatedList serverSortFields", () => {
 
   test("an open sort is not trusted for a reference column the section's entity cannot sort by label", () => {
     const feature = defineFeature("ledger", (r) => {
-      r.entity(
-        createEntity({
-          name: "account",
-          table: "accounts",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("account", ["name"], "accounts"));
       r.entity(
         createEntity({
           name: "booking",
@@ -153,28 +144,26 @@ describe("relatedList serverSortFields", () => {
           },
         }),
       );
-      r.queryHandler({
-        name: "booking:by-account",
-        schema: z.object({ sort: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: openToAll,
-      });
-      r.screen({
-        id: "account-list",
-        type: "entityList",
-        entity: "account",
-        columns: ["id"],
-        expandableRow: {
-          kind: "relatedList",
-          title: "Bookings",
-          query: "ledger:query:booking:by-account",
-          entity: "booking",
-          columns: [
-            { field: "amount", sortable: true },
-            { field: "accountId", sortable: true },
-          ],
-        },
-      });
+      r.queryHandler(
+        stubQuery("booking:by-account", {
+          schema: z.object({ sort: z.string().optional() }),
+          access: openToAll,
+        }),
+      );
+      r.screen(
+        listScreen("account-list", "account", ["id"], {
+          expandableRow: {
+            kind: "relatedList",
+            title: "Bookings",
+            query: "ledger:query:booking:by-account",
+            entity: "booking",
+            columns: [
+              { field: "amount", sortable: true },
+              { field: "accountId", sortable: true },
+            ],
+          },
+        }),
+      );
     });
     const screen = buildAppSchema(createRegistry([feature])).features[0]?.screens.find(
       (s: ScreenDefinition) => s.id === "account-list",
@@ -185,31 +174,23 @@ describe("relatedList serverSortFields", () => {
 
   test("an entityList expandableRow gets the same derivation", () => {
     const feature = defineFeature("ledger", (r) => {
-      r.entity(
-        createEntity({
-          name: "account",
-          table: "accounts",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("account", ["name"], "accounts"));
+      r.queryHandler(
+        stubQuery("booking:list", {
+          schema: z.object({ sort: z.string().optional() }),
+          access: openToAll,
         }),
       );
-      r.queryHandler({
-        name: "booking:list",
-        schema: z.object({ sort: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: openToAll,
-      });
-      r.screen({
-        id: "account-list",
-        type: "entityList",
-        entity: "account",
-        columns: ["id"],
-        expandableRow: {
-          kind: "relatedList",
-          title: "Bookings",
-          query: "ledger:query:booking:list",
-          columns: [{ field: "amount", sortable: true }],
-        },
-      });
+      r.screen(
+        listScreen("account-list", "account", ["id"], {
+          expandableRow: {
+            kind: "relatedList",
+            title: "Bookings",
+            query: "ledger:query:booking:list",
+            columns: [{ field: "amount", sortable: true }],
+          },
+        }),
+      );
     });
     const screen = buildAppSchema(createRegistry([feature])).features[0]?.screens.find(
       (s: ScreenDefinition) => s.id === "account-list",

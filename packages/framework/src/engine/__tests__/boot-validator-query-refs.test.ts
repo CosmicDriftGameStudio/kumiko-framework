@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubQuery, validateBoot } from "./boot-fixtures.ts";
 
 // a screen's `query` (or a relatedList/dashboard-panel query) must
 // resolve to a query-handler actually registered via r.queryHandler(...) —
@@ -35,12 +29,7 @@ describe("validateBoot — query QN refs", () => {
   // actually reachable.
   test("projectionDetail relatedList section with a dead query QN throws (b)", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
       r.screen({
         id: "rent-detail",
         type: "projectionDetail",
@@ -98,12 +87,7 @@ describe("validateBoot — query QN refs", () => {
 
   test("dashboard filter optionsQuery with a dead query QN throws", () => {
     const feature = defineFeature("demo", (r) => {
-      r.queryHandler({
-        name: "open-count",
-        schema: z.object({}),
-        handler: async () => ({ value: "0" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("open-count", { result: { value: "0" } }));
       r.screen({
         id: "overview",
         type: "dashboard",
@@ -137,12 +121,7 @@ describe("validateBoot — query QN refs", () => {
 
   test("a screen referencing a query registered by a different mounted feature does not throw (d)", () => {
     const provider = defineFeature("catalog", (r) => {
-      r.queryHandler({
-        name: "items:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("items:list"));
     });
     const consumer = defineFeature("storefront", (r) => {
       r.screen({

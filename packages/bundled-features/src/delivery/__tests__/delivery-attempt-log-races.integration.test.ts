@@ -28,7 +28,6 @@ import {
   resetPiiSubjectKmsForTests,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { runStreamRetention } from "../../data-retention/run-stream-retention.ts";
 import { ATTEMPT_STREAM_LOCK_NAMESPACE, appendAttemptEvent } from "../attempt-log.ts";
 import {
@@ -38,12 +37,7 @@ import {
   DeliveryQueries,
 } from "../constants.ts";
 import { recordWithdrawal, wasWithdrawn } from "../delivery-withdrawal.ts";
-import {
-  deliveryAttemptsTable,
-  deliveryHoldEntity,
-  deliveryHoldsTable,
-  deliveryWithdrawalsTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable, deliveryHoldEntity, deliveryHoldsTable } from "../tables.ts";
 import {
   type FeedbackHarness,
   NOTICE,
@@ -66,7 +60,6 @@ let counter = 0;
 beforeAll(async () => {
   configurePiiSubjectKms(new InMemoryKmsAdapter());
   harness = await setupFeedbackHarness();
-  await unsafePushTables(harness.stack.db, { deliveryWithdrawalsTable });
 });
 afterAll(async () => {
   await harness.stack.cleanup();

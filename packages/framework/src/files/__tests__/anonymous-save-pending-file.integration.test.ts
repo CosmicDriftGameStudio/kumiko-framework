@@ -1,12 +1,8 @@
 // Every anonymous visitor shares one user id, so a save naming another visitor's pending upload
 // by its bare id must be rejected; only the claim handle (anonymous-upload-claim test) binds it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -50,18 +46,11 @@ const openFormFeature = defineFeature("open-form", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createFilesFeature(), openFormFeature],
-    files: { storageProvider: createInMemoryFileProvider() },
-    anonymousAccess: { defaultTenantId: testTenantId(1) },
-  });
-  await unsafeCreateEntityTable(stack.db, submissionEntity);
-});
-
-afterAll(() => stack.cleanup());
+const stack = setupTestStackForSuite(() => ({
+  features: [createFilesFeature(), openFormFeature],
+  files: { storageProvider: createInMemoryFileProvider() },
+  anonymousAccess: { defaultTenantId: testTenantId(1) },
+}));
 
 describe("a save by an anonymous visitor naming a pending upload", () => {
   test("rejects another visitor's pending upload named by its bare id", async () => {

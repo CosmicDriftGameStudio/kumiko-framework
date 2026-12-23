@@ -1,40 +1,19 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { eventsTable } from "../../../event-store/index.ts";
 import { TestUsers } from "../../../seeding/seed-users.ts";
-import {
-  CREATE_CUSTOMER,
-  CREATE_ITEM,
-  customerEntity,
-  exportFeature,
-  itemEntity,
-  LIST_SCREEN,
-} from "./export-xlsx-fixture.ts";
+import { CREATE_CUSTOMER, CREATE_ITEM, exportFeature, LIST_SCREEN } from "./export-xlsx-fixture.ts";
 import { readXlsx } from "./read-xlsx.ts";
 
 const MISSING_CUSTOMER = "00000000-0000-4000-8000-0000000000aa";
 
 describe("POST /api/export/xlsx: reference labels and time zones", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
 
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [exportFeature],
-      authConfig: { membershipQuery: "xl:query:nonexistent" },
-    });
-    await unsafeCreateEntityTable(stack.db, customerEntity);
-    await unsafeCreateEntityTable(stack.db, itemEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({
+    features: [exportFeature],
+    authConfig: { membershipQuery: "xl:query:nonexistent" },
+  }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "xl_items", "xl_customers"]);

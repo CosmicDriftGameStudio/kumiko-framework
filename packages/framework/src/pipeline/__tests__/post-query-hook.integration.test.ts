@@ -6,8 +6,8 @@
 //
 // Uses real HTTP calls through setupTestStack rather than createTestDispatcher.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { PostQueryHookFn } from "@cosmicdrift/kumiko-types/hooks";
 import * as z from "zod";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
@@ -112,19 +112,12 @@ const singleObjectFeature = defineFeature("singleobjtest", (r) => {
 
 // --- Test stack ---
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [postQueryFeature, singleObjectFeature],
-    systemHooks: [],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [postQueryFeature, singleObjectFeature],
+  systemHooks: [],
+}));
 
 // --- Tests ---
 

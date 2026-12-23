@@ -6,12 +6,11 @@ import {
   type FeatureSchema,
   kumikoDefaultTranslations,
   LocaleProvider,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   translationsByLocaleFromKeys,
 } from "@cosmicdrift/kumiko-renderer";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, WorkspaceShell } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { HANDBOOK_KNOWLEDGE_CATALOG_QUERY, HandbookKnowledgeScreens } from "../constants.ts";
@@ -100,16 +99,12 @@ type NavCall = { readonly target: unknown; readonly options: unknown };
 
 function mountAt(screenId: string, reportScreen?: string): NavCall[] {
   const calls: NavCall[] = [];
-  const nav: NavApi = {
+  const nav = createStubNav({
     route: { workspaceId: "work", screenId },
     navigate: (target, options) => {
       calls.push({ target, options });
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   const dispatcher = createMockDispatcher({
     query: async (type) =>
       type === HANDBOOK_KNOWLEDGE_CATALOG_QUERY

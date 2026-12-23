@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { editScreen, stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
 // `singleton: true` marks a projectionDetail screen whose query
 // determines the shown row from the caller's context (session), not a row
@@ -20,12 +13,7 @@ function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
 describe("validateBoot — projectionDetail singleton", () => {
   test("singleton + idParam throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "me",
-        schema: z.object({}),
-        handler: async () => ({ id: "u1" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("me", { result: { id: "u1" } }));
       r.screen({
         id: "profile",
         type: "projectionDetail",
@@ -42,18 +30,8 @@ describe("validateBoot — projectionDetail singleton", () => {
 
   test("singleton + detailFor throws", () => {
     const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "me",
-        schema: z.object({}),
-        handler: async () => ({ id: "u1" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.entity(textEntity("user", ["name"]));
+      r.queryHandler(stubQuery("me", { result: { id: "u1" } }));
       r.screen({
         id: "profile",
         type: "projectionDetail",
@@ -62,12 +40,7 @@ describe("validateBoot — projectionDetail singleton", () => {
         detailFor: "user",
         layout: { sections: [{ title: "s", fields: ["id"] }] },
       });
-      r.screen({
-        id: "user-edit",
-        type: "entityEdit",
-        entity: "user",
-        layout: { sections: [{ columns: 1, fields: ["name"] }] },
-      });
+      r.screen(editScreen("user-edit", "user", ["name"]));
     });
     expect(() => validateBoot([feature])).toThrow(
       /Screen "profile" \(projectionDetail\) sets both singleton: true and detailFor/,
@@ -76,12 +49,7 @@ describe("validateBoot — projectionDetail singleton", () => {
 
   test("singleton without idParam/detailFor boots cleanly", () => {
     const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "me",
-        schema: z.object({}),
-        handler: async () => ({ id: "u1" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("me", { result: { id: "u1" } }));
       r.screen({
         id: "profile",
         type: "projectionDetail",

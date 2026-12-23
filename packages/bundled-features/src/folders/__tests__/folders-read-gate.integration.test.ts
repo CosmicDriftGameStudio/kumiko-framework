@@ -4,7 +4,7 @@
 // unlike tags/notes, folders had no `ownership` option at all, so there was no
 // opt-in lever either. The gate below is default-on.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient, buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -13,13 +13,8 @@ import {
   type EntityDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { folderAssignmentEntity, folderEntity } from "../entity.ts";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { folderAssignmentEntity } from "../entity.ts";
 import { createFoldersFeature } from "../feature.ts";
 import { FoldersHandlers, FoldersQueries } from "../web/constants.ts";
 
@@ -75,23 +70,19 @@ const ORPHAN_HOST_ID = "e0000000-0000-4000-8000-0000000000ff";
 type AssignmentRow = { id: string; folderId: string; entityType: string; entityId: string };
 type Page = { rows: readonly AssignmentRow[]; nextCursor: string | null; total?: number };
 
-let stack: TestStack;
 let folderId: string;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createFoldersFeature({
-        parents: ["project"],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      }),
-      hostFixturesFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, projectEntity);
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createFoldersFeature({
+      parents: ["project"],
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    }),
+    hostFixturesFeature,
+  ],
+}));
 
+beforeAll(async () => {
   const projectTable = buildEntityTable(projectEntity);
   await seedRowViaEventStore(stack.db, projectTable, {
     id: PROJECT_A,
@@ -121,10 +112,6 @@ beforeAll(async () => {
     { folderId, entityType: "project", entityId: PROJECT_B },
     userB,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function listAssignments(payload: Record<string, unknown>, user: TestUser): Promise<Page> {

@@ -1,19 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import * as z from "zod";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
+import { listScreen, stubWrite, textEntity } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
 
 describe("validateBoot — action wiring (no function values)", () => {
   test("rowAction writeHandler payload as function → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-list",
         type: "entityList",
@@ -30,12 +25,7 @@ describe("validateBoot — action wiring (no function values)", () => {
           },
         ],
       });
-      r.writeHandler({
-        name: "sync",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
     });
     expect(() => validateBoot([feature])).toThrow(/rowAction "sync" payload is a function/);
   });
@@ -50,28 +40,21 @@ describe("validateBoot — action wiring (no function values)", () => {
           },
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        defaultSort: { field: "name", dir: "asc" },
-        rowActions: [
-          {
-            kind: "writeHandler",
-            id: "sync",
-            label: "actions.sync",
-            handler: "shop:write:sync",
-            payload: { pick: ["name"] },
-          },
-        ],
-      });
-      r.writeHandler({
-        name: "sync",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          defaultSort: { field: "name", dir: "asc" },
+          rowActions: [
+            {
+              kind: "writeHandler",
+              id: "sync",
+              label: "actions.sync",
+              handler: "shop:write:sync",
+              payload: { pick: ["name"] },
+            },
+          ],
+        }),
+      );
+      r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
       r.translations({
         keys: {
           "screen:product-list.title": { de: "Liste", en: "List" },
@@ -84,12 +67,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("rowAction navigate visible as function → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-list",
         type: "entityList",
@@ -121,23 +99,21 @@ describe("validateBoot — action wiring (no function values)", () => {
             },
           }),
         );
-        r.screen({
-          id: "product-list",
-          type: "entityList",
-          entity: "product",
-          columns: ["name"],
-          defaultSort: { field: "name", dir: "asc" },
-          rowActions: [
-            {
-              kind: "navigate",
-              id: "log",
-              label: "actions.log",
-              screen: "missing:screen:log",
-              filter: { field: "id", valueField: "id" },
-              ...(optional && { optional: true }),
-            },
-          ],
-        });
+        r.screen(
+          listScreen("product-list", "product", ["name"], {
+            defaultSort: { field: "name", dir: "asc" },
+            rowActions: [
+              {
+                kind: "navigate",
+                id: "log",
+                label: "actions.log",
+                screen: "missing:screen:log",
+                filter: { field: "id", valueField: "id" },
+                ...(optional && { optional: true }),
+              },
+            ],
+          }),
+        );
         r.translations({
           keys: {
             "screen:product-list.title": { de: "Liste", en: "List" },
@@ -160,27 +136,20 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("rowAction navigate filter naming an unknown row field → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "navigate",
+              id: "open",
+              label: "actions.open",
+              screen: "product-list",
+              filter: { field: "name", valueField: "nmae" },
+            },
+          ],
         }),
       );
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "navigate",
-            id: "open",
-            label: "actions.open",
-            screen: "product-list",
-            filter: { field: "name", valueField: "nmae" },
-          },
-        ],
-      });
     });
     expect(() => validateBoot([feature])).toThrow(
       /rowAction "open" filter references unknown field "nmae"/,
@@ -189,12 +158,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("toolbarAction writeHandler payload as function → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-list",
         type: "entityList",
@@ -211,12 +175,7 @@ describe("validateBoot — action wiring (no function values)", () => {
           },
         ],
       });
-      r.writeHandler({
-        name: "sync",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
     });
     expect(() => validateBoot([feature])).toThrow(/toolbarAction "sync" payload is a function/);
   });
@@ -326,19 +285,9 @@ describe("validateBoot — action wiring (no function values)", () => {
       };
       return defineFeature("shop", (r) => {
         registerStubQueryHandler(r, "order:detail");
-        r.entity(
-          createEntity({
-            name: "product",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
+        r.entity(textEntity("product", ["name"]));
         r.screen({ id: "overview", type: "custom", renderer: { react: "stub" } });
-        r.screen({
-          id: "product-list",
-          type: "entityList",
-          entity: "product",
-          columns: [{ field: "name" }],
-        });
+        r.screen(listScreen("product-list", "product", [{ field: "name" }]));
         r.screen({
           id: "order-detail-target",
           type: "projectionDetail",
@@ -445,34 +394,22 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("entityList rowAction writeHandler with redirect → Throw (ignored on list rows)", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+      r.entity(textEntity("product", ["name"]));
+      r.screen({ id: "overview", type: "custom", renderer: { react: "stub" } });
+      r.screen(
+        listScreen("product-list", "product", ["name"], {
+          rowActions: [
+            {
+              kind: "writeHandler",
+              id: "archive",
+              label: "actions.archive",
+              handler: "shop:write:archive",
+              redirect: "overview",
+            },
+          ],
         }),
       );
-      r.screen({ id: "overview", type: "custom", renderer: { react: "stub" } });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: ["name"],
-        rowActions: [
-          {
-            kind: "writeHandler",
-            id: "archive",
-            label: "actions.archive",
-            handler: "shop:write:archive",
-            redirect: "overview",
-          },
-        ],
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
     });
     expect(() => validateBoot([feature])).toThrow(/rowAction "archive" sets redirect/);
   });
@@ -502,12 +439,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("entityList column renderer as function → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-list",
         type: "entityList",
@@ -523,12 +455,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("entityEdit field visible as function → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -549,12 +476,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("entityEdit field renderer as function → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -575,12 +497,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("entityEdit field renderer as function inside groups → Throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",
@@ -606,12 +523,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
   test("entityEdit field with declarative visible/readOnly/required → does not throw", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-edit",
         type: "entityEdit",

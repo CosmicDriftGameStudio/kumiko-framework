@@ -1,26 +1,15 @@
 import { access, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
-import { deliveryWithdrawalsTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { BroadcastReach, BroadcastScope } from "../constants.ts";
 import { createBroadcastsFeature } from "../feature.ts";
-import { broadcastRecipientsTable, broadcastsTable } from "../tables.ts";
 
 export const firstTenantId = testTenantId(8101);
 export const secondTenantId = testTenantId(8102);
@@ -37,15 +26,6 @@ export async function setupBroadcastStack(): Promise<TestStack> {
       createChannelInAppFeature(),
       createBroadcastsFeature(),
     ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    deliveryWithdrawalsTable,
-    inAppMessagesTable,
-    broadcastsTable,
-    broadcastRecipientsTable,
   });
   await seedTenant(stack.db, {
     id: firstTenantId,

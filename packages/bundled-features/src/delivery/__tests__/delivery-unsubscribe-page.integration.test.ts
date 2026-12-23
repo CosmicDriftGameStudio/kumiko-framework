@@ -1,7 +1,7 @@
 // The pages behind a mailed unsubscribe link wear the tenant's mail look: brand
 // row, accent, footer, in the mail's language, under a CSP that admits only them.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   type AnonymousExtraRoute,
@@ -12,16 +12,11 @@ import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/e
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { localeEs } from "@cosmicdrift/kumiko-locale-es";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as jose from "jose";
 import { BRANDING_QN, createBrandingFeature } from "../../branding/index.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
@@ -51,8 +46,6 @@ const brandedAdmin = createTestUser({
   tenantId: testTenantId(61),
 });
 const plainTenant: TenantId = testTenantId(62);
-
-let stack: TestStack;
 
 // An app's legacy unsubscribe landing: the tenant comes from the Host, never from the request
 // input, and the chrome reader is bound once the dispatcher exists (the wire hook in an app).
@@ -111,11 +104,12 @@ function styleHash(html: string): string {
   return createHash("sha256").update(style).digest("base64");
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   localeDe();
   localeEs();
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -152,11 +146,13 @@ beforeAll(async () => {
     ],
     // No default tenant: the X-Tenant header picks any tenant for an anonymous /api caller.
     anonymousAccess: {},
-  });
+  };
+});
+
+beforeAll(async () => {
   readLegacyChrome = createUnsubscribePageChromeReader({
     dispatchSystemQuery: makeDispatchSystemQuery(stack.dispatcher),
   });
-  await unsafePushTables(stack.db, { configValuesTable });
   for (const [key, value] of [
     [BRANDING_QN.title, "Muster AG"],
     [BRANDING_QN.accentColor, "#7a3e9d"],
@@ -165,10 +161,6 @@ beforeAll(async () => {
   ] as const) {
     await stack.http.writeOk("config:write:set", { key, value, scope: "tenant" }, brandedAdmin);
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("unsubscribe pages in the tenant's mail look", () => {

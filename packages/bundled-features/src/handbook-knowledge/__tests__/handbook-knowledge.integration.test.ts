@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { buildAgentManifest, buildToolCatalog, toolNameForQn } from "../../agent-tools/index.ts";
 import {
@@ -94,26 +94,18 @@ const pages = {
 const member = createTestUser({ roles: ["Member"] });
 const outsider = createTestUser({ roles: ["Other"], id: member.id, tenantId: member.tenantId });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      startHandlers,
-      createHandbookKnowledgeFeature({
-        pages,
-        access: { roles: ["Member"] },
-        publicPath: "/handbuch",
-        exampleSearches: ["guides.example.moveOut"],
-        reportScreen: "helpdesk:screen:report",
-      }),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    startHandlers,
+    createHandbookKnowledgeFeature({
+      pages,
+      access: { roles: ["Member"] },
+      publicPath: "/handbuch",
+      exampleSearches: ["guides.example.moveOut"],
+      reportScreen: "helpdesk:screen:report",
+    }),
+  ],
+}));
 
 type CatalogEntry = {
   id: string;
@@ -401,23 +393,15 @@ describe("handbook-knowledge in the agent tool catalog", () => {
 });
 
 describe("handbook-knowledge page path with a trailing slash", () => {
-  let slashStack: TestStack;
-
-  beforeAll(async () => {
-    slashStack = await setupTestStack({
-      features: [
-        createHandbookKnowledgeFeature({
-          pages,
-          access: { roles: ["Member"] },
-          publicPath: "/handbuch/",
-        }),
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await slashStack.cleanup();
-  });
+  const slashStack = setupTestStackForSuite(() => ({
+    features: [
+      createHandbookKnowledgeFeature({
+        pages,
+        access: { roles: ["Member"] },
+        publicPath: "/handbuch/",
+      }),
+    ],
+  }));
 
   test("read-page joins the slashes once", async () => {
     const res = await slashStack.http.queryWithHeaders(
@@ -433,23 +417,15 @@ describe("handbook-knowledge page path with a trailing slash", () => {
 });
 
 describe("handbook-knowledge readerAccess", () => {
-  let readerStack: TestStack;
-
-  beforeAll(async () => {
-    readerStack = await setupTestStack({
-      features: [
-        createHandbookKnowledgeFeature({
-          pages,
-          access: { roles: ["Member"] },
-          readerAccess: { roles: ["Other"] },
-        }),
-      ],
-    });
-  });
-
-  afterAll(async () => {
-    await readerStack.cleanup();
-  });
+  const readerStack = setupTestStackForSuite(() => ({
+    features: [
+      createHandbookKnowledgeFeature({
+        pages,
+        access: { roles: ["Member"] },
+        readerAccess: { roles: ["Other"] },
+      }),
+    ],
+  }));
 
   test("readers get catalog and page-html without the AI tool role, while the AI tools keep access", async () => {
     await readerStack.http.queryOk(HANDBOOK_KNOWLEDGE_CATALOG_QUERY, {}, outsider);

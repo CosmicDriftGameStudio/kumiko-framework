@@ -9,6 +9,7 @@ import {
   LocaleProvider,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { clearFileMetaCache } from "../primitives/file-thumbnail.tsx";
 import {
   createMockDispatcher,
@@ -44,14 +45,7 @@ const form: ActionFormScreenDefinition = {
   },
 };
 
-const memoryNav = {
-  route: { screenId: "set-status" },
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const memoryNav = createStubNav({ route: { screenId: "set-status" } });
 
 function renderForm(dispatcher: Dispatcher, screenDefinition: ActionFormScreenDefinition = form) {
   return render(

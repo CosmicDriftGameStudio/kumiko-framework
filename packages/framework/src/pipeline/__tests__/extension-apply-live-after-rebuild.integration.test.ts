@@ -1,14 +1,9 @@
 // An r.extendEntityProjection apply is replayed inline by the rebuild, while live delivery stays
 // with the extension's own MSP. An MSP whose cursor lags behind the swap applies the events
 // between its cursor and the fence a second time, so the apply has to be idempotent.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  drainEventConsumers,
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { drainEventConsumers, resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { DbTx } from "../../db/connection.ts";
 import { selectMany, upsertByPk } from "../../db/query.ts";
@@ -87,17 +82,9 @@ const extensionFeature = defineFeature("extidem", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [extensionFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, viewEntity, "ext-idem-view");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [extensionFeature], systemHooks: [] }));
 
 beforeEach(async () => {
   await resetEventStore(stack, ["read_ext_idem_views"]);

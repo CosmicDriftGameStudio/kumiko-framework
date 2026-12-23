@@ -2,9 +2,7 @@
 // have the mention-bearing notes in T shredded: the forget run reaches tenants
 // from membership history, not only live memberships.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -26,36 +24,20 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValueEntity } from "../../config/table.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createNotesHistoryFeature,
   NotesHistoryHandlers,
-  noteEntryEntity,
   noteEntryExecutor,
-  noteMentionEntity,
 } from "../../notes-history/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature, runForgetCleanup } from "../../user-data-rights/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
+import { runForgetCleanup } from "../../user-data-rights/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
 
 const CONTACT_TABLE = "notes_departed_tenant_test_contacts";
@@ -98,36 +80,19 @@ const CONTACT_V = "50000000-0000-4000-8000-000000000002";
 const noteAuthorInT = createTestUser({ id: 1, tenantId: TENANT_T, roles: ["TenantMember"] });
 const noteAuthorInV = createTestUser({ id: 2, tenantId: TENANT_V, roles: ["TenantMember"] });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    ...userDataRightsFeatures(),
+    createFilesFeature(),
+    createUserDataRightsDefaultsFeature(),
+    createNotesHistoryFeature({ parents: ["contact"] }),
+    contactFixtureFeature,
+    hookProbeFeature,
+  ],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFilesFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-      createNotesHistoryFeature({ parents: ["contact"] }),
-      contactFixtureFeature,
-      hookProbeFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, configValueEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity, "tenant-membership");
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity, "note-entry");
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity, "note-mention");
-  await unsafeCreateEntityTable(stack.db, contactEntity);
   for (const [id, tenantId] of [
     [CONTACT_T, TENANT_T],
     [CONTACT_V, TENANT_V],
@@ -138,10 +103,6 @@ beforeAll(async () => {
       name: "Contact",
     });
   }
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

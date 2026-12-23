@@ -2,16 +2,13 @@
 
 import { describe, expect, test } from "bun:test";
 import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createInboundMailFoundationFeature,
   MY_MAIL_ACCOUNT_LIST_SCREEN_QN,
   resolveInboundMailRoles,
 } from "../../inbound-mail-foundation/index.ts";
 import { createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { ImapHandlers } from "../constants.ts";
 import { createInboundProviderImapFeature } from "../feature.ts";
@@ -25,11 +22,8 @@ function boot(
 ) {
   return () =>
     validateBoot([
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createSecretsFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createInboundMailFoundationFeature(foundation),
       createUserFeature(),
       createInboundProviderImapFeature(imap),

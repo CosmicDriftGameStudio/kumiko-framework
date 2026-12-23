@@ -6,11 +6,11 @@ import {
   AppFeaturesProvider,
   DispatcherProvider,
   type FeatureSchema,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
   UserRolesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -57,14 +57,7 @@ const dispatcher = createMockDispatcher({
   query: async () => ({ isSuccess: true, data: { id: "c-1", email: "ada@example.com" } }),
 });
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 function entryFor(roles: readonly string[]): React.ReactElement {
   return (

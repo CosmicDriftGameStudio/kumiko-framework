@@ -29,7 +29,6 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { PDFDocument } from "pdf-lib";
@@ -42,7 +41,6 @@ import {
 } from "../../cap-counter/index.ts";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import {
@@ -64,8 +62,7 @@ import {
   tenantSecretsTable,
 } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity } from "../../tenant/index.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
@@ -76,12 +73,7 @@ import {
   LetterHandlers,
   type LetterShippingMode,
 } from "../constants.ts";
-import {
-  letterEntity,
-  letterSubmissionEntity,
-  letterSubmissionTable,
-  letterTable,
-} from "../entity.ts";
+import { letterSubmissionTable, letterTable } from "../entity.ts";
 import { createLetterFoundationFeature, type LetterFoundationOptions } from "../feature.ts";
 import { type SendLetterInput, SendLetterInputSchema } from "../payloads.ts";
 import type { LetterProviderSelectionContext } from "../provider-resolver.ts";
@@ -270,14 +262,7 @@ export function createLetterHarness(
       },
     });
     const db = stack.db;
-    await unsafePushTables(db, { configValuesTable, tenant_secrets: tenantSecretsTable });
-    await unsafeCreateEntityTable(db, tenantEntity);
-    await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-    await unsafeCreateEntityTable(db, tenantMembershipEntity);
     await unsafeCreateEntityTable(db, tenantRetentionOverrideEntity);
-    await unsafeCreateEntityTable(db, capCounterEntity, "cap-counter");
-    await unsafeCreateEntityTable(db, letterEntity, "letter");
-    await unsafeCreateEntityTable(db, letterSubmissionEntity, "letter-submission");
     letterSimulator.setClock(() => current().clock?.now() ?? Temporal.Now.instant());
     return stack;
   }

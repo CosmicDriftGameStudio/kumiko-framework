@@ -2,7 +2,7 @@
 // /api/write), not an in-process shortcut — a hand-rolled recording dispatcher would happily
 // hide an access-check regression (it "dispatches" without ever consulting the real pipeline).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { WriteResult } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createEntity,
@@ -12,11 +12,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { reraiseAsKumikoError, type WriteErrorInfo } from "@cosmicdrift/kumiko-framework/errors";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { buildAgentManifest } from "../agent-manifest.ts";
 import { buildToolCatalog, toolNameForQn } from "../tool-catalog.ts";
@@ -65,16 +61,7 @@ const WIDGET_DETAIL_QN = `${FEATURE_NAME}:query:widget:detail`;
 const APPROVE_QN = `${FEATURE_NAME}:write:widget:approve`;
 const APPROVE_TOOL_NAME = toolNameForQn(APPROVE_QN);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [widgetFeature] });
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [widgetFeature] }));
 
 const admin = createTestUser({ roles: ["Admin"] });
 const reader = createTestUser({ roles: ["Reader"], id: admin.id, tenantId: admin.tenantId });

@@ -8,11 +8,11 @@ import {
   DispatcherProvider,
   type FeatureSchema,
   kumikoDefaultTranslations,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
 import type { DataTableProps } from "../../primitives.tsx";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -91,14 +91,7 @@ const RECORD = {
   balanceNote: "Reminder sent",
 };
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 type Network = { answer: QueryResult<unknown>; readonly dispatcher: Dispatcher };
 

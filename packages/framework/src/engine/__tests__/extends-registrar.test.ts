@@ -1,8 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-  createTestStoredEvent,
-  withBootValidatorFixture,
-} from "@cosmicdrift/kumiko-testing/helpers";
+import { createTestStoredEvent } from "@cosmicdrift/kumiko-testing/helpers";
 import type { SaveContext } from "@cosmicdrift/kumiko-types/hooks";
 import * as z from "zod";
 import { AccessDeniedError } from "../../errors/index.ts";
@@ -10,7 +7,6 @@ import {
   createGatedIdentitySwitch,
   type QueryAsFn,
 } from "../../pipeline/system-identity-switch.ts";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import {
   createEntity,
   createRegistry,
@@ -20,12 +16,8 @@ import {
   EXT_USER_DATA,
 } from "../index.ts";
 import type { TenantId } from "../types/identifiers.ts";
-
+import { stubQuery, stubWrite, textEntity, validateBoot } from "./boot-fixtures.ts";
 import { stubHandlerContext, stubHandlerContextWith } from "./handler-context-stub.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const TENANT = "00000000-0000-4000-8000-00000000ee01" as TenantId;
 const dummySaveContext: SaveContext = {
@@ -120,13 +112,7 @@ describe("extendsRegistrar", () => {
       });
     });
     const consumer = defineFeature("fleet", (r) => {
-      r.entity(
-        createEntity({
-          name: "vehicle",
-          table: "Vehicles",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("vehicle", ["name"], "Vehicles"));
       r.applyExtension({ name: "customFields", entity: "vehicle" });
     });
 
@@ -150,20 +136,9 @@ describe("extendsRegistrar", () => {
       });
     });
     const consumer = defineFeature("fleet", (r) => {
-      r.entity(
-        createEntity({
-          name: "vehicle",
-          table: "Vehicles",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("vehicle", ["name"], "Vehicles"));
       r.applyExtension({ name: "internalNotes", entity: "vehicle" });
-      r.queryHandler({
-        name: "fleet-overview",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("fleet-overview", { result: [] }));
     });
 
     expect(() => createRegistry([ext, consumer])).toThrow(
@@ -181,22 +156,10 @@ describe("extendsRegistrar", () => {
     });
     const consumer = defineFeature("credit", (r) => {
       r.requires({ features: ["audit"] });
-      r.entity(
-        createEntity({
-          name: "credit",
-          table: "Credits",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
+      r.entity(textEntity("credit", ["name"], "Credits"));
+      r.writeHandler(
+        stubWrite("create", { schema: z.object({ name: z.string() }), data: { id: "c1" } }),
       );
-      r.writeHandler({
-        name: "create",
-        schema: z.object({ name: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: { id: "c1" },
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
       r.applyExtension({ name: "audited", entity: "credit" });
     });
 
@@ -227,24 +190,12 @@ describe("extendsRegistrar", () => {
       // Explicit handlers — the entity mapping is inferred from the
       // "vehicle:" prefix via tryMapEntity, so the extension's preSave
       // wires onto every entity-scoped handler automatically.
-      r.writeHandler({
-        name: "vehicle:create",
-        schema: z.object({ name: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: { id: "v1" },
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "vehicle:update",
-        schema: z.object({ id: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: { id: "v1" },
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(
+        stubWrite("vehicle:create", { schema: z.object({ name: z.string() }), data: { id: "v1" } }),
+      );
+      r.writeHandler(
+        stubWrite("vehicle:update", { schema: z.object({ id: z.string() }), data: { id: "v1" } }),
+      );
       r.applyExtension({ name: "audited", entity: "vehicle" });
     });
 

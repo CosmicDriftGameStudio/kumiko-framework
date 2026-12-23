@@ -1,7 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { rolesOf, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createFeatureTogglesFeature } from "../feature.ts";
 import {
   FeatureToggleHandlers,
@@ -9,20 +8,9 @@ import {
   TOGGLE_ADMIN_SCREEN_ID,
 } from "../web/constants.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createFeatureTogglesFeature()],
-  });
-  // globalFeatureStateTable is auto-provisioned by setupTestStack — no
-  // manual unsafePushTables needed (that used to mask a missing
-  // r.storeTable() registration entirely).
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createFeatureTogglesFeature()],
+}));
 
 describe("feature-toggles access matrix", () => {
   test("queries, set, and screen are SystemAdmin-only", () => {

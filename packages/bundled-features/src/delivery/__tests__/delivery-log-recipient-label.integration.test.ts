@@ -6,22 +6,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { logAttempt } from "../attempt-log.ts";
 import { DeliveryQueries } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import { deliveryAttemptsTable } from "../tables.ts";
 
 type LabelRow = {
   readonly type: string;
@@ -67,15 +59,8 @@ describe("delivery:query:log recipientLabel with the user feature", () => {
   beforeAll(async () => {
     configurePiiSubjectKms(new InMemoryKmsAdapter());
     stack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createDeliveryFeature(),
-      ],
+      features: [...identityFeatures(), createDeliveryFeature()],
     });
-    await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafePushTables(stack.db, { configValuesTable, deliveryAttemptsTable });
     ({ id: userId } = await seedUser(stack.db, {
       email: "ada@example.com",
       displayName: "Ada Lovelace",
@@ -119,7 +104,6 @@ describe("delivery:query:log recipientLabel without the user feature", () => {
     stack = await setupTestStack({
       features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
     });
-    await unsafePushTables(stack.db, { configValuesTable, deliveryAttemptsTable });
     await attempt(stack, "label:with-address", crypto.randomUUID(), "someone@example.com");
     await attempt(stack, "label:id-only", UNKNOWN_USER_ID, null);
   });

@@ -1,9 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -76,20 +72,11 @@ const poolFeature = defineFeature("outsidepool", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [poolFeature],
-    dbPoolMax: MAIN_POOL_MAX,
-    outsideTransactionPoolMax: 1,
-  });
-  await unsafeCreateEntityTable(stack.db, noteEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [poolFeature],
+  dbPoolMax: MAIN_POOL_MAX,
+  outsideTransactionPoolMax: 1,
+}));
 
 describe("outside-transaction access with a saturated main pool", () => {
   test.each([

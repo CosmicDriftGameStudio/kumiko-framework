@@ -21,15 +21,10 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { DESTRUCTION_REQUESTED_EVENT_QN } from "../../tenant-lifecycle/constants.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
-import { createTenantFeature } from "../feature.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../membership-table.ts";
 import { tenantEntity, tenantTable } from "../schema/tenant.ts";
 import { seedTenantMembership } from "../seeding.ts";
@@ -64,16 +59,13 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+    features: identityFeatures(),
     searchConfig: {
       tenantId: SYSTEM_TENANT_ID,
       searchableFields: ["name"],
       rankingFields: ["name"],
     },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
 });
 
 beforeEach(async () => {

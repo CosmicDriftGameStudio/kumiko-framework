@@ -15,14 +15,9 @@ import {
   type MasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createSecretsFeature } from "../feature.ts";
 import { createSecretsContext } from "../secrets-context.ts";
-import { tenantSecretsTable } from "../table.ts";
 import { createDeclaredKeysFeature } from "./declared-keys-feature.ts";
 
 function masterKeyProvider(): MasterKeyProvider {
@@ -45,7 +40,6 @@ async function buildStack(feature: ReturnType<typeof createSecretsFeature>): Pro
       secrets: createSecretsContext({ db, masterKeyProvider: provider, registry: registry }),
     }),
   });
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
   return stack;
 }
 

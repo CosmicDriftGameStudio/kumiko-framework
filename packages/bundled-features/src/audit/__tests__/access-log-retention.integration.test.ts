@@ -1,25 +1,15 @@
 // The access log is pruned per tenant after the compliance profile's auditLog.retention
 // (eu-dsgvo 24 months, no profile row -> minimal-no-region 3 months).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTenantDb } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
+import { createTenantDb, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createUserFeature } from "../../user/index.ts";
 import { accessLogTable } from "../access-log.ts";
 import { createAuditFeature } from "../feature.ts";
 
@@ -29,25 +19,10 @@ const tenantA = testTenantId(31);
 const tenantB = testTenantId(32);
 const adminA = createTestUser({ id: 31, tenantId: tenantA, roles: ["TenantAdmin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createComplianceProfilesFeature(),
-      createAuditFeature(),
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...identityFeatures(), createComplianceProfilesFeature(), createAuditFeature()],
+  jobs: { consumerLane: "worker" },
+}));
 
 async function seedRow(tenantId: TenantId, ageDays: number): Promise<string> {
   const id = generateId();

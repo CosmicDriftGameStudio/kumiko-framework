@@ -19,15 +19,10 @@ import {
   patchFileInstanceofForBunTest,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import {
   BRANDING_LOGO_CONTENT_QN,
@@ -112,7 +107,6 @@ async function mountStack(routes: ReturnType<typeof createBrandingLogoRoutes>): 
     anonymousAccess: { defaultTenantId: TENANT },
     extraRoutes: routes,
   });
-  await unsafePushTables(stack.db, { configValuesTable });
   return { stack, storage };
 }
 

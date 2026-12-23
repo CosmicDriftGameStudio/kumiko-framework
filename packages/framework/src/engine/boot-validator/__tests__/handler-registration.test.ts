@@ -2,33 +2,18 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { PayloadRateLimitOption } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
+import { stubQuery, stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
-
 test("accepts bare CRUD write handler when feature name matches entity", () => {
   const features = [
     defineFeature("credit", (r) => {
-      r.entity(
-        createEntity({
-          name: "credit",
-          table: "Credits",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
+      r.entity(textEntity("credit", ["name"], "Credits"));
+      r.writeHandler(
+        stubWrite("create", { schema: z.object({ name: z.string() }), data: { id: "1" } }),
       );
-      r.writeHandler({
-        name: "create",
-        schema: z.object({ name: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: { id: "1" },
-        }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
     }),
   ];
   expect(() => validateBoot(features)).not.toThrow();
@@ -99,12 +84,7 @@ test("r.crud without access options fails registration (no implicit openToAll)",
 test("accepts role-based access rule", () => {
   const features = [
     defineFeature("a", (r) => {
-      r.queryHandler({
-        name: "list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-      });
+      r.queryHandler(stubQuery("list", { access: { roles: ["Admin"] }, result: [] }));
     }),
   ];
   expect(() => validateBoot(features)).not.toThrow();
@@ -113,12 +93,7 @@ test("accepts role-based access rule", () => {
 test("accepts openToAll access rule", () => {
   const features = [
     defineFeature("a", (r) => {
-      r.queryHandler({
-        name: "list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("list", { result: [] }));
     }),
   ];
   expect(() => validateBoot(features)).not.toThrow();
@@ -129,12 +104,7 @@ test("warns when a role is used by exactly one handler, reached through the real
   try {
     const features = [
       defineFeature("a", (r) => {
-        r.queryHandler({
-          name: "list",
-          schema: z.object({}),
-          handler: async () => [],
-          access: { roles: ["OnlyHereRole"] },
-        });
+        r.queryHandler(stubQuery("list", { access: { roles: ["OnlyHereRole"] }, result: [] }));
       }),
     ];
     validateBootRaw(withBootValidatorFixture(features), { warnOnUniqueAccessRoles: true });
@@ -155,12 +125,7 @@ test("does NOT warn on unique access roles by default — opt-in only", () => {
   try {
     const features = [
       defineFeature("b", (r) => {
-        r.queryHandler({
-          name: "list",
-          schema: z.object({}),
-          handler: async () => [],
-          access: { roles: ["OnlyThereRole"] },
-        });
+        r.queryHandler(stubQuery("list", { access: { roles: ["OnlyThereRole"] }, result: [] }));
       }),
     ];
     validateBoot(features);

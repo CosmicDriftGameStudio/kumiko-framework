@@ -19,13 +19,10 @@ import {
   UserRolesProvider,
 } from "@cosmicdrift/kumiko-renderer";
 import type { Dispatcher, DispatcherError } from "@cosmicdrift/kumiko-renderer/headless";
-import { createMockDispatcher } from "@cosmicdrift/kumiko-renderer/testing";
+import { createMockDispatcher, createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { INBOUND_MAIL_FOUNDATION_FEATURE } from "../constants.ts";
 import { createInboundMailFoundationFeature } from "../feature.ts";
 import { INBOUND_MAIL_FOUNDATION_I18N } from "../i18n.ts";
@@ -43,13 +40,7 @@ const stubTokens = {
 // row-action params, so the test goes through buildAppSchema like the server.
 function featureSchema() {
   const feature = buildAppSchema(
-    createRegistry([
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createInboundMailFoundationFeature(),
-    ]),
+    createRegistry([...tenantLifecycleFeatures(), createInboundMailFoundationFeature()]),
   ).features.find((f) => f.featureName === INBOUND_MAIL_FOUNDATION_FEATURE);
   if (feature === undefined) throw new Error("expected the inbound-mail-foundation schema");
   return feature;
@@ -88,16 +79,13 @@ describe("mail-account-edit screen", () => {
             <LiveEventsProvider value={stubLiveEvents}>
               <DispatcherProvider dispatcher={makeDispatcher(writes)}>
                 <NavProvider
-                  value={{
+                  value={createStubNav({
                     route: {
                       screenId: `${INBOUND_MAIL_FOUNDATION_FEATURE}:screen:mail-account-edit`,
                     },
-                    navigate: () => {},
-                    replace: () => {},
                     hrefFor: () => "#",
                     searchParams: { accountId: ACCOUNT_ID, displayName: "Team" },
-                    setSearchParams: () => {},
-                  }}
+                  })}
                 >
                   <UserRolesProvider roles={["TenantAdmin"]}>
                     <KumikoScreen
