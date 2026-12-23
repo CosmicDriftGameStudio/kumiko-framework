@@ -197,7 +197,10 @@ export function NativeForm({
 }: FormProps): ReactNode {
   const styles = useThemedStyles(formStyles);
   const hasErrorBanner = isRenderedNode(errorBanner);
-  const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey, hasErrorBanner);
+  const { scrollRef, registry, onPinnedBannerLayout } = useScrollToFirstError(
+    focusFirstErrorKey,
+    hasErrorBanner,
+  );
   const rememberedScroll = useRememberedScroll(scrollRef);
   const pinned = stickyActions === true;
   const placement = useFormBarPlacement({
@@ -223,7 +226,11 @@ export function NativeForm({
     />
   );
   const pinnedError = pinned && hasErrorBanner && (
-    <ScrollView style={styles.pinnedError} contentContainerStyle={styles.pinnedErrorContent}>
+    <ScrollView
+      style={styles.pinnedError}
+      contentContainerStyle={styles.pinnedErrorContent}
+      onLayout={onPinnedBannerLayout}
+    >
       {errorBanner}
     </ScrollView>
   );

@@ -142,6 +142,9 @@ export function isPinnedFooter(
 // Sections wrapper for DefaultForm's card and chromeless layouts alike —
 // only the card-derived padding on non-section children differs between
 // them (see `chromeless` doc on FormProps).
+/** Marks the part of a form that scrolls above its pinned action bar. */
+export const FORM_SCROLL_ATTRIBUTE = "data-kumiko-form-scroll";
+
 export function FormSections({
   children,
   chromeless,
@@ -164,8 +167,10 @@ export function FormSections({
       </div>
     );
   }
+  const scrolls = isPinnedFooter(stickyActions, fillHeight);
   return (
     <div
+      {...(scrolls && { [FORM_SCROLL_ATTRIBUTE]: "" })}
       className={cn(
         "flex flex-col",
         // For section children (auto-UI edit) a line separates THEM — they pad
@@ -186,7 +191,7 @@ export function FormSections({
         // Chromeless has no card above to hold a floor, so the sections do.
         fillHeight === true && (chromeless ? "min-h-64" : "min-h-0"),
         // The flex chain pins the footer, so the sections are the scroll surface.
-        isPinnedFooter(stickyActions, fillHeight) && "relative flex-1 overflow-y-auto",
+        scrolls && "relative flex-1 overflow-y-auto",
       )}
     >
       <InsideFormContext.Provider value={true}>{children}</InsideFormContext.Provider>

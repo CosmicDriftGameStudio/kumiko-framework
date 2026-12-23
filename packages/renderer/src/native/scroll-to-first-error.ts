@@ -1,5 +1,10 @@
-import { type RefObject, useContext, useEffect, useMemo, useRef } from "react";
-import { type HostInstance, Keyboard, type ScrollViewInstance } from "react-native";
+import { type RefObject, useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  type HostInstance,
+  Keyboard,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
+} from "react-native";
 import {
   type ErrorFieldRegistry,
   ErrorFieldRegistryContext,
@@ -66,6 +71,14 @@ async function scrollToHighest(
   scroll.scrollTo({ y: Math.max(0, highest.top - TOP_MARGIN), animated: true });
 }
 
+// The pinned banner takes its height from the form; moving the content by as much keeps the field just edited in view.
+async function makeRoomForBanner(scroll: ScrollViewInstance, height: number): Promise<void> {
+  const container = scroll.getInnerViewRef();
+  if (container === null || container === undefined) return;
+  const [content, visible] = await Promise.all([frameInWindow(container), frameInWindow(scroll)]);
+  scroll.scrollTo({ y: visible.top - content.top + height, animated: false });
+}
+
 /** Registers a field with an error, or an error banner, as a target of the form's scroll. */
 export function useErrorRegistration(
   id: string,
@@ -90,6 +103,7 @@ export function useScrollToFirstError(
 ): {
   readonly scrollRef: RefObject<ScrollViewInstance | null>;
   readonly registry: ErrorFieldRegistry;
+  readonly onPinnedBannerLayout: (event: LayoutChangeEvent) => void;
 } {
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const windowShrinksForKeyboard = useContext(KeyboardRoomContext);
@@ -103,6 +117,7 @@ export function useScrollToFirstError(
     }),
     [],
   );
+  const jumpsToField = useRef(false);
   const seen = useRef({ focusKey, hasErrorBanner });
   useEffect(() => {
     const submitFailed = focusKey !== seen.current.focusKey;
@@ -111,6 +126,7 @@ export function useScrollToFirstError(
     if (!submitFailed && !bannerAppeared) return;
     const all = [...targets.current.values()];
     const fields = submitFailed ? all.filter((target) => target.kind === "field") : [];
+    jumpsToField.current = fields.length > 0;
     const candidates =
       fields.length > 0 ? fields : all.filter((target) => target.kind === "banner");
     if (scrollRef.current === null || candidates.length === 0) return;
@@ -120,5 +136,9 @@ export function useScrollToFirstError(
       windowShrinksForKeyboard,
     );
   }, [focusKey, hasErrorBanner, windowShrinksForKeyboard]);
-  return { scrollRef, registry };
+  const onPinnedBannerLayout = useCallback((event: LayoutChangeEvent) => {
+    if (scrollRef.current === null || jumpsToField.current) return;
+    void makeRoomForBanner(scrollRef.current, event.nativeEvent.layout.height);
+  }, []);
+  return { scrollRef, registry, onPinnedBannerLayout };
 }

@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useRef } from "react";
+import { type ReactNode, useContext, useLayoutEffect, useRef } from "react";
 import {
   FlushDrawerBodyProvider,
   type FormProps,
@@ -22,6 +22,7 @@ import {
   ScreenWidthContext,
 } from "./contexts.tsx";
 import {
+  FORM_SCROLL_ATTRIBUTE,
   FormFooter,
   FormRoot,
   FormScreenShell,
@@ -63,6 +64,7 @@ function DrawerFormLayout(props: FormProps): ReactNode {
   return (
     <FormRoot {...rootProps(props)} className="flex h-full min-h-0 w-full flex-col">
       <div
+        {...{ [FORM_SCROLL_ATTRIBUTE]: "" }}
         data-testid={testId !== undefined ? `${testId}-scroll` : undefined}
         className={cn(
           "relative flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto",
@@ -94,7 +96,7 @@ function DrawerFormLayout(props: FormProps): ReactNode {
         </InsideFormContext.Provider>
       </div>
       <LiveNoticeSlot notice={liveNotice} />
-      <ErrorBannerSlot banner={errorBanner} className="px-6 py-2 max-sm:px-4" />
+      <ErrorBannerSlot banner={errorBanner} className="px-6 py-2" />
       {(actions !== undefined || secondaryActions !== undefined) && (
         <div
           data-testid={testId !== undefined ? `${testId}-footer` : undefined}
@@ -114,8 +116,8 @@ function LiveNoticeSlot({ notice }: { readonly notice: ReactNode }): ReactNode {
   return <div className="shrink-0 px-6 py-2 max-sm:px-4">{notice}</div>;
 }
 
-// Right above the buttons the user just pressed. It brings itself into view when it appears, without
-// taking focus: an invalid field the form jumps to in the same commit still wins.
+// Right above the buttons the user just pressed. Over a scrolling body the fields move up with it, so it
+// never covers the one just edited; elsewhere it scrolls itself and the buttons below it into view.
 function ErrorBannerSlot({
   banner,
   className,
@@ -125,12 +127,16 @@ function ErrorBannerSlot({
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
   const shown = Boolean(banner);
-  useEffect(() => {
-    if (shown) ref.current?.scrollIntoView?.({ block: "nearest" });
+  useLayoutEffect(() => {
+    const slot = ref.current;
+    if (!shown || slot === null) return;
+    const scroller = slot.parentElement?.querySelector(`[${FORM_SCROLL_ATTRIBUTE}]`);
+    if (scroller) scroller.scrollTop += slot.offsetHeight;
+    else slot.scrollIntoView?.({ block: "nearest" });
   }, [shown]);
   if (!shown) return null;
   return (
-    <div ref={ref} className={cn("shrink-0", className)}>
+    <div ref={ref} className={cn("shrink-0 scroll-mb-20", className)}>
       <div className="flex max-h-[40dvh] flex-col gap-2 overflow-y-auto">{banner}</div>
     </div>
   );
@@ -232,6 +238,7 @@ function screenFormLayout(
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {sideRail}
         <div
+          {...{ [FORM_SCROLL_ATTRIBUTE]: "" }}
           data-testid={testId !== undefined ? `${testId}-scroll` : undefined}
           // relative: the hidden inputs of switches and radios are absolutely positioned; without an anchor here they stretch the document itself.
           className={cn("relative min-h-0 flex-1 overflow-y-auto", screenPaddingClassName)}
@@ -392,7 +399,13 @@ export function DefaultForm(props: FormProps): ReactNode {
       <LiveNoticeSlot notice={props.liveNotice} />
       <ErrorBannerSlot
         banner={errorBanner}
-        className={cn("px-6 py-2 max-sm:px-4", errorUnderFixedBar && STICKY_FOOTER_SPACER_CLASS)}
+        className={cn(
+          "py-2",
+          chromeless === true || isPinnedFooter(stickyActions, fillHeight)
+            ? "px-6 max-sm:px-4"
+            : "px-[var(--card-padding)]",
+          errorUnderFixedBar && STICKY_FOOTER_SPACER_CLASS,
+        )}
       />
       <FormFooter
         actions={props.actions}
