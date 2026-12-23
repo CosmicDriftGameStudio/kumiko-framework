@@ -19,11 +19,10 @@ export {
   tenantRetentionOverrideEntity,
   tenantRetentionOverrideTable,
 } from "./feature.ts";
+export { forgetRowAndEraseKeys, type RowForgetCause } from "./forget-row.ts";
 export { computeCutoff, type Instant } from "./keep-for.ts";
 export {
-  forgetRowAndEraseKeys,
   type RetentionCleanupSkip,
-  type RowForgetCause,
   type RunRetentionCleanupArgs,
   type RunRetentionCleanupResult,
   runRetentionCleanup,

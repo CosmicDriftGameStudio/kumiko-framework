@@ -29,7 +29,7 @@ export type JobLogLevel = "info" | "warn" | "error";
 // Logs are batched onto the completed/failed callback as an array —
 // "Option B" from the original design discussion: one write per run
 // instead of one write per log line, no log duplication across status
-// transitions. job-run-logger.ts expands the batch into N rows in
+// transitions. job-run-encryption.ts expands the batch into N rows in
 // jobRunLogsTable.
 //
 // Entity-derived table (query API + migration meta share one field
@@ -47,7 +47,7 @@ export const jobRunEntity = createEntity({
     bullJobId: createTextField({ required: true, personal: false, reason: "system_metadata" }),
     status: createTextField({ required: true, personal: false, reason: "system_metadata" }),
     // The run-started payload can carry arbitrary caller-supplied data,
-    // encrypted by job-run-logger.ts under the triggering user's DEK (see
+    // encrypted by job-run-encryption.ts under the triggering user's DEK (see
     // jobs-pii-kms.integration.test.ts) — same subject as `triggeredById`;
     // cron runs have none and use the system tenant key (whenAbsent).
     payload: createTextField({
@@ -55,7 +55,7 @@ export const jobRunEntity = createEntity({
       find: "none",
     }),
     // Failure messages can echo payload content back — same subject/DEK as
-    // `payload` (job-run-logger.ts encryptFailureError).
+    // `payload` (job-run-encryption.ts encryptFailureError).
     error: createTextField({
       personal: { of: "triggeredById", whenAbsent: "tenant" },
       find: "none",
