@@ -51,6 +51,7 @@ export function NativeText({
     muted: styles.muted,
     code: styles.code,
     "required-mark": styles.requiredMark,
+    error: styles.requiredMark,
   } satisfies Record<NonNullable<TextProps["variant"]>, object>;
   return (
     <Text

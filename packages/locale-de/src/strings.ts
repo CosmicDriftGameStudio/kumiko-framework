@@ -147,6 +147,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Reset-Link unterwegs. Bitte schau in deinen Posteingang.",
   "auth.forgotPassword.successTitle": "Mail gesendet",
   "auth.forgotPassword.title": "Passwort zurücksetzen",
+  "auth.forgotPassword.firstSuccessBody":
+    "Falls die E-Mail in unserem System existiert, ist eine Nachricht mit einem Link zum Festlegen deines Passworts unterwegs. Bitte schau in deinen Posteingang.",
+  "auth.forgotPassword.firstIntro":
+    "Gib deine E-Mail-Adresse ein. Falls ein Konto existiert, schicken wir dir einen Link zum Festlegen deines Passworts.",
+  "auth.forgotPassword.firstTitle": "Passwort festlegen",
   "auth.inviteAccept.acceptButton": "Annehmen",
   "auth.inviteAccept.email": "E-Mail",
   "auth.inviteAccept.goToLogin": "Zum Login",
@@ -172,6 +177,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.confirm.failed": "Das hat nicht geklappt. Bitte noch einmal versuchen.",
   "auth.login.email": "E-Mail",
   "auth.login.forgotPassword": "Passwort vergessen?",
+  "auth.login.firstTime": "Zum ersten Mal hier? Passwort festlegen",
   "auth.login.password": "Passwort",
   "auth.login.resendError": "Konnte nicht senden. Bitte erneut versuchen.",
   "auth.login.codeStart": "Anmeldecode per E-Mail schicken",
@@ -230,9 +236,10 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.initialPassword.greeting": "Hallo,",
   "auth.mail.initialPassword.ignore":
     "Falls du dieses Konto nicht erwartet hast, kannst du diese E-Mail ignorieren.",
-  "auth.mail.initialPassword.intro":
-    "dein Konto wurde angelegt. Klicke auf den folgenden Link, um dein Passwort festzulegen:",
+  "auth.mail.initialPassword.intro": "Über den Knopf legst du dein Passwort fest:",
   "auth.mail.initialPassword.subject": "Dein Zugang: Passwort festlegen",
+  "auth.mail.initialPassword.appLine": "Für dich wurde ein Zugang zu {app} angelegt.",
+  "auth.mail.initialPassword.subjectApp": "Dein Zugang zu {app}: Passwort festlegen",
   "auth.mail.invite.button": "Einladung annehmen",
   "auth.mail.invite.expiry": "Der Link ist {duration} gültig (bis {when}).",
   "auth.mail.invite.greeting": "Hallo,",
@@ -264,10 +271,11 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "auth.mail.reset.expiry": "Der Link ist {duration} gültig (bis {when}).",
   "auth.mail.reset.greeting": "Hallo,",
   "auth.mail.reset.ignore":
-    "Falls du keinen Reset angefordert hast, kannst du diese E-Mail einfach ignorieren. Dein Passwort bleibt unverändert.",
-  "auth.mail.reset.intro":
-    "du hast den Reset deines Passworts angefordert. Klicke auf den folgenden Link, um ein neues Passwort zu setzen:",
-  "auth.mail.reset.subject": "Passwort zurücksetzen",
+    "Falls du das nicht angefordert hast, ignoriere diese E-Mail. Dein Passwort bleibt unverändert.",
+  "auth.mail.reset.intro": "Über den Knopf legst du ein neues Passwort fest:",
+  "auth.mail.reset.subject": "Passwort festlegen",
+  "auth.mail.reset.appLine": "Es geht um deinen Zugang zu {app}.",
+  "auth.mail.reset.subjectApp": "Passwort für {app} festlegen",
   "auth.mail.loginCode.subject": "{code} ist dein Anmeldecode",
   "auth.mail.loginCode.title": "Dein Anmeldecode",
   "auth.mail.loginCode.intro": "Mit diesem Code meldest du dich an:",

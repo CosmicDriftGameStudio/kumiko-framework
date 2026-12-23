@@ -160,7 +160,7 @@ describe("POST /auth/request-password-reset", () => {
     const sent = emailTransport.sent[0];
     if (!sent) throw new Error("no email sent");
     expect(sent.to).toBe("alice@example.com");
-    expect(sent.subject).toContain("Reset");
+    expect(sent.subject).toContain("Set your password");
     // Handlebars escapes "=" in interpolated href values.
     expect(sent.html).toContain(`${appResetUrl}?token&#x3D;`);
     expect(sent.text).toContain(`${appResetUrl}?token=`);
@@ -239,7 +239,7 @@ describe("POST /auth/request-password-reset", () => {
     expect(emailTransport.sent).toHaveLength(1);
     const sent = emailTransport.sent[0];
     if (!sent) throw new Error("no email sent");
-    expect(sent.subject).toContain("Passwort zurücksetzen");
+    expect(sent.subject).toContain("Passwort festlegen");
   });
 });
 

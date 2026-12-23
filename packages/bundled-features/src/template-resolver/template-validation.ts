@@ -236,16 +236,41 @@ function scanBodyPlaceholders(body: string, scope: PlaceholderScope): void {
 
 const HANDLEBARS_EXPRESSION = /\{\{([^{}]*)\}\}/g;
 
-// Meta text supports only plain `{{name}}` references; every other
-// Handlebars construct is reported as unknown so it can never reach the compiler.
+// Meta text supports plain `{{name}}` references and `{{#if name}}…{{else}}…{{/if}}` (a subject
+// that names the app only when there is one); every other Handlebars construct, and an if/else/end
+// that is misplaced or left open, is reported as unknown so a subject Handlebars cannot parse is
+// rejected on save instead of at send time.
+const META_IF_OPEN = /^#if\s+(\S+)$/;
+
+interface OpenMetaIf {
+  readonly expression: string;
+  elseSeen: boolean;
+}
+
 function scanMetaPlaceholders(text: string, scope: PlaceholderScope): void {
+  const openIfs: OpenMetaIf[] = [];
   const leftover = text.replace(HANDLEBARS_EXPRESSION, (_match, inner: string) => {
     const name = inner.trim();
-    if (isDocumentReferenceName(name)) recordName(name, {}, scope);
-    else scope.unknown.add(`{{${inner}}}`);
+    const expression = `{{${inner}}}`;
+    const ifName = META_IF_OPEN.exec(name)?.[1];
+    if (ifName !== undefined && isDocumentReferenceName(ifName)) {
+      openIfs.push({ expression, elseSeen: false });
+      recordName(ifName, {}, scope);
+    } else if (name === "/if") {
+      if (openIfs.pop() === undefined) scope.unknown.add(expression);
+    } else if (name === "else") {
+      const current = openIfs.at(-1);
+      if (current === undefined || current.elseSeen) scope.unknown.add(expression);
+      else current.elseSeen = true;
+    } else if (isDocumentReferenceName(name)) {
+      recordName(name, {}, scope);
+    } else {
+      scope.unknown.add(expression);
+    }
     return "";
   });
   if (/[{}]/.test(leftover)) scope.unknown.add("{");
+  for (const open of openIfs) scope.unknown.add(open.expression);
 }
 
 function metaTexts(meta: TemplateMeta | null): readonly string[] {

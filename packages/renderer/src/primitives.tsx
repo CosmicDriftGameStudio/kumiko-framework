@@ -899,7 +899,7 @@ export type GridProps = {
  *  labels, `code` for inline monospace (entityId, screen-id), `required-mark` for the asterisk after labels,
  *  `muted` for dimmed body text (text-sm muted-foreground). Custom impls map these to their own type scale. */
 export type TextProps = {
-  readonly variant?: "body" | "small" | "code" | "required-mark" | "muted";
+  readonly variant?: "body" | "small" | "code" | "required-mark" | "muted" | "error";
   /** Pure ornament (e.g. a separator glyph): hidden from assistive tech. */
   readonly decorative?: boolean;
   /** A value the viewer may not see: drawn muted with a lock icon before it. */

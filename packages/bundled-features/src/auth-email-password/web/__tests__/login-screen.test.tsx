@@ -133,6 +133,12 @@ describe("LoginScreen", () => {
     expect(link.getAttribute("href")).toBe("/forgot-password");
   });
 
+  test("forgotPasswordHref prop → second link for first-time visitors points at ?first=1", () => {
+    renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" />);
+    const link = screen.getByRole("link", { name: /First time here\? Set your password/ });
+    expect(link.getAttribute("href")).toBe("/forgot-password?first=1");
+  });
+
   test("without forgotPasswordHref → no link (login remains minimal)", () => {
     renderWithProviders(<LoginScreen />);
     expect(screen.queryByRole("link", { name: /Forgot password/i })).toBeNull();

@@ -879,3 +879,27 @@ describe("event-store-executor.list — containsIgnoreCase filter", () => {
     expect(await titlesMatching("title", 5)).toEqual([]);
   });
 });
+
+describe("event-store-executor.list — text sort order", () => {
+  const exec = createEventStoreExecutor(table, entity, { entityName: "pagerItem" });
+  const titles = ["alloq", "Wavect", "Ärger", "xmethod", "Zeta", "WZ-IT", "dreipol"];
+  const expectedAscending = ["alloq", "Ärger", "dreipol", "Wavect", "WZ-IT", "xmethod", "Zeta"];
+
+  async function pageTitles(sortDirection: "asc" | "desc"): Promise<string[]> {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let guard = 0; guard < 10; guard++) {
+      const res = await exec.list({ limit: 3, sort: "title", sortDirection, cursor }, admin, tdb);
+      for (const row of res.rows) seen.push(String(row["title"]));
+      if (res.nextCursor === null) break;
+      cursor = res.nextCursor;
+    }
+    return seen;
+  }
+
+  test("ignores case and files umlauts under their base letter, across keyset pages", async () => {
+    for (const title of titles) await exec.create({ title, rank: 1 }, admin, tdb);
+    expect(await pageTitles("asc")).toEqual(expectedAscending);
+    expect(await pageTitles("desc")).toEqual([...expectedAscending].reverse());
+  });
+});

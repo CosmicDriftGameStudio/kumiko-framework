@@ -98,13 +98,16 @@ describe("authMailLocalizedTemplate", () => {
   });
 });
 
-// An app without tenant branding or platformBrand has no name to put into a sentence, so no auth
-// mail names the app in its subject, heading or intro; the mail header shows the name when there is one.
+// An app without tenant branding or platformBrand has no name to put into a sentence, so an auth
+// mail names the app only inside a condition on appName (password mails) or not at all; the mail
+// header shows the name when there is one.
+const MAILS_NAMING_THE_APP: readonly AuthMailKind[] = ["passwordReset", "initialPassword"];
+
 describe("auth mails without an app name", () => {
   const templates = [
-    ...Object.keys(AUTH_MAIL_KINDS).map((kind) =>
-      authMailLocalizedTemplate(kind as AuthMailKind)(),
-    ),
+    ...Object.keys(AUTH_MAIL_KINDS)
+      .filter((kind) => !MAILS_NAMING_THE_APP.includes(kind as AuthMailKind))
+      .map((kind) => authMailLocalizedTemplate(kind as AuthMailKind)()),
     loginCodeLocalizedTemplate(),
     mfaEmailCodeLocalizedTemplate(),
     mfaEmailSetupCodeLocalizedTemplate(),
@@ -123,10 +126,34 @@ describe("auth mails without an app name", () => {
     }
   });
 
-  test("no auth mail text in the German bundle has an {app} slot", () => {
+  test("only the app-naming parts of the password mails have an {app} slot in the German bundle", () => {
     const mailKey = /^auth\.(mail|mfa\.mail|passkey\.mail)\./;
+    const appNaming = /^auth\.mail\.(reset|initialPassword)\.(subjectApp|appLine)$/;
     for (const [key, text] of Object.entries(localeDeBundle)) {
-      if (mailKey.test(key)) expect(text).not.toContain("{app}");
+      if (mailKey.test(key) && !appNaming.test(key)) expect(text).not.toContain("{app}");
     }
+  });
+
+  test.each(MAILS_NAMING_THE_APP)("%s names the app only when there is one", (kind) => {
+    for (const entry of Object.values(authMailLocalizedTemplate(kind)())) {
+      expect(entry.meta.subject).toMatch(
+        /^\{\{#if appName\}\}.+\{\{appName\}\}.*\{\{else\}\}[^{]+\{\{\/if\}\}$/,
+      );
+      expect(entry.meta.subject).not.toContain("{app}");
+      const appVariables = entry.body.match(/data-variable="appName"/g) ?? [];
+      expect(appVariables).toHaveLength(1);
+      expect(entry.body).toMatch(
+        /<p data-if="appName">[^<]*<span data-variable="appName"><\/span>[^<]*<\/p>/,
+      );
+    }
+  });
+
+  test("the German password mails name the app in the subject and the first line, du and Sie", () => {
+    const de = authMailLocalizedTemplate("initialPassword")()["de"];
+    expect(de?.meta.subject).toContain(
+      "{{#if appName}}Dein Zugang zu {{appName}}: Passwort festlegen",
+    );
+    expect(de?.meta.subject).toContain("{{else}}Dein Zugang: Passwort festlegen{{/if}}");
+    expect(de?.body).toContain("Für dich wurde ein Zugang zu");
   });
 });

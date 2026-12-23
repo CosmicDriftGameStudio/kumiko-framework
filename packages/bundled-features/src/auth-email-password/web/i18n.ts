@@ -46,6 +46,7 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.login.submit": "Sign in",
     "auth.login.submitting": "…",
     "auth.login.forgotPassword": "Forgot password?",
+    "auth.login.firstTime": "First time here? Set your password",
     "auth.login.unlockAccount": "Unlock account?",
     "auth.login.codeStart": "Email me a sign-in code",
     "auth.login.codeStartHint": "No password needed, by code to your email",
@@ -129,6 +130,11 @@ export const defaultTranslations: TranslationsByLocale = {
     "auth.forgotPassword.title": "Reset password",
     "auth.forgotPassword.intro":
       "Enter your email. If an account exists, we'll send you a reset link.",
+    "auth.forgotPassword.firstTitle": "Set your password",
+    "auth.forgotPassword.firstIntro":
+      "Enter your email. If an account exists, we'll send you a link to set your password.",
+    "auth.forgotPassword.firstSuccessBody":
+      "If your email exists in our system, a link to set your password is on its way. Please check your inbox.",
     "auth.forgotPassword.email": "Email",
     "auth.forgotPassword.submit": "Request link",
     "auth.forgotPassword.submitting": "…",

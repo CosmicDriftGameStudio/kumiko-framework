@@ -24,6 +24,7 @@ import { AuthQueries, DEFAULT_LOGIN_METHODS, type LoginMethod } from "./constant
 import { LoginCodeForm } from "./login-code-form.tsx";
 import type { LoginOptions } from "./login-options.tsx";
 import { reasonToKey } from "./login-reason-key.ts";
+import { appendFirstTimeFlag } from "./login-url.ts";
 import { usePasskeyLoginCapability } from "./passkey-login-capability.tsx";
 import { useSession } from "./session.tsx";
 import { SignInConfirmForm, type SignInConfirmTarget } from "./sign-in-confirm-form.tsx";
@@ -383,6 +384,15 @@ function LoginScreenBody({
       {!showCodeForm && effectiveForgotHref !== null && (
         <Link href={effectiveForgotHref} variant="muted" className="self-center">
           {t("auth.login.forgotPassword")}
+        </Link>
+      )}
+      {!showCodeForm && effectiveForgotHref !== null && (
+        <Link
+          href={appendFirstTimeFlag(effectiveForgotHref)}
+          variant="muted"
+          className="self-center"
+        >
+          {t("auth.login.firstTime")}
         </Link>
       )}
       {signupHref !== undefined && (

@@ -73,7 +73,8 @@ const testPrimitives = createStubPrimitives({
   Card: passChildren,
   Grid: passChildren,
   GridCell: passChildren,
-  Text: passChildren,
+  // Each Text is its own element like the real primitive, so sibling texts (the length counter) stay apart.
+  Text: ({ children }: { readonly children?: ReactNode }) => <span>{children}</span>,
   Heading: noop,
   Dialog: noop,
   Modal: noop,

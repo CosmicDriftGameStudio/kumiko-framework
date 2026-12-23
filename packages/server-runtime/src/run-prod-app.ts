@@ -218,7 +218,7 @@ export type AccountLockoutSetup = AccountLockoutOptions;
 export type AuthMailOptions = {
   /** App-Basis-URL inkl. Schema (z.B. "https://app.example.com"). */
   readonly baseUrl: string;
-  /** App name used in the mail subject and body. Default: "Account". */
+  /** App name in the password mails; without it the mails name the tenant or the brand title. */
   readonly appName?: string;
   /** Locale used by the mail templates. Default: "de". */
   readonly locale?: AuthMailLocale;

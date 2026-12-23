@@ -11,18 +11,20 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 export type AuthMailLocale = string;
 
 export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
-  "auth.mail.reset.subject": "Reset your password",
+  "auth.mail.reset.subject": "Set your password",
+  "auth.mail.reset.subjectApp": "Set your password for {app}",
+  "auth.mail.reset.appLine": "This is about your access to {app}.",
   "auth.mail.reset.greeting": "Hi,",
-  "auth.mail.reset.intro":
-    "you requested a password reset. Click the link below to set a new password:",
+  "auth.mail.reset.intro": "Click the link below to set a new password:",
   "auth.mail.reset.button": "Reset password",
   "auth.mail.reset.expiry": "The link is valid for {duration} (until {when}).",
   "auth.mail.reset.ignore":
-    "If you didn't request a reset, you can safely ignore this email — your password won't change.",
+    "If you didn't ask for this, you can safely ignore this email — your password won't change.",
   "auth.mail.initialPassword.subject": "Your access: set your password",
+  "auth.mail.initialPassword.subjectApp": "Your access to {app}: set your password",
+  "auth.mail.initialPassword.appLine": "An account for you has been created for {app}.",
   "auth.mail.initialPassword.greeting": "Hi,",
-  "auth.mail.initialPassword.intro":
-    "your account has been created. Click the link below to set your password:",
+  "auth.mail.initialPassword.intro": "Click the link below to set your password:",
   "auth.mail.initialPassword.button": "Set password",
   "auth.mail.initialPassword.expiry":
     "The link is valid for {duration} (until {when}). After that, use “Forgot password?” on the sign-in page.",
