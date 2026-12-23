@@ -39,11 +39,7 @@ import {
   parseFeatureFile,
 } from "@cosmicdrift/kumiko-feature-ast";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-
-// =============================================================================
-// Public types
-// =============================================================================
+import { errorMessageOf, isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
 export type AuthoringStyle = "canonical" | "legacy";
 
@@ -113,10 +109,6 @@ export type BuildFewShotCorpusOptions = {
   readonly scanRoots?: readonly string[];
 };
 
-// =============================================================================
-// Builder
-// =============================================================================
-
 const FEATURE_FILE_PATTERN = /(?:^|\/)(feature|.*\.feature)\.ts$/;
 
 const DEFAULT_SCAN_ROOTS: readonly string[] = [
@@ -137,10 +129,7 @@ export function buildFewShotCorpus(options: BuildFewShotCorpusOptions): FewShotC
   const scanRoots = (options.scanRoots ?? DEFAULT_SCAN_ROOTS).map((r) => resolve(repoRoot, r));
 
   const featureFiles: string[] = [];
-  for (const root of scanRoots) {
-    if (!existsSync(root)) continue;
-    walkDir(root, featureFiles);
-  }
+  for (const root of scanRoots) walkDir(root, featureFiles);
   featureFiles.sort(compareByCodepoint);
 
   const entries: FewShotEntry[] = [];
@@ -197,10 +186,7 @@ function buildEntry(filePath: string, repoRoot: string): BuildEntryResult {
     // ts-morph couldn't read the file (syntax-error, IO problem, weird
     // encoding). Skip the entry but record *why* — silent skip used to
     // hide newly broken feature-files until L2 hit them.
-    const detail = err instanceof Error ? err.message : String(err);
-    return {
-      warning: { sourcePath, message: `parser-throw: ${detail}` },
-    };
+    return { warning: { sourcePath, message: `parser-throw: ${errorMessageOf(err)}` } };
   }
 
   const rawSource = readFileSync(filePath, "utf8");
@@ -255,27 +241,23 @@ function relativizeSources(value: unknown, repoRoot: string): unknown {
   if (Array.isArray(value)) {
     return value.map((v) => relativizeSources(v, repoRoot));
   }
-  if (isPlainObject(value)) {
-    if (
-      typeof value["file"] === "string" &&
-      typeof value["raw"] === "string" &&
-      typeof value["start"] === "object" &&
-      typeof value["end"] === "object"
-    ) {
-      return { ...value, file: relative(repoRoot, value["file"]) };
-    }
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[k] = relativizeSources(v, repoRoot);
-    }
-    return out;
-  }
-  return value;
+  if (!isPlainObject(value)) return value;
+  if (isSourceLocation(value)) return { ...value, file: relative(repoRoot, value.file) };
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, relativizeSources(v, repoRoot)]),
+  );
 }
 
-// =============================================================================
-// Helpers
-// =============================================================================
+function isSourceLocation(
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & { file: string } {
+  return (
+    typeof value["file"] === "string" &&
+    typeof value["raw"] === "string" &&
+    typeof value["start"] === "object" &&
+    typeof value["end"] === "object"
+  );
+}
 
 /**
  * Stable id from the source path. Drops the leading `samples/` or
@@ -290,6 +272,10 @@ export function pathToId(sourcePath: string): string {
     .replace(/\/feature\.ts$/, "");
 }
 
+function isSkippedDir(name: string): boolean {
+  return name.startsWith(".") || ["node_modules", "dist", "dist-server"].includes(name);
+}
+
 function walkDir(dir: string, acc: string[]): void {
   let entries: { name: string; isDirectory: () => boolean; isFile: () => boolean }[];
   try {
@@ -302,12 +288,20 @@ function walkDir(dir: string, acc: string[]): void {
     const name = String(entry.name);
     const full = join(dir, name);
     if (entry.isDirectory()) {
-      if (name === "node_modules" || name === "dist" || name === "dist-server") continue;
-      if (name.startsWith(".")) continue;
-      walkDir(full, acc);
+      if (!isSkippedDir(name)) walkDir(full, acc);
     } else if (entry.isFile() && FEATURE_FILE_PATTERN.test(full)) {
       acc.push(full);
     }
+  }
+}
+
+// Undefined for a malformed package.json, so the walk keeps going up.
+function readJsonObject(path: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return isPlainObject(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -323,19 +317,13 @@ function findPackageJson(
   const stopAt = resolve(repoRoot);
   while (true) {
     const candidate = join(dir, "package.json");
-    if (existsSync(candidate)) {
-      try {
-        const pkg: unknown = JSON.parse(readFileSync(candidate, "utf8"));
-        if (isPlainObject(pkg)) {
-          return {
-            relPath: relative(repoRoot, candidate),
-            name: typeof pkg["name"] === "string" ? pkg["name"] : undefined,
-            description: typeof pkg["description"] === "string" ? pkg["description"] : undefined,
-          };
-        }
-      } catch {
-        // Malformed package.json — keep walking up.
-      }
+    const pkg = existsSync(candidate) ? readJsonObject(candidate) : undefined;
+    if (pkg) {
+      return {
+        relPath: relative(repoRoot, candidate),
+        name: typeof pkg["name"] === "string" ? pkg["name"] : undefined,
+        description: typeof pkg["description"] === "string" ? pkg["description"] : undefined,
+      };
     }
     const parent = dirname(dir);
     if (parent === dir || dir === stopAt) return undefined;
@@ -350,11 +338,7 @@ function findPackageJson(
  * examples").
  */
 function collectTags(patterns: readonly FeaturePattern[]): readonly string[] {
-  const tags = new Set<string>();
-  for (const p of patterns) {
-    const schema = PATTERN_LIBRARY[p.kind];
-    if (schema) tags.add(schema.category);
-  }
+  const tags = new Set(patterns.flatMap((p) => PATTERN_LIBRARY[p.kind]?.category ?? []));
   return [...tags].sort(compareByCodepoint);
 }
 

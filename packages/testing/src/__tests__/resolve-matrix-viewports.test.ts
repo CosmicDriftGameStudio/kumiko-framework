@@ -13,7 +13,7 @@ import {
   resolveLocaleTag,
   resolveMatrixViewports,
   type ViewportId,
-} from "../e2e/screenshots";
+} from "../e2e/screenshot-matrix-plan";
 
 const ALL_VIEWPORTS: readonly ViewportId[] = ["desktop", "tablet", "mobile"];
 

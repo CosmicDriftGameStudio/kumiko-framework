@@ -1,7 +1,15 @@
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
-import type { CallExpression, ObjectLiteralExpression, VariableDeclaration } from "ts-morph";
+import type {
+  CallExpression,
+  Expression,
+  ObjectLiteralExpression,
+  PropertyAssignment,
+  SourceFile,
+  VariableDeclaration,
+} from "ts-morph";
 import { Node, SyntaxKind } from "ts-morph";
 import type { ParseError } from "../parse.ts";
+import { sourceLocationFromNode } from "../source-location.ts";
 import {
   findImportBindingForLocalName,
   findScopedVariableDeclaration,
@@ -25,14 +33,45 @@ export function fail(
   return { kind: "error", error: { methodName, source, reason } };
 }
 
-export function readStringLiteralArgs(call: CallExpression): readonly string[] | undefined {
-  const out: string[] = [];
-  for (const arg of call.getArguments()) {
-    const literal = arg.asKind(SyntaxKind.StringLiteral);
-    if (!literal) return undefined;
-    out.push(literal.getLiteralValue());
+export function failFor(methodName: string, node: Node, sourceFile: SourceFile) {
+  return (reason: string) => fail(methodName, sourceLocationFromNode(node, sourceFile), reason);
+}
+
+// Stops at the first item that cannot be read.
+function readEvery<TItem, TRead>(
+  items: readonly TItem[],
+  read: (item: TItem) => TRead | undefined,
+): TRead[] | undefined {
+  const out: TRead[] = [];
+  for (const item of items) {
+    const value = read(item);
+    if (value === undefined) return undefined;
+    out.push(value);
   }
   return out;
+}
+
+/** The initializer of a `key: value` property; shorthand and method properties have none. */
+export function readAssignedInitializer(
+  obj: ObjectLiteralExpression,
+  propertyName: string,
+): Expression | undefined {
+  return obj.getProperty(propertyName)?.asKind(SyntaxKind.PropertyAssignment)?.getInitializer();
+}
+
+/** The `[key, value]` pairs of all `key: value` properties. */
+export function readAssignedEntries(obj: ObjectLiteralExpression) {
+  return obj.getProperties().flatMap((prop) => {
+    const assignment = prop.asKind(SyntaxKind.PropertyAssignment);
+    const initializer = assignment?.getInitializer();
+    return assignment && initializer ? [[readPropertyKey(assignment), initializer] as const] : [];
+  });
+}
+
+export function readStringLiteralArgs(call: CallExpression): readonly string[] | undefined {
+  return readEvery(call.getArguments(), (arg) =>
+    arg.asKind(SyntaxKind.StringLiteral)?.getLiteralValue(),
+  );
 }
 
 export function readBooleanProperty(
@@ -40,14 +79,7 @@ export function readBooleanProperty(
   propertyName: string,
 ): boolean | undefined {
   const obj = objectLiteral.asKind(SyntaxKind.ObjectLiteralExpression);
-  if (!obj) return undefined;
-  const prop = obj.getProperty(propertyName);
-  if (!prop) return undefined;
-  const assignment = prop.asKind(SyntaxKind.PropertyAssignment);
-  if (!assignment) return undefined;
-  const initializer = assignment.getInitializer();
-  if (!initializer) return undefined;
-  const kind = initializer.getKind();
+  const kind = obj && readAssignedInitializer(obj, propertyName)?.getKind();
   if (kind === SyntaxKind.TrueKeyword) return true;
   if (kind === SyntaxKind.FalseKeyword) return false;
   return undefined;
@@ -115,13 +147,7 @@ export function readDataLiteralNode(node: Node, readOptions: ReadDataLiteralOpti
     }
     case SyntaxKind.ArrayLiteralExpression: {
       const arr = node.asKindOrThrow(SyntaxKind.ArrayLiteralExpression);
-      const out: unknown[] = [];
-      for (const el of arr.getElements()) {
-        const value = readDataLiteralNode(el, readOptions);
-        if (value === undefined) return undefined;
-        out.push(value);
-      }
-      return out;
+      return readEvery(arr.getElements(), (el) => readDataLiteralNode(el, readOptions));
     }
     case SyntaxKind.ObjectLiteralExpression: {
       const obj = node.asKindOrThrow(SyntaxKind.ObjectLiteralExpression);
@@ -138,20 +164,9 @@ export function readDataLiteralNode(node: Node, readOptions: ReadDataLiteralOpti
       return out;
     }
     case SyntaxKind.AsExpression:
-      return readDataLiteralNode(
-        node.asKindOrThrow(SyntaxKind.AsExpression).getExpression(),
-        readOptions,
-      );
     case SyntaxKind.SatisfiesExpression:
-      return readDataLiteralNode(
-        node.asKindOrThrow(SyntaxKind.SatisfiesExpression).getExpression(),
-        readOptions,
-      );
     case SyntaxKind.ParenthesizedExpression:
-      return readDataLiteralNode(
-        node.asKindOrThrow(SyntaxKind.ParenthesizedExpression).getExpression(),
-        readOptions,
-      );
+      return readDataLiteralNode(unwrapTypeWrappers(node), readOptions);
     case SyntaxKind.Identifier:
     case SyntaxKind.CallExpression:
     case SyntaxKind.PropertyAccessExpression:
@@ -191,35 +206,32 @@ export function readStringOrRaw(node: Node): string | RawRefSentinel | undefined
 export function readStringOrRawArgs(
   call: CallExpression,
 ): readonly (string | RawRefSentinel)[] | undefined {
-  const out: (string | RawRefSentinel)[] = [];
-  for (const arg of call.getArguments()) {
-    const value = readStringOrRaw(arg);
-    if (value === undefined) return undefined;
-    out.push(value);
-  }
-  return out;
+  return readEvery(call.getArguments(), readStringOrRaw);
 }
 
 export { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 
-export function readPropertyKey(propAssign: import("ts-morph").PropertyAssignment): string {
+export function readPropertyKey(propAssign: PropertyAssignment): string {
   const nameNode = propAssign.getNameNode();
   const literal = nameNode.asKind(SyntaxKind.StringLiteral);
   if (literal) return literal.getLiteralValue();
   return propAssign.getName();
 }
 
+/** Strips `as`, `satisfies` and parentheses off an expression. */
+export function unwrapTypeWrappers(node: Node): Node {
+  const wrapper =
+    node.asKind(SyntaxKind.AsExpression) ??
+    node.asKind(SyntaxKind.SatisfiesExpression) ??
+    node.asKind(SyntaxKind.ParenthesizedExpression);
+  return wrapper ? unwrapTypeWrappers(wrapper.getExpression()) : node;
+}
+
 function unwrapLiteralInitializer(node: Node): string | undefined {
-  const literal =
-    node.asKind(SyntaxKind.StringLiteral) ?? node.asKind(SyntaxKind.NoSubstitutionTemplateLiteral);
-  if (literal) return literal.getLiteralValue();
-  const asExpr = node.asKind(SyntaxKind.AsExpression);
-  if (asExpr) return unwrapLiteralInitializer(asExpr.getExpression());
-  const satisfiesExpr = node.asKind(SyntaxKind.SatisfiesExpression);
-  if (satisfiesExpr) return unwrapLiteralInitializer(satisfiesExpr.getExpression());
-  const paren = node.asKind(SyntaxKind.ParenthesizedExpression);
-  if (paren) return unwrapLiteralInitializer(paren.getExpression());
-  return undefined;
+  const inner = unwrapTypeWrappers(node);
+  return (
+    inner.asKind(SyntaxKind.StringLiteral) ?? inner.asKind(SyntaxKind.NoSubstitutionTemplateLiteral)
+  )?.getLiteralValue();
 }
 
 // `export declare const NAME: "value"` in a .d.ts has no initializer, only a
@@ -326,7 +338,7 @@ export function resolveSameFileObjectLiteral(node: Node): ObjectLiteralExpressio
 export function readObjectPropertyInitializer(
   obj: ObjectLiteralExpression,
   propertyName: string,
-): import("ts-morph").Expression | undefined {
+): Expression | undefined {
   const prop = obj.getProperty(propertyName);
   if (!prop) return undefined;
   const assign = prop.asKind(SyntaxKind.PropertyAssignment);
@@ -348,14 +360,8 @@ export function readNameOrRefOrList(node: Node): string | readonly string[] | un
   const single = readNameOrRef(node);
   if (single) return single;
   const arr = node.asKind(SyntaxKind.ArrayLiteralExpression);
-  if (!arr) return undefined;
-  const out: string[] = [];
-  for (const el of arr.getElements()) {
-    const name = readNameOrRef(el);
-    if (!name) return undefined;
-    out.push(name);
-  }
-  return out;
+  // An empty name counts as unreadable.
+  return arr && readEvery(arr.getElements(), (el) => readNameOrRef(el) || undefined);
 }
 
 export function readVarargsOrArrayProp(
@@ -363,25 +369,9 @@ export function readVarargsOrArrayProp(
   arrayPropName: "features" | "keys",
 ): readonly (string | RawRefSentinel)[] | undefined {
   const args = call.getArguments();
-  if (args.length === 1) {
-    const obj = args[0]?.asKind(SyntaxKind.ObjectLiteralExpression);
-    if (obj) {
-      const propInit = obj
-        .getProperty(arrayPropName)
-        ?.asKind(SyntaxKind.PropertyAssignment)
-        ?.getInitializer();
-      if (propInit) {
-        const arr = propInit.asKind(SyntaxKind.ArrayLiteralExpression);
-        if (!arr) return undefined;
-        const out: (string | RawRefSentinel)[] = [];
-        for (const el of arr.getElements()) {
-          const value = readStringOrRaw(el);
-          if (value === undefined) return undefined;
-          out.push(value);
-        }
-        return out;
-      }
-    }
-  }
-  return readStringOrRawArgs(call);
+  const obj = args.length === 1 ? args[0]?.asKind(SyntaxKind.ObjectLiteralExpression) : undefined;
+  const propInit = obj && readAssignedInitializer(obj, arrayPropName);
+  if (!propInit) return readStringOrRawArgs(call);
+  const arr = propInit.asKind(SyntaxKind.ArrayLiteralExpression);
+  return arr && readEvery(arr.getElements(), readStringOrRaw);
 }

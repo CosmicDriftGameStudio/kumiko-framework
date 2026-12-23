@@ -4,7 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import type { SourceFile } from "ts-morph";
 import { parseSourceFile } from "../parse.ts";
-import { applyChanges, type HandlerHeaderUpdate, updatePattern } from "../patch.ts";
+import { applyChanges, type HandlerHeaderUpdate } from "../patch.ts";
+import { updatePattern } from "../patch-header-update.ts";
 import {
   featureSource,
   findPattern,

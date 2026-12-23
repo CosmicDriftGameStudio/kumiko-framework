@@ -71,6 +71,10 @@ export function rawLoc(raw: string): SourceLocation {
   return { ...SYNTHETIC_LOC, raw };
 }
 
+function rawLocs(sources: Readonly<Record<string, string>>): Record<string, SourceLocation> {
+  return Object.fromEntries(Object.entries(sources).map(([key, raw]) => [key, rawLoc(raw)]));
+}
+
 // =============================================================================
 // Argument shapes — typed inputs per pattern kind. These mirror the
 // runtime-API argument signatures so the patcher feels like a slightly
@@ -279,6 +283,19 @@ export type FeaturePatcher = {
   readonly addPattern: (pattern: FeaturePattern) => void;
 };
 
+function handlerFields(args: AddWriteHandlerArgs | AddQueryHandlerArgs | AddStreamHandlerArgs) {
+  const { access, rateLimit, escapeHatch } = args;
+  return {
+    source: SYNTHETIC_LOC,
+    handlerName: args.name,
+    schemaSource: rawLoc(args.schemaSource),
+    handlerBody: rawLoc(args.handlerSource),
+    ...(access !== undefined && { access }),
+    ...(rateLimit !== undefined && { rateLimit }),
+    ...(escapeHatch !== undefined && { escapeHatch }),
+  };
+}
+
 /**
  * Build a patcher bound to the given source file. All methods mutate the
  * file in place; saving is the caller's responsibility (e.g. via
@@ -291,25 +308,13 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
 
   return {
     addRequires({ features }) {
-      add({
-        kind: "requires",
-        source: SYNTHETIC_LOC,
-        featureNames: features,
-      });
+      add({ kind: "requires", source: SYNTHETIC_LOC, featureNames: features });
     },
     addOptionalRequires({ features }) {
-      add({
-        kind: "optionalRequires",
-        source: SYNTHETIC_LOC,
-        featureNames: features,
-      });
+      add({ kind: "optionalRequires", source: SYNTHETIC_LOC, featureNames: features });
     },
     addReadsConfig({ keys }) {
-      add({
-        kind: "readsConfig",
-        source: SYNTHETIC_LOC,
-        qualifiedKeys: keys,
-      });
+      add({ kind: "readsConfig", source: SYNTHETIC_LOC, qualifiedKeys: keys });
     },
     addSystemScope() {
       add({ kind: "systemScope", source: SYNTHETIC_LOC });
@@ -321,12 +326,7 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
       add({ kind: "describe", source: SYNTHETIC_LOC, text });
     },
     addEntity({ name, definition }) {
-      add({
-        kind: "entity",
-        source: SYNTHETIC_LOC,
-        entityName: name,
-        definition,
-      });
+      add({ kind: "entity", source: SYNTHETIC_LOC, entityName: name, definition });
     },
     addRelation({ entity, name, definition }) {
       add({
@@ -381,58 +381,24 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
     },
 
     addScreen({ definition, opaqueSources }) {
-      const opaqueProps: OpaquePropMap = opaqueSources
-        ? Object.fromEntries(Object.entries(opaqueSources).map(([k, v]) => [k, rawLoc(v)]))
-        : {};
+      const opaqueProps: OpaquePropMap = rawLocs(opaqueSources ?? {});
       add({ kind: "screen", source: SYNTHETIC_LOC, definition, opaqueProps });
     },
 
-    addWriteHandler({
-      name,
-      schemaSource,
-      handlerSource,
-      access,
-      rateLimit,
-      unsafeSkipTransitionGuard,
-      escapeHatch,
-    }) {
+    addWriteHandler(args) {
       add({
         kind: "writeHandler",
-        source: SYNTHETIC_LOC,
-        handlerName: name,
-        schemaSource: rawLoc(schemaSource),
-        handlerBody: rawLoc(handlerSource),
-        ...(access !== undefined && { access }),
-        ...(rateLimit !== undefined && { rateLimit }),
-        ...(unsafeSkipTransitionGuard === true && { unsafeSkipTransitionGuard: true }),
-        ...(escapeHatch !== undefined && { escapeHatch }),
+        ...handlerFields(args),
+        ...(args.unsafeSkipTransitionGuard === true && { unsafeSkipTransitionGuard: true }),
       });
     },
 
-    addQueryHandler({ name, schemaSource, handlerSource, access, rateLimit, escapeHatch }) {
-      add({
-        kind: "queryHandler",
-        source: SYNTHETIC_LOC,
-        handlerName: name,
-        schemaSource: rawLoc(schemaSource),
-        handlerBody: rawLoc(handlerSource),
-        ...(access !== undefined && { access }),
-        ...(rateLimit !== undefined && { rateLimit }),
-        ...(escapeHatch !== undefined && { escapeHatch }),
-      });
+    addQueryHandler(args) {
+      add({ kind: "queryHandler", ...handlerFields(args) });
     },
 
-    addStreamHandler({ name, schemaSource, handlerSource, access, rateLimit, escapeHatch }) {
-      add({
-        kind: "streamHandler",
-        source: SYNTHETIC_LOC,
-        handlerName: name,
-        schemaSource: rawLoc(schemaSource),
-        handlerBody: rawLoc(handlerSource),
-        ...(access !== undefined && { access }),
-        ...(rateLimit !== undefined && { rateLimit }),
-        ...(escapeHatch !== undefined && { escapeHatch }),
-      });
+    addStreamHandler(args) {
+      add({ kind: "streamHandler", ...handlerFields(args) });
     },
 
     addHook({ type, target, handlerSource, phase, escapeHatch }) {
@@ -458,9 +424,6 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
     },
 
     addNotification({ name, trigger, recipientSource, dataSource, templates }) {
-      const templateLocs = templates
-        ? Object.fromEntries(Object.entries(templates).map(([k, v]) => [k, rawLoc(v)]))
-        : undefined;
       add({
         kind: "notification",
         source: SYNTHETIC_LOC,
@@ -468,16 +431,12 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
         ...(trigger !== undefined && { trigger }),
         ...(recipientSource !== undefined && { recipientBody: rawLoc(recipientSource) }),
         ...(dataSource !== undefined && { dataBody: rawLoc(dataSource) }),
-        ...(templateLocs !== undefined && { templates: templateLocs }),
+        ...(templates && { templates: rawLocs(templates) }),
       });
     },
 
     addAuthClaims({ handlerSource }) {
-      add({
-        kind: "authClaims",
-        source: SYNTHETIC_LOC,
-        fnBody: rawLoc(handlerSource),
-      });
+      add({ kind: "authClaims", source: SYNTHETIC_LOC, fnBody: rawLoc(handlerSource) });
     },
 
     addHttpRoute({ method, path, handlerSource, anonymous }) {
@@ -492,22 +451,12 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
     },
 
     addProjection({ name, sourceEntity, applySources }) {
-      const applyBodies = Object.fromEntries(
-        Object.entries(applySources).map(([k, v]) => [k, rawLoc(v)]),
-      );
-      add({
-        kind: "projection",
-        source: SYNTHETIC_LOC,
-        name,
-        sourceEntity,
-        applyBodies,
-      });
+      const applyBodies = rawLocs(applySources);
+      add({ kind: "projection", source: SYNTHETIC_LOC, name, sourceEntity, applyBodies });
     },
 
     addMultiStreamProjection({ name, applySources, errorMode, runIn, delivery }) {
-      const applyBodies = Object.fromEntries(
-        Object.entries(applySources).map(([k, v]) => [k, rawLoc(v)]),
-      );
+      const applyBodies = rawLocs(applySources);
       add({
         kind: "multiStreamProjection",
         source: SYNTHETIC_LOC,
@@ -520,14 +469,6 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
     },
 
     addDefineEvent({ name, schemaSource, piiFieldsSource, version, migrations }) {
-      const migrationLocs = migrations
-        ? Object.fromEntries(
-            Object.entries(migrations).map(([fromVersion, source]) => [
-              fromVersion,
-              rawLoc(source),
-            ]),
-          )
-        : undefined;
       add({
         kind: "defineEvent",
         source: SYNTHETIC_LOC,
@@ -535,7 +476,7 @@ export function createFeaturePatcher(sourceFile: SourceFile): FeaturePatcher {
         schemaSource: rawLoc(schemaSource),
         piiFields: rawLoc(piiFieldsSource),
         ...(version !== undefined && { version }),
-        ...(migrationLocs !== undefined && { migrations: migrationLocs }),
+        ...(migrations && { migrations: rawLocs(migrations) }),
       });
     },
 

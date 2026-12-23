@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { captureScreenshot } from "../e2e/inline-screenshot";
 import {
   requireScreenshotDir,
   SCREENSHOT_DIR_ENV,
   screenshotSpecsIgnore,
 } from "../e2e/screenshot-dir";
-import { captureScreenshot, runMatrix, runScreenshots } from "../e2e/screenshots";
+import { runMatrix, runScreenshots } from "../e2e/screenshots";
 
 let saved: string | undefined;
 

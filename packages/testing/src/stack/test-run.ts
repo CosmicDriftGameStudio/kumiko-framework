@@ -137,15 +137,13 @@ function createRemovableRunCheck(
   redis: IoRedis,
   ownRunId: string,
 ): (runId: string) => Promise<boolean> {
-  const verdicts = new Map<string, boolean>();
-  return async (runId) => {
-    if (runId === ownRunId) return true;
-    const known = verdicts.get(runId);
-    if (known !== undefined) return known;
-    const removable = (await redis.exists(testRunAliveKey(runId))) === 0;
-    verdicts.set(runId, removable);
-    return removable;
-  };
+  const verdicts = new Map<string, Promise<boolean>>();
+  return async (runId) =>
+    runId === ownRunId ||
+    verdicts.getOrInsertComputed(
+      runId,
+      async () => (await redis.exists(testRunAliveKey(runId))) === 0,
+    );
 }
 
 async function sweepTestRunRedisKeys(

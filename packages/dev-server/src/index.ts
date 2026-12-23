@@ -76,11 +76,7 @@ export type {
   SeedFn,
 } from "./run-dev-app.ts";
 export { runDevApp } from "./run-dev-app.ts";
-export type {
-  ScaffoldAppOptions,
-  ScaffoldAppResult,
-  ScaffoldFeatureEntry,
-} from "./scaffold-app.ts";
+export type { ScaffoldAppOptions, ScaffoldAppResult } from "./scaffold-app.ts";
 export { SCAFFOLD_BIOME_VERSION, scaffoldApp } from "./scaffold-app.ts";
 export type {
   ScaffoldAppFeatureOptions,
@@ -102,4 +98,5 @@ export type {
 export { checkDeployDrift, renderDeployFiles, scaffoldDeploy } from "./scaffold-deploy.ts";
 export type { ScaffoldFeatureOptions, ScaffoldFeatureResult } from "./scaffold-feature.ts";
 export { scaffoldFeature } from "./scaffold-feature.ts";
+export type { ScaffoldFeatureEntry } from "./scaffold-features.ts";
 export { renderWelcomeBanner, type WelcomeBannerInput } from "./welcome-banner.ts";

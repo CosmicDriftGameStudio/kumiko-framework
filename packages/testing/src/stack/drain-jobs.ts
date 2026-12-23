@@ -3,6 +3,7 @@ import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { getEventsHighWaterMark } from "@cosmicdrift/kumiko-framework/event-store";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import { type EventDispatcher, getConsumerState } from "@cosmicdrift/kumiko-framework/pipeline";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 
 // Gap between idle-checks while waiting for a job hook to fire. Short enough
 // that a test never feels it, long enough that consecutive idle passes don't
@@ -150,27 +151,28 @@ export async function drainJobs(
     .filter((consumer) => (consumer.delivery ?? "shared") === "shared")
     .map((consumer) => consumer.name);
 
-  try {
-    try {
-      let consecutiveIdlePasses = 0;
-      while (consecutiveIdlePasses < REQUIRED_IDLE_PASSES) {
-        await eventDispatcher?.runOnce();
-        const pending = await jobRunner.countPendingJobs();
-        const caughtUp = await sharedConsumersCaughtUp(db, sharedConsumerNames);
-        consecutiveIdlePasses = pending === 0 && caughtUp ? consecutiveIdlePasses + 1 : 0;
-        if (consecutiveIdlePasses < REQUIRED_IDLE_PASSES) {
-          if (Date.now() > deadline) {
-            throw await drainTimeoutError(db, sharedConsumerNames, timeoutMs, pending);
-          }
-          await Promise.race([tracker.waitForActivity(), sleep(DRAIN_IDLE_POLL_MS)]);
-        }
+  const waitUntilIdle = async (): Promise<void> => {
+    let consecutiveIdlePasses = 0;
+    for (;;) {
+      await eventDispatcher?.runOnce();
+      const pending = await jobRunner.countPendingJobs();
+      const caughtUp = await sharedConsumersCaughtUp(db, sharedConsumerNames);
+      consecutiveIdlePasses = pending === 0 && caughtUp ? consecutiveIdlePasses + 1 : 0;
+      // skip: drained
+      if (consecutiveIdlePasses >= REQUIRED_IDLE_PASSES) return;
+      if (Date.now() > deadline) {
+        throw await drainTimeoutError(db, sharedConsumerNames, timeoutMs, pending);
       }
-    } catch (err) {
+      await Promise.race([tracker.waitForActivity(), sleep(DRAIN_IDLE_POLL_MS)]);
+    }
+  };
+
+  try {
+    await waitUntilIdle().catch((err: unknown) => {
       // A failed job often kills its consumer, so the drain error is only the follow-up symptom.
       if (tracker.failures.size === 0) throw err;
-      const message = err instanceof Error ? err.message : String(err);
-      throw new Error(`${message}; ${describeJobFailures(tracker)}`, { cause: err });
-    }
+      throw new Error(`${errorMessageOf(err)}; ${describeJobFailures(tracker)}`, { cause: err });
+    });
 
     if (tracker.failures.size > 0) {
       throw new Error(`drainJobs: ${describeJobFailures(tracker)}`);

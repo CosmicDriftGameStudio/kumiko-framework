@@ -162,24 +162,30 @@ export function renderValue(value: unknown, indent = 0): string {
     if (value.length === 0) return "[]";
     const items = value.map((v) => renderValue(v, indent + 2));
     const singleLine = `[${items.join(", ")}]`;
-    if (singleLine.length + indent <= SINGLE_LINE_WIDTH && !singleLine.includes("\n")) {
-      return singleLine;
-    }
-    const inner = items.map((item) => `${spaces(indent + 2)}${item}`).join(",\n");
-    return `[\n${inner},\n${spaces(indent)}]`;
+    return fitsOneLine(singleLine, indent) ? singleLine : renderMultiLine("[", items, "]", indent);
   }
   if (typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>);
     if (entries.length === 0) return "{}";
     const items = entries.map(([k, v]) => `${renderKey(k)}: ${renderValue(v, indent + 2)}`);
     const singleLine = `{ ${items.join(", ")} }`;
-    if (singleLine.length + indent <= SINGLE_LINE_WIDTH && !singleLine.includes("\n")) {
-      return singleLine;
-    }
-    const inner = items.map((item) => `${spaces(indent + 2)}${item}`).join(",\n");
-    return `{\n${inner},\n${spaces(indent)}}`;
+    return fitsOneLine(singleLine, indent) ? singleLine : renderMultiLine("{", items, "}", indent);
   }
   throw new Error(`renderValue: unsupported type for value ${String(value)}`);
+}
+
+function fitsOneLine(text: string, indent: number): boolean {
+  return text.length + indent <= SINGLE_LINE_WIDTH && !text.includes("\n");
+}
+
+function renderMultiLine(
+  open: string,
+  items: readonly string[],
+  close: string,
+  indent: number,
+): string {
+  const inner = items.map((item) => `${spaces(indent + 2)}${item}`).join(",\n");
+  return `${open}\n${inner},\n${spaces(indent)}${close}`;
 }
 
 const VALID_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -258,12 +264,15 @@ function renderTranslations(p: TranslationsPattern): string {
   return `r.translations(${renderValue({ keys: p.keys })});`;
 }
 
-function renderMetric(p: MetricPattern): string {
-  if (isRawRefSentinel(p.options)) {
-    return `r.metric({ name: ${JSON.stringify(p.shortName)}, ...${p.options.__raw} });`;
+function renderNamedOptions(method: string, shortName: string, options: object): string {
+  if (isRawRefSentinel(options)) {
+    return `r.${method}({ name: ${JSON.stringify(shortName)}, ...${options.__raw} });`;
   }
-  const merged = { name: p.shortName, ...p.options };
-  return `r.metric(${renderValue(merged)});`;
+  return `r.${method}(${renderValue({ name: shortName, ...options })});`;
+}
+
+function renderMetric(p: MetricPattern): string {
+  return renderNamedOptions("metric", p.shortName, p.options);
 }
 
 // r.secret / r.secretNamespace throw on an empty writeRoles list; the designer's
@@ -277,19 +286,11 @@ function dropEmptyWriteRoles<T extends { readonly writeRoles?: readonly string[]
 }
 
 function renderSecret(p: SecretPattern): string {
-  if (isRawRefSentinel(p.options)) {
-    return `r.secret({ name: ${JSON.stringify(p.shortName)}, ...${p.options.__raw} });`;
-  }
-  const merged = { name: p.shortName, ...dropEmptyWriteRoles(p.options) };
-  return `r.secret(${renderValue(merged)});`;
+  return renderNamedOptions("secret", p.shortName, dropEmptyWriteRoles(p.options));
 }
 
 function renderSecretNamespace(p: SecretNamespacePattern): string {
-  if (isRawRefSentinel(p.options)) {
-    return `r.secretNamespace({ name: ${JSON.stringify(p.shortName)}, ...${p.options.__raw} });`;
-  }
-  const merged = { name: p.shortName, ...dropEmptyWriteRoles(p.options) };
-  return `r.secretNamespace(${renderValue(merged)});`;
+  return renderNamedOptions("secretNamespace", p.shortName, dropEmptyWriteRoles(p.options));
 }
 
 function renderClaimKey(p: ClaimKeyPattern): string {
@@ -352,78 +353,76 @@ function renderScreen(p: ScreenPattern): string {
  * whitespace, even though the code is identical.
  */
 function reindentBody(raw: string, newIndent: string): string {
-  const lines = raw.split("\n");
-  if (lines.length <= 1) return raw;
-  // Determine the smallest leading-whitespace of non-empty continuation lines.
-  let minIndent = Infinity;
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (line === undefined) continue;
-    if (line.trim() === "") continue;
-    const lead = line.match(/^[ \t]*/)?.[0].length ?? 0;
-    if (lead < minIndent) minIndent = lead;
-  }
-  if (!Number.isFinite(minIndent)) return raw;
-  const out = [lines[0] ?? ""];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (line.trim() === "") {
-      out.push("");
-    } else {
-      out.push(newIndent + line.slice(minIndent));
-    }
-  }
-  return out.join("\n");
+  const [firstLine = "", ...continuation] = raw.split("\n");
+  const indents = continuation
+    .filter((line) => line.trim() !== "")
+    .map((line) => line.match(/^[ \t]*/)?.[0].length ?? 0);
+  if (indents.length === 0) return raw;
+  const minIndent = Math.min(...indents);
+  const reindented = continuation.map((line) =>
+    line.trim() === "" ? "" : newIndent + line.slice(minIndent),
+  );
+  return [firstLine, ...reindented].join("\n");
+}
+
+function renderCall(method: string, lines: readonly string[]): string {
+  return [`r.${method}({`, ...lines, "});"].join("\n");
+}
+
+function optionLines(options: Readonly<Record<string, unknown>>): string[] {
+  return Object.entries(options)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `  ${key}: ${renderValue(value)},`);
+}
+
+function rawBlockLines(
+  key: string,
+  bodies: Readonly<Record<string, { readonly raw: string }>>,
+): string[] {
+  const entries = Object.entries(bodies).map(([k, loc]) => `    ${renderKey(k)}: ${loc.raw},`);
+  return [`  ${key}: {`, ...entries, "  },"];
+}
+
+function renderHandlerCall(
+  method: string,
+  p: WriteHandlerPattern | QueryHandlerPattern | StreamHandlerPattern,
+  options: Readonly<Record<string, unknown>>,
+): string {
+  if (p.handlerName === undefined) return p.source.raw;
+  return renderCall(method, [
+    `  name: ${JSON.stringify(p.handlerName)},`,
+    `  schema: ${reindentBody(p.schemaSource?.raw ?? "", PATTERN_INDENT)},`,
+    `  handler: ${reindentBody(p.handlerBody?.raw ?? "", PATTERN_INDENT)},`,
+    ...optionLines(options),
+  ]);
 }
 
 function renderWriteHandler(p: WriteHandlerPattern): string {
-  if (p.handlerName === undefined) return p.source.raw;
-  const lines: string[] = ["r.writeHandler({"];
-  lines.push(`  name: ${JSON.stringify(p.handlerName)},`);
-  lines.push(`  schema: ${reindentBody(p.schemaSource?.raw ?? "", PATTERN_INDENT)},`);
-  lines.push(`  handler: ${reindentBody(p.handlerBody?.raw ?? "", PATTERN_INDENT)},`);
-  if (p.access !== undefined) lines.push(`  access: ${renderValue(p.access)},`);
-  if (p.description !== undefined) lines.push(`  description: ${JSON.stringify(p.description)},`);
-  if (p.agent !== undefined) lines.push(`  agent: ${renderValue(p.agent)},`);
-  if (p.rateLimit !== undefined) lines.push(`  rateLimit: ${renderValue(p.rateLimit)},`);
-  if (p.additionalRateLimits !== undefined) {
-    lines.push(`  additionalRateLimits: ${renderValue(p.additionalRateLimits)},`);
-  }
-  if (p.unsafeSkipTransitionGuard === true) lines.push("  unsafeSkipTransitionGuard: true,");
-  if (p.escapeHatch !== undefined) lines.push(`  escapeHatch: ${renderValue(p.escapeHatch)},`);
-  lines.push("});");
-  return lines.join("\n");
+  return renderHandlerCall("writeHandler", p, {
+    access: p.access,
+    description: p.description,
+    agent: p.agent,
+    rateLimit: p.rateLimit,
+    additionalRateLimits: p.additionalRateLimits,
+    unsafeSkipTransitionGuard: p.unsafeSkipTransitionGuard === true ? true : undefined,
+    escapeHatch: p.escapeHatch,
+  });
 }
 
 function renderQueryHandler(p: QueryHandlerPattern): string {
-  if (p.handlerName === undefined) return p.source.raw;
-  const lines: string[] = ["r.queryHandler({"];
-  lines.push(`  name: ${JSON.stringify(p.handlerName)},`);
-  lines.push(`  schema: ${reindentBody(p.schemaSource?.raw ?? "", PATTERN_INDENT)},`);
-  lines.push(`  handler: ${reindentBody(p.handlerBody?.raw ?? "", PATTERN_INDENT)},`);
-  if (p.access !== undefined) lines.push(`  access: ${renderValue(p.access)},`);
-  if (p.description !== undefined) lines.push(`  description: ${JSON.stringify(p.description)},`);
-  if (p.agent !== undefined) lines.push(`  agent: ${renderValue(p.agent)},`);
-  if (p.rateLimit !== undefined) lines.push(`  rateLimit: ${renderValue(p.rateLimit)},`);
-  if (p.additionalRateLimits !== undefined) {
-    lines.push(`  additionalRateLimits: ${renderValue(p.additionalRateLimits)},`);
-  }
-  if (p.escapeHatch !== undefined) lines.push(`  escapeHatch: ${renderValue(p.escapeHatch)},`);
-  lines.push("});");
-  return lines.join("\n");
+  return renderHandlerCall("queryHandler", p, {
+    access: p.access,
+    description: p.description,
+    agent: p.agent,
+    rateLimit: p.rateLimit,
+    additionalRateLimits: p.additionalRateLimits,
+    escapeHatch: p.escapeHatch,
+  });
 }
 
 function renderStreamHandler(p: StreamHandlerPattern): string {
-  if (p.handlerName === undefined) return p.source.raw;
-  const lines: string[] = ["r.streamHandler({"];
-  lines.push(`  name: ${JSON.stringify(p.handlerName)},`);
-  lines.push(`  schema: ${reindentBody(p.schemaSource?.raw ?? "", PATTERN_INDENT)},`);
-  lines.push(`  handler: ${reindentBody(p.handlerBody?.raw ?? "", PATTERN_INDENT)},`);
-  if (p.access !== undefined) lines.push(`  access: ${renderValue(p.access)},`);
-  if (p.rateLimit !== undefined) lines.push(`  rateLimit: ${renderValue(p.rateLimit)},`);
-  if (p.escapeHatch !== undefined) lines.push(`  escapeHatch: ${renderValue(p.escapeHatch)},`);
-  lines.push("});");
-  return lines.join("\n");
+  const { access, rateLimit, escapeHatch } = p;
+  return renderHandlerCall("streamHandler", p, { access, rateLimit, escapeHatch });
 }
 
 function renderHookTarget(target: HookPattern["target"]): string {
@@ -433,42 +432,34 @@ function renderHookTarget(target: HookPattern["target"]): string {
 }
 
 function renderHook(p: HookPattern): string {
-  const lines: string[] = ["r.hook({"];
-  lines.push(`  type: ${JSON.stringify(p.hookType)},`);
-  lines.push(`  target: ${renderHookTarget(p.target)},`);
-  lines.push(`  handler: ${reindentBody(p.fnBody.raw, PATTERN_INDENT)},`);
-  if (p.phase !== undefined) lines.push(`  phase: ${JSON.stringify(p.phase)},`);
-  if (p.escapeHatch !== undefined) lines.push(`  escapeHatch: ${renderValue(p.escapeHatch)},`);
-  lines.push("});");
-  return lines.join("\n");
+  return renderCall("hook", [
+    `  type: ${JSON.stringify(p.hookType)},`,
+    `  target: ${renderHookTarget(p.target)},`,
+    `  handler: ${reindentBody(p.fnBody.raw, PATTERN_INDENT)},`,
+    ...optionLines({ phase: p.phase, escapeHatch: p.escapeHatch }),
+  ]);
 }
 
 function renderJob(p: JobPattern): string {
-  const lines: string[] = ["r.job({"];
-  lines.push(`  name: ${JSON.stringify(p.jobName)},`);
-  for (const [k, v] of Object.entries(p.options)) {
-    lines.push(`  ${renderKey(k)}: ${renderValue(v)},`);
-  }
-  lines.push(`  handler: ${p.handlerBody.raw},`);
-  lines.push("});");
-  return lines.join("\n");
+  const options = Object.entries(p.options).map(
+    ([k, v]) => `  ${renderKey(k)}: ${renderValue(v)},`,
+  );
+  return renderCall("job", [
+    `  name: ${JSON.stringify(p.jobName)},`,
+    ...options,
+    `  handler: ${p.handlerBody.raw},`,
+  ]);
 }
 
 function renderNotification(p: NotificationPattern): string {
-  const lines: string[] = ["r.notification({"];
-  lines.push(`  name: ${JSON.stringify(p.notificationName)},`);
+  const lines = [`  name: ${JSON.stringify(p.notificationName)},`];
   if (p.trigger) lines.push(`  trigger: { on: ${JSON.stringify(p.trigger.on)} },`);
   if (p.recipientBody) lines.push(`  recipient: ${p.recipientBody.raw},`);
   if (p.dataBody) lines.push(`  data: ${p.dataBody.raw},`);
   if (p.templates && Object.keys(p.templates).length > 0) {
-    lines.push("  templates: {");
-    for (const [k, loc] of Object.entries(p.templates)) {
-      lines.push(`    ${renderKey(k)}: ${loc.raw},`);
-    }
-    lines.push("  },");
+    lines.push(...rawBlockLines("templates", p.templates));
   }
-  lines.push("});");
-  return lines.join("\n");
+  return renderCall("notification", lines);
 }
 
 function renderAuthClaims(p: AuthClaimsPattern): string {
@@ -481,72 +472,48 @@ function renderTreeActions(p: TreeActionsPattern): string {
 }
 
 function renderHttpRoute(p: HttpRoutePattern): string {
-  const lines: string[] = ["r.httpRoute({"];
-  lines.push(`  method: ${JSON.stringify(p.method)},`);
-  lines.push(`  path: ${JSON.stringify(p.path)},`);
-  lines.push(`  anonymous: ${p.anonymous},`);
-  lines.push(`  handler: ${p.handlerBody.raw},`);
-  lines.push("});");
-  return lines.join("\n");
+  return renderCall("httpRoute", [
+    `  method: ${JSON.stringify(p.method)},`,
+    `  path: ${JSON.stringify(p.path)},`,
+    `  anonymous: ${p.anonymous},`,
+    `  handler: ${p.handlerBody.raw},`,
+  ]);
 }
 
 function renderProjection(p: ProjectionPattern): string {
-  const lines: string[] = ["r.projection({"];
-  lines.push(`  name: ${JSON.stringify(p.name)},`);
   // ProjectionPattern.sourceEntity is the typed field; the runtime
   // r.projection({...}) call uses `source` (matches ProjectionDefinition).
-  lines.push(
-    `  source: ${renderValue(typeof p.sourceEntity === "string" ? p.sourceEntity : [...p.sourceEntity])},`,
-  );
-  lines.push("  apply: {");
-  for (const [eventType, loc] of Object.entries(p.applyBodies)) {
-    lines.push(`    ${renderKey(eventType)}: ${loc.raw},`);
-  }
-  lines.push("  },");
-  lines.push("});");
-  return lines.join("\n");
+  const source = typeof p.sourceEntity === "string" ? p.sourceEntity : [...p.sourceEntity];
+  return renderCall("projection", [
+    `  name: ${JSON.stringify(p.name)},`,
+    `  source: ${renderValue(source)},`,
+    ...rawBlockLines("apply", p.applyBodies),
+  ]);
 }
 
 function renderMultiStreamProjection(p: MultiStreamProjectionPattern): string {
-  const lines: string[] = ["r.multiStreamProjection({"];
-  lines.push(`  name: ${JSON.stringify(p.name)},`);
-  lines.push("  apply: {");
-  for (const [eventType, loc] of Object.entries(p.applyBodies)) {
-    lines.push(`    ${renderKey(eventType)}: ${loc.raw},`);
-  }
-  lines.push("  },");
-  if (p.errorMode !== undefined) lines.push(`  errorMode: ${renderValue(p.errorMode)},`);
-  if (p.runIn !== undefined) lines.push(`  runIn: ${renderValue(p.runIn)},`);
-  if (p.delivery !== undefined) lines.push(`  delivery: ${JSON.stringify(p.delivery)},`);
-  if (p.irreversibleWithoutEntryHandler !== undefined) {
-    lines.push(
-      `  irreversibleWithoutEntryHandler: ${JSON.stringify(p.irreversibleWithoutEntryHandler)},`,
-    );
-  }
-  lines.push("});");
-  return lines.join("\n");
+  const { errorMode, runIn, delivery, irreversibleWithoutEntryHandler } = p;
+  return renderCall("multiStreamProjection", [
+    `  name: ${JSON.stringify(p.name)},`,
+    ...rawBlockLines("apply", p.applyBodies),
+    ...optionLines({ errorMode, runIn, delivery, irreversibleWithoutEntryHandler }),
+  ]);
 }
 
 function renderDefineEvent(p: DefineEventPattern): string {
   const nameLiteral = p.eventNameRaw ?? JSON.stringify(p.eventName);
-  const migrationEntries = p.migrations !== undefined ? Object.entries(p.migrations) : [];
-  // piiFields is a mandatory option — the options object is
-  // always rendered, unlike the old version/migrations-only shortcut.
-  const lines: string[] = [`r.defineEvent(${nameLiteral}, ${p.schemaSource.raw}, {`];
-  lines.push(`  piiFields: ${p.piiFields.raw},`);
-  if (p.version !== undefined) lines.push(`  version: ${p.version},`);
-  if (migrationEntries.length > 0) {
-    lines.push("  migrations: [");
-    for (const [fromVersion, transformBody] of migrationEntries) {
-      const from = Number(fromVersion);
-      lines.push(
-        `    { fromVersion: ${from}, toVersion: ${from + 1}, transform: ${transformBody.raw} },`,
-      );
-    }
-    lines.push("  ],");
-  }
-  lines.push("});");
-  return lines.join("\n");
+  const migrations = Object.entries(p.migrations ?? {}).map(([fromVersion, transformBody]) => {
+    const from = Number(fromVersion);
+    return `    { fromVersion: ${from}, toVersion: ${from + 1}, transform: ${transformBody.raw} },`;
+  });
+  // piiFields is a mandatory option, so the options object is always rendered.
+  return [
+    `r.defineEvent(${nameLiteral}, ${p.schemaSource.raw}, {`,
+    `  piiFields: ${p.piiFields.raw},`,
+    ...optionLines({ version: p.version }),
+    ...(migrations.length > 0 ? ["  migrations: [", ...migrations, "  ],"] : []),
+    "});",
+  ].join("\n");
 }
 
 function renderExtendsRegistrar(p: ExtendsRegistrarPattern): string {
@@ -608,8 +575,7 @@ function weaveOpaque(
   if (value && typeof value === "object") {
     const out: Record<string, WovenValue> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const childPath = path ? `${path}.${k}` : k;
-      out[k] = weaveOpaque(v, opaqueProps, childPath);
+      out[k] = weaveOpaque(v, opaqueProps, path ? `${path}.${k}` : k);
     }
     return out;
   }
@@ -620,21 +586,16 @@ function renderValueWithRawSlots(value: WovenValue, indent: number): string {
   if (isRawRefSentinel(value)) return value.__raw;
   if (Array.isArray(value)) {
     if (value.length === 0) return "[]";
-    const inner = value
-      .map((v) => `${spaces(indent + 2)}${renderValueWithRawSlots(v, indent + 2)}`)
-      .join(",\n");
-    return `[\n${inner},\n${spaces(indent)}]`;
+    const items = value.map((v) => renderValueWithRawSlots(v, indent + 2));
+    return renderMultiLine("[", items, "]", indent);
   }
   if (value !== null && typeof value === "object") {
     const entries = Object.entries(value as Record<string, WovenValue>);
     if (entries.length === 0) return "{}";
-    const inner = entries
-      .map(
-        ([k, v]) =>
-          `${spaces(indent + 2)}${renderKey(k)}: ${renderValueWithRawSlots(v, indent + 2)}`,
-      )
-      .join(",\n");
-    return `{\n${inner},\n${spaces(indent)}}`;
+    const items = entries.map(
+      ([k, v]) => `${renderKey(k)}: ${renderValueWithRawSlots(v, indent + 2)}`,
+    );
+    return renderMultiLine("{", items, "}", indent);
   }
   return renderValue(value, indent);
 }
