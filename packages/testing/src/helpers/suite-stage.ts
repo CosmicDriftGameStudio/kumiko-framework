@@ -11,8 +11,7 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-framework/internal/testing";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import type * as z from "zod";
-import type { TestStack } from "../stack/index.ts";
-import { resetTestTables } from "./db-cleanup.ts";
+import { resetEventStore, type TestStack } from "../stack/index.ts";
 
 // Above the numbers tests pick by hand for testTenantId.
 let lastTenantNumber = 500_000;
@@ -82,12 +81,17 @@ export function storedEvents(
   });
 }
 
-/** Empties every projection and the event store before each test. For suites that count rows; others use `userOfNewTenant`. */
+/** Empties the event store and every projection and store table before each test. For suites that count rows; others use `userOfNewTenant`. */
 export function emptyStackBeforeEachTest(stack: TestStack): void {
   beforeEach(async () => {
     stack.events.reset();
-    const projections = [...stack.registry.getAllProjections().values()];
-    await resetTestTables(stack.db, [...projections.map(({ table }) => table), eventsTable]);
+    const { registry } = stack;
+    const tables = [
+      ...[...registry.getAllProjections().values()].map(({ table }) => table),
+      ...[...registry.getAllMultiStreamProjections().values()].flatMap(({ table }) => table ?? []),
+      ...[...registry.getAllStoreTables().values()].map(({ meta }) => meta),
+    ];
+    await resetEventStore(stack, tables);
   });
 }
 
