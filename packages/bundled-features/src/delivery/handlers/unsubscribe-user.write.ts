@@ -13,7 +13,8 @@ import {
 } from "../notification-catalog.ts";
 import { currentNotificationType } from "../notification-type-aliases.ts";
 import { setPreferenceEnabled } from "../set-preference-enabled.ts";
-import { type RestorePlan, unsubscribeCategory } from "../unsubscribe-category.ts";
+import { unsubscribeCategory } from "../unsubscribe-category.ts";
+import type { RestorePlan } from "../unsubscribe-restore-plan.ts";
 
 function answerOf(status: "unsubscribed" | "locked", restore: RestorePlan | null = null) {
   return { isSuccess: true as const, data: { status, restore } };

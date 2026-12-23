@@ -3,7 +3,7 @@ import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import * as jose from "jose";
 import * as z from "zod";
 import { hashUnsubscribeAddress } from "./address-opt-out.ts";
-import { type RestorePlan, restorePlanSchema } from "./unsubscribe-category.ts";
+import { type RestorePlan, restorePlanSchema } from "./unsubscribe-restore-plan.ts";
 
 // What the undo puts back in one tenant. Signed into the undo token: the undo form never
 // carries values of its own.
