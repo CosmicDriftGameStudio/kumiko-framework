@@ -45,7 +45,6 @@
     "packages/feature-ast/src/__tests__/collect-source-files.test.ts": 2,
     "packages/framework/src/__tests__/schema-cli-validate-boot-options.test.ts": 3,
     "packages/framework/src/api/__tests__/in-memory-login-limiter-warning.test.ts": 5,
-    "packages/framework/src/api/__tests__/pii-leak-guard.integration.test.ts": 4,
     "packages/framework/src/api/__tests__/server-boot-guards.test.ts": 13,
     "packages/framework/src/api/__tests__/server-error-logging.test.ts": 4,
     "packages/framework/src/db/__tests__/entity-field-encryption.test.ts": 3,

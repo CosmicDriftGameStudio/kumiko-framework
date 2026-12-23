@@ -1,100 +1,88 @@
-// A dispatchOnly query closes the client entry only; its access rule still grants the row gates,
-// so rows hanging on the entity follow the roles of that rule.
+// A dispatchOnly query is closed to clients only: its access rule still decides who may read rows
+// that hang on its entity.
 
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
+  defineEntityCreateHandler,
   defineEntityQueryHandler,
-  defineEntityWriteHandler,
 } from "../../engine/entity-handlers.ts";
 import { createEntity, createTextField, defineFeature } from "../../engine/index.ts";
 import { createTestUser } from "../../seeding/seed-users.ts";
+import { dispatch, refusalOf } from "./api-stage.ts";
 
-const USER_ACCESS = { roles: ["User"] };
-// A Clerk may list notes but holds no role of any vault query.
-const NOTE_READER_ACCESS = { roles: ["User", "Clerk"] };
+const text = (reason: "test_fixture" | "technical_reference") =>
+  createTextField({ required: true, personal: false, reason });
 
-const vaultEntity = createEntity({
+const vault = createEntity({
   name: "vault",
   table: "do_read_vaults",
-  fields: { name: createTextField({ required: true, personal: false, reason: "test_fixture" }) },
+  fields: { name: text("test_fixture") },
 });
-
-const noteEntity = createEntity({
+const note = createEntity({
   name: "note",
   table: "do_read_notes",
   parentRef: { entityTypeField: "entityType", entityIdField: "entityId", allowedTypes: ["vault"] },
   fields: {
-    entityType: createTextField({ required: true, personal: false, reason: "technical_reference" }),
-    entityId: createTextField({ required: true, personal: false, reason: "technical_reference" }),
-    label: createTextField({ required: true, personal: false, reason: "test_fixture" }),
+    entityType: text("technical_reference"),
+    entityId: text("technical_reference"),
+    label: text("test_fixture"),
   },
 });
 
 const VAULT_LIST = "doread:query:vault:list";
 const NOTE_LIST = "doread:query:note:list";
 
-type Page = { readonly rows: readonly Record<string, unknown>[] };
-
 const feature = defineFeature("doread", (r) => {
-  r.entity(vaultEntity);
-  r.entity(noteEntity);
-  r.writeHandler(defineEntityWriteHandler("vault:create", vaultEntity, { access: USER_ACCESS }));
-  r.writeHandler(defineEntityWriteHandler("note:create", noteEntity, { access: USER_ACCESS }));
-  r.queryHandler({
-    ...defineEntityQueryHandler("vault:list", vaultEntity, { access: USER_ACCESS }),
-    dispatchOnly: true,
-  });
-  r.queryHandler(defineEntityQueryHandler("note:list", noteEntity, { access: NOTE_READER_ACCESS }));
-  r.queryHandler({
-    name: "vault-overview",
-    schema: z.object({}),
-    access: USER_ACCESS,
-    handler: async (_query, ctx) => ctx.dispatch.query(VAULT_LIST, {}),
-  });
-  r.queryHandler({
-    name: "note-overview",
-    schema: z.object({}),
-    access: USER_ACCESS,
-    handler: async (_query, ctx) => ctx.dispatch.query(NOTE_LIST, {}),
-  });
+  r.entity(vault);
+  r.entity(note);
+  const access = { roles: ["User"] };
+  r.writeHandler(defineEntityCreateHandler("vault", vault, { access }));
+  r.writeHandler(defineEntityCreateHandler("note", note, { access }));
+  const vaultList = defineEntityQueryHandler("vault:list", vault, { access });
+  r.queryHandler({ ...vaultList, dispatchOnly: true });
+  // A clerk may list notes but has no role of any vault query.
+  const noteReaders = { access: { roles: ["User", "Clerk"] } };
+  r.queryHandler(defineEntityQueryHandler("note:list", note, noteReaders));
+  const overviews = { "vault-overview": VAULT_LIST, "note-overview": NOTE_LIST };
+  for (const [name, list] of Object.entries(overviews)) {
+    r.queryHandler({
+      name,
+      schema: z.object({}),
+      access,
+      handler: async (_query, ctx) => ctx.dispatch.query(list, {}),
+    });
+  }
 });
-
-const user = createTestUser({ id: 2, roles: ["User"] });
-const clerk = createTestUser({ id: 3, roles: ["Clerk"] });
-let vaultId: string;
 
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+const user = createTestUser({ id: 2, roles: ["User"] });
+const clerk = createTestUser({ id: 3, roles: ["Clerk"] });
+let entityId: unknown;
 
 beforeAll(async () => {
-  const vault = await stack.http.writeOk("doread:write:vault:create", { name: "main" }, user);
-  vaultId = String(vault["id"]);
-  await stack.http.writeOk(
-    "doread:write:note:create",
-    { entityType: "vault", entityId: vaultId, label: "on-main" },
-    user,
-  );
+  const created = await stack.http.writeOk("doread:write:vault:create", { name: "main" }, user);
+  entityId = created["id"];
+  const onVault = { entityType: "vault", entityId, label: "on-main" };
+  await stack.http.writeOk("doread:write:note:create", onVault, user);
 });
 
-describe("dispatchOnly host query and server-side reads", () => {
-  test("the client entry answers 404", async () => {
-    const error = await stack.http.queryErr(VAULT_LIST, {}, user);
-    expect(error.httpStatus).toBe(404);
-  });
+type Page = { readonly rows: readonly Record<string, unknown>[] };
+const rowsOf = async (query: string, as = user) =>
+  (await stack.http.queryOk<Page>(query, {}, as)).rows;
 
-  test("a handler dispatching the dispatchOnly list returns its rows", async () => {
-    const page = await stack.http.queryOk<Page>("doread:query:vault-overview", {}, user);
-    expect(page.rows.map((row) => row["id"])).toEqual([vaultId]);
-  });
+test("a client cannot call the dispatchOnly list", async () => {
+  const answer = await dispatch(stack, "query", VAULT_LIST, {}, { as: user });
+  expect(await refusalOf(answer)).toBe("404 not_found errors.notFound (handler_not_found)");
+});
 
-  test("rows whose parent is the dispatchOnly entity stay readable through a dispatched list", async () => {
-    const page = await stack.http.queryOk<Page>("doread:query:note-overview", {}, user);
-    expect(page.rows.map((row) => row["label"])).toEqual(["on-main"]);
-  });
+test("a handler gets its rows, and the rows that hang on them", async () => {
+  expect(await rowsOf("doread:query:vault-overview")).toMatchObject([{ id: entityId }]);
+  expect(await rowsOf("doread:query:note-overview")).toMatchObject([{ label: "on-main" }]);
+});
 
-  test("a user without the dispatchOnly query's role does not get the child row", async () => {
-    const page = await stack.http.queryOk<Page>(NOTE_LIST, {}, clerk);
-    expect(page.rows).toEqual([]);
-  });
+test("a user without a role of the dispatchOnly list does not see the rows below", async () => {
+  expect(await rowsOf(NOTE_LIST)).toMatchObject([{ label: "on-main" }]);
+  expect(await rowsOf(NOTE_LIST, clerk)).toEqual([]);
 });

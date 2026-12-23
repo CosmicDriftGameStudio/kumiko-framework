@@ -1,352 +1,298 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  emptyStackBeforeEachTest,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import type { SessionUser } from "../../../engine/index.ts";
-import type { TenantId } from "../../../engine/types/identifiers.ts";
-import { eventsTable } from "../../../event-store/index.ts";
 import { createTestUser, TestUsers } from "../../../seeding/seed-users.ts";
 import { generateId } from "../../../utils/index.ts";
-import type { TokenVerifier } from "../../auth-middleware.ts";
+import {
+  ACCESS_DENIED,
+  type ApiCall,
+  inTurn,
+  RATE_LIMITED,
+  refusalOf,
+  send,
+  TENANT,
+} from "../../__tests__/api-stage.ts";
 import { EXPORT_RATE_LIMIT } from "../export-route.ts";
 import {
   ADMIN_SCREEN,
+  CREATE_CUSTOMER,
   CREATE_ITEM,
+  dispatchOnlyExportFeature,
   exportFeature,
   LIST_SCREEN,
   OPEN_SCREEN,
   PLAIN_SCREEN,
   ROWS_SCREEN,
 } from "./export-xlsx-fixture.ts";
-import { type ParsedSheet, readXlsx } from "./read-xlsx.ts";
+import { readXlsx, type SheetCell } from "./read-xlsx.ts";
 
-const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const ALL_COLUMNS = ["title", "qty", "amount", "dueOn", "placedAt", "status", "active", "vaultKey"];
-const PAT_TOKEN = "kpat_export-test-token";
-
-const patUser: SessionUser = {
+const { admin, user, otherTenant } = TestUsers;
+const TITLES = { screen: LIST_SCREEN, columns: ["title"] };
+const ACCESS_TOKEN = "export-access-token";
+const tokenOwner: SessionUser = {
   id: "export-pat-user",
-  tenantId: "00000000-0000-4000-8000-000000000001" as TenantId,
+  tenantId: TENANT,
   roles: ["Admin"],
   pat: { tokenId: "export-pat-token", scopes: ["xl:read"], allowedQns: ["xl:query:*"] },
 };
-const tokenVerifier: TokenVerifier = async (raw) => (raw === PAT_TOKEN ? patUser : null);
 
-type ErrorBody = {
-  readonly error: {
-    readonly code: string;
-    readonly httpStatus?: number;
-    readonly i18nKey: string;
-    readonly details?: { readonly maxRows?: number; readonly fields?: readonly { code: string }[] };
-  };
+// The limit refills by elapsed time, and 60 exports on a slow runner take long enough for that,
+// so it runs on a clock that only the tests move.
+let rateLimitClock = 1_700_000_000_000;
+
+const stack = setupTestStackForSuite(() => ({
+  features: [exportFeature, dispatchOnlyExportFeature],
+  authConfig: {
+    membershipQuery: "xl:query:nonexistent",
+    tokenVerifier: async (token) => (token === ACCESS_TOKEN ? tokenOwner : null),
+  },
+  rateLimitNowMs: () => rateLimitClock,
+}));
+emptyStackBeforeEachTest(stack);
+beforeEach(() => {
+  rateLimitClock += EXPORT_RATE_LIMIT.windowSeconds * 1000;
+});
+
+const ITEM = {
+  title: "item",
+  qty: 1,
+  amount: { amount: 1, currency: "EUR" },
+  dueOn: "2026-03-05",
+  placedAt: "2026-03-05T13:30:00.000Z",
+  status: "open",
+  active: true,
+  vaultKey: "s3cret-value",
 };
+const createItem = (fields: object = {}, owner = admin) =>
+  stack.http.writeOk(CREATE_ITEM, { ...ITEM, ...fields }, owner);
 
-describe("POST /api/export/xlsx", () => {
-  const admin = TestUsers.admin;
-  // The token bucket refills by elapsed time; on a slow runner 60 exports take over a
-  // second and refill a token, so the limit test runs on a clock that only tests move.
-  let rateLimitClockMs = 1_700_000_000_000;
+const requestExport = (body: object, call: ApiCall = { as: admin }) =>
+  send(stack, "POST /api/export/xlsx", { body, ...call });
 
-  const stack = setupTestStackForSuite(() => ({
-    features: [exportFeature],
-    authConfig: { membershipQuery: "xl:query:nonexistent", tokenVerifier },
-    rateLimitNowMs: () => rateLimitClockMs,
-  }));
+async function exportSheet(body: object, call?: ApiCall) {
+  const answer = await requestExport(body, call);
+  expect(answer.status).toBe(200);
+  return readXlsx(await answer.arrayBuffer());
+}
 
-  beforeEach(async () => {
-    rateLimitClockMs += EXPORT_RATE_LIMIT.windowSeconds * 1000;
-    await resetTestTables(stack.db, [eventsTable, "xl_items", "xl_customers"]);
-  });
+const textsOf = (rows: readonly (readonly SheetCell[])[]) =>
+  rows.map((row) => row.map(({ text }) => text));
+const exportTexts = async (body: object, call?: ApiCall) =>
+  textsOf((await exportSheet(body, call)).rows);
 
-  async function createItem(fields: Record<string, unknown>, user: SessionUser = admin) {
-    await stack.http.writeOk(
-      CREATE_ITEM,
-      {
-        title: "item",
-        qty: 1,
-        amount: { amount: 1, currency: "EUR" },
-        dueOn: "2026-03-05",
-        placedAt: "2026-03-05T13:30:00.000Z",
-        status: "open",
-        active: true,
-        vaultKey: "s3cret-value",
-        ...fields,
-      },
-      user,
+/** The point in time a date cell shows, as if its zone were UTC. */
+function shownTime(cell: SheetCell | undefined): string {
+  expect(cell).toMatchObject({ t: undefined, style: expect.any(String) });
+  const dayZero = Date.UTC(1899, 11, 30);
+  return new Date(Math.round(dayZero + Number(cell?.raw) * 86_400_000)).toISOString();
+}
+
+describe("the file", () => {
+  test("has the columns the client asked for, in its order, with typed cells", async () => {
+    await createItem({ title: "alpha", qty: 2, amount: { amount: 1050, currency: "EUR" } });
+    const columns = Object.keys(ITEM);
+    const answer = await requestExport({ screen: LIST_SCREEN, columns });
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("content-type")).toBe(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
-  }
-
-  async function exportRequest(
-    body: unknown,
-    user: SessionUser = admin,
-    headers: Record<string, string> = {},
-  ): Promise<Response> {
-    const token = await stack.jwt.sign(user);
-    return stack.http.raw("POST", "/api/export/xlsx", body, {
-      Authorization: `Bearer ${token}`,
-      ...headers,
-    });
-  }
-
-  async function exportSheet(
-    body: unknown,
-    user: SessionUser = admin,
-    headers: Record<string, string> = {},
-  ): Promise<ParsedSheet> {
-    const res = await exportRequest(body, user, headers);
-    expect(res.status).toBe(200);
-    return readXlsx(await res.arrayBuffer());
-  }
-
-  const titles = (sheet: ParsedSheet): string[] =>
-    sheet.rows.slice(1).map((row) => row[0]?.text ?? "");
-
-  async function expectRejected(res: Response, status: number, code: string): Promise<ErrorBody> {
-    expect(res.status).toBe(status);
-    const body = (await res.json()) as ErrorBody;
-    expect(body.error.code).toBe(code);
-    return body;
-  }
-
-  test("writes visible columns in client order with typed cells and download headers", async () => {
-    await createItem({
-      title: "alpha",
-      qty: 2,
-      amount: { amount: 1050, currency: "EUR" },
-      status: "paid",
-    });
-    const res = await exportRequest({ screen: LIST_SCREEN, columns: ALL_COLUMNS });
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe(XLSX_TYPE);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(res.headers.get("content-disposition")).toMatch(
+    expect(answer.headers.get("cache-control")).toBe("no-store");
+    expect(answer.headers.get("content-disposition")).toMatch(
       /^attachment; filename="item-list-\d{4}-\d{2}-\d{2}\.xlsx"$/,
     );
 
-    const sheet = readXlsx(await res.arrayBuffer());
-    expect(sheet.rows).toHaveLength(2);
-    const [header, row] = sheet.rows;
-    // vaultKey is sensitive: dropped from the file entirely
-    expect(header?.map((c) => c.text)).toEqual([
-      "Title",
-      "Quantity",
-      "Amount",
-      "Due on",
-      "Placed at",
-      "Status",
-      "Active",
+    const { rows } = readXlsx(await answer.arrayBuffer());
+    // vaultKey is sensitive, so the file has no column for it.
+    const headers = ["Title", "Quantity", "Amount", "Due on", "Placed at", "Status", "Active"];
+    expect(rows).toMatchObject([
+      headers.map((text) => ({ t: "s", text })),
+      [
+        { t: "s", text: "alpha" },
+        { t: undefined, raw: "2" },
+        { t: undefined, raw: "10.5", style: expect.any(String) },
+        { t: undefined, raw: "46086", style: expect.any(String) },
+        { t: undefined, raw: "46086.5625", style: expect.any(String) },
+        { t: "s", text: "Open" },
+        { t: "b" },
+      ],
     ]);
-    expect(header?.every((c) => c.t === "s")).toBe(true);
-    expect(row).toHaveLength(7);
-    const [title, qty, amount, dueOn, placedAt, status, active] = row ?? [];
-    expect(title).toMatchObject({ t: "s", text: "alpha" });
-    expect(qty).toMatchObject({ t: undefined, raw: "2" });
-    expect(amount).toMatchObject({ t: undefined, raw: "10.5" });
-    expect(amount?.style).toBeDefined();
-    expect(dueOn).toMatchObject({ t: undefined, raw: "46086" });
-    expect(dueOn?.style).toBeDefined();
-    expect(placedAt).toMatchObject({ t: undefined, raw: "46086.5625" });
-    expect(placedAt?.style).toBeDefined();
-    expect(status).toMatchObject({ t: "s", text: "Paid" });
-    expect(active?.t).toBe("b");
-    expect(sheet.rows.flat().some((c) => c.text.includes("s3cret"))).toBe(false);
+    expect(textsOf(rows).flat().join()).not.toContain("s3cret");
   });
 
-  test("a column whose read roles the user lacks is left out", async () => {
+  test("lacks a column the role may not read", async () => {
     await createItem({ title: "alpha", adminNote: "internal" });
-    const asUser = await exportSheet(
-      { screen: LIST_SCREEN, columns: ["title", "adminNote"] },
-      TestUsers.user,
-    );
-    expect(asUser.rows[0]?.map((c) => c.text)).toEqual(["Title"]);
-    const asAdmin = await exportSheet({ screen: LIST_SCREEN, columns: ["title", "adminNote"] });
-    expect(asAdmin.rows[1]?.map((c) => c.text)).toEqual(["alpha", "internal"]);
+    const body = { screen: LIST_SCREEN, columns: ["title", "adminNote"] };
+    expect(await exportTexts(body, { as: user })).toEqual([["Title"], ["alpha"]]);
+    expect(await exportTexts(body)).toEqual([
+      ["Title", "Admin note"],
+      ["alpha", "internal"],
+    ]);
   });
 
-  test("a formula-looking title stays a shared string and no formula is written", async () => {
+  test("holds text that looks like a formula as text", async () => {
     await createItem({ title: "=1+1" });
-    const sheet = await exportSheet({ screen: LIST_SCREEN, columns: ["title"] });
-    expect(sheet.rows[1]?.[0]).toMatchObject({ t: "s", text: "=1+1" });
-    expect(sheet.hasFormula).toBe(false);
+    const { rows, hasFormula } = await exportSheet(TITLES);
+    expect(rows[1]).toMatchObject([{ t: "s", text: "=1+1" }]);
+    expect(hasFormula).toBe(false);
   });
 
-  test("facet filters in the payload narrow the rows", async () => {
+  test("shows references by label, and by id when the target is gone", async () => {
+    const createCustomer = async (name: string) =>
+      (await stack.http.writeOk(CREATE_CUSTOMER, { name }, admin))["id"];
+    const [acme, globex] = [await createCustomer("Acme"), await createCustomer("Globex")];
+    const gone = "00000000-0000-4000-8000-0000000000aa";
+    await createItem({ customer: acme, contacts: [acme, globex] });
+    const body = { screen: LIST_SCREEN, columns: ["customer", "contacts"] };
+    const { rows } = await exportSheet(body);
+    expect(rows[1]).toMatchObject([
+      { t: "s", text: "Acme" },
+      { t: "s", text: "Acme, Globex" },
+    ]);
+    await createItem({ customer: gone });
+    const customers = (await exportSheet({ ...body, columns: ["customer"] })).rows.slice(1).flat();
+    expect(customers).toHaveLength(2);
+    expect(customers).toContainEqual(expect.objectContaining({ t: "s", text: gone }));
+  });
+
+  test.each([
+    ["the zone of the request", "Europe/Berlin", "2026-03-05T14:30:00.000Z"],
+    ["UTC when that zone is invalid", "Not/AZone", "2026-03-05T13:30:00.000Z"],
+  ])("shows timestamps in %s", async (_zone, timeZone, shown) => {
+    await createItem();
+    const { rows } = await exportSheet({ screen: LIST_SCREEN, columns: ["placedAt"], timeZone });
+    expect(shownTime(rows[1]?.[0])).toBe(shown);
+  });
+});
+
+describe("the rows", () => {
+  test("follow the filters of the client, within the tenant", async () => {
     await createItem({ title: "alpha", qty: 5 });
     await createItem({ title: "beta", qty: 1 });
-    const sheet = await exportSheet({
-      screen: LIST_SCREEN,
-      payload: { filters: [{ field: "qty", op: "gt", value: 2 }] },
-      columns: ["title"],
-    });
-    expect(titles(sheet)).toEqual(["alpha"]);
+    await createItem({ title: "theirs", qty: 5 }, otherTenant);
+    const filters = [{ field: "qty", op: "gt", value: 2 }];
+    expect(await exportTexts({ ...TITLES, payload: { filters } })).toEqual([["Title"], ["alpha"]]);
+    const all = await exportTexts(TITLES);
+    expect(all.flat().sort()).toEqual(["Title", "alpha", "beta"]);
   });
 
-  test("client limit, aggregate and a foreign filter are ignored; the screen filter wins", async () => {
-    await createItem({ title: "one", status: "open" });
-    await createItem({ title: "two", status: "open" });
+  test("ignore paging, aggregate and a filter against that of the screen", async () => {
+    await createItem({ title: "one" });
+    await createItem({ title: "two" });
     await createItem({ title: "three", status: "paid" });
-    const sheet = await exportSheet({
-      screen: OPEN_SCREEN,
-      payload: {
-        limit: 1,
-        offset: 1,
-        aggregate: { groupBy: "status" },
-        filter: { field: "status", op: "eq", value: "paid" },
-        sort: "title",
-      },
-      columns: ["title", "status"],
-    });
-    expect(titles(sheet)).toEqual(["one", "two"]);
+    const payload = {
+      limit: 1,
+      offset: 1,
+      aggregate: { groupBy: "status" },
+      filter: { field: "status", op: "eq", value: "paid" },
+      sort: "title",
+    };
+    expect(await exportTexts({ screen: OPEN_SCREEN, payload, columns: ["title"] })).toEqual([
+      ["Title"],
+      ["one"],
+      ["two"],
+    ]);
   });
 
-  test("rows of another tenant are not exported", async () => {
-    await createItem({ title: "mine" });
-    await createItem({ title: "theirs" }, TestUsers.otherTenant);
-    const sheet = await exportSheet({ screen: LIST_SCREEN, columns: ["title"] });
-    expect(titles(sheet)).toEqual(["mine"]);
+  test("may be maxRows, one more is refused", async () => {
+    for (let created = 0; created < 5; created++) await createItem();
+    expect(await exportTexts(TITLES)).toHaveLength(6);
+    await createItem();
+    const answer = await requestExport(TITLES);
+    const { error } = await answer.clone().json();
+    expect(error).toMatchObject({ httpStatus: 413 });
+    expect(error.details).toEqual({ maxRows: 5 });
+    expect(await refusalOf(answer)).toBe("413 export_too_many_rows kumiko.list.export-too-many");
   });
+});
 
-  test("more rows than maxRows answers 413; exactly maxRows succeeds", async () => {
-    for (let i = 0; i < 5; i++) await createItem({ title: `row-${i}` });
-    const exact = await exportSheet({ screen: LIST_SCREEN, columns: ["title"] });
-    expect(exact.rows).toHaveLength(6);
+describe("a list on a query of its own", () => {
+  const timeZone = "America/New_York";
+  const exportRows = (columns: string[]) => exportSheet({ screen: ROWS_SCREEN, columns, timeZone });
 
-    await createItem({ title: "row-5" });
-    const res = await exportRequest({ screen: LIST_SCREEN, columns: ["title"] });
-    const body = await expectRejected(res, 413, "export_too_many_rows");
-    expect(body.error.httpStatus).toBe(413);
-    expect(body.error.i18nKey).toBe("kumiko.list.export-too-many");
-    expect(body.error.details).toEqual({ maxRows: 5 });
-  });
-
-  test("exports a projectionList through its bound query", async () => {
-    const sheet = await exportSheet({ screen: ROWS_SCREEN, columns: ["label", "score"] });
-    expect(sheet.rows.map((r) => r.map((c) => c.text))).toEqual([
+  test("exports the rows of that query, numbers as numbers", async () => {
+    const { rows } = await exportRows(["label", "score"]);
+    expect(textsOf(rows)).toEqual([
       ["label", "score"],
       ["alpha", "1"],
       ["beta", "2"],
       ["gamma", "3"],
     ]);
-    expect(sheet.rows[1]?.[1]?.t).toBeUndefined();
+    expect(rows[1]?.[1]?.t).toBeUndefined();
   });
 
-  test("a projectionList export shows translated headers and options and a date cell in the renderer zone", async () => {
-    const sheet = await exportSheet({
-      screen: ROWS_SCREEN,
-      columns: ["decision", "decidedAt"],
-      timeZone: "America/New_York",
-    });
-    expect(sheet.rows[0]?.map((c) => c.text)).toEqual(["Decision", "Decided at"]);
-    expect(sheet.rows.slice(1).map((r) => r[0]?.text)).toEqual([
-      "Approved",
-      "Rejected",
-      "legacy-value",
+  test("translates headers and options, each element of an array on its own", async () => {
+    const columns = ["decision", "decisions", "statuses"];
+    expect(textsOf((await exportRows(columns)).rows)).toEqual([
+      ["Decision", "decisions", "statuses"],
+      ["Approved", "Approved, legacy-value", "Open, Paid"],
+      ["Rejected", "Rejected", "Paid"],
+      ["legacy-value", "Rejected", "Paid"],
     ]);
-    // 2026-06-01T22:30Z is 07:30 on 2026-06-02 in Tokyo; the request zone (New York) is ignored.
-    const stamp = sheet.rows[1]?.[1];
-    expect(stamp?.t).toBeUndefined();
-    expect(Date.UTC(1899, 11, 30) + Number(stamp?.raw) * 86_400_000).toBe(
-      Date.UTC(2026, 5, 2, 7, 30),
-    );
-  });
-
-  test("projection renderers: array options, optionsOf, date, invalid zone, locale de", async () => {
-    const columns = ["decisions", "statuses", "decidedOn", "closedAt"];
-    const sheet = await exportSheet({
-      screen: ROWS_SCREEN,
-      columns,
-      timeZone: "America/New_York",
-    });
-    expect(sheet.rows[1]?.slice(0, 2).map((c) => c.text)).toEqual([
-      "Approved, legacy-value",
-      "Open, Paid",
-    ]);
-    expect(sheet.rows[2]?.slice(0, 2).map((c) => c.text)).toEqual(["Rejected", "Paid"]);
-    const excelMillis = (raw: string | undefined) =>
-      Math.round(Date.UTC(1899, 11, 30) + Number(raw) * 86_400_000);
-    expect(sheet.rows[1]?.[2]?.t).toBeUndefined();
-    expect(excelMillis(sheet.rows[1]?.[2]?.raw)).toBe(Date.UTC(2026, 5, 1));
-    // 22:30Z on 2026-06-01 is 18:30 in New York, the request zone.
-    expect(excelMillis(sheet.rows[1]?.[3]?.raw)).toBe(Date.UTC(2026, 5, 1, 18, 30));
-
-    const german = await exportSheet(
+    const german = await exportTexts(
       { screen: ROWS_SCREEN, columns: ["decision", "decisions"] },
-      admin,
-      { "X-Locale": "de" },
+      { as: admin, headers: { "X-Locale": "de" } },
     );
-    expect(german.rows[0]?.map((c) => c.text)).toEqual(["Entscheidung", "decisions"]);
-    expect(german.rows[1]?.map((c) => c.text)).toEqual(["Genehmigt", "Genehmigt, legacy-value"]);
+    expect(german.slice(0, 2)).toEqual([
+      ["Entscheidung", "decisions"],
+      ["Genehmigt", "Genehmigt, legacy-value"],
+    ]);
   });
 
+  test("shows dates in the zone of the column, or else of the request", async () => {
+    const { rows } = await exportRows(["decidedAt", "closedAt", "decidedOn"]);
+    expect(rows[0]?.[0]?.text).toBe("Decided at");
+    // Both timestamps are 2026-06-01T22:30Z: Tokyo for the column, New York for the request.
+    expect(rows[1]?.map(shownTime)).toEqual([
+      "2026-06-02T07:30:00.000Z",
+      "2026-06-01T18:30:00.000Z",
+      "2026-06-01T00:00:00.000Z",
+    ]);
+  });
+});
+
+describe("refusals", () => {
   test.each([
-    [
-      "an unknown screen",
-      { screen: "xl:screen:nope", columns: ["title"] },
-      "export_unknown_screen",
-    ],
-    ["a malformed screen id", { screen: "../etc", columns: ["title"] }, "export_unknown_screen"],
-    ["a screen without export", { screen: PLAIN_SCREEN, columns: ["title"] }, "export_not_enabled"],
-    [
-      "an unknown column",
-      { screen: LIST_SCREEN, columns: ["title", "nope"] },
-      "export_unknown_column",
-    ],
-    [
-      "only hidden-secret columns",
-      { screen: LIST_SCREEN, columns: ["vaultKey"] },
-      "export_no_columns",
-    ],
-    ["an empty column list", { screen: LIST_SCREEN, columns: [] }, "export_invalid_request"],
-    ["a missing body field", { columns: ["title"] }, "export_invalid_request"],
-  ])("%s is a 400 validation error", async (_label, body, reason) => {
-    const res = await exportRequest(body);
-    const err = await expectRejected(res, 400, "validation_error");
-    expect(err.error.details?.fields?.[0]?.code).toBe(reason);
+    ["an unknown screen", { screen: "xl:screen:nope" }, "export_unknown_screen"],
+    ["a malformed screen id", { screen: "../etc" }, "export_unknown_screen"],
+    ["a screen without export", { screen: PLAIN_SCREEN }, "export_not_enabled"],
+    ["an unknown column", { columns: ["title", "nope"] }, "export_unknown_column"],
+    ["only secret columns", { columns: ["vaultKey"] }, "export_no_columns"],
+    ["no columns", { columns: [] }, "export_invalid_request"],
+    ["no screen", { screen: undefined }, "export_invalid_request"],
+  ])("%s", async (_case, wrong, reason) => {
+    const answer = await requestExport({ ...TITLES, ...wrong });
+    expect((await answer.clone().json()).error.details.fields[0].code).toBe(reason);
+    expect(await refusalOf(answer)).toBe("400 validation_error errors.validation.failed");
   });
 
-  test("parallel exports of one user: one runs, the others get 429", async () => {
-    await createItem({ title: "alpha" });
-    const responses = await Promise.all(
-      Array.from({ length: 6 }, () => exportRequest({ screen: LIST_SCREEN, columns: ["title"] })),
-    );
-    const statuses = responses.map((res) => res.status);
-    expect(statuses).toContain(200);
-    expect(statuses).toContain(429);
-    expect(statuses.every((status) => status === 200 || status === 429)).toBe(true);
-    const sequential = await exportRequest({ screen: LIST_SCREEN, columns: ["title"] });
-    expect(sequential.status).toBe(200);
+  const TOKEN_REFUSED = `${ACCESS_DENIED} (pat_dispatcher_routes_only)`;
+  const NO_HANDLER = "404 not_found errors.notFound (handler_not_found)";
+  const DISPATCH_ONLY = { screen: "xd:screen:rows", columns: ["id"] };
+
+  test.each<[string, object, ApiCall, string]>([
+    ["no session", TITLES, {}, "401 missing_token auth.errors.missingToken"],
+    ["a personal access token", TITLES, { token: ACCESS_TOKEN }, TOKEN_REFUSED],
+    ["a screen of another role", { ...TITLES, screen: ADMIN_SCREEN }, { as: user }, ACCESS_DENIED],
+    ["a dispatchOnly query", DISPATCH_ONLY, { as: admin }, NO_HANDLER],
+  ])("%s", async (_case, body, call, refusal) => {
+    expect(await refusalOf(await requestExport(body, call))).toBe(refusal);
   });
 
-  test("exports are rate limited per user: the request over the limit gets 429 with Retry-After", async () => {
-    const heavyUser = createTestUser({ id: generateId() });
-    const body = { screen: LIST_SCREEN, columns: ["title"] };
-    for (let sent = 0; sent < EXPORT_RATE_LIMIT.limit; sent++) {
-      expect((await exportRequest(body, heavyUser)).status).toBe(200);
-    }
-    const blocked = await exportRequest(body, heavyUser);
-    expect(blocked.status).toBe(429);
-    expect(Number(blocked.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
-    expect((await exportRequest(body, admin)).status).toBe(200);
+  test("a user runs one export at a time", async () => {
+    const parallel = await Promise.all(Array.from({ length: 6 }, () => requestExport(TITLES)));
+    const refusals = await Promise.all(parallel.map(refusalOf));
+    expect([...new Set(refusals)].sort()).toEqual(["200", RATE_LIMITED]);
+    expect(await refusalOf(await requestExport(TITLES))).toBe("200");
   });
 
-  test("a user without screen access gets 403", async () => {
-    const res = await exportRequest({ screen: ADMIN_SCREEN, columns: ["title"] }, TestUsers.user);
-    await expectRejected(res, 403, "access_denied");
-  });
-
-  test("a personal access token cannot reach the export route", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/export/xlsx",
-      { screen: LIST_SCREEN, columns: ["title"] },
-      { Authorization: `Bearer ${PAT_TOKEN}` },
-    );
-    expect(res.status).toBe(403);
-  });
-
-  test("an unauthenticated request is rejected", async () => {
-    const res = await stack.http.raw("POST", "/api/export/xlsx", {
-      screen: LIST_SCREEN,
-      columns: ["title"],
-    });
-    expect(res.status).toBe(401);
+  test("a user has a limit of exports, another user is not affected", async () => {
+    const { limit } = EXPORT_RATE_LIMIT;
+    const as = createTestUser({ id: generateId() });
+    const refusals = await inTurn(limit + 1, () => requestExport(TITLES, { as }));
+    expect(refusals).toEqual([...Array(limit).fill("200"), RATE_LIMITED]);
+    expect(await refusalOf(await requestExport(TITLES))).toBe("200");
   });
 });

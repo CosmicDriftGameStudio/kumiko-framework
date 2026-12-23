@@ -1,567 +1,258 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  resetTestTables,
-  seedRowViaEventStore,
+  emptyStackBeforeEachTest,
   setupTestStackForSuite,
+  waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
+import { defineEntityCreateHandler } from "../../engine/entity-handlers.ts";
 import {
   createEntity,
-  createNumberField,
   createTextField,
   defineFeature,
-  type EntityId,
   HookPhases,
   type SaveContext,
 } from "../../engine/index.ts";
 import { UnprocessableError, writeFailure } from "../../errors/index.ts";
-import { eventsTable } from "../../event-store/index.ts";
 import { RedisKeys } from "../../pipeline/redis-keys.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
+import { refusalOf, send } from "./api-stage.ts";
 
-// Entity: a simple "item" with name + counter
+const { admin } = TestUsers;
+const access = { roles: ["Admin"] };
+const requiredText = () =>
+  createTextField({ personal: false, reason: "test_fixture", required: true });
+
 const itemEntity = createEntity({
   name: "item",
   table: "batch_items",
-  fields: {
-    name: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    counter: createNumberField({ default: 0 }),
-  },
+  fields: { name: requiredText() },
 });
-
 const itemTable = buildEntityTable(itemEntity);
-
-// Second entity used by an inTransaction hook to prove that hook DB writes
-// roll back with the main transaction.
 const auditEntity = createEntity({
   name: "audit",
   table: "batch_audit",
-  fields: {
-    action: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    itemId: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
+  fields: { action: requiredText(), itemId: requiredText() },
 });
 const auditTable = deriveEntityTableMeta(auditEntity, { source: "unmanaged" });
 
-// Hook invocation logs — reset per test. Captures which phase each hook saw.
-const inTxHookLog: Array<{ id: EntityId; name: string }> = [];
-const afterCommitHookLog: Array<{ id: EntityId; name: string }> = [];
+/** Items with these names make a hook misbehave. */
+const SLOW_IN_TRANSACTION = "slow";
+const BREAKS_AFTER_COMMIT = "breaks-after-commit";
+const OVERLAPS_AFTER_COMMIT = "overlaps-after-commit";
 
-// Toggles for afterCommit fault-injection test
-let afterCommitShouldThrow = false;
-const afterCommitThirdHookRan: string[] = [];
+// The item names each kind of hook saw. A rollback does not take them back.
+const hookRuns = { inTransaction: [""], afterCommit: [""], behindBreakingHook: [""] };
+let overlap: string[] = [];
+beforeEach(() => {
+  for (const names of Object.values(hookRuns)) names.length = 0;
+  overlap = [];
+});
 
-// Delay injected into item:create-slow — reset per test.
-let slowHandlerDelayMs = 0;
+const nameOf = ({ data }: SaveContext) => String(data["name"]);
 
-const itemFeature = defineFeature("batch", (r) => {
+const feature = defineFeature("batch", (r) => {
   const item = r.entity(itemEntity);
+  r.storeTable(auditTable, { reason: "written by a hook, to see that it rolls back" });
+  r.writeHandler(defineEntityCreateHandler("item", itemEntity, { access }));
 
-  r.writeHandler({
-    name: "item:create",
-    schema: z.object({ name: z.string().min(1), counter: z.number().optional() }),
-    handler: async (event, ctx) => {
-      const crud = createEventStoreExecutor(itemTable, itemEntity, { entityName: "item" });
-      return crud.create(event.payload, event.user, ctx.db);
-    },
-    access: { roles: ["Admin"] },
-  });
+  const schema = z.object({});
+  const refuse = async () => writeFailure(new UnprocessableError("intentional_failure"));
+  r.writeHandler({ name: "item:fail", schema, access, handler: refuse });
+  const crash = async () => {
+    throw new Error("handler_crashed");
+  };
+  r.writeHandler({ name: "item:throw", schema, access, handler: crash });
 
-  // Handler that always fails validation — used to trigger rollback mid-batch
-  r.writeHandler({
-    name: "item:fail",
-    schema: z.object({ name: z.string().min(1) }),
-    handler: async () => writeFailure(new UnprocessableError("intentional_failure")),
-    access: { roles: ["Admin"] },
-  });
-
-  // Handler that always throws — used to verify unexpected throws surface as failures
-  r.writeHandler({
-    name: "item:throw",
-    schema: z.object({ name: z.string().min(1) }),
-    handler: async () => {
-      throw new Error("handler_crashed");
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  // Handler with a controllable delay — used to simulate a slow in-flight
-  // handler for the parallel-idempotency race test.
-  r.writeHandler({
-    name: "item:create-slow",
-    schema: z.object({ name: z.string().min(1) }),
-    handler: async (event, ctx) => {
-      if (slowHandlerDelayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, slowHandlerDelayMs));
-      }
-      const crud = createEventStoreExecutor(itemTable, itemEntity, { entityName: "item" });
-      return crud.create(event.payload, event.user, ctx.db);
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  // Entity hook: inTransaction — records in memory
   r.hook({
     type: "postSave",
     target: { allOf: item },
-    handler: async (result: SaveContext) => {
-      inTxHookLog.push({ id: result.id, name: (result.data["name"] as string) ?? "" });
-    },
     phase: HookPhases.inTransaction,
-  });
-
-  // Entity hook: inTransaction — writes to DB via ctx.db (the tx-scoped TenantDb).
-  // Proves that hook DB writes roll back with the main transaction on failure.
-  r.hook({
-    type: "postSave",
-    target: { allOf: item },
-    handler: async (result, ctx) => {
+    handler: async (saved, ctx) => {
+      hookRuns.inTransaction.push(nameOf(saved));
+      if (nameOf(saved) === SLOW_IN_TRANSACTION) await Bun.sleep(250);
       if (!ctx.db || !("insertOne" in ctx.db)) return;
-      await ctx.db.insertOne(auditTable, { action: "item_saved", itemId: result.id });
-    },
-    phase: HookPhases.inTransaction,
-  });
-
-  // Entity hook: afterCommit — records in memory (default phase)
-  r.hook({
-    type: "postSave",
-    target: { allOf: item },
-    handler: async (result: SaveContext) => {
-      afterCommitHookLog.push({ id: result.id, name: (result.data["name"] as string) ?? "" });
+      await ctx.db.insertOne(auditTable, { action: "item_saved", itemId: saved.id });
     },
   });
-
-  // Entity hook: afterCommit — may throw, used to verify error isolation
-  r.hook({
-    type: "postSave",
-    target: { allOf: item },
-    handler: async () => {
-      if (afterCommitShouldThrow) throw new Error("afterCommit_boom");
-    },
+  const afterCommit = (handle: (name: string) => Promise<void>) =>
+    r.hook({
+      type: "postSave",
+      target: { allOf: item },
+      handler: (saved: SaveContext) => handle(nameOf(saved)),
+    });
+  afterCommit(async (name) => void hookRuns.afterCommit.push(name));
+  afterCommit(async (name) => {
+    if (name === BREAKS_AFTER_COMMIT) throw new Error("afterCommit_boom");
   });
-
-  // Entity hook: afterCommit — runs AFTER the throwing one. Used to prove the
-  // next hooks still fire despite the earlier failure.
-  r.hook({
-    type: "postSave",
-    target: { allOf: item },
-    handler: async (result: SaveContext) => {
-      afterCommitThirdHookRan.push((result.data["name"] as string) ?? "");
-    },
-  });
-
-  // Two hooks used by the parallelism test. Each records its start+end
-  // timestamps so the assertion can compare intervals rather than elapsed
-  // wall-clock time (which is timing-flaky on loaded CI boxes).
-  r.hook({
-    type: "postSave",
-    target: { allOf: item },
-    handler: async (result: SaveContext) => {
-      const name = result.data["name"] as string;
-      if (!name?.startsWith("slowness-")) return;
-      parallelismWindows.push({ hook: "A", start: Date.now() });
-      await new Promise((r) => setTimeout(r, 80));
-      parallelismWindows.push({ hook: "A", end: Date.now() });
-    },
-  });
-  r.hook({
-    type: "postSave",
-    target: { allOf: item },
-    handler: async (result: SaveContext) => {
-      const name = result.data["name"] as string;
-      if (!name?.startsWith("slowness-")) return;
-      parallelismWindows.push({ hook: "B", start: Date.now() });
-      await new Promise((r) => setTimeout(r, 80));
-      parallelismWindows.push({ hook: "B", end: Date.now() });
-    },
-  });
+  afterCommit(async (name) => void hookRuns.behindBreakingHook.push(name));
+  for (const hook of ["A", "B"]) {
+    afterCommit(async (name) => {
+      if (name !== OVERLAPS_AFTER_COMMIT) return;
+      overlap.push(`${hook} starts`);
+      await Bun.sleep(80);
+      overlap.push(`${hook} ends`);
+    });
+  }
 });
 
-// Start + end timestamps recorded by the parallelism hooks above. A pair of
-// hooks that ran truly in parallel will show B.start < A.end (and vice-versa),
-// regardless of how long the whole request took overall.
-//
-// Module-level mutable state — safe here because Vitest runs tests inside a
-// single file sequentially (the default). If someone flips vitest's
-// `sequence.concurrent` on for this file, the test body would need its own
-// window collector passed through ctx instead.
-type ParallelismEvent = { hook: "A" | "B"; start?: number; end?: number };
-const parallelismWindows: ParallelismEvent[] = [];
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+emptyStackBeforeEachTest(stack);
 
-const admin = TestUsers.admin;
-
-const stack = setupTestStackForSuite(() => ({ features: [itemFeature] }));
-
-beforeAll(async () => {
-  await unsafeCreateEntityTable(stack.db, auditEntity);
+const command = (verb: string, name = verb) => ({
+  type: `batch:write:item:${verb}`,
+  payload: { name },
 });
+const create = (name: string) => command("create", name);
 
-beforeEach(async () => {
-  inTxHookLog.length = 0;
-  afterCommitHookLog.length = 0;
-  afterCommitThirdHookRan.length = 0;
-  afterCommitShouldThrow = false;
-  parallelismWindows.length = 0;
-  stack.events.reset();
-  await resetTestTables(stack.db, [itemTable, auditTable, eventsTable]);
-});
+async function batch(commands: ReturnType<typeof command>[], requestId?: string) {
+  const response = await stack.http.batch(commands, admin, requestId);
+  return { status: response.status, body: await response.json() };
+}
+
+async function stored() {
+  const items = await selectMany<{ name: string }>(stack.db, itemTable);
+  const audits = await selectMany<{ action: string }>(stack.db, auditTable);
+  return {
+    items: items.map(({ name }) => name).sort(),
+    audits: audits.map(({ action }) => action),
+  };
+}
+
+const NOTHING = { items: [], audits: [] };
 
 describe("POST /api/batch", () => {
-  test("empty commands array returns success with empty results", async () => {
-    const res = await stack.http.batch([], admin);
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.isSuccess).toBe(true);
-    expect(body.results).toEqual([]);
+  test("no commands, no results", async () => {
+    expect(await batch([])).toEqual({ status: 200, body: { isSuccess: true, results: [] } });
   });
 
-  test("rejects non-array commands with 400", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/batch",
-      // biome-ignore lint/suspicious/noExplicitAny: intentional bad body
-      { commands: "not-an-array" as any },
-      { Authorization: `Bearer ${await stack.jwt.sign(admin)}` },
-    );
-    expect(res.status).toBe(400);
-  });
-
-  test("all-succeed: writes persist, both phases fire per command", async () => {
-    const res = await stack.http.batch(
-      [
-        { type: "batch:write:item:create", payload: { name: "alpha" } },
-        { type: "batch:write:item:create", payload: { name: "beta" } },
-        { type: "batch:write:item:create", payload: { name: "gamma" } },
-      ],
-      admin,
-    );
-
-    const body = await res.json();
-    expect(res.status).toBe(200);
-    expect(body.isSuccess).toBe(true);
-    expect(body.results).toHaveLength(3);
-    for (const r of body.results) expect(r.isSuccess).toBe(true);
-
-    // Both phases fired once per command, same ids, same order
-    expect(inTxHookLog).toHaveLength(3);
-    expect(afterCommitHookLog).toHaveLength(3);
-    expect(inTxHookLog.map((h) => h.name)).toEqual(["alpha", "beta", "gamma"]);
-    expect(afterCommitHookLog.map((h) => h.name)).toEqual(["alpha", "beta", "gamma"]);
-
-    // Rows actually persisted
-    const rows = await selectMany(stack.db, itemTable);
-    expect(rows).toHaveLength(3);
-  });
-
-  test("mid-batch failure: all writes roll back, afterCommit hooks do NOT fire", async () => {
-    // Seed with one existing item so we can verify the batch didn't persist anything
-    await seedRowViaEventStore(stack.db, itemTable, {
-      name: "seed",
-      counter: 0,
-      tenantId: "00000000-0000-4000-8000-000000000001",
+  test("commands that are no list are refused", async () => {
+    const answer = await send(stack, "POST /api/batch", {
+      as: admin,
+      body: { commands: "not-an-array" },
     });
-    const seedCount = (await selectMany(stack.db, itemTable)).length;
-
-    const res = await stack.http.batch(
-      [
-        { type: "batch:write:item:create", payload: { name: "will-rollback-1" } },
-        { type: "batch:write:item:fail", payload: { name: "fails" } },
-        { type: "batch:write:item:create", payload: { name: "never-runs" } },
-      ],
-      admin,
-    );
-
-    const body = await res.json();
-    // UnprocessableError → 422 (business-rule violation), which is the
-    // "expected failure" HTTP status. The batch envelope keeps `failedIndex`
-    // + `results` alongside the error payload so callers know which command
-    // tripped the rollback.
-    expect(res.status).toBe(422);
-    expect(body.isSuccess).toBe(false);
-    expect(body.failedIndex).toBe(1);
-    expect(body.error.code).toBe("unprocessable");
-    expect(body.error.details.reason).toBe("intentional_failure");
-
-    // inTransaction hook fired for the first successful command (then rolled back
-    // — but the hook log is in-memory, it persists)
-    expect(inTxHookLog.map((h) => h.name)).toEqual(["will-rollback-1"]);
-
-    // afterCommit hook must NOT have fired (transaction rolled back)
-    expect(afterCommitHookLog).toEqual([]);
-
-    // DB: only the seed row remains, the batch's first successful write rolled back
-    const rows = await selectMany(stack.db, itemTable);
-    expect(rows).toHaveLength(seedCount);
-    expect((rows[0] as { name: string }).name).toBe("seed");
+    expect(await refusalOf(answer)).toBe("400 validation_error errors.validation.failed");
   });
 
-  test("inTransaction hook DB writes roll back with the batch", async () => {
-    // Successful batch: audit rows should be written
-    const okRes = await stack.http.batch(
-      [{ type: "batch:write:item:create", payload: { name: "alpha" } }],
-      admin,
-    );
-    expect((await okRes.json()).isSuccess).toBe(true);
-    const auditAfterOk = await selectMany(stack.db, auditTable);
-    expect(auditAfterOk).toHaveLength(1);
-    expect((auditAfterOk[0] as { action: string }).action).toBe("item_saved");
-
-    // Reset — new batch fails mid-way. Both entity rows AND audit rows must roll back.
-    await resetTestTables(stack.db, [itemTable, auditTable, eventsTable]);
-
-    const failRes = await stack.http.batch(
-      [
-        { type: "batch:write:item:create", payload: { name: "beta" } },
-        { type: "batch:write:item:fail", payload: { name: "stop" } },
-      ],
-      admin,
-    );
-    expect((await failRes.json()).isSuccess).toBe(false);
-
-    // Both tables are empty — the inTransaction audit hook's write rolled back
-    // together with the item row.
-    const itemsAfterFail = await selectMany(stack.db, itemTable);
-    const auditAfterFail = await selectMany(stack.db, auditTable);
-    expect(itemsAfterFail).toHaveLength(0);
-    expect(auditAfterFail).toHaveLength(0);
-  });
-
-  test("afterCommit hooks run in parallel (B starts before A finishes)", async () => {
-    const res = await stack.http.batch(
-      [{ type: "batch:write:item:create", payload: { name: "slowness-parallel" } }],
-      admin,
-    );
-    expect(res.status).toBe(200);
-
-    // Extract each hook's interval independently — checks overlap of
-    // intervals, not total elapsed time. Robust against CI noise.
-    const aStart = parallelismWindows.find((e) => e.hook === "A" && e.start !== undefined)?.start;
-    const aEnd = parallelismWindows.find((e) => e.hook === "A" && e.end !== undefined)?.end;
-    const bStart = parallelismWindows.find((e) => e.hook === "B" && e.start !== undefined)?.start;
-    const bEnd = parallelismWindows.find((e) => e.hook === "B" && e.end !== undefined)?.end;
-
-    expect(aStart).toBeDefined();
-    expect(aEnd).toBeDefined();
-    expect(bStart).toBeDefined();
-    expect(bEnd).toBeDefined();
-
-    // Parallel iff the two intervals overlap: one starts before the other
-    // ends. Sequential execution would produce disjoint intervals.
-    const overlap = (aStart as number) < (bEnd as number) && (bStart as number) < (aEnd as number);
-    expect(overlap).toBe(true);
-  });
-
-  test("afterCommit hook error is isolated: batch succeeds, other hooks still fire", async () => {
-    afterCommitShouldThrow = true;
-
-    const res = await stack.http.batch(
-      [{ type: "batch:write:item:create", payload: { name: "omega" } }],
-      admin,
-    );
-
-    // Batch is reported successful despite the afterCommit hook throwing
-    const body = await res.json();
-    expect(res.status).toBe(200);
+  test("every command is stored and runs the hooks of both phases, in order", async () => {
+    const names = ["alpha", "beta", "gamma"];
+    const { status, body } = await batch(names.map(create));
+    expect(status).toBe(200);
     expect(body.isSuccess).toBe(true);
-
-    // DB row persisted (tx committed)
-    const rows = await selectMany(stack.db, itemTable);
-    expect(rows).toHaveLength(1);
-
-    // The hook AFTER the throwing one still ran — errors don't cascade
-    expect(afterCommitThirdHookRan).toEqual(["omega"]);
+    expect(body.results.map((result: { isSuccess: boolean }) => result.isSuccess)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(hookRuns).toMatchObject({ inTransaction: names, afterCommit: names });
+    expect(await stored()).toEqual({
+      items: names,
+      audits: ["item_saved", "item_saved", "item_saved"],
+    });
   });
 
-  test("idempotency: repeated batch with same requestId returns cached result, no re-exec", async () => {
-    const requestId = "batch-rid-123";
-    const commands = [{ type: "batch:write:item:create", payload: { name: "once" } }];
+  test.each([
+    ["fail", 422, { code: "unprocessable", details: { reason: "intentional_failure" } }],
+    ["throw", 500, { code: "internal_error" }],
+  ])("item:%s in the middle rolls everything back", async (verb, status, error) => {
+    await batch([create("stored-before")]);
+    const before = await stored();
+    hookRuns.inTransaction.length = 0;
+    hookRuns.afterCommit.length = 0;
 
-    const first = await stack.http.batch(commands, admin, requestId);
-    const firstBody = await first.json();
-    expect(firstBody.isSuccess).toBe(true);
-    expect(firstBody.results).toHaveLength(1);
-
-    const rowsAfterFirst = await selectMany(stack.db, itemTable);
-    expect(rowsAfterFirst).toHaveLength(1);
-
-    // Hook logs reflect one execution
-    expect(inTxHookLog).toHaveLength(1);
-    expect(afterCommitHookLog).toHaveLength(1);
-
-    // Retry with the same requestId — same response, but commands did NOT run again
-    const second = await stack.http.batch(commands, admin, requestId);
-    const secondBody = await second.json();
-
-    expect(secondBody.isSuccess).toBe(true);
-    expect(secondBody.results).toEqual(firstBody.results);
-
-    // DB still has only one row (no double-insert)
-    const rowsAfterSecond = await selectMany(stack.db, itemTable);
-    expect(rowsAfterSecond).toHaveLength(1);
-
-    // Hooks didn't fire a second time
-    expect(inTxHookLog).toHaveLength(1);
-    expect(afterCommitHookLog).toHaveLength(1);
+    const answer = await batch([create("rolled-back"), command(verb), create("never-runs")]);
+    expect(answer).toMatchObject({ status, body: { isSuccess: false, failedIndex: 1, error } });
+    expect(hookRuns).toMatchObject({ inTransaction: ["rolled-back"], afterCommit: [] });
+    expect(before).toEqual({ items: ["stored-before"], audits: ["item_saved"] });
+    expect(await stored()).toEqual(before);
   });
 
-  test("idempotency: failed batch is cached — retry returns same error without re-exec", async () => {
-    const requestId = "batch-rid-fail-cache";
-    const commands = [
-      { type: "batch:write:item:create", payload: { name: "should-rollback" } },
-      { type: "batch:write:item:fail", payload: { name: "stop" } },
-    ];
-
-    const first = await stack.http.batch(commands, admin, requestId);
-    const firstBody = await first.json();
-    expect(first.status).toBe(422);
-    expect(firstBody.isSuccess).toBe(false);
-    expect(firstBody.failedIndex).toBe(1);
-    expect(inTxHookLog.map((h) => h.name)).toEqual(["should-rollback"]);
-    expect(await selectMany(stack.db, itemTable)).toHaveLength(0);
-
-    inTxHookLog.length = 0;
-    afterCommitHookLog.length = 0;
-
-    const second = await stack.http.batch(commands, admin, requestId);
-    const secondBody = await second.json();
-    expect(second.status).toBe(422);
-    expect(secondBody.isSuccess).toBe(false);
-    expect(secondBody.failedIndex).toBe(firstBody.failedIndex);
-    // HTTP re-serializes the cached failure with a fresh requestId/timestamp —
-    // pin the stable business fields, not the transport envelope.
-    expect(secondBody.error.code).toBe(firstBody.error.code);
-    expect(secondBody.error.details).toEqual(firstBody.error.details);
-    // Cached path must not re-run commands (hooks stay empty, DB empty)
-    expect(inTxHookLog).toHaveLength(0);
-    expect(afterCommitHookLog).toHaveLength(0);
-    expect(await selectMany(stack.db, itemTable)).toHaveLength(0);
+  test("afterCommit hooks run side by side", async () => {
+    expect((await batch([create(OVERLAPS_AFTER_COMMIT)])).status).toBe(200);
+    expect(overlap).toHaveLength(4);
+    expect(overlap.slice(0, 2).sort()).toEqual(["A starts", "B starts"]);
   });
 
-  test("idempotency: parallel writes with the same requestId — second waits for the first instead of re-executing", async () => {
-    slowHandlerDelayMs = 250;
-    const requestId = "batch-rid-parallel-slow";
-    const commands = [{ type: "batch:write:item:create-slow", payload: { name: "parallel-once" } }];
-
-    try {
-      const [first, second] = await Promise.all([
-        stack.http.batch(commands, admin, requestId),
-        (async () => {
-          // Give request #1 a head start so it wins the lock acquisition —
-          // the race being tested is "#2 waits", not "who acquires first".
-          await new Promise((resolve) => setTimeout(resolve, 50));
-          return stack.http.batch(commands, admin, requestId);
-        })(),
-      ]);
-
-      const firstBody = await first.json();
-      const secondBody = await second.json();
-
-      expect(firstBody.isSuccess).toBe(true);
-      expect(secondBody.isSuccess).toBe(true);
-      // Same cached response, not a fresh execution.
-      expect(secondBody.results).toEqual(firstBody.results);
-
-      // Exactly one row and one hook run — the second call did not re-run
-      // the handler and create a duplicate side effect.
-      const rows = await selectMany(stack.db, itemTable);
-      expect(rows).toHaveLength(1);
-      expect(inTxHookLog).toHaveLength(1);
-      expect(afterCommitHookLog).toHaveLength(1);
-    } finally {
-      slowHandlerDelayMs = 0;
-    }
-  });
-
-  test("idempotency: corrupted cache entry is treated as miss and re-runs", async () => {
-    const requestId = "batch-rid-corrupt";
-    const cacheKey = `${RedisKeys.idempotency}${admin.tenantId}:${admin.id}:${requestId}`;
-
-    // Prove key-coupling first: seed a well-formed cached entry under the
-    // exact manually-built key and confirm the batch short-circuits on it
-    // (no handler run, no DB write) — if the manual key ever drifts from
-    // what the guard actually reads, this half fails loud instead of the
-    // corrupt-JSON half below silently becoming a no-op cache-miss test.
-    const seeded = { isSuccess: true, results: [{ seeded: true }] };
-    await stack.redis.redis.set(cacheKey, JSON.stringify(seeded), "EX", 60);
-    const cachedRes = await stack.http.batch(
-      [{ type: "batch:write:item:create", payload: { name: "should-not-run" } }],
-      admin,
-      requestId,
-    );
-    expect(await cachedRes.json()).toEqual(seeded);
-    expect(await selectMany(stack.db, itemTable)).toHaveLength(0);
-    expect(inTxHookLog).toHaveLength(0);
-
-    // Now corrupt the same key and confirm it's treated as a miss.
-    await stack.redis.redis.set(cacheKey, "{not-json", "EX", 60);
-
-    const res = await stack.http.batch(
-      [{ type: "batch:write:item:create", payload: { name: "after-corrupt" } }],
-      admin,
-      requestId,
-    );
-    const body = await res.json();
-    expect(res.status).toBe(200);
-    expect(body.isSuccess).toBe(true);
-    expect(await selectMany(stack.db, itemTable)).toHaveLength(1);
-    expect(inTxHookLog.map((h) => h.name)).toEqual(["after-corrupt"]);
-  });
-
-  test("mid-batch handler throw: rolls back prior writes, afterCommit does not fire", async () => {
-    const res = await stack.http.batch(
-      [
-        { type: "batch:write:item:create", payload: { name: "before-throw" } },
-        { type: "batch:write:item:throw", payload: { name: "boom" } },
-        { type: "batch:write:item:create", payload: { name: "never" } },
-      ],
-      admin,
-    );
-    const body = await res.json();
-    expect(body.isSuccess).toBe(false);
-    expect(body.failedIndex).toBe(1);
-    expect(inTxHookLog.map((h) => h.name)).toEqual(["before-throw"]);
-    expect(afterCommitHookLog).toEqual([]);
-    expect(await selectMany(stack.db, itemTable)).toHaveLength(0);
-    expect(await selectMany(stack.db, auditTable)).toHaveLength(0);
+  test("a throwing afterCommit hook stops neither the batch nor the hooks behind it", async () => {
+    const { status, body } = await batch([create(BREAKS_AFTER_COMMIT)]);
+    expect([status, body.isSuccess]).toEqual([200, true]);
+    expect((await stored()).items).toEqual([BREAKS_AFTER_COMMIT]);
+    expect(hookRuns.behindBreakingHook).toEqual([BREAKS_AFTER_COMMIT]);
   });
 });
 
-describe("POST /api/write (single write runs in its own transaction)", () => {
-  test("inTransaction hook DB write persists with the entity write", async () => {
-    const res = await stack.http.write("batch:write:item:create", { name: "single" }, admin);
-    const body = await res.json();
-    expect(body.isSuccess).toBe(true);
-
-    // Both the item row AND the audit row exist — proves the single write
-    // went through a transaction and the inTx hook shared it.
-    const items = await selectMany(stack.db, itemTable);
-    const audits = await selectMany(stack.db, auditTable);
-    expect(items).toHaveLength(1);
-    expect(audits).toHaveLength(1);
+describe("POST /api/batch again with the same requestId", () => {
+  test("answers from the cache and stores nothing twice", async () => {
+    const first = await batch([create("once")], "rid-repeated");
+    expect(first.body).toMatchObject({ isSuccess: true, results: [{ isSuccess: true }] });
+    const second = await batch([create("once")], "rid-repeated");
+    expect(second.body).toMatchObject({ isSuccess: true, results: first.body.results });
+    expect((await stored()).items).toEqual(["once"]);
+    expect(hookRuns).toMatchObject({ inTransaction: ["once"], afterCommit: ["once"] });
   });
 
-  test("handler throw rolls back inTransaction hook writes too", async () => {
-    // First a successful write so there's something to compare against
-    await stack.http.write("batch:write:item:create", { name: "survivor" }, admin);
-    const beforeItems = await selectMany(stack.db, itemTable);
-    const beforeAudits = await selectMany(stack.db, auditTable);
-    expect(beforeItems).toHaveLength(1);
-    expect(beforeAudits).toHaveLength(1);
+  test("answers a failure from the cache too", async () => {
+    const commands = [create("rolled-back"), command("fail")];
+    const first = await batch(commands, "rid-failed");
+    const second = await batch(commands, "rid-failed");
+    expect(first).toMatchObject({ status: 422, body: { isSuccess: false, failedIndex: 1 } });
+    // Only the request id and timestamp of the envelope are new.
+    const { code, details } = first.body.error;
+    expect(second).toMatchObject({
+      status: 422,
+      body: { isSuccess: false, failedIndex: 1, error: { code, details } },
+    });
+    expect(hookRuns).toMatchObject({ inTransaction: ["rolled-back"], afterCommit: [] });
+    expect(await stored()).toEqual(NOTHING);
+  });
 
-    // Now a write whose handler throws — nothing new should be committed
-    const res = await stack.http.write("batch:write:item:throw", { name: "crash" }, admin);
-    const body = await res.json();
-    expect(body.isSuccess).toBe(false);
+  test("waits for the first one while that still runs", async () => {
+    const commands = [create(SLOW_IN_TRANSACTION)];
+    const first = batch(commands, "rid-parallel");
+    await waitFor(() => hookRuns.inTransaction.length === 1);
+    const second = await batch(commands, "rid-parallel");
+    const { body } = await first;
+    expect(body.isSuccess).toBe(true);
+    expect(second.body).toMatchObject({ isSuccess: true, results: body.results });
+    expect((await stored()).items).toEqual([SLOW_IN_TRANSACTION]);
+    expect(hookRuns).toMatchObject({
+      inTransaction: [SLOW_IN_TRANSACTION],
+      afterCommit: [SLOW_IN_TRANSACTION],
+    });
+  });
 
-    const afterItems = await selectMany(stack.db, itemTable);
-    const afterAudits = await selectMany(stack.db, auditTable);
-    // Counts unchanged — no partial commit
-    expect(afterItems).toHaveLength(beforeItems.length);
-    expect(afterAudits).toHaveLength(beforeAudits.length);
+  test("runs again when the cached answer is unreadable", async () => {
+    const requestId = "rid-corrupt";
+    const cacheKey = `${RedisKeys.idempotency}${admin.tenantId}:${admin.id}:${requestId}`;
+    // Counter-proof that this is the key the guard reads: a readable entry is answered as it is.
+    const cached = { isSuccess: true, results: [{ seeded: true }] };
+    await stack.redis.redis.set(cacheKey, JSON.stringify(cached), "EX", 60);
+    expect((await batch([create("not-run")], requestId)).body).toEqual(cached);
+    expect(await stored()).toEqual(NOTHING);
+    expect(hookRuns.inTransaction).toEqual([]);
+
+    await stack.redis.redis.set(cacheKey, "{not-json", "EX", 60);
+    const { status, body } = await batch([create("after-corrupt")], requestId);
+    expect([status, body.isSuccess]).toEqual([200, true]);
+    expect((await stored()).items).toEqual(["after-corrupt"]);
+    expect(hookRuns.inTransaction).toEqual(["after-corrupt"]);
+  });
+});
+
+describe("POST /api/write runs in a transaction of its own", () => {
+  test("the item is stored together with what its hook wrote", async () => {
+    await stack.http.writeOk("batch:write:item:create", { name: "single" }, admin);
+    expect(await stored()).toEqual({ items: ["single"], audits: ["item_saved"] });
+  });
+
+  test("a crashing handler stores nothing", async () => {
+    await stack.http.writeOk("batch:write:item:create", { name: "survivor" }, admin);
+    const crashed = await stack.http.write("batch:write:item:throw", {}, admin);
+    expect(crashed.status).toBe(500);
+    expect(await crashed.json()).toMatchObject({ isSuccess: false });
+    expect(await stored()).toEqual({ items: ["survivor"], audits: ["item_saved"] });
   });
 });

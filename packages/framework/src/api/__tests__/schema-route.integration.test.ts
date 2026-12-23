@@ -1,243 +1,264 @@
-// GET /api/schema is the only way a client gets the
-// AppSchema now — HTML never carries it. anonymousAccess is deliberately
-// wired here (like http-routes.integration.test.ts): without it, a
-// wrongly-mounted route (jwtGuard skipping instead of rejecting) would
-// still 401 on a missing token and mask the "anonymous user reaches the
-// schema" bug the anonymous-401 test exists to catch.
+// GET /api/schema is the only way a client gets the AppSchema. anonymousAccess is on, as in
+// http-routes.integration.test.ts: without it a route mounted outside the session guard would
+// still answer 401 and hide that visitors reach the schema.
 
 import { describe, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { createEntity, defineFeature } from "../../engine/index.ts";
-import type { TenantId } from "../../engine/types/identifiers.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
-import { Routes } from "../api-constants.ts";
-import { AUTH_COOKIE_BASE } from "../session-cookies.ts";
+import { createEntity, defineFeature, type SessionUser } from "../../engine/index.ts";
+import type { EntityListScreenDefinition } from "../../engine/types/screen.ts";
+import { createTestUser, TestUsers, testTenantId } from "../../seeding/seed-users.ts";
+import {
+  type ApiCall,
+  okBody,
+  probeQueryHandler,
+  refusalOf,
+  send,
+  sessionCookie,
+  TENANT,
+} from "./api-stage.ts";
 
-const TENANT_ID = "00000000-0000-4000-8000-000000000001" as TenantId;
-const SCHEMA_PATH = `/api${Routes.schema}`;
+const list = (id: string, entity: string): EntityListScreenDefinition => ({
+  id,
+  type: "entityList",
+  entity,
+  columns: ["id"],
+});
 
-const schemaRouteFeature = defineFeature("schema-route-fixture", (r) => {
+const DOCS = { title: "Docs", query: "widgets:query:admin-docs", columns: ["id"] };
+const DOCS_LIST = { kind: "relatedList" as const, ...DOCS };
+
+const widgets = defineFeature("widgets", (r) => {
   r.entity(createEntity({ name: "widget", fields: {} }));
+  r.queryHandler(probeQueryHandler("detail", ["Admin", "User"]));
+  r.queryHandler(probeQueryHandler("admin-docs", ["Admin"]));
+  r.screen(list("plain", "widget"));
+  r.screen({ ...list("admin-only", "widget"), access: { roles: ["Admin"] } });
+  r.screen({ ...list("expandable", "widget"), expandableRow: DOCS_LIST });
   r.screen({
-    id: "widget-list",
-    type: "entityList",
-    entity: "widget",
-    columns: ["id"],
-  });
-  r.screen({
-    id: "admin-only",
-    type: "entityList",
-    entity: "widget",
-    columns: ["id"],
-    access: { roles: ["Admin"] },
-  });
-  r.queryHandler({
-    name: "widget:detail",
-    schema: z.object({}),
-    handler: async () => ({ id: "1" }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  r.queryHandler({
-    name: "widget:admin-docs",
-    schema: z.object({}),
-    handler: async () => ({ rows: [], nextCursor: null }),
-    access: { roles: ["Admin"] },
-  });
-  r.screen({
-    id: "widget-expand",
-    type: "entityList",
-    entity: "widget",
-    columns: ["id"],
-    expandableRow: {
-      kind: "relatedList",
-      title: "Docs",
-      query: "schema-route-fixture:query:widget:admin-docs",
-      columns: ["id"],
-    },
-  });
-  r.screen({
-    id: "widget-edit",
+    id: "edit",
     type: "entityEdit",
     entity: "widget",
     dormant: true,
-    layout: {
-      sections: [
-        { fields: ["id"] },
-        {
-          kind: "relatedList",
-          title: "Docs",
-          query: "schema-route-fixture:query:widget:admin-docs",
-          columns: ["id"],
-        },
-      ],
-    },
+    layout: { sections: [{ fields: ["id"] }, DOCS_LIST] },
   });
   r.screen({
-    id: "widget-detail",
+    id: "detail",
     type: "projectionDetail",
-    query: "schema-route-fixture:query:widget:detail",
+    query: "widgets:query:detail",
     metrics: [{ field: "id", label: "Docs", navigate: { tab: "docs" } }],
     layout: {
       mode: "tabs",
       sections: [
         { id: "main", title: "Main", fields: ["id"] },
-        {
-          id: "docs",
-          kind: "relatedList",
-          title: "Docs",
-          query: "schema-route-fixture:query:widget:admin-docs",
-          columns: ["id"],
-        },
+        { id: "docs", ...DOCS_LIST },
       ],
     },
   });
-  r.nav({ id: "widget-list", label: "Widgets", screen: "widget-list" });
+  r.nav({ id: "plain", label: "Widgets", screen: "plain" });
   r.nav({ id: "admin-only", label: "Admin Only", screen: "admin-only" });
 });
 
-const stack = setupTestStackForSuite(() => ({
-  features: [schemaRouteFeature],
-  anonymousAccess: { defaultTenantId: TENANT_ID },
-}));
+// Everything in here that points at the add-on leads nowhere while the add-on is off.
+const core = defineFeature("core", (r) => {
+  r.entity(createEntity({ name: "note", fields: {} }));
+  r.screen({
+    ...list("notes", "note"),
+    rowActions: [{ kind: "navigate", id: "open-gadget", label: "Open", screen: "gadgets" }],
+  });
+  const nav = { label: "Notes", screen: "notes" };
+  r.nav({ id: "notes", ...nav });
+  r.nav({ id: "below-gadgets", ...nav, parent: "addon:nav:gadgets" });
+  r.nav({ id: "two-below-gadgets", ...nav, parent: "core:nav:below-gadgets" });
+  r.workspace({ id: "core-ws", label: "Core", nav: ["core:nav:notes", "addon:nav:gadgets"] });
+});
 
-type User = Parameters<typeof stack.jwt.sign>[0];
-type Screen = {
-  id: string;
-  expandableRow?: unknown;
-  layout?: { sections: Array<{ id?: string; kind?: string }> };
-  metrics?: Array<{ navigate?: unknown }>;
+const addon = defineFeature("addon", (r) => {
+  r.toggleable({ default: false });
+  r.entity(createEntity({ name: "gadget", fields: {} }));
+  r.screen(list("gadgets", "gadget"));
+  r.nav({ id: "gadgets", label: "Gadgets", screen: "gadgets" });
+  r.contentCollection({ id: "templates", kind: "mail", nav: { label: "Templates" } });
+  r.workspace({ id: "addon-ws", label: "Gadgets", nav: ["addon:nav:gadgets"] });
+});
+
+const [ADDON_OFF, ADDON_OFF_TOO, ADDON_ON, ADDON_IN_TRIAL, TRIAL_CHECK_FAILS] = [
+  TENANT,
+  testTenantId(2),
+  testTenantId(3),
+  testTenantId(4),
+  testTenantId(5),
+];
+
+const stack = setupTestStackForSuite(() => {
+  const enabled = (tenantId: string): ReadonlySet<string> =>
+    new Set(["widgets", "core", ...(tenantId === ADDON_ON ? ["addon"] : [])]);
+  const trialGate = async (tenantId: string, featureName: string) => {
+    if (tenantId === TRIAL_CHECK_FAILS) throw new Error("trial store unavailable");
+    return tenantId === ADDON_IN_TRIAL && featureName === "addon";
+  };
+  return {
+    features: [widgets, core, addon],
+    effectiveFeatures: Object.assign(enabled, { trialGate }),
+    anonymousAccess: { defaultTenantId: TENANT },
+  };
+});
+
+const getSchema = (call: ApiCall) => send(stack, "GET /api/schema", call);
+
+type Named = { readonly id: string };
+type Section = { readonly id?: string; readonly kind?: string };
+type Screen = Named & {
+  readonly expandableRow?: { readonly query: string };
+  readonly rowActions?: readonly Named[];
+  readonly layout?: { readonly sections: readonly Section[] };
+  readonly metrics?: readonly { readonly navigate?: { readonly tab: string } }[];
 };
-type SchemaBody = { features: Array<{ featureName: string; screens: Screen[] }> };
+type Schema = {
+  readonly features: readonly {
+    readonly featureName: string;
+    readonly screens: readonly Screen[];
+    readonly navs?: readonly Named[];
+    readonly contentCollections?: readonly Named[];
+  }[];
+  readonly workspaces?: readonly { definition: Named; navMembers: readonly string[] }[];
+};
 
-async function getSchema(user?: User, headers: Record<string, string> = {}) {
-  const auth: Record<string, string> = user
-    ? { Authorization: `Bearer ${await stack.jwt.sign(user)}` }
-    : {};
-  return stack.app.request(SCHEMA_PATH, { headers: { ...auth, ...headers } });
-}
+const idsOf = (items: readonly Named[] = []) => items.map(({ id }) => id).sort();
 
-async function fixtureScreens(res: Response): Promise<Screen[] | undefined> {
-  const body = (await res.json()) as SchemaBody;
-  return body.features.find((f) => f.featureName === "schema-route-fixture")?.screens;
+async function schemaFor(as: SessionUser) {
+  const response = await getSchema({ as });
+  expect(response.status).toBe(200);
+  const { features, workspaces = [] }: Schema = await response.json();
+  const part = (name: string) => features.find(({ featureName }) => featureName === name);
+  return { etag: response.headers.get("etag") ?? "", part, workspaces };
 }
 
 describe("GET /api/schema", () => {
-  test("anonymous → 401, no schema leaked", async () => {
-    const res = await stack.app.request(SCHEMA_PATH);
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("missing_token");
+  const { admin, user } = TestUsers;
+
+  test("a visitor is refused, even with a valid ETag", async () => {
+    const { etag } = await schemaFor(user);
+    const headers = { "If-None-Match": etag };
+    const refusal = "401 missing_token auth.errors.missingToken";
+    expect(await refusalOf(await getSchema({}))).toBe(refusal);
+    expect(await refusalOf(await getSchema({ headers }))).toBe(refusal);
   });
 
-  test("signed-in user via Bearer token → 200 with the registry's schema, strong ETag, private/no-cache", async () => {
-    const res = await getSchema(TestUsers.user);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("application/json");
-    const cacheControl = res.headers.get("cache-control") ?? "";
-    expect(cacheControl).toContain("private");
-    expect(cacheControl).toContain("no-cache");
-    expect(cacheControl).not.toContain("public");
-    expect(cacheControl).not.toContain("no-store");
-    const etag = res.headers.get("etag");
-    expect(etag).toMatch(/^"/);
-    expect(etag).not.toMatch(/^W\//);
-    const body = (await res.json()) as { features: Array<{ featureName: string }> };
-    expect(body.features.length).toBeGreaterThan(0);
-    expect(body.features.some((f) => f.featureName === "schema-route-fixture")).toBe(true);
+  test("the answer is JSON that only the browser of the user may keep", async () => {
+    const { headers } = await getSchema({ as: user });
+    expect(headers.get("content-type")).toContain("application/json");
+    expect(headers.get("cache-control")?.split(", ").sort()).toEqual(["no-cache", "private"]);
+    // A strong ETag, not W/"…".
+    expect(headers.get("etag")).toMatch(/^"/);
   });
 
-  test("signed-in user via kumiko_auth cookie → 200", async () => {
-    const token = await stack.jwt.sign(TestUsers.user);
-    const res = await stack.app.request(SCHEMA_PATH, {
-      headers: { Cookie: `${AUTH_COOKIE_BASE}=${token}` },
+  test("a session cookie gets the same schema as a bearer token", async () => {
+    const byCookie = await getSchema({ headers: { Cookie: await sessionCookie(stack, user) } });
+    expect(await okBody(byCookie)).toEqual(await okBody(await getSchema({ as: user })));
+  });
+
+  test("If-None-Match answers 304 without body, not for the ETag of another role", async () => {
+    const [ofUser, ofAdmin] = [await schemaFor(user), await schemaFor(admin)];
+    const unchanged = await getSchema({ as: user, headers: { "If-None-Match": ofUser.etag } });
+    expect(unchanged.status).toBe(304);
+    expect(await unchanged.text()).toBe("");
+    expect(unchanged.headers.get("etag")).toBe(ofUser.etag);
+    expect(ofAdmin.etag).not.toBe(ofUser.etag);
+    const stale = await getSchema({ as: user, headers: { "If-None-Match": ofAdmin.etag } });
+    expect(stale.status).toBe(200);
+  });
+});
+
+describe("the schema of a role", () => {
+  async function widgetScreensFor(as: SessionUser) {
+    const screens = (await schemaFor(as)).part("widgets")?.screens ?? [];
+    const screen = (id: string) => screens.find((candidate) => candidate.id === id);
+    const sections = (id: string) => screen(id)?.layout?.sections.map((s) => s.id ?? s.kind ?? "");
+    return {
+      screens: idsOf(screens),
+      expandableRow: screen("expandable")?.expandableRow?.query,
+      sectionsOfEdit: sections("edit"),
+      tabsOfDetail: sections("detail"),
+      metricOpens: screen("detail")?.metrics?.map(({ navigate }) => navigate?.tab ?? "nothing"),
+    };
+  }
+
+  test("has every screen, and the docs wherever the role may query them", async () => {
+    expect(await widgetScreensFor(TestUsers.admin)).toEqual({
+      screens: ["admin-only", "detail", "edit", "expandable", "plain"],
+      expandableRow: DOCS.query,
+      sectionsOfEdit: ["", "relatedList"],
+      tabsOfDetail: ["main", "docs"],
+      metricOpens: ["docs"],
     });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { features: Array<{ featureName: string }> };
-    expect(body.features.length).toBeGreaterThan(0);
   });
 
-  test("matching If-None-Match → 304 with no body, ETag kept", async () => {
-    const first = await getSchema(TestUsers.user);
-    const etag = first.headers.get("etag");
-    expect(etag).toBeTruthy();
-
-    const second = await getSchema(TestUsers.user, { "If-None-Match": etag ?? "" });
-    expect(second.status).toBe(304);
-    expect(await second.text()).toBe("");
-    expect(second.headers.get("etag")).toBe(etag);
+  test("lacks screens of other roles and every place that needs a query of theirs", async () => {
+    expect(await widgetScreensFor(TestUsers.user)).toEqual({
+      screens: ["detail", "edit", "expandable", "plain"],
+      expandableRow: undefined,
+      sectionsOfEdit: [""],
+      tabsOfDetail: ["main"],
+      metricOpens: ["nothing"],
+    });
   });
+});
 
-  test("anonymous with a valid If-None-Match → still 401, not 304", async () => {
-    const authed = await getSchema(TestUsers.user);
-    const etag = authed.headers.get("etag");
-    expect(etag).toBeTruthy();
+// The handlers of a feature that is off answer 403 feature_disabled.
+describe("the schema of a tenant with an optional feature", () => {
+  const userOf = (tenantId: typeof TENANT) => createTestUser({ tenantId, roles: ["User"] });
 
-    const res = await getSchema(undefined, { "If-None-Match": etag ?? "" });
-    expect(res.status).toBe(401);
-  });
-
-  test("role projection: Admin sees the role-gated screen, User does not", async () => {
-    const screenIds = async (res: Response) => (await fixtureScreens(res))?.map((s) => s.id).sort();
-
-    const adminRes = await getSchema(TestUsers.admin);
-    expect(await screenIds(adminRes)).toEqual([
-      "admin-only",
-      "widget-detail",
-      "widget-edit",
-      "widget-expand",
-      "widget-list",
-    ]);
-
-    const userRes = await getSchema(TestUsers.user);
-    expect(await screenIds(userRes)).toEqual([
-      "widget-detail",
-      "widget-edit",
-      "widget-expand",
-      "widget-list",
-    ]);
-
-    // Different bodies must carry different (strong) ETags.
-    expect(adminRes.headers.get("etag")).not.toBe(userRes.headers.get("etag"));
-  });
-
-  test("role projection: one role's ETag sent by a different role never 304s", async () => {
-    const adminRes = await getSchema(TestUsers.admin);
-    const adminEtag = adminRes.headers.get("etag");
-    expect(adminEtag).toBeTruthy();
-
-    const userRes = await getSchema(TestUsers.user, { "If-None-Match": adminEtag ?? "" });
-    expect(userRes.status).toBe(200);
-  });
-
-  test("relatedList tab whose query the role cannot run is absent from that role's schema", async () => {
-    const tabIds = async (user: User) => {
-      const screens = await fixtureScreens(await getSchema(user));
-      const detail = screens?.find((s) => s.id === "widget-detail");
-      return (detail?.layout?.sections ?? []).map((s) => s.id ?? "");
+  async function viewOf(tenantId: typeof TENANT) {
+    const { part, workspaces } = await schemaFor(userOf(tenantId));
+    return {
+      coreScreens: idsOf(part("core")?.screens),
+      actionsOnNotes: part("core")?.screens[0]?.rowActions?.map(({ id }) => id),
+      coreNavs: idsOf(part("core")?.navs),
+      addonScreens: idsOf(part("addon")?.screens),
+      addonNavs: idsOf(part("addon")?.navs),
+      addonCollections: idsOf(part("addon")?.contentCollections),
+      workspaces: Object.fromEntries(
+        workspaces.map(({ definition, navMembers }) => [definition.id, navMembers]),
+      ),
     };
+  }
 
-    expect(await tabIds(TestUsers.admin)).toEqual(["main", "docs"]);
-    expect(await tabIds(TestUsers.user)).toEqual(["main"]);
+  test.each([
+    ["does not have it", ADDON_OFF],
+    ["does not have it and whose trial check fails", TRIAL_CHECK_FAILS],
+  ])("that %s names nothing of it", async (_case, tenantId) => {
+    expect(await viewOf(tenantId)).toEqual({
+      coreScreens: ["notes"],
+      actionsOnNotes: undefined,
+      coreNavs: ["notes"],
+      addonScreens: [],
+      addonNavs: [],
+      addonCollections: [],
+      workspaces: { "core-ws": ["core:nav:notes"] },
+    });
   });
 
-  test("expandableRow, entityEdit section and a metric pointing at the removed tab follow the same query gate", async () => {
-    const screensOf = async (user: User) => {
-      const screens = await fixtureScreens(await getSchema(user));
-      return (id: string): Screen | undefined => screens?.find((s) => s.id === id);
-    };
+  test.each([
+    ["has it", ADDON_ON],
+    ["only has it by a trial", ADDON_IN_TRIAL],
+  ])("that %s is complete", async (_case, tenantId) => {
+    expect(await viewOf(tenantId)).toEqual({
+      coreScreens: ["notes"],
+      actionsOnNotes: ["open-gadget"],
+      coreNavs: ["below-gadgets", "notes", "two-below-gadgets"],
+      addonScreens: ["gadgets"],
+      addonNavs: ["gadgets", "templates"],
+      addonCollections: ["templates"],
+      workspaces: {
+        "core-ws": ["core:nav:notes", "addon:nav:gadgets"],
+        "addon-ws": ["addon:nav:gadgets"],
+      },
+    });
+  });
 
-    const asAdmin = await screensOf(TestUsers.admin);
-    expect(asAdmin("widget-expand")?.expandableRow).toBeDefined();
-    expect(asAdmin("widget-edit")?.layout?.sections.map((s) => s.kind)).toEqual([
-      undefined,
-      "relatedList",
-    ]);
-    expect(asAdmin("widget-detail")?.metrics?.[0]?.navigate).toEqual({ tab: "docs" });
-
-    const asUser = await screensOf(TestUsers.user);
-    expect(asUser("widget-expand")?.expandableRow).toBeUndefined();
-    expect(asUser("widget-edit")?.layout?.sections.map((s) => s.kind)).toEqual([undefined]);
-    expect(asUser("widget-detail")?.metrics?.[0]?.navigate).toBeUndefined();
+  test("tenants share an ETag exactly when the same features are on", async () => {
+    const { etag } = await schemaFor(userOf(ADDON_OFF));
+    expect((await schemaFor(userOf(ADDON_OFF_TOO))).etag).toBe(etag);
+    expect((await schemaFor(userOf(ADDON_ON))).etag).not.toBe(etag);
   });
 });
