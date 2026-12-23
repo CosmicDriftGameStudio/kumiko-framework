@@ -39,6 +39,8 @@ const FORM_FIELDS = [
 type FormField = (typeof FORM_FIELDS)[number];
 export type FormValues = Readonly<Record<FormField, string>>;
 
+const EMPTY_TEXT = "";
+
 export const EMPTY_FORM: FormValues = {
   declarationType: "termination",
   terminationKind: "ordinary",
@@ -46,14 +48,14 @@ export const EMPTY_FORM: FormValues = {
   email: "",
   customerReference: "",
   contractReference: "",
-  reason: "",
+  reason: EMPTY_TEXT,
 };
 
 // A withdrawal has no termination kind and no reason. Only what leaves the form step drops them:
 // a re-rendered form keeps the typed values in case the declarant switches back.
 export function withoutWithdrawalOnlyFields(values: FormValues): FormValues {
   return values.declarationType === "withdrawal"
-    ? { ...values, terminationKind: EMPTY_FORM.terminationKind, reason: "" }
+    ? { ...values, terminationKind: EMPTY_FORM.terminationKind, reason: EMPTY_TEXT }
     : values;
 }
 

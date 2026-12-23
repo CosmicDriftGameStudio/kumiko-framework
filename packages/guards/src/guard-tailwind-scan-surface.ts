@@ -80,9 +80,9 @@ function classTokens(text: string): string[] {
 // themselves scan __tests__/*.test.tsx just the same, so excluding them
 // from the allow-set would manufacture false positives.
 function allStringLikeTokens(sf: SourceFile): Set<string> {
-  const literalTexts = [SyntaxKind.StringLiteral, SyntaxKind.NoSubstitutionTemplateLiteral].flatMap(
-    (kind) => sf.getDescendantsOfKind(kind).map((s) => s.getLiteralText()),
-  );
+  const literalTexts = (
+    [SyntaxKind.StringLiteral, SyntaxKind.NoSubstitutionTemplateLiteral] as const
+  ).flatMap((kind) => sf.getDescendantsOfKind(kind).map((s) => s.getLiteralText()));
   const templatePartTexts = [
     SyntaxKind.TemplateHead,
     SyntaxKind.TemplateMiddle,

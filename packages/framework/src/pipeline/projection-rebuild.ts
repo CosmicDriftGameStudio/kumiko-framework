@@ -1,4 +1,5 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
+import type { ExecutorManagedRunner } from "@cosmicdrift/kumiko-types/executor-brand";
 import type { ProjectionDefinition } from "@cosmicdrift/kumiko-types/projection";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { isEncryptionUnavailable } from "../crypto/index.ts";
@@ -293,7 +294,7 @@ type Replay = {
 // False when no apply handler exists, so the event counts as not consumed.
 async function applyIntoShadow(
   replay: Replay,
-  scope: { readonly applyTx: DbTx; readonly streamTenantId: TenantId },
+  scope: { readonly applyTx: ExecutorManagedRunner; readonly streamTenantId: TenantId },
   event: StoredEvent,
 ): Promise<boolean> {
   const { projection, progress } = replay;

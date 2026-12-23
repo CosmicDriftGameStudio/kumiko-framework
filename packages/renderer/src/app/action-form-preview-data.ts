@@ -125,11 +125,6 @@ export function missingRequired(
   );
 }
 
-export function parsePayload(serialized: string): FormValueMap {
-  const parsed: unknown = JSON.parse(serialized);
-  return isPlainObject(parsed) ? parsed : {};
-}
-
 export function previewRows(data: unknown, listField: string): readonly ListRowViewModel[] {
   const entries = propertyOf(data, listField);
   if (!Array.isArray(entries)) return [];

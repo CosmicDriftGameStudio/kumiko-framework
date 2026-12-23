@@ -85,10 +85,13 @@ function mapIsUniformForRoles(map: OwnershipMap, roles: readonly string[]): bool
 }
 
 function collectEntityReadMaps(entity: EntityDefinition): OwnershipMap[] {
-  const fields = Object.values(entity.fields).flatMap((field) =>
-    field.type === "embedded" ? [field, ...Object.values(field.schema)] : [field],
-  );
-  const fieldMaps = fields.map((field) => normalizeAccessEntry(field.access?.read));
+  const fieldReads = Object.values(entity.fields).flatMap((field) => [
+    field.access?.read,
+    ...(field.type === "embedded"
+      ? Object.values(field.schema).map((subField) => subField.access?.read)
+      : []),
+  ]);
+  const fieldMaps = fieldReads.map((read) => normalizeAccessEntry(read));
   return [entity.access?.read, ...fieldMaps].filter((map) => map !== undefined);
 }
 

@@ -181,7 +181,7 @@ function isDoneAtCanaryBaseline(
 export function pendingEntries(
   allEntries: readonly ChangelogEntry[],
   target: Omit<UpgradePlan, "allEntries" | "pending">,
-): ChangelogEntry[] {
+): readonly ChangelogEntry[] {
   const { targetInstalledVersion } = target;
   // Changelogs can be found in a parent workspace's newer install. A change
   // the repo has not installed yet is not pending for it. A canary installs

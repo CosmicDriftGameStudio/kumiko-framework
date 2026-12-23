@@ -4,7 +4,7 @@ import type {
   ActionFormScreenDefinition,
   EditSectionSpec,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { isOneOf, isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Translate } from "../headless/index.ts";
 import { REFERENCE_SEARCH_DEBOUNCE_MS } from "../hooks/reference-limits.ts";
@@ -14,7 +14,6 @@ import { usePrimitives } from "../primitives.tsx";
 import {
   fieldsOutOfReach,
   missingRequired,
-  parsePayload,
   pickPayload,
   previewColumns,
   previewFooterRows,
@@ -276,6 +275,11 @@ function PreviewResultView({
 }
 
 /** Shows what the submit would do, from a query over the live form values. A failed query is a hint only. */
+function parsePayload(serialized: string): FormValueMap {
+  const parsed: unknown = JSON.parse(serialized);
+  return isPlainObject(parsed) ? parsed : {};
+}
+
 export function ActionFormPreviewPanel({
   preview,
   schema,

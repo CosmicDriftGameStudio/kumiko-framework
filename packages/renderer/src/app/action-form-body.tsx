@@ -42,7 +42,6 @@ import {
   ActionFormSuccessBanner,
   fieldDescriptionResolver,
 } from "./action-form-support.tsx";
-import { useAppFeatures } from "./app-features-context.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { hiddenRequiredFieldsFilled, isRequiredField } from "./layout-fields.ts";
 import { useHandoffForScreen, useNav } from "./nav.tsx";
@@ -443,7 +442,6 @@ export function ActionFormBody({
   readonly submitLabelFallback?: string;
 }): ReactNode {
   const nav = useNav();
-  const appFeatures = useAppFeatures();
   const insideDrawer = useInsideDrawer();
   const requestDrawerClose = useDrawerCloseRequest();
   const locale = useLocale().locale();

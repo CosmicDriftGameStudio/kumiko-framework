@@ -10,7 +10,7 @@
 //   tier features for asynchronous event dispatch and operator tooling.
 //   See the DispatcherOptions.effectiveFeatures documentation.
 
-import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { type DbRunner, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   type FeatureDefinition,
   parseTenantId,
@@ -37,7 +37,6 @@ import { isTrialActive, type TrialPolicy } from "./trial.ts";
 const log = createFallbackLogger("tier-engine");
 
 type AssignmentRow = { tenantId: string; tier: string };
-type SystemDb = ReturnType<typeof systemScopedRunner>;
 type TierCaps = Readonly<Record<string, unknown>>;
 
 // The sets the resolver answers with. Always-on are all features that never call
@@ -67,7 +66,7 @@ function buildTierFeatureSets<TCaps extends TierCaps>(
   };
 }
 
-async function loadAssignments(db: SystemDb): Promise<ReadonlyMap<TenantId, string>> {
+async function loadAssignments(db: DbRunner): Promise<ReadonlyMap<TenantId, string>> {
   const rows = await selectMany<AssignmentRow>(db, tierAssignmentTable);
   return new Map(
     rows.flatMap((row): [TenantId, string][] => {
@@ -106,7 +105,7 @@ function createAssignmentCache() {
     // The cache is shared per instance, so this is safe only for sequential stack lifecycles
     // (no request of an earlier stack still running): clear-then-refill would lock its tenants out.
     // A single-pass scan is fine for <100k tenants; beyond that: lazy load + LRU.
-    preload: async (db: SystemDb): Promise<void> => {
+    preload: async (db: DbRunner): Promise<void> => {
       cache.clear();
       latestTicket.clear();
       const preloadTicket = ++ticketCounter;
@@ -118,7 +117,7 @@ function createAssignmentCache() {
 
     // Read first, then set — never clear-then-refill: a cache miss falls back
     // to the default tier, which would lock paying tenants out meanwhile.
-    reloadTenant: async (db: SystemDb, tenantId: TenantId): Promise<void> => {
+    reloadTenant: async (db: DbRunner, tenantId: TenantId): Promise<void> => {
       const ticket = takeTicket(tenantId);
       const row = await fetchOne<AssignmentRow>(db, tierAssignmentTable, { tenantId });
       // skip: a newer write or reload for this tenant started meanwhile and owns the entry
@@ -127,7 +126,7 @@ function createAssignmentCache() {
       else cache.delete(tenantId);
     },
 
-    reloadAll: async (db: SystemDb): Promise<void> => {
+    reloadAll: async (db: DbRunner): Promise<void> => {
       const snapshotTicket = ++ticketCounter;
       const loaded = await loadAssignments(db);
       // Recording the ticket makes a single reload that started before this snapshot discard its
@@ -149,7 +148,7 @@ function createAssignmentCache() {
 function subscribeToOtherPods(
   bus: CacheSyncBus,
   assignments: ReturnType<typeof createAssignmentCache>,
-  db: SystemDb,
+  db: DbRunner,
 ): void {
   bus.subscribe(CACHE_SYNC_TOPICS.tierAssignment, (message) => {
     // skip: malformed message from another process
@@ -169,7 +168,7 @@ function subscribeToOtherPods(
 // unlike the tier-assignment row), so the boot-cached sync resolver cannot answer it. The
 // dispatcher consults this gate only on the disabled path.
 function createTrialGate(
-  db: SystemDb,
+  db: DbRunner,
   trialFeatures: ReadonlySet<string>,
   durationHours: number,
 ): TrialGate {

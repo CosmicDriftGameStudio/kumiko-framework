@@ -11,13 +11,14 @@
 // the executor get their bidx recomputed there; this sweep covers the rows left behind (foreign
 // entities with userOwned fields).
 
+import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import { parseTenantId, type TenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import { collectLookupableFields } from "../crypto/blind-index.ts";
 import { subjectCiphertextLikePattern } from "../crypto/ciphertext-pattern.ts";
 import { isSelfPiiField } from "../crypto/is-self-pii-field.ts";
 import type { SubjectId } from "../crypto/kms-adapter.ts";
 import { findEntity } from "../engine/find-entity.ts";
-import type { EntityDefinition, FeatureDefinition } from "../engine/types/index.ts";
+import type { FeatureDefinition } from "../engine/types/index.ts";
 import { InternalError } from "../errors/index.ts";
 import { toSnakeCase } from "../utils/case.ts";
 import type { DbRunner } from "./connection.ts";

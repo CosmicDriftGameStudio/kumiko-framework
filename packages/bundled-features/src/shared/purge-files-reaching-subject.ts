@@ -21,6 +21,7 @@ import {
 import {
   collectSingleFileHolders,
   FILE_REF_ENTITY_NAME,
+  type FileRefOwner,
   type FileRefPurgeOutcome,
   fileRefEntity,
   fileRefsTable,
@@ -219,8 +220,8 @@ function sweepFailureOf(
 
 // Rows of the same subject are all erased, so they must not keep the file alive for each
 // other; only rows the sweep reaches (candidate wheres) are actually erased.
-function erasedBySameSweep(sweep: Sweep, tenantId: TenantId): HolderPredicate {
-  return (holder, holderRow) => {
+function erasedBySameSweep(sweep: Sweep, tenantId: TenantId) {
+  return (holder: FileRefOwner, holderRow: Record<string, unknown>): boolean => {
     const holderEntity = sweep.fileEntities.findLast((fe) => fe.entityName === holder.entityType);
     return (
       holderEntity !== undefined &&
@@ -256,10 +257,7 @@ async function purgeSubjectRow(
     fileRefForget: forgetFileRef,
     fileRefRebind: async (fileRefId, from, to) => {
       try {
-        const rebound = await rebindFileRef(
-          { db: tdb, registry, user },
-          { fileRefId, from, to },
-        );
+        const rebound = await rebindFileRef({ db: tdb, registry, user }, { fileRefId, from, to });
         return rebound === "rebound";
       } catch (error) {
         log.warn(

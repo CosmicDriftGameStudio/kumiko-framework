@@ -177,7 +177,7 @@ function usePlanOrdering(data: BillingPlansResult | null | undefined) {
   };
 }
 
-function PlanConsentDialog({
+function PlanConsent({
   result,
   ordering,
   onConsentTextOutdated,
@@ -304,7 +304,7 @@ export function BillingPlansPanel(_props: ExtensionSectionProps): ReactNode {
         onAction={ordering.handleAction}
         onManage={ordering.handleManage}
       />
-      <PlanConsentDialog result={result} ordering={ordering} onConsentTextOutdated={refetch} />
+      <PlanConsent result={result} ordering={ordering} onConsentTextOutdated={refetch} />
       {switchPlan !== undefined && (
         <PlanSwitchConfirmDialog
           open

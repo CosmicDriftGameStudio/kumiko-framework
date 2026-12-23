@@ -38,7 +38,11 @@ import {
   useOptionalPrimitives,
 } from "../../index.ts";
 import { serverNowMs } from "../../server-clock.ts";
-import { enumOptionTones, isSelectOptionTone } from "../../status-tone.ts";
+import {
+  enumOptionTones,
+  isSelectOptionTone,
+  type StatusBadgeOptionTone,
+} from "../../status-tone.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { Badge } from "../ui/badge.tsx";
@@ -197,7 +201,7 @@ export function cellTitle(value: unknown): string | undefined {
 function selectStatusTone(
   value: unknown,
   optionTones: DataTableCellProps["optionTones"],
-): StatusBadgeTone | undefined {
+): StatusBadgeOptionTone | undefined {
   if (typeof value !== "string") return undefined;
   const declared =
     optionTones && Object.hasOwn(optionTones, value) ? optionTones[value] : undefined;
