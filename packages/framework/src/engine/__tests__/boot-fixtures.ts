@@ -5,6 +5,7 @@ import type {
   EntityListScreenDefinition,
   ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
+  ScreenDefinition,
 } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
 import { validateBoot as validateBootRaw } from "../boot-validator.ts";
@@ -54,11 +55,22 @@ export function textEntity<const TField extends string>(
 
 export function stubQuery<const TName extends string, TSchema extends z.ZodType = z.ZodObject>(
   name: TName,
-  stub: { readonly schema?: TSchema; readonly access?: AccessRule; readonly result?: unknown } = {},
+  stub: {
+    readonly schema?: TSchema;
+    readonly access?: AccessRule;
+    readonly result?: unknown;
+    readonly outputSchema?: z.ZodType;
+  } = {},
 ) {
-  const { schema = z.object({}), access = OPEN_TO_TEST_USERS } = stub;
+  const { schema = z.object({}), access = OPEN_TO_TEST_USERS, outputSchema } = stub;
   const result = "result" in stub ? stub.result : { rows: [], nextCursor: null };
-  return { name, schema, access, handler: async () => result };
+  return {
+    name,
+    schema,
+    access,
+    handler: async () => result,
+    ...(outputSchema !== undefined && { outputSchema }),
+  };
 }
 
 export function stubWrite<const TName extends string, TSchema extends z.ZodType = z.ZodObject>(
@@ -116,4 +128,24 @@ export function projectionDetail(
     layout: { sections: [{ title: "Main", fields }] },
     ...rest,
   };
+}
+
+/** The screen `id` of `screens`, narrowed to `type`; throws when it is missing or of another type. */
+export function screenOf<TType extends ScreenDefinition["type"]>(
+  screens: readonly ScreenDefinition[],
+  id: string,
+  type: TType,
+): Extract<ScreenDefinition, { type: TType }> {
+  const screen = screens.find((candidate) => candidate.id === id);
+  if (screen === undefined || !hasType(screen, type)) {
+    throw new Error(`screen "${id}" of type "${type}" is missing, got "${screen?.type}"`);
+  }
+  return screen;
+}
+
+function hasType<TType extends ScreenDefinition["type"]>(
+  screen: ScreenDefinition,
+  type: TType,
+): screen is Extract<ScreenDefinition, { type: TType }> {
+  return screen.type === type;
 }
