@@ -132,7 +132,7 @@ describe("rowActions kind:'drawer'", () => {
     within(header).getByText("actions.addNote");
     expect(screen.queryByTestId("render-edit-form-title")).toBeNull();
     within(scroll).getByTestId("render-edit-form-subtitle");
-    expect(within(footer).queryByTestId("render-edit-cancel")).toBeNull();
+    within(footer).getByTestId("render-edit-cancel");
     within(footer).getByTestId("render-edit-submit");
   });
 

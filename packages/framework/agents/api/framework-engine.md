@@ -297,7 +297,6 @@ type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   fieldDescriptions?: Readonly<Record<string, FieldTextRef>>; // Help text under a field (field name -> i18n key).
   infoBand?: string; // i18n key of a short note in a banner above the fields, with a sparkles icon (e.g. "the AI prepared everything, read the text, then send").
   fieldBadges?: Readonly<Record<string, { label: string; tone: SelectOptionTone; }>>; // Badge next to a field's label (field name -> `{ label: i18n key, tone }`), e.g. "price source open" in `warn`.
-  formErrorOnTop?: boolean; // Shows a failed submit's error banner above the fields instead of below them.
   submitStyle?: "primary" | "danger"; // Visual style of the submit button.
   successMessage?: string; // i18n key of a confirmation shown above the form after a successful submit when the screen stays put (no `redirect`, not drawer-hosted).
   redirect?: string | ActionFormRedirect; // Navigate to this screen ID after a successful submit: either a short ID (e.g. "item-list" — same feature, the nav-router resolves to the full path) or a fully-qualified cross-feature QN (`<feature>:screen:<id>`).
@@ -310,7 +309,6 @@ type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   resetOnSuccess?: boolean; // Reset the form to its initial values after a successful submit (prefill kept, typed values cleared).
   load?: ActionFormLoad; // Load the initial values from a query.
   cancelTarget?: string | false; // Target of the Cancel button.
-  cancelInDrawer?: true; // Opened in a drawer, show a Cancel button that closes it with the unsaved-input prompt (like the close button and Esc).
   listScreenId?: string; // Parent list screen (short id) for breadcrumb + nav highlighting when this screen has no nav entry of its own.
   slots?: ScreenSlots;
 };
@@ -1201,11 +1199,9 @@ type ListPageRequest = {
 };
 type ListTableOptions = { // Table behaviour of a list.
   rememberState?: boolean; // Keeps search, sort, page size, facets and date range for the browser session and restores them when the screen is opened without list parameters in the URL.
-  resetAll?: boolean; // Replaces the facet reset with one button that resets search, sort, page size, facets and date range, and drops the remembered list parameters (column and density choices stay).
   columnPicker?: boolean; // Lets the user hide and reorder columns in the view menu.
   pinning?: boolean; // Lets the user pin columns left or right in the view menu; columns may start pinned via `pinned`.
   resizing?: boolean; // Switches the table to table-layout fixed; the user drags or uses the arrow keys on the header edge to resize.
-  keyboardNavigation?: boolean; // Rows become one tab stop; ArrowUp/ArrowDown move, Home/End jump, Enter runs the row click.
   compactHeader?: boolean; // Renders the header row smaller (12px) and semibold.
   frame?: ListTableFrame; // "card": from `sm` up the table, summary row and pager sit in one bordered, rounded card (toolbar and description stay above it); below `sm` the cards of the card layout are bordered, rounded cards with a gap.
   density?: {
@@ -1502,12 +1498,10 @@ type ProjectionDetailScreenDefinition = ScreenFrame & ScreenFillHeight & {
   focus?: boolean; // Focused shell while the record is open: the app header actions leave the shell header, and on phones a top bar with the record title, a back arrow to the parent list and the page-header overflow menu replaces it.
   idParam?: string; // Query-payload key for the row-id.
   singleton?: boolean; // The server determines the shown row from the caller's session/context instead of a row id in the path — a self-service screen ("my profile", "my data") that has no row to link to (unlike `EntityEditScreenDefinition.
-  live?: boolean; // The record and its relatedList sections refetch when an entity the query names in `liveEntities` (or its own, from `<feature>:query:<entity>:<verb>`) changes.
   layout: EditLayout;
   fieldLabels?: Readonly<Record<string, string>>; // Optional per-field label i18n key (field name → key), analogous to entityEdit.fieldLabels.
   header?: RecordHeaderSpec; // Record header above the layout — title/subtitle/status name columns in the query row (not literals).
   metrics?: MetricSpec[]; // Metric band above the layout — column names in the query row, each with its own i18n `label`.
-  metricsStyle?: "band" | "tiles"; // "tiles" draws the metrics as the dashboard KPI tiles (StatCard) instead of the plain band.
   metricsPlacement?: {
     narrow?: "after-guidance" | "before-steps";
     wide?: "after-guidance"; // `"after-guidance"` also on md and wider: the band leaves the header and sits below the summary, banner and steps, ahead of the tabs, so a banner is read before the figures.

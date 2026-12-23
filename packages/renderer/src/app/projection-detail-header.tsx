@@ -333,7 +333,10 @@ function metricTone(
 
 // slots.header shares the header card with the actions (one card, actions
 // top right) instead of rendering as an unframed block above it.
-export function buildMetricItems(model: DetailHeaderModel): ReactNode[] | undefined {
+export function buildMetricItems(
+  model: DetailHeaderModel,
+  variant: "tile" | "band" = "tile",
+): ReactNode[] | undefined {
   const { screen, record, primitives, effectiveTranslate } = model;
   const { Metric } = primitives;
   return screen.metrics?.map((metric) => {
@@ -341,7 +344,6 @@ export function buildMetricItems(model: DetailHeaderModel): ReactNode[] | undefi
     const label = metricLabel(metric, record, effectiveTranslate);
     const rawValue = record[field];
     const value = formatOrRaw(metric.format, rawValue, effectiveTranslate, model.locale);
-    const tiles = screen.metricsStyle === "tiles";
     const tone = metricTone(metric, record, rawValue);
     const sub = metricSubline(metric.subField, record);
     const narrowSub = metricSubline(metric.subFieldNarrow, record);
@@ -354,7 +356,7 @@ export function buildMetricItems(model: DetailHeaderModel): ReactNode[] | undefi
         value={value}
         testId={testId}
         {...(onPress !== undefined && { onPress })}
-        {...(tiles && { tile: true })}
+        {...(variant === "tile" && { tile: true })}
         {...(tone !== undefined && { tone })}
         {...(metric.icon !== undefined && { icon: metric.icon })}
         {...(sub !== undefined && { sub })}
@@ -423,15 +425,14 @@ function renderPlainMetricsBlock(
   lead?: ReactNode,
   splitPart?: "lead" | "tiles",
 ): ReactNode {
-  const { screen, primitives } = model;
-  const { MetricBand } = primitives;
+  const { MetricBand } = model.primitives;
   return (
     <MetricBand
       testId="kumiko-screen-projection-detail-metrics"
       subtitle={subtitle}
       {...(lead !== undefined && { lead })}
       {...(splitPart !== undefined && { splitPart })}
-      {...(screen.metricsStyle === "tiles" && { tiles: true })}
+      tiles
     >
       {metricItems}
     </MetricBand>

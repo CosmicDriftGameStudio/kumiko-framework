@@ -422,7 +422,7 @@ export function renderFlatDetailHeader(
             flush
             flat
           >
-            {pieces.metricItems}
+            {buildMetricItems(model, "band")}
           </MetricBand>
         )}
       </FillContainer>

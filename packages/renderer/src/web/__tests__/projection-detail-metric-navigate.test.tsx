@@ -41,7 +41,7 @@ function renderMetrics(data: Readonly<Record<string, unknown>>): void {
 }
 
 const isClickable = (testId: string): boolean =>
-  screen.getByTestId(testId).querySelector("button") !== null;
+  screen.getByTestId(testId).closest("button") !== null;
 
 describe("KumikoScreen / projectionDetail — metric navigate", () => {
   test("tab-only metric is always clickable; entityId metric only when the record holds the id", async () => {

@@ -546,6 +546,7 @@ function EntityListBody({
     () => referenceLinksOfFields(entity.fields, featureName),
     [entity.fields, featureName],
   );
+  const hideTrash = useCallback(() => setTrashShown(false), []);
   const listTable = useScreenListTable({
     screen,
     featureName,
@@ -556,6 +557,7 @@ function EntityListBody({
     paging: useInfinite ? "cursor" : "offset",
     translate: effectiveTranslate,
     referenceLinks,
+    local: { atDefault: !trashShown, reset: hideTrash },
   });
   const listRows = useScreenListRows({
     queryType,

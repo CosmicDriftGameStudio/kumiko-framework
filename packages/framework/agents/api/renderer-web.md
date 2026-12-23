@@ -748,7 +748,7 @@ type FontTokens = {
 type FooterTone = "bad" | "warn" | "ok";
 type FormProps = { // Submit wrapper.
   onSubmit: (e?: FormEvent) => void;
-  focusFirstErrorKey?: number; // Bumped by the host each time a submit fails; the form then moves focus to its first invalid control, or scrolls to the error banner when no field is invalid.
+  focusFirstErrorKey?: number; // Bumped by the host each time a submit fails; the form then moves focus to its first invalid control, or brings an error banner into view when no field is invalid.
   children: ReactNode;
   title?: ReactNode;
   subtitle?: ReactNode; // Optional muted subtitle below the title (e.g. "Add a new item to your catalog"), providing context in the form header rather than only a label.
@@ -768,7 +768,7 @@ type FormProps = { // Submit wrapper.
     title: string;
     subtitle?: string;
   }; // Drawer-hosted forms: context box above the fields.
-  topBanner?: ReactNode; // Rendered above everything else in the form body (above `summary`), e.g. the submit error.
+  errorBanner?: ReactNode; // The form-wide error (refused save or delete), kept next to the action bar: outside the scrolling part where the bar is pinned, else directly above the buttons and scrolled into view when it appears.
   liveNotice?: ReactNode; // Notice that must stay in view while the form scrolls: web renders it directly above the action bar, native at the top (above the bar on Android with a pinned bottom bar).
   sectionNav?: FormSectionNavItem[]; // Titled sections for the "on this page" navigation next to a `screenForm`.
   sideRail?: ReactNode; // Columns of a `screenForm`: `sideRail` leads (wizard step navigation), `sidebar` follows from `xl` and replaces the section navigation.
@@ -1539,7 +1539,6 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   fieldAppendix?: (fieldName: string) => ReactNode | undefined; // Per-field extra content below the input (e.g. ConfigCascadeView).
   fieldAppendixPlacement?: "above-control" | "below-control"; // Placement of every `fieldAppendix` relative to its control.
   fieldIcons?: false; // `false` drops the prefix icon of every field, derived ones included.
-  formErrorOnTop?: boolean; // Renders the form-error banner above the sections instead of below them.
   fieldDescription?: (fieldName: string, values: Readonly<Record<string, unknown>>) => ReactNode | undefined; // Per-field help text rendered under the label (translated by the caller).
   rowAfterField?: (fieldName: string, state: { dirty: boolean; }) => ReactNode | undefined; // Extra full-width row drawn right after a field's cell (configEdit actions).
   fieldAccent?: (fieldName: string) => boolean; // Marks fields whose value is set at this level; drawn by `settings-list` rows.

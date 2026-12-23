@@ -287,12 +287,10 @@ r.screen({
   columns: ["title", "status", { field: "estimateHours", hidden: true }],
   table: {
     rememberState: true,
-    resetAll: true,
     columnPicker: true,
     density: { default: "comfortable", userChoice: true },
     pinning: true,
     resizing: true,
-    keyboardNavigation: true,
     export: { xlsx: true },
   },
 });
@@ -301,13 +299,11 @@ r.screen({
 | Key | Effect |
 |---|---|
 | `rememberState` | Keeps search, sort, page size, facets and date range for the browser session. |
-| `resetAll` | One button resets search, sort, page size, facets and date range. |
 | `columnPicker` | The view menu lets the user hide and reorder columns. |
 | `density.default` | Row density on first visit, `"comfortable"` or `"compact"`. Default `"comfortable"`. |
 | `density.userChoice` | Shows the density choice in the view menu. |
 | `pinning` | The user pins columns left or right in the view menu. Columns may start pinned with `pinned: "left" \| "right"`. Pinned columns stay sticky while scrolling horizontally. |
 | `resizing` | Switches the table to `table-layout: fixed`; the user drags or uses the arrow keys on the header edge. `width` and `minWidth` (px) on a column are start values. Widths stay between `minWidth` and 2000 px and are remembered per session, like the column choice and density, whether or not `rememberState` is on. |
-| `keyboardNavigation` | Rows are one tab stop. ArrowUp and ArrowDown move, Home and End jump, Enter runs the row click. Space selects the focused row when the list has `bulkActions`. Default on for `entityList`, `projectionList` and `relatedList`; `keyboardNavigation: false` turns it off. |
 | `compactHeader` | Renders the header row in 12px semibold. Default off. |
 | `export.xlsx` | Shows an Export button that downloads the filtered list as an XLSX file. `entityList` and `projectionList` only. |
 | `export.maxRows` | Row limit of one export, default 10000, hard cap 100000. |
@@ -318,11 +314,13 @@ r.screen({
 
 `ResultTable` takes the same `compactHeader` prop (12px semibold header, default off).
 
-`pinning`, `resizing` and `compactHeader` are opt-in; `keyboardNavigation` is on unless set to `false`. Without `resizing` the table keeps its auto layout and the column widths follow the content. All three have no effect in the card layout below `md`. `pinned` needs `pinning`; `width` and `minWidth` need `resizing` and must be finite numbers greater than 0, with `minWidth` not above `width`. Otherwise the boot validator rejects the screen.
+`pinning`, `resizing` and `compactHeader` are opt-in. Without `resizing` the table keeps its auto layout and the column widths follow the content. All three have no effect in the card layout below `md`. `pinned` needs `pinning`; `width` and `minWidth` need `resizing` and must be finite numbers greater than 0, with `minWidth` not above `width`. Otherwise the boot validator rejects the screen.
 
 **URL against store.** The URL stays the source of truth. The remembered parameters are copied into the URL once, when the list opens without any list parameter. A link that carries parameters always wins, and the remembered state follows the new URL. The page number alone does not count as a deviation. A `relatedList` keeps its state in the component and under the key `<route screenId>#<section id or query>`.
 
-**Reset.** The button appears only while something differs from the screen defaults and replaces the facet reset. It clears the remembered list parameters. Column and density choices stay; the view menu has its own "Reset view".
+**Keyboard.** Rows are one tab stop. ArrowUp and ArrowDown move, Home and End jump, Enter runs the row click. Space selects the focused row when the list has `bulkActions`.
+
+**Reset.** The button appears only while search, sort, page size, facets or date range differ from the screen defaults. It clears the remembered list parameters. A list whose toolbar has no other content shows no reset button. Column and density choices stay; the view menu has its own "Reset view".
 
 **View menu.** The icon button next to the toolbar actions opens columns (checkbox, drag handle and up/down buttons) and density. The last visible column cannot be hidden. Compact density sets the row height to 32 px and the cell padding to 4 px.
 
@@ -350,12 +348,10 @@ export default defineAppConfig({
   listDefaults: {
     table: {
       rememberState: true,
-      resetAll: true,
       columnPicker: true,
       density: { userChoice: true },
       pinning: true,
       resizing: true,
-      keyboardNavigation: true,
       export: { xlsx: true },
     },
     pinFirstColumn: true,
@@ -400,7 +396,7 @@ With at least one bulk action the table gets a checkbox column on the left, a he
 
 **Confirm.** The dialog appears once for the whole selection and names the count. It appears when the bulk entry sets `confirm` (an i18n key with `{count}` and `{action}`) or the row action has `confirm` or `style: "danger"`.
 
-**Limits.** The selection covers the loaded rows of the current page and at most 100 rows. There is no "select all matches across pages". With `table.keyboardNavigation`, Space toggles the focused row.
+**Limits.** The selection covers the loaded rows of the current page and at most 100 rows. There is no "select all matches across pages". Space toggles the focused row.
 
 ## actionForm `preview`
 
@@ -425,9 +421,9 @@ preview: {
 - A failing query shows a warning in the panel and never blocks the submit. The panel shows a loading banner until the first result.
 - Let the query and the write handler call one pure function, so the preview shows what the handler will do. The boot validator rejects an unknown query, a `fields` entry that is no form field, a fact or column without a label and a preview without facts and list.
 
-## `DataTable`: `onFilterReset`
+## `DataTable`: `resetAll` and `onFilterReset`
 
-`onFilterReset` clears all active facets. The table shows the reset button only while at least one facet is active. With `table.resetAll` the screen passes `resetAll` instead and the facet reset is not shown.
+The toolbar's reset button comes from `resetAll` (`active`, `onReset`). `onFilterReset` serves the phone filter sheet and the empty list; the web toolbar draws no button for it.
 
 ## File renderer: `previewOpenByDefault`
 

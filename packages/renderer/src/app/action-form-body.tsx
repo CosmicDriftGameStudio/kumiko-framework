@@ -22,6 +22,7 @@ import {
   DrawerEscapeProvider,
   InsideDrawerProvider,
   useDrawerCloseRequest,
+  useDrawerOmitsFormCancel,
   useInsideDrawer,
 } from "../inside-drawer.ts";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
@@ -285,7 +286,7 @@ export function DrawerActionContent({
   readonly drawerAction: DrawerLikeAction;
   readonly onDirtyChange: (dirty: boolean) => void;
   readonly onFormSuccess: () => void;
-  /** The form always offers Cancel (through the host's close request), not only with `cancelInDrawer`. */
+  /** Cancel even where the hosting drawer leaves it out (a form shown in place). */
   readonly showCancel?: boolean;
 }): ReactNode {
   const hookTranslate = useTranslation();
@@ -436,7 +437,6 @@ export function ActionFormBody({
   /** Drawer-hosted usage: reports unsaved input so the host can confirm
    *  before discarding it. */
   readonly onDirtyChange?: (dirty: boolean) => void;
-  /** Drawer-hosted usage: Cancel (through the host's close request) even without `cancelInDrawer`. */
   readonly showCancel?: boolean;
   /** Drawer-hosted usage: submit label when the screen declares none (the opening action's label), already translated. */
   readonly submitLabelFallback?: string;
@@ -444,6 +444,7 @@ export function ActionFormBody({
   const nav = useNav();
   const insideDrawer = useInsideDrawer();
   const requestDrawerClose = useDrawerCloseRequest();
+  const drawerOmitsCancel = useDrawerOmitsFormCancel();
   const locale = useLocale().locale();
   const { Banner, StatusBadge } = usePrimitives();
   // Unused when drawer-hosted — onSuccess wins below first.
@@ -514,11 +515,11 @@ export function ActionFormBody({
   // `false` switches the button off explicitly (single-action screens where
   // cancel would just be submit-without-sending).
   // returnTo wins over the declared target when both are present.
-  // A drawer closes through its × / Esc (which confirms unsaved input), so its footer has no Cancel
-  // unless the screen opts in with `cancelInDrawer`, which routes Cancel through that same request.
+  // In a drawer, Cancel goes through the host's close request, so it confirms unsaved input like ×.
   const handleCancel = useMemo<(() => void) | undefined>(() => {
     if (insideDrawer) {
-      return screen.cancelInDrawer === true || showCancel === true ? requestDrawerClose : undefined;
+      if (screen.cancelTarget === false) return undefined;
+      return drawerOmitsCancel && showCancel !== true ? undefined : requestDrawerClose;
     }
     const target =
       screen.cancelTarget ??
@@ -530,7 +531,7 @@ export function ActionFormBody({
     nav,
     screen.redirect,
     screen.cancelTarget,
-    screen.cancelInDrawer,
+    drawerOmitsCancel,
     showCancel,
     insideDrawer,
     requestDrawerClose,
@@ -679,7 +680,6 @@ export function ActionFormBody({
         {...submitLabelProps}
         {...submitVariantProps(previewSubmitStyle, screen.submitStyle)}
         {...(screen.footerActions !== undefined && { footerActions: screen.footerActions })}
-        formErrorOnTop
         {...(screen.fieldDescriptions !== undefined && {
           fieldDescription: fieldDescriptionResolver(
             screen.fieldDescriptions,

@@ -14,7 +14,7 @@ shared chrome (footer, submit button) can be compared side by side.
   `note-desk:write:note:comment` handler on submit
 - `note-triage`, an `actionForm`: `infoBand` draws the `assist` banner; the layout field
   options `badge` (`{ label, tone }`) and `hintField` (a value field as muted hint) and a
-  `suffix` behind the number field. `FormProps.topBanner` is not shown: no screen
+  `suffix` behind the number field. `FormProps.errorBanner` is not shown: no screen
   declaration reaches it
 - a date `fillAction` on `note-triage`: the `reviewBy` field gets a "Suggest a date" button that runs
   `note-desk:query:note:suggest-review-date` with the picked `priority`, writes its `yyyy-mm-dd`

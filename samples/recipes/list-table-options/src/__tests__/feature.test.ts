@@ -26,12 +26,10 @@ describe("list-table-options recipe", () => {
     const screen = createRegistry([feature]).getScreen("task-board:screen:task-list");
     expect(screen?.type === "entityList" ? screen.table : undefined).toEqual({
       rememberState: true,
-      resetAll: true,
       columnPicker: true,
       density: { default: "comfortable", userChoice: true },
       pinning: true,
       resizing: true,
-      keyboardNavigation: true,
       export: { xlsx: true, maxRows: 5000 },
       grouping: { field: "status", collapsedWhen: "done", userChoice: true, fields: ["priority"] },
       totals: [{ field: "estimateHours", kind: "sum" }],
@@ -229,7 +227,7 @@ describe("list-table-options recipe", () => {
 
   test("a misspelled table key is rejected with the allowed keys", () => {
     expect(() => validateBoot([featureWithBlock({ rememberStatee: true })])).toThrow(
-      /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, resetAll, columnPicker, density, pinning, resizing, keyboardNavigation, export/,
+      /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, columnPicker, density, pinning, resizing, export/,
     );
   });
 

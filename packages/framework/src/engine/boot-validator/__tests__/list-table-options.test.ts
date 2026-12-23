@@ -80,7 +80,6 @@ describe("validateBoot — list table block", () => {
   test.each(KINDS)("%s: a valid block passes", (kind) => {
     const table = {
       rememberState: true,
-      resetAll: true,
       columnPicker: true,
       density: { default: "compact", userChoice: true },
     };
@@ -91,7 +90,7 @@ describe("validateBoot — list table block", () => {
 
   test.each(KINDS)("%s: an unknown key lists the allowed keys", (kind) => {
     expect(() => validateBoot([featureWith(kind, { rememberStatee: true })])).toThrow(
-      /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, resetAll, columnPicker, density/,
+      /unknown key\(s\) "rememberStatee"\. Allowed keys: rememberState, columnPicker, density/,
     );
   });
 
@@ -100,8 +99,8 @@ describe("validateBoot — list table block", () => {
   });
 
   test.each(KINDS)("%s: a non-boolean flag is rejected", (kind) => {
-    expect(() => validateBoot([featureWith(kind, { resetAll: "yes" })])).toThrow(
-      /table\.resetAll must be a boolean/,
+    expect(() => validateBoot([featureWith(kind, { rememberState: "yes" })])).toThrow(
+      /table\.rememberState must be a boolean/,
     );
   });
 
@@ -207,26 +206,26 @@ describe("validateBoot — list table block", () => {
     ).toThrow(/column "id" has a non-boolean "hidden"/);
   });
 
-  test.each(KINDS)("%s: a valid pinning, resizing and keyboard combination passes", (kind) => {
-    const table = { pinning: true, resizing: true, keyboardNavigation: true, compactHeader: true };
-    expect(() =>
-      validateBoot([
-        featureWith(kind, table, [
-          { field: "name", pinned: "left", width: 240, minWidth: 120 },
-          { field: "id", pinned: "right", width: 100 },
+  test.each(KINDS)(
+    "%s: a valid pinning, resizing and compact header combination passes",
+    (kind) => {
+      const table = { pinning: true, resizing: true, compactHeader: true };
+      expect(() =>
+        validateBoot([
+          featureWith(kind, table, [
+            { field: "name", pinned: "left", width: 240, minWidth: 120 },
+            { field: "id", pinned: "right", width: 100 },
+          ]),
         ]),
-      ]),
-    ).not.toThrow();
-  });
-
-  test.each(["pinning", "resizing", "keyboardNavigation", "compactHeader"])(
-    "a non-boolean %s is rejected",
-    (key) => {
-      expect(() => validateBoot([featureWith("entityList", { [key]: "yes" })])).toThrow(
-        new RegExp(`table\\.${key} must be a boolean`),
-      );
+      ).not.toThrow();
     },
   );
+
+  test.each(["pinning", "resizing", "compactHeader"])("a non-boolean %s is rejected", (key) => {
+    expect(() => validateBoot([featureWith("entityList", { [key]: "yes" })])).toThrow(
+      new RegExp(`table\\.${key} must be a boolean`),
+    );
+  });
 
   test("pinned outside the union lists the allowed values", () => {
     expect(() =>

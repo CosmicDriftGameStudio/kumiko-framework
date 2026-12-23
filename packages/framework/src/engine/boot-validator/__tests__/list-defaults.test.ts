@@ -4,12 +4,10 @@ import { validateListDefaultsOptions } from "../list-defaults.ts";
 const FULL_BLOCK = {
   table: {
     rememberState: true,
-    resetAll: true,
     columnPicker: true,
     density: { default: "compact", userChoice: true },
     pinning: true,
     resizing: true,
-    keyboardNavigation: true,
     export: { xlsx: true, maxRows: 500 },
   },
   pinFirstColumn: true,

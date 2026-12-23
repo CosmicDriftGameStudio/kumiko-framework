@@ -18,11 +18,9 @@ import { LIST_TABLE_RULES } from "./list-table-rules.ts";
 
 const BOOLEAN_OPTION_KEYS = [
   "rememberState",
-  "resetAll",
   "columnPicker",
   "pinning",
   "resizing",
-  "keyboardNavigation",
   "compactHeader",
 ] as const;
 

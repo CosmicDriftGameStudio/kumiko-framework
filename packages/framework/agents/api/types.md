@@ -6013,7 +6013,7 @@ type MetricSpec = {
   toneField?: string; // Record field of the detail query holding a SelectOptionTone; a valid value overrides `tone`, also at value 0.
   subField?: string; // Record field of the detail query shown as a small line under the value; the value stays the number.
   subFieldNarrow?: string; // Record field shown instead of `subField` below `sm` ("of 2,850 €" instead of "0 of 2,850.00 €").
-  icon?: NavIconKey; // Icon chip of the tile; only drawn with `metricsStyle: "tiles"`.
+  icon?: NavIconKey; // Icon chip of the tile; the flat header of a drawer draws none.
   format?: FormatSpec; // Formats the displayed value (e.g. `date`, `enumOption`); the tone still resolves on the raw value.
   visibleWhen?: Exclude<FieldCondition, boolean>; // Shows the metric only while the loaded record matches; same `{ field, eq | ne | in | notIn }` syntax as a section's `visibleWhen`.
   showOnTabs?: string[]; // Section ids of the tabs the metric shows on, so tab-specific figures do not crowd unrelated tabs.

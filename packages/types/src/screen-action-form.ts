@@ -116,8 +116,6 @@ export type ActionFormScreenDefinition = ScreenFrame &
     readonly fieldBadges?: Readonly<
       Record<string, { readonly label: string; readonly tone: SelectOptionTone }>
     >;
-    /** Shows a failed submit's error banner above the fields instead of below them. */
-    readonly formErrorOnTop?: boolean;
     /** Visual style of the submit button. "danger" renders it red — for a form
      *  whose handler is destructive (terminate, revoke, delete), so the warning
      *  isn't lost on the way from the calling screen to this one. Default "primary". */
@@ -186,9 +184,6 @@ export type ActionFormScreenDefinition = ScreenFrame &
      *  reusable feature when the target feature is guaranteed to be
      *  mounted alongside it. */
     readonly cancelTarget?: string | false;
-    /** Opened in a drawer, show a Cancel button that closes it with the unsaved-input prompt
-     *  (like the close button and Esc). Without it a drawer form has no Cancel. */
-    readonly cancelInDrawer?: true;
     /** Parent list screen (short id) for breadcrumb + nav highlighting when
      *  this screen has no nav entry of its own. Same field/semantics as on
      *  `custom`/`projectionDetail`/`entityEdit`; an explicit value here wins

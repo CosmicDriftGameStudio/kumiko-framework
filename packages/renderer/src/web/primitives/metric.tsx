@@ -3,7 +3,7 @@ import type { MetricBandProps, MetricProps } from "../../index.ts";
 import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
-import { StatCard } from "../widgets/stat.tsx";
+import { StatCard, TONE_VALUE } from "../widgets/stat.tsx";
 import { useIsBelowSmViewport } from "./use-narrow-viewport.ts";
 
 // Two tiles per row on phones, then wrapping rows whose tiles share the full width; an odd last tile takes its row, so a narrow container (a drawer) never leaves a gap.
@@ -102,7 +102,7 @@ export function DefaultMetric(props: MetricProps): ReactNode {
   const bandStyle = useContext(InsideMetricBandContext);
   const { sub } = useMetricSub(props);
   if (props.tile === true) return <MetricTile {...props} />;
-  const { label, value, testId, onPress } = props;
+  const { label, value, testId, onPress, tone = "default" } = props;
   const item = (
     <div
       data-testid={testId}
@@ -117,7 +117,8 @@ export function DefaultMetric(props: MetricProps): ReactNode {
       </dt>
       <dd
         className={cn(
-          "m-0 tabular-nums text-foreground",
+          "m-0 tabular-nums",
+          TONE_VALUE[tone],
           bandStyle === "flat" ? "text-[17px] font-semibold" : "text-base font-medium",
         )}
         data-testid={testId !== undefined ? `${testId}-value` : undefined}

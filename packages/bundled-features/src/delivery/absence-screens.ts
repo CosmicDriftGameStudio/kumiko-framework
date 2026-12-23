@@ -107,7 +107,6 @@ function absenceFormScreen(): ActionFormScreenDefinition {
     submitLabel: i18nKey("delivery.absence.submit"),
     successMessage: i18nKey("delivery.absence.done"),
     redirect: DeliveryScreens.absences,
-    cancelInDrawer: true,
     access: MEMBER_ACCESS,
     dormant: true,
   };

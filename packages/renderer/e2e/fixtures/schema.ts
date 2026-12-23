@@ -76,7 +76,6 @@ export const taskListScreen: EntityListScreenDefinition = {
   defaultSort: { field: "title", dir: "asc" },
   table: {
     rememberState: true,
-    resetAll: true,
     columnPicker: true,
     density: { default: "comfortable", userChoice: true },
     export: { xlsx: true },
@@ -109,7 +108,7 @@ export const taskBoardScreen: EntityListScreenDefinition = {
     { field: "notes", width: 420 },
     { field: "location", width: 420 },
   ],
-  table: { rememberState: true, pinning: true, resizing: true, keyboardNavigation: true },
+  table: { rememberState: true, pinning: true, resizing: true },
   rowActions: [
     { kind: "navigate", id: "open", label: "Open", screen: "task-edit", rowClick: true },
     { kind: "navigate", id: "edit", label: "Edit", screen: "task-edit" },
@@ -139,7 +138,6 @@ export const taskBulkScreen: EntityListScreenDefinition = {
   type: "entityList",
   entity: "task",
   columns: ["title", "owner", "archived"],
-  table: { keyboardNavigation: true },
   rowActions: [
     { kind: "navigate", id: "open", label: "Open", screen: "task-edit", rowClick: true },
     {

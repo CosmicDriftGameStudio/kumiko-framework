@@ -64,11 +64,10 @@ function buildNarrowParamChips(m: DataTableModel): ReactNode {
 }
 
 export function buildModelFacetCluster(m: DataTableModel): ReactNode {
-  return buildFacetCluster({
+  const props = {
     filterFacets: m.filterFacets?.filter((facet) => !isBehindFilter(m, facet)),
     filterValues: m.filterValues,
     onFilterChange: m.onFilterChange,
-    onFilterReset: m.onFilterReset,
     defaultFilterValues: m.defaultFilterValues,
     dateRangeFacets: m.dateRangeFacets,
     onDateRangeChange: m.onDateRangeChange,
@@ -76,11 +75,13 @@ export function buildModelFacetCluster(m: DataTableModel): ReactNode {
     onParamFilterRemove: m.onParamFilterRemove,
     rangeFacets: m.rangeFacets,
     onRangeChange: m.onRangeChange,
-    resetAll: m.resetAll,
     notice: m.notice,
     dense: m.fillsHeight,
     pills: m.narrowFacets === "pills" && m.belowSm,
-  });
+  };
+  // The reset button never opens a toolbar row of its own, the table would jump on the first sort.
+  if (!hasToolbarContent(m, buildFacetCluster(props))) return undefined;
+  return buildFacetCluster({ ...props, resetAll: m.resetAll });
 }
 
 export function hasToolbarContent(m: DataTableModel, facetCluster: ReactNode): boolean {
@@ -208,9 +209,12 @@ function renderFacetArea(m: DataTableModel, facetCluster: ReactNode): ReactNode 
 
 function renderFilterPanelArea(m: DataTableModel, facetCluster: ReactNode): ReactNode {
   const behindFilter = buildBehindFilterCluster(m);
-  if (!m.belowSm || (facetCluster === undefined && behindFilter === undefined)) {
-    return facetCluster;
-  }
+  const hasNoFilter =
+    behindFilter === undefined &&
+    !m.filterFacets?.length &&
+    !m.dateRangeFacets?.length &&
+    !m.rangeFacets?.length;
+  if (!m.belowSm || hasNoFilter) return facetCluster;
   if (facetCluster !== undefined && m.narrowFacets === "pills" && hasOnlySelectFacets(m)) {
     const inline = <div className="flex w-full flex-wrap gap-2">{facetCluster}</div>;
     if (behindFilter === undefined) return inline;

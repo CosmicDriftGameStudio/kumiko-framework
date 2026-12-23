@@ -11,14 +11,23 @@ export function useInsideDrawer(): boolean {
   return useContext(InsideDrawerContext);
 }
 
-// The hosting drawer's close request (asks before discarding unsaved input). An actionForm
-// with `cancelInDrawer` wires its Cancel button to it.
+// The hosting drawer's close request (asks before discarding unsaved input). The Cancel button
+// of an actionForm is wired to it.
 const DrawerCloseRequestContext = createContext<(() => void) | undefined>(undefined);
 
 export const DrawerCloseRequestProvider = DrawerCloseRequestContext.Provider;
 
 export function useDrawerCloseRequest(): (() => void) | undefined {
   return useContext(DrawerCloseRequestContext);
+}
+
+// True under a drawer whose own close control is the only way out (the phone sheet).
+const DrawerOmitsFormCancelContext = createContext(false);
+
+export const DrawerOmitsFormCancelProvider = DrawerOmitsFormCancelContext.Provider;
+
+export function useDrawerOmitsFormCancel(): boolean {
+  return useContext(DrawerOmitsFormCancelContext);
 }
 
 // True while a drawer-hosted detail shows a form in its own panel instead of a second drawer; the

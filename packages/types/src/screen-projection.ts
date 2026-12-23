@@ -304,7 +304,7 @@ export type MetricSpec = {
   readonly subField?: string;
   /** Record field shown instead of `subField` below `sm` ("of 2,850 €" instead of "0 of 2,850.00 €"). */
   readonly subFieldNarrow?: string;
-  /** Icon chip of the tile; only drawn with `metricsStyle: "tiles"`. */
+  /** Icon chip of the tile; the flat header of a drawer draws none. */
   readonly icon?: NavIconKey;
   /** Formats the displayed value (e.g. `date`, `enumOption`); the tone still resolves on the raw value. */
   readonly format?: FormatSpec;
@@ -340,10 +340,6 @@ export type ProjectionDetailScreenDefinition = ScreenFrame &
      *  can reach the query — a stray id on the path is ignored, never
      *  forwarded. */
     readonly singleton?: boolean;
-    /** The record and its relatedList sections refetch when an entity the query names in
-     *  `liveEntities` (or its own, from `<feature>:query:<entity>:<verb>`) changes. Default true;
-     *  `false` keeps the first answer until the screen is opened again. */
-    readonly live?: boolean;
     readonly layout: EditLayout;
     /** Optional per-field label i18n key (field name → key), analogous to
      *  entityEdit.fieldLabels. The pseudo entity `__projection-detail__` has
@@ -356,8 +352,6 @@ export type ProjectionDetailScreenDefinition = ScreenFrame &
     /** Metric band above the layout — column names in the query row, each with its own i18n `label`.
      *  Rendered only when set. */
     readonly metrics?: readonly MetricSpec[];
-    /** "tiles" draws the metrics as the dashboard KPI tiles (StatCard) instead of the plain band. */
-    readonly metricsStyle?: "band" | "tiles";
     /** On screens under md, `narrow: "after-guidance"` moves the metrics below the summary, banner and steps, ahead of the tabs; `"before-steps"` puts them below the summary and banner, ahead of the next step. Works with the page header and the head card; only the metric tiles move, the subtitle and status line stay under the title. */
     readonly metricsPlacement?: {
       readonly narrow?: "after-guidance" | "before-steps";

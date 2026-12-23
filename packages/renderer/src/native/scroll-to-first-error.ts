@@ -1,5 +1,10 @@
-import { type RefObject, useContext, useEffect, useMemo, useRef } from "react";
-import { type HostInstance, Keyboard, type ScrollViewInstance } from "react-native";
+import { type RefObject, useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  type HostInstance,
+  Keyboard,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
+} from "react-native";
 import {
   type ErrorFieldRegistry,
   ErrorFieldRegistryContext,
@@ -66,6 +71,14 @@ async function scrollToHighest(
   scroll.scrollTo({ y: Math.max(0, highest.top - TOP_MARGIN), animated: true });
 }
 
+// The pinned banner takes its height from the form; moving the content by as much keeps the field just edited in view.
+async function makeRoomForBanner(scroll: ScrollViewInstance, height: number): Promise<void> {
+  const container = scroll.getInnerViewRef();
+  if (container === null || container === undefined) return;
+  const [content, visible] = await Promise.all([frameInWindow(container), frameInWindow(scroll)]);
+  scroll.scrollTo({ y: visible.top - content.top + height, animated: false });
+}
+
 /** Registers a field with an error, or an error banner, as a target of the form's scroll. */
 export function useErrorRegistration(
   id: string,
@@ -82,10 +95,15 @@ export function useErrorRegistration(
   return ref;
 }
 
-/** Scrolls the form to its first field with an error or error banner each time the host bumps `focusKey`, unless that one is already in view. */
-export function useScrollToFirstError(focusKey: number | undefined): {
+/** Scrolls the form to its first field with an error or error banner each time the host bumps `focusKey`, unless that one is already in view.
+ *  A form-wide banner that appears without a bump (a refused delete) is scrolled to past invalid fields. */
+export function useScrollToFirstError(
+  focusKey: number | undefined,
+  hasErrorBanner: boolean,
+): {
   readonly scrollRef: RefObject<ScrollViewInstance | null>;
   readonly registry: ErrorFieldRegistry;
+  readonly onPinnedBannerLayout: (event: LayoutChangeEvent) => void;
 } {
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const windowShrinksForKeyboard = useContext(KeyboardRoomContext);
@@ -99,19 +117,34 @@ export function useScrollToFirstError(focusKey: number | undefined): {
     }),
     [],
   );
-  const seenKey = useRef(focusKey);
+  const jumpsToField = useRef(false);
+  const bannerHeight = useRef(0);
+  const seen = useRef({ focusKey, hasErrorBanner });
   useEffect(() => {
-    if (focusKey === seenKey.current) return;
-    seenKey.current = focusKey;
+    const submitFailed = focusKey !== seen.current.focusKey;
+    const bannerAppeared = hasErrorBanner && !seen.current.hasErrorBanner;
+    seen.current = { focusKey, hasErrorBanner };
+    if (!hasErrorBanner) bannerHeight.current = 0;
+    if (!submitFailed && !bannerAppeared) return;
     const all = [...targets.current.values()];
-    const fields = all.filter((target) => target.kind === "field");
-    const candidates = fields.length > 0 ? fields : all;
+    const fields = submitFailed ? all.filter((target) => target.kind === "field") : [];
+    jumpsToField.current = fields.length > 0;
+    const candidates =
+      fields.length > 0 ? fields : all.filter((target) => target.kind === "banner");
     if (scrollRef.current === null || candidates.length === 0) return;
     void scrollToHighest(
       scrollRef.current,
       candidates.map((target) => target.ref),
       windowShrinksForKeyboard,
     );
-  }, [focusKey, windowShrinksForKeyboard]);
-  return { scrollRef, registry };
+  }, [focusKey, hasErrorBanner, windowShrinksForKeyboard]);
+  // Layout events also come when the banner only moves (keyboard, rotation), so just its growth counts.
+  const onPinnedBannerLayout = useCallback((event: LayoutChangeEvent) => {
+    const { height } = event.nativeEvent.layout;
+    const growth = height - bannerHeight.current;
+    bannerHeight.current = height;
+    if (growth <= 0 || scrollRef.current === null || jumpsToField.current) return;
+    void makeRoomForBanner(scrollRef.current, growth);
+  }, []);
+  return { scrollRef, registry, onPinnedBannerLayout };
 }

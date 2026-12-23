@@ -137,7 +137,6 @@ export function systemCheckScreen(dormant: boolean): ProjectionDetailScreenDefin
     type: "projectionDetail",
     query: ReadinessQueries.latestSummary,
     singleton: true,
-    live: true,
     dormant,
     access: ACCESS,
     actions: RUN_ACTIONS,
@@ -145,7 +144,6 @@ export function systemCheckScreen(dormant: boolean): ProjectionDetailScreenDefin
     // The paid run is the only way to test AI extraction, so it must not hide in the menu.
     inlineActions: ["run-paid-check"],
     metrics: RESULT_METRICS,
-    metricsStyle: "tiles",
     layout: {
       width: "full",
       sections: [
@@ -197,12 +195,10 @@ export const systemCheckRunScreen: ProjectionDetailScreenDefinition = {
   query: ReadinessQueries.runDetail,
   idParam: "runId",
   detailFor: "probe-run",
-  live: true,
   dormant: true,
   listScreenId: SYSTEM_CHECK_SCREEN_ID,
   access: ACCESS,
   metrics: RESULT_METRICS,
-  metricsStyle: "tiles",
   layout: {
     width: "full",
     sections: [
