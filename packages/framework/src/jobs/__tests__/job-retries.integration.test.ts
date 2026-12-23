@@ -137,6 +137,11 @@ describe("a job that keeps failing", () => {
 
   test("gets no fresh retry budget from a lock conflict on its retry", async () => {
     const backoff = { type: "fixed", delayMs: 800 } as const;
+    const seen: unknown[] = [];
+    const handler: JobDefinition["handler"] = async (_payload, { attempt, finalAttempt }) => {
+      seen.push([attempt, finalAttempt]);
+      throw new Error("intentional failure");
+    };
     const run = await startJob({ concurrency: "sequential", retries: 1, backoff, handler });
     const jobId = await run.dispatch(JOB);
     await waitFor(() => expect(finalFlags(run)).toEqual([false]));
@@ -149,6 +154,10 @@ describe("a job that keeps failing", () => {
     await release();
     await run.drained();
     expect(finalFlags(run)).toEqual([false, true]);
+    expect(seen).toEqual([
+      [1, false],
+      [2, true],
+    ]);
     expect(run.starts).toHaveLength(2);
   });
 

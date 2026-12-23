@@ -3,10 +3,14 @@
 
 import { describe, expect, test } from "bun:test";
 import { createBarrier, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { Worker } from "bullmq";
 import * as z from "zod";
 import { defineFeature, type JobDefinition } from "../../engine/index.ts";
 import { createDistributedLock } from "../../pipeline/distributed-lock.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
+import { parseRedisOpts } from "../job-redis-connection.ts";
+import { queueNameFor } from "../job-runner-schedulers.ts";
+import { isOverPerTenantLimit } from "../job-runner-scope.ts";
 import {
   createRunLog,
   jobFeature,
@@ -175,6 +179,19 @@ describe("maxPerTenant with onLimit skip", () => {
     expect(held.numbers().sort()).toEqual([1, 2, 3, 4]);
   });
 
+  test("simultaneous dispatches from an api and a worker runner fill exactly the cap", async () => {
+    const gate = stage.holdPoint();
+    const feature = jobFeature("mode", { work: { maxPerTenant: 2, handler: gate.wait } });
+    const worker = await stage.startRunner(feature);
+    const { queueNamePrefix } = worker;
+    const api = await stage.startRunner(feature, { queueNamePrefix, consumerLane: "api" });
+    const dispatches = Array.from({ length: 12 }, (_, n) =>
+      (n % 2 === 0 ? worker : api).dispatch(JOB, { n, _tenantId: "tenant-burst" }),
+    );
+    const ids = await Promise.all(dispatches);
+    expect(ids.filter((id) => id !== SKIPPED)).toHaveLength(2);
+  });
+
   test("caps event-triggered runs the same way", async () => {
     const gate = stage.holdPoint();
     const held = heldHandler(gate);
@@ -218,5 +235,38 @@ describe("maxPerTenant with onLimit defer", () => {
     expect(run.starts.map(({ jobId }) => jobId).sort()).toEqual([...ids].sort());
     const completed = await run.queue.getJobs(["completed"]);
     expect(completed.map(({ attemptsMade }) => attemptsMade)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  // Activation order deliberately runs against id order: the job with the larger id
+  // string becomes active first, as with event ids of different digit counts.
+  test("only jobs activated earlier count, whatever their ids and timestamps", async () => {
+    const prefix = stage.queuePrefix();
+    const queues = { api: stage.openQueue(prefix, "api"), worker: stage.openQueue(prefix) };
+    const connection = parseRedisOpts(stage.redisUrl());
+    const manualWorker = new Worker(queueNameFor(prefix, "worker"), null, { connection });
+    manualWorker.on("error", () => {});
+    stage.onTestEnd(() => manualWorker.close());
+
+    const activationOrder = ["event.parse.24", "event.parse.16", "event.parse.100"];
+    for (const jobId of activationOrder) {
+      await queues.worker.add(JOB, { _tenantId: "tenant-order" }, { jobId });
+    }
+    const activated: string[] = [];
+    for (const _ of activationOrder) {
+      const job = await manualWorker.getNextJob("defer-order-token", { block: false });
+      activated.push(job?.id ?? "none");
+    }
+    expect(activated).toEqual(activationOrder);
+
+    const defersAt = (limit: number) =>
+      Promise.all(
+        activated.map((jobId) =>
+          isOverPerTenantLimit({ queues }, JOB, "tenant-order", limit, {
+            activatedBefore: { jobId },
+          }),
+        ),
+      );
+    expect(await defersAt(1)).toEqual([false, true, true]);
+    expect(await defersAt(2)).toEqual([false, false, true]);
   });
 });

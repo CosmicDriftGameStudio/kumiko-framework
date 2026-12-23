@@ -111,17 +111,17 @@ describe("boot gates", () => {
     expect(lifecycle).toEqual(["gate-finished"]);
   });
 
-  test("a gate with retries runs once, as its final attempt, and cannot defer", async () => {
+  test("a gate with retries runs once, as attempt 1 and final, and cannot defer", async () => {
     const seen: unknown[] = [];
     const run = makeGated({
       retries: 2,
       handler: async (_payload, ctx) => {
-        seen.push({ finalAttempt: ctx.finalAttempt, canDefer: ctx.canDefer });
+        seen.push([ctx.attempt, ctx.finalAttempt, ctx.canDefer]);
         return ctx.defer(10);
       },
     });
     await expect(run.start()).rejects.toThrow("ctx.defer needs a queued run");
-    expect(seen).toEqual([{ finalAttempt: true, canDefer: false }]);
+    expect(seen).toEqual([[1, true, false]]);
   });
 });
 

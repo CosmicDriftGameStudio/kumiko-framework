@@ -85,6 +85,24 @@ describe("services on ctx", () => {
     expect(calls).toEqual([{ ...boundTo, type: "test-notification", to: "u1" }]);
   });
 
+  test("a notify the job builds itself goes to its own runner when it names none", async () => {
+    const handedOn: unknown[] = [];
+    const _notifyFactory: NotifyFactory = (_user, _tenantId, jobDispatcher) => async () => {
+      handedOn.push(jobDispatcher?.dispatch);
+      return { kind: "dispatched", deliveries: [] };
+    };
+    const { run } = await startProbe(
+      ({ services, systemUser }) =>
+        services._notifyFactory?.(systemUser, systemUser.tenantId)("some-notice", { to: "u1" }),
+      { context: { _notifyFactory } },
+    );
+    await run.dispatch(PROBE);
+    await run.drained();
+    // Compared by its method: the stage hands out a copy of the runner object.
+    expect(handedOn).toHaveLength(1);
+    expect(handedOn[0]).toBe(run.dispatch);
+  });
+
   test("ctx.config reads through the accessor factory, which receives a db", async () => {
     let receivedDb: unknown;
     const configAccessorFactory: ConfigAccessorFactory = (deps) => {

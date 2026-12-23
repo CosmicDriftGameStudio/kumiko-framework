@@ -1,13 +1,8 @@
-// Every job here is retries:0 so a gated failure surfaces on the first attempt.
+// Personal data written by a job counts as written by the request that started it: an anonymous
+// root has to declare `personalData: "public-intake"`, whatever path leads from it to the job.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import {
-  resetTestTables,
-  setupTestStackForSuite,
-  waitFor,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
-import { Queue } from "bullmq";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -19,52 +14,20 @@ import {
   createTextField,
   defineFeature,
   type JobContext,
+  type JobHandlerFn,
 } from "../../engine/index.ts";
 import { SYSTEM_ROLE } from "../../engine/system-user.ts";
-import type { HandlerContext, TenantId } from "../../engine/types/index.ts";
+import type { HandlerContext } from "../../engine/types/index.ts";
 import { AccessDeniedError, FrameworkReasons } from "../../errors/index.ts";
 import { eventsTable } from "../../event-store/index.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
+import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
+import { jobRunnerStage, manual } from "./job-runner-stage.ts";
 
-// ctx.services.jobRunner is typed as the narrow JobRunnerRef (handleEvent only);
-// manual dispatch from a handler/job is a dynamic context extension, same
-// cast as setup-test-stack-jobs.integration.test.ts.
-type ManualDispatchRef = {
-  dispatch: (name: string, payload: Record<string, unknown>) => Promise<string>;
-};
-function manualDispatch(ctx: { services: { jobRunner?: unknown } }): ManualDispatchRef | undefined {
-  return ctx.services.jobRunner as ManualDispatchRef | undefined; // @cast-boundary dynamic-key
-}
-
-// Records every gated failure a PII-writing job actually raised — the only
-// way a "blocked" test proves the job ran and was denied, instead of just
-// observing the row count that would also be 0 before the job ever fires.
-type GatedFailure = { job: string; reason: unknown; details: unknown; message: string };
-const gatedFailures: GatedFailure[] = [];
-
-function isAccessDeniedError(err: unknown): err is AccessDeniedError {
-  return err instanceof AccessDeniedError;
-}
-
-function recordGatedFailure(job: string, err: unknown): never {
-  if (isAccessDeniedError(err)) {
-    const details = err.details;
-    const reason =
-      typeof details === "object" && details !== null && "reason" in details
-        ? (details as { reason: unknown }).reason
-        : undefined;
-    gatedFailures.push({ job, reason, details, message: err.message });
-  }
-  throw err;
-}
-
-const TENANT_ID = "00000000-0000-4000-8000-000000000002" as TenantId;
+const WRITE_DIRECT = "jobsx:job:write-direct";
 const RATE_LIMIT = { per: "ip", limit: 1000, windowSeconds: 60 } as const;
-const QUEUE_NAME_PREFIX = testRunQueueNamePrefix("kumiko-write-origin-test");
 const UNSAFE_RAW_REASON =
   "test: proves ctx.systemDb.unsafeRaw()-derived createTenantDb inherits the job's gate";
-
-// --- Feature holding the PII entity + the job's "foreign handler" target ---
+const valueSchema = z.object({ value: z.string() });
 
 const secretEntity = createEntity({
   name: "secret",
@@ -76,11 +39,40 @@ const secretEntity = createEntity({
 const secretTable = buildEntityTable(secretEntity);
 const secretDirectTable = deriveEntityTableMeta(secretEntity, { source: "unmanaged" });
 
+// The refusals the jobs really ran into: an empty table alone would also be a job that never ran.
+const refusals: unknown[] = [];
+
+const writing =
+  (write: (value: string, ctx: JobContext) => Promise<unknown>): JobHandlerFn =>
+  async (payload, ctx) => {
+    try {
+      await write(valueSchema.parse(payload).value, ctx);
+    } catch (error) {
+      if (error instanceof AccessDeniedError) refusals.push(error.details);
+      throw error;
+    }
+  };
+
+const insertSecret = writing((value, ctx) => ctx.db.insertOne(secretDirectTable, { value }));
+
+// ctx.services.jobRunner is typed as the narrow JobRunnerRef (handleEvent only);
+// manual dispatch from a handler/job is a dynamic context extension, same
+// cast as setup-test-stack-jobs.integration.test.ts.
+type ManualDispatchRef = {
+  dispatch: (name: string, payload: Record<string, unknown>) => Promise<string>;
+};
+type JobDispatcher = { readonly services: { readonly jobRunner?: unknown } };
+const dispatchJob = (job: string) => (value: string, ctx: JobDispatcher) => {
+  const runner = ctx.services.jobRunner as ManualDispatchRef | undefined; // @cast-boundary dynamic-key
+  if (!runner) throw new Error("test setup error: ctx.services.jobRunner missing");
+  return runner.dispatch(job, { value });
+};
+
 const secretsFeature = defineFeature("secrets", (r) => {
   r.entity(secretEntity);
   r.writeHandler({
     name: "create",
-    schema: z.object({ value: z.string() }),
+    schema: valueSchema,
     handler: async (event, ctx) => {
       const crud = createEventStoreExecutor(secretTable, secretEntity, { entityName: "secret" });
       return crud.create({ value: event.payload.value }, event.user, ctx.db);
@@ -89,333 +81,145 @@ const secretsFeature = defineFeature("secrets", (r) => {
   });
 });
 
-// Inserts the payload value into the PII table; the dispatching root decides if that passes.
-const writeSecret = (job: string) => async (payload: Record<string, unknown>, ctx: JobContext) => {
-  try {
-    await ctx.db.insertOne(secretDirectTable, {
-      // @cast-boundary test-fixture
-      value: payload["value"] as string, // @cast-boundary test-fixture
+const systemJobFeature = defineFeature("systemjob", (r) => {
+  r.systemScope();
+  const handler = writing(async (value, ctx) => {
+    const raw = ctx.systemDb?.unsafeRaw(UNSAFE_RAW_REASON);
+    if (!raw) throw new Error("test setup error: ctx.systemDb missing on a systemScope() job");
+    const systemTenantDb = createTenantDb({
+      db: raw,
+      tenantId: ctx.systemUser.tenantId,
+      mode: "system",
+      reason: "test reads rows written by a public-intake job in any tenant",
     });
-  } catch (err) {
-    recordGatedFailure(job, err);
-  }
-};
+    await systemTenantDb.insertOne(secretDirectTable, { value });
+  });
+  r.job({ name: "write-systemdb", trigger: manual, handler });
+});
 
-const valueSchema = z.object({ value: z.string() });
-const anonymous = { roles: ["anonymous"] } as const;
-const publicIntake = { roles: ["anonymous"], personalData: "public-intake" } as const;
+type Leak = (value: string, ctx: HandlerContext) => Promise<unknown>;
 
-type Variant = "no-declare" | "declare";
-type Leak = (value: string, ctx: HandlerContext, variant: Variant) => Promise<unknown>;
+const jobsFeature = defineFeature("jobsx", (r) => {
+  const leaked = r.defineEvent("leaked", valueSchema, { piiFields: "none" });
 
-// The same anonymous root twice: `<prefix>no-declare` without and `<prefix>declare` with
-// the public-intake declaration.
-const rootPair = (prefix: string, leak: Leak) =>
-  (["no-declare", "declare"] as const).map((variant) => ({
-    name: `${prefix}${variant}`,
-    schema: valueSchema,
-    handler: async (event: { payload: { value: string } }, ctx: HandlerContext) => {
-      await leak(event.payload.value, ctx, variant);
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: variant === "declare" ? publicIntake : anonymous,
-    rateLimit: RATE_LIMIT,
-  }));
+  r.job({ name: "write-direct", trigger: manual, handler: insertSecret });
+  r.job({ name: "on-event", trigger: { on: leaked.name }, handler: insertSecret });
+  r.job({ name: "chain", trigger: manual, handler: writing(dispatchJob(WRITE_DIRECT)) });
+  const writeForeign = writing(async (value, ctx) => {
+    const result = await ctx.dispatch.write("secrets:write:create", { value });
+    if (!result.isSuccess) throw new AccessDeniedError(result.error);
+  });
+  r.job({ name: "write-foreign", trigger: manual, handler: writeForeign });
 
-const dispatchJob =
-  (job: string): Leak =>
-  async (value, ctx) =>
-    manualDispatch(ctx)?.dispatch(job, { value });
-
-const appendEvent =
-  (eventType: (variant: Variant) => string): Leak =>
-  async (value, ctx, variant) =>
+  const appendLeaked: Leak = (value, ctx) =>
     ctx.events.unsafeAppend({
       aggregateId: crypto.randomUUID(),
       expectedVersion: 0,
       aggregateType: "jobsx-leak",
-      type: eventType(variant),
+      type: leaked.name,
       payload: { value },
     });
-
-// --- Feature owning the jobs under test ---
-
-const jobsFeature = defineFeature("jobsx", (r) => {
-  r.defineEvent("leaked", valueSchema, { piiFields: "none" });
-  r.defineEvent("sourced-no-declare", valueSchema, { piiFields: "none" });
-  r.defineEvent("sourced-declare", valueSchema, { piiFields: "none" });
-
-  const manual = { manual: true } as const;
-  r.job({
-    name: "write-direct",
-    trigger: manual,
-    retries: 0,
-    handler: writeSecret("jobsx:job:write-direct"),
-  });
-  r.job({
-    name: "write-foreign",
-    trigger: manual,
-    retries: 0,
-    handler: async (payload, ctx) => {
-      const result = await ctx.dispatch.write("secrets:write:create", {
-        value: payload["value"] as string, // @cast-boundary test-fixture
+  const leaks: Record<string, Leak> = {
+    dispatch: dispatchJob(WRITE_DIRECT),
+    foreign: dispatchJob("jobsx:job:write-foreign"),
+    systemdb: dispatchJob("systemjob:job:write-systemdb"),
+    chain: dispatchJob("jobsx:job:chain"),
+    event: appendLeaked,
+  };
+  const anonymous = { roles: ["anonymous"] } as const;
+  const accessOf = {
+    undeclared: anonymous,
+    declared: { ...anonymous, personalData: "public-intake" },
+    authenticated: { roles: ["Admin"] },
+  } as const;
+  for (const [path, leak] of Object.entries(leaks)) {
+    for (const [variant, access] of Object.entries(accessOf)) {
+      r.writeHandler({
+        name: `${path}-${variant}`,
+        schema: valueSchema,
+        handler: async (event, ctx) => {
+          await leak(event.payload.value, ctx);
+          return { isSuccess: true as const, data: {} };
+        },
+        access,
+        rateLimit: RATE_LIMIT,
       });
-      if (!result.isSuccess) {
-        recordGatedFailure(
-          "jobsx:job:write-foreign",
-          new AccessDeniedError({ message: result.error.message, details: result.error.details }),
-        );
-      }
-    },
-  });
-  r.job({
-    name: "chain-dispatch",
-    trigger: manual,
-    retries: 0,
-    handler: async (payload, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: payload["value"] });
-    },
-  });
-  for (const [name, event] of [
-    ["on-trigger-no-declare", "sourced-no-declare"],
-    ["on-trigger-declare", "sourced-declare"],
-    ["on-defined-event", "leaked"],
-  ] as const) {
-    r.job({
-      name,
-      trigger: { on: `jobsx:event:${event}` },
-      retries: 0,
-      handler: writeSecret(`jobsx:job:${name}`),
-    });
+    }
   }
-
-  const roots = [
-    ...rootPair("dispatch-", dispatchJob("jobsx:job:write-direct")),
-    ...rootPair("foreign-", dispatchJob("jobsx:job:write-foreign")),
-    ...rootPair("chain-", dispatchJob("jobsx:job:chain-dispatch")),
-    ...rootPair(
-      "trigger-source-",
-      appendEvent((variant) => `jobsx:event:sourced-${variant}`),
-    ),
-    ...rootPair(
-      "definedevent-",
-      appendEvent(() => "jobsx:event:leaked"),
-    ),
-  ];
-  for (const root of roots) r.writeHandler(root);
-
   r.queryHandler({
-    name: "query-dispatch-no-declare",
+    name: "dispatch-undeclared",
     schema: valueSchema,
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: event.payload.value });
-      return { ok: true as const };
-    },
+    handler: (event, ctx) => dispatchJob(WRITE_DIRECT)(event.payload.value, ctx),
     access: anonymous,
     rateLimit: RATE_LIMIT,
   });
+});
 
-  r.writeHandler({
-    name: "authenticated-dispatch",
-    schema: valueSchema,
-    handler: async (event, ctx) => {
-      await manualDispatch(ctx)?.dispatch("jobsx:job:write-direct", { value: event.payload.value });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["Admin"] },
+const stage = jobRunnerStage();
+const queueNamePrefix = stage.queuePrefix();
+const stack = setupTestStackForSuite(() => ({
+  features: [secretsFeature, jobsFeature, systemJobFeature],
+  anonymousAccess: { defaultTenantId: testTenantId(2) },
+  jobs: { consumerLane: "worker", queueNamePrefix },
+}));
+
+beforeEach(async () => {
+  await resetTestTables(stack.db, [secretTable, eventsTable]);
+  refusals.length = 0;
+});
+
+const secretCount = async () => (await selectMany(stack.db, secretDirectTable)).length;
+
+async function postAnonymously(kind: "write" | "query", type: string) {
+  const response = await stack.http.raw("POST", `/api/${kind}`, { type, payload: { value: "x" } });
+  expect(response.status).toBe(200);
+}
+
+async function expectRefused(kind: "write" | "query", rootHandler: string, job: string) {
+  await postAnonymously(kind, rootHandler);
+  await expect(stack.drainJobs()).rejects.toThrow(`via job "${job}"`);
+  // The whole details: neither the fields nor the target are given away.
+  const reason = FrameworkReasons.publicIntakeRequired;
+  expect(refusals).toEqual([{ reason, job, rootHandler }]);
+  expect(await secretCount()).toBe(0);
+}
+
+describe.each([
+  ["a job the handler dispatches", "dispatch", WRITE_DIRECT],
+  ["a job triggered by an event the handler appends", "event", "jobsx:job:on-event"],
+  ["a job's ctx.dispatch.write into a foreign handler", "foreign", "jobsx:job:write-foreign"],
+  ["a TenantDb from ctx.systemDb.unsafeRaw()", "systemdb", "systemjob:job:write-systemdb"],
+  ["a job dispatched by a job", "chain", WRITE_DIRECT],
+])("anonymous root writing through %s", (_path, path, job) => {
+  test("is refused without the declaration", () =>
+    expectRefused("write", `jobsx:write:${path}-undeclared`, job));
+
+  test("is allowed with the declaration", async () => {
+    await postAnonymously("write", `jobsx:write:${path}-declared`);
+    await stack.drainJobs();
+    expect([await secretCount(), refusals]).toEqual([1, []]);
   });
 });
 
-// --- Feature-level r.systemScope() job: proves ctx.systemDb.unsafeRaw()'s
-// createTenantDb-derived TenantDb also inherits the job's gate (tenant-db.ts's
-// runnerPersonalDataGates, same mechanism pass 1 pinned for handlers). ---
+test("an anonymous query dispatching a writing job is refused", () =>
+  expectRefused("query", "jobsx:query:dispatch-undeclared", WRITE_DIRECT));
 
-const systemJobFeature = defineFeature("systemjob", (r) => {
-  r.systemScope();
-  r.job({
-    name: "write-systemdb",
-    trigger: { manual: true },
-    retries: 0,
-    handler: async (payload, ctx) => {
-      const raw = ctx.systemDb?.unsafeRaw(UNSAFE_RAW_REASON);
-      if (!raw) throw new Error("test setup error: ctx.systemDb missing on a systemScope() job");
-      try {
-        await createTenantDb({
-          db: raw,
-          tenantId: ctx.systemUser.tenantId,
-          mode: "system",
-          reason: "test reads rows written by a public-intake job in any tenant",
-        }).insertOne(secretDirectTable, { value: payload["value"] as string });
-      } catch (err) {
-        recordGatedFailure("systemjob:job:write-systemdb", err);
-      }
-    },
-  });
+test("a signed-in root needs no declaration", async () => {
+  const root = "jobsx:write:dispatch-authenticated";
+  await stack.http.writeOk(root, { value: "x" }, TestUsers.admin);
+  await stack.drainJobs();
+  expect(await secretCount()).toBe(1);
 });
 
-const dispatchSystemDbFeature = defineFeature("systemjobdispatch", (r) => {
-  const roots = rootPair("", dispatchJob("systemjob:job:write-systemdb"));
-  for (const root of roots) r.writeHandler(root);
+test("a legacy job without a stored origin runs ungated", async () => {
+  await stack.jobRunner?.dispatch(WRITE_DIRECT, { value: "x" });
+  await stack.drainJobs();
+  expect(await secretCount()).toBe(1);
 });
 
-describe("job/event write-origin inheritance", () => {
-  const stack = setupTestStackForSuite(() => ({
-    features: [secretsFeature, jobsFeature, systemJobFeature, dispatchSystemDbFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-    jobs: { consumerLane: "worker", queueNamePrefix: QUEUE_NAME_PREFIX },
-  }));
-
-  beforeEach(async () => {
-    await resetTestTables(stack.db, [secretTable, eventsTable]);
-    gatedFailures.length = 0;
-  });
-
-  async function rowCount(): Promise<number> {
-    const rows = await selectMany(stack.db, secretDirectTable);
-    return rows.length;
-  }
-
-  async function post(type: string, value: string, endpoint = "/api/write"): Promise<void> {
-    const res = await stack.http.raw("POST", endpoint, { type, payload: { value } });
-    expect(res.status).toBe(200);
-  }
-
-  // Waits for the job's own gated failure, not just an unchanged row count —
-  // rowCount()==0 also holds before the job has run at all, so asserting on
-  // it alone would pass even if the gate never fired.
-  async function expectBlocked(
-    type: string,
-    value: string,
-    job: string,
-    rootHandler: string,
-    endpoint = "/api/write",
-  ): Promise<void> {
-    await post(type, value, endpoint);
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(gatedFailures.some((f) => f.job === job)).toBe(true);
-    });
-    const failure = gatedFailures.find((f) => f.job === job);
-    expect(failure?.reason).toBe(FrameworkReasons.publicIntakeRequired);
-    expect((failure?.details as { job?: string } | undefined)?.job).toBe(job);
-    expect((failure?.details as { rootHandler?: string } | undefined)?.rootHandler).toBe(
-      rootHandler,
-    );
-    expect(failure?.details).not.toHaveProperty("fields");
-    expect(failure?.details).not.toHaveProperty("target");
-    expect(failure?.message).toContain(`via job "${job}"`);
-  }
-
-  async function expectAllowed(type: string, value: string): Promise<void> {
-    await post(type, value);
-    await waitFor(async () => {
-      await stack.eventDispatcher?.runOnce();
-      expect(await rowCount()).toBe(1);
-    });
-  }
-
-  test.each([
-    [
-      "ctx.jobRunner.dispatch from an anonymous root",
-      "jobsx:write:dispatch-no-declare",
-      "jobsx:job:write-direct",
-      "leak-dispatch",
-    ],
-    [
-      "job trigger on an event the handler appends",
-      "jobsx:write:trigger-source-no-declare",
-      "jobsx:job:on-trigger-no-declare",
-      "leak-trigger",
-    ],
-    [
-      "job's ctx.dispatch.write into a foreign handler",
-      "jobsx:write:foreign-no-declare",
-      "jobsx:job:write-foreign",
-      "leak-foreign",
-    ],
-    [
-      "job's ctx.systemDb.unsafeRaw()-derived createTenantDb",
-      "systemjobdispatch:write:no-declare",
-      "systemjob:job:write-systemdb",
-      "leak-systemdb",
-    ],
-    [
-      "job chaining (A dispatches B, B writes PII)",
-      "jobsx:write:chain-no-declare",
-      "jobsx:job:write-direct",
-      "leak-chain",
-    ],
-    [
-      "r.defineEvent job trigger via ctx.events.append",
-      "jobsx:write:definedevent-no-declare",
-      "jobsx:job:on-defined-event",
-      "leak-event",
-    ],
-  ])("%s — blocked without declaration", async (_title, root, job, value) => {
-    await expectBlocked(root, value, job, root);
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("anonymous query root dispatching a PII job — blocked", async () => {
-    const root = "jobsx:query:query-dispatch-no-declare";
-    await expectBlocked(root, "leak-query-dispatch", "jobsx:job:write-direct", root, "/api/query");
-    expect(await rowCount()).toBe(0);
-  });
-
-  test.each([
-    ["ctx.jobRunner.dispatch from an anonymous root", "jobsx:write:dispatch-declare"],
-    ["job trigger on an event the handler appends", "jobsx:write:trigger-source-declare"],
-    ["job's ctx.dispatch.write into a foreign handler", "jobsx:write:foreign-declare"],
-    ["job's ctx.systemDb.unsafeRaw()-derived createTenantDb", "systemjobdispatch:write:declare"],
-    ["job chaining (A dispatches B, B writes PII)", "jobsx:write:chain-declare"],
-    ["r.defineEvent job trigger via ctx.events.append", "jobsx:write:definedevent-declare"],
-  ])("%s — allowed once declared", async (_title, root) => {
-    await expectAllowed(root, `value of ${root}`);
-    expect(gatedFailures).toHaveLength(0);
-  });
-
-  test("authenticated root dispatching the same job — unaffected", async () => {
-    const token = await stack.jwt.sign(TestUsers.admin);
-    const res = await stack.app.request("/api/write", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        type: "jobsx:write:authenticated-dispatch",
-        payload: { value: "leak-authenticated" },
-      }),
-    });
-    expect(res.status).toBe(200);
-    await waitFor(async () => {
-      expect(await rowCount()).toBe(1);
-    });
-  });
-
-  test("a legacy job dispatched directly (no request context, no _writeOrigin) runs ungated", async () => {
-    if (!stack.jobRunner) throw new Error("test setup error: stack.jobRunner missing");
-    await stack.jobRunner.dispatch("jobsx:job:write-direct", { value: "leak-legacy" });
-    await waitFor(async () => {
-      expect(await rowCount()).toBe(1);
-    });
-  });
-
-  test("a tampered _writeOrigin fails the job closed instead of running ungated", async () => {
-    // bullmq bundles its own ioredis; a shared Redis instance's class type
-    // doesn't structurally match its ConnectionOptions, but plain
-    // host/port/db data does (mirrors job-runner.ts's parseRedisOpts).
-    const { host, port, db } = stack.redis.redis.options;
-    const queue = new Queue(`${QUEUE_NAME_PREFIX}-worker`, { connection: { host, port, db } });
-    try {
-      const job = await queue.add("jobsx:job:write-direct", {
-        value: "leak-tampered",
-        _writeOrigin: "not-an-object",
-      });
-      await waitFor(async () => {
-        const state = await job.getState();
-        expect(state).toBe("failed");
-      });
-      expect(await rowCount()).toBe(0);
-    } finally {
-      await queue.close();
-    }
-  });
+test("a tampered origin fails the job instead of running it ungated", async () => {
+  const queue = stage.openQueue(queueNamePrefix);
+  const job = await queue.add(WRITE_DIRECT, { value: "x", _writeOrigin: "not-an-object" });
+  await expect(stack.drainJobs()).rejects.toThrow("received an unparseable _writeOrigin");
+  expect([await job.getState(), await secretCount()]).toEqual(["failed", 0]);
 });

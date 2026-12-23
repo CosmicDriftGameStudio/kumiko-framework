@@ -8,6 +8,8 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
+  createEntity,
+  createTextField,
   defineFeature,
   emitEvent,
   type JobDefinition,
@@ -65,6 +67,26 @@ const analytics = defineFeature("analytics", (r) => {
   });
 });
 
+const itemEntity = createEntity({
+  name: "item",
+  table: "read_job_trigger_items",
+  fields: {
+    title: createTextField({ personal: false, reason: "is_business_data", required: true }),
+  },
+});
+const items = defineFeature("items", (r) => {
+  const access = { roles: ["TenantAdmin"] };
+  r.crud(itemEntity, { write: { access }, read: { access }, verbs: { update: false } });
+  r.job({
+    name: "changed",
+    trigger: { on: ["item.created", "item.deleted"] },
+    handler: async (_payload, { triggerEvent, triggerName }) => {
+      const payload = [triggerEvent?.aggregateId, typeof triggerEvent?.id];
+      runs.push({ job: "changed", trigger: triggerName, payload });
+    },
+  });
+});
+
 type BackoffCase = Pick<JobDefinition, "name" | "retries" | "backoff"> & {
   // One failing attempt, and one expected gap, per entry.
   readonly minGaps: readonly number[];
@@ -76,8 +98,9 @@ const backoffCases: BackoffCase[] = [
   { name: "exponential-default", retries: 3, backoff: "exponential", minGaps: [1000] },
   { name: "exponential-50", retries: 3, backoff: customExponential, minGaps: [50, 100, 200] },
   { name: "fixed-300", retries: 1, backoff: customFixed, minGaps: [300] },
+  { name: "without-retries", minGaps: [] },
 ];
-let attemptTimes: number[] = [];
+let attempts: Array<{ at: number; attempt: number; finalAttempt: boolean }> = [];
 
 const backoff = defineFeature("backoff", (r) => {
   for (const { minGaps, ...retry } of backoffCases) {
@@ -90,23 +113,23 @@ const backoff = defineFeature("backoff", (r) => {
     r.job({
       ...retry,
       trigger: { on: trigger.name },
-      handler: async () => {
-        attemptTimes.push(Date.now());
-        if (attemptTimes.length <= minGaps.length) throw new Error("fails before its last attempt");
+      handler: async (_payload, { attempt, finalAttempt }) => {
+        attempts.push({ at: Date.now(), attempt, finalAttempt });
+        if (attempts.length <= minGaps.length) throw new Error("fails before its last attempt");
       },
     });
   }
 });
 
 const stack = setupTestStackForSuite(() => ({
-  features: [orders, analytics, backoff],
+  features: [orders, analytics, items, backoff],
   jobs: { consumerLane: "worker" },
 }));
 const user = userOfNewTenant();
 
 beforeEach(() => {
   runs.length = 0;
-  attemptTimes = [];
+  attempts = [];
 });
 
 describe("event trigger", () => {
@@ -137,18 +160,37 @@ describe("event trigger", () => {
     expect(seenBy("either")).toEqual([cancelled, ...placed]);
     expect(seenBy("typed")).toEqual([cancelled, ...placed]);
   });
+
+  test("an entity event carries the created and the deleted row's id", async () => {
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      "items:write:item:create",
+      { title: "a" },
+      user,
+    );
+    await stack.drainJobs();
+    const created = { job: "changed", trigger: "item.created", payload: [id, "string"] };
+    expect(runs).toEqual([created]);
+    await stack.http.writeOk("items:write:item:delete", { id }, user);
+    await stack.drainJobs();
+    expect(runs).toEqual([created, { ...created, trigger: "item.deleted" }]);
+  });
 });
 
 // BullMQ got `{ type }` without `delay` once and retried immediately. Only lower bounds: the next
 // attempt is due at failure time + delay on the clock read here, so they cannot flake.
-describe("backoff between the retries of an event-triggered job", () => {
-  test.each(backoffCases)("$name waits at least $minGaps ms", async ({ name, minGaps }) => {
-    await stack.http.writeOk(`backoff:write:${name}`, {}, user);
-    await stack.drainJobs();
-    expect(attemptTimes).toHaveLength(minGaps.length + 1);
-    for (const [index, minGap] of minGaps.entries()) {
-      const gap = (attemptTimes[index + 1] ?? 0) - (attemptTimes[index] ?? 0);
-      expect(gap).toBeGreaterThanOrEqual(minGap);
-    }
-  });
+describe("attempts of an event-triggered job", () => {
+  test.each(backoffCases)(
+    "$name waits at least $minGaps ms",
+    async ({ name, retries = 0, minGaps }) => {
+      await stack.http.writeOk(`backoff:write:${name}`, {}, user);
+      await stack.drainJobs();
+      expect(attempts.map(({ attempt, finalAttempt }) => [attempt, finalAttempt])).toEqual(
+        Array.from({ length: minGaps.length + 1 }, (_, index) => [index + 1, index === retries]),
+      );
+      for (const [index, minGap] of minGaps.entries()) {
+        const gap = (attempts[index + 1]?.at ?? 0) - (attempts[index]?.at ?? 0);
+        expect(gap).toBeGreaterThanOrEqual(minGap);
+      }
+    },
+  );
 });
