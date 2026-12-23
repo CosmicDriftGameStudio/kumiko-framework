@@ -7,7 +7,13 @@ import {
   type WriteHandlerDef,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { burst, rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  burst,
+  colleagueOf,
+  probeWriteHandler,
+  rolesOf,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { CAP_COUNTER_LIST_SCREEN_ID } from "../constants.ts";
 // Through the barrel: these are the functions an app calls.
@@ -28,14 +34,7 @@ import {
   rollingCapAggregateId,
   type SoftHitNotifier,
 } from "../index.ts";
-import {
-  capStackForSuite,
-  colleagueOf,
-  operator,
-  PERIOD,
-  probeHandler,
-  tenantAdmin,
-} from "./cap-stage.ts";
+import { capStackForSuite, operator, PERIOD } from "./cap-stage.ts";
 
 const profile = z.enum(["burstable", "storage", "hardSlot", "egress"]);
 const limits = { capName: z.string(), limit: z.number(), profile };
@@ -48,15 +47,15 @@ const notify: SoftHitNotifier = (info) => {
 };
 
 const enforceFeature = defineFeature("enforce", (r) => {
-  r.writeHandler(probeHandler("calendar", calendar, enforceCap));
-  r.writeHandler(probeHandler("rolling", rolling, enforceRollingCap));
+  r.writeHandler(probeWriteHandler("calendar", calendar, enforceCap));
+  r.writeHandler(probeWriteHandler("rolling", rolling, enforceRollingCap));
   r.writeHandler(
-    probeHandler("calendar-notify", calendar, (ctx, cap) =>
+    probeWriteHandler("calendar-notify", calendar, (ctx, cap) =>
       enforceCapAndMaybeNotify(ctx, { ...cap, notify }),
     ),
   );
   r.writeHandler(
-    probeHandler("rolling-notify", rolling, (ctx, cap) =>
+    probeWriteHandler("rolling-notify", rolling, (ctx, cap) =>
       enforceRollingCapAndMaybeNotify(ctx, { ...cap, notify }),
     ),
   );
@@ -271,7 +270,7 @@ describe("rolling window", () => {
 });
 
 describe("cap list access", () => {
-  const systemAdmin = () => tenantAdmin(["SystemAdmin"]);
+  const systemAdmin = () => userOfNewTenant(["SystemAdmin"]);
 
   test("screen and list query are SystemAdmin-only", () => {
     const query = stack.registry.getQueryHandler(CapCounterQueries.list);
@@ -321,7 +320,7 @@ describe("booking from inside a handler", () => {
     ["gives a booked amount back", 5, 2, 3],
     ["never drops the counter below 0", 2, 9, 0],
   ])("releaseCapUsage %s", async (_name, booked, released, left) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     expect((await book(user, "book", { amount: booked })).status).toBe(200);
     expect((await book(user, "release", { amount: released })).status).toBe(200);
     expect(await counter(user, "usage")).toBe(left);
@@ -332,7 +331,7 @@ describe("booking from inside a handler", () => {
     ["inside", false],
     ["outside", true],
   ])("parallel bookings %s the transaction all count", async (_name, outsideTransaction) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     // The first round races on the create, the second on the update.
     for (const total of [PARALLEL, PARALLEL * 2]) {
       const { statuses } = await burst(stack, PARALLEL, () =>
@@ -343,7 +342,7 @@ describe("booking from inside a handler", () => {
     }
   });
   test("a booking outside the transaction survives the handler's rollback", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const response = await book(user, "book-then-throw", { outsideTransaction: true });
     expect(response.status).toBeGreaterThanOrEqual(400);
     expect(await counter(user, "usage")).toBe(1);
@@ -363,13 +362,13 @@ describe("booking from inside a handler", () => {
   });
 
   test("perCommand holds no transaction during an external call and still books", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     expect((await book(user, "external-call-per-command")).status).toBe(200);
     expect(openTransactionsDuringExternalCall).toEqual([0]);
     expect(await counter(user, "usage")).toBe(1);
   });
   test("control: a regular handler holds its transaction during the same call", async () => {
-    expect((await book(tenantAdmin(), "external-call")).status).toBe(200);
+    expect((await book(userOfNewTenant(), "external-call")).status).toBe(200);
     expect(openTransactionsDuringExternalCall[0]).toBeGreaterThanOrEqual(1);
   });
 });

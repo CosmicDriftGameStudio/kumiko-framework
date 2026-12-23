@@ -1,24 +1,19 @@
-import { afterEach, beforeEach, expect } from "bun:test";
-import {
-  configurePiiSubjectKms,
-  InMemoryKmsAdapter,
-  KeyErasedError,
-  type SubjectId,
-} from "@cosmicdrift/kumiko-framework/crypto";
+import { beforeEach, expect } from "bun:test";
 import { selectMany, type WhereObject } from "@cosmicdrift/kumiko-framework/db";
 import {
   type SessionUser,
   SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
+import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
-  resetPiiSubjectKmsForTests,
-  resetTestTables,
+  emptyStackBeforeEachTest,
   seedRowViaEventStore,
   setupTestStackForSuite,
+  storedEvents,
+  subjectKeysForEachTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
 import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
@@ -46,7 +41,6 @@ export const tenantAdmin = TestUsers.admin;
 export const acmeId = tenantAdmin.tenantId;
 
 type Row = Record<string, unknown>;
-type StoredEventRow = { readonly type: string; readonly payload: Row };
 
 export const instantNow = () => getTemporal().Now.instant();
 /** Past every grace period and every keepFor. */
@@ -64,24 +58,15 @@ export function destructionSuite({ features = [], ...options }: Partial<TestStac
       ...features,
     ],
   }));
-  let kms: InMemoryKmsAdapter;
-
-  beforeEach(async () => {
-    stack.events.reset();
-    // The reset bypasses the handlers that invalidate the gate cache.
-    resetTenantLifecycleGateCacheForTests();
-    const projections = [...stack.registry.getAllProjections().values()];
-    await resetTestTables(stack.db, [...projections.map(({ table }) => table), eventsTable]);
-    kms = new InMemoryKmsAdapter();
-    configurePiiSubjectKms(kms);
-  });
-  afterEach(() => resetPiiSubjectKmsForTests());
+  emptyStackBeforeEachTest(stack);
+  // The reset bypasses the handlers that invalidate the gate cache.
+  beforeEach(resetTenantLifecycleGateCacheForTests);
+  const subjectKeys = subjectKeysForEachTest();
 
   const rowsOf = (table: Parameters<typeof selectMany>[1], where: WhereObject) =>
     selectMany<Row>(stack.db, table, where);
   const tenantRow = async (id: TenantId = acmeId) => (await rowsOf(tenantTable, { id }))[0];
-  const eventsOf = (aggregateId: string) =>
-    selectMany<StoredEventRow>(stack.db, eventsTable, { aggregateId });
+  const eventsOf = (aggregateId: string) => storedEvents(stack.db, { aggregateId });
 
   async function createTenant(key: string, name = `Tenant ${key}`): Promise<TenantId> {
     const payload = { key, name };
@@ -155,15 +140,6 @@ export function destructionSuite({ features = [], ...options }: Partial<TestStac
       };
     },
 
-    createKey: (subject: SubjectId) => kms.createKey(subject),
-    async keyState(subject: SubjectId): Promise<"usable" | "erased"> {
-      try {
-        await kms.getKey(subject);
-        return "usable";
-      } catch (error) {
-        if (error instanceof KeyErasedError) return "erased";
-        throw error;
-      }
-    },
+    ...subjectKeys,
   };
 }

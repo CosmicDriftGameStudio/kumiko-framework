@@ -10,7 +10,13 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { RateLimitError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { burst, createBarrier } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  burst,
+  colleagueOf,
+  createBarrier,
+  outcomeOf,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   RateLimitConfig,
   RateLimitDecision,
@@ -29,15 +35,7 @@ import {
   type SoftHitNotifier,
 } from "../enforce-cap.ts";
 import { withCapEnforcement, withRollingCapEnforcement } from "../with-cap-enforcement.ts";
-import {
-  capStackForSuite,
-  colleagueOf,
-  operator,
-  outcomeOf,
-  PERIOD,
-  ROLLING_WINDOW_DAYS,
-  tenantAdmin,
-} from "./cap-stage.ts";
+import { capStackForSuite, operator, PERIOD, ROLLING_WINDOW_DAYS } from "./cap-stage.ts";
 
 type HandlerResult = Awaited<ReturnType<WriteHandlerDef["handler"]>>;
 const success = { isSuccess: true as const, data: {} };
@@ -263,14 +261,14 @@ describe.each([
   const SLOT = `${prefix}slot`;
 
   test("under the cap every success runs the handler and counts 1", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, SEND, 3);
     expect(await used(user, SEND)).toBe(3);
     expect({ runs, softHits }).toEqual({ runs: 3, softHits: [] });
     expect(await reservations(user)).toEqual(NO_RESERVATION);
   });
   test("at the hard cap the handler does not run and nothing is counted", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, SEND, 6);
     expect(await used(user, SEND)).toBe(6);
     expect(await send(user, SEND)).toBe("429 cap_exceeded");
@@ -278,7 +276,7 @@ describe.each([
     expect(runs).toBe(6);
   });
   test("a failed send uses no quota: exactly five more fit after one success", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, SEND, 1);
     behaviour = "throws";
     expect(await send(user, SEND)).toStartWith("500");
@@ -289,20 +287,20 @@ describe.each([
     expect(runs).toBe(7);
   });
   test("another tenant's usage stays untouched", async () => {
-    const [sending, other] = [tenantAdmin(), tenantAdmin()];
+    const [sending, other] = [userOfNewTenant(), userOfNewTenant()];
     await sendOk(sending, SEND, 3);
     expect(await used(sending, SEND)).toBe(3);
     expect(await used(other, SEND)).toBe(unused);
   });
 
   test("hardSlot blocks right at the limit", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, SLOT, 3);
     expect(await send(user, SLOT)).toBe("429 cap_exceeded");
     expect(await used(user, SLOT)).toBe(3);
   });
   test("parallel calls book exactly the limit, also racing on the first create", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const { statuses } = await burst(stack, 6, () => write(user, SLOT));
     expect(statuses).toEqual({ 200: 3, 429: 3 });
     expect(runs).toBe(3);
@@ -313,7 +311,7 @@ describe.each([
     ["throws", "500 internal_error"],
     ["fails", "422 slot_rejected"],
   ] as const)("a handler that %s gives the reservation back", async (failure, outcome) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     behaviour = failure;
     expect(await send(user, SLOT)).toBe(outcome);
     expect(runs).toBe(1);
@@ -323,7 +321,7 @@ describe.each([
     await sendOk(user, SLOT, 3);
   });
   test("a nested ctx.dispatch.write is rejected instead of running unreserved", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     expect(await send(user, `${SLOT}-nested`)).toStartWith("500");
     expect(runs).toBe(0);
     expect(await used(user, SLOT)).toBe(unused);
@@ -333,7 +331,7 @@ describe.each([
 
 describe("reservation around the handler", () => {
   test("crossing the soft threshold sets the warn flag, the hard cap blocks", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     // Limit 10 burstable: the 12th call sees 11 (soft), the 13th sees 12 (hard).
     await sendOk(user, "send-ten", 12);
     expect(await counterRow(user, "send-ten")).toMatchObject({
@@ -343,7 +341,7 @@ describe("reservation around the handler", () => {
     expect(await send(user, "send-ten")).toBe("429 cap_exceeded");
   });
   test("two calls on one counter can be inside the handler at the same time", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     behaviour = "meets";
     const { statuses } = await burst(stack, 2, () => write(user, "slot"));
     expect(statuses).toEqual({ 200: 2 });
@@ -353,7 +351,7 @@ describe("reservation around the handler", () => {
     ["re-entering the capped handler is rejected and releases", "slot-nested", 500, 0],
     ["with the capped handler twice reserves per command", "slot", 200, 2],
   ])("a batch %s", async (_name, second, status, booked) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const commands = ["slot", second].map((name) => ({
       type: `capped:write:${name}`,
       payload: {},
@@ -362,12 +360,12 @@ describe("reservation around the handler", () => {
     expect(await counter(user, "slot")).toBe(booked);
   });
   test("a failed COMMIT after a successful handler gives the reservation back", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     expect((await write(user, "commit-fails")).status).toBeGreaterThanOrEqual(500);
     expect(await counter(user, "commit-fails")).toBe(0);
   });
   test("more requests than pool connections complete: the handler holds none", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const requests = stack.dbPoolMax + 2;
     behaviour = "takesTime";
     const outcomes = await Promise.all(Array.from({ length: requests }, () => send(user, "wide")));
@@ -375,7 +373,7 @@ describe("reservation around the handler", () => {
     expect(await counter(user, "wide")).toBe(requests);
   });
   test("rolling: a failed write nets out as one more increment and one release", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, "rolling-slot", 1);
     behaviour = "fails";
     expect(await send(user, "rolling-slot")).toBe("422 slot_rejected");
@@ -389,7 +387,7 @@ describe("reservation around the handler", () => {
     ]);
   });
   test("releasing a reservation whose confirm committed changes nothing", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, "unknown-commit", 1);
     expect(await counter(user, "unknown-commit")).toBe(1);
     expect(await reservations(user)).toEqual(NO_RESERVATION);
@@ -406,7 +404,7 @@ describe("gates run before the reservation", () => {
     ["no access", 1, (seeder) => colleagueOf(seeder, ["Viewer"]), "403 access_denied"],
     ["an invalid payload", 0, (seeder) => colleagueOf(seeder), "400 validation_error"],
   ])("%s uses no quota and triggers no soft-warn", async (_name, amount, caller, refusal) => {
-    const seeder = tenantAdmin();
+    const seeder = userOfNewTenant();
     // 11 is the soft threshold of limit 10 burstable.
     expect(await send(seeder, "gated", { amount: 11 })).toBe("200");
     expect(await send(caller(seeder), "gated", { amount })).toBe(refusal);
@@ -415,7 +413,7 @@ describe("gates run before the reservation", () => {
     expect(await reservations(seeder)).toEqual(NO_RESERVATION);
   });
   test("control: an accepted caller at the soft threshold triggers soft-warn", async () => {
-    const seeder = tenantAdmin();
+    const seeder = userOfNewTenant();
     expect(await send(seeder, "gated", { amount: 11 })).toBe("200");
     expect(softHits).toEqual([]);
     expect(await send(colleagueOf(seeder), "gated", { amount: 1 })).toBe("200");
@@ -433,13 +431,13 @@ describe("wrapped around another capped handler", () => {
     outer: await counter(user, "composed"),
   });
   test("both caps are booked, the inner rate limit still applies", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, "composed", 1);
     expect(await usage(user)).toEqual({ inner: 1, outer: 1 });
     expect(rateLimitCharges).toEqual([`tenant+handler:${user.tenantId}:capped:write:composed`]);
   });
   test("an outer rejection gives the inner reservation back", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, "composed", 1);
     expect(await send(user, "composed")).toBe("429 cap_exceeded");
     expect(runs).toBe(1);
@@ -484,7 +482,7 @@ describe("cap_exceeded carries the period end", () => {
     ["monthly", monthEnd, "probe:errors.cap", 31 * 24 * 60 * 60],
     ["override", overrideEnd, "errors.cap.exceeded", OVERRIDE_SECONDS],
   ])("%s: resetAt and Retry-After match", async (handler, resetAt, i18nKey, maxSeconds) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await sendOk(user, handler, 1);
     const response = await write(user, handler);
     expect(response.status).toBe(429);

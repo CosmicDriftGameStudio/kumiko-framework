@@ -4,13 +4,11 @@ import {
   selectMany,
   updateMany,
 } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser, WriteHandlerDef } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStackForSuite, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import type * as z from "zod";
 import { readRollingCapUsage } from "../book-cap-usage.ts";
 import { CAP_RESERVATION_TTL_MINUTES, CapCounterQueries } from "../constants.ts";
 import { createCapCounterFeature } from "../feature.ts";
@@ -20,43 +18,9 @@ export const PERIOD = "2026-07-01T00:00:00Z";
 export const ROLLING_WINDOW_DAYS = 7;
 
 type CounterRow = { capName: string; value: number; lastSoftWarnedAt: string | null };
-type HandlerCtx = Parameters<WriteHandlerDef["handler"]>[1];
 
-let lastTenantNumber = 5000;
-/** Every call is a tenant of its own, so no test sees another test's rows. */
-export function tenantAdmin(roles: string[] = ["TenantAdmin"]): SessionUser {
-  lastTenantNumber += 1;
-  return createTestUser({ id: lastTenantNumber, tenantId: testTenantId(lastTenantNumber), roles });
-}
-/** Like tenantAdmin, and allowed to call the increment handlers. */
-export const operator = () => tenantAdmin(["TenantAdmin", "SystemAdmin"]);
-
-export function colleagueOf(user: SessionUser, roles: string[] = ["TenantAdmin"]): SessionUser {
-  return createTestUser({ id: 1, tenantId: user.tenantId, roles });
-}
-
-export function probeHandler<S extends z.ZodType>(
-  name: string,
-  schema: S,
-  run: (ctx: HandlerCtx, payload: z.infer<S>) => Promise<unknown>,
-): WriteHandlerDef {
-  return {
-    name,
-    schema,
-    access: { roles: ["TenantAdmin"] },
-    handler: async (event, ctx) => {
-      const data = await run(ctx, schema.parse(event.payload));
-      return { isSuccess: true as const, data: data ?? {} };
-    },
-  };
-}
-
-/** "200", or the status with the refusal: "429 cap_exceeded", "422 cap_reservation_settled". */
-export async function outcomeOf(response: Response): Promise<string> {
-  const body: { error?: { code: string; details?: { reason?: string } } } = await response.json();
-  if (!body.error) return String(response.status);
-  return `${response.status} ${body.error.details?.reason ?? body.error.code}`;
-}
+/** Like the default user, and allowed to call the increment handlers. */
+export const operator = () => userOfNewTenant(["TenantAdmin", "SystemAdmin"]);
 
 export function capStackForSuite(options: () => TestStackOptions) {
   const stack = setupTestStackForSuite(() => {

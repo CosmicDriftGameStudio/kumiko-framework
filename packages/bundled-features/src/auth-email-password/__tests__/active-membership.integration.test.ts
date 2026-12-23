@@ -62,7 +62,7 @@ beforeEach(async () => {
   // write handlers that invalidate the lifecycle-gate cache on a real
   // request/cancel-destruction — clear it so a later test reusing TENANT_B
   // doesn't read an earlier test's cached status (mirrors
-  // tenant-lifecycle.integration.test.ts).
+  // tenant-lifecycle-gate.integration.test.ts).
   resetTenantLifecycleGateCacheForTests();
   await resetTestTables(stack.db, [
     userTable,

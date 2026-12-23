@@ -10,7 +10,13 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { burst, createBarrier } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  burst,
+  createBarrier,
+  outcomeOf,
+  probeWriteHandler,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { bookCapUsage } from "../book-cap-usage.ts";
@@ -29,7 +35,7 @@ import type { SoftHitNotifier } from "../enforce-cap.ts";
 import { capCounterEntity } from "../entity.ts";
 import { capReservationsTable } from "../tables.ts";
 import { withCapEnforcement } from "../with-cap-enforcement.ts";
-import { capStackForSuite, outcomeOf, PERIOD, probeHandler, tenantAdmin } from "./cap-stage.ts";
+import { capStackForSuite, PERIOD } from "./cap-stage.ts";
 
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
 const calendarCap = (capName: string) => ({ capName, periodStartIso: PERIOD });
@@ -47,7 +53,7 @@ const reservePayload = z.object({
   outsideTransaction: z.boolean().optional(),
   reservationId: z.string().optional(),
 });
-const reserveHandler = probeHandler("reserve", reservePayload, async (ctx, payload) => {
+const reserveHandler = probeWriteHandler("reserve", reservePayload, async (ctx, payload) => {
   const { actual, capName, ...spec } = payload;
   const reservation = await reserveCalendarCapUsage(ctx, { ...hardSlot(capName), ...spec });
   if (actual !== undefined) {
@@ -66,7 +72,7 @@ const stepPayload = z.object({
   action: z.enum(["consume", "settle", "release", "sweep"]),
   amount: z.number().int().min(0),
 });
-const stepHandler = probeHandler("step", stepPayload, async (ctx, payload) => {
+const stepHandler = probeWriteHandler("step", stepPayload, async (ctx, payload) => {
   const { capName, reservationId, action, amount } = payload;
   const cap = calendarCap(capName);
   const handle = calendarCapReservationHandle(ctx, reservationId, cap);
@@ -90,7 +96,7 @@ const lifecyclePayload = z.object({
 });
 // Drives the low-level settle and release: the handle's in-memory state would reject a second
 // settle before it reaches the row logic under test.
-const lifecycleHandler = probeHandler("lifecycle", lifecyclePayload, async (ctx, payload) => {
+const lifecycleHandler = probeWriteHandler("lifecycle", lifecyclePayload, async (ctx, payload) => {
   const { capName, amount, actual, steps } = payload;
   const cap = calendarCap(capName);
   const reservation = await reserveCalendarCap(ctx, { ...cap, amount });
@@ -113,7 +119,7 @@ const notify: SoftHitNotifier = ({ tenantId, capName }) => {
 };
 const storagePayload = z.object({ amount: z.number().int().min(1) });
 const storageHandler = withCapEnforcement(
-  probeHandler("storage", storagePayload, async () => ({})),
+  probeWriteHandler("storage", storagePayload, async () => ({})),
   (event) => ({
     ...calendarCap("storage"),
     limit: 100,
@@ -149,13 +155,13 @@ const systemFeature = defineFeature("systemcap", (r) => {
   r.writeHandler(reserveHandler);
   r.writeHandler(storageHandler);
   r.writeHandler(
-    probeHandler("reserve-for-other", otherTenant, async (ctx, { otherTenantId, capName }) => {
+    probeWriteHandler("reserve-for-other", otherTenant, async (ctx, { otherTenantId, capName }) => {
       const spec = { ...hardSlot(capName), limit: 100, amount: 2 };
       await reserveCalendarCapUsage(contextOf(ctx, otherTenantId), spec);
     }),
   );
   r.writeHandler(
-    probeHandler("settle-foreign-row", foreignRow, async (ctx, payload) => {
+    probeWriteHandler("settle-foreign-row", foreignRow, async (ctx, payload) => {
       const other = contextOf(ctx, payload.otherTenantId);
       await releaseCapReservation(other, payload.reservationId);
       const settled = { ...calendarCap(payload.capName), actualAmount: 1 };
@@ -220,7 +226,7 @@ describe("reserveCalendarCapUsage", () => {
     ["reserve and settle in one request", 8, { limit: 3, amount: 1, actual: 1 }, 3, 3, []],
     ["two open reservations just below the hard cap", 2, { limit: 10, amount: 9 }, 1, 9, [9]],
   ])("the limit is exact in parallel: %s", async (_name, requests, cap, fitting, booked, open) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const { responses } = await burst(stack, requests, () =>
       reserveResponse(user, { capName: "parallel", ...cap }),
     );
@@ -233,7 +239,7 @@ describe("reserveCalendarCapUsage", () => {
     expect((await reservations(user)).open).toEqual(open);
   });
   test("settle books the actual amount, above and below the reservation", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const counts: unknown[] = [];
     for (const [amount, actual] of [
       [3, 5],
@@ -247,7 +253,7 @@ describe("reserveCalendarCapUsage", () => {
     expect((await reservations(user)).open).toEqual([]);
   });
   test("a reservation id passed by the caller is the id of the row", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const reservationId = generateId();
     let openRows: readonly unknown[] = [];
     whileReserved = async () => {
@@ -263,7 +269,7 @@ describe("reserveCalendarCapUsage", () => {
     expect(openRows).toMatchObject([{ id: reservationId }]);
   });
   test("settle after the row was swept books the full actual amount once", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     whileReserved = async () => {
       await stage.expireReservations(user, "swept");
       await reserve(user, { capName: "swept", amount: 1, actual: 1 });
@@ -274,7 +280,7 @@ describe("reserveCalendarCapUsage", () => {
     expect((await reservations(user)).open).toEqual([]);
   });
   test("an in-place reservation on the handler's transaction-bound db is rejected", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const inPlace = { capName: "in-place", amount: 1, actual: 1, outsideTransaction: false };
     expect((await reserveResponse(user, inPlace)).status).toBeGreaterThanOrEqual(400);
     expect(await counter(user, "in-place")).toBeUndefined();
@@ -412,14 +418,14 @@ describe("calendarCapReservationHandle across requests", () => {
       ],
     ],
   ])("%s", async (_name, reserved, steps) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const step = await openReservation(user, "handle", reserved);
     expect(await counter(user, "handle")).toBe(reserved);
     expect(await play(user, step, steps)).toEqual(steps);
   });
 
   test("consume after a TTL sweep books on top of the freed capacity", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const step = await openReservation(user, "ttl", 3);
     await stage.expireReservations(user, "ttl");
     await reserve(user, { capName: "ttl", limit: 10, amount: 1 });
@@ -430,7 +436,7 @@ describe("calendarCapReservationHandle across requests", () => {
 
   const ROUNDS = ["round-1", "round-2", "round-3", "round-4", "round-5"];
   test("parallel consume and settle on a swept reservation end at the settled amount", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     for (const capName of ROUNDS) {
       const step = await openReservation(user, capName, 5);
       advanceClock(AFTER_TTL);
@@ -443,7 +449,7 @@ describe("calendarCapReservationHandle across requests", () => {
     }
   });
   test("parallel consumes on a swept reservation both book their units", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     for (const capName of ROUNDS) {
       const step = await openReservation(user, capName, 5);
       advanceClock(AFTER_TTL);
@@ -470,13 +476,13 @@ describe("settle tombstone", () => {
     ["a release after a settle gives nothing back", 4, ["settle", "handle-release", "release"]],
     ["after a release only the first settle books", 2, ["release", "settle", "settle"]],
   ])("%s and leaves one settled row", async (_name, actual, steps) => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     expect((await lifecycle(user, 3, actual, steps)).status).toBe(200);
     expect(await counter(user, "tombstone")).toBe(actual);
     expect(await reservations(user)).toEqual({ open: [], settled: 1 });
   });
   test("settles of released reservations that lose the counter race still book", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     settleBarrier = createBarrier({ expected: 4 });
     const { statuses } = await burst(stack, 4, () =>
       lifecycle(user, 1, 1, ["release", "barrier", "settle", "settle"]),
@@ -486,7 +492,7 @@ describe("settle tombstone", () => {
     expect(await reservations(user)).toEqual({ open: [], settled: 4 });
   });
   test("the sweep deletes an expired tombstone without giving its amount back", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const tombstoneIds = async () =>
       (
         await selectMany<{ id: string }>(stack.db, capReservationsTable, {
@@ -510,14 +516,14 @@ describe("systemScope handlers", () => {
     outcomeOf(await stack.http.write("systemcap:write:storage", { amount }, user));
 
   test("the public API reserves and settles", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     const cap = { capName: "system", amount: 3, actual: 2 };
     await stack.http.writeOk("systemcap:write:reserve", cap, user);
     expect(await counter(user, "system")).toBe(2);
     expect((await reservations(user)).open).toEqual([]);
   });
   test("withCapEnforcement enforces, notifies and reserves", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     expect([await storage(user, 100), await storage(user, 1)]).toEqual(["200", "200"]);
     expect(softHits).toEqual([`${user.tenantId}:storage`]);
     expect(await counterRow(user, "storage")).toMatchObject({
@@ -526,7 +532,7 @@ describe("systemScope handlers", () => {
     });
   });
   test("an amount that would cross the hard cap leaves the counter untouched", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     expect(await storage(user, 100)).toBe("200");
     // The storage profile is hard at 105 for limit 100.
     expect(await storage(user, 6)).toBe("429 cap_exceeded");
@@ -535,7 +541,7 @@ describe("systemScope handlers", () => {
     expect(await counter(user, "storage")).toBe(105);
   });
   test("a context for another tenant stamps reservation and counter with that tenant", async () => {
-    const [caller, other] = [tenantAdmin(), tenantAdmin()];
+    const [caller, other] = [userOfNewTenant(), userOfNewTenant()];
     const { tenantId } = other;
     const payload = { otherTenantId: tenantId, capName: "stamped" };
     const stamped = async () => ({
@@ -551,7 +557,7 @@ describe("systemScope handlers", () => {
     expect(await stamped()).toMatchObject(onlyOther);
   });
   test("release and settle never touch another tenant's reservation row", async () => {
-    const [caller, owner, other] = [tenantAdmin(), tenantAdmin(), tenantAdmin()];
+    const [caller, owner, other] = [userOfNewTenant(), userOfNewTenant(), userOfNewTenant()];
     const row = { capName: "foreign", kind: "calendar" as const, amount: 4 };
     const { id } = await stage.insertReservation(owner, row, 30);
     // The owner's row holds the id, so the other tenant's tombstone cannot be created.
@@ -574,13 +580,13 @@ describe("job context", () => {
     await stack.drainJobs();
   }
   test("a job reserves and settles in place", async () => {
-    const user = tenantAdmin();
+    const user = userOfNewTenant();
     await runJob("jobcap:job:reserve-settle", user, { capName: "job", amount: 3, actual: 2 });
     expect(await counter(user, "job")).toBe(2);
     expect((await reservations(user)).open).toEqual([]);
   });
   test("a job context spread for another tenant's user books on that tenant", async () => {
-    const [user, other] = [tenantAdmin(), tenantAdmin()];
+    const [user, other] = [userOfNewTenant(), userOfNewTenant()];
     const payload = { otherTenantId: other.tenantId, capName: "metered" };
     await runJob("systemcap:job:meter-other", user, payload);
     expect(await counter(other, "metered")).toBe(5);
