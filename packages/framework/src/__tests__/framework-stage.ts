@@ -1,7 +1,20 @@
 import { afterEach } from "bun:test";
-import { outcomeOf } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { outcomeOf, testDatabaseUrl, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { SessionUser } from "../engine/types/index.ts";
+import type { RunSchemaCliOptions, SchemaCliOut } from "../schema-cli/shared.ts";
+import { runSchemaCli } from "../schema-cli.ts";
 import { TestUsers } from "../seeding/seed-users.ts";
 
 type Values = Record<string, unknown>;
@@ -109,4 +122,79 @@ export function liveStreams(stack: TestStack) {
 export async function deliverEvents({ eventDispatcher }: TestStack): Promise<void> {
   if (!eventDispatcher) throw new Error("the stack has no event consumers");
   while ((await eventDispatcher.runOnce()).processed > 0);
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** A table for kumiko/schema.ts: a uuid id plus text columns. */
+export function tableMeta(
+  tableName: string,
+  textColumns: readonly string[] = [],
+  options: Readonly<Record<string, unknown>> = { source: "unmanaged" },
+) {
+  const id = { name: "id", pgType: "uuid", notNull: true, primaryKey: true };
+  const columns = textColumns.map((name) => ({ name, pgType: "text", notNull: false }));
+  return { tableName, indexes: [], columns: [id, ...columns], ...options };
+}
+
+/** The content of a kumiko/schema.ts with these tables. */
+export const schemaFile = (...metas: readonly ReturnType<typeof tableMeta>[]): string =>
+  `export const ENTITY_METAS = ${JSON.stringify(metas)};\n`;
+
+/** Nothing listens on port 1; user and password are there to be missed in the output. */
+export const UNREACHABLE_DATABASE = "postgresql://nobody:nope@127.0.0.1:1/__kumiko_unreachable__";
+
+/** What an operator puts into DATABASE_URL to reach the database of a test. */
+export const databaseUrlOf = ({ dbName }: { readonly dbName: string }): string =>
+  testDatabaseUrl().replace(/\/[^/]+$/, `/${dbName}`);
+
+/** Runs a command under `env` and answers with its exit code and both output streams. */
+export async function commandResult(env: Env, command: (out: SchemaCliOut) => Promise<number>) {
+  const log: string[] = [];
+  const err: string[] = [];
+  const out: SchemaCliOut = { log: (line) => log.push(line), err: (line) => err.push(line) };
+  const code = await withEnv(env, () => command(out));
+  return { code, log: log.join("\n"), err: err.join("\n") };
+}
+
+/**
+ * App folders for the schema command, removed after each test. `files` are paths below kumiko/.
+ * The runtime caches an imported schema.ts per path: a changed schema needs a new app that takes
+ * over the `migrations()` of the old one.
+ */
+export function schemaApps(databaseUrl: () => string | undefined) {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+  return function newApp(files: Readonly<Record<string, string>>) {
+    const folder = mkdtempSync(join(tmpdir(), "kumiko-cli-"));
+    folders.push(folder);
+    const migrationsFolder = join(folder, "kumiko/migrations");
+    const app = {
+      write(file: string, content: string): void {
+        const path = join(folder, "kumiko", file);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content);
+      },
+      /** Path to content of everything in kumiko/migrations; null when there is no such folder. */
+      migrations(): Record<string, string> | null {
+        if (!existsSync(migrationsFolder)) return null;
+        const names = readdirSync(migrationsFolder).sort();
+        return Object.fromEntries(
+          names.map((name) => [
+            `migrations/${name}`,
+            readFileSync(join(migrationsFolder, name), "utf8"),
+          ]),
+        );
+      },
+      /** `kumiko schema <command>`, with DATABASE_URL as this suite sets it. */
+      run: (command: string, options?: RunSchemaCliOptions, env: Env = {}) =>
+        commandResult({ DATABASE_URL: databaseUrl(), ...env }, (out) =>
+          runSchemaCli(command.split(" ").filter(Boolean), folder, out, options),
+        ),
+    };
+    for (const [file, content] of Object.entries(files)) app.write(file, content);
+    return app;
+  };
 }
