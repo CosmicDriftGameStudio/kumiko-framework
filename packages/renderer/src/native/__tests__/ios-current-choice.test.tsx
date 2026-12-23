@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Platform } from "react-native";
 import { MultiSelectCount } from "../../components/multi-select-count.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
-import { NativeField } from "../field.tsx";
-import { Row } from "../home-parts.tsx";
-import { NativeMetric } from "../metric.tsx";
-import { NativeMetricBand } from "../metric-band.tsx";
-import { SystemControlsContext } from "../system-controls.ts";
+
+await import("../test-setup/react-native-web-alias.ts");
+const { Platform } = await import("react-native");
+const { NativeField } = await import("../field.tsx");
+const { Row } = await import("../home-parts.tsx");
+const { NativeMetric } = await import("../metric.tsx");
+const { NativeMetricBand } = await import("../metric-band.tsx");
+const { SystemControlsContext } = await import("../system-controls.ts");
 
 const originalOs = Platform.OS;
 beforeEach(() => {

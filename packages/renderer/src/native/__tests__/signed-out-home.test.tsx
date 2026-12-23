@@ -1,6 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ComponentProps, ReactNode } from "react";
-import { BackHandler, Dimensions, Platform, Pressable, Text } from "react-native";
 import {
   act,
   cleanup,
@@ -16,6 +15,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 mockNativeStack();
 await import("../test-setup/react-native-web-alias.ts");
+const { BackHandler, Dimensions, Platform, Pressable, Text } = await import("react-native");
 const { KumikoNativeRoot } = await import("../kumiko-native-root.tsx");
 const { settledEndReason } = await import("../kumiko-native-app.tsx");
 
