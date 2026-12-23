@@ -17,7 +17,7 @@ import {
   PrimitivesProvider,
   type TextProps,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { RelatedListSection } from "../related-list-section.tsx";
 
 const noop = () => {};
@@ -75,14 +75,12 @@ function renderEmpty(
       <DispatcherProvider dispatcher={dispatcher}>
         <PrimitivesProvider value={testPrimitives()}>
           <NavProvider
-            value={{
-              route: undefined,
+            value={createStubNav({
               navigate: noop,
               replace: noop,
               hrefFor: () => "#",
-              searchParams: {},
               setSearchParams: noop,
-            }}
+            })}
           >
             <RelatedListSection
               section={section}

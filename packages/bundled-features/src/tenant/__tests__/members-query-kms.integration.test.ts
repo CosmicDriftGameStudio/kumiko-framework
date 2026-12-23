@@ -42,7 +42,7 @@ function tenantAdmin(userId: string): SessionUser {
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [...identityFeatures()],
+  features: identityFeatures(),
 }));
 
 beforeEach(async () => {

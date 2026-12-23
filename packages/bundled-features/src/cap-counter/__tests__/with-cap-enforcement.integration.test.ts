@@ -10,12 +10,7 @@
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import {
-  asRawClient,
-  createTenantDb,
-  type DbConnection,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createEntityExecutor,
@@ -302,22 +297,18 @@ const newsletterFeature = defineFeature("newsletter", (r) => {
 // =============================================================================
 // Setup
 // =============================================================================
-
-let db: DbConnection;
-
 const stack = setupTestStackForSuite(() => ({
   features: [createCapCounterFeature(), newsletterFeature],
 }));
 
 beforeAll(async () => {
-  db = stack.db;
-  await asRawClient(db).unsafe(`
+  await asRawClient(stack.db).unsafe(`
     CREATE FUNCTION cap_commit_probe_reject_at_commit() RETURNS trigger AS $$
     BEGIN
       RAISE EXCEPTION 'rejected at commit';
     END;
     $$ LANGUAGE plpgsql`);
-  await asRawClient(db).unsafe(`
+  await asRawClient(stack.db).unsafe(`
     CREATE CONSTRAINT TRIGGER cap_commit_probe_commit_gate
     AFTER INSERT ON "${commitProbeTable.tableName}"
     DEFERRABLE INITIALLY DEFERRED
@@ -325,7 +316,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await resetTestTables(db, [capCounterTable, eventsTable]);
+  await resetTestTables(stack.db, [capCounterTable, eventsTable]);
 });
 
 function adminFor(tenantNumber: number) {

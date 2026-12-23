@@ -49,7 +49,6 @@ describe("validateBoot — handler field references meta", () => {
       r.queryHandler(
         stubQuery("find", {
           schema: z.object({ vehicleId: z.string().meta({ references: "vehicle" }) }),
-          access: OPEN_ACCESS,
           result: {},
         }),
       );

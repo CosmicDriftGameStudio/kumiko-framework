@@ -183,7 +183,7 @@ export async function createHelpdeskTestStack(
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
     trustedProxyHops: 1,
   });
-  if (stackOptions.tierEngine) await seedAuthMailTemplates(stack);
+  await seedAuthMailTemplates(stack);
   const buildStorageProvider = makeTenantStorageProviderResolver({
     registry: stack.registry,
     configResolver,

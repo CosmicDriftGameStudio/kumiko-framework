@@ -25,6 +25,7 @@ import {
   useDispatcher,
   usePrimitives,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
 import { ShellHeader } from "../layout/shell-header.tsx";
 import { BareFormProvider } from "../primitives/index.tsx";
@@ -232,14 +233,12 @@ describe("KumikoScreen / projectionDetail", () => {
     ): { navigated: NavTarget[]; searchParamUpdates: unknown[] } {
       const navigated: NavTarget[] = [];
       const searchParamUpdates: unknown[] = [];
-      const nav: NavApi = {
+      const nav = createStubNav({
         route: { screenId: "session-detail" },
         navigate: (target) => navigated.push(target),
-        replace: () => undefined,
-        hrefFor: () => "",
         searchParams,
         setSearchParams: (updates) => searchParamUpdates.push(updates),
-      };
+      });
       const withScreens: FeatureSchema = { ...backSchema, screens };
       render(
         <NavProvider value={nav}>
@@ -493,16 +492,11 @@ describe("KumikoScreen / projectionDetail relatedList section", () => {
   test("clicking a row with rowClick set navigates with the exact ObjectTarget", async () => {
     const { dispatcher } = makeRelatedListDispatcher([{ id: "pay-1", amount: "42" }]);
     let navigated: NavTarget | undefined;
-    const navApi: NavApi = {
-      route: undefined,
+    const navApi = createStubNav({
       navigate: (target) => {
         navigated = target;
       },
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    });
 
     render(
       <NavProvider value={navApi}>
@@ -544,16 +538,11 @@ describe("KumikoScreen / projectionDetail relatedList section", () => {
     };
     const { dispatcher } = makeRelatedListDispatcher([{ id: "pay-1", amount: "42" }]);
     let navigated: NavTarget | undefined;
-    const navApi: NavApi = {
-      route: undefined,
+    const navApi = createStubNav({
       navigate: (target) => {
         navigated = target;
       },
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    });
 
     render(
       <NavProvider value={navApi}>
@@ -735,14 +724,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
       }),
     });
     function navWithTab(tab: string | undefined): NavApi {
-      return {
-        route: undefined,
-        navigate: () => {},
-        replace: () => {},
-        hrefFor: () => "",
-        searchParams: tab !== undefined ? { tab } : {},
-        setSearchParams: () => {},
-      };
+      return createStubNav({ searchParams: tab !== undefined ? { tab } : {} });
     }
 
     const { unmount } = render(
@@ -810,14 +792,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
         data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
       }),
     });
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: { tab: "notes" },
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ searchParams: { tab: "notes" } });
 
     const { container } = render(
       <NavProvider value={nav}>
@@ -868,14 +843,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
       }),
     });
 
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav();
 
     const { container } = render(
       <NavProvider value={nav}>
@@ -927,14 +895,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
       return { isSuccess: true, data: { rows: [{ id: "pay-1", amount: "42" }], nextCursor: null } };
     };
     const dispatcher: Dispatcher = createMockDispatcher({ query });
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: { tab: "payments" },
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ searchParams: { tab: "payments" } });
 
     const { container } = render(
       <NavProvider value={nav}>
@@ -981,14 +942,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
         data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z" },
       }),
     });
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: { tab: "note" },
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ searchParams: { tab: "note" } });
 
     const { container } = render(
       <NavProvider value={nav}>
@@ -1033,14 +987,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
         data: { userId: "user-42", createdAt: "2026-07-01T00:00:00Z", openCount: 3 },
       }),
     });
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav();
 
     render(
       <NavProvider value={nav}>
@@ -1094,14 +1041,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
         return { isSuccess: true, data: { userId: "user-42" } };
       },
     });
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav();
 
     render(
       <NavProvider value={nav}>
@@ -1162,14 +1102,7 @@ describe("KumikoScreen / projectionDetail extension section", () => {
         return { isSuccess: true, data: { userId: "user-42" } };
       },
     });
-    const nav: NavApi = {
-      route: undefined,
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav();
     const tree = (entityId: string): ReactElement => (
       <NavProvider value={nav}>
         <DispatcherProvider dispatcher={dispatcher}>
@@ -1572,18 +1505,14 @@ describe("KumikoScreen / projectionDetail section actions", () => {
     });
     let navigated: NavTarget | undefined;
     let searchParams: Record<string, string | null> | undefined;
-    const nav: NavApi = {
-      route: undefined,
+    const nav = createStubNav({
       navigate: (target) => {
         navigated = target;
       },
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
       setSearchParams: (params) => {
         searchParams = params;
       },
-    };
+    });
 
     render(
       <NavProvider value={nav}>
@@ -1621,17 +1550,13 @@ const HubHeader = (): ReactNode => <div data-testid="hub-header">hub</div>;
 
 function StatefulTabNav({ children }: { readonly children: ReactNode }): ReactNode {
   const [tab, setTab] = useState<string | undefined>("overview");
-  const navApi: NavApi = {
-    route: undefined,
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
+  const navApi = createStubNav({
     searchParams: tab !== undefined ? { tab } : {},
     setSearchParams: (updates) => {
       const next = updates["tab"];
       setTab(next === null || next === undefined ? undefined : next);
     },
-  };
+  });
   return <NavProvider value={navApi}>{children}</NavProvider>;
 }
 
@@ -1731,14 +1656,7 @@ describe("KumikoScreen / projectionDetail header actions placement", () => {
       };
       renderWithSidebar(
         <NavProvider
-          value={{
-            route: { screenId: "session-detail", entityId: "sess-1" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          value={createStubNav({ route: { screenId: "session-detail", entityId: "sess-1" } })}
         >
           <DispatcherProvider dispatcher={dispatcher}>
             <ExtensionSectionsProvider value={{ HubHeader }}>
@@ -1806,14 +1724,7 @@ describe("KumikoScreen / projectionDetail header actions placement", () => {
     test("title and actions go to the shell header and the slot content renders unframed", async () => {
       renderWithSidebar(
         <NavProvider
-          value={{
-            route: { screenId: "session-detail", entityId: "sess-1" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          value={createStubNav({ route: { screenId: "session-detail", entityId: "sess-1" } })}
         >
           <DispatcherProvider dispatcher={dispatcher}>
             <ExtensionSectionsProvider value={{ HubHeader }}>
@@ -1940,14 +1851,7 @@ describe("KumikoScreen / projectionDetail header actions placement", () => {
       screens: [tabsScreen],
     };
     function navWithTab(tab: string | undefined): NavApi {
-      return {
-        route: undefined,
-        navigate: () => {},
-        replace: () => {},
-        hrefFor: () => "",
-        searchParams: tab !== undefined ? { tab } : {},
-        setSearchParams: () => {},
-      };
+      return createStubNav({ searchParams: tab !== undefined ? { tab } : {} });
     }
 
     const { unmount } = render(

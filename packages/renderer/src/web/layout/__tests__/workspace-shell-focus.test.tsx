@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { type FeatureSchema, type NavApi, NavProvider } from "../../../index.ts";
+import { type FeatureSchema, NavProvider } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import { fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
 import { useShellFocusMode } from "../shell-focus.tsx";
 import { SidebarBrand } from "../sidebar-brand.tsx";
@@ -89,14 +90,7 @@ describe("WorkspaceShell focus mode", () => {
   });
 
   test("focusRailNavQns finds entries nested in a group, in list order, and only the nested tile is active", () => {
-    const nav: NavApi = {
-      route: { screenId: "units" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ route: { screenId: "units" } });
     render(
       <NavProvider value={nav}>
         <WorkspaceShell
@@ -115,14 +109,7 @@ describe("WorkspaceShell focus mode", () => {
   });
 
   test("More stays plain when a shown nested tile holds the active screen of an unlisted group", () => {
-    const nav: NavApi = {
-      route: { screenId: "units" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ route: { screenId: "units" } });
     render(
       <NavProvider value={nav}>
         <WorkspaceShell
@@ -162,14 +149,7 @@ describe("WorkspaceShell focus mode", () => {
         { id: "depots", label: "Depots", screen: "depots", parent: "stock", order: 20 },
       ],
     } as FeatureSchema;
-    const nav: NavApi = {
-      route: { screenId: "depots" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const nav = createStubNav({ route: { screenId: "depots" } });
     render(
       <NavProvider value={nav}>
         <WorkspaceShell

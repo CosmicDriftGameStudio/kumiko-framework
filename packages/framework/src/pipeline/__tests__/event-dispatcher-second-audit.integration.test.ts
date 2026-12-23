@@ -21,11 +21,7 @@ import {
   waitFor,
   withEnv,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore, setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { asRawClient, selectMany, updateMany } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
 import { append, runSeedWritesAt, SEED_MODE_ENV } from "../../event-store/index.ts";
@@ -188,8 +184,6 @@ describe("Second audit — LISTEN gauge", () => {
       observability: recordingProvider,
     });
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
-
       await recStack.eventDispatcher?.start();
       try {
         // Filter for gauge.set events on the LISTEN metric. Expect the
@@ -236,7 +230,6 @@ describe("Second audit — LISTEN gauge", () => {
     });
     const raw = asRawClient(recStack.db);
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
       await recStack.eventDispatcher?.start();
       try {
         // undefined_table (42P01): the pre-check fails, the LISTEN connection is untouched.
@@ -287,8 +280,6 @@ describe("Second audit — LISTEN gauge", () => {
       observability: recordingProvider,
     });
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
-
       await recStack.eventDispatcher?.start();
       try {
         const connectsWithValue1 = (): number =>

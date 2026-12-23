@@ -18,7 +18,6 @@ import {
   InMemoryKmsAdapter,
   PII_ERASED_SENTINEL,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createAnonymousUser,
@@ -38,8 +37,6 @@ import {
   userContentEntryEntity,
 } from "../user-content-table.ts";
 import { collectionHandlerName, collectionQueryName } from "../web/qualified-names.ts";
-
-let db: DbConnection;
 
 // Same tenant, same role, different people — the pair the user level is about.
 const agentA = createTestUser({ id: 11, roles: ["Agent"] });
@@ -92,11 +89,6 @@ const signature = (title: string, content: string) => ({
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
-
-beforeAll(() => {
-  db = stack.db;
-});
-
 describe("ownership 'user' :: every user keeps their own", () => {
   test("two agents hold the same slug side by side", async () => {
     const a = await stack.http.writeOk<{ isNew: boolean }>(
@@ -116,7 +108,7 @@ describe("ownership 'user' :: every user keeps their own", () => {
     expect(a.isNew).toBe(true);
     expect(b.isNew).toBe(true);
 
-    const rows = await selectMany<UserContentEntryRow>(db, userContentEntriesTable, {
+    const rows = await selectMany<UserContentEntryRow>(stack.db, userContentEntriesTable, {
       tenantId: agentA.tenantId,
       slug: "standard",
     });
@@ -249,7 +241,7 @@ describe("system level :: cross-tenant override", () => {
       sysAdmin,
     );
 
-    const rows = await selectMany<UserContentEntryRow>(db, userContentEntriesTable, {
+    const rows = await selectMany<UserContentEntryRow>(stack.db, userContentEntriesTable, {
       tenantId: otherTenantId,
       slug: "standard",
     });
@@ -341,7 +333,7 @@ describe("GDPR :: the owner column is what makes erasure possible", () => {
   });
 
   test("every user-owned row names its owner", async () => {
-    const rows = await selectMany<UserContentEntryRow>(db, userContentEntriesTable, {});
+    const rows = await selectMany<UserContentEntryRow>(stack.db, userContentEntriesTable, {});
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
       expect(typeof row.ownerId).toBe("string");
@@ -370,7 +362,7 @@ describe("with a PII key service :: the owner reads their entry back as plaintex
   });
 
   test("the stored title, folder and content hold ciphertext", async () => {
-    const rows = await selectMany<UserContentEntryRow>(db, userContentEntriesTable, {
+    const rows = await selectMany<UserContentEntryRow>(stack.db, userContentEntriesTable, {
       ownerId: agentA.id,
       slug: "encrypted",
     });

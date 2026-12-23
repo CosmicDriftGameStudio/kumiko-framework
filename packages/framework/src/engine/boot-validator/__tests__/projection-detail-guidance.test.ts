@@ -28,9 +28,7 @@ function detailFeature(screen: Record<string, unknown>, outputFields = ALL_FIELD
       access: OPEN_TO_ALL,
       outputSchema: z.object(Object.fromEntries(outputFields.map((f) => [f, z.string()]))),
     });
-    r.writeHandler(
-      stubWrite("archive", { schema: z.object({ id: z.string() }), access: OPEN_TO_ALL }),
-    );
+    r.writeHandler(stubWrite("archive", { schema: z.object({ id: z.string() }) }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",
@@ -93,7 +91,7 @@ describe("projectionDetail record guidance blocks", () => {
 
   test("rowClick on a steps action is screen/header-action-row-click", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler(stubQuery("order:detail", { access: OPEN_TO_ALL, result: {} }));
+      r.queryHandler(stubQuery("order:detail", { result: {} }));
       r.screen({ id: "order-edit", type: "custom", renderer: { react: "stub" } });
       r.screen({
         id: "order-detail",

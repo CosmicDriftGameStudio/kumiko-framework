@@ -13,12 +13,19 @@
 // browser navigation) build their own wrapper; see nav.test.tsx.
 
 import { afterEach, beforeEach } from "bun:test";
-import type { EntityDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { EntityDefinition, ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { render as _render, type RenderOptions, type RenderResult } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import {
+  AppFeaturesProvider,
   createStaticLocaleResolver,
+  DispatcherProvider,
   type DraftStorage,
+  ExtensionSectionsProvider,
+  type ExtensionSectionsProviderProps,
+  type FeatureSchema,
+  KumikoScreen,
+  type KumikoScreenProps,
   kumikoDefaultTranslations,
   type LiveEventSubscriber,
   LiveEventsProvider,
@@ -27,9 +34,11 @@ import {
   NavProvider,
   PrimitivesProvider,
   TokensProvider,
+  type TranslationsByLocale,
 } from "../../index.ts";
 import {
   createMockDispatcher,
+  createStubNav,
   type MockDispatcher,
   type MockDispatcherOptions,
 } from "../../testing.ts";
@@ -132,6 +141,74 @@ export function renderWithPrimitivesOverride(
     );
   }
   return _render(ui, { wrapper: Wrapper, ...options });
+}
+
+export type MountScreenOptions = Omit<KumikoScreenProps, "schema" | "qn"> & {
+  /** Answer of every query; `query` in `server` takes precedence. */
+  readonly data?: unknown;
+  readonly server?: MockDispatcherOptions;
+  readonly nav?: Partial<NavApi>;
+  /** The rest of the feature schema: entities, further screens, translations. */
+  readonly feature?: Partial<FeatureSchema>;
+  readonly extensions?: ExtensionSectionsProviderProps["value"];
+  /** What the app knows of its features, default: only this one. `[]` is a mount outside an app. */
+  readonly appFeatures?: readonly FeatureSchema[];
+  readonly translations?: TranslationsByLocale;
+};
+
+/** Mounts one screen of feature `app` with its server, navigation and extension sections. */
+export function mountScreen(definition: ScreenDefinition, options: MountScreenOptions = {}) {
+  const {
+    data = { rows: [], nextCursor: null },
+    server,
+    nav,
+    feature,
+    extensions,
+    appFeatures,
+    translations,
+    ...props
+  } = options;
+  const dispatcher = createMockDispatcher({
+    query: async () => ({ isSuccess: true, data }),
+    ...server,
+  });
+  const schema: FeatureSchema = {
+    featureName: "app",
+    entities: {},
+    ...feature,
+    screens: [definition, ...(feature?.screens ?? [])],
+  };
+  const tree = (overrides: Partial<KumikoScreenProps> = {}): ReactElement => (
+    <AppFeaturesProvider features={appFeatures ?? [schema]}>
+      <NavProvider value={nav === undefined ? stubNav : createStubNav(nav)}>
+        <DispatcherProvider dispatcher={dispatcher}>
+          <ExtensionSectionsProvider value={extensions ?? {}}>
+            <KumikoScreen
+              schema={schema}
+              qn={`${schema.featureName}:screen:${definition.id}`}
+              {...props}
+              {...overrides}
+            />
+          </ExtensionSectionsProvider>
+        </DispatcherProvider>
+      </NavProvider>
+    </AppFeaturesProvider>
+  );
+  const bundles = [
+    ...(translations === undefined ? [] : [translations]),
+    kumikoDefaultTranslations,
+  ];
+  const localized = (overrides?: Partial<KumikoScreenProps>) => (
+    <LocaleProvider resolver={stubResolver} fallbackBundles={bundles}>
+      {tree(overrides)}
+    </LocaleProvider>
+  );
+  const view = render(localized());
+  return {
+    ...view,
+    dispatcher,
+    update: (overrides: Partial<KumikoScreenProps>) => view.rerender(localized(overrides)),
+  };
 }
 
 // ---------------------------------------------------------------------------

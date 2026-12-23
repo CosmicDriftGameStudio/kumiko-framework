@@ -3,6 +3,7 @@ import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { registerUnsavedInputSource, setLeaveConfirmer } from "../../leave-guard.ts";
+import { createStubNav } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import type { NavApi, NavTarget } from "../nav.tsx";
 import {
@@ -28,14 +29,12 @@ function fakeNav(searchParams: Readonly<Record<string, string>> = {}): {
     "screenId" in target
       ? `/${[target.screenId, target.entityId].filter((s) => s !== undefined).join("/")}`
       : `/vehicle-detail/${target.id}`;
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => navigateCalls.push(target),
-    replace: () => {},
     hrefFor,
     searchParams,
     setSearchParams: (updates) => setSearchParamsCalls.push(updates),
-  };
+  });
   return { nav, navigateCalls, setSearchParamsCalls };
 }
 

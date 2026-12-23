@@ -7,6 +7,7 @@ import {
   requestTabSwitch,
   setLeaveConfirmer,
 } from "../../leave-guard.ts";
+import { createStubNav } from "../../testing.ts";
 import type { NavApi, NavTarget } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 import {
@@ -21,14 +22,7 @@ const host: ReturnHost = { screenId: "letter-send", entityId: "lease-1" };
 const editor = { screenId: "draft-editor", entityId: "draft-1" };
 
 function fakeNav(searchParams: Readonly<Record<string, string>> = {}): NavApi {
-  return {
-    route: undefined,
-    navigate: (_target: NavTarget) => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams,
-    setSearchParams: () => {},
-  };
+  return createStubNav({ navigate: (_target: NavTarget) => {}, searchParams });
 }
 
 function EditorScreen(): ReactNode {

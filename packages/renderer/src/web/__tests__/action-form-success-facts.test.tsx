@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const RUN: ActionFormScreenDefinition = {
@@ -45,14 +46,7 @@ describe("actionForm successFacts", () => {
         dispatcher={dispatcherReturning({ charged: 12, failed: ["Lease A", { label: "Lease B" }] })}
       >
         <NavProvider
-          value={{
-            route: { screenId: "demo:screen:run" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "#",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          value={createStubNav({ route: { screenId: "demo:screen:run" }, hrefFor: () => "#" })}
         >
           <KumikoScreen
             schema={SCHEMA}

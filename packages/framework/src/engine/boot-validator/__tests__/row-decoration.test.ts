@@ -108,9 +108,7 @@ describe("entityList rowDecoration", () => {
     defineFeature("shop", (r) => {
       r.entity(textEntity("product", ["name"]));
       decorationQuery(r, { outputFields: ["id", "stage", "tone"] });
-      r.writeHandler(
-        stubWrite("close", { schema: z.object({ id: z.string() }), access: OPEN_TO_ALL }),
-      );
+      r.writeHandler(stubWrite("close", { schema: z.object({ id: z.string() }) }));
       r.screen({
         id: "product-list",
         type: "entityList",

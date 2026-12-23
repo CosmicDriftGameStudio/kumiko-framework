@@ -11,10 +11,10 @@ import {
   AppFeaturesProvider,
   DispatcherProvider,
   type FeatureSchema,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   act,
   cleanup,
@@ -390,16 +390,11 @@ function inNativeDetail(
   withHeader = true,
   resolver = createStaticLocaleResolver(),
 ): ReactElement {
-  const nav: NavApi = {
-    route: undefined,
+  const nav = createStubNav({
     navigate: (target) => {
       calls.navigations.push(target);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   return (
     <LocaleProvider resolver={resolver}>
       <AppFeaturesProvider features={[schema]}>

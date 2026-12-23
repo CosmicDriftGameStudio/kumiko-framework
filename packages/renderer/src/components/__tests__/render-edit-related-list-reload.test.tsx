@@ -10,12 +10,12 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { act, fireEvent, render, screen as rtlScreen, waitFor } from "@testing-library/react";
 import { type ComponentType, type ReactNode, useState } from "react";
-import { type NavApi, NavProvider } from "../../app/nav.tsx";
+import { NavProvider } from "../../app/nav.tsx";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type DataTableProps, type InputProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { RenderEdit } from "../render-edit.tsx";
 
 const noop = (): ReactNode => null;
@@ -67,14 +67,7 @@ const textInput = (props: InputProps): ReactNode =>
     />
   ) : null;
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "#",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav({ hrefFor: () => "#" });
 
 const screen: EntityEditScreenDefinition = {
   id: "widget-edit",

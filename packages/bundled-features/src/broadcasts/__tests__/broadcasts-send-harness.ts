@@ -14,11 +14,7 @@ import {
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time/tz-context";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  type unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
@@ -106,10 +102,7 @@ export function resetSendState(): void {
 export type SendStack = { readonly stack: TestStack; readonly service: () => DeliveryService };
 
 export async function setupSendStack(
-  extra: {
-    readonly features?: readonly FeatureDefinition[];
-    readonly tables?: Parameters<typeof unsafePushTables>[1];
-  } = {},
+  extra: { readonly features?: readonly FeatureDefinition[] } = {},
 ): Promise<SendStack> {
   let deliveryService: DeliveryService | undefined;
   const stack = await setupTestStack({

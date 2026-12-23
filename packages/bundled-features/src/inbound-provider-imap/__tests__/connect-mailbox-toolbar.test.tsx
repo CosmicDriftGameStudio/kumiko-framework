@@ -28,6 +28,7 @@ import {
   type DispatcherError,
   type DispatcherStatus,
 } from "@cosmicdrift/kumiko-renderer/headless";
+import { createStubNav } from "@cosmicdrift/kumiko-renderer/testing";
 import { defaultPrimitives, defaultTokens } from "@cosmicdrift/kumiko-renderer/web";
 import { render, screen } from "@testing-library/react";
 import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
@@ -92,16 +93,7 @@ function renderList(withImap: boolean, qn = MAIL_ACCOUNT_LIST_SCREEN_QN, roles =
         <PrimitivesProvider value={defaultPrimitives}>
           <LiveEventsProvider value={stubLiveEvents}>
             <DispatcherProvider dispatcher={emptyListDispatcher}>
-              <NavProvider
-                value={{
-                  route: { screenId: qn },
-                  navigate: () => {},
-                  replace: () => {},
-                  hrefFor: () => "#",
-                  searchParams: {},
-                  setSearchParams: () => {},
-                }}
-              >
+              <NavProvider value={createStubNav({ route: { screenId: qn }, hrefFor: () => "#" })}>
                 <AppFeaturesProvider features={features}>
                   <UserRolesProvider roles={roles}>
                     <KumikoScreen schema={foundation} qn={qn} />

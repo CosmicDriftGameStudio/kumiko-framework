@@ -33,6 +33,7 @@ import {
   LocaleProvider,
   NavProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { NavProvidersProvider } from "../app/nav-providers-context.tsx";
 import { NavTree } from "../layout/nav-tree.tsx";
 import { ShellNavStyleProvider } from "../layout/shell-style.tsx";
@@ -516,14 +517,7 @@ describe("NavTree navBadges (Runtime-Badge-Slot)", () => {
 // (same resolution shell-breadcrumb.ts uses) when the routed screen has no
 // node of its own in the tree.
 function navWithRoute(screenId: string): NavApi {
-  return {
-    route: { screenId },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  return createStubNav({ route: { screenId } });
 }
 
 function twoContainerSchema(): FeatureSchema {

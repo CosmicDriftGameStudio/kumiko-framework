@@ -5,7 +5,7 @@
 // serves the public legal pages.
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import { type DbConnection, fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { createAnonymousUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
@@ -18,8 +18,6 @@ import {
   TemplateResolverHandlers,
   TemplateResolverQueries,
 } from "../web/qualified-names.ts";
-
-let db: DbConnection;
 
 const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"] });
 const plainUser = createTestUser({ id: 3 });
@@ -58,11 +56,9 @@ const feature = createTemplateResolverFeature({
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeAll(async () => {
-  db = stack.db;
-
   // A text-block and a snippet on the same tenant with the same slug — proves
   // the collection selects the row rather than decorating the payload.
-  await seedTextBlock(db, {
+  await seedTextBlock(stack.db, {
     tenantId: agent.tenantId,
     slug: "welcome",
     locale: "de",
@@ -214,7 +210,7 @@ describe("collection isolation :: same slug, different collection", () => {
       agent,
     );
 
-    const row = await fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
       tenantId: agent.tenantId,
       slug: "invoice",
       kind: "document-pdf",

@@ -18,13 +18,12 @@
 // unit tests (verify-webhook.test.ts), but only this test proves the
 // wiring from the factory to the foundation DB row.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createBillingFoundationFeature,
   createSubscriptionWebhookRoute,
   subscriptionAggregateId,
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
@@ -113,9 +112,6 @@ const PRICE_TO_CONFIG = {
 // =============================================================================
 // Setup
 // =============================================================================
-
-let db: DbConnection;
-
 const stack = setupTestStackForSuite(() => {
   // Real factory with an injection port. This exercises factory logic
   // (drift validation, plugin registration) through the test path.
@@ -132,11 +128,6 @@ const stack = setupTestStackForSuite(() => {
     extraRoutes: [createSubscriptionWebhookRoute()],
   };
 });
-
-beforeAll(() => {
-  db = stack.db;
-});
-
 beforeEach(() => {
   mockState.payments.clear();
   mockState.subscriptionsByCustomer.clear();
@@ -176,7 +167,7 @@ function buildMockSubscription(
 }
 
 async function stateEventsOf(tenantId: string) {
-  const events = await loadAggregate(db, subscriptionAggregateId(tenantId), tenantId);
+  const events = await loadAggregate(stack.db, subscriptionAggregateId(tenantId), tenantId);
   return events.filter((event) => event.type !== CHECKOUT_OPENED_EVENT_QN);
 }
 

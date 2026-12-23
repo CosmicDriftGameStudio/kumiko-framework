@@ -37,7 +37,6 @@ function featureWith(rowFields: readonly string[], edit: Record<string, unknown>
     r.writeHandler(
       stubWrite("item:set-status", {
         schema: z.object({ id: z.string(), value: z.string() }),
-        access: OPEN_TO_ALL,
       }),
     );
     r.screen({

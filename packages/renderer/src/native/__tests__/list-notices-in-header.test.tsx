@@ -14,10 +14,10 @@ import {
   DispatcherProvider,
   type FeatureSchema,
   kumikoDefaultTranslations,
-  type NavApi,
   NavProvider,
   PrimitivesProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import {
   cleanup,
   createMockDispatcher,
@@ -87,14 +87,7 @@ const answered: QueryResult<unknown> = {
   data: { rows, nextCursor: null, total: 1 },
 };
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 type Network = { answer: QueryResult<unknown>; readonly dispatcher: Dispatcher };
 

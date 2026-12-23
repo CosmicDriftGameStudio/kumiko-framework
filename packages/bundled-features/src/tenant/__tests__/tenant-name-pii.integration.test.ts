@@ -56,7 +56,7 @@ async function eventNames(tenantId: string): Promise<unknown[]> {
 }
 
 const stack = setupTestStackForSuite(() => ({
-  features: [...identityFeatures()],
+  features: identityFeatures(),
 }));
 
 beforeEach(async () => {

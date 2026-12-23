@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import type { Dispatcher } from "../../headless/index.ts";
 import type { NavTarget } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { PageHeaderSlotProvider, usePageHeaderSlot } from "../layout/page-header-slot.tsx";
 import {
   createMockDispatcher,
@@ -100,14 +101,10 @@ function renderEditScreen(
   render(
     <DispatcherProvider dispatcher={options.dispatcher ?? recordDispatcher()}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "shop:screen:product-edit", entityId: "42" },
           navigate: (target) => navigated.push(target),
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         {options.withHeaderMenu ? (
           <PageHeaderSlotProvider>

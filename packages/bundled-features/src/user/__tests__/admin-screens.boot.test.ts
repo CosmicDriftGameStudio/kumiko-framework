@@ -17,7 +17,7 @@ import { createUserFeature } from "../feature.ts";
 // saves via "<f>:write:<entity>:{create,update}".
 
 describe("user + tenant SystemAdmin admin screens", () => {
-  const features = [...identityFeatures()];
+  const features = identityFeatures();
 
   test("the assembled feature set boot-validates", () => {
     expect(() => validateBoot(features)).not.toThrow();

@@ -7,6 +7,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { fireEvent } from "@testing-library/react";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const importForm: ActionFormScreenDefinition = {
@@ -27,16 +28,7 @@ const importForm: ActionFormScreenDefinition = {
 function renderForm(): void {
   render(
     <DispatcherProvider dispatcher={createMockDispatcher({})}>
-      <NavProvider
-        value={{
-          route: { screenId: "crm:screen:import" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
-      >
+      <NavProvider value={createStubNav({ route: { screenId: "crm:screen:import" } })}>
         <KumikoScreen
           schema={{ featureName: "crm", entities: {}, screens: [importForm] }}
           qn="crm:screen:import"
@@ -136,16 +128,7 @@ describe("actionForm text field with fileInput and load", () => {
           },
         })}
       >
-        <NavProvider
-          value={{
-            route: { screenId: "crm:screen:import" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "crm:screen:import" } })}>
           <KumikoScreen
             schema={{ featureName: "crm", entities: {}, screens: [importWithLoad] }}
             qn="crm:screen:import"

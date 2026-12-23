@@ -1,7 +1,6 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -53,8 +52,6 @@ import { runNextDestructionStage, runTenantDestructionSweep } from "../run-tenan
 const REQUEST = TenantLifecycleHandlers.requestDestruction;
 const CANCEL = TenantLifecycleHandlers.cancelDestruction;
 const SET_PROFILE = "compliance-profiles:write:set-profile";
-
-let db: DbConnection;
 const tenantAdmin = TestUsers.admin;
 
 const stack = setupTestStackForSuite(() => {
@@ -77,18 +74,13 @@ const stack = setupTestStackForSuite(() => {
     } as import("@cosmicdrift/kumiko-framework/api").AuthRoutesConfig,
   };
 });
-
-beforeAll(() => {
-  db = stack.db;
-});
-
 beforeEach(async () => {
   stack.events.reset();
   // resetTestTables wipes rows via raw SQL, not through the write handlers
   // that invalidate the lifecycle-gate cache — clear it too, or a later test
   // reusing tenantAdmin.tenantId reads an earlier test's cached status.
   resetTenantLifecycleGateCacheForTests();
-  await resetTestTables(db, [
+  await resetTestTables(stack.db, [
     tenantTable,
     tenantComplianceProfileTable,
     userSessionTable,
@@ -116,7 +108,7 @@ describe("tenant-lifecycle :: request / cancel / 410 gate", () => {
     expect(result.status).toBe("destroyRequested");
     expect(result.gracePeriodEnd).toBeTruthy();
 
-    const rows = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+    const rows = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
     expect(rows[0]?.["status"]).toBe("destroyRequested");
   });
 
@@ -200,12 +192,12 @@ describe("tenant-lifecycle :: gate cache is bounded", () => {
     const batchSize = 100;
     for (let start = 0; start < unknownIdCount; start += batchSize) {
       const batch = Array.from({ length: batchSize }, () => crypto.randomUUID() as TenantId);
-      const gates = await Promise.all(batch.map((id) => resolveTenantLifecycleGate(db, id)));
+      const gates = await Promise.all(batch.map((id) => resolveTenantLifecycleGate(stack.db, id)));
       expect(gates.every((gate) => gate === null)).toBe(true);
     }
     expect(tenantLifecycleGateCacheSizeForTests()).toBeLessThanOrEqual(GATE_CACHE_MAX_ENTRIES);
 
-    const gate = await resolveTenantLifecycleGate(db, tenantAdmin.tenantId);
+    const gate = await resolveTenantLifecycleGate(stack.db, tenantAdmin.tenantId);
     expect(gate?.status).toBe("active");
   });
 });
@@ -316,7 +308,7 @@ describe("tenant-lifecycle :: batch cancel exemption", () => {
     expect(body.isSuccess).toBe(true);
     expect(body.results[0]?.isSuccess).toBe(true);
 
-    const rows = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+    const rows = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
     expect(rows[0]?.["status"]).toBe("active");
   });
 
@@ -334,7 +326,7 @@ describe("tenant-lifecycle :: batch cancel exemption", () => {
 
     // Neither command ran — the tenant is still destroyRequested, not
     // cancelled back to active.
-    const rows = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+    const rows = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
     expect(rows[0]?.["status"]).toBe("destroyRequested");
   });
 });
@@ -342,7 +334,7 @@ describe("tenant-lifecycle :: batch cancel exemption", () => {
 describe("tenant-lifecycle :: full sweep pipeline", () => {
   test("runTenantDestructionSweep drives destroyRequested -> destroyed, memberships forgotten", async () => {
     await seedTenant();
-    const membership = await seedTenantMembership(db, {
+    const membership = await seedTenantMembership(stack.db, {
       userId: TestUsers.user.id,
       tenantId: tenantAdmin.tenantId,
       roles: ["User"],
@@ -358,14 +350,14 @@ describe("tenant-lifecycle :: full sweep pipeline", () => {
     let status = "";
     for (let i = 0; i < 20; i++) {
       await runTenantDestructionSweep({ db: stack.db, registry: stack.registry, now: farFuture });
-      const rows = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+      const rows = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
       status = String(rows[0]?.["status"]);
       if (status === "destroyed" || status === "destroyFailed") break;
     }
 
     expect(status).toBe("destroyed");
 
-    const memberships = await selectMany(db, tenantMembershipsTable, {
+    const memberships = await selectMany(stack.db, tenantMembershipsTable, {
       tenantId: tenantAdmin.tenantId,
     });
     expect(memberships).toHaveLength(0);
@@ -373,7 +365,7 @@ describe("tenant-lifecycle :: full sweep pipeline", () => {
     // Discriminates the fix from a raw deleteMany bypass — both empty the
     // projection table, but only forget() through the executor leaves an
     // event on the membership's own aggregate stream (rebuild-safe erasure).
-    const membershipEvents = await loadAggregate(db, membership.id, tenantAdmin.tenantId);
+    const membershipEvents = await loadAggregate(stack.db, membership.id, tenantAdmin.tenantId);
     expect(membershipEvents.some((e) => e.type === "tenant-membership.forgotten")).toBe(true);
 
     // Gate resolves the fresh status too — proves the cache was invalidated
@@ -422,21 +414,21 @@ describe("tenant-lifecycle :: sweep waits for the gate to settle", () => {
 
     const justAfterGrace = graceEnd.add({ seconds: 1 });
     const early = await runTenantDestructionSweep({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: justAfterGrace,
     });
     expect(early.triggered).toBe(0);
-    const stillRequested = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+    const stillRequested = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
     expect(stillRequested[0]?.["status"]).toBe("destroyRequested");
 
     const settled = await runTenantDestructionSweep({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: graceEnd.add({ milliseconds: TEARDOWN_GATE_SETTLE_MS }),
     });
     expect(settled.triggered).toBe(1);
-    const destroying = await selectMany(db, tenantTable, { id: tenantAdmin.tenantId });
+    const destroying = await selectMany(stack.db, tenantTable, { id: tenantAdmin.tenantId });
     expect(destroying[0]?.["status"]).toBe("destroying");
   });
 });

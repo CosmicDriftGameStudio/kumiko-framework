@@ -45,7 +45,7 @@ function gatedFeature(
       access: OPEN,
       outputSchema: z.object({ enabled: z.boolean() }),
     });
-    r.queryHandler(stubQuery("items:list", { access: OPEN }));
+    r.queryHandler(stubQuery("items:list"));
     r.screen({
       id: "upgrade",
       type: "projectionList",

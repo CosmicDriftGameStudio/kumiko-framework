@@ -3,6 +3,7 @@ import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/u
 import userEvent from "@testing-library/user-event";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const UPLOAD = {
@@ -37,14 +38,11 @@ function renderUpload(
   return render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "demo:screen:upload" },
           navigate,
-          replace: () => {},
           hrefFor: () => "#",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={{ ...SCHEMA, screens: [screenDefinition, ...SCHEMA.screens.slice(1)] }}

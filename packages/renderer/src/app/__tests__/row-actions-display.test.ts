@@ -1,17 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { RowAction } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { Dispatcher } from "../../headless/index.ts";
-import type { NavApi } from "../nav.tsx";
+import { createStubNav } from "../../testing.ts";
 import { buildRecordActions } from "../row-actions.ts";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 // build only reads the dispatcher inside onPress, so an empty stand-in keeps the writeHandler action alive.
 const idleDispatcher = {} as Dispatcher;

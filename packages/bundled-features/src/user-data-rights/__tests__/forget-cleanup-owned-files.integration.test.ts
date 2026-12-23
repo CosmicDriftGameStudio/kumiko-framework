@@ -2,7 +2,7 @@
 // the fileRef hook only sees files the forgotten user uploaded (insertedById).
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type DbConnection, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
   createFileField,
@@ -60,7 +60,6 @@ function uuid(suffix: number): string {
   return `bbbbbbbb-bbbb-4bbb-8bbb-${suffix.toString(16).padStart(12, "0")}`;
 }
 
-let db: DbConnection;
 let provider: InMemoryFileProvider;
 let seed: ForgetSeeders;
 let failDeletes = false;
@@ -83,15 +82,14 @@ const stack = setupTestStackForSuite(() => {
 });
 
 beforeAll(async () => {
-  db = stack.db;
-  seed = createForgetSeeders(db, provider);
-  await unsafeCreateEntityTable(db, tenantMembershipEntity);
+  seed = createForgetSeeders(stack.db, provider);
+  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
 });
 
 beforeEach(async () => {
   provider.clear();
   failDeletes = false;
-  await resetTestTables(db, [
+  await resetTestTables(stack.db, [
     userTable,
     "read_tenant_memberships",
     fileRefsTable,
@@ -135,7 +133,7 @@ async function seedOwnedDoc(
     FOREIGN_UPLOADER,
   );
   const [ref] = await selectMany<{ storageKey: string; entityId: string | null }>(
-    db,
+    stack.db,
     fileRefsTable,
     { id: fileRefId },
   );
@@ -144,7 +142,7 @@ async function seedOwnedDoc(
 }
 
 async function fileRefExists(id: string): Promise<boolean> {
-  return (await selectMany(db, fileRefsTable, { id })).length > 0;
+  return (await selectMany(stack.db, fileRefsTable, { id })).length > 0;
 }
 
 describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
@@ -156,7 +154,7 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
     const { fileRefId: otherRef, key: otherKey } = await seedOwnedDoc(FOREIGN_OWNER_ID);
 
     const result = await runForgetCleanup({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: nowInstant(),
       buildStorageProvider,
@@ -177,7 +175,7 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
     failDeletes = true;
 
     const failed = await runForgetCleanup({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: nowInstant(),
       buildStorageProvider,
@@ -188,7 +186,7 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
 
     failDeletes = false;
     const retried = await runForgetCleanup({
-      db,
+      db: stack.db,
       registry: stack.registry,
       now: nowInstant(),
       buildStorageProvider,
@@ -204,7 +202,11 @@ describe("runForgetCleanup :: userOwned files uploaded by someone else", () => {
     await seed.seedMembership(userId, TENANT);
     const { fileRefId, key } = await seedOwnedDoc(userId);
 
-    const result = await runForgetCleanup({ db, registry: stack.registry, now: nowInstant() });
+    const result = await runForgetCleanup({
+      db: stack.db,
+      registry: stack.registry,
+      now: nowInstant(),
+    });
 
     expect(result.processedUserIds).toContain(userId);
     expect(await provider.exists(key)).toBe(true);

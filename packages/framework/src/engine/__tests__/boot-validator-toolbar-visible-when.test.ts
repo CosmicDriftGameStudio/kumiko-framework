@@ -6,8 +6,6 @@ import { createEntity, createTextField } from "../factories.ts";
 import type { DashboardPanelVisibility } from "../types/screen.ts";
 import { stubQuery, stubWrite } from "./boot-fixtures.ts";
 
-const OPEN_ACCESS = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
 const itemEntity = createEntity({
   name: "item",
   table: "toolbar_gate_items",
@@ -28,15 +26,14 @@ function listFeature(
 ) {
   return defineFeature("shop", (r) => {
     r.entity(itemEntity);
-    r.queryHandler(stubQuery("item:rows", { access: OPEN_ACCESS }));
+    r.queryHandler(stubQuery("item:rows"));
     r.queryHandler(
       stubQuery("item:gate", {
         schema: gateSchema,
-        access: OPEN_ACCESS,
         result: { canCreate: true },
       }),
     );
-    r.writeHandler(stubWrite("item:sync", { access: OPEN_ACCESS }));
+    r.writeHandler(stubWrite("item:sync"));
     const toolbarActions = [
       {
         kind: "writeHandler" as const,

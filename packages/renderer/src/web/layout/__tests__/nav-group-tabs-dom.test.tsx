@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { reparentAppSchemaNavs } from "../../../app/filter-app-schema-navs.ts";
 import { type AppSchema, type FeatureSchema, type NavApi, NavProvider } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import { render, screen } from "../../__tests__/test-utils.tsx";
 import { NavGroupTabs } from "../nav-group-tabs.tsx";
 
@@ -35,17 +36,13 @@ function Harness({
   readonly navigated: unknown[];
 }): ReactNode {
   const [route, setRoute] = useState<NavApi["route"]>({ screenId });
-  const nav: NavApi = {
+  const nav = createStubNav({
     route,
     navigate: (target) => {
       navigated.push(target);
       if ("screenId" in target) setRoute({ screenId: target.screenId });
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   return (
     <NavProvider value={nav}>
       <NavGroupTabs schema={app} />

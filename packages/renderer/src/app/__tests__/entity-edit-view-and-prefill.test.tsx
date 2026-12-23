@@ -21,7 +21,7 @@ import {
   type InputProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -197,16 +197,7 @@ function mount(opts: {
         }}
       >
         <DispatcherProvider dispatcher={stubDispatcher(opts.record ?? {})}>
-          <NavProvider
-            value={{
-              route: { screenId: "demo:protocol-edit" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
+          <NavProvider value={createStubNav({ route: { screenId: "demo:protocol-edit" } })}>
             <PrimitivesProvider value={testPrimitives}>
               <KumikoScreen
                 schema={buildSchema(opts.readOnly, opts.lockedWhen)}

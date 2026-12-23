@@ -47,12 +47,8 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       access: OPEN_TO_ALL,
       outputSchema: zipOutput,
     });
-    r.writeHandler(
-      stubWrite("item:archive", { schema: z.object({ id: z.string() }), access: OPEN_TO_ALL }),
-    );
-    r.writeHandler(
-      stubWrite("item:rename", { schema: z.object({ name: z.string() }), access: OPEN_TO_ALL }),
-    );
+    r.writeHandler(stubWrite("item:archive", { schema: z.object({ id: z.string() }) }));
+    r.writeHandler(stubWrite("item:rename", { schema: z.object({ name: z.string() }) }));
     const idsSchemas = {
       "bulk-rename": z.array(z.string()).max(MAX_BULK_SELECTION),
       "bulk-unbounded": z.array(z.string()),
@@ -69,14 +65,12 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       r.writeHandler(
         stubWrite(`item:${name}`, {
           schema: z.object({ ids, name: z.string() }),
-          access: OPEN_TO_ALL,
         }),
       );
     }
     r.writeHandler(
       stubWrite("item:bulk-missing-ids", {
         schema: z.object({ name: z.string() }),
-        access: OPEN_TO_ALL,
       }),
     );
     const bounded = z.array(z.string()).max(MAX_BULK_SELECTION);
@@ -97,7 +91,7 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       }),
     };
     for (const [name, schema] of Object.entries(pipedSchemas)) {
-      r.writeHandler(stubWrite(`item:${name}`, { schema, access: OPEN_TO_ALL }));
+      r.writeHandler(stubWrite(`item:${name}`, { schema }));
     }
     const unionSchemas = {
       "bulk-union-unbounded": z.union([
@@ -115,7 +109,7 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       "bulk-union-non-object": z.union([z.object({ ids: bounded, name: z.string() }), z.string()]),
     };
     for (const [name, schema] of Object.entries(unionSchemas)) {
-      r.writeHandler(stubWrite(`item:${name}`, { schema, access: OPEN_TO_ALL }));
+      r.writeHandler(stubWrite(`item:${name}`, { schema }));
     }
     const idsScreenNames = [
       ...Object.keys(idsSchemas),

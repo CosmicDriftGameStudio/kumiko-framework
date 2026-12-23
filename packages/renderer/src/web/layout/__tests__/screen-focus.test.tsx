@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import type { FeatureSchema, NavApi } from "../../../index.ts";
+import type { FeatureSchema } from "../../../index.ts";
 import { NavProvider } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import {
   atViewportWidth,
   fireEvent,
@@ -39,14 +40,11 @@ const schema = {
 } as FeatureSchema;
 
 const navigate = mock((_target: unknown) => {});
-const nav: NavApi = {
+const nav = createStubNav({
   route: { screenId: "client-detail", entityId: "c1" },
   navigate,
-  replace: () => {},
   hrefFor: () => "#",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+});
 
 function Harness({ screenDef }: { readonly screenDef: ScreenDefinition }): ReactNode {
   return (

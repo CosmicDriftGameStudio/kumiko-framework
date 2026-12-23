@@ -75,7 +75,7 @@ describe("user:list with the tenant feature", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({
-      features: [...identityFeatures()],
+      features: identityFeatures(),
     });
   });
 
@@ -107,7 +107,7 @@ describe("user:list tenants column under an active PII KMS", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({
-      features: [...identityFeatures()],
+      features: identityFeatures(),
     });
     configurePiiSubjectKms(new InMemoryKmsAdapter());
   });

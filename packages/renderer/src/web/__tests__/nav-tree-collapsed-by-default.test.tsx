@@ -4,19 +4,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { useLayoutEffect } from "react";
 import type { FeatureSchema, NavApi } from "../../index.ts";
 import { NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { clearNavCollapseState } from "../layout/nav-collapse-state.ts";
 import { NavTree } from "../layout/nav-tree.tsx";
 import { fireEvent, renderWithSidebar as render, screen } from "./test-utils.tsx";
 
 function navWithRoute(screenId: string): NavApi {
-  return {
-    route: { screenId },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  return createStubNav({ route: { screenId } });
 }
 
 const schema: FeatureSchema = {

@@ -115,7 +115,6 @@ describe("validateBoot — conditionalOptions outside entity fields", () => {
       r.writeHandler(
         stubWrite("restock", {
           schema: { _type: "stub" } as never,
-          access: { openToAll: { reason: "test handler" } },
         }),
       );
       r.screen({

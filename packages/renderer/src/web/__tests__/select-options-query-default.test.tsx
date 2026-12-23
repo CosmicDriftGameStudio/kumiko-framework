@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import type { Dispatcher } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
 import { hasUnsavedInput } from "../../leave-guard.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const OPTIONS_QUERY = "catalog:query:model-options";
@@ -63,14 +64,7 @@ function renderForm(searchParams: Record<string, string>) {
   render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
-          route: { screenId: "catalog:screen:pick-model" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams,
-          setSearchParams: () => {},
-        }}
+        value={createStubNav({ route: { screenId: "catalog:screen:pick-model" }, searchParams })}
       >
         <KumikoScreen
           schema={{ featureName: "catalog", entities: {}, screens: [modelForm] }}

@@ -1,6 +1,5 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { access } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
@@ -18,8 +17,6 @@ import { tenantMembershipEntity } from "../membership-table.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
 // --- Setup ---
-
-let db: DbConnection;
 let resolver: ConfigResolver;
 
 const systemAdmin = TestUsers.systemAdmin;
@@ -38,11 +35,6 @@ const stack = setupTestStackForSuite(() => {
     extraContext: { configResolver: resolver, configEncryption: encryption },
   };
 });
-
-beforeAll(() => {
-  db = stack.db;
-});
-
 // --- Scenario 1: SystemAdmin erstellt Tenant ---
 
 describe("scenario 1: tenant.create", () => {
@@ -230,7 +222,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       systemAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:smtp-host")).toBe("smtp.acme.com");
   });
@@ -256,7 +248,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       systemAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:smtp-pass")).toBe("super-secret-pw");
 
@@ -275,7 +267,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:max-users")).toBe(50);
   });
@@ -309,7 +301,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:company-name")).toBe("ACME GmbH");
   });
@@ -325,7 +317,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:locale")).toBe("fr");
 
@@ -343,7 +335,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:timezone")).toBe("Europe/Berlin");
   });
@@ -354,7 +346,7 @@ describe("scenario 6: config integration with tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("tenant:config:price-model")).toBe("basic");
 

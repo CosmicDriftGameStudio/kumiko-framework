@@ -1,17 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { RelatedListToolbarAction } from "@cosmicdrift/kumiko-framework/ui-types";
-import { createMockDispatcher } from "../../testing.ts";
-import type { NavApi } from "../nav.tsx";
+import { createMockDispatcher, createStubNav } from "../../testing.ts";
 import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 // Only built, never triggered: the stub just has to exist so writeHandler actions are not skipped.
 const noopDispatcher = createMockDispatcher({

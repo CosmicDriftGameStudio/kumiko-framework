@@ -12,7 +12,7 @@ import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { readDocumentFormat, readTenantName } from "../document-kit";
 
 const stack = setupTestStackForSuite(() => ({
-  features: [...identityFeatures()],
+  features: identityFeatures(),
 }));
 
 describe("readTenantName without managed-pages", () => {

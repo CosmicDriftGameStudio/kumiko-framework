@@ -26,11 +26,10 @@ import {
   type FormProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 const noop = (): ReactNode => null;
@@ -116,14 +115,7 @@ function renderScreen(opts: {
   readonly record?: Readonly<Record<string, unknown>> | null;
 }): ReturnType<typeof render> {
   const schema: FeatureSchema = { featureName: "app", entities: {}, screens: [opts.screen] };
-  const navApi: NavApi = {
-    route: { screenId: "app:screen:profile" },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ route: { screenId: "app:screen:profile" } });
   return render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "de-DE" })}

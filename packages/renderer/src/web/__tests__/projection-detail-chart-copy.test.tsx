@@ -6,19 +6,13 @@ import type {
   ProjectionDetailScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { FeatureSchema, NavApi } from "../../index.ts";
+import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { day1, dayPoints, windowEndMs } from "./_dashboard-test-helpers.tsx";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
-const navApi: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const navApi = createStubNav();
 
 const written: string[] = [];
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");

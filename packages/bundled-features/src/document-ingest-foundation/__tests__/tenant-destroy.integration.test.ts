@@ -1,14 +1,13 @@
 // Drives the real tenant-lifecycle destruction sweep: a direct hook call with a raw DbRunner
 // hides the TenantDb shape the "app-data" stage actually passes.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   decryptPiiValueForSubject,
   InMemoryKmsAdapter,
   PII_ERASED_SENTINEL,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   asRawClient,
   createEventStoreExecutor,
@@ -41,23 +40,15 @@ const SET_PROFILE = "compliance-profiles:write:set-profile";
 const documentExtractCrud = createEventStoreExecutor(documentExtractsTable, documentExtractEntity, {
   entityName: "document-extract",
 });
-
-let db: DbConnection;
-
 const tenantA = TestUsers.admin;
 const tenantB = TestUsers.otherTenant;
 
 const stack = setupTestStackForSuite(() => ({
   features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
 }));
-
-beforeAll(() => {
-  db = stack.db;
-});
-
 beforeEach(async () => {
   stack.events.reset();
-  await resetTestTables(db, [tenantTable, tenantComplianceProfileTable]);
+  await resetTestTables(stack.db, [tenantTable, tenantComplianceProfileTable]);
   await withEsMaintenance(stack.db, (tx) =>
     asRawClient(tx).unsafe(
       `TRUNCATE kumiko_events, read_document_extracts RESTART IDENTITY CASCADE`,
@@ -76,7 +67,7 @@ async function seedTenant(user: typeof tenantA): Promise<void> {
 
 async function seedDocumentExtract(tenantId: TenantId, fileRefId: string): Promise<string> {
   const user = createSystemUser(tenantId);
-  const tdb = createTenantDb({ db, tenantId });
+  const tdb = createTenantDb({ db: stack.db, tenantId });
   const result = await documentExtractCrud.create(
     {
       fileRefId,
@@ -104,14 +95,14 @@ describe("document-ingest-foundation :: tenant destruction", () => {
 
       await seedDestroyingTenant(stack, tenantA.tenantId);
 
-      const finalStatus = await driveDestructionToCompletion(stack, db, tenantA.tenantId);
+      const finalStatus = await driveDestructionToCompletion(stack, stack.db, tenantA.tenantId);
       expect(finalStatus).toBe("destroyed");
 
       const decryptCreatedPages = async (aggregateId: string): Promise<string> => {
         const events = await selectMany<{
           type: string;
           payload: Record<string, unknown> | null;
-        }>(db, eventsTable, { aggregateId });
+        }>(stack.db, eventsTable, { aggregateId });
         const created = events.find((event) => event.type === "document-extract.created");
         return decryptPiiValueForSubject(
           kms,
@@ -123,15 +114,19 @@ describe("document-ingest-foundation :: tenant destruction", () => {
       expect(await decryptCreatedPages(idA)).toBe(PII_ERASED_SENTINEL);
       expect(await decryptCreatedPages(idB)).not.toBe(PII_ERASED_SENTINEL);
 
-      const rowsA = await selectMany(db, documentExtractsTable, { tenantId: tenantA.tenantId });
+      const rowsA = await selectMany(stack.db, documentExtractsTable, {
+        tenantId: tenantA.tenantId,
+      });
       expect(rowsA).toHaveLength(0);
 
-      const rowsB = await selectMany(db, documentExtractsTable, { tenantId: tenantB.tenantId });
+      const rowsB = await selectMany(stack.db, documentExtractsTable, {
+        tenantId: tenantB.tenantId,
+      });
       expect(rowsB).toHaveLength(1);
 
       // Proves this went through the executor (rebuild-safe forget), not a raw
       // deleteMany — the forgotten row's aggregate carries a `.forgotten` event.
-      const events = await loadAggregate(db, idA, tenantA.tenantId);
+      const events = await loadAggregate(stack.db, idA, tenantA.tenantId);
       expect(events.some((e) => e.type === "document-extract.forgotten")).toBe(true);
     } finally {
       resetPiiSubjectKmsForTests();

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
 const PERSON_ID = "11111111-1111-4111-8111-111111111111";
@@ -34,14 +35,10 @@ describe("actionForm read-only reference field", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "auth:screen:reset" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
             searchParams: { userId: PERSON_ID },
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <KumikoScreen
             schema={{ featureName: "auth", entities: {}, screens: [resetForm] }}

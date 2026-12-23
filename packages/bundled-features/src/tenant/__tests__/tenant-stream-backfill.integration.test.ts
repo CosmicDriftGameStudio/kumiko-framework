@@ -59,7 +59,7 @@ let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [...identityFeatures()],
+    features: identityFeatures(),
     searchConfig: {
       tenantId: SYSTEM_TENANT_ID,
       searchableFields: ["name"],
