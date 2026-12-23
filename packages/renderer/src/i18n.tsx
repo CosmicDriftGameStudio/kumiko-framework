@@ -43,13 +43,19 @@ export type TranslationsByKey = Readonly<
   Record<string, Readonly<Record<string, TranslationValue>>>
 >;
 
-/** Pivot key-first server translations to locale-first client bundles. */
-export function translationsByLocaleFromKeys(source: TranslationsByKey): TranslationsByLocale {
+/** Pivot key-first server translations to locale-first client bundles; for a key in several
+ *  sources the last one wins. Pass all sources at once: merging them one by one copies the whole
+ *  dictionary per source, which held up every page load of a large app. */
+export function translationsByLocaleFromKeys(
+  ...sources: readonly TranslationsByKey[]
+): TranslationsByLocale {
   const out: Record<string, Record<string, TranslationValue>> = {};
-  for (const [key, byLocale] of Object.entries(source)) {
-    for (const [locale, value] of Object.entries(byLocale)) {
-      out[locale] ??= {};
-      out[locale][key] = value;
+  for (const source of sources) {
+    for (const [key, byLocale] of Object.entries(source)) {
+      for (const [locale, value] of Object.entries(byLocale)) {
+        out[locale] ??= {};
+        out[locale][key] = value;
+      }
     }
   }
   return out;

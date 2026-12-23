@@ -61,7 +61,6 @@ import {
   type LiveEventSubscriber,
   LiveEventsProvider,
   LocaleProvider,
-  mergeTranslations,
   type NavApi,
   NavProvider,
   navigateWithReturnTo,
@@ -75,7 +74,6 @@ import {
   SessionEndedSignalProvider,
   TimelineBodyProvider,
   TokensProvider,
-  type TranslationsByLocale,
   toAppSchema,
   translationsByLocaleFromKeys,
   useBasePath,
@@ -282,10 +280,10 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
   //      fallback.
   // biome-ignore lint/correctness/useExhaustiveDependencies: props.clientFeatures is stable for the app instance's lifetime (built once in createKumikoApp)
   const { fallbackBundles, navMaps } = useMemo(() => {
-    const schemaTranslations = (app?.features ?? EMPTY_FEATURES).reduce<TranslationsByLocale>(
-      (acc, f) =>
-        f.translations ? mergeTranslations(acc, translationsByLocaleFromKeys(f.translations)) : acc,
-      {},
+    const schemaTranslations = translationsByLocaleFromKeys(
+      ...(app?.features ?? EMPTY_FEATURES).flatMap((f) =>
+        f.translations !== undefined ? [f.translations] : [],
+      ),
     );
     const bundles = [
       ...props.clientFeatures.flatMap((f) =>
