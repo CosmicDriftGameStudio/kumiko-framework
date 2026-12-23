@@ -5,21 +5,27 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import * as z from "zod";
+import type { RenderEditProps } from "../../components/render-edit.tsx";
 import type { Dispatcher, FormSnapshot, SubmitResult } from "../../headless/index.ts";
 import {
   createStaticLocaleResolver,
   DispatcherProvider,
   DraftStorageProvider,
-  ExtensionSectionsProvider,
   LocaleProvider,
   RenderEdit,
   type RenderEditChangeState,
   type RenderEditControls,
 } from "../../index.ts";
 import {
+  type EditViewOptions,
+  editScreen,
+  editView,
+  fieldInput,
   makeDispatcher,
-  makeScreen,
+  okWrite,
   orderEntity,
+  submitButton,
+  submitForm,
   type TestValues,
 } from "./_render-edit-helpers.tsx";
 import {
@@ -33,86 +39,61 @@ import {
   within,
 } from "./test-utils.tsx";
 
+type Layout = EntityEditScreenDefinition["layout"];
+
+function renderEdit(
+  overrides: Partial<RenderEditProps<TestValues>> = {},
+  options: EditViewOptions = {},
+) {
+  const initial = { title: "Acme", count: 1, isUrgent: false };
+  return render(editView({ initial, ...overrides }, options));
+}
+
+const section = (title: string, ...fields: string[]) => ({
+  title,
+  columns: 1 as const,
+  fields: fields.map((field) => ({ field })),
+});
+const oneSection: Layout = { sections: [section("Basics", "title")] };
+const wizardLayout: Layout = {
+  mode: "wizard",
+  sections: [section("Basics", "title"), section("Details", "count")],
+};
+
+const switchOf = (field: string) =>
+  screen.getByTestId(`field-${field}`).querySelector('[role="switch"]');
+const hiddenAncestor = (field: string) => screen.getByTestId(`field-${field}`).closest("[hidden]");
+const precedes = (first: HTMLElement, second: HTMLElement) =>
+  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
 describe("RenderEdit locked state", () => {
   test("disabled renders every field inactive and the submit button inactive", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-          disabled
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ disabled: true });
 
-    const titleInput = screen.getByTestId("field-title").querySelector("input");
-    expect((titleInput as HTMLInputElement).disabled).toBe(true);
-    const countInput = screen.getByTestId("field-count").querySelector("input");
-    expect((countInput as HTMLInputElement).disabled).toBe(true);
-    const urgentSwitch = screen.getByTestId("field-isUrgent").querySelector('[role="switch"]');
-    expect((urgentSwitch as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(true);
+    expect(fieldInput("title").disabled).toBe(true);
+    expect(fieldInput("count").disabled).toBe(true);
+    expect((switchOf("isUrgent") as HTMLButtonElement).disabled).toBe(true);
+    expect(submitButton().disabled).toBe(true);
   });
 
-  test("disabled blocks the write even on a direct form submit (Enter key), not just via the button", async () => {
-    const write = mock(async () => ({ isSuccess: true, data: { id: "1" } }) as never);
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher(write)}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-          disabled
-        />
-      </DispatcherProvider>,
-    );
+  test("disabled blocks the write even on a direct form submit (Enter key)", async () => {
+    const write = okWrite();
+    renderEdit({ disabled: true }, { dispatcher: makeDispatcher(write) });
 
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(write).not.toHaveBeenCalled();
   });
 
   test("without disabled, fields and submit stay active (existing behaviour unchanged)", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit();
 
-    const titleInput = screen.getByTestId("field-title").querySelector("input");
-    expect((titleInput as HTMLInputElement).disabled).toBe(false);
+    expect(fieldInput("title").disabled).toBe(false);
   });
 
   test("disabled prevents the Delete button from invoking onDelete", async () => {
     const onDelete = mock(async () => {});
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-          onDelete={onDelete}
-          disabled
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ onDelete, disabled: true });
 
     const deleteButton = screen.getByTestId("render-edit-delete") as HTMLButtonElement;
     expect(deleteButton.disabled).toBe(true);
@@ -122,57 +103,31 @@ describe("RenderEdit locked state", () => {
   });
 
   test("Delete is in the secondary group, Submit in the primary group", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-          onDelete={async () => {}}
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ onDelete: async () => {} });
 
     const deleteButton = screen.getByTestId("render-edit-delete");
-    const submitButton = screen.getByTestId("render-edit-submit");
     expect(deleteButton.closest('[data-testid$="-actions-secondary"]')).not.toBeNull();
-    expect(submitButton.closest('[data-testid$="-actions-secondary"]')).toBeNull();
+    expect(submitButton().closest('[data-testid$="-actions-secondary"]')).toBeNull();
   });
 
   test("disabled prevents picking a draft candidate from adopting it", async () => {
-    const screenDef: EntityEditScreenDefinition = {
-      id: "orders:screen:order-wizard-locked-draftpicker",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        draft: true,
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-    };
-    const candidates = [
-      {
-        id: `${screenDef.id}:new:draft-1`,
-        draftKey: `${screenDef.id}:new:draft-1`,
-        stepIndex: 0,
-        savedAt: "2026-01-01T00:00:00Z",
-      },
-      {
-        id: `${screenDef.id}:new:draft-2`,
-        draftKey: `${screenDef.id}:new:draft-2`,
-        stepIndex: 0,
-        savedAt: "2026-01-02T00:00:00Z",
-      },
+    const screenDef = editScreen("order-wizard-locked-draftpicker", {
+      ...wizardLayout,
+      draft: true,
+    });
+    const candidate = (name: string, savedAt: string) => ({
+      id: `${screenDef.id}:new:${name}`,
+      draftKey: `${screenDef.id}:new:${name}`,
+      stepIndex: 0,
+      savedAt,
+    });
+    const drafts = [
+      candidate("draft-1", "2026-01-01T00:00:00Z"),
+      candidate("draft-2", "2026-01-02T00:00:00Z"),
     ];
     const dispatcher = createMockDispatcher({
       query: (async (type: string) => {
-        if (type === "form-draft:query:list")
-          return { isSuccess: true, data: { drafts: candidates } };
+        if (type === "form-draft:query:list") return { isSuccess: true, data: { drafts } };
         return { isSuccess: true, data: {} };
       }) as Dispatcher["query"],
       write: (async () => ({ isSuccess: true, data: { id: "1" } })) as Dispatcher["write"],
@@ -194,91 +149,75 @@ describe("RenderEdit locked state", () => {
     );
 
     await waitFor(() => screen.getByTestId("render-edit-draft-picker"));
-    const pickSecond = screen.getByTestId(`render-edit-draft-pick-${screenDef.id}:new:draft-2`);
-    fireEvent.click(pickSecond);
+    fireEvent.click(screen.getByTestId(`render-edit-draft-pick-${screenDef.id}:new:draft-2`));
 
     screen.getByTestId("render-edit-draft-picker");
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    expect(titleInput.value).toBe("");
+    expect(fieldInput("title").value).toBe("");
   });
 });
 
+const submitted: SubmitResult<unknown> = {
+  validationBlocked: false,
+  isSuccess: true,
+  data: { id: "42" },
+};
+
+function controlsProbe() {
+  let controls: RenderEditControls<TestValues> | undefined;
+  return {
+    onControlsReady: (ready: RenderEditControls<TestValues>) => {
+      controls = ready;
+    },
+    submit: () => controls?.submit(),
+  };
+}
+
+/** A customSubmit that stays in flight until `resolve` is called. */
+function pendingSubmit() {
+  let resolveSubmit: (() => void) | undefined;
+  const customSubmit = mock(
+    (_snapshot: FormSnapshot<TestValues>): Promise<SubmitResult<unknown>> =>
+      new Promise((resolve) => {
+        resolveSubmit = () => resolve(submitted);
+      }),
+  );
+  return { customSubmit, resolve: () => resolveSubmit?.() };
+}
+
+const resolvedSubmit = () =>
+  mock((_snapshot: FormSnapshot<TestValues>) => Promise.resolve(submitted));
+
 describe("RenderEdit hideActions (host-driven action bar)", () => {
   test("hideActions renders the fields but drops RenderEdit's own action bar", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-          hideActions
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ hideActions: true });
 
     expect(screen.getByTestId("field-title").querySelector("input")).toBeTruthy();
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
   });
 
   test("without hideActions, the submit button stays (existing behaviour unchanged)", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit();
 
     screen.getByTestId("render-edit-submit");
   });
 
-  test("controls.submit() writes an unchanged, pre-filled form through customSubmit — the built-in button (disabled while unchanged) cannot do this", async () => {
-    const customSubmit = mock(
-      async (_snapshot: FormSnapshot<TestValues>): Promise<SubmitResult<unknown>> => ({
-        validationBlocked: false,
-        isSuccess: true,
-        data: { id: "42" },
-      }),
-    );
+  test("controls.submit() writes an unchanged, pre-filled form through customSubmit", async () => {
+    const customSubmit = resolvedSubmit();
     const onSubmit = mock((_result: SubmitResult<unknown>) => {});
-    let controls: RenderEditControls<TestValues> | undefined;
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          customSubmit={customSubmit}
-          onSubmit={onSubmit}
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
+    const probe = controlsProbe();
+    renderEdit({ customSubmit, onSubmit, onControlsReady: probe.onControlsReady });
 
-    // Nothing was ever edited — the built-in save button proves it by
-    // staying disabled. controls.submit() has no such guard and must
-    // still write, which is exactly the point of this test.
-    expect((screen.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(true);
+    // Unlike the built-in button, which stays disabled while unchanged, controls.submit()
+    // has no such guard and must still write.
+    expect(submitButton().disabled).toBe(true);
 
     await act(async () => {
-      await controls?.submit();
+      await probe.submit();
     });
 
     expect(customSubmit).toHaveBeenCalledTimes(1);
-    expect(customSubmit.mock.calls[0]?.[0]?.values).toEqual({
-      title: "Acme",
-      count: 1,
-      isUrgent: false,
-    });
+    const values = { title: "Acme", count: 1, isUrgent: false };
+    expect(customSubmit.mock.calls[0]?.[0]?.values).toEqual(values);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toEqual({
       validationBlocked: false,
@@ -289,92 +228,52 @@ describe("RenderEdit hideActions (host-driven action bar)", () => {
 
   test("onChange's submitting is false on mount", () => {
     const seen: RenderEditChangeState<TestValues>[] = [];
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          writeCommand="order:create"
-          onChange={(state) => seen.push(state)}
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ onChange: (state) => seen.push(state) });
 
     expect(seen.at(-1)?.submitting).toBe(false);
   });
 
-  test("onChange's submitting is true while a customSubmit is in flight and false again after", async () => {
-    let resolveSubmit: (() => void) | undefined;
-    const customSubmit = mock(
-      (_snapshot: FormSnapshot<TestValues>): Promise<SubmitResult<unknown>> =>
-        new Promise((resolve) => {
-          resolveSubmit = () =>
-            resolve({ validationBlocked: false, isSuccess: true, data: { id: "42" } });
-        }),
-    );
+  test("onChange's submitting is true while a customSubmit is in flight, then false", async () => {
+    const { customSubmit, resolve } = pendingSubmit();
     const seen: RenderEditChangeState<TestValues>[] = [];
-    let controls: RenderEditControls<TestValues> | undefined;
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          customSubmit={customSubmit}
-          onChange={(state) => seen.push(state)}
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
+    const probe = controlsProbe();
+    renderEdit({
+      customSubmit,
+      onChange: (state) => seen.push(state),
+      onControlsReady: probe.onControlsReady,
+    });
 
     expect(seen.at(-1)?.submitting).toBe(false);
 
     let submitPromise: Promise<void> | undefined;
     act(() => {
-      submitPromise = controls?.submit();
+      submitPromise = probe.submit();
     });
 
     expect(seen.at(-1)?.submitting).toBe(true);
 
     await act(async () => {
-      resolveSubmit?.();
+      resolve();
       await submitPromise;
     });
 
     expect(seen.at(-1)?.submitting).toBe(false);
   });
 
-  test("a validation-blocked customSubmit settles in one batch and never emits submitting: true", () => {
-    const customSubmit = mock(
-      (_snapshot: FormSnapshot<TestValues>): Promise<SubmitResult<unknown>> =>
-        Promise.resolve({ validationBlocked: false, isSuccess: true, data: { id: "42" } }),
-    );
+  test("a validation-blocked customSubmit never emits submitting: true", () => {
+    const customSubmit = resolvedSubmit();
     const seen: RenderEditChangeState<TestValues>[] = [];
-    let controls: RenderEditControls<TestValues> | undefined;
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 1, isUrgent: false }}
-          schema={z.object({ title: z.string().min(1), count: z.number(), isUrgent: z.boolean() })}
-          customSubmit={customSubmit}
-          onChange={(state) => seen.push(state)}
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
+    const probe = controlsProbe();
+    renderEdit({
+      initial: { title: "", count: 1, isUrgent: false },
+      schema: z.object({ title: z.string().min(1), count: z.number(), isUrgent: z.boolean() }),
+      customSubmit,
+      onChange: (state) => seen.push(state),
+      onControlsReady: probe.onControlsReady,
+    });
 
     act(() => {
-      void controls?.submit();
+      void probe.submit();
     });
 
     expect(seen.some((state) => state.submitting)).toBe(false);
@@ -382,39 +281,19 @@ describe("RenderEdit hideActions (host-driven action bar)", () => {
   });
 
   test("a second submit while a customSubmit is in flight is ignored", async () => {
-    let resolveSubmit: (() => void) | undefined;
-    const customSubmit = mock(
-      (_snapshot: FormSnapshot<TestValues>): Promise<SubmitResult<unknown>> =>
-        new Promise((resolve) => {
-          resolveSubmit = () =>
-            resolve({ validationBlocked: false, isSuccess: true, data: { id: "42" } });
-        }),
-    );
-    let controls: RenderEditControls<TestValues> | undefined;
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          customSubmit={customSubmit}
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
+    const { customSubmit, resolve } = pendingSubmit();
+    const probe = controlsProbe();
+    renderEdit({ customSubmit, onControlsReady: probe.onControlsReady });
 
     let firstSubmit: Promise<void> | undefined;
     let secondSubmit: Promise<void> | undefined;
     act(() => {
-      firstSubmit = controls?.submit();
-      secondSubmit = controls?.submit();
+      firstSubmit = probe.submit();
+      secondSubmit = probe.submit();
     });
 
     await act(async () => {
-      resolveSubmit?.();
+      resolve();
       await Promise.all([firstSubmit, secondSubmit]);
     });
 
@@ -430,162 +309,82 @@ describe("RenderEdit fields filter", () => {
       notes: { type: "text" },
     },
   } as unknown as EntityDefinition;
+  const twoSections = editScreen("order-edit-filter", {
+    sections: [
+      { title: "Basics", columns: 1, fields: ["title"] },
+      { title: "Extra", columns: 2, fields: ["count", "notes"] },
+    ],
+  });
+  const titleAndNotes = z.object({ title: z.string().min(1), notes: z.string().min(1) });
 
-  function makeTwoSectionScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-edit-filter",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        sections: [
-          { title: "Basics", columns: 1, fields: ["title"] },
-          { title: "Extra", columns: 2, fields: ["count", "notes"] },
-        ],
+  function renderFiltered(fields: string[], title: string, write = okWrite()) {
+    renderEdit(
+      {
+        screen: twoSections,
+        entity: filterEntity,
+        initial: { title, count: 0, notes: "" },
+        fields,
+        ...(title !== "" && { schema: titleAndNotes }),
       },
-    };
+      { dispatcher: makeDispatcher(write) },
+    );
+    return write;
   }
 
-  type FilterValues = { title: string; count?: number; notes?: string };
-
   test("fields prop renders only the listed fields; others are absent from the DOM", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<FilterValues>
-          screen={makeTwoSectionScreen()}
-          entity={filterEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0, notes: "" }}
-          writeCommand="order:create"
-          fields={["title"]}
-        />
-      </DispatcherProvider>,
-    );
+    renderFiltered(["title"], "");
 
     screen.getByTestId("field-title");
     expect(screen.queryByTestId("field-count")).toBeNull();
     expect(screen.queryByTestId("field-notes")).toBeNull();
   });
 
-  test("a section with no fields left after filtering renders no section container at all", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<FilterValues>
-          screen={makeTwoSectionScreen()}
-          entity={filterEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0, notes: "" }}
-          writeCommand="order:create"
-          fields={["title"]}
-        />
-      </DispatcherProvider>,
-    );
+  test("a section with no fields left after filtering renders no section container", () => {
+    renderFiltered(["title"], "");
 
     screen.getByTestId("section-Basics");
     expect(screen.queryByTestId("section-Extra")).toBeNull();
   });
 
   test("a schema-required field outside `fields` does not block submit", async () => {
-    const write = mock(async () => ({ isSuccess: true, data: { id: "1" } }) as never);
-    const schema = z.object({
-      title: z.string().min(1),
-      notes: z.string().min(1),
-    });
+    const write = renderFiltered(["title"], "Acme");
 
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher(write)}>
-        <RenderEdit<FilterValues>
-          screen={makeTwoSectionScreen()}
-          entity={filterEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0, notes: "" }}
-          writeCommand="order:create"
-          schema={schema}
-          fields={["title"]}
-        />
-      </DispatcherProvider>,
-    );
-
-    // `notes` is required by the schema and empty, but it's filtered out of
-    // the rendered form — the user has no way to fix it, so it must not
-    // block the submit.
+    // `notes` is required and empty but not rendered: the user could not fix it.
     expect(screen.queryByTestId("field-notes")).toBeNull();
-
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(write).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
   });
 
   test("a schema-required field inside `fields` still blocks submit", async () => {
-    const write = mock(async () => ({ isSuccess: true, data: { id: "1" } }) as never);
-    const schema = z.object({
-      title: z.string().min(1),
-      notes: z.string().min(1),
-    });
-
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher(write)}>
-        <RenderEdit<FilterValues>
-          screen={makeTwoSectionScreen()}
-          entity={filterEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0, notes: "" }}
-          writeCommand="order:create"
-          schema={schema}
-          fields={["title", "notes"]}
-        />
-      </DispatcherProvider>,
-    );
+    const write = renderFiltered(["title", "notes"], "Acme");
 
     screen.getByTestId("field-notes");
-
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(write).not.toHaveBeenCalled();
     screen.getByTestId("field-notes-errors");
   });
 
-  // `fields` naming only unknown field names (typo, renamed field)
-  // must not collapse the validation scope to an empty array — an empty
-  // scope filters out ALL issues and lets submit through unvalidated.
-  test("fields naming only unknown field names falls back to unscoped and still blocks submit", async () => {
-    const write = mock(async () => ({ isSuccess: true, data: { id: "1" } }) as never);
-    const schema = z.object({
-      title: z.string().min(1),
-      notes: z.string().min(1),
-    });
+  // A typo or renamed field must not collapse the validation scope to an empty array, which
+  // would filter out all issues and let submit through unvalidated.
+  test("fields naming only unknown names falls back to unscoped and blocks submit", async () => {
+    const write = renderFiltered(["doesNotExist"], "Acme");
 
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher(write)}>
-        <RenderEdit<FilterValues>
-          screen={makeTwoSectionScreen()}
-          entity={filterEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0, notes: "" }}
-          writeCommand="order:create"
-          schema={schema}
-          fields={["doesNotExist"]}
-        />
-      </DispatcherProvider>,
-    );
-
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+/** An existing order, as the edit screens below load it. */
+const storedOrder = {
+  initial: { title: "Acme", count: 0, isUrgent: false },
+  writeCommand: "order:update",
+  entityId: "order-1",
+};
+const newOrder = { initial: { title: "Acme", count: 0 } };
 
 function TitleChips({ entityId }: { readonly entityId: string | null }): ReactNode {
   return (
@@ -596,35 +395,22 @@ function TitleChips({ entityId }: { readonly entityId: string | null }): ReactNo
 }
 
 describe("RenderEdit — slots.titleAction", () => {
-  test("titleAction renders in the form title row, next to the title and outside the actions", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ TitleChips }}>
-          <RenderEdit<TestValues>
-            screen={{
-              id: "orders:screen:order-edit-title-action",
-              type: "entityEdit",
-              entity: "order",
-              description: "Edit the order",
-              layout: {
-                sections: [{ title: "Basics", columns: 1, fields: [{ field: "title" }] }],
-              },
-              slots: { titleAction: { react: { __component: "TitleChips" } } },
-            }}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
-
+  function renderTitled(id: string, extra: Partial<RenderEditProps<TestValues>> = {}) {
+    const screenDef = editScreen(id, oneSection, {
+      description: "Edit the order",
+      slots: { titleAction: { react: { __component: "TitleChips" } } },
+    });
+    renderEdit({ ...storedOrder, screen: screenDef, ...extra }, { extensions: { TitleChips } });
     const titleAction = screen.getByTestId("render-edit-form-title-action");
     const chips = screen.getByTestId("title-chips");
     expect(titleAction.contains(chips)).toBe(true);
     expect(chips.getAttribute("data-entity-id")).toBe("order-1");
+    return titleAction;
+  }
+
+  test("titleAction renders in the title row, next to the title and outside the actions", () => {
+    const titleAction = renderTitled("order-edit-title-action");
+
     const titleRow = titleAction.parentElement;
     expect(titleRow?.contains(screen.getByTestId("render-edit-form-title"))).toBe(true);
     expect(
@@ -633,59 +419,20 @@ describe("RenderEdit — slots.titleAction", () => {
   });
 
   test("titleAction also renders in the chromeless layout (hideSectionTitles)", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ TitleChips }}>
-          <RenderEdit<TestValues>
-            screen={{
-              id: "orders:screen:order-edit-title-action-chromeless",
-              type: "entityEdit",
-              entity: "order",
-              description: "Edit the order",
-              layout: {
-                sections: [{ title: "Basics", columns: 1, fields: [{ field: "title" }] }],
-              },
-              slots: { titleAction: { react: { __component: "TitleChips" } } },
-            }}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-            hideSectionTitles
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    const titleAction = renderTitled("order-edit-title-action-chromeless", {
+      hideSectionTitles: true,
+    });
 
-    const titleAction = screen.getByTestId("render-edit-form-title-action");
-    const chips = screen.getByTestId("title-chips");
-    expect(titleAction.contains(chips)).toBe(true);
-    expect(chips.getAttribute("data-entity-id")).toBe("order-1");
     // Chromeless shell is full-width; the card layout would be max-w-4xl.
     expect(titleAction.closest('[class*="max-w-full"]')).not.toBeNull();
     expect(titleAction.closest('[class*="max-w-4xl"]')).toBeNull();
   });
 
   test("without titleAction the title row has no action container", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={{
-            id: "orders:screen:order-edit-plain-title",
-            type: "entityEdit",
-            entity: "order",
-            description: "Edit the order",
-            layout: { sections: [{ title: "Basics", columns: 1, fields: [{ field: "title" }] }] },
-          }}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0, isUrgent: false }}
-          writeCommand="order:update"
-          entityId="order-1"
-        />
-      </DispatcherProvider>,
-    );
+    const screenDef = editScreen("order-edit-plain-title", oneSection, {
+      description: "Edit the order",
+    });
+    renderEdit({ ...storedOrder, screen: screenDef });
 
     expect(screen.queryByTestId("render-edit-form-title-action")).toBeNull();
   });
@@ -700,55 +447,16 @@ function HeaderExtra({ entityId }: { readonly entityId: string | null }): ReactN
 }
 
 describe("RenderEdit — slots.header", () => {
-  function makeHeaderScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-edit-header",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        sections: [{ title: "Basics", columns: 1, fields: [{ field: "title" }] }],
-      },
-      slots: { header: { react: { __component: "HeaderExtra" } } },
-    };
-  }
-
-  function makeWizardHeaderScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-wizard-header",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-      slots: { header: { react: { __component: "HeaderExtra" } } },
-    };
-  }
+  const slots = { header: { react: { __component: "HeaderExtra" } } };
+  const headerScreen = editScreen("order-edit-header", oneSection, { slots });
+  const renderHeader = (props: Partial<RenderEditProps<TestValues>>) =>
+    renderEdit(props, { extensions: { HeaderExtra } });
 
   test("header slot renders above the section content, not in the actions container", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ HeaderExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeHeaderScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    renderHeader({ ...storedOrder, screen: headerScreen });
 
     const header = screen.getByTestId("header-extra");
-    const field = screen.getByTestId("field-title");
-    expect(Boolean(header.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
-      true,
-    );
+    expect(precedes(header, screen.getByTestId("field-title"))).toBe(true);
     expect(header.getAttribute("data-entity-id")).toBe("order-1");
     expect(
       screen.getByTestId("render-edit-form-actions").querySelector('[data-testid="header-extra"]'),
@@ -756,53 +464,23 @@ describe("RenderEdit — slots.header", () => {
   });
 
   test("header slot stays visible across wizard steps", async () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ HeaderExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeWizardHeaderScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0 }}
-            writeCommand="order:create"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    const wizard = editScreen("order-wizard-header", wizardLayout, { slots });
+    renderHeader({ ...newOrder, screen: wizard });
 
     screen.getByTestId("header-extra");
-
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
-
+    await submitForm();
     screen.getByTestId("header-extra");
   });
 
   test("header slot renders before a caller-supplied headerRegion", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ HeaderExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeHeaderScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-            headerRegion={<div data-testid="host-header-region">host header</div>}
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    renderHeader({
+      ...storedOrder,
+      screen: headerScreen,
+      headerRegion: <div data-testid="host-header-region">host header</div>,
+    });
 
     const header = screen.getByTestId("header-extra");
-    const hostRegion = screen.getByTestId("host-header-region");
-    expect(
-      Boolean(header.compareDocumentPosition(hostRegion) & Node.DOCUMENT_POSITION_FOLLOWING),
-    ).toBe(true);
+    expect(precedes(header, screen.getByTestId("host-header-region"))).toBe(true);
   });
 });
 
@@ -830,71 +508,25 @@ function FooterExtra({
 }
 
 describe("RenderEdit — slots.footer", () => {
-  function makeFooterScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-edit-footer",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        sections: [{ title: "Basics", columns: 1, fields: [{ field: "title" }] }],
-      },
-      slots: { footer: { react: { __component: "FooterExtra" } } },
-    };
-  }
+  const slots = { footer: { react: { __component: "FooterExtra" } } };
+  const footerScreen = editScreen("order-edit-footer", oneSection, { slots });
+  const wizardScreen = editScreen("order-wizard-footer", wizardLayout, { slots });
+  const renderFooter = (props: Partial<RenderEditProps<TestValues>> = {}) =>
+    renderEdit({ ...storedOrder, screen: footerScreen, ...props }, { extensions: { FooterExtra } });
+  const renderWizard = (screenDef: EntityEditScreenDefinition) =>
+    renderEdit({ ...newOrder, screen: screenDef }, { extensions: { FooterExtra } });
+  const footerAttr = (name: string) => screen.getByTestId("footer-extra").getAttribute(name);
 
-  function makeWizardFooterScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-wizard-footer",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-      slots: { footer: { react: { __component: "FooterExtra" } } },
-    };
-  }
-
-  function makeWizardFooterPrimaryScreen(): EntityEditScreenDefinition {
-    const screen = makeWizardFooterScreen();
-    return { ...screen, slots: { ...screen.slots, footerPrimary: true } };
-  }
-
-  async function advanceWizardToLastStep(): Promise<void> {
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
+  // The wizard pins only its submit button above the mobile keyboard; a footer-slot mount has
+  // no type="submit" of its own, so `footerPrimary` is how it opts into the pinned group.
+  test("footerPrimary pins the footer-slot action into the sticky primary group", async () => {
+    renderWizard({
+      ...wizardScreen,
+      slots: { ...wizardScreen.slots, footerPrimary: true },
     });
-  }
 
-  // The wizard's submit-type button is pinned above the mobile keyboard
-  // and everything else (Back, a footer-slot mount) is demoted to the non-sticky
-  // secondary group. A footer-slot action (e.g. a "Publish"
-  // button on the last step) that IS meant to be that pinned primary action
-  // has no `type="submit"` of its own — `EditSlotMount` wraps it, not a
-  // `Button` — so it fell into secondary regardless. `footerPrimary` opts a
-  // screen's footer slot into the primary group explicitly.
-  test("footerPrimary pins the footer-slot action into the sticky primary group alongside Finish", async () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ FooterExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeWizardFooterPrimaryScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0 }}
-            writeCommand="order:create"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
-
-    await advanceWizardToLastStep();
-    expect(screen.getByTestId("footer-extra").getAttribute("data-last")).toBe("true");
+    await submitForm();
+    expect(footerAttr("data-last")).toBe("true");
 
     const primary = screen.getByTestId("render-edit-form-actions");
     const secondary = screen.getByTestId("render-edit-form-actions-secondary");
@@ -906,212 +538,80 @@ describe("RenderEdit — slots.footer", () => {
   });
 
   test("without footerPrimary the footer-slot action stays in the secondary group", async () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ FooterExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeWizardFooterScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0 }}
-            writeCommand="order:create"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    renderWizard(wizardScreen);
 
-    await advanceWizardToLastStep();
-    expect(screen.getByTestId("footer-extra").getAttribute("data-last")).toBe("true");
+    await submitForm();
+    expect(footerAttr("data-last")).toBe("true");
 
-    const secondary = screen.getByTestId("render-edit-form-actions-secondary");
-    within(secondary).getByTestId("footer-extra");
+    within(screen.getByTestId("render-edit-form-actions-secondary")).getByTestId("footer-extra");
     expect(
       within(screen.getByTestId("render-edit-form-actions")).queryByTestId("footer-extra"),
     ).toBeNull();
   });
 
   test("renders inside the form actions container, before the submit button", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ FooterExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeFooterScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    renderFooter();
 
     const actions = screen.getByTestId("render-edit-form-actions");
     const footer = within(actions).getByTestId("footer-extra");
-    const submit = within(actions).getByTestId("render-edit-submit");
-    expect(Boolean(footer.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
-      true,
-    );
+    expect(precedes(footer, within(actions).getByTestId("render-edit-submit"))).toBe(true);
   });
 
   test("hasUnsavedChanges starts false and flips true after a field change", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ FooterExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeFooterScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    renderFooter();
 
-    expect(screen.getByTestId("footer-extra").getAttribute("data-dirty")).toBe("false");
-
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Acme Corp" } });
-
-    expect(screen.getByTestId("footer-extra").getAttribute("data-dirty")).toBe("true");
+    expect(footerAttr("data-dirty")).toBe("false");
+    fireEvent.change(fieldInput("title"), { target: { value: "Acme Corp" } });
+    expect(footerAttr("data-dirty")).toBe("true");
   });
 
   test("entityId is passed through", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ FooterExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeFooterScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-77"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    renderFooter({ entityId: "order-77" });
 
-    expect(screen.getByTestId("footer-extra").getAttribute("data-entity-id")).toBe("order-77");
+    expect(footerAttr("data-entity-id")).toBe("order-77");
   });
 
-  test("wizardStep reflects the current step and last-step flag, and advances on Next", async () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ FooterExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeWizardFooterScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0 }}
-            writeCommand="order:create"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+  test("wizardStep reflects the current step and last-step flag, advancing on Next", async () => {
+    renderWizard(wizardScreen);
 
-    expect(screen.getByTestId("footer-extra").getAttribute("data-step")).toBe("0");
-    expect(screen.getByTestId("footer-extra").getAttribute("data-last")).toBe("false");
+    expect(footerAttr("data-step")).toBe("0");
+    expect(footerAttr("data-last")).toBe("false");
 
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    await submitForm();
 
-    expect(screen.getByTestId("footer-extra").getAttribute("data-step")).toBe("1");
-    expect(screen.getByTestId("footer-extra").getAttribute("data-last")).toBe("true");
+    expect(footerAttr("data-step")).toBe("1");
+    expect(footerAttr("data-last")).toBe("true");
   });
 
   test("wizardStep is undefined on a non-wizard form", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{ FooterExtra }}>
-          <RenderEdit<TestValues>
-            screen={makeFooterScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    renderFooter();
 
-    expect(screen.getByTestId("footer-extra").getAttribute("data-step")).toBe("undefined");
-    expect(screen.getByTestId("footer-extra").getAttribute("data-last")).toBe("undefined");
+    expect(footerAttr("data-step")).toBe("undefined");
+    expect(footerAttr("data-last")).toBe("undefined");
   });
 
-  test("a declared but unregistered footer slot renders nothing and does not crash; submit stays", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{}}>
-          <RenderEdit<TestValues>
-            screen={makeFooterScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+  test("a declared but unregistered footer slot renders nothing; submit stays", () => {
+    renderEdit({ ...storedOrder, screen: footerScreen }, { extensions: {} });
 
     expect(screen.queryByTestId("footer-extra")).toBeNull();
     screen.getByTestId("render-edit-submit");
   });
 
-  test("a declared but unregistered footer slot on a read-only screen draws no empty footer strip", () => {
-    const readOnlyScreen: EntityEditScreenDefinition = {
-      ...makeFooterScreen(),
-      layout: {
-        sections: [{ title: "Basics", columns: 1, fields: [{ field: "title", readOnly: true }] }],
-      },
+  test("an unregistered footer slot on a read-only screen draws no empty footer strip", () => {
+    const readOnlySection = {
+      title: "Basics",
+      columns: 1 as const,
+      fields: [{ field: "title", readOnly: true }],
     };
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <ExtensionSectionsProvider value={{}}>
-          <RenderEdit<TestValues>
-            screen={readOnlyScreen}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Acme", count: 0, isUrgent: false }}
-            writeCommand="order:update"
-            entityId="order-1"
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>,
-    );
+    const readOnly = { ...footerScreen, layout: { sections: [readOnlySection] } };
+    renderEdit({ ...storedOrder, screen: readOnly }, { extensions: {} });
 
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
     expect(screen.queryByTestId("render-edit-form-actions")).toBeNull();
   });
 
   test("a screen without slots renders only the pre-existing actions (no extra element)", () => {
-    const screenDef: EntityEditScreenDefinition = {
-      id: "orders:screen:order-edit-no-footer",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        sections: [{ title: "Basics", columns: 1, fields: [{ field: "title" }] }],
-      },
-    };
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={screenDef}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0, isUrgent: false }}
-          writeCommand="order:update"
-          entityId="order-1"
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ ...storedOrder, screen: editScreen("order-edit-no-footer", oneSection) });
 
     const actions = screen.getByTestId("render-edit-form-actions");
     expect(actions.children.length).toBe(1);
@@ -1119,11 +619,8 @@ describe("RenderEdit — slots.footer", () => {
   });
 });
 
-// entityEdit gained layout.mode "tabs". The boot-validator used to
-// reject it because a required field on a hidden tab would block submit with
-// nothing on screen to explain it. What makes it safe is not per-tab scoping
-// (that would skip the field instead) but the opposite: validate everything,
-// then move the user to the tab holding the first error.
+// Tabs mode is safe with required fields on hidden tabs not through per-tab scoping (that would
+// skip the field) but because everything is validated and the user is moved to the first error.
 describe("RenderEdit tabs mode", () => {
   // Radix Tabs default to activationMode "automatic": the trigger activates on
   // focus, and a synthetic click never moves focus in happy-dom.
@@ -1135,103 +632,70 @@ describe("RenderEdit tabs mode", () => {
     });
   }
 
-  function makeTabsScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-tabs",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "basics", title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { id: "details", title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-    };
-  }
+  const tab = (id: string, title: string, ...fields: string[]) => ({
+    id,
+    ...section(title, ...fields),
+  });
+  const tabsScreen = editScreen("order-tabs", {
+    mode: "tabs",
+    sections: [tab("basics", "Basics", "title"), tab("details", "Details", "count")],
+  });
+  const renderTabs = (props: Partial<RenderEditProps<TestValues>> = {}, dispatcher?: Dispatcher) =>
+    renderEdit(
+      { screen: tabsScreen, initial: { title: "", count: 0 }, ...props },
+      { ...(dispatcher !== undefined && { dispatcher }) },
+    );
+  const acmeWithoutCount = { initial: { title: "Acme", count: 0 } };
 
   describe("a section emptied by a create exclusion", () => {
-    const excludedTabsScreen: EntityEditScreenDefinition = {
-      id: "orders:screen:order-tabs",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
+    const excluded = editScreen(
+      "order-tabs",
+      {
         mode: "tabs",
         sections: [
-          { id: "basics", title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { id: "extra", title: "Extra", columns: 1, fields: [{ field: "notes" }] },
-          { id: "review", title: "Review", columns: 1, fields: [] },
+          tab("basics", "Basics", "title"),
+          tab("extra", "Extra", "notes"),
+          tab("review", "Review"),
         ],
       },
-      writeExcludedFields: { create: ["notes"], update: ["notes"] },
-    };
-
-    function renderTabs(entityId: string | undefined) {
-      render(
-        <DispatcherProvider dispatcher={makeDispatcher()}>
-          <RenderEdit<TestValues>
-            screen={excludedTabsScreen}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "T", notes: "stored" }}
-            writeCommand="order:write"
-            {...(entityId !== undefined && { entityId })}
-          />
-        </DispatcherProvider>,
-      );
-    }
+      { writeExcludedFields: { create: ["notes"], update: ["notes"] } },
+    );
+    const renderExcluded = (entityId: string | undefined) =>
+      renderEdit({
+        screen: excluded,
+        initial: { title: "T", notes: "stored" },
+        writeCommand: "order:write",
+        ...(entityId !== undefined && { entityId }),
+      });
 
     test("create renders no tab for it, but keeps a declared-empty review tab", () => {
-      renderTabs(undefined);
+      renderExcluded(undefined);
       screen.getByTestId("render-edit-tabs-basics");
       expect(screen.queryByTestId("render-edit-tabs-extra")).toBeNull();
       screen.getByTestId("render-edit-tabs-review");
     });
 
     test("update keeps the tab with the excluded field read-only", () => {
-      renderTabs("42");
+      renderExcluded("42");
       screen.getByTestId("render-edit-tabs-extra");
-      const notesInput = screen
-        .getByTestId("field-notes")
-        .querySelector("input") as HTMLInputElement;
+      const notesInput = fieldInput("notes");
       expect(notesInput.disabled || notesInput.readOnly).toBe(true);
     });
   });
 
   test("renders a tab strip and keeps the inactive tab's fields mounted but hidden", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
+    renderTabs();
 
     screen.getByTestId("render-edit-tabs");
     screen.getByTestId("render-edit-tabs-basics");
     screen.getByTestId("render-edit-tabs-details");
-    expect(screen.getByTestId("field-title").closest("[hidden]")).toBeNull();
-    // Mounted (getBy, not queryBy) but inert — that is what lets one submit
-    // carry a tab the user never opened.
-    expect(screen.getByTestId("field-count").closest("[hidden]")).not.toBeNull();
+    expect(hiddenAncestor("title")).toBeNull();
+    // Mounted but inert: that is what lets one submit carry a tab the user never opened.
+    expect(hiddenAncestor("count")).not.toBeNull();
   });
 
   test("the submit button shows on every tab, and there is no wizard Next", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
+    renderTabs(acmeWithoutCount);
 
     screen.getByTestId("render-edit-submit");
     expect(screen.queryByTestId("render-edit-wizard-next")).toBeNull();
@@ -1239,265 +703,132 @@ describe("RenderEdit tabs mode", () => {
   });
 
   test("selecting a tab swaps which section is visible", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
+    renderTabs();
 
     selectTab("details");
 
-    expect(screen.getByTestId("field-count").closest("[hidden]")).toBeNull();
-    expect(screen.getByTestId("field-title").closest("[hidden]")).not.toBeNull();
+    expect(hiddenAncestor("count")).toBeNull();
+    expect(hiddenAncestor("title")).not.toBeNull();
   });
 
   test("the active tab stays put when a field change hides an earlier tab", () => {
-    const screenDef: EntityEditScreenDefinition = {
-      id: "orders:screen:order-tabs",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "tabs",
-        sections: [
-          { id: "basics", title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          {
-            id: "details",
-            title: "Details",
-            columns: 1,
-            fields: [{ field: "count", visible: { field: "isUrgent", eq: true } }],
-          },
-          { id: "extra", title: "Extra", columns: 1, fields: [{ field: "isUrgent" }] },
-          { id: "tail", title: "Tail", columns: 1, fields: [{ field: "notes" }] },
-        ],
-      },
-    };
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={screenDef}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0, isUrgent: true }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
+    const conditionalCount = { field: "count", visible: { field: "isUrgent", eq: true } };
+    const screenDef = editScreen("order-tabs", {
+      mode: "tabs",
+      sections: [
+        tab("basics", "Basics", "title"),
+        { id: "details", title: "Details", columns: 1, fields: [conditionalCount] },
+        tab("extra", "Extra", "isUrgent"),
+        tab("tail", "Tail", "notes"),
+      ],
+    });
+    renderTabs({ screen: screenDef, initial: { title: "", count: 0, isUrgent: true } });
 
     selectTab("extra");
-    expect(screen.getByTestId("field-isUrgent").closest("[hidden]")).toBeNull();
+    expect(hiddenAncestor("isUrgent")).toBeNull();
 
-    const urgentSwitch = screen.getByTestId("field-isUrgent").querySelector('[role="switch"]');
-    fireEvent.click(urgentSwitch as HTMLElement);
+    fireEvent.click(switchOf("isUrgent") as HTMLElement);
 
     expect(screen.queryByTestId("render-edit-tabs-details")).toBeNull();
-    expect(screen.getByTestId("field-isUrgent").closest("[hidden]")).toBeNull();
-    expect(screen.getByTestId("field-notes").closest("[hidden]")).not.toBeNull();
+    expect(hiddenAncestor("isUrgent")).toBeNull();
+    expect(hiddenAncestor("notes")).not.toBeNull();
   });
 
   test("a root-level refine issue blocks submit visibly in a scoped form", async () => {
     const schema = z
       .object({ title: z.string(), count: z.number().optional() })
       .refine((v) => v.title !== "bad", { message: "title must not be bad" });
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "bad", count: 0, isUrgent: false }}
-          writeCommand="order:create"
-          schema={schema}
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ initial: { title: "bad", count: 0, isUrgent: false }, schema });
 
-    await act(async () => {
-      fireEvent.submit(screen.getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(screen.getAllByTestId("render-edit-root-issue").length).toBeGreaterThan(0);
   });
 
   test("one submit carries the values of every tab, including one never opened", async () => {
     const writes: { type: string; payload: unknown }[] = [];
-    const dispatcher = makeDispatcher((async (type: string, payload: unknown) => {
-      writes.push({ type, payload });
-      return { isSuccess: true, data: { id: "1" } };
-    }) as Dispatcher["write"]);
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
+    renderTabs(
+      {},
+      makeDispatcher((async (type: string, payload: unknown) => {
+        writes.push({ type, payload });
+        return { isSuccess: true, data: { id: "1" } };
+      }) as Dispatcher["write"]),
     );
 
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Acme" } });
+    fireEvent.change(fieldInput("title"), { target: { value: "Acme" } });
     selectTab("details");
-    const countInput = screen.getByTestId("field-count").querySelector("input") as HTMLInputElement;
-    fireEvent.change(countInput, { target: { value: "7" } });
-    // Submitting from "basics" — "details" is hidden at that point, and its
-    // value has to travel anyway.
+    fireEvent.change(fieldInput("count"), { target: { value: "7" } });
+    // Submitting from "basics": "details" is hidden then, its value has to travel anyway.
     selectTab("basics");
-
-    await act(async () => {
-      fireEvent.submit(screen.getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(writes).toHaveLength(1);
     expect(writes[0]?.payload).toMatchObject({ title: "Acme", count: 7 });
   });
 
-  test("a server error on an unopened tab jumps there and still shows the banner for an issue without a field", async () => {
-    const dispatcher = makeDispatcher((async () => ({
+  const rejecting = (...fields: { path: string; code: string; i18nKey: string }[]) =>
+    makeDispatcher((async () => ({
       isSuccess: false,
       error: {
         code: "validation_failed",
         httpStatus: 422,
         i18nKey: "kumiko.errors.validation",
         message: "Validation failed",
-        details: {
-          fields: [
-            { path: "count", code: "too_small", i18nKey: "kumiko.errors.required" },
-            { path: "version", code: "custom", i18nKey: "kumiko.errors.stale" },
-          ],
-        },
+        details: { fields },
       },
     })) as Dispatcher["write"]);
+  const required = "kumiko.errors.required";
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
+  test("a server error on an unopened tab jumps there, banner for a fieldless issue", async () => {
+    const dispatcher = rejecting(
+      { path: "count", code: "too_small", i18nKey: required },
+      { path: "version", code: "custom", i18nKey: "kumiko.errors.stale" },
     );
+    renderTabs(acmeWithoutCount, dispatcher);
 
-    await act(async () => {
-      fireEvent.submit(screen.getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
+    await submitForm();
 
-    expect(screen.getByTestId("field-count").closest("[hidden]")).toBeNull();
+    expect(hiddenAncestor("count")).toBeNull();
     screen.getByTestId("field-count-errors");
     screen.getByTestId("render-edit-form-error");
   });
 
-  test("a server error whose every issue has a rendered field jumps to that tab and shows no form-level banner", async () => {
-    const dispatcher = makeDispatcher((async () => ({
-      isSuccess: false,
-      error: {
-        code: "validation_failed",
-        httpStatus: 422,
-        i18nKey: "kumiko.errors.validation",
-        message: "Validation failed",
-        details: {
-          fields: [{ path: "count", code: "unique", i18nKey: "kumiko.errors.required" }],
-        },
-      },
-    })) as Dispatcher["write"]);
+  test("a server error whose issues all have a rendered field shows no form banner", async () => {
+    const dispatcher = rejecting({ path: "count", code: "unique", i18nKey: required });
+    renderTabs(acmeWithoutCount, dispatcher);
+    expect(hiddenAncestor("count")).not.toBeNull();
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
-    expect(screen.getByTestId("field-count").closest("[hidden]")).not.toBeNull();
+    await submitForm();
 
-    await act(async () => {
-      fireEvent.submit(screen.getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
-
-    expect(screen.getByTestId("field-count").closest("[hidden]")).toBeNull();
+    expect(hiddenAncestor("count")).toBeNull();
     screen.getByTestId("field-count-errors");
     expect(screen.queryByTestId("render-edit-form-error")).toBeNull();
   });
 
-  test("a required field on an unopened tab activates that tab instead of blocking in silence", async () => {
-    const schema = z.object({
-      title: z.string().min(1),
-      count: z.number().min(1),
-    });
+  test("a required field on an unopened tab activates that tab, not a silent block", async () => {
+    const schema = z.object({ title: z.string().min(1), count: z.number().min(1) });
     const writes: unknown[] = [];
     const dispatcher = makeDispatcher((async (type: string, payload: unknown) => {
       writes.push({ type, payload });
       return { isSuccess: true, data: { id: "1" } };
     }) as Dispatcher["write"]);
+    renderTabs({ ...acmeWithoutCount, schema }, dispatcher);
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0 }}
-          writeCommand="order:create"
-          schema={schema}
-        />
-      </DispatcherProvider>,
-    );
+    // The offending field sits on a tab never opened: its error would have nowhere to show.
+    expect(hiddenAncestor("count")).not.toBeNull();
 
-    // Before the submit the offending field sits on a tab the user never
-    // opened, so its error would have nowhere to show. This is exactly the
-    // state the boot-validator used to forbid outright.
-    expect(screen.getByTestId("field-count").closest("[hidden]")).not.toBeNull();
-
-    await act(async () => {
-      fireEvent.submit(screen.getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(writes).toHaveLength(0);
-    expect(screen.getByTestId("field-count").closest("[hidden]")).toBeNull();
+    expect(hiddenAncestor("count")).toBeNull();
     screen.getByTestId("field-count-errors");
-    expect(screen.getByTestId("field-title").closest("[hidden]")).not.toBeNull();
+    expect(hiddenAncestor("title")).not.toBeNull();
   });
 
-  // `hideSectionTitles` is only set for projectionDetail
-  // (ProjectionDetailBody, kumiko-screen.tsx) — entityEdit's RenderEdit call
-  // never passes it, so entityEdit tabs mode is unaffected by the per-tab
-  // Card unification: every tab keeps sharing the ONE head Card the form
-  // title/actions/footer already live in, with plain (non-Card) Sections per
-  // tab. This test guards that entityEdit remains unaffected by the per-tab
-  // Card unification, avoiding either per-tab Cards (wrong frame count) or a
-  // titleless head Card (parity with the non-tabs entityEdit case above).
-  test("stays on the single shared head Card across tabs — unaffected by projectionDetail's per-tab Card unification", () => {
-    const { container } = render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={makeTabsScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
+  // Only projectionDetail sets hideSectionTitles and gets one Card per tab; entityEdit tabs keep
+  // the ONE head Card with plain Sections, neither per-tab Cards nor a titleless head Card.
+  test("stays on the single shared head Card across tabs", () => {
+    const { container } = renderTabs();
 
     expect(container.querySelectorAll('[data-slot="card"]').length).toBe(1);
     expect(container.querySelectorAll('[data-testid^="section-"]').length).toBe(2);
@@ -1505,114 +836,73 @@ describe("RenderEdit tabs mode", () => {
 });
 
 describe("RenderEdit screen form (fillScreenHeight)", () => {
-  function threeSectionScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-edit",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { title: "Numbers", columns: 1, fields: [{ field: "count" }] },
-          { title: "Notes", columns: 1, fields: [{ field: "notes" }] },
-        ],
-      },
-    };
-  }
+  const threeSections = editScreen("order-edit", {
+    sections: [section("Basics", "title"), section("Numbers", "count"), section("Notes", "notes")],
+  });
+  const existing = { title: "Existing", count: 0, isUrgent: false };
+  const wizard = (layout: Partial<Layout> = {}) =>
+    editScreen("order-wizard", { ...wizardLayout, ...layout } as Layout);
 
-  function renderScreenForm(props: { entityId?: string; screenDef?: EntityEditScreenDefinition }) {
-    return render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={props.screenDef ?? threeSectionScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Existing", count: 0, isUrgent: false } as TestValues}
-          writeCommand={props.entityId === undefined ? "order:create" : "order:update"}
-          fillScreenHeight
-          {...(props.entityId !== undefined && { entityId: props.entityId })}
-        />
-      </DispatcherProvider>,
-    );
-  }
+  const renderScreenForm = (props: { entityId?: string; screenDef?: EntityEditScreenDefinition }) =>
+    renderEdit({
+      screen: props.screenDef ?? threeSections,
+      initial: existing,
+      writeCommand: props.entityId === undefined ? "order:create" : "order:update",
+      fillScreenHeight: true,
+      ...(props.entityId !== undefined && { entityId: props.entityId }),
+    });
+  const changedMarker = () => document.querySelector("[data-testid$='-changed']");
+  const unsaved = () => document.querySelector("[data-testid$='-unsaved']");
+  const changeTitle = (value: string) =>
+    fireEvent.change(fieldInput("title"), { target: { value } });
 
-  test("edit mode: changed marker appears only after a change; footer flips from clean to counted", () => {
+  test("edit mode: changed marker only after a change; footer flips from clean to counted", () => {
     renderScreenForm({ entityId: "order-1" });
-    expect(document.querySelector("[data-testid$='-changed']")).toBeNull();
-    const status = () => document.querySelector("[data-testid$='-unsaved']")?.textContent ?? "";
+    expect(changedMarker()).toBeNull();
+    const status = () => unsaved()?.textContent ?? "";
     expect(status()).toContain("No unsaved changes");
-    expect((screen.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(true);
+    expect(submitButton().disabled).toBe(true);
     expect(screen.queryByTestId("render-edit-discard")).toBeNull();
 
-    const input = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "Changed" } });
+    changeTitle("Changed");
 
-    expect(document.querySelector("[data-testid$='-changed']")).not.toBeNull();
+    expect(changedMarker()).not.toBeNull();
     expect(status()).toContain("1 unsaved change");
-    expect(screen.getByTestId("render-edit-submit").textContent).toBe("Save changes");
-    expect((screen.getByTestId("render-edit-submit") as HTMLButtonElement).disabled).toBe(false);
+    expect(submitButton().textContent).toBe("Save changes");
+    expect(submitButton().disabled).toBe(false);
   });
 
   test("edit mode: Discard restores the loaded values without a server call", () => {
     renderScreenForm({ entityId: "order-1" });
-    const input = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "Changed" } });
+    changeTitle("Changed");
     fireEvent.click(screen.getByTestId("render-edit-discard"));
-    expect(
-      (screen.getByTestId("field-title").querySelector("input") as HTMLInputElement).value,
-    ).toBe("Existing");
+    expect(fieldInput("title").value).toBe("Existing");
     expect(screen.queryByTestId("render-edit-discard")).toBeNull();
-    expect(document.querySelector("[data-testid$='-unsaved']")?.textContent).toContain(
-      "No unsaved changes",
-    );
+    expect(unsaved()?.textContent).toContain("No unsaved changes");
   });
 
-  test("settings-list variant: section header column plus rows, accent line only on flagged fields", () => {
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher()}>
-        <RenderEdit<TestValues>
-          screen={{
-            id: "orders:screen:order-edit",
-            type: "entityEdit",
-            entity: "order",
-            layout: {
-              variant: "settings-list",
-              sections: [
-                {
-                  title: "Basics",
-                  description: "Core order data",
-                  columns: 1,
-                  fields: [{ field: "title" }, { field: "count" }],
-                },
-              ],
-            },
-          }}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Existing", count: 0, isUrgent: false } as TestValues}
-          writeCommand="order:update"
-          entityId="order-1"
-          fillScreenHeight
-          fieldAccent={(name) => name === "title"}
-        />
-      </DispatcherProvider>,
-    );
+  test("settings-list: section header column plus rows, accent line only on flagged fields", () => {
+    const basics = { ...section("Basics", "title", "count"), description: "Core order data" };
+    renderEdit({
+      ...storedOrder,
+      screen: editScreen("order-edit", { variant: "settings-list", sections: [basics] }),
+      initial: existing,
+      fillScreenHeight: true,
+      fieldAccent: (name) => name === "title",
+    });
     screen.getByText("Basics");
     screen.getByText("Core order data");
     screen.getByTestId("field-title-accent");
     expect(screen.queryByTestId("field-count-accent")).toBeNull();
   });
 
-  test("settings-list variant without a shell header: form title moves into the section header column", () => {
-    const base = threeSectionScreen();
+  test("settings-list without a shell header: form title moves into the section header", () => {
+    const untitled = { columns: 1 as const, fields: [{ field: "title" }] };
     renderScreenForm({
       entityId: "order-1",
       screenDef: {
-        ...base,
-        layout: {
-          variant: "settings-list",
-          sections: [{ columns: 1, fields: [{ field: "title" }] }],
-        },
+        ...threeSections,
+        layout: { variant: "settings-list", sections: [untitled] },
       },
     });
     expect(document.querySelectorAll("h1, h2").length).toBe(1);
@@ -1621,10 +911,9 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
 
   test("create mode: no changed marker and no unsaved counter", () => {
     renderScreenForm({});
-    const input = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "Changed" } });
-    expect(document.querySelector("[data-testid$='-changed']")).toBeNull();
-    expect(document.querySelector("[data-testid$='-unsaved']")).toBeNull();
+    changeTitle("Changed");
+    expect(changedMarker()).toBeNull();
+    expect(unsaved()).toBeNull();
     expect(screen.queryByTestId("render-edit-discard")).toBeNull();
   });
 
@@ -1636,80 +925,51 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
   });
 
   test("section nav also lists extension sections and scrolls to them", () => {
+    const extension = (title: string, component: string) => ({
+      kind: "extension" as const,
+      title,
+      component: { react: { __component: component } },
+    });
+    const sections = [
+      section("Basics", "title"),
+      extension("History", "X"),
+      extension("Audit", "Y"),
+    ];
     renderScreenForm({
       entityId: "order-1",
-      screenDef: {
-        id: "orders:screen:order-edit",
-        type: "entityEdit",
-        entity: "order",
-        layout: {
-          sections: [
-            { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-            { kind: "extension", title: "History", component: { react: { __component: "X" } } },
-            { kind: "extension", title: "Audit", component: { react: { __component: "Y" } } },
-          ],
-        },
-      },
+      screenDef: editScreen("order-edit", { sections }),
     });
-    const nav = screen.getByTestId("form-section-nav");
-    expect(Array.from(nav.querySelectorAll("button")).map((b) => b.textContent)).toEqual([
-      "Basics",
-      "History",
-      "Audit",
-    ]);
+    const buttons = screen.getByTestId("form-section-nav").querySelectorAll("button");
+    expect(Array.from(buttons).map((b) => b.textContent)).toEqual(["Basics", "History", "Audit"]);
     expect(document.getElementById("form-section-1")?.textContent).toContain("History");
     expect(document.getElementById("form-section-2")?.textContent).toContain("Audit");
   });
 
   test("no section nav with only two sections", () => {
-    const base = threeSectionScreen();
+    const twoSections = { sections: threeSections.layout.sections?.slice(0, 2) ?? [] };
     renderScreenForm({
       entityId: "order-1",
-      screenDef: { ...base, layout: { sections: base.layout.sections?.slice(0, 2) ?? [] } },
+      screenDef: { ...threeSections, layout: twoSections },
     });
     expect(screen.queryByTestId("form-section-nav")).toBeNull();
   });
 
-  test("wizard: vertical step rail with current state and 'Weiter: <Titel>' on the next button", () => {
-    renderScreenForm({
-      screenDef: {
-        id: "orders:screen:order-wizard",
-        type: "entityEdit",
-        entity: "order",
-        layout: {
-          mode: "wizard",
-          sections: [
-            { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-            { title: "Details", columns: 1, fields: [{ field: "count" }] },
-          ],
-        },
-      },
-    });
-    expect(screen.getByTestId("render-edit-wizard-steps-step-0").getAttribute("aria-current")).toBe(
-      "step",
-    );
-    expect(
-      screen.getByTestId("render-edit-wizard-steps-step-1").getAttribute("aria-current"),
-    ).toBeNull();
+  const stepCurrent = (index: number) =>
+    screen.getByTestId(`render-edit-wizard-steps-step-${index}`).getAttribute("aria-current");
+
+  test("wizard: vertical step rail with current state and the next title on the button", () => {
+    renderScreenForm({ screenDef: wizard() });
+    expect(stepCurrent(0)).toBe("step");
+    expect(stepCurrent(1)).toBeNull();
     expect(screen.getByTestId("render-edit-wizard-next").textContent).toContain("Details");
   });
 
-  test("wizard: section.subtitle shows in the rail of inactive steps and aside.upNext announces the following step", () => {
-    renderScreenForm({
-      screenDef: {
-        id: "orders:screen:order-wizard",
-        type: "entityEdit",
-        entity: "order",
-        layout: {
-          mode: "wizard",
-          wizard: { aside: { upNext: true } },
-          sections: [
-            { title: "Basics", subtitle: "Name it", columns: 1, fields: [{ field: "title" }] },
-            { title: "Details", subtitle: "Count it", columns: 1, fields: [{ field: "count" }] },
-          ],
-        },
-      },
-    });
+  test("wizard: subtitle shows on inactive steps and aside.upNext announces the next", () => {
+    const sections = [
+      { ...section("Basics", "title"), subtitle: "Name it" },
+      { ...section("Details", "count"), subtitle: "Count it" },
+    ];
+    renderScreenForm({ screenDef: wizard({ wizard: { aside: { upNext: true } }, sections }) });
     expect(screen.queryByTestId("render-edit-wizard-steps-subtitle-0")).toBeNull();
     expect(screen.getByTestId("render-edit-wizard-steps-subtitle-1").textContent).toBe("Count it");
     const upNext = screen.getByTestId("render-edit-wizard-steps-up-next");
@@ -1717,37 +977,28 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
     expect(upNext.textContent).toContain("Count it");
   });
 
-  test("wizard: no up-next box on the last step or without aside", () => {
-    renderScreenForm({
-      screenDef: {
-        id: "orders:screen:order-wizard",
-        type: "entityEdit",
-        entity: "order",
-        layout: {
-          mode: "wizard",
-          sections: [
-            { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-            { title: "Details", columns: 1, fields: [{ field: "count" }] },
-          ],
-        },
-      },
-    });
+  test("wizard: no up-next box without aside", () => {
+    renderScreenForm({ screenDef: wizard() });
     expect(screen.queryByTestId("render-edit-wizard-steps-up-next")).toBeNull();
   });
 
-  test("titleTemplate follows the typed values and falls back to the plain title while empty", () => {
+  test("wizard: no up-next box on the last step", async () => {
+    renderScreenForm({ screenDef: wizard({ wizard: { aside: { upNext: true } } }) });
+    await submitForm();
+    expect(stepCurrent(1)).toBe("step");
+    expect(screen.queryByTestId("render-edit-wizard-steps-up-next")).toBeNull();
+  });
+
+  test("titleTemplate follows the typed values, falls back to the plain title while empty", () => {
     const bundles = { en: { "orders.title.add": "Add {title}" } };
     render(
       <LocaleProvider resolver={createStaticLocaleResolver()} fallbackBundles={[bundles]}>
         <DispatcherProvider dispatcher={makeDispatcher()}>
           <RenderEdit<TestValues>
-            screen={{
-              ...threeSectionScreen(),
-              titleTemplate: "orders.title.add",
-            }}
+            screen={{ ...threeSections, titleTemplate: "orders.title.add" }}
             entity={orderEntity}
             featureName="orders"
-            initial={{ title: "" } as TestValues}
+            initial={{ title: "" }}
             writeCommand="order:create"
             fillScreenHeight
           />
@@ -1757,8 +1008,7 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
     const heading = () => screen.getByTestId("render-edit-form-title").textContent;
     expect(heading()).not.toContain("Add");
 
-    const input = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "Golf" } });
+    changeTitle("Golf");
     expect(heading()).toBe("Add Golf");
   });
 });

@@ -5,7 +5,6 @@ import type {
   ProjectionDetailScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
-import type { Dispatcher } from "../../headless/index.ts";
 import {
   DispatcherProvider,
   type ExtensionSectionProps,
@@ -40,77 +39,100 @@ function BrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
   return <NavProvider value={useBrowserNavApi()}>{children}</NavProvider>;
 }
 
-function GoToListButton(): ReactNode {
+/** Runs `before`, then navigates to the list. */
+function LeaveButton({
+  testId,
+  before,
+}: {
+  readonly testId: string;
+  readonly before?: () => void;
+}): ReactNode {
   const nav = useNav();
   return (
-    <button type="button" data-testid="go-list" onClick={() => nav.navigate({ screenId: "list" })}>
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={() => {
+        before?.();
+        nav.navigate({ screenId: "list" });
+      }}
+    >
       go
     </button>
   );
 }
 
-function Harness({
-  dispatcher,
-  onSubmit,
-}: {
-  readonly dispatcher: Dispatcher;
-  readonly onSubmit?: () => void;
-}): ReactNode {
+const writingDispatcher = () =>
+  createMockDispatcher({ write: async () => ({ isSuccess: true, data: { id: "1" } }) });
+
+function TaskForm(
+  props: Partial<Parameters<typeof RenderEdit<TaskValues>>[0]> & { readonly onSubmit?: () => void },
+): ReactNode {
+  return (
+    <RenderEdit<TaskValues>
+      screen={taskScreen}
+      entity={taskEntity}
+      featureName="tasks"
+      initial={{ title: "" }}
+      writeCommand="task:create"
+      {...props}
+    />
+  );
+}
+
+function Harness({ onSubmit }: { readonly onSubmit?: () => void }): ReactNode {
   const nav = useNav();
   return (
     <>
       <KumikoLink to={{ screenId: "list" }} data-testid="link-list">
         List
       </KumikoLink>
-      <GoToListButton />
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TaskValues>
-          screen={taskScreen}
-          entity={taskEntity}
-          featureName="tasks"
-          initial={{ title: "" }}
-          writeCommand="task:create"
+      <LeaveButton testId="go-list" />
+      <DispatcherProvider dispatcher={writingDispatcher()}>
+        <TaskForm
           onSubmit={() => {
             onSubmit?.();
             nav.navigate({ screenId: "list" });
           }}
         />
       </DispatcherProvider>
-      <LeaveGuardDialog />
     </>
   );
 }
 
-function renderHarness(dispatcher: Dispatcher, onSubmit?: () => void): void {
-  render(
+function renderGuarded(children: ReactNode) {
+  return render(
     <BrowserNav>
-      <Harness dispatcher={dispatcher} {...(onSubmit && { onSubmit })} />
+      {children}
+      <LeaveGuardDialog />
     </BrowserNav>,
   );
 }
 
-function typeTitle(value: string): void {
-  const input = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-  fireEvent.change(input, { target: { value } });
+const inputOf = (field: string) =>
+  screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
+const typeTitle = (value: string) => fireEvent.change(inputOf("title"), { target: { value } });
+const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+const clickButton = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const dialog = () => screen.queryByTestId("leave-guard-dialog");
+const awaitDialog = () => waitFor(() => screen.getByTestId("leave-guard-dialog"));
+const awaitPath = (path: string) => waitFor(() => expect(window.location.pathname).toBe(path));
+const urlWithSearch = () => window.location.pathname + window.location.search;
+
+async function expectAsksOnTasks(): Promise<void> {
+  await awaitDialog();
+  expect(window.location.pathname).toBe("/tasks");
 }
 
-function dispatcherWriting(result: "success" | "invalid"): Dispatcher {
-  return createMockDispatcher({
-    write: async () =>
-      result === "success"
-        ? { isSuccess: true, data: { id: "1" } }
-        : {
-            isSuccess: false,
-            error: {
-              code: "validation_failed",
-              httpStatus: 422,
-              i18nKey: "errors.validation.failed",
-              message: "invalid",
-              details: {
-                fields: [{ path: "title", code: "custom", i18nKey: "errors.validation.custom" }],
-              },
-            },
-          },
+async function expectLeavesSilently(): Promise<void> {
+  await awaitPath("/list");
+  expect(dialog()).toBeNull();
+}
+
+function popTo(path: string): void {
+  act(() => {
+    window.history.replaceState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
   });
 }
 
@@ -128,40 +150,46 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+/** History is /previous then /tasks, with a dirty form on top. */
+function renderDirtyAfterPrevious(): void {
+  window.history.replaceState(null, "", "/previous");
+  window.history.pushState(null, "", "/tasks");
+  renderGuarded(<Harness />);
+  typeTitle("draft");
+}
+
 describe("leave guard", () => {
   test("a clean form navigates without asking", () => {
-    renderHarness(dispatcherWriting("success"));
-    fireEvent.click(screen.getByTestId("link-list"));
+    renderGuarded(<Harness />);
+    click("link-list");
     expect(window.location.pathname).toBe("/list");
-    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
+    expect(dialog()).toBeNull();
   });
 
   test("link click on a dirty form asks first; keeping the form stays on the page", async () => {
-    renderHarness(dispatcherWriting("success"));
+    renderGuarded(<Harness />);
     typeTitle("draft");
-    fireEvent.click(screen.getByTestId("link-list"));
+    click("link-list");
+    await expectAsksOnTasks();
 
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    expect(window.location.pathname).toBe("/tasks");
-
-    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-    await waitFor(() => expect(screen.queryByTestId("leave-guard-dialog")).toBeNull());
+    clickButton("Keep editing");
+    await waitFor(() => expect(dialog()).toBeNull());
     expect(window.location.pathname).toBe("/tasks");
   });
 
   test("confirming the dialog navigates", async () => {
-    renderHarness(dispatcherWriting("success"));
+    renderGuarded(<Harness />);
     typeTitle("draft");
-    fireEvent.click(screen.getByTestId("go-list"));
+    click("go-list");
 
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/list"));
+    await awaitDialog();
+    clickButton("Discard");
+    await awaitPath("/list");
   });
 
-  test("a successful submit clears the form before the follow-up navigation, so nothing asks", async () => {
+  test("a successful submit clears the form before navigating, so nothing asks", async () => {
     const onSubmit = mock(() => {});
-    renderHarness(dispatcherWriting("success"), onSubmit);
+    renderGuarded(<Harness onSubmit={onSubmit} />);
     typeTitle("done");
 
     await act(async () => {
@@ -171,44 +199,26 @@ describe("leave guard", () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(window.location.pathname).toBe("/list");
-    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
+    expect(dialog()).toBeNull();
   });
 
-  test("browser back on a dirty form restores the URL and asks; confirming then goes there", async () => {
-    window.history.replaceState(null, "", "/previous");
-    window.history.pushState(null, "", "/tasks");
-    renderHarness(dispatcherWriting("success"));
-    typeTitle("draft");
+  test("browser back on a dirty form restores the URL and asks; confirming goes there", async () => {
+    renderDirtyAfterPrevious();
 
-    act(() => {
-      window.history.replaceState(null, "", "/previous");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
+    popTo("/previous");
+    await expectAsksOnTasks();
 
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    expect(window.location.pathname).toBe("/tasks");
-
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/previous"));
+    clickButton("Discard");
+    await awaitPath("/previous");
   });
 
-  test("a second Back while the dialog is open neither stacks an entry nor drops the request; confirming steps back once", async () => {
-    window.history.replaceState(null, "", "/previous");
-    window.history.pushState(null, "", "/tasks");
-    renderHarness(dispatcherWriting("success"));
-    typeTitle("draft");
-
-    act(() => {
-      window.history.replaceState(null, "", "/previous");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
+  test("a second Back while asking stacks no entry; confirming steps back once", async () => {
+    renderDirtyAfterPrevious();
+    popTo("/previous");
+    await awaitDialog();
     const lengthWithDialog = window.history.length;
 
-    act(() => {
-      window.history.replaceState(null, "", "/elsewhere");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
+    popTo("/elsewhere");
     expect(window.location.pathname).toBe("/tasks");
     expect(window.history.length).toBe(lengthWithDialog);
     screen.getByTestId("leave-guard-dialog");
@@ -220,8 +230,8 @@ describe("leave guard", () => {
     const originalBack = window.history.back.bind(window.history);
     window.history.back = back;
     try {
-      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-      await waitFor(() => expect(window.location.pathname).toBe("/previous"));
+      clickButton("Discard");
+      await awaitPath("/previous");
       expect(back).toHaveBeenCalledTimes(1);
       expect(window.history.length).toBe(lengthWithDialog);
     } finally {
@@ -229,40 +239,36 @@ describe("leave guard", () => {
     }
   });
 
-  test("browser Back on a dirty form is undone by stepping forward again; Discard replays it without extra entries", async () => {
-    renderHarness(dispatcherWriting("success"));
+  test("browser Back is undone by stepping forward; Discard replays it, no extra entry", async () => {
+    renderGuarded(<Harness />);
     typeTitle("draft");
-    fireEvent.click(screen.getByTestId("go-list"));
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/list"));
+    click("go-list");
+    await awaitDialog();
+    clickButton("Discard");
+    await awaitPath("/list");
     const lengthBefore = window.history.length;
 
     window.history.back();
 
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    await waitFor(() => expect(window.location.pathname).toBe("/list"));
+    await awaitDialog();
+    await awaitPath("/list");
     expect(window.history.length).toBe(lengthBefore);
 
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/tasks"));
+    clickButton("Discard");
+    await awaitPath("/tasks");
     expect(window.history.length).toBe(lengthBefore);
-    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
+    expect(dialog()).toBeNull();
   });
 
   test("beforeunload is only prevented while the form holds unsaved input", () => {
-    renderHarness(dispatcherWriting("success"));
+    renderGuarded(<Harness />);
     expect(beforeUnloadEvent().defaultPrevented).toBe(false);
     typeTitle("draft");
     expect(beforeUnloadEvent().defaultPrevented).toBe(true);
   });
 
   test("unmounting the form releases the guard", () => {
-    const view = render(
-      <BrowserNav>
-        <Harness dispatcher={dispatcherWriting("success")} />
-      </BrowserNav>,
-    );
+    const view = renderGuarded(<Harness />);
     typeTitle("draft");
     view.unmount();
     expect(beforeUnloadEvent().defaultPrevented).toBe(false);
@@ -270,74 +276,24 @@ describe("leave guard", () => {
 });
 
 function SelfSaver({ patch, markSaved }: ExtensionSectionProps): ReactNode {
-  const nav = useNav();
   return (
     <>
       <button type="button" data-testid="patch-host" onClick={() => patch?.({ title: "changed" })}>
         patch
       </button>
-      <button
-        type="button"
-        data-testid="save-and-leave"
-        onClick={() => {
-          markSaved?.();
-          nav.navigate({ screenId: "list" });
-        }}
-      >
-        save
-      </button>
-      <button
-        type="button"
-        data-testid="save-title-and-leave"
-        onClick={() => {
-          markSaved?.(["title"]);
-          nav.navigate({ screenId: "list" });
-        }}
-      >
-        save title
-      </button>
-      <button
-        type="button"
-        data-testid="save-other-and-leave"
-        onClick={() => {
-          markSaved?.(["unrelated"]);
-          nav.navigate({ screenId: "list" });
-        }}
-      >
-        save other
-      </button>
-      <button
-        type="button"
-        data-testid="leave-without-mark"
-        onClick={() => nav.navigate({ screenId: "list" })}
-      >
-        leave
-      </button>
+      <LeaveButton testId="save-and-leave" before={() => markSaved?.()} />
+      <LeaveButton testId="save-title-and-leave" before={() => markSaved?.(["title"])} />
+      <LeaveButton testId="save-other-and-leave" before={() => markSaved?.(["unrelated"])} />
+      <LeaveButton testId="leave-without-mark" />
     </>
   );
 }
 
 function FooterSaver({ markSaved }: ExtensionSectionProps): ReactNode {
-  const nav = useNav();
   return (
     <>
-      <button
-        type="button"
-        data-testid="footer-save-and-leave"
-        onClick={() => {
-          markSaved?.();
-          nav.navigate({ screenId: "list" });
-        }}
-      >
-        save
-      </button>
-      <button
-        type="button"
-        data-testid="footer-leave-without-mark"
-        onClick={() => nav.navigate({ screenId: "list" })}
-      >
-        leave
-      </button>
+      <LeaveButton testId="footer-save-and-leave" before={() => markSaved?.()} />
+      <LeaveButton testId="footer-leave-without-mark" />
     </>
   );
 }
@@ -348,160 +304,95 @@ function DirtySection(): ReactNode {
 }
 
 describe("leave guard with an extension section that saves host values itself", () => {
+  const publishSection = {
+    kind: "extension",
+    title: "Publish",
+    component: { react: { __component: "SelfSaver" } },
+  } as const;
+  const otherSection = {
+    kind: "extension",
+    title: "Other",
+    component: { react: { __component: "DirtySection" } },
+  } as const;
   const extensionScreen: EntityEditScreenDefinition = {
+    ...taskScreen,
     id: "tasks:screen:task-edit-ext",
-    type: "entityEdit",
-    entity: "task",
-    layout: {
-      sections: [
-        { title: "Basics", columns: 1, fields: ["title"] },
-        { kind: "extension", title: "Publish", component: { react: { __component: "SelfSaver" } } },
-      ],
-    },
+    layout: { sections: [...taskScreen.layout.sections, publishSection] },
   };
-
   const footerScreen: EntityEditScreenDefinition = {
-    ...extensionScreen,
+    ...taskScreen,
     id: "tasks:screen:task-edit-footer",
-    layout: { sections: [{ title: "Basics", columns: 1, fields: ["title"] }] },
     slots: { footer: { react: { __component: "FooterSaver" } } },
   };
 
-  function renderFooterForm(): void {
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={dispatcherWriting("success")}>
-          <ExtensionSectionsProvider value={{ FooterSaver }}>
-            <RenderEdit<TaskValues>
-              screen={footerScreen}
-              entity={taskEntity}
-              featureName="tasks"
-              initial={{ title: "" }}
-              writeCommand="task:update"
-              entityId="t-1"
-            />
-          </ExtensionSectionsProvider>
-        </DispatcherProvider>
-        <LeaveGuardDialog />
-      </BrowserNav>,
+  function renderSavingForm(screenDef: EntityEditScreenDefinition): void {
+    renderGuarded(
+      <DispatcherProvider dispatcher={writingDispatcher()}>
+        <ExtensionSectionsProvider value={{ SelfSaver, DirtySection, FooterSaver }}>
+          <TaskForm screen={screenDef} writeCommand="task:update" entityId="t-1" />
+        </ExtensionSectionsProvider>
+      </DispatcherProvider>,
     );
   }
 
-  function renderExtensionForm(): void {
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={dispatcherWriting("success")}>
-          <ExtensionSectionsProvider value={{ SelfSaver }}>
-            <RenderEdit<TaskValues>
-              screen={extensionScreen}
-              entity={taskEntity}
-              featureName="tasks"
-              initial={{ title: "" }}
-              writeCommand="task:update"
-              entityId="t-1"
-            />
-          </ExtensionSectionsProvider>
-        </DispatcherProvider>
-        <LeaveGuardDialog />
-      </BrowserNav>,
-    );
-  }
+  test.each([
+    ["markSaved after patching host values", "save-and-leave"],
+    ["markSaved with the written fields", "save-title-and-leave"],
+  ])("%s lets the next navigation pass without asking", async (_name, button) => {
+    renderSavingForm(extensionScreen);
+    click("patch-host");
+    click(button);
 
-  test("markSaved after patching host values lets the next navigation pass without asking", async () => {
-    renderExtensionForm();
-    fireEvent.click(screen.getByTestId("patch-host"));
-    fireEvent.click(screen.getByTestId("save-and-leave"));
-
-    await waitFor(() => expect(window.location.pathname).toBe("/list"));
-    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
+    await expectLeavesSilently();
   });
 
-  test("markSaved with the written fields lets the navigation pass", async () => {
-    renderExtensionForm();
-    fireEvent.click(screen.getByTestId("patch-host"));
-    fireEvent.click(screen.getByTestId("save-title-and-leave"));
+  test.each([
+    ["markSaved for other fields keeps the patched field unsaved", "save-other-and-leave"],
+    ["without markSaved the same patched form", "leave-without-mark"],
+  ])("%s: asks before leaving", async (_name, button) => {
+    renderSavingForm(extensionScreen);
+    click("patch-host");
+    click(button);
 
-    await waitFor(() => expect(window.location.pathname).toBe("/list"));
-    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
-  });
-
-  test("markSaved for other fields keeps the patched host field unsaved and asks before leaving", async () => {
-    renderExtensionForm();
-    fireEvent.click(screen.getByTestId("patch-host"));
-    fireEvent.click(screen.getByTestId("save-other-and-leave"));
-
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    expect(window.location.pathname).toBe("/tasks");
+    await expectAsksOnTasks();
   });
 
   test("markSaved from one section keeps another section's unsaved input guarded", async () => {
-    const twoSectionScreen: EntityEditScreenDefinition = {
-      ...extensionScreen,
-      layout: {
-        sections: [
-          ...extensionScreen.layout.sections,
-          {
-            kind: "extension",
-            title: "Other",
-            component: { react: { __component: "DirtySection" } },
-          },
-        ],
-      },
-    };
-    render(
-      <BrowserNav>
-        <DispatcherProvider dispatcher={dispatcherWriting("success")}>
-          <ExtensionSectionsProvider value={{ SelfSaver, DirtySection }}>
-            <RenderEdit<TaskValues>
-              screen={twoSectionScreen}
-              entity={taskEntity}
-              featureName="tasks"
-              initial={{ title: "" }}
-              writeCommand="task:update"
-              entityId="t-1"
-            />
-          </ExtensionSectionsProvider>
-        </DispatcherProvider>
-        <LeaveGuardDialog />
-      </BrowserNav>,
-    );
-    fireEvent.click(screen.getByTestId("patch-host"));
-    fireEvent.click(screen.getByTestId("save-and-leave"));
+    const sections = [...extensionScreen.layout.sections, otherSection];
+    renderSavingForm({ ...extensionScreen, layout: { sections } });
+    click("patch-host");
+    click("save-and-leave");
 
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    expect(window.location.pathname).toBe("/tasks");
+    await expectAsksOnTasks();
   });
 
-  test("without markSaved the same patched form asks before leaving", async () => {
-    renderExtensionForm();
-    fireEvent.click(screen.getByTestId("patch-host"));
-    fireEvent.click(screen.getByTestId("leave-without-mark"));
-
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    expect(window.location.pathname).toBe("/tasks");
-  });
-
-  test("footer slot: markSaved after the host values changed lets the navigation pass without asking", async () => {
-    renderFooterForm();
+  test("footer slot: markSaved after the host values changed passes without asking", async () => {
+    renderSavingForm(footerScreen);
     typeTitle("changed");
-    fireEvent.click(screen.getByTestId("footer-save-and-leave"));
+    click("footer-save-and-leave");
 
-    await waitFor(() => expect(window.location.pathname).toBe("/list"));
-    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
+    await expectLeavesSilently();
   });
 
   test("footer slot: without markSaved the dirty form asks before leaving", async () => {
-    renderFooterForm();
+    renderSavingForm(footerScreen);
     typeTitle("changed");
-    fireEvent.click(screen.getByTestId("footer-leave-without-mark"));
+    click("footer-leave-without-mark");
 
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    expect(window.location.pathname).toBe("/tasks");
+    await expectAsksOnTasks();
   });
 });
 
 describe("leave guard on projectionDetail tabs", () => {
   test("switching away from a dirty writeForm tab asks before changing the tab", async () => {
+    const noteSection = {
+      id: "note",
+      kind: "writeForm",
+      title: "Add note",
+      fieldDefs: { body: { type: "text" } },
+      fields: ["body"],
+      handler: "sessions:write:add-note",
+    } as const;
     const detailScreen: ProjectionDetailScreenDefinition = {
       id: "session-detail",
       type: "projectionDetail",
@@ -509,17 +400,7 @@ describe("leave guard on projectionDetail tabs", () => {
       idParam: "id",
       layout: {
         mode: "tabs",
-        sections: [
-          { id: "overview", title: "Session", fields: ["userId"] },
-          {
-            id: "note",
-            kind: "writeForm",
-            title: "Add note",
-            fieldDefs: { body: { type: "text" } },
-            fields: ["body"],
-            handler: "sessions:write:add-note",
-          },
-        ],
+        sections: [{ id: "overview", title: "Session", fields: ["userId"] }, noteSection],
       },
     };
     const schema: FeatureSchema = {
@@ -528,10 +409,7 @@ describe("leave guard on projectionDetail tabs", () => {
       screens: [detailScreen],
     };
     const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { userId: "user-42" },
-      }),
+      query: async () => ({ isSuccess: true, data: { userId: "user-42" } }),
     });
     const setSearchParams = mock(() => {});
     render(
@@ -544,35 +422,28 @@ describe("leave guard on projectionDetail tabs", () => {
     );
 
     await waitFor(() => screen.getByTestId("write-form-section-submit"));
-    const input = screen.getByTestId("field-body").querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "unsent note" } });
+    fireEvent.change(inputOf("body"), { target: { value: "unsent note" } });
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Session" }), { button: 0 });
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
+    await awaitDialog();
     expect(setSearchParams).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    clickButton("Discard");
     await waitFor(() => expect(setSearchParams).toHaveBeenCalledWith({ tab: "overview" }));
   });
 });
 
 function ReturnToButton(): ReactNode {
   const nav = useNav();
+  const goWithReturn = () =>
+    navigateWithReturnTo(
+      nav,
+      { screenId: "list" },
+      { screenId: "tasks:screen:task-edit" },
+      { flag: "1" },
+    );
   return (
-    <button
-      type="button"
-      data-testid="go-with-return"
-      onClick={() =>
-        navigateWithReturnTo(
-          nav,
-          { screenId: "list" },
-          { screenId: "tasks:screen:task-edit" },
-          {
-            flag: "1",
-          },
-        )
-      }
-    >
+    <button type="button" data-testid="go-with-return" onClick={goWithReturn}>
       go
     </button>
   );
@@ -580,55 +451,49 @@ function ReturnToButton(): ReactNode {
 
 describe("leave guard on setSearchParams-based navigation", () => {
   function renderWithReturnButton(): void {
-    render(
-      <BrowserNav>
+    renderGuarded(
+      <>
         <ReturnToButton />
-        <DispatcherProvider dispatcher={dispatcherWriting("success")}>
-          <RenderEdit<TaskValues>
-            screen={taskScreen}
-            entity={taskEntity}
-            featureName="tasks"
-            initial={{ title: "" }}
-            writeCommand="task:create"
-          />
+        <DispatcherProvider dispatcher={writingDispatcher()}>
+          <TaskForm />
         </DispatcherProvider>
-        <LeaveGuardDialog />
-      </BrowserNav>,
+      </>,
     );
   }
 
-  test("a dirty form asks once; keeping the input leaves the URL and the field untouched", async () => {
+  const returnFlag = () => new URLSearchParams(window.location.search).get("flag");
+
+  test("a dirty form asks once; keeping the input leaves URL and field untouched", async () => {
     renderWithReturnButton();
     typeTitle("draft");
-    fireEvent.click(screen.getByTestId("go-with-return"));
+    click("go-with-return");
 
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-    expect(window.location.pathname + window.location.search).toBe("/tasks");
+    await awaitDialog();
+    expect(urlWithSearch()).toBe("/tasks");
 
-    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-    await waitFor(() => expect(screen.queryByTestId("leave-guard-dialog")).toBeNull());
-    expect(window.location.pathname + window.location.search).toBe("/tasks");
-    const input = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    expect(input.value).toBe("draft");
+    clickButton("Keep editing");
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(urlWithSearch()).toBe("/tasks");
+    expect(inputOf("title").value).toBe("draft");
   });
 
   test("confirming navigates and applies the params without a second question", async () => {
     renderWithReturnButton();
     typeTitle("draft");
-    fireEvent.click(screen.getByTestId("go-with-return"));
-    await waitFor(() => screen.getByTestId("leave-guard-dialog"));
+    click("go-with-return");
+    await awaitDialog();
 
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/list"));
-    expect(new URLSearchParams(window.location.search).get("flag")).toBe("1");
-    expect(screen.queryByTestId("leave-guard-dialog")).toBeNull();
+    clickButton("Discard");
+    await awaitPath("/list");
+    expect(returnFlag()).toBe("1");
+    expect(dialog()).toBeNull();
   });
 
   test("a clean form navigates with params right away", () => {
     renderWithReturnButton();
-    fireEvent.click(screen.getByTestId("go-with-return"));
+    click("go-with-return");
     expect(window.location.pathname).toBe("/list");
-    expect(new URLSearchParams(window.location.search).get("flag")).toBe("1");
+    expect(returnFlag()).toBe("1");
   });
 });
 
@@ -643,24 +508,15 @@ describe("leave guard during an upload", () => {
     layout: { sections: [{ fields: ["title", "belege"] }] },
   };
   const draftWizardScreen: EntityEditScreenDefinition = {
+    ...plainLayoutScreen,
     id: "tasks:screen:task-files-wizard",
-    type: "entityEdit",
-    entity: "task",
     layout: { mode: "wizard", draft: true, sections: [{ fields: ["title", "belege"] }] },
   };
 
-  test("a running file upload counts as unsaved input", async () => {
-    await expectUploadAsksBeforeLeaving(plainLayoutScreen);
-  });
-
-  test("a running file upload counts as unsaved input in a draft wizard too", async () => {
-    await expectUploadAsksBeforeLeaving(draftWizardScreen);
-  });
-
-  async function expectUploadAsksBeforeLeaving(
-    screenWithFile: EntityEditScreenDefinition,
-  ): Promise<void> {
-    const entity = uploadEntity;
+  test.each([
+    ["", plainLayoutScreen],
+    [" in a draft wizard too", draftWizardScreen],
+  ])("a running file upload counts as unsaved input%s", async (_name, screenWithFile) => {
     let resolveUpload: (id: string) => void = () => {};
     let uploadStarted = false;
     const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
@@ -671,12 +527,12 @@ describe("leave guard during an upload", () => {
         })) as unknown as typeof fetch,
     );
     try {
-      render(
-        <BrowserNav>
-          <GoToListButton />
+      renderGuarded(
+        <>
+          <LeaveButton testId="go-list" />
           <RenderEdit
             screen={screenWithFile}
-            entity={entity}
+            entity={uploadEntity}
             featureName="tasks"
             initial={{ title: "", belege: [] }}
             customSubmit={async () => ({
@@ -685,8 +541,7 @@ describe("leave guard during an upload", () => {
               data: undefined,
             })}
           />
-          <LeaveGuardDialog />
-        </BrowserNav>,
+        </>,
       );
       const fileInput = screen
         .getByTestId("field-belege")
@@ -698,14 +553,13 @@ describe("leave guard during an upload", () => {
       fireEvent.change(fileInput);
       await waitFor(() => expect(uploadStarted).toBe(true));
 
-      fireEvent.click(screen.getByTestId("go-list"));
-      await waitFor(() => screen.getByTestId("leave-guard-dialog"));
-      expect(window.location.pathname).toBe("/tasks");
+      click("go-list");
+      await expectAsksOnTasks();
 
-      fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+      clickButton("Keep editing");
       resolveUpload("file-1");
     } finally {
       fetchSpy.mockRestore();
     }
-  }
+  });
 });

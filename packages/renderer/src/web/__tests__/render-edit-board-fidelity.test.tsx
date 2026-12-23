@@ -3,29 +3,28 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { DispatcherProvider, InsideDrawerProvider, RenderEdit } from "../../index.ts";
 import { PageHeaderSlotProvider, usePageHeaderSlot } from "../layout/page-header-slot.tsx";
 import { DrawerBodyContext } from "../primitives/contexts.tsx";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { createMockDispatcher, fireEvent, render, screen, waitFor, within } from "./test-utils.tsx";
 
-const allRequiredEntity = {
-  fields: {
-    price: { type: "number", required: true },
-    reason: { type: "text", required: true },
-  },
-} as unknown as EntityDefinition;
+const { Form, Section, Grid, GridCell } = defaultPrimitives;
 
-const mixedEntity = {
-  fields: {
-    price: { type: "number", required: true },
-    reason: { type: "text" },
-    notes: { type: "text", multiline: true },
-  },
-} as unknown as EntityDefinition;
+function entity(fields: Record<string, object>): EntityDefinition {
+  return { fields } as unknown as EntityDefinition;
+}
 
-function screenWith(fields: readonly string[]): EntityEditScreenDefinition {
+const price = { type: "number", required: true };
+const allRequiredEntity = entity({ price, reason: { type: "text", required: true } });
+const mixedEntity = entity({
+  price,
+  reason: { type: "text" },
+  notes: { type: "text", multiline: true },
+});
+
+function editScreen(fields: readonly string[]): EntityEditScreenDefinition {
   return {
     id: "orders:screen:order-edit",
     type: "entityEdit",
@@ -34,149 +33,152 @@ function screenWith(fields: readonly string[]): EntityEditScreenDefinition {
   };
 }
 
-function renderEdit(entity: EntityDefinition, fields: readonly string[]): void {
+function wizardScreen(description?: string): EntityEditScreenDefinition {
+  return {
+    id: "orders:screen:order-wizard",
+    type: "entityEdit",
+    entity: "order",
+    ...(description !== undefined && { description }),
+    layout: {
+      mode: "wizard",
+      sections: [
+        { title: "One", fields: ["price"] },
+        { title: "Two", fields: ["reason"] },
+      ],
+    },
+  };
+}
+
+const describedScreen = {
+  ...editScreen(["price", "reason"]),
+  description: "Each owner gets a mail.",
+};
+
+type EditProps = Partial<ComponentProps<typeof RenderEdit>>;
+
+function renderEdit(props: EditProps = {}, dispatcher = createMockDispatcher({})) {
   render(
-    <DispatcherProvider dispatcher={createMockDispatcher({})}>
+    <DispatcherProvider dispatcher={dispatcher}>
       <RenderEdit
-        screen={screenWith(fields)}
-        entity={entity}
+        screen={editScreen(["price", "reason"])}
+        entity={allRequiredEntity}
         featureName="orders"
         initial={{}}
         writeCommand="order:create"
+        {...props}
       />
     </DispatcherProvider>,
   );
 }
 
+function renderInShellHeader(props: EditProps) {
+  render(
+    <DispatcherProvider dispatcher={createMockDispatcher({})}>
+      <PageHeaderSlotProvider>
+        <ActionsHost />
+        <RenderEdit
+          screen={editScreen(["price", "reason"])}
+          entity={allRequiredEntity}
+          featureName="orders"
+          initial={{}}
+          writeCommand="order:update"
+          fillScreenHeight
+          {...props}
+        />
+      </PageHeaderSlotProvider>
+    </DispatcherProvider>,
+  );
+}
+
+type CellWidth = ComponentProps<typeof GridCell>["width"];
+
+function renderFlowGrid(...widths: CellWidth[]) {
+  render(
+    <Grid columns={2} flow testId="g">
+      {widths.map((width) => (
+        <GridCell key={width} width={width}>
+          <span />
+        </GridCell>
+      ))}
+    </Grid>,
+  );
+  const grid = screen.getByTestId("g");
+  return { grid, cells: Array.from(grid.children) };
+}
+
+const hint = () => screen.queryByTestId("render-edit-all-required-hint");
+const fieldText = (name: string) => screen.getByTestId(`field-${name}`).textContent;
+
 describe("RenderEdit board fidelity", () => {
   test("all fields required: one hint replaces the per-field stars but inputs stay required", () => {
-    renderEdit(allRequiredEntity, ["price", "reason"]);
+    renderEdit();
     screen.getByTestId("render-edit-all-required-hint");
-    expect(screen.getByTestId("field-price").textContent).not.toContain("*");
+    expect(fieldText("price")).not.toContain("*");
     expect(screen.getByLabelText(/price/i).getAttribute("aria-required")).toBe("true");
   });
 
   test("layout.allRequiredHint false drops the hint and gives each field its own star", () => {
-    const base = screenWith(["price", "reason"]);
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <RenderEdit
-          screen={{ ...base, layout: { ...base.layout, allRequiredHint: false } }}
-          entity={allRequiredEntity}
-          featureName="orders"
-          initial={{}}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
-    expect(screen.queryByTestId("render-edit-all-required-hint")).toBeNull();
-    expect(screen.getByTestId("field-price").textContent).toContain("*");
-    expect(screen.getByTestId("field-reason").textContent).toContain("*");
+    const base = editScreen(["price", "reason"]);
+    renderEdit({ screen: { ...base, layout: { ...base.layout, allRequiredHint: false } } });
+    expect(hint()).toBeNull();
+    expect(fieldText("price")).toContain("*");
+    expect(fieldText("reason")).toContain("*");
   });
 
   test("mixed required and optional fields keep the stars and show no hint", () => {
-    renderEdit(mixedEntity, ["price", "reason"]);
-    expect(screen.queryByTestId("render-edit-all-required-hint")).toBeNull();
-    expect(screen.getByTestId("field-price").textContent).toContain("*");
+    renderEdit({ entity: mixedEntity });
+    expect(hint()).toBeNull();
+    expect(fieldText("price")).toContain("*");
   });
 
   test("all-required hint needs at least two shown fields; a lone field keeps its own mark", () => {
-    const entity = {
-      fields: { price: { type: "number", required: true } },
-    } as unknown as EntityDefinition;
-    renderEdit(entity, ["price"]);
-    expect(screen.queryByTestId("render-edit-all-required-hint")).toBeNull();
-    expect(screen.getByTestId("field-price").textContent).toContain("*");
+    renderEdit({ entity: entity({ price }), screen: editScreen(["price"]) });
+    expect(hint()).toBeNull();
+    expect(fieldText("price")).toContain("*");
   });
 
   test("a read-only field next to one required field does not count: no hint, the field keeps its star", () => {
-    const entity = {
-      fields: {
-        code: { type: "text", required: true },
-        name: { type: "text", required: true },
+    const text = { type: "text", required: true };
+    renderEdit({
+      entity: entity({ code: text, name: text }),
+      screen: {
+        ...editScreen([]),
+        layout: { sections: [{ fields: [{ field: "code", readOnly: true }, "name"] }] },
       },
-    } as unknown as EntityDefinition;
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <RenderEdit
-          screen={{
-            ...screenWith([]),
-            layout: { sections: [{ fields: [{ field: "code", readOnly: true }, "name"] }] },
-          }}
-          entity={entity}
-          featureName="orders"
-          initial={{}}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
-    expect(screen.queryByTestId("render-edit-all-required-hint")).toBeNull();
-    expect(screen.getByTestId("field-name").textContent).toContain("*");
+    });
+    expect(hint()).toBeNull();
+    expect(fieldText("name")).toContain("*");
   });
 
+  const accepted = { type: "boolean", required: true };
+
   test("a required boolean shows no required mark and does not block the all-required hint", () => {
-    const entity = {
-      fields: {
-        accepted: { type: "boolean", required: true },
-        price: { type: "number", required: true },
-      },
-    } as unknown as EntityDefinition;
-    renderEdit(entity, ["accepted", "price"]);
+    renderEdit({ entity: entity({ accepted, price }), screen: editScreen(["accepted", "price"]) });
     screen.getByTestId("render-edit-all-required-hint");
     expect(screen.getByTestId("field-accepted").querySelector("[data-required]")).toBeNull();
   });
 
   test("a required boolean next to optional fields still shows no required mark", () => {
-    const entity = {
-      fields: {
-        accepted: { type: "boolean", required: true },
-        reason: { type: "text" },
-      },
-    } as unknown as EntityDefinition;
-    renderEdit(entity, ["accepted", "reason"]);
-    expect(screen.queryByTestId("render-edit-all-required-hint")).toBeNull();
+    renderEdit({
+      entity: entity({ accepted, reason: { type: "text" } }),
+      screen: editScreen(["accepted", "reason"]),
+    });
+    expect(hint()).toBeNull();
     expect(screen.getByTestId("field-accepted").querySelector("[data-required]")).toBeNull();
   });
 
   test("flow grid cells take their width from the field type", () => {
-    const { Grid, GridCell } = defaultPrimitives;
-    render(
-      <Grid columns={2} flow>
-        <GridCell width="number">
-          <span data-testid="n" />
-        </GridCell>
-        <GridCell width="full">
-          <span data-testid="f" />
-        </GridCell>
-      </Grid>,
-    );
-    const numberCell = screen.getByTestId("n").parentElement;
+    const [numberCell, fullCell] = renderFlowGrid("number", "full").cells;
     expect(numberCell?.className).toContain("min-w-24");
     // Grows to its label row (label plus changed marker) instead of a fixed
     // width that lets the label spill into the neighbouring cell.
     expect(numberCell?.className).toContain("w-fit");
     expect(numberCell?.className).not.toMatch(/(^|\s)w-24(\s|$)/);
-    expect(screen.getByTestId("f").parentElement?.className).toContain("w-full");
+    expect(fullCell?.className).toContain("w-full");
   });
 
   test("in the shell header slot, Delete and Copy link move into the header menu and out of the footer", async () => {
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <PageHeaderSlotProvider>
-          <ActionsHost />
-          <RenderEdit
-            screen={screenWith(["price", "reason"])}
-            entity={allRequiredEntity}
-            featureName="orders"
-            initial={{}}
-            writeCommand="order:update"
-            fillScreenHeight
-            onDelete={() => {}}
-            onCopyLink={() => {}}
-          />
-        </PageHeaderSlotProvider>
-      </DispatcherProvider>,
-    );
+    renderInShellHeader({ onDelete: () => {}, onCopyLink: () => {} });
     expect(screen.queryByTestId("render-edit-delete")).toBeNull();
     expect(screen.queryByTestId("render-edit-copy-link")).toBeNull();
     fireEvent.pointerDown(screen.getByTestId("render-edit-header-menu"), { button: 0 });
@@ -186,21 +188,7 @@ describe("RenderEdit board fidelity", () => {
   });
 
   test("in the shell header slot, the description and the all-required hint share one intro box", () => {
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <PageHeaderSlotProvider>
-          <ActionsHost />
-          <RenderEdit
-            screen={{ ...screenWith(["price", "reason"]), description: "Each owner gets a mail." }}
-            entity={allRequiredEntity}
-            featureName="orders"
-            initial={{}}
-            writeCommand="order:update"
-            fillScreenHeight
-          />
-        </PageHeaderSlotProvider>
-      </DispatcherProvider>,
-    );
+    renderInShellHeader({ screen: describedScreen });
     const intro = screen.getByTestId("render-edit-intro");
     expect(intro.textContent).toContain("Each owner gets a mail.");
     within(intro).getByTestId("render-edit-all-required-hint");
@@ -209,39 +197,15 @@ describe("RenderEdit board fidelity", () => {
   });
 
   test("in the shell header slot without an all-required entity, the intro box holds the description only", () => {
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <PageHeaderSlotProvider>
-          <ActionsHost />
-          <RenderEdit
-            screen={{ ...screenWith(["price", "reason"]), description: "Each owner gets a mail." }}
-            entity={mixedEntity}
-            featureName="orders"
-            initial={{}}
-            writeCommand="order:update"
-            fillScreenHeight
-          />
-        </PageHeaderSlotProvider>
-      </DispatcherProvider>,
-    );
+    renderInShellHeader({ screen: describedScreen, entity: mixedEntity });
     expect(screen.getByTestId("render-edit-intro").textContent).toContain(
       "Each owner gets a mail.",
     );
-    expect(screen.queryByTestId("render-edit-all-required-hint")).toBeNull();
+    expect(hint()).toBeNull();
   });
 
   test("without a shell header slot the description stays a form subtitle, no intro box", () => {
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <RenderEdit
-          screen={{ ...screenWith(["price", "reason"]), description: "Each owner gets a mail." }}
-          entity={allRequiredEntity}
-          featureName="orders"
-          initial={{}}
-          writeCommand="order:update"
-        />
-      </DispatcherProvider>,
-    );
+    renderEdit({ screen: describedScreen, writeCommand: "order:update" });
     expect(screen.queryByTestId("render-edit-intro")).toBeNull();
     expect(screen.getByTestId("render-edit-form-subtitle").textContent).toContain(
       "Each owner gets a mail.",
@@ -249,68 +213,18 @@ describe("RenderEdit board fidelity", () => {
   });
 
   test("a wizard with a step rail shows no intro box for its description", () => {
-    const wizard: EntityEditScreenDefinition = {
-      id: "orders:screen:order-wizard",
-      type: "entityEdit",
-      entity: "order",
-      description: "Each owner gets a mail.",
-      layout: {
-        mode: "wizard",
-        sections: [
-          { title: "One", fields: ["price"] },
-          { title: "Two", fields: ["reason"] },
-        ],
-      },
-    };
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <PageHeaderSlotProvider>
-          <ActionsHost />
-          <RenderEdit
-            screen={wizard}
-            entity={allRequiredEntity}
-            featureName="orders"
-            initial={{}}
-            writeCommand="order:update"
-            fillScreenHeight
-          />
-        </PageHeaderSlotProvider>
-      </DispatcherProvider>,
-    );
+    renderInShellHeader({ screen: wizardScreen("Each owner gets a mail.") });
     screen.getByTestId("render-edit-wizard-steps");
     expect(screen.queryByTestId("render-edit-intro")).toBeNull();
   });
 
   test("wizard footer: Back and Next carry chevrons, Delete and Cancel stay out of the footer", () => {
-    const wizard: EntityEditScreenDefinition = {
-      id: "orders:screen:order-wizard",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        sections: [
-          { title: "One", fields: ["price"] },
-          { title: "Two", fields: ["reason"] },
-        ],
-      },
-    };
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({})}>
-        <PageHeaderSlotProvider>
-          <ActionsHost />
-          <RenderEdit
-            screen={wizard}
-            entity={allRequiredEntity}
-            featureName="orders"
-            initial={{ price: 1, reason: "x" }}
-            writeCommand="order:update"
-            fillScreenHeight
-            onDelete={() => {}}
-            onCancel={() => {}}
-          />
-        </PageHeaderSlotProvider>
-      </DispatcherProvider>,
-    );
+    renderInShellHeader({
+      screen: wizardScreen(),
+      initial: { price: 1, reason: "x" },
+      onDelete: () => {},
+      onCancel: () => {},
+    });
     fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
     expect(screen.getByTestId("render-edit-wizard-back").querySelector("svg")).not.toBeNull();
     expect(screen.queryByTestId("render-edit-delete")).toBeNull();
@@ -318,39 +232,22 @@ describe("RenderEdit board fidelity", () => {
   });
 
   describe("wizard Save and close", () => {
-    const wizard: EntityEditScreenDefinition = {
-      id: "orders:screen:order-wizard",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        sections: [
-          { title: "One", fields: ["price"] },
-          { title: "Two", fields: ["reason"] },
-        ],
-      },
-    };
-
-    function renderWizard(
-      entityId: string | undefined,
-      onSubmit: () => void,
-      write = mock(async () => ({ isSuccess: true, data: { id: "o1" } })),
-    ) {
-      render(
-        <DispatcherProvider dispatcher={createMockDispatcher({ write: write as never })}>
-          <RenderEdit
-            screen={wizard}
-            entity={allRequiredEntity}
-            featureName="orders"
-            initial={{ price: 1, reason: "x" }}
-            {...(entityId !== undefined && { entityId })}
-            writeCommand="order:update"
-            onSubmit={onSubmit}
-          />
-        </DispatcherProvider>,
+    function renderWizard(entityId: string | undefined, onSubmit: () => void = () => {}) {
+      const write = mock(async () => ({ isSuccess: true, data: { id: "o1" } }));
+      renderEdit(
+        {
+          screen: wizardScreen(),
+          initial: { price: 1, reason: "x" },
+          ...(entityId !== undefined && { entityId }),
+          writeCommand: "order:update",
+          onSubmit,
+        },
+        createMockDispatcher({ write: write as never }),
       );
       return write;
     }
+
+    const saveClose = () => screen.queryByTestId("render-edit-wizard-save-close");
 
     test("an existing record shows a ghost button that saves and closes through onSubmit", async () => {
       const onSubmit = mock(() => {});
@@ -363,19 +260,18 @@ describe("RenderEdit board fidelity", () => {
     });
 
     test("creating a new record hides it", () => {
-      renderWizard(undefined, () => {});
-      expect(screen.queryByTestId("render-edit-wizard-save-close")).toBeNull();
+      renderWizard(undefined);
+      expect(saveClose()).toBeNull();
     });
 
     test("the last step hides it because the primary action already saves", () => {
-      renderWizard("o1", () => {});
+      renderWizard("o1");
       fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      expect(screen.queryByTestId("render-edit-wizard-save-close")).toBeNull();
+      expect(saveClose()).toBeNull();
     });
   });
 
   test("drawer form: description, hint and fields stack in one column without a divider", () => {
-    const { Form, Section, Grid, GridCell } = defaultPrimitives;
     render(
       <InsideDrawerProvider value>
         <Form onSubmit={() => {}} testId="drawer-form">
@@ -398,40 +294,22 @@ describe("RenderEdit board fidelity", () => {
   });
 
   test("flow grid aligns controls at the bottom and keeps number labels on one line", () => {
-    const { Grid, GridCell } = defaultPrimitives;
-    render(
-      <Grid columns={2} flow testId="g">
-        <GridCell width="number">
-          <span />
-        </GridCell>
-      </Grid>,
-    );
-    expect(screen.getByTestId("g").className).toContain("items-end");
-    expect(screen.getByTestId("g").firstElementChild?.className).toContain("whitespace-nowrap");
+    const { grid } = renderFlowGrid("number");
+    expect(grid.className).toContain("items-end");
+    expect(grid.firstElementChild?.className).toContain("whitespace-nowrap");
   });
 
   test("number and money cells keep their fixed control width instead of growing with their content", () => {
-    const { Grid, GridCell } = defaultPrimitives;
-    render(
-      <Grid columns={2} flow testId="g">
-        <GridCell width="number">
-          <span />
-        </GridCell>
-        <GridCell width="money">
-          <span />
-        </GridCell>
-      </Grid>,
-    );
-    for (const cell of Array.from(screen.getByTestId("g").children)) {
+    const { cells } = renderFlowGrid("number", "money");
+    for (const cell of cells) {
       expect(cell.className).not.toContain("min-w-max");
       expect(cell.className).toContain("shrink-0");
     }
-    expect(screen.getByTestId("g").children[0]?.className).toContain("w-24");
-    expect(screen.getByTestId("g").children[1]?.className).toContain("w-40");
+    expect(cells[0]?.className).toContain("w-24");
+    expect(cells[1]?.className).toContain("w-40");
   });
 
   test("a money cell in a drawer form is as wide as the other inputs", () => {
-    const { GridCell } = defaultPrimitives;
     render(
       <DrawerBodyContext.Provider value={true}>
         <GridCell width="money" hideOnNarrow={false}>
@@ -445,21 +323,11 @@ describe("RenderEdit board fidelity", () => {
   });
 
   test("a select cell takes a full row when it renders as a radio list", () => {
-    const { GridCell } = defaultPrimitives;
-    render(
-      <defaultPrimitives.Grid columns={2} flow testId="g">
-        <GridCell width="select">
-          <span />
-        </GridCell>
-      </defaultPrimitives.Grid>,
-    );
-    expect(screen.getByTestId("g").firstElementChild?.className).toContain(
-      "has-[[data-radio-list]]:w-full",
-    );
+    const { grid } = renderFlowGrid("select");
+    expect(grid.firstElementChild?.className).toContain("has-[[data-radio-list]]:w-full");
   });
 
   test("drawer form renders the summary box above the fields", () => {
-    const { Form } = defaultPrimitives;
     render(
       <InsideDrawerProvider value>
         <Form
@@ -475,7 +343,6 @@ describe("RenderEdit board fidelity", () => {
   });
 
   test("screen form renders the summary box too", () => {
-    const { Form } = defaultPrimitives;
     render(
       <Form
         onSubmit={() => {}}

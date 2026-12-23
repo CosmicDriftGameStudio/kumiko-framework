@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
-import type { ReactNode } from "react";
-import type { Dispatcher } from "../../headless/index.ts";
 import {
   DispatcherProvider,
   type LiveEvent,
@@ -41,115 +39,58 @@ function Probe({ live }: { readonly live: boolean }): React.ReactElement {
   return <div data-testid="probe">{q.data?.count ?? "loading"}</div>;
 }
 
-function Wrapper({
-  children,
-  dispatcher,
-  liveEvents,
-}: {
-  readonly children: ReactNode;
-  readonly dispatcher: Dispatcher;
-  readonly liveEvents: LiveEventSubscriber;
-}): ReactNode {
-  return (
+/** Each query answers with the number of queries run so far. */
+function renderProbe(live: boolean) {
+  let calls = 0;
+  const dispatcher = createMockDispatcher({
+    query: async () => {
+      calls += 1;
+      return { isSuccess: true, data: { count: calls } };
+    },
+  });
+  const fake = makeFakeLiveEvents();
+  const { getByTestId } = render(
     <DispatcherProvider dispatcher={dispatcher}>
-      <LiveEventsProvider value={liveEvents}>{children}</LiveEventsProvider>
-    </DispatcherProvider>
+      <LiveEventsProvider value={fake.subscriber}>
+        <Probe live={live} />
+      </LiveEventsProvider>
+    </DispatcherProvider>,
   );
+  const inject = (entity: string) =>
+    fake.inject(`${entity}.created`, {
+      id: "e1",
+      aggregateType: entity,
+      version: 1,
+      eventType: "updated",
+      createdAt: "",
+    });
+  return { inject, shown: () => getByTestId("probe").textContent, calls: () => calls };
 }
 
 describe("useQuery live-mode", () => {
   test("live=true: injected event triggert refetch", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return { isSuccess: true, data: { count: calls } };
-      },
-    });
-    const fake = makeFakeLiveEvents();
-
-    const { getByTestId } = render(
-      <Wrapper dispatcher={dispatcher} liveEvents={fake.subscriber}>
-        <Probe live={true} />
-      </Wrapper>,
-    );
-
-    await waitFor(() => expect(getByTestId("probe").textContent).toBe("1"));
+    const probe = renderProbe(true);
+    await waitFor(() => expect(probe.shown()).toBe("1"));
 
     act(() => {
-      fake.inject("task.created", {
-        id: "t1",
-        aggregateType: "task",
-        version: 1,
-        eventType: "updated",
-        createdAt: "",
-      });
+      probe.inject("task");
     });
 
-    await waitFor(() => expect(getByTestId("probe").textContent).toBe("2"));
+    await waitFor(() => expect(probe.shown()).toBe("2"));
   });
 
-  test("live=false: injected event is ignored, no refetch", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return { isSuccess: true, data: { count: calls } };
-      },
-    });
-    const fake = makeFakeLiveEvents();
+  test.each<[string, boolean, string]>([
+    ["live=false ignores an event of the query entity", false, "task"],
+    ["live=true ignores an event of another entity", true, "note"],
+  ])("%s: no refetch", async (_name, live, entity) => {
+    const probe = renderProbe(live);
+    await waitFor(() => expect(probe.shown()).toBe("1"));
 
-    const { getByTestId } = render(
-      <Wrapper dispatcher={dispatcher} liveEvents={fake.subscriber}>
-        <Probe live={false} />
-      </Wrapper>,
-    );
-
-    await waitFor(() => expect(getByTestId("probe").textContent).toBe("1"));
-
-    fake.inject("task.created", {
-      id: "t1",
-      aggregateType: "task",
-      version: 1,
-      eventType: "updated",
-      createdAt: "",
-    });
+    probe.inject(entity);
 
     // Window for an unwanted second refetch; calls must stay at 1.
     await sleep(50);
-    expect(getByTestId("probe").textContent).toBe("1");
-    expect(calls).toBe(1);
-  });
-
-  test("live=true: only events for the query entity trigger refetch", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        return { isSuccess: true, data: { count: calls } };
-      },
-    });
-    const fake = makeFakeLiveEvents();
-
-    const { getByTestId } = render(
-      <Wrapper dispatcher={dispatcher} liveEvents={fake.subscriber}>
-        <Probe live={true} />
-      </Wrapper>,
-    );
-
-    await waitFor(() => expect(getByTestId("probe").textContent).toBe("1"));
-
-    // Event for another entity — no refetch.
-    fake.inject("note.created", {
-      id: "n1",
-      aggregateType: "note",
-      version: 1,
-      eventType: "updated",
-      createdAt: "",
-    });
-
-    // Window for a refetch the unrelated entity must not trigger.
-    await sleep(50);
-    expect(calls).toBe(1);
+    expect(probe.shown()).toBe("1");
+    expect(probe.calls()).toBe(1);
   });
 });

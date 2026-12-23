@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactNode } from "react";
+import type { Dispatcher } from "../../headless/index.ts";
 import {
   type ContentEditorProps,
   ContentEditorsProvider,
@@ -31,6 +33,17 @@ const form: ActionFormScreenDefinition = {
   },
 };
 
+const assistedBody = (extra: { contextFields?: string[]; autoRun?: boolean } = {}) => ({
+  field: "body",
+  editor: "document" as const,
+  aiAssist: {
+    query: "mail:query:draft",
+    resultField: "message",
+    chips: [{ label: "Shorter", params: { style: "short" } }],
+    ...extra,
+  },
+});
+
 const memoryNav = createStubNav({ route: { screenId: "new-message" } });
 
 function FakeDocumentEditor({ id, value, onChange }: ContentEditorProps) {
@@ -50,23 +63,30 @@ function RecordingEditor({ value }: ContentEditorProps) {
   return <div data-testid="fake-document-editor" />;
 }
 
+const previewDispatcher = createMockDispatcher({
+  query: async () => ({ isSuccess: true, data: { count: 3 } }),
+});
+
 function renderForm(
   screenDefinition: ActionFormScreenDefinition,
-  editors: { readonly document?: typeof FakeDocumentEditor } = {},
+  {
+    editor,
+    dispatcher = previewDispatcher,
+    entityId,
+  }: {
+    editor?: (props: ContentEditorProps) => ReactNode;
+    dispatcher?: Dispatcher;
+    entityId?: string;
+  } = {},
 ) {
-  const dispatcher = createMockDispatcher({
-    query: async () => ({
-      isSuccess: true,
-      data: { count: 3 },
-    }),
-  });
   return render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider value={memoryNav}>
-        <ContentEditorsProvider value={editors}>
+        <ContentEditorsProvider value={editor ? { document: editor } : {}}>
           <KumikoScreen
             schema={{ featureName: "mail", entities: {}, screens: [screenDefinition] }}
             qn="mail:screen:new-message"
+            {...(entityId !== undefined && { entityId })}
           />
         </ContentEditorsProvider>
       </NavProvider>
@@ -74,9 +94,19 @@ function renderForm(
   );
 }
 
+async function previewForRecipient(): Promise<HTMLElement> {
+  renderForm(form);
+  fireEvent.change(document.querySelector("#kumiko-edit-recipient") as HTMLInputElement, {
+    target: { value: "a@example.com" },
+  });
+  return waitFor(() => screen.getByTestId("action-form-preview"));
+}
+
+const clickShorterChip = () => fireEvent.click(screen.getByTestId("field-ai-chip-body-0"));
+
 describe("actionForm field editor document", () => {
   test("renders the registered document editor instead of a textarea", () => {
-    renderForm(form, { document: FakeDocumentEditor });
+    renderForm(form, { editor: FakeDocumentEditor });
     screen.getByTestId("fake-document-editor");
     expect(document.querySelector("textarea")).toBeNull();
   });
@@ -90,73 +120,32 @@ describe("actionForm field editor document", () => {
 
 describe("actionForm preview section", () => {
   test("renders at the end of the named section, not below the form", async () => {
-    renderForm(form);
-    fireEvent.change(document.querySelector("#kumiko-edit-recipient") as HTMLInputElement, {
-      target: { value: "a@example.com" },
-    });
-    const preview = await waitFor(() => screen.getByTestId("action-form-preview"));
-    const messageHeading = screen.getByText("Message");
-    expect(
-      preview.compareDocumentPosition(messageHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const preview = await previewForRecipient();
+    const position = preview.compareDocumentPosition(screen.getByText("Message"));
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   test("a preview without title renders no title row", async () => {
-    renderForm(form);
-    fireEvent.change(document.querySelector("#kumiko-edit-recipient") as HTMLInputElement, {
-      target: { value: "a@example.com" },
-    });
-    const preview = await waitFor(() => screen.getByTestId("action-form-preview"));
+    const preview = await previewForRecipient();
     expect(preview.querySelector("h1, h2, h3, h4, [data-banner-title]")).toBeNull();
   });
 });
 
 describe("document field with aiAssist", () => {
-  test("shows the assist chips and writes the result as html paragraphs into the editor", async () => {
+  test("shows the assist chips and writes the result as html paragraphs", async () => {
     seen.length = 0;
     const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { message: "Dear <you>,\n\nsecond\nline" },
-      }),
+      query: async () => ({ isSuccess: true, data: { message: "Dear <you>,\n\nsecond\nline" } }),
     });
     const assistForm: ActionFormScreenDefinition = {
       ...form,
       preview: undefined as never,
-      layout: {
-        sections: [
-          {
-            id: "message",
-            fields: [
-              {
-                field: "body",
-                editor: "document",
-                aiAssist: {
-                  query: "mail:query:draft",
-                  resultField: "message",
-                  chips: [{ label: "Shorter", params: { style: "short" } }],
-                },
-              },
-            ],
-          },
-        ],
-      },
+      layout: { sections: [{ id: "message", fields: [assistedBody()] }] },
     };
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <NavProvider value={memoryNav}>
-          <ContentEditorsProvider value={{ document: RecordingEditor }}>
-            <KumikoScreen
-              schema={{ featureName: "mail", entities: {}, screens: [assistForm] }}
-              qn="mail:screen:new-message"
-            />
-          </ContentEditorsProvider>
-        </NavProvider>
-      </DispatcherProvider>,
-    );
+    renderForm(assistForm, { editor: RecordingEditor, dispatcher });
 
     screen.getByTestId("fake-document-editor");
-    fireEvent.click(screen.getByTestId("field-ai-chip-body-0"));
+    clickShorterChip();
     await waitFor(() => expect(seen.at(-1)).toBe("<p>Dear &lt;you&gt;,</p><p>second<br>line</p>"));
   });
 });
@@ -176,36 +165,11 @@ describe("document field with aiAssist and no registered editor", () => {
       type: "actionForm",
       handler: "mail:write:send",
       fields: { body: { type: "longText" } },
-      layout: {
-        sections: [
-          {
-            fields: [
-              {
-                field: "body",
-                editor: "document",
-                aiAssist: {
-                  query: "mail:query:draft",
-                  resultField: "message",
-                  chips: [{ label: "Shorter", params: { style: "short" } }],
-                },
-              },
-            ],
-          },
-        ],
-      },
+      layout: { sections: [{ fields: [assistedBody()] }] },
     };
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <NavProvider value={memoryNav}>
-          <KumikoScreen
-            schema={{ featureName: "mail", entities: {}, screens: [assistForm] }}
-            qn="mail:screen:new-message"
-          />
-        </NavProvider>
-      </DispatcherProvider>,
-    );
+    renderForm(assistForm, { dispatcher });
 
-    fireEvent.click(screen.getByTestId("field-ai-chip-body-0"));
+    clickShorterChip();
     const textarea = await waitFor(() => {
       const element = document.querySelector("textarea");
       if (element === null || element.value === "") throw new Error("assist text not written yet");
@@ -219,40 +183,21 @@ describe("document field with aiAssist and no registered editor", () => {
 });
 
 describe("actionForm field width in a columns section", () => {
-  const widthForm = (columns?: number, flow?: boolean): ActionFormScreenDefinition => ({
-    id: "new-message",
-    type: "actionForm",
-    handler: "mail:write:send",
-    fields: { subject: { type: "text" } },
-    layout: {
-      sections: [
-        {
-          ...(columns !== undefined && { columns }),
-          ...(flow !== undefined && { flow }),
-          fields: ["subject"],
-        },
-      ],
-    },
-  });
-
-  function cellClass(): string {
+  test.each([
+    ["flow: false lets the field fill its grid cell", { columns: 2, flow: false }, false],
+    ["columns alone keep the flow width", { columns: 2 }, true],
+    ["without columns the field keeps its type width", {}, true],
+  ])("%s", (_name, section, keepsTypeWidth) => {
+    renderForm({
+      id: "new-message",
+      type: "actionForm",
+      handler: "mail:write:send",
+      fields: { subject: { type: "text" } },
+      layout: { sections: [{ ...section, fields: ["subject"] }] },
+    });
     const input = document.querySelector("#kumiko-edit-subject") as HTMLElement;
-    return input.closest("div.max-w-full")?.className ?? "";
-  }
-
-  test("flow: false lets the field fill its grid cell", () => {
-    renderForm(widthForm(2, false));
-    expect(cellClass()).not.toContain("sm:w-60");
-  });
-
-  test("columns alone keep the flow width", () => {
-    renderForm(widthForm(2));
-    expect(cellClass()).toContain("sm:w-60");
-  });
-
-  test("without columns the field keeps its type width", () => {
-    renderForm(widthForm());
-    expect(cellClass()).toContain("sm:w-60");
+    const cellClass = input.closest("div.max-w-full")?.className ?? "";
+    expect(cellClass.includes("sm:w-60")).toBe(keepsTypeWidth);
   });
 });
 
@@ -268,46 +213,17 @@ describe("document field as aiAssist context", () => {
         return { isSuccess: true, data: { message: "ok" } };
       },
     });
+    const body = assistedBody({ contextFields: ["quote"], autoRun: false });
     const contextForm: ActionFormScreenDefinition = {
       id: "new-message",
       type: "actionForm",
       handler: "mail:write:send",
       fields: { quote: { type: "longText" }, body: { type: "longText" } },
       load: { query: "mail:query:load" },
-      layout: {
-        sections: [
-          {
-            fields: [
-              { field: "quote", editor: "document" },
-              {
-                field: "body",
-                editor: "document",
-                aiAssist: {
-                  query: "mail:query:draft",
-                  resultField: "message",
-                  contextFields: ["quote"],
-                  autoRun: false,
-                  chips: [{ label: "Shorter", params: { style: "short" } }],
-                },
-              },
-            ],
-          },
-        ],
-      },
+      layout: { sections: [{ fields: [{ field: "quote", editor: "document" }, body] }] },
     };
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <NavProvider value={memoryNav}>
-          <ContentEditorsProvider value={{ document: FakeDocumentEditor }}>
-            <KumikoScreen
-              schema={{ featureName: "mail", entities: {}, screens: [contextForm] }}
-              entityId="r1"
-              qn="mail:screen:new-message"
-            />
-          </ContentEditorsProvider>
-        </NavProvider>
-      </DispatcherProvider>,
-    );
+    renderForm(contextForm, { editor: FakeDocumentEditor, dispatcher, entityId: "r1" });
+
     fireEvent.click(await screen.findByTestId("field-ai-chip-body-0"));
     await waitFor(() => expect(payloads).toHaveLength(1));
     expect(payloads[0]).toMatchObject({ quote: "Hi Anna", style: "short" });

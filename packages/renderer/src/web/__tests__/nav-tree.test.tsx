@@ -44,144 +44,83 @@ beforeEach(() => {
   window.sessionStorage.clear();
 });
 
-function makeSchema(): FeatureSchema {
-  return {
-    featureName: "showcase",
-    entities: {},
-    screens: [
-      { id: "items", type: "entityList", entity: "item", columns: [] },
-      { id: "active", type: "entityList", entity: "item", columns: [] },
-      { id: "backlog", type: "entityList", entity: "item", columns: [] },
-    ],
-    navs: [
-      // Section without a screen but with children — collapsible (variant 2)
-      { id: "data", label: "Data", order: 10 },
-      // Parent with a screen and children — link plus separate chevron (variant 1)
-      {
-        id: "items",
-        label: "Items",
-        parent: "data",
-        screen: "items",
-        order: 10,
-      },
-      {
-        id: "active",
-        label: "Active",
-        parent: "items",
-        screen: "active",
-        order: 10,
-      },
-      {
-        id: "backlog",
-        label: "Backlog",
-        parent: "items",
-        screen: "backlog",
-        order: 20,
-      },
-    ],
-  } satisfies FeatureSchema;
+type Navs = NonNullable<FeatureSchema["navs"]>;
+type Screens = FeatureSchema["screens"];
+
+const entityList = (id: string, entity = "x"): Screens[number] => ({
+  id,
+  type: "entityList",
+  entity,
+  columns: [],
+});
+const listScreens = (...ids: string[]): Screens => ids.map((id) => entityList(id));
+
+function schemaOf(navs: Navs, screens: Screens, featureName = "showcase"): FeatureSchema {
+  return { featureName, entities: {}, screens, navs };
 }
 
-function makeRoleGatedSchema(): FeatureSchema {
-  return {
-    featureName: "showcase",
-    entities: {},
-    screens: [
-      { id: "public-screen", type: "entityList", entity: "x", columns: [] },
-      { id: "admin-screen", type: "entityList", entity: "x", columns: [] },
-      { id: "sysadmin-screen", type: "entityList", entity: "x", columns: [] },
-    ],
-    navs: [
-      // Public — no access rule, visible to everyone (including anonymous users)
-      { id: "public", label: "Public", screen: "public-screen", order: 10 },
-      // Admin — only users with the "Admin" role
-      {
-        id: "admin",
-        label: "Admin",
-        screen: "admin-screen",
-        order: 20,
-        access: { roles: ["Admin"] },
-      },
-      // Sysadmin — only users with the "SystemAdmin" role
-      {
-        id: "sysadmin",
-        label: "Sysadmin",
-        screen: "sysadmin-screen",
-        order: 30,
-        access: { roles: ["SystemAdmin"] },
-      },
-    ],
-  } satisfies FeatureSchema;
+/** Top-level navs, each with its own list screen of the same id. */
+function flatNav(...navs: { id: string; label: string; icon?: NavIconKey }[]): FeatureSchema {
+  return schemaOf(
+    navs.map((nav, i) => ({ ...nav, screen: nav.id, order: i })),
+    listScreens(...navs.map((nav) => nav.id)),
+  );
 }
 
+function renderTree(schema: FeatureSchema) {
+  return render(<NavTree schema={schema} />);
+}
+
+// "data" is a section (no screen, children), "items" a link parent with its own chevron.
+const nestedSchema = schemaOf(
+  [
+    { id: "data", label: "Data", order: 10 },
+    { id: "items", label: "Items", parent: "data", screen: "items", order: 10 },
+    { id: "active", label: "Active", parent: "items", screen: "active", order: 10 },
+    { id: "backlog", label: "Backlog", parent: "items", screen: "backlog", order: 20 },
+  ],
+  listScreens("items", "active", "backlog"),
+);
+
+const gated = (id: string, label: string, order: number, ...roles: string[]) => ({
+  id,
+  label,
+  screen: id,
+  order,
+  ...(roles.length > 0 && { access: { roles } }),
+});
+const roleGatedSchema = schemaOf(
+  [
+    gated("public", "Public", 10),
+    gated("admin", "Admin", 20, "Admin"),
+    gated("sysadmin", "Sysadmin", 30, "SystemAdmin"),
+  ],
+  listScreens("public", "admin", "sysadmin"),
+);
+
+// Regression: DefaultAppShell did not pass the user prop through, so every role-gated
+// entry was hidden — the same as for an anonymous user.
 describe("NavTree role-gating", () => {
-  // Regression coverage: DefaultAppShell previously failed to pass through the
-  // user prop, so resolveNavigation saw user=undefined and hid ALL role-gated
-  // navigation entries, even when the user actually had the required role.
+  test.each([
+    ["SystemAdmin and User", ["SystemAdmin", "User"], ["Public", "Sysadmin"]],
+    ["Admin", ["Admin"], ["Public", "Admin"]],
+    ["no user prop (anonymous)", undefined, ["Public"]],
+    ["overlapping roles", ["Admin", "SystemAdmin", "User"], ["Public", "Admin", "Sysadmin"]],
+  ])("%s sees exactly its entries", (_name, roles, visible) => {
+    render(<NavTree schema={roleGatedSchema} {...(roles && { user: { id: "u1", roles } })} />);
 
-  test("user with ['SystemAdmin','User'] sees public + sysadmin, NOT admin", () => {
-    render(
-      <NavTree
-        schema={makeRoleGatedSchema()}
-        user={{ id: "u1", roles: ["SystemAdmin", "User"] }}
-      />,
-    );
-    screen.getByText("Public");
-    screen.getByText("Sysadmin");
-    expect(screen.queryByText("Admin")).toBeNull();
-  });
-
-  test("user with ['Admin'] sees public + admin, NOT sysadmin", () => {
-    render(<NavTree schema={makeRoleGatedSchema()} user={{ id: "u1", roles: ["Admin"] }} />);
-    screen.getByText("Public");
-    screen.getByText("Admin");
-    expect(screen.queryByText("Sysadmin")).toBeNull();
-  });
-
-  test("Without user-prop (anonymous) → role-gated navs hidden, only public visible", () => {
-    // This is the behavior caused by the production bug: when DefaultAppShell
-    // fails to pass through user, resolveNavigation treats the request as
-    // anonymous and hides all role-gated navigation entries.
-    render(<NavTree schema={makeRoleGatedSchema()} />);
-    screen.getByText("Public");
-    expect(screen.queryByText("Admin")).toBeNull();
-    expect(screen.queryByText("Sysadmin")).toBeNull();
-  });
-
-  test("multi-role merge: user with overlapping roles sees both", () => {
-    render(
-      <NavTree
-        schema={makeRoleGatedSchema()}
-        user={{ id: "u1", roles: ["Admin", "SystemAdmin", "User"] }}
-      />,
-    );
-    screen.getByText("Public");
-    screen.getByText("Admin");
-    screen.getByText("Sysadmin");
+    const shown = ["Public", "Admin", "Sysadmin"].filter((label) => screen.queryByText(label));
+    expect(shown).toEqual(visible);
   });
 });
 
-// Lucide tags every icon's <svg> with a `lucide-<slug>` class (see
-// createLucideIcon) — asserting on it distinguishes "icon X rendered" from
-// "some svg rendered", so a NAV_ICONS entry pointing at the wrong component
-// (or a duplicate) fails even when the total svg count still matches.
-const NAV_ICON_LUCIDE_CLASS: Readonly<Record<string, string>> = {
-  dashboard: "lucide-layout-dashboard",
-  layers: "lucide-layers",
-  building: "lucide-building",
-  tag: "lucide-tag",
-  key: "lucide-key-round",
-  server: "lucide-server",
-  mail: "lucide-mail",
-  download: "lucide-download",
-  upload: "lucide-upload",
-  rocket: "lucide-rocket",
-  palette: "lucide-palette",
-  link: "lucide-link",
-  share: "lucide-share-2",
-  send: "lucide-send",
-  "shield-check": "lucide-shield-check",
-  gauge: "lucide-gauge",
+// Lucide tags every icon's <svg> with `lucide-<slug>`: asserting on it catches a
+// NAV_ICONS entry that points at the wrong (or a duplicate) component.
+// Keys whose lucide slug differs from `lucide-<key>`.
+const LUCIDE_SLUG: Readonly<Record<string, string>> = {
+  dashboard: "layout-dashboard",
+  key: "key-round",
+  share: "share-2",
 };
 
 function navIconSvgs(container: HTMLElement): SVGElement[] {
@@ -194,17 +133,18 @@ function expectNavIcons(container: HTMLElement, iconKeys: readonly string[]): vo
   const classes = navIconSvgs(container).map((svg) => svg.getAttribute("class") ?? "");
   expect(classes).toHaveLength(iconKeys.length);
   iconKeys.forEach((key, i) => {
-    expect(classes[i]).toContain(NAV_ICON_LUCIDE_CLASS[key]);
+    expect(classes[i]).toContain(`lucide-${LUCIDE_SLUG[key] ?? key}`);
   });
 }
+
+const dashboardNav = { id: "dash", label: "Dash", icon: "dashboard" } as const;
+const plainNav = { id: "plain", label: "Plain" };
 
 describe("NavTree", () => {
   let warnSpy: Mock<typeof console.warn>;
   beforeEach(() => {
     warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    // spyOn reuses the same underlying mock across calls on the same target
-    // within a process — without an explicit clear, call history from a
-    // PRIOR test in this describe block leaks into the next test's spy.
+    // spyOn reuses the mock for the same target, so history would leak between tests.
     warnSpy.mockClear();
   });
   afterAll(() => {
@@ -212,29 +152,16 @@ describe("NavTree", () => {
   });
 
   test("Section-Header (parent without screen) is a static label, children visible", () => {
-    render(<NavTree schema={makeSchema()} testId="tree" />);
+    renderTree(nestedSchema);
 
-    // Section "Data" is a STATIC heading (sidebar-07 pattern), not a toggle
-    // button — collapse belongs on items with children, not on the section.
-    screen.getByText("Data");
+    // Collapse belongs on items with children, not on the section (sidebar-07 pattern).
     expect(screen.getByText("Data").closest("button")).toBeNull();
-
     screen.getByText("Items");
     screen.getByText("Active");
     screen.getByText("Backlog");
   });
 
-  test("section header does not collapse — children stay visible", () => {
-    render(<NavTree schema={makeSchema()} testId="tree" />);
-
-    // There is no section toggle: "Data" is not inside a button, so there is
-    // nothing to click. The items must remain permanently visible.
-    expect(screen.getByText("Data").closest("button")).toBeNull();
-    screen.getByText("Items");
-    screen.getByText("Active");
-  });
-
-  test("Each Nav-label span carries title === Label, so truncated entries are readable on hover", () => {
+  test("Each Nav-label span carries title === Label, so truncated entries are readable", () => {
     const labels = [
       "Quarterly consolidated financial reporting overview",
       "Extraordinarily long linked parent entry label",
@@ -242,310 +169,133 @@ describe("NavTree", () => {
       "Nested grouping entry without a screen but long label",
       "Grandchild below the nested grouping entry label",
     ] as const;
-    const schema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "top", type: "entityList", entity: "x", columns: [] },
-        { id: "child", type: "entityList", entity: "x", columns: [] },
-        { id: "grandchild", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "section", label: labels[0], order: 10 },
-        { id: "top", label: labels[1], parent: "section", screen: "top", order: 10 },
-        { id: "child", label: labels[2], parent: "top", screen: "child", order: 10 },
-        { id: "group", label: labels[3], parent: "top", order: 20 },
-        { id: "grandchild", label: labels[4], parent: "group", screen: "grandchild", order: 10 },
-      ],
-    } satisfies FeatureSchema;
-    render(<NavTree schema={schema} testId="tree" />);
+    renderTree(
+      schemaOf(
+        [
+          { id: "section", label: labels[0], order: 10 },
+          { id: "top", label: labels[1], parent: "section", screen: "top", order: 10 },
+          { id: "child", label: labels[2], parent: "top", screen: "child", order: 10 },
+          { id: "group", label: labels[3], parent: "top", order: 20 },
+          { id: "grandchild", label: labels[4], parent: "group", screen: "grandchild", order: 10 },
+        ],
+        listScreens("top", "child", "grandchild"),
+      ),
+    );
 
-    // labels[0] is a static section heading (SidebarGroupLabel), not a nav entry span.
+    // labels[0] is a static section heading, not a nav entry span.
     for (const label of labels.slice(1)) {
-      const span = screen.getByText(label);
-      expect(span.getAttribute("title")).toBe(label);
+      expect(screen.getByText(label).getAttribute("title")).toBe(label);
     }
   });
 
   test("Parent with Screen + children — Chevron click toggles, without navigation", () => {
-    render(<NavTree schema={makeSchema()} testId="tree" />);
-
-    // "Items" hat children Active+Backlog; default expanded
+    renderTree(nestedSchema);
     screen.getByText("Active");
     screen.getByText("Backlog");
 
-    // The section header "Data" is a single toggle button (with no nested
-    // chevron button). In contrast, the parent-with-screen "Items" renders
-    // a KumikoLink and a separate sibling chevron button — the only button
-    // with an aria-label of "Expand" or "Collapse".
-    // The aria label comes from the framework's default bundle. The test
-    // setup runs in "en"; apps can override it in their own bundles via
-    // `kumiko.nav.*`.
+    // Only "items" has a chevron with an Expand/Collapse aria-label.
     const chevronButtons = screen.getAllByRole("button", { name: /Expand|Collapse/ });
     expect(chevronButtons.length).toBe(1);
     fireEvent.click(chevronButtons[0] as HTMLButtonElement);
 
     expect(screen.queryByText("Active")).toBeNull();
     expect(screen.queryByText("Backlog")).toBeNull();
-    // Items itself stays visible
     screen.getByText("Items");
   });
 
   test("Nav entry with a known icon renders a Lucide icon; without an icon, only the label", () => {
-    const schema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "dash", type: "entityList", entity: "x", columns: [] },
-        { id: "plain", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "dash", label: "Dash", screen: "dash", order: 10, icon: "dashboard" },
-        { id: "plain", label: "Plain", screen: "plain", order: 20 },
-      ],
-    } satisfies FeatureSchema;
-    const { container } = render(<NavTree schema={schema} />);
-    // Flat nav without sections means no chevrons; exactly one nav svg (the
-    // dashboard icon) because the icon-less item renders no leading element.
+    const { container } = renderTree(flatNav(dashboardNav, plainNav));
+
     expect(container.querySelector(".rounded-full")).toBeNull();
     expectNavIcons(container, ["dashboard"]);
   });
 
-  test("layers + building (money-horse credit groups/tenants) resolve to an icon", () => {
-    const schema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "groups", type: "entityList", entity: "x", columns: [] },
-        { id: "tenants", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "groups", label: "Gruppen", screen: "groups", order: 10, icon: "layers" },
-        { id: "tenants", label: "Mandanten", screen: "tenants", order: 20, icon: "building" },
-      ],
-    } satisfies FeatureSchema;
-    const { container } = render(<NavTree schema={schema} />);
-    expectNavIcons(container, ["layers", "building"]);
-  });
+  // server/mail/rocket come from ConfigKey mask.icon (config settings hub), download/upload
+  // from feature navs: a missing NAV_ICONS entry renders the nav blank.
+  test.each<[string, NavIconKey[]]>([
+    ["money-horse credit groups/tenants", ["layers", "building"]],
+    ["custom-fields / api-tokens", ["tag", "key"]],
+    ["config/SMTP and export nav", ["server", "mail", "download", "upload", "rocket"]],
+    ["Share-/Branding-Nav", ["palette", "link", "share"]],
+    ["delivery log, profile picker, caps", ["send", "shield-check", "gauge"]],
+  ])("icons resolve without warning: %s", (_name, icons) => {
+    const navs = icons.map((icon) => ({ id: icon, label: `Nav ${icon}`, icon }));
+    const { container } = renderTree(flatNav(...navs));
 
-  test("tag + key (custom-fields / api-tokens) resolve to an icon", () => {
-    const schema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "fields", type: "entityList", entity: "x", columns: [] },
-        { id: "tokens", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "fields", label: "Felder", screen: "fields", order: 10, icon: "tag" },
-        { id: "tokens", label: "Tokens", screen: "tokens", order: 20, icon: "key" },
-      ],
-    } satisfies FeatureSchema;
-    const { container } = render(<NavTree schema={schema} />);
-    expectNavIcons(container, ["tag", "key"]);
-  });
-
-  test("server, mail, download, upload, rocket resolve to an icon (config/SMTP nav)", () => {
-    // The config settings hub derives child nav icons from a ConfigKey's
-    // mask.icon (smtp-host="server", from="mail", subscription="rocket");
-    // a missing NAV_ICONS entry renders the nav blank instead of an icon.
-    // download/upload guard the same map against feature-authored icons
-    // (e.g. GDPR export-job nav).
-    const schema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        { id: "a", type: "entityList", entity: "x", columns: [] },
-        { id: "b", type: "entityList", entity: "x", columns: [] },
-        { id: "c", type: "entityList", entity: "x", columns: [] },
-        { id: "d", type: "entityList", entity: "x", columns: [] },
-        { id: "e", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "a", label: "SMTP", screen: "a", order: 10, icon: "server" },
-        { id: "b", label: "From", screen: "b", order: 20, icon: "mail" },
-        { id: "c", label: "Export", screen: "c", order: 30, icon: "download" },
-        { id: "d", label: "Import", screen: "d", order: 40, icon: "upload" },
-        { id: "e", label: "Billing", screen: "e", order: 50, icon: "rocket" },
-      ],
-    } satisfies FeatureSchema;
-    const { container } = render(<NavTree schema={schema} />);
-    expectNavIcons(container, ["server", "mail", "download", "upload", "rocket"]);
-  });
-
-  test("palette, link, and share render Lucide icons (Share-/Branding-Nav)", () => {
-    const schema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        { id: "branding", type: "entityList", entity: "x", columns: [] },
-        { id: "links", type: "entityList", entity: "x", columns: [] },
-        { id: "defaults", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "branding", label: "Branding", screen: "branding", order: 10, icon: "palette" },
-        { id: "links", label: "Links", screen: "links", order: 20, icon: "link" },
-        { id: "defaults", label: "Defaults", screen: "defaults", order: 30, icon: "share" },
-      ],
-    } satisfies FeatureSchema;
-    const { container } = render(<NavTree schema={schema} />);
-    expectNavIcons(container, ["palette", "link", "share"]);
-  });
-
-  test("send and shield-check render Lucide icons", () => {
-    const schema = {
-      featureName: "app",
-      entities: {},
-      screens: [
-        { id: "delivery-log", type: "entityList", entity: "x", columns: [] },
-        { id: "profile-picker", type: "entityList", entity: "x", columns: [] },
-        { id: "cap-list", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "delivery-log", label: "Log", screen: "delivery-log", order: 10, icon: "send" },
-        {
-          id: "profile-picker",
-          label: "Profile",
-          screen: "profile-picker",
-          order: 20,
-          icon: "shield-check",
-        },
-        { id: "cap-list", label: "Caps", screen: "cap-list", order: 60, icon: "gauge" },
-      ],
-    } satisfies FeatureSchema;
-    const { container } = render(<NavTree schema={schema} />);
-    expectNavIcons(container, ["send", "shield-check", "gauge"]);
+    expectNavIcons(container, icons);
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  test("Unknown icon key falls back cleanly to plain text (no svg), but displays a warning", () => {
-    const schema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [{ id: "x", type: "entityList", entity: "x", columns: [] }],
-      navs: [
-        {
-          id: "x",
-          label: "X",
-          screen: "x",
-          order: 10,
-          // Deliberately unregistered — asserts the runtime fallback, not the
-          // (now compile-time) NavIconKey vocabulary.
-          icon: "does-not-exist" as NavIconKey,
-        },
-      ],
-    } satisfies FeatureSchema;
-    const { container } = render(<NavTree schema={schema} />);
+  test("Unknown icon key falls back to plain text (no svg), but displays a warning", () => {
+    // Deliberately unregistered: asserts the runtime fallback, not the NavIconKey type.
+    const icon = "does-not-exist" as NavIconKey;
+    const { container } = renderTree(flatNav({ id: "x", label: "X", icon }));
+
     expect(navIconSvgs(container)).toHaveLength(0);
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('Nav entry "showcase:nav:x" references icon "does-not-exist"'),
     );
   });
 
-  test("known icon key does not warn", () => {
-    const schema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [{ id: "dash", type: "entityList", entity: "x", columns: [] }],
-      navs: [{ id: "dash", label: "Dash", screen: "dash", order: 10, icon: "dashboard" }],
-    } satisfies FeatureSchema;
-    render(<NavTree schema={schema} />);
-    expect(warnSpy).not.toHaveBeenCalled();
-  });
+  test.each([
+    ["known icon key does not warn", dashboardNav],
+    ["No icon set does NOT warn (Bundled Features without an icon are fine)", plainNav],
+  ])("%s", (_name, nav) => {
+    renderTree(flatNav(nav));
 
-  test("No icon set does NOT warn (Bundled Features without an icon are not an error)", () => {
-    const schema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [{ id: "plain", type: "entityList", entity: "x", columns: [] }],
-      navs: [{ id: "plain", label: "Plain", screen: "plain", order: 10 }],
-    } satisfies FeatureSchema;
-    render(<NavTree schema={schema} />);
     expect(warnSpy).not.toHaveBeenCalled();
   });
 });
 
+// The app supplies a ReactNode per bare nav id (lastSegment of the qualified name).
 describe("NavTree navBadges (Runtime-Badge-Slot)", () => {
-  // The app supplies a ReactNode per bare nav ID (including its value and
-  // color). Keys use lastSegment(qualifiedName), so the app writes
-  // "tarif", not "showcase:nav:tarif".
-  function flatSchema(): FeatureSchema {
-    return {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "tarif", type: "entityList", entity: "x", columns: [] },
-        { id: "plain", type: "entityList", entity: "x", columns: [] },
-      ],
-      navs: [
-        { id: "tarif", label: "Tarif & Limits", screen: "tarif", order: 10 },
-        { id: "plain", label: "Plain", screen: "plain", order: 20 },
-      ],
-    } satisfies FeatureSchema;
-  }
+  const badgeSchema = flatNav({ id: "tarif", label: "Tarif & Limits" }, plainNav);
 
   test("Badge keyed to bare nav-id appears in the matching item, not in others", () => {
-    render(<NavTree schema={flatSchema()} navBadges={new Map([["tarif", <span>Pro</span>]])} />);
+    render(<NavTree schema={badgeSchema} navBadges={new Map([["tarif", <span>Pro</span>]])} />);
+
     const badge = screen.getByText("Pro");
     expect(screen.getByText("Tarif & Limits").closest("li")?.textContent).toContain("Pro");
     expect(screen.getByText("Plain").closest("li")?.textContent).not.toContain("Pro");
-    // The slot wrapper pushes the badge to the right (ml-auto), while the
-    // badge itself must not shrink away.
+    // ml-auto pushes the slot right while the badge itself must not shrink away.
     expect(badge.parentElement?.className).toContain("ml-auto");
   });
 
   test("Without navBadges → no badge slot", () => {
-    render(<NavTree schema={flatSchema()} />);
+    renderTree(badgeSchema);
+
     expect(screen.queryByText("Pro")).toBeNull();
   });
 
   test("Key without a matching item → nothing (silent), remaining items render normally", () => {
-    render(
-      <NavTree
-        schema={flatSchema()}
-        navBadges={new Map([["does-not-exist", <span>Ghost</span>]])}
-      />,
-    );
+    const badges = new Map([["does-not-exist", <span>Ghost</span>]]);
+    render(<NavTree schema={badgeSchema} navBadges={badges} />);
+
     expect(screen.queryByText("Ghost")).toBeNull();
     screen.getByText("Tarif & Limits");
   });
 });
 
-// Leaving a list for a sub-screen (entityEdit/actionForm/...) used
-// to lose BOTH orientation cues at once — nav marks nothing, breadcrumb
-// shrinks to one crumb. NavTree now falls back to resolveParentScreenId
-// (same resolution shell-breadcrumb.ts uses) when the routed screen has no
-// node of its own in the tree.
-function navWithRoute(screenId: string): NavApi {
-  return createStubNav({ route: { screenId } });
+function onRoute(screenId: string, schema: FeatureSchema, entityId?: string) {
+  const nav: NavApi = createStubNav({ route: { screenId } });
+  const value = entityId === undefined ? nav : { ...nav, route: { screenId, entityId } };
+  return (
+    <NavProvider value={value}>
+      <NavTree schema={schema} />
+    </NavProvider>
+  );
 }
 
-function twoContainerSchema(): FeatureSchema {
-  return {
-    featureName: "showcase",
-    entities: {},
-    screens: [
-      { id: "a-list", type: "entityList", entity: "x", columns: [] },
-      { id: "a-child", type: "entityList", entity: "x", columns: [] },
-      { id: "a-child-two", type: "entityList", entity: "x", columns: [] },
-      { id: "b-list", type: "entityList", entity: "x", columns: [] },
-      { id: "b-child", type: "entityList", entity: "x", columns: [] },
-    ],
-    navs: [
-      { id: "a-list", label: "AList", screen: "a-list", order: 10 },
-      { id: "a-child", label: "AChild", parent: "a-list", screen: "a-child", order: 10 },
-      {
-        id: "a-child-two",
-        label: "AChildTwo",
-        parent: "a-list",
-        screen: "a-child-two",
-        order: 20,
-      },
-      { id: "b-list", label: "BList", screen: "b-list", order: 20 },
-      { id: "b-child", label: "BChild", parent: "b-list", screen: "b-child", order: 10 },
-    ],
-  } satisfies FeatureSchema;
-}
+const twoContainerSchema = schemaOf(
+  [
+    { id: "a-list", label: "AList", screen: "a-list", order: 10 },
+    { id: "a-child", label: "AChild", parent: "a-list", screen: "a-child", order: 10 },
+    { id: "a-child-two", label: "AChildTwo", parent: "a-list", screen: "a-child-two", order: 20 },
+    { id: "b-list", label: "BList", screen: "b-list", order: 20 },
+    { id: "b-child", label: "BChild", parent: "b-list", screen: "b-child", order: 10 },
+  ],
+  listScreens("a-list", "a-child", "a-child-two", "b-list", "b-child"),
+);
 
 function collapseButton(label: string): HTMLButtonElement {
   const item = screen.getByText(label).closest("li");
@@ -554,46 +304,36 @@ function collapseButton(label: string): HTMLButtonElement {
   return button;
 }
 
+const search = (value: string) =>
+  fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+
 describe("NavTree collapse state survives remount and navigation", () => {
   test("a container the user collapsed stays collapsed after the tree remounts", () => {
-    const first = render(<NavTree schema={twoContainerSchema()} />);
+    const first = renderTree(twoContainerSchema);
     fireEvent.click(collapseButton("AList"));
     expect(screen.queryByText("AChild")).toBeNull();
     first.unmount();
 
-    render(<NavTree schema={twoContainerSchema()} />);
+    renderTree(twoContainerSchema);
     expect(screen.queryByText("AChild")).toBeNull();
     screen.getByText("BChild");
   });
 
   test("navigating into a collapsed container opens only that container", () => {
-    const schema = twoContainerSchema();
-    const view = render(
-      <NavProvider value={navWithRoute("b-list")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    const view = render(onRoute("b-list", twoContainerSchema));
     fireEvent.click(collapseButton("AList"));
     fireEvent.click(collapseButton("BList"));
     expect(screen.queryByText("AChild")).toBeNull();
     expect(screen.queryByText("BChild")).toBeNull();
 
-    view.rerender(
-      <NavProvider value={navWithRoute("a-child")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    view.rerender(onRoute("a-child", twoContainerSchema));
+
     screen.getByText("AChild");
     expect(screen.queryByText("BChild")).toBeNull();
   });
 
-  test("remounting on the same active screen does not reopen its collapsed container, a screen change does", () => {
-    const schema = twoContainerSchema();
-    const onAChild = (
-      <NavProvider value={navWithRoute("a-child")}>
-        <NavTree schema={schema} />
-      </NavProvider>
-    );
+  test("remounting on the same screen keeps its container collapsed, a screen change opens", () => {
+    const onAChild = onRoute("a-child", twoContainerSchema);
     const first = render(onAChild);
     fireEvent.click(collapseButton("AList"));
     expect(screen.queryByText("AChild")).toBeNull();
@@ -602,22 +342,19 @@ describe("NavTree collapse state survives remount and navigation", () => {
     const second = render(onAChild);
     expect(screen.queryByText("AChild")).toBeNull();
 
-    second.rerender(
-      <NavProvider value={navWithRoute("a-child-two")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    second.rerender(onRoute("a-child-two", twoContainerSchema));
     screen.getByText("AChild");
     screen.getByText("AChildTwo");
   });
 
-  test("the search filter opens everything temporarily and clearing it restores the stored state", () => {
-    render(<NavTree schema={twoContainerSchema()} />);
+  test("the search filter opens everything temporarily, clearing it restores the state", () => {
+    renderTree(twoContainerSchema);
     fireEvent.click(collapseButton("AList"));
-    const input = screen.getByRole("textbox");
-    fireEvent.change(input, { target: { value: "AChild" } });
+
+    search("AChild");
     screen.getByText("AChild");
-    fireEvent.change(input, { target: { value: "" } });
+    search("");
+
     expect(screen.queryByText("AChild")).toBeNull();
     screen.getByText("BChild");
   });
@@ -629,10 +366,8 @@ describe("NavTree scrolls the active entry into view", () => {
   beforeEach(() => {
     scrolled = [];
     Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
-      scrolled.push({
-        label: this.querySelector("span[title]")?.getAttribute("title") ?? null,
-        options,
-      });
+      const label = this.querySelector("span[title]")?.getAttribute("title") ?? null;
+      scrolled.push({ label, options });
     };
   });
   afterEach(() => {
@@ -640,190 +375,110 @@ describe("NavTree scrolls the active entry into view", () => {
   });
 
   test("on mount, also when the entry sits in a container the user collapsed", () => {
-    const first = render(<NavTree schema={twoContainerSchema()} />);
+    const first = renderTree(twoContainerSchema);
     fireEvent.click(collapseButton("BList"));
     first.unmount();
 
-    render(
-      <NavProvider value={navWithRoute("b-child")}>
-        <NavTree schema={twoContainerSchema()} />
-      </NavProvider>,
-    );
+    render(onRoute("b-child", twoContainerSchema));
+
     expect(scrolled).toEqual([{ label: "BChild", options: { block: "nearest" } }]);
   });
 
   test("on a route change, and not again when the user collapses another container", () => {
-    const schema = twoContainerSchema();
-    const view = render(
-      <NavProvider value={navWithRoute("a-child")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
-    view.rerender(
-      <NavProvider value={navWithRoute("b-child")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    const view = render(onRoute("a-child", twoContainerSchema));
+    view.rerender(onRoute("b-child", twoContainerSchema));
     fireEvent.click(collapseButton("AList"));
+
     expect(scrolled.map((entry) => entry.label)).toEqual(["AChild", "BChild"]);
   });
 });
 
+function marker(label: string) {
+  const link = screen.getByText(label).closest("a");
+  if (!link) throw new Error(`no link for ${label}`);
+  return { active: link.getAttribute("data-active"), current: link.getAttribute("aria-current") };
+}
+
+const userList = entityList("user-list", "profile");
+const userEdit = (entity: string, listScreenId?: string): Screens[number] => ({
+  id: "user-edit",
+  type: "entityEdit",
+  entity,
+  ...(listScreenId !== undefined && { listScreenId }),
+  layout: { sections: [{ fields: [] }] },
+});
+const usersNav = { id: "user-list", label: "Users", screen: "user-list", order: 10 };
+const userEditNav = (label: string) => ({
+  id: "user-edit",
+  label,
+  screen: "user-edit",
+  order: 20,
+});
+
 describe("NavTree active-marker parent fallback", () => {
-  test("screen without its own nav entry highlights the resolved parent, without aria-current", () => {
-    const schema: FeatureSchema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "user-list", type: "entityList", entity: "profile", columns: [] },
-        {
-          id: "user-edit",
-          type: "entityEdit",
-          // Deliberately a DIFFERENT entity than "user-list" — the old
-          // same-entity heuristic must NOT be what resolves this; only the
-          // explicit listScreenId does.
-          entity: "user-detail",
-          listScreenId: "user-list",
-          layout: { sections: [{ fields: [] }] },
-        },
-      ],
-      navs: [{ id: "user-list", label: "Users", screen: "user-list", order: 10 }],
-    } satisfies FeatureSchema;
+  test("screen without its own nav entry highlights the parent, without aria-current", () => {
+    // A different entity than "user-list": only the explicit listScreenId may resolve this.
+    const screens = [userList, userEdit("user-detail", "user-list")];
 
-    render(
-      <NavProvider value={navWithRoute("user-edit")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    render(onRoute("user-edit", schemaOf([usersNav], screens)));
 
-    const link = screen.getByText("Users").closest("a");
-    expect(link?.getAttribute("data-active")).toBe("true");
-    expect(link?.hasAttribute("aria-current")).toBe(false);
+    expect(marker("Users")).toEqual({ active: "true", current: null });
   });
 
-  test("screen with its own nav entry still marks itself and keeps aria-current=page", () => {
-    const schema: FeatureSchema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "user-list", type: "entityList", entity: "profile", columns: [] },
-        {
-          id: "user-edit",
-          type: "entityEdit",
-          entity: "profile",
-          layout: { sections: [{ fields: [] }] },
-        },
-      ],
-      navs: [
-        { id: "user-list", label: "Users", screen: "user-list", order: 10 },
-        { id: "user-edit", label: "Edit User", screen: "user-edit", order: 20 },
-      ],
-    } satisfies FeatureSchema;
+  test("screen with its own nav entry marks itself and keeps aria-current=page", () => {
+    const navs = [usersNav, userEditNav("Edit User")];
 
-    render(
-      <NavProvider value={navWithRoute("user-edit")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    render(onRoute("user-edit", schemaOf(navs, [userList, userEdit("profile")])));
 
-    const editLink = screen.getByText("Edit User").closest("a");
-    expect(editLink?.getAttribute("data-active")).toBe("true");
-    expect(editLink?.getAttribute("aria-current")).toBe("page");
-
-    // The list is not silently highlighted too — only the exact match is.
-    const listLink = screen.getByText("Users").closest("a");
-    expect(listLink?.getAttribute("data-active")).toBe("false");
-    expect(listLink?.hasAttribute("aria-current")).toBe(false);
+    expect(marker("Edit User")).toEqual({ active: "true", current: "page" });
+    expect(marker("Users")).toEqual({ active: "false", current: null });
   });
 
-  test("editing an existing record marks the list instead of the edit screen's own nav entry", () => {
-    const schema: FeatureSchema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "user-list", type: "entityList", entity: "profile", columns: [] },
-        {
-          id: "user-edit",
-          type: "entityEdit",
-          entity: "profile",
-          listScreenId: "user-list",
-          layout: { sections: [{ fields: [] }] },
-        },
-      ],
-      navs: [
-        { id: "user-list", label: "Users", screen: "user-list", order: 10 },
-        { id: "user-edit", label: "Add User", screen: "user-edit", order: 20 },
-      ],
-    } satisfies FeatureSchema;
+  test("editing an existing record marks the list, not the edit screen's own nav entry", () => {
+    const navs = [usersNav, userEditNav("Add User")];
+    const screens = [userList, userEdit("profile", "user-list")];
 
-    render(
-      <NavProvider
-        value={{ ...navWithRoute("user-edit"), route: { screenId: "user-edit", entityId: "u1" } }}
-      >
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    render(onRoute("user-edit", schemaOf(navs, screens), "u1"));
 
-    expect(screen.getByText("Users").closest("a")?.getAttribute("data-active")).toBe("true");
-    expect(screen.getByText("Add User").closest("a")?.getAttribute("data-active")).toBe("false");
+    expect(marker("Users").active).toBe("true");
+    expect(marker("Add User").active).toBe("false");
   });
 
-  test("explicit listScreenId on an actionForm beats the rowAction heuristic for the nav highlight", () => {
-    const schema: FeatureSchema = {
-      featureName: "billing",
-      entities: {},
-      screens: [
-        {
-          id: "invoice-list",
-          type: "entityList",
-          entity: "invoice",
-          columns: [],
-          rowActions: [
-            {
-              kind: "navigate",
-              id: "approve",
-              label: "kumiko.actions.view",
-              screen: "invoice-approve",
-              entityId: "id",
-            },
-          ],
-        },
-        { id: "invoice-archive", type: "entityList", entity: "invoice", columns: [] },
-        {
-          id: "invoice-approve",
-          type: "actionForm",
-          handler: "billing:write:invoice:approve",
-          listScreenId: "invoice-archive",
-          fields: { notes: { type: "text" } },
-          layout: { sections: [{ fields: ["notes"] }] },
-        },
-      ],
-      navs: [
-        { id: "invoice-list", label: "Invoices", screen: "invoice-list", order: 10 },
-        { id: "invoice-archive", label: "Archive", screen: "invoice-archive", order: 20 },
-      ],
-    } satisfies FeatureSchema;
+  test("explicit listScreenId on an actionForm beats the rowAction heuristic", () => {
+    const approve = {
+      kind: "navigate",
+      id: "approve",
+      label: "kumiko.actions.view",
+      screen: "invoice-approve",
+      entityId: "id",
+    } as const;
+    const invoiceList = { type: "entityList", entity: "invoice", columns: [] } as const;
+    const screens: Screens = [
+      { ...invoiceList, id: "invoice-list", rowActions: [approve] },
+      { ...invoiceList, id: "invoice-archive" },
+      {
+        id: "invoice-approve",
+        type: "actionForm",
+        handler: "billing:write:invoice:approve",
+        listScreenId: "invoice-archive",
+        fields: { notes: { type: "text" } },
+        layout: { sections: [{ fields: ["notes"] }] },
+      },
+    ];
+    const navs = [
+      { id: "invoice-list", label: "Invoices", screen: "invoice-list", order: 10 },
+      { id: "invoice-archive", label: "Archive", screen: "invoice-archive", order: 20 },
+    ];
 
-    render(
-      <NavProvider value={navWithRoute("invoice-approve")}>
-        <NavTree schema={schema} />
-      </NavProvider>,
-    );
+    render(onRoute("invoice-approve", schemaOf(navs, screens, "billing")));
 
-    const archiveLink = screen.getByText("Archive").closest("a");
-    expect(archiveLink?.getAttribute("data-active")).toBe("true");
-    expect(archiveLink?.hasAttribute("aria-current")).toBe(false);
-    expect(screen.getByText("Invoices").closest("a")?.getAttribute("data-active")).toBe("false");
+    expect(marker("Archive")).toEqual({ active: "true", current: null });
+    expect(marker("Invoices").active).toBe("false");
   });
 });
 
-// ── Visual-tree merge: dynamic nodes in the single navigation tree ─────
-//
-// Covers the four capabilities inherited from the old VisualTree:
-// target dispatch, lazy provider children, createAction (+), and the
-// critical SSE-treeEntities refresh that adds new nodes LIVE to the
-// navigation (otherwise the tree loads once and "+pricing" never appears).
-
+// Visual-tree merge: target dispatch, lazy provider children, createAction (+) and the
+// SSE treeEntities refresh that adds new nodes live.
 type LiveCb = Parameters<LiveEventSubscriber>[1];
 
 function controllableLiveEvents(): {
@@ -842,9 +497,7 @@ function controllableLiveEvents(): {
   return {
     subscribe,
     fire(entity) {
-      // The consumer callbacks (NavTree, production code) ignore the event
-      // argument, so a zero-argument call is sufficient; the cast only bridges
-      // the parameter signatures.
+      // NavTree ignores the event argument, the cast only bridges the signatures.
       for (const cb of listeners.get(entity) ?? []) (cb as () => void)();
     },
   };
@@ -870,389 +523,253 @@ function pageLeaf(slug: string): TreeNode {
   return { label: slug, target: { featureId: "cms", action: "edit", args: { slug } } };
 }
 
-// A `provider: true` node named "Content" with a "+" createAction. QN =
-// "cms:nav:content" (featureName:nav:id). The provider supplies the children.
-function dynamicSchema(): FeatureSchema {
-  return {
-    featureName: "cms",
-    entities: {},
-    screens: [],
-    navs: [
-      {
-        id: "content",
-        label: "Content",
-        order: 10,
-        provider: true,
-        createAction: {
-          icon: "plus",
-          label: "New page",
-          target: { featureId: "cms", action: "create", args: { folder: "" } },
-        },
-      },
-    ],
-  } satisfies FeatureSchema;
-}
+const providerOf =
+  (nodes: () => readonly TreeNode[], cleanup = () => {}): TreeChildrenSubscribe =>
+  () =>
+  (emit) => {
+    emit(nodes());
+    return cleanup;
+  };
 
-function renderDynamic(args: {
-  readonly schema: FeatureSchema;
-  readonly providers: ReadonlyMap<string, TreeChildrenSubscribe>;
-  readonly entities?: ReadonlyMap<string, readonly string[]>;
-  readonly live?: LiveEventSubscriber;
-}): ReturnType<typeof render> {
+const createPage = {
+  icon: "plus",
+  label: "New page",
+  target: { featureId: "cms", action: "create", args: { folder: "" } },
+} as const;
+
+// A `provider: true` node "Content" (QN "cms:nav:content"); the provider supplies children.
+const contentSchema = (createAction: Navs[number]["createAction"] = createPage) =>
+  schemaOf(
+    [{ id: "content", label: "Content", order: 10, provider: true, createAction }],
+    listScreens("new-page"),
+    "cms",
+  );
+
+async function mountDynamic({
+  schema = contentSchema(),
+  nodes = () => [pageLeaf("apex")],
+  provider = providerOf(nodes),
+  live,
+}: {
+  schema?: FeatureSchema;
+  nodes?: () => readonly TreeNode[];
+  provider?: TreeChildrenSubscribe;
+  live?: LiveEventSubscriber;
+} = {}): Promise<ReturnType<typeof render>> {
   const inner: ReactNode = (
     <NavProvidersProvider
-      value={args.providers}
-      {...(args.entities && { entities: args.entities })}
+      value={new Map([["cms:nav:content", provider]])}
+      {...(live && { entities: new Map([["cms:nav:content", ["text-block"]]]) })}
     >
-      <NavTree schema={args.schema} />
+      <NavTree schema={schema} />
     </NavProvidersProvider>
   );
-  // A dedicated, controllable LiveEventsProvider overrides the no-op provider
-  // from DefaultProviders (the nearest provider wins).
-  return render(
-    args.live !== undefined ? (
-      <LiveEventsProvider value={args.live}>{inner}</LiveEventsProvider>
-    ) : (
-      inner
-    ),
-  );
+  // The nearest LiveEventsProvider wins over the no-op one from DefaultProviders.
+  const ui = live ? <LiveEventsProvider value={live}>{inner}</LiveEventsProvider> : inner;
+  let result: ReturnType<typeof render> | undefined;
+  await act(async () => {
+    result = render(ui);
+  });
+  if (!result) throw new Error("render did not run");
+  return result;
 }
 
+async function mountTranslated(nodes: readonly TreeNode[]): Promise<void> {
+  await act(async () => {
+    render(
+      <LocaleProvider
+        resolver={createStaticLocaleResolver()}
+        fallbackBundles={[{ en: { "cms.folder.legal": "Legal notices" } }]}
+      >
+        <NavProvidersProvider value={new Map([["cms:nav:content", providerOf(() => nodes)]])}>
+          <NavTree schema={contentSchema()} />
+        </NavProvidersProvider>
+      </LocaleProvider>,
+    );
+  });
+}
+
+const legalFolder = {
+  label: "legal",
+  labelKey: "cms.folder.legal",
+  children: [pageLeaf("imprint")],
+};
+
 describe("NavTree dynamic provider nodes", () => {
-  let restoreDispatch: (() => void) | undefined;
+  let dispatched: TargetRef | undefined;
+  let restoreDispatch: () => void;
+  let warnSpy: Mock<typeof console.warn>;
+  beforeEach(() => {
+    dispatched = undefined;
+    restoreDispatch = setDispatchListener((target) => {
+      dispatched = target;
+    });
+    warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    warnSpy.mockClear();
+  });
   afterEach(() => {
-    restoreDispatch?.();
-    restoreDispatch = undefined;
+    restoreDispatch();
+    warnSpy.mockRestore();
   });
 
   test("provider:true node lazily loads and renders its children (default-expanded)", async () => {
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit([pageLeaf("apex"), pageLeaf("hero")]);
-      return () => {};
-    };
-    const providers = new Map([["cms:nav:content", provider]]);
-    await act(async () => {
-      renderDynamic({ schema: dynamicSchema(), providers });
-    });
+    await mountDynamic({ nodes: () => [pageLeaf("apex"), pageLeaf("hero")] });
 
     screen.getByText("Content");
     screen.getByText("apex");
     screen.getByText("hero");
   });
 
-  test("a provider node's labelKey is translated when the bundle has it, otherwise its label shows", async () => {
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit([
-        { label: "legal", labelKey: "cms.folder.legal", children: [pageLeaf("imprint")] },
-        { label: "Marketing", labelKey: "cms.folder.Marketing", children: [pageLeaf("hero")] },
-      ]);
-      return () => {};
+  test("a provider node's labelKey is translated if the bundle has it, else label", async () => {
+    const marketing = {
+      label: "Marketing",
+      labelKey: "cms.folder.Marketing",
+      children: [pageLeaf("hero")],
     };
-    await act(async () => {
-      render(
-        <LocaleProvider
-          resolver={createStaticLocaleResolver()}
-          fallbackBundles={[{ en: { "cms.folder.legal": "Legal notices" } }]}
-        >
-          <NavProvidersProvider value={new Map([["cms:nav:content", provider]])}>
-            <NavTree schema={dynamicSchema()} />
-          </NavProvidersProvider>
-        </LocaleProvider>,
-      );
-    });
+    await mountTranslated([legalFolder, marketing]);
+
     screen.getByText("Legal notices");
     expect(screen.queryByText("legal")).toBeNull();
     screen.getByText("Marketing");
   });
 
   test("the search filter finds a provider node by its translated labelKey", async () => {
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit([
-        { label: "legal", labelKey: "cms.folder.legal", children: [pageLeaf("imprint")] },
-        { label: "Marketing", children: [pageLeaf("hero")] },
-      ]);
-      return () => {};
-    };
-    await act(async () => {
-      render(
-        <LocaleProvider
-          resolver={createStaticLocaleResolver()}
-          fallbackBundles={[{ en: { "cms.folder.legal": "Legal notices" } }]}
-        >
-          <NavProvidersProvider value={new Map([["cms:nav:content", provider]])}>
-            <NavTree schema={dynamicSchema()} />
-          </NavProvidersProvider>
-        </LocaleProvider>,
-      );
-    });
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "notices" } });
+    await mountTranslated([legalFolder, { label: "Marketing", children: [pageLeaf("hero")] }]);
+
+    search("notices");
+
     screen.getByText("Legal notices");
     expect(screen.queryByText("Marketing")).toBeNull();
   });
 
   test("createAction renders a plus button that dispatches its target", async () => {
-    let dispatched: TargetRef | undefined;
-    restoreDispatch = setDispatchListener((t) => {
-      dispatched = t;
-    });
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit([pageLeaf("apex")]);
-      return () => {};
-    };
-    await act(async () => {
-      renderDynamic({
-        schema: dynamicSchema(),
-        providers: new Map([["cms:nav:content", provider]]),
-      });
-    });
+    await mountDynamic();
 
     fireEvent.click(screen.getByRole("button", { name: "New page" }));
+
     expect(dispatched).toEqual({ featureId: "cms", action: "create", args: { folder: "" } });
   });
 
-  test("createAction with screen renders a link to the correct route instead of dispatching", async () => {
-    let dispatched: TargetRef | undefined;
-    restoreDispatch = setDispatchListener((t) => {
-      dispatched = t;
-    });
-    const schema: FeatureSchema = {
-      featureName: "cms",
-      entities: {},
-      screens: [{ id: "new-page", type: "entityList", entity: "item", columns: [] }],
-      navs: [
-        {
-          id: "content",
-          label: "Content",
-          order: 10,
-          provider: true,
-          createAction: { icon: "plus", label: "New page", screen: "cms:screen:new-page" },
-        },
-      ],
-    } satisfies FeatureSchema;
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit([pageLeaf("apex")]);
-      return () => {};
-    };
-    await act(async () => {
-      renderDynamic({ schema, providers: new Map([["cms:nav:content", provider]]) });
-    });
+  const newPageByScreen = { icon: "plus", label: "New page", screen: "cms:screen:new-page" };
+  const heroActions = schemaOf(
+    [
+      {
+        id: "hero",
+        label: "Hero",
+        order: 10,
+        actions: [{ icon: "edit", label: "Edit hero", screen: "cms:screen:hero" }],
+      },
+    ],
+    listScreens("hero"),
+    "cms",
+  );
 
-    const link = screen.getByRole("link", { name: "New page" });
-    expect(link.getAttribute("href")).toBe("/new-page");
+  test.each([
+    ["createAction", contentSchema(newPageByScreen), "New page", "/new-page"],
+    ["actions[] entry", heroActions, "Edit hero", "/hero"],
+  ])("%s with screen links to the route, no dispatch", async (_name, schema, name, href) => {
+    await mountDynamic({ schema });
+
+    const link = screen.getByRole("link", { name });
+    expect(link.getAttribute("href")).toBe(href);
     fireEvent.click(link);
     expect(dispatched).toBeUndefined();
   });
 
-  test("actions[] entry with screen renders a link to the correct route instead of dispatching", async () => {
-    let dispatched: TargetRef | undefined;
-    restoreDispatch = setDispatchListener((t) => {
-      dispatched = t;
-    });
-    const schema: FeatureSchema = {
-      featureName: "cms",
-      entities: {},
-      screens: [{ id: "hero", type: "entityList", entity: "item", columns: [] }],
-      navs: [
-        {
-          id: "hero",
-          label: "Hero",
-          order: 10,
-          actions: [{ icon: "edit", label: "Edit hero", screen: "cms:screen:hero" }],
-        },
-      ],
-    } satisfies FeatureSchema;
-    await act(async () => {
-      renderDynamic({ schema, providers: new Map() });
-    });
+  const heroWithAction = (action: TreeAction) =>
+    schemaOf([{ id: "hero", label: "Hero", order: 10, actions: [action] }], [], "cms");
 
-    const link = screen.getByRole("link", { name: "Edit hero" });
-    expect(link.getAttribute("href")).toBe("/hero");
-    fireEvent.click(link);
-    expect(dispatched).toBeUndefined();
+  // Boot validates screen XOR target, but a schema handed straight to NavTree (or a
+  // provider-emitted node) bypasses that: no dead button, warn once, drop the action.
+  test("actions[] entry without screen and target renders nothing and warns once", async () => {
+    const broken = { icon: "edit", label: "Broken action" } as TreeAction;
+
+    await mountDynamic({ schema: heroWithAction(broken) });
+
+    expect(screen.queryByRole("button", { name: "Broken action" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Broken action" })).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0]?.[0]).toContain("Broken action");
   });
 
-  // Boot validates screen XOR target for NavDefinition actions, but
-  // a schema handed straight to NavTree (as here, and as a provider-emitted
-  // TreeNode at runtime) bypasses that — neither must not render a dead
-  // button, it must warn once and drop the action.
-  test("actions[] entry without screen and without target renders nothing and warns once", async () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const schema: FeatureSchema = {
-        featureName: "cms",
-        entities: {},
-        screens: [],
-        navs: [
-          {
-            id: "hero",
-            label: "Hero",
-            order: 10,
-            actions: [{ icon: "edit", label: "Broken action" } as TreeAction],
-          },
-        ],
-      } satisfies FeatureSchema;
-      await act(async () => {
-        renderDynamic({ schema, providers: new Map() });
-      });
+  test("actions[] entry with screen and target renders the link and warns", async () => {
+    const ambiguous = {
+      icon: "edit",
+      label: "Ambiguous action",
+      screen: "cms:screen:hero-edit",
+      target: { featureId: "cms", action: "edit" },
+    } as unknown as TreeAction;
 
-      expect(screen.queryByRole("button", { name: "Broken action" })).toBeNull();
-      expect(screen.queryByRole("link", { name: "Broken action" })).toBeNull();
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy.mock.calls[0]?.[0]).toContain("Broken action");
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
+    await mountDynamic({ schema: heroWithAction(ambiguous) });
 
-  test("actions[] entry with screen and target renders the link and warns that target is ignored", async () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const schema: FeatureSchema = {
-        featureName: "cms",
-        entities: {},
-        screens: [],
-        navs: [
-          {
-            id: "hero",
-            label: "Hero",
-            order: 10,
-            actions: [
-              {
-                icon: "edit",
-                label: "Ambiguous action",
-                screen: "cms:screen:hero-edit",
-                target: { featureId: "cms", action: "edit" },
-              } as unknown as TreeAction,
-            ],
-          },
-        ],
-      } satisfies FeatureSchema;
-      await act(async () => {
-        renderDynamic({ schema, providers: new Map() });
-      });
-
-      screen.getByRole("link", { name: "Ambiguous action" });
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy.mock.calls[0]?.[0]).toContain("Ambiguous action");
-      expect(warnSpy.mock.calls[0]?.[0]).toContain('both "screen" and "target"');
-    } finally {
-      warnSpy.mockRestore();
-    }
+    screen.getByRole("link", { name: "Ambiguous action" });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0]?.[0]).toContain("Ambiguous action");
+    expect(warnSpy.mock.calls[0]?.[0]).toContain('both "screen" and "target"');
   });
 
   test("target node dispatches on click (instead of a route link)", async () => {
-    let dispatched: TargetRef | undefined;
-    restoreDispatch = setDispatchListener((t) => {
-      dispatched = t;
-    });
-    const schema = {
-      featureName: "cms",
-      entities: {},
-      screens: [],
-      navs: [
-        {
-          id: "hero",
-          label: "Hero",
-          order: 10,
-          target: { featureId: "cms", action: "edit", args: { slug: "hero" } },
-        },
-      ],
-    } satisfies FeatureSchema;
-    await act(async () => {
-      renderDynamic({ schema, providers: new Map() });
-    });
+    const target = { featureId: "cms", action: "edit", args: { slug: "hero" } };
+    const hero = { id: "hero", label: "Hero", order: 10, target };
+    await mountDynamic({ schema: schemaOf([hero], [], "cms") });
 
     fireEvent.click(screen.getByText("Hero"));
+
     expect(dispatched).toEqual({ featureId: "cms", action: "edit", args: { slug: "hero" } });
   });
 
-  test("SSE-treeEntities-Refresh bringt neu erstellte Knoten LIVE in die Nav", async () => {
-    // The key behavior: a text-block event re-fires the provider, so the newly
-    // created page ("pricing") appears without a remount.
+  test("SSE treeEntities refresh shows newly created nodes live in the nav", async () => {
     let pages = ["apex", "hero"];
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit(pages.map(pageLeaf));
-      return () => {};
-    };
     const live = controllableLiveEvents();
-    await act(async () => {
-      renderDynamic({
-        schema: dynamicSchema(),
-        providers: new Map([["cms:nav:content", provider]]),
-        entities: new Map([["cms:nav:content", ["text-block"]]]),
-        live: live.subscribe,
-      });
-    });
-
+    await mountDynamic({ nodes: () => pages.map(pageLeaf), live: live.subscribe });
     screen.getByText("apex");
     expect(screen.queryByText("pricing")).toBeNull();
 
-    // A new page is created → the text-block event fires → the provider re-fires.
     pages = ["apex", "hero", "pricing"];
     await fireAndFlushCoalesced(live, "text-block");
 
     screen.getByText("pricing");
   });
 
-  test("Provider subscription is properly cleaned up on re-fire + unmount (no leak)", async () => {
-    // Every subscribe() returns a cleanup function. Invariant: at most ONE
-    // subscription may be active at any time. Before an SSE re-fire, the
-    // previous subscription must be removed; otherwise subscriptions
-    // accumulate and leak. Unmount must clean up the final subscription.
-    // Today every provider returns a no-op cleanup; this test guards the first
-    // one with real teardown. active() rather than fixed counts keeps this robust against
-    // StrictMode double mounting.
+  test("Provider subscription is cleaned up on re-fire + unmount (no leak)", async () => {
+    // active() instead of fixed counts stays robust against StrictMode double mounting.
     let subscribes = 0;
     let unsubscribes = 0;
     const active = (): number => subscribes - unsubscribes;
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      subscribes += 1;
-      emit([pageLeaf("apex")]);
-      return () => {
+    const provider = providerOf(
+      () => {
+        subscribes += 1;
+        return [pageLeaf("apex")];
+      },
+      () => {
         unsubscribes += 1;
-      };
-    };
+      },
+    );
     const live = controllableLiveEvents();
-    let r: ReturnType<typeof render> | undefined;
-    await act(async () => {
-      r = renderDynamic({
-        schema: dynamicSchema(),
-        providers: new Map([["cms:nav:content", provider]]),
-        entities: new Map([["cms:nav:content", ["text-block"]]]),
-        live: live.subscribe,
-      });
-    });
-    expect(active()).toBe(1); // exactly one active subscription after mount
+    const view = await mountDynamic({ provider, live: live.subscribe });
+    expect(active()).toBe(1);
 
     const before = subscribes;
     await fireAndFlushCoalesced(live, "text-block");
-    expect(subscribes).toBeGreaterThan(before); // Re-Fire hat neu subscribed
-    expect(active()).toBe(1); // …but the old one was removed first, so only one remains
+    expect(subscribes).toBeGreaterThan(before);
+    expect(active()).toBe(1);
 
     await act(async () => {
-      r?.unmount();
+      view.unmount();
     });
-    expect(active()).toBe(0); // Unmount removes everything, so there is no leak
+    expect(active()).toBe(0);
   });
 });
 
 describe("NavTree live refresh coalescing", () => {
-  test("a burst of entity events re-subscribes the provider once and keeps the nodes on screen", async () => {
+  test("a burst of entity events re-subscribes the provider once, nodes stay", async () => {
     let subscribes = 0;
-    const provider: TreeChildrenSubscribe = () => (emit) => {
+    const nodes = () => {
       subscribes += 1;
-      emit([pageLeaf("apex")]);
-      return () => {};
+      return [pageLeaf("apex")];
     };
     const live = controllableLiveEvents();
-    await act(async () => {
-      renderDynamic({
-        schema: dynamicSchema(),
-        providers: new Map([["cms:nav:content", provider]]),
-        entities: new Map([["cms:nav:content", ["text-block"]]]),
-        live: live.subscribe,
-      });
-    });
+    await mountDynamic({ nodes, live: live.subscribe });
     const before = subscribes;
 
     await fireAndFlushCoalesced(live, "text-block", 5);
@@ -1262,87 +779,60 @@ describe("NavTree live refresh coalescing", () => {
   });
 });
 
-// The actions container clears the collapse chevron via `right-7`.
-// A node without a chevron (not expandable) has no chevron — the narrower
-// `right-1` spacing must only apply there.
+// The actions container clears the collapse chevron via `right-7`; only a node without
+// a chevron may use the narrower `right-1`.
 describe("NavTree Actions-Positionierung", () => {
-  test("Expandable node (with Chevron) keeps the wide right-7 spacing", async () => {
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit([pageLeaf("apex")]);
-      return () => {};
-    };
-    await act(async () => {
-      renderDynamic({
-        schema: dynamicSchema(),
-        providers: new Map([["cms:nav:content", provider]]),
-      });
-    });
-
-    const btn = screen.getByRole("button", { name: "New page" });
-    const actionsContainer = btn.parentElement;
-    expect(actionsContainer?.className).toContain("right-7");
-    expect(actionsContainer?.className).not.toContain("right-1");
-  });
-
-  test("Non-expandable node (no Chevron) shifts to right-1", async () => {
-    const schema: FeatureSchema = {
-      featureName: "cms",
-      entities: {},
-      screens: [{ id: "hero", type: "entityList", entity: "item", columns: [] }],
-      navs: [
-        {
-          id: "hero",
-          label: "Hero",
-          order: 10,
-          screen: "hero",
-          createAction: {
-            icon: "plus",
-            label: "New sub-page",
-            target: { featureId: "cms", action: "create", args: {} },
-          },
+  const subPageHero = schemaOf(
+    [
+      {
+        id: "hero",
+        label: "Hero",
+        order: 10,
+        screen: "hero",
+        createAction: {
+          icon: "plus",
+          label: "New sub-page",
+          target: { featureId: "cms", action: "create", args: {} },
         },
-      ],
-    } satisfies FeatureSchema;
-    await act(async () => {
-      renderDynamic({ schema, providers: new Map() });
-    });
+      },
+    ],
+    listScreens("hero"),
+    "cms",
+  );
 
-    const btn = screen.getByRole("button", { name: "New sub-page" });
-    const actionsContainer = btn.parentElement;
-    expect(actionsContainer?.className).toContain("right-1");
-    expect(actionsContainer?.className).not.toContain("right-7");
+  test.each([
+    ["Expandable node (with Chevron)", contentSchema(), "New page", "right-7", "right-1"],
+    ["Non-expandable node (no Chevron)", subPageHero, "New sub-page", "right-1", "right-7"],
+  ])("%s", async (_name, schema, button, spacing, otherSpacing) => {
+    await mountDynamic({ schema });
+
+    const actionsContainer = screen.getByRole("button", { name: button }).parentElement;
+    expect(actionsContainer?.className).toContain(spacing);
+    expect(actionsContainer?.className).not.toContain(otherSpacing);
   });
 });
 
+// The search field is the tree's only input; its role avoids depending on the i18n placeholder.
 describe("NavTree Suchfeld", () => {
-  // The search field is the only <input> in the tree; use its role instead of
-  // the i18n placeholder because the local i18n bundle may not contain the
-  // new key, while CI does.
-
   test("Filter hides non-matches, keeps matches + their ancestors", () => {
-    render(<NavTree schema={makeSchema()} />);
-    const input = screen.getByRole("textbox") as HTMLInputElement;
+    renderTree(nestedSchema);
 
-    fireEvent.change(input, { target: { value: "active" } });
+    search("active");
 
-    // The match itself remains visible (case-insensitive).
     screen.getByText("Active");
-    // Nicht-Treffer-Geschwister weg.
     expect(screen.queryByText("Backlog")).toBeNull();
-    // Ancestors remain so the matching item stays reachable.
     screen.getByText("Items");
     screen.getByText("Data");
   });
 
   test("Filter with no matches clears the tree; clearing it restores everything", () => {
-    render(<NavTree schema={makeSchema()} />);
-    const input = screen.getByRole("textbox") as HTMLInputElement;
+    renderTree(nestedSchema);
 
-    fireEvent.change(input, { target: { value: "zzz-nichts" } });
+    search("zzz-nichts");
     expect(screen.queryByText("Items")).toBeNull();
     expect(screen.queryByText("Data")).toBeNull();
 
-    fireEvent.change(input, { target: { value: "" } });
+    search("");
     screen.getByText("Backlog");
     screen.getByText("Data");
   });
@@ -1350,64 +840,44 @@ describe("NavTree Suchfeld", () => {
 
 describe("NavTree folder-open Icon", () => {
   test("Folder node shows folder-open when expanded, folder when collapsed", async () => {
-    const provider: TreeChildrenSubscribe = () => (emit) => {
-      emit([{ label: "page", icon: "folder", children: [pageLeaf("hero")] }]);
-      return () => {};
-    };
-    let container: HTMLElement | undefined;
-    await act(async () => {
-      container = renderDynamic({
-        schema: dynamicSchema(),
-        providers: new Map([["cms:nav:content", provider]]),
-      }).container;
-    });
-    // Initially expanded → open-folder icon, not closed-folder icon.
-    expect(container?.querySelector(".lucide-folder-open")).toBeTruthy();
-    expect(container?.querySelector(".lucide-folder")).toBeNull();
+    const folder = { label: "page", icon: "folder", children: [pageLeaf("hero")] };
+    const { container } = await mountDynamic({ nodes: () => [folder] });
+    expect(container.querySelector(".lucide-folder-open")).toBeTruthy();
+    expect(container.querySelector(".lucide-folder")).toBeNull();
 
-    // The only aria-labeled chevron belongs to the "page" subfolder
-    // (the provider container toggles inline without an aria label).
+    // Only the "page" subfolder has an aria-labeled chevron.
     const chevron = screen.getByRole("button", { name: /Expand|Collapse/ });
     await act(async () => {
       fireEvent.click(chevron);
     });
-    expect(container?.querySelector(".lucide-folder")).toBeTruthy();
-    expect(container?.querySelector(".lucide-folder-open")).toBeNull();
+
+    expect(container.querySelector(".lucide-folder")).toBeTruthy();
+    expect(container.querySelector(".lucide-folder-open")).toBeNull();
   });
 });
 
 describe("NavTree top-level runs", () => {
-  function makeRunSchema(): FeatureSchema {
-    return {
-      featureName: "runs",
-      entities: {},
-      screens: ["one", "two", "inside", "three"].map((id) => ({
-        id,
-        type: "entityList" as const,
-        entity: "x",
-        columns: [],
-      })),
-      navs: [
-        { id: "one", label: "One", screen: "one", order: 10 },
-        { id: "two", label: "Two", screen: "two", order: 20 },
-        { id: "section", label: "Section", order: 30 },
-        { id: "inside", label: "Inside", parent: "section", screen: "inside", order: 10 },
-        { id: "three", label: "Three", screen: "three", order: 40 },
-        { id: "content", label: "Content", order: 50, provider: true },
-      ],
-    } satisfies FeatureSchema;
-  }
+  const runSchema = schemaOf(
+    [
+      { id: "one", label: "One", screen: "one", order: 10 },
+      { id: "two", label: "Two", screen: "two", order: 20 },
+      { id: "section", label: "Section", order: 30 },
+      { id: "inside", label: "Inside", parent: "section", screen: "inside", order: 10 },
+      { id: "three", label: "Three", screen: "three", order: 40 },
+      { id: "content", label: "Content", order: 50, provider: true },
+    ],
+    listScreens("one", "two", "inside", "three"),
+    "runs",
+  );
 
-  function menuLists(container: HTMLElement): HTMLElement[] {
-    return Array.from(container.querySelectorAll<HTMLElement>('ul[data-sidebar="menu"]'));
-  }
+  const menuLists = (container: HTMLElement): HTMLElement[] =>
+    Array.from(container.querySelectorAll<HTMLElement>('ul[data-sidebar="menu"]'));
 
-  function listOf(label: string): HTMLElement | null {
-    return screen.getByText(label).closest<HTMLElement>('ul[data-sidebar="menu"]');
-  }
+  const listOf = (label: string) =>
+    screen.getByText(label).closest<HTMLElement>('ul[data-sidebar="menu"]');
 
   test("consecutive leaves share one list, a section splits the runs", () => {
-    const { container } = render(<NavTree schema={makeRunSchema()} />);
+    const { container } = renderTree(runSchema);
 
     expect(menuLists(container)).toHaveLength(3);
     expect(listOf("One")).toBe(listOf("Two"));
@@ -1417,14 +887,15 @@ describe("NavTree top-level runs", () => {
   });
 
   test("provider node sits in the same list as the leaf before it", () => {
-    render(<NavTree schema={makeRunSchema()} />);
+    renderTree(runSchema);
 
     expect(listOf("Content")).toBe(listOf("Three"));
   });
 
   test("a run whose entries are all filtered out leaves no list behind", () => {
-    const { container } = render(<NavTree schema={makeRunSchema()} />);
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "inside" } });
+    const { container } = renderTree(runSchema);
+
+    search("inside");
 
     expect(screen.queryByText("One")).toBeNull();
     const emptyLists = menuLists(container).filter((ul) => ul.childElementCount === 0);
@@ -1435,25 +906,20 @@ describe("NavTree top-level runs", () => {
 });
 
 describe("NavTree plain section create button", () => {
-  test("the plus in the group label leaves the tab order when the sidebar collapses to the icon rail", () => {
-    const schema = {
-      featureName: "cms",
-      entities: {},
-      screens: [{ id: "leaf", type: "entityList", entity: "item", columns: [] }],
-      navs: [
-        {
-          id: "grp",
-          label: "Group",
-          order: 10,
-          createAction: {
-            icon: "plus",
-            label: "New in group",
-            target: { featureId: "cms", action: "create", args: {} },
-          },
-        },
+  test("the plus in the group label leaves the tab order in the collapsed icon rail", () => {
+    const createInGroup = {
+      icon: "plus",
+      label: "New in group",
+      target: { featureId: "cms", action: "create", args: {} },
+    } as const;
+    const schema = schemaOf(
+      [
+        { id: "grp", label: "Group", order: 10, createAction: createInGroup },
         { id: "leaf", label: "Leaf", parent: "grp", screen: "leaf", order: 10 },
       ],
-    } satisfies FeatureSchema;
+      listScreens("leaf"),
+      "cms",
+    );
     render(
       <ShellNavStyleProvider value="plain">
         <NavTree schema={schema} />

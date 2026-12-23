@@ -8,6 +8,7 @@
 
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import {
   createStaticLocaleResolver,
   LocaleProvider,
@@ -20,112 +21,76 @@ function ws(id: string, label = id): WorkspaceSchema {
   return { definition: { id, label }, navMembers: [] };
 }
 
+const ALPHA_BETA = [ws("a", "Alpha"), ws("b", "Beta")];
+
+function switcher(props: Partial<ComponentProps<typeof WorkspaceSwitcher>> = {}) {
+  return <WorkspaceSwitcher workspaces={ALPHA_BETA} activeId="a" onSelect={() => {}} {...props} />;
+}
+
+async function openSwitcher() {
+  const user = userEvent.setup();
+  await user.click(screen.getByTestId("workspace-switcher-trigger"));
+  return user;
+}
+
+const tabAttribute = (id: string, name: string) =>
+  screen.getByTestId(`workspace-tab-${id}`).getAttribute(name);
+
 describe("WorkspaceSwitcher — Render", () => {
   test("a single workspace → renders nothing (no useless switcher)", () => {
-    const { container } = renderWithSidebar(
-      <WorkspaceSwitcher workspaces={[ws("a")]} activeId="a" onSelect={() => {}} />,
-    );
+    const { container } = renderWithSidebar(switcher({ workspaces: [ws("a")] }));
     expect(container.querySelector('[data-testid="workspace-switcher-trigger"]')).toBeNull();
   });
 
   test("multiple workspaces → trigger shows active label", () => {
-    renderWithSidebar(
-      <WorkspaceSwitcher
-        workspaces={[ws("a", "Alpha"), ws("b", "Beta")]}
-        activeId="b"
-        onSelect={() => {}}
-        testId="sw"
-      />,
-    );
+    renderWithSidebar(switcher({ activeId: "b", testId: "sw" }));
     screen.getByTestId("sw");
     screen.getByText("Beta");
   });
 
   test("Opening the dropdown lists all workspaces, aria-checked on the active one", async () => {
-    const user = userEvent.setup();
-    renderWithSidebar(
-      <WorkspaceSwitcher
-        workspaces={[ws("a", "Alpha"), ws("b", "Beta")]}
-        activeId="b"
-        onSelect={() => {}}
-      />,
-    );
-    await user.click(screen.getByTestId("workspace-switcher-trigger"));
-    expect(screen.getByTestId("workspace-tab-a").getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByTestId("workspace-tab-b").getAttribute("aria-checked")).toBe("true");
+    renderWithSidebar(switcher({ activeId: "b" }));
+    await openSwitcher();
+    expect(tabAttribute("a", "aria-checked")).toBe("false");
+    expect(tabAttribute("b", "aria-checked")).toBe("true");
   });
 
   test("entries carry role=menuitemradio (exclusive choice), not menuitemcheckbox", async () => {
-    const user = userEvent.setup();
-    renderWithSidebar(
-      <WorkspaceSwitcher
-        workspaces={[ws("a", "Alpha"), ws("b", "Beta")]}
-        activeId="a"
-        onSelect={() => {}}
-      />,
-    );
-    await user.click(screen.getByTestId("workspace-switcher-trigger"));
-    expect(screen.getByTestId("workspace-tab-a").getAttribute("role")).toBe("menuitemradio");
-    expect(screen.getByTestId("workspace-tab-b").getAttribute("role")).toBe("menuitemradio");
+    renderWithSidebar(switcher());
+    await openSwitcher();
+    expect(tabAttribute("a", "role")).toBe("menuitemradio");
+    expect(tabAttribute("b", "role")).toBe("menuitemradio");
   });
 
   test("trigger has an accessible name beyond the active workspace label", () => {
-    renderWithSidebar(
-      <WorkspaceSwitcher
-        workspaces={[ws("a", "Alpha"), ws("b", "Beta")]}
-        activeId="a"
-        onSelect={() => {}}
-      />,
-    );
+    renderWithSidebar(switcher());
     expect(
       screen.getByTestId("workspace-switcher-trigger").getAttribute("aria-label"),
     ).toBeTruthy();
   });
 
-  test("activeId points to no visible workspace → trigger shows fallback label instead of an empty span", () => {
-    renderWithSidebar(
-      <WorkspaceSwitcher
-        workspaces={[ws("a", "Alpha"), ws("b", "Beta")]}
-        activeId="stale-id-not-in-list"
-        onSelect={() => {}}
-        testId="sw"
-      />,
-    );
+  test("an activeId of no visible workspace → trigger shows a fallback label, no empty span", () => {
+    renderWithSidebar(switcher({ activeId: "stale-id-not-in-list", testId: "sw" }));
     expect(screen.getByTestId("sw").textContent).not.toBe("");
     screen.getByText("Select workspace");
   });
 
-  test("rendering outside a SidebarProvider throws — the JSDoc requirement is a real crash, not just documentation", () => {
+  test("rendering outside a SidebarProvider throws — a real crash, not just documentation", () => {
     // SidebarMenuButton calls useSidebar() internally; without a
     // SidebarProvider ancestor that throws synchronously during render.
     // Silence the expected console.error noise React logs alongside it.
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(() =>
-        render(
-          <WorkspaceSwitcher
-            workspaces={[ws("a", "Alpha"), ws("b", "Beta")]}
-            activeId="a"
-            onSelect={() => {}}
-          />,
-        ),
-      ).toThrow(/useSidebar must be used within a SidebarProvider/);
+      expect(() => render(switcher())).toThrow(/useSidebar must be used within a SidebarProvider/);
     } finally {
       consoleError.mockRestore();
     }
   });
 
   test("Clicking an entry calls onSelect with the workspace ID", async () => {
-    const user = userEvent.setup();
     const onSelect = mock((_id: string) => {});
-    renderWithSidebar(
-      <WorkspaceSwitcher
-        workspaces={[ws("a", "Alpha"), ws("b", "Beta")]}
-        activeId="a"
-        onSelect={onSelect}
-      />,
-    );
-    await user.click(screen.getByTestId("workspace-switcher-trigger"));
+    renderWithSidebar(switcher({ onSelect }));
+    const user = await openSwitcher();
     await user.click(screen.getByTestId("workspace-tab-b"));
     expect(onSelect).toHaveBeenCalledWith("b");
   });
@@ -133,23 +98,21 @@ describe("WorkspaceSwitcher — Render", () => {
 
 describe("WorkspaceSwitcher — i18n-Labels (Punkt-Konvention)", () => {
   test("Label with a period goes through t() and renders the translation", async () => {
-    const user = userEvent.setup();
     const bundle = { en: { "nav.adminArea": "Admin Area" } };
     renderWithSidebar(
       <LocaleProvider
         resolver={createStaticLocaleResolver({ locale: "en" })}
         fallbackBundles={[bundle]}
       >
-        <WorkspaceSwitcher
-          workspaces={[ws("a", "nav.adminArea"), ws("b", "Plain Label")]}
-          activeId="a"
-          onSelect={mock()}
-        />
+        {switcher({
+          workspaces: [ws("a", "nav.adminArea"), ws("b", "Plain Label")],
+          onSelect: mock(),
+        })}
       </LocaleProvider>,
     );
     // Trigger shows the translated active label.
     screen.getByText("Admin Area");
-    await user.click(screen.getByTestId("workspace-switcher-trigger"));
+    await openSwitcher();
     // No dot: verbatim, no t() roundtrip.
     expect(screen.getByTestId("workspace-tab-b").textContent).toBe("Plain Label");
   });

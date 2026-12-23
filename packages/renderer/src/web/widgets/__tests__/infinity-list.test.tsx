@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { Dispatcher, QueryResult } from "../../../headless/index.ts";
 import { isRecord } from "../../../headless/is-record.ts";
+import { LIVE_REFETCH_COALESCE_MS } from "../../../hooks/live-refetch-scheduler.ts";
 import {
   DispatcherProvider,
   type LiveEvent,
@@ -69,475 +70,240 @@ async function fireIntersect(): Promise<void> {
   for (const cb of activeObservers) cb([{ isIntersecting: true }]);
 }
 
-function renderWithDispatcher(ui: ReactNode, dispatcher: Dispatcher) {
-  return render(<DispatcherProvider dispatcher={dispatcher}>{ui}</DispatcherProvider>);
-}
-
-function renderWithLive(ui: ReactNode, dispatcher: Dispatcher, liveEvents: LiveEventSubscriber) {
-  return render(
-    <DispatcherProvider dispatcher={dispatcher}>
-      <LiveEventsProvider value={liveEvents}>{ui}</LiveEventsProvider>
-    </DispatcherProvider>,
-  );
-}
-
 type Row = { readonly id: string; readonly subject: string };
 type Page = { readonly rows: readonly Row[]; readonly nextCursor: string | null };
+type ListProps = Partial<ComponentProps<typeof InfinityList<Page, Row>>>;
 
-function list(query: string, live = false) {
-  return (
-    <InfinityList<Page, Row>
-      query={query}
-      rows={(data) => data.rows}
-      nextCursor={(data) => data.nextCursor}
-      rowId={(row) => row.id}
-      renderRow={(row) => <span>{row.subject}</span>}
-      testId="inbox"
-      live={live}
-    />
-  );
-}
-
-function SearchList({ search }: { readonly search: string }) {
+function inbox(props: ListProps = {}) {
   return (
     <InfinityList<Page, Row>
       query="inbox:query:message:list"
-      payload={{ search }}
       rows={(data) => data.rows}
       nextCursor={(data) => data.nextCursor}
       rowId={(row) => row.id}
       renderRow={(row) => <span>{row.subject}</span>}
       testId="inbox"
+      {...props}
     />
   );
 }
 
+function renderList(ui: ReactNode, dispatcher: Dispatcher, live?: LiveEventSubscriber) {
+  const wrap = (node: ReactNode) => (
+    <DispatcherProvider dispatcher={dispatcher}>
+      {live ? <LiveEventsProvider value={live}>{node}</LiveEventsProvider> : node}
+    </DispatcherProvider>
+  );
+  const view = render(wrap(ui));
+  return { rerender: (next: ReactNode) => view.rerender(wrap(next)) };
+}
+
+const row = (id: string, subject: string): Row => ({ id, subject });
+
+function page(rows: readonly Row[], nextCursor: string | null = null): QueryResult {
+  return { isSuccess: true, data: { rows, nextCursor } };
+}
+
+// The nth query gets the nth result; the last one repeats.
+function serve(...results: [QueryResult, ...QueryResult[]]) {
+  const payloads: Array<Readonly<Record<string, unknown>>> = [];
+  const dispatcher = createMockDispatcher({
+    query: async (_type: string, payload: unknown) => {
+      if (!isRecord(payload)) throw new Error("expected a record payload");
+      payloads.push(payload);
+      return results[Math.min(payloads.length, results.length) - 1] ?? results[0];
+    },
+  });
+  return { dispatcher, payloads };
+}
+
+// Every query stays pending until the test resolves it.
+function pending() {
+  const resolvers: Array<(res: QueryResult) => void> = [];
+  const dispatcher = createMockDispatcher({
+    query: () =>
+      new Promise<QueryResult>((resolve) => {
+        resolvers.push(resolve);
+      }),
+  });
+  return { dispatcher, resolvers };
+}
+
+const shows = (subject: string) => waitFor(() => screen.getByText(subject));
+
 describe("InfinityList", () => {
   test("endContent follows the rows inside the scroll area and stays out of the empty state", async () => {
-    const pages: Page[] = [
-      { rows: [{ id: "m1", subject: "Hallo" }], nextCursor: null },
-      { rows: [], nextCursor: null },
-    ];
-    let call = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: pages[call++],
-      }),
-    });
-    const view = (query: string) => (
-      <InfinityList<Page, Row>
-        query={query}
-        rows={(data) => data.rows}
-        nextCursor={(data) => data.nextCursor}
-        rowId={(row) => row.id}
-        renderRow={(row) => <span>{row.subject}</span>}
-        emptyState={<p>Leer</p>}
-        endContent={<p>Nicht gefunden?</p>}
-        testId="inbox"
-      />
-    );
-    const { rerender } = renderWithDispatcher(view("inbox:query:message:list"), dispatcher);
-    await waitFor(() => screen.getByText("Hallo"));
+    const { dispatcher } = serve(page([row("m1", "Hallo")]), page([]));
+    const view = (query: string) =>
+      inbox({ query, emptyState: <p>Leer</p>, endContent: <p>Nicht gefunden?</p> });
+    const { rerender } = renderList(view("inbox:query:message:list"), dispatcher);
+    await shows("Hallo");
     const hint = screen.getByText("Nicht gefunden?");
     expect(screen.getByTestId("inbox").lastElementChild).toBe(hint);
-    rerender(
-      <DispatcherProvider dispatcher={dispatcher}>
-        {view("inbox:query:message:search")}
-      </DispatcherProvider>,
-    );
-    await waitFor(() => screen.getByText("Leer"));
+    rerender(view("inbox:query:message:search"));
+    await shows("Leer");
     expect(screen.queryByText("Nicht gefunden?")).toBeNull();
   });
 
   test("rendert die erste Seite", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { rows: [{ id: "m1", subject: "Hallo" }], nextCursor: null },
-      }),
-    });
-    renderWithDispatcher(list("inbox:query:message:list"), dispatcher);
-    await waitFor(() => screen.getByText("Hallo"));
+    renderList(inbox(), serve(page([row("m1", "Hallo")])).dispatcher);
+    await shows("Hallo");
   });
 
   test("loads the next page as soon as the sentinel becomes visible", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        if (calls === 1) {
-          return {
-            isSuccess: true,
-            data: { rows: [{ id: "m1", subject: "Erste" }], nextCursor: "c1" },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: { rows: [{ id: "m2", subject: "Zweite" }], nextCursor: null },
-        };
-      },
-    });
-    renderWithDispatcher(list("inbox:query:message:list"), dispatcher);
-    await waitFor(() => screen.getByText("Erste"));
+    const { dispatcher, payloads } = serve(
+      page([row("m1", "Erste")], "c1"),
+      page([row("m2", "Zweite")]),
+    );
+    renderList(inbox(), dispatcher);
+    await shows("Erste");
     await fireIntersect();
-    await waitFor(() => screen.getByText("Zweite"));
+    await shows("Zweite");
     screen.getByText("Erste");
-    expect(calls).toBe(2);
+    expect(payloads.length).toBe(2);
   });
 
   test("deduplicates by rowId when appending — a row that reappears on page 2 is not rendered twice", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        if (calls === 1) {
-          return {
-            isSuccess: true,
-            data: {
-              rows: [
-                { id: "m1", subject: "Erste" },
-                { id: "m2", subject: "Zweite" },
-              ],
-              nextCursor: "c1",
-            },
-          };
-        }
-        // Offset-based cursor re-serves m2 (already on page 1, e.g. after a
-        // live-merge shifted the offset) alongside a genuinely new row.
-        return {
-          isSuccess: true,
-          data: {
-            rows: [
-              { id: "m2", subject: "Zweite" },
-              { id: "m3", subject: "Dritte" },
-            ],
-            nextCursor: null,
-          },
-        };
-      },
-    });
-    renderWithDispatcher(list("inbox:query:message:list"), dispatcher);
-    await waitFor(() => screen.getByText("Zweite"));
+    // Page 2 re-serves m2, as an offset cursor does after a live merge shifted the offset.
+    const { dispatcher } = serve(
+      page([row("m1", "Erste"), row("m2", "Zweite")], "c1"),
+      page([row("m2", "Zweite"), row("m3", "Dritte")]),
+    );
+    renderList(inbox(), dispatcher);
+    await shows("Zweite");
     await fireIntersect();
-    await waitFor(() => screen.getByText("Dritte"));
+    await shows("Dritte");
     expect(screen.getAllByText("Zweite")).toHaveLength(1);
   });
 
   test("Error → ErrorState, Retry reloads", async () => {
-    let calls = 0;
-    const dispatcher = createMockDispatcher({
-      query: async () => {
-        calls += 1;
-        if (calls === 1) {
-          return {
-            isSuccess: false,
-            error: {
-              code: "internal",
-              httpStatus: 500,
-              message: "kaputt",
-              i18nKey: "errors.internal",
-            },
-          };
-        }
-        return {
-          isSuccess: true,
-          data: { rows: [{ id: "m1", subject: "Hallo" }], nextCursor: null },
-        };
-      },
-    });
-    renderWithDispatcher(list("inbox:query:message:list"), dispatcher);
+    const error = {
+      code: "internal",
+      httpStatus: 500,
+      message: "kaputt",
+      i18nKey: "errors.internal",
+    };
+    const { dispatcher, payloads } = serve({ isSuccess: false, error }, page([row("m1", "Hallo")]));
+    renderList(inbox(), dispatcher);
     await waitFor(() => screen.getByRole("button"));
     fireEvent.click(screen.getByRole("button"));
-    await waitFor(() => screen.getByText("Hallo"));
-    expect(calls).toBe(2);
+    await shows("Hallo");
+    expect(payloads.length).toBe(2);
   });
 
   test("leeres Result rendert Empty-State", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { rows: [], nextCursor: null },
-      }),
-    });
-    renderWithDispatcher(
-      <InfinityList<Page, Row>
-        query="inbox:query:message:list"
-        rows={(data) => data.rows}
-        nextCursor={(data) => data.nextCursor}
-        rowId={(row) => row.id}
-        renderRow={(row) => <span>{row.subject}</span>}
-        emptyState={<span>Keine Nachrichten</span>}
-      />,
-      dispatcher,
-    );
-    await waitFor(() => screen.getByText("Keine Nachrichten"));
+    renderList(inbox({ emptyState: <span>Keine Nachrichten</span> }), serve(page([])).dispatcher);
+    await shows("Keine Nachrichten");
   });
 
-  // A fast payload change (e.g. two keystrokes in a search field)
-  // fires a second request before the first resolves. Without sequencing,
-  // a slow first response landing after a faster second one clobbers it —
-  // the displayed rows end up out of sync with the current payload.
+  // Without request sequencing, a slow first response (keystroke 1 in a search field)
+  // lands after a faster second one and the rows no longer match the payload.
   test("discards an outdated response when an earlier request resolves later", async () => {
-    const resolvers: Array<(res: QueryResult) => void> = [];
-    const dispatcher = createMockDispatcher({
-      query: () =>
-        new Promise<QueryResult>((resolve) => {
-          resolvers.push(resolve);
-        }),
-    });
-
-    const { rerender } = renderWithDispatcher(<SearchList search="Bo" />, dispatcher);
+    const { dispatcher, resolvers } = pending();
+    const { rerender } = renderList(inbox({ payload: { search: "Bo" } }), dispatcher);
     await waitFor(() => expect(resolvers.length).toBe(1));
-
-    rerender(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <SearchList search="Bob" />
-      </DispatcherProvider>,
-    );
+    rerender(inbox({ payload: { search: "Bob" } }));
     await waitFor(() => expect(resolvers.length).toBe(2));
 
-    // "Bob" (second, faster) resolves first.
-    resolvers[1]?.({
-      isSuccess: true,
-      data: { rows: [{ id: "m2", subject: "Bob-Treffer" }], nextCursor: null },
-    });
-    await waitFor(() => screen.getByText("Bob-Treffer"));
+    resolvers[1]?.(page([row("m2", "Bob-Treffer")]));
+    await shows("Bob-Treffer");
 
-    // "Bo" (first, slower) resolves late — must be discarded, not overwrite the display.
-    resolvers[0]?.({
-      isSuccess: true,
-      data: { rows: [{ id: "m1", subject: "Bo-Treffer" }], nextCursor: null },
-    });
+    resolvers[0]?.(page([row("m1", "Bo-Treffer")]));
     await waitFor(() => {
       expect(screen.queryByText("Bo-Treffer")).toBeNull();
       screen.getByText("Bob-Treffer");
     });
   });
 
-  // InfinityList used dispatcher.query directly and never subscribed
-  // to live events, so a solon inbox stayed stale until the user reloaded.
+  // InfinityList once used dispatcher.query without subscribing to live events,
+  // so an inbox stayed stale until the user reloaded.
   describe("Live-Mode", () => {
     // Live refresh is debounced by 250ms; CI needs headroom beyond default 1s.
     const liveWait = { timeout: 3000 } as const;
+    const showsLive = (subject: string) => waitFor(() => screen.getByText(subject), liveWait);
+
+    function event(id: string, aggregateType = "message"): LiveEvent["data"] {
+      return { id, aggregateType, version: 1, eventType: "updated", createdAt: "" };
+    }
+
+    function renderLive(dispatcher: Dispatcher, props: ListProps = {}) {
+      const fake = makeFakeLiveEvents();
+      renderList(inbox({ live: true, ...props }), dispatcher, fake.subscriber);
+      return fake;
+    }
 
     test("SSE event merges only the first page, already loaded subsequent pages remain intact", async () => {
-      const calls: Array<Readonly<Record<string, unknown>>> = [];
-      const dispatcher = createMockDispatcher({
-        query: (_type: string, payload: unknown) => {
-          if (!isRecord(payload)) throw new Error("expected a record payload");
-          calls.push(payload);
-          if (calls.length === 1) {
-            return Promise.resolve({
-              isSuccess: true,
-              data: { rows: [{ id: "m1", subject: "Alt-1" }], nextCursor: "c1" },
-            });
-          }
-          if (calls.length === 2) {
-            return Promise.resolve({
-              isSuccess: true,
-              data: { rows: [{ id: "m2", subject: "Alt-2" }], nextCursor: null },
-            });
-          }
-          // Live refresh of the first page: m1 stays, a new row lands on top.
-          return Promise.resolve({
-            isSuccess: true,
-            data: {
-              rows: [
-                { id: "m3", subject: "Neu" },
-                { id: "m1", subject: "Alt-1" },
-              ],
-              nextCursor: "c1",
-            },
-          });
-        },
-      });
-      const fake = makeFakeLiveEvents();
-
-      renderWithLive(
-        <InfinityList<Page, Row>
-          query="inbox:query:message:list"
-          pageSize={1}
-          rows={(data) => data.rows}
-          nextCursor={(data) => data.nextCursor}
-          rowId={(row) => row.id}
-          renderRow={(row) => <span>{row.subject}</span>}
-          testId="inbox"
-          live={true}
-        />,
-        dispatcher,
-        fake.subscriber,
+      const { dispatcher, payloads } = serve(
+        page([row("m1", "Alt-1")], "c1"),
+        page([row("m2", "Alt-2")]),
+        // Live refresh of the first page: m1 stays, a new row lands on top.
+        page([row("m3", "Neu"), row("m1", "Alt-1")], "c1"),
       );
-
-      await waitFor(() => screen.getByText("Alt-1"));
+      const fake = renderLive(dispatcher, { pageSize: 1 });
+      await shows("Alt-1");
       await fireIntersect();
-      await waitFor(() => screen.getByText("Alt-2"));
-      expect(calls.length).toBe(2);
+      await shows("Alt-2");
+      expect(payloads.length).toBe(2);
 
-      act(() => {
-        fake.inject("message.created", {
-          id: "m3",
-          aggregateType: "message",
-          version: 1,
-          eventType: "updated",
-          createdAt: "",
-        });
-      });
+      act(() => fake.inject("message.created", event("m3")));
 
-      await waitFor(() => screen.getByText("Neu"), liveWait);
+      await showsLive("Neu");
       screen.getByText("Alt-1");
       screen.getByText("Alt-2");
       expect(screen.getAllByText("Alt-1").length).toBe(1);
-
       // The live refresh only requests the first page — no cursor in the payload.
-      expect(calls[2]).toEqual({ limit: 1 });
+      expect(payloads[2]).toEqual({ limit: 1 });
     });
 
-    // Regression for the "logic inversion" bug: staleRows used to keep
-    // exactly the rows MISSING from the fresh page-1 response, so a row
-    // deleted elsewhere never left the list.
+    // staleRows once kept exactly the rows MISSING from the fresh page-1 response,
+    // so a row deleted elsewhere never left the list.
     test("Row deleted from page 1 → disappears after refresh", async () => {
-      const calls: Array<Readonly<Record<string, unknown>>> = [];
-      const dispatcher = createMockDispatcher({
-        query: (_type: string, payload: unknown) => {
-          if (!isRecord(payload)) throw new Error("expected a record payload");
-          calls.push(payload);
-          if (calls.length === 1) {
-            return Promise.resolve({
-              isSuccess: true,
-              data: {
-                rows: [
-                  { id: "m1", subject: "Erste" },
-                  { id: "m2", subject: "Zweite" },
-                ],
-                nextCursor: null,
-              },
-            });
-          }
-          // Live refresh: m1 was deleted elsewhere, only m2 remains on page 1.
-          return Promise.resolve({
-            isSuccess: true,
-            data: { rows: [{ id: "m2", subject: "Zweite" }], nextCursor: null },
-          });
-        },
-      });
-      const fake = makeFakeLiveEvents();
-
-      renderWithLive(list("inbox:query:message:list", true), dispatcher, fake.subscriber);
-
-      await waitFor(() => screen.getByText("Erste"));
+      const { dispatcher } = serve(
+        page([row("m1", "Erste"), row("m2", "Zweite")]),
+        page([row("m2", "Zweite")]),
+      );
+      const fake = renderLive(dispatcher);
+      await shows("Erste");
       screen.getByText("Zweite");
 
-      act(() => {
-        fake.inject("message.deleted", {
-          id: "m1",
-          aggregateType: "message",
-          version: 1,
-          eventType: "updated",
-          createdAt: "",
-        });
-      });
+      act(() => fake.inject("message.deleted", event("m1")));
 
       await waitFor(() => expect(screen.queryByText("Erste")).toBeNull(), liveWait);
       screen.getByText("Zweite");
     });
 
-    // A row that was never part of page 1 (it lives on an already-loaded
-    // page 2) must survive a page-1-only live refresh even when it isn't in
-    // the fresh response — the fix must not treat "not in freshIds" alone
-    // as reason to drop a row.
+    // "Not in the fresh ids" alone must not drop a row that lives on page 2.
     test("Row from page 2 remains after a page-1 refresh", async () => {
-      const calls: Array<Readonly<Record<string, unknown>>> = [];
-      const dispatcher = createMockDispatcher({
-        query: (_type: string, payload: unknown) => {
-          if (!isRecord(payload)) throw new Error("expected a record payload");
-          calls.push(payload);
-          if (calls.length === 1) {
-            return Promise.resolve({
-              isSuccess: true,
-              data: { rows: [{ id: "m1", subject: "Erste" }], nextCursor: "c1" },
-            });
-          }
-          if (calls.length === 2) {
-            return Promise.resolve({
-              isSuccess: true,
-              data: { rows: [{ id: "m2", subject: "Zweite" }], nextCursor: null },
-            });
-          }
-          // Live refresh of page 1: m1 was deleted elsewhere, m3 arrives new.
-          // m2 lives on page 2 and is outside this fetch's scope.
-          return Promise.resolve({
-            isSuccess: true,
-            data: { rows: [{ id: "m3", subject: "Neu" }], nextCursor: null },
-          });
-        },
-      });
-      const fake = makeFakeLiveEvents();
-
-      renderWithLive(
-        <InfinityList<Page, Row>
-          query="inbox:query:message:list"
-          pageSize={1}
-          rows={(data) => data.rows}
-          nextCursor={(data) => data.nextCursor}
-          rowId={(row) => row.id}
-          renderRow={(row) => <span>{row.subject}</span>}
-          testId="inbox"
-          live={true}
-        />,
-        dispatcher,
-        fake.subscriber,
+      const { dispatcher, payloads } = serve(
+        page([row("m1", "Erste")], "c1"),
+        page([row("m2", "Zweite")]),
+        // m1 was deleted elsewhere and m3 arrives; m2 is outside this fetch.
+        page([row("m3", "Neu")]),
       );
-
-      await waitFor(() => screen.getByText("Erste"));
+      const fake = renderLive(dispatcher, { pageSize: 1 });
+      await shows("Erste");
       await fireIntersect();
-      await waitFor(() => screen.getByText("Zweite"));
-      expect(calls.length).toBe(2);
+      await shows("Zweite");
+      expect(payloads.length).toBe(2);
 
-      act(() => {
-        fake.inject("message.created", {
-          id: "m3",
-          aggregateType: "message",
-          version: 1,
-          eventType: "updated",
-          createdAt: "",
-        });
-      });
+      act(() => fake.inject("message.created", event("m3")));
 
-      await waitFor(() => screen.getByText("Neu"), liveWait);
+      await showsLive("Neu");
       expect(screen.queryByText("Erste")).toBeNull();
       screen.getByText("Zweite");
     });
 
-    function messageEvent(
-      id: string,
-    ): Parameters<ReturnType<typeof makeFakeLiveEvents>["inject"]>[1] {
-      return { id, aggregateType: "message", version: 1, eventType: "updated", createdAt: "" };
-    }
-
     test("a burst of rapid SSE events triggers exactly one refresh query", async () => {
-      let calls = 0;
-      const dispatcher = createMockDispatcher({
-        query: () => {
-          calls += 1;
-          const subject = calls === 1 ? "Alt" : "Neu";
-          return Promise.resolve({
-            isSuccess: true,
-            data: { rows: [{ id: "m1", subject }], nextCursor: null },
-          });
-        },
-      });
-      const fake = makeFakeLiveEvents();
-      renderWithLive(list("inbox:query:message:list", true), dispatcher, fake.subscriber);
-      await waitFor(() => screen.getByText("Alt"));
+      const { dispatcher, payloads } = serve(page([row("m1", "Alt")]), page([row("m1", "Neu")]));
+      const fake = renderLive(dispatcher);
+      await shows("Alt");
 
       act(() => {
-        for (const id of ["a", "b", "c", "d", "e"])
-          fake.inject("message.updated", messageEvent(id));
+        for (const id of ["a", "b", "c", "d", "e"]) fake.inject("message.updated", event(id));
       });
 
-      await waitFor(() => screen.getByText("Neu"), liveWait);
-      expect(calls).toBe(2);
+      await showsLive("Neu");
+      expect(payloads.length).toBe(2);
     });
 
     test("Event during an ongoing refresh: exactly one trailing pass afterward", async () => {
@@ -546,193 +312,77 @@ describe("InfinityList", () => {
       const dispatcher = createMockDispatcher({
         query: () => {
           calls += 1;
-          const subject = `v${calls}`;
-          const result: QueryResult = {
-            isSuccess: true,
-            data: { rows: [{ id: "m1", subject }], nextCursor: null },
-          };
+          const result = page([row("m1", `v${calls}`)]);
           if (calls !== 2) return Promise.resolve(result);
           return new Promise<QueryResult>((resolve) => {
             releaseRefresh = () => resolve(result);
           });
         },
       });
-      const fake = makeFakeLiveEvents();
-      renderWithLive(list("inbox:query:message:list", true), dispatcher, fake.subscriber);
-      await waitFor(() => screen.getByText("v1"));
+      const fake = renderLive(dispatcher);
+      await shows("v1");
 
-      act(() => fake.inject("message.updated", messageEvent("a")));
+      act(() => fake.inject("message.updated", event("a")));
       await waitFor(() => expect(calls).toBe(2), liveWait);
 
-      act(() => fake.inject("message.updated", messageEvent("b")));
+      act(() => fake.inject("message.updated", event("b")));
       act(() => releaseRefresh());
 
-      await waitFor(() => screen.getByText("v3"), liveWait);
+      await showsLive("v3");
       expect(calls).toBe(3);
     });
 
-    test("live=false: SSE event is ignored, no refetch", async () => {
-      let calls = 0;
-      const dispatcher = createMockDispatcher({
-        query: () => {
-          calls += 1;
-          return Promise.resolve({
-            isSuccess: true,
-            data: { rows: [{ id: "m1", subject: "Hallo" }], nextCursor: null },
-          });
-        },
-      });
-      const fake = makeFakeLiveEvents();
+    test.each<[string, boolean, string, string]>([
+      ["live=false: SSE event is ignored, no refetch", false, "message.created", "message"],
+      ["only events for the query entity trigger the refresh", true, "note.created", "note"],
+    ])("%s", async (_name, live, type, aggregateType) => {
+      const { dispatcher, payloads } = serve(page([row("m1", "Hallo")]));
+      const fake = renderLive(dispatcher, { live });
+      await shows("Hallo");
 
-      renderWithLive(
-        <InfinityList<Page, Row>
-          query="inbox:query:message:list"
-          live={false}
-          rows={(data) => data.rows}
-          nextCursor={(data) => data.nextCursor}
-          rowId={(row) => row.id}
-          renderRow={(row) => <span>{row.subject}</span>}
-          testId="inbox"
-        />,
-        dispatcher,
-        fake.subscriber,
-      );
+      fake.inject(type, event("x1", aggregateType));
 
-      await waitFor(() => screen.getByText("Hallo"));
-
-      fake.inject("message.created", {
-        id: "m2",
-        aggregateType: "message",
-        version: 1,
-        eventType: "updated",
-        createdAt: "",
-      });
-
-      // Grace period for an unwanted extra refetch.
-      await sleep(20);
-      expect(calls).toBe(1);
+      // An unwanted refetch only starts after the coalescing window.
+      await sleep(LIVE_REFETCH_COALESCE_MS + 50);
+      expect(payloads.length).toBe(1);
     });
 
-    test("only events for the query entity trigger the refresh", async () => {
-      let calls = 0;
-      const dispatcher = createMockDispatcher({
-        query: () => {
-          calls += 1;
-          return Promise.resolve({
-            isSuccess: true,
-            data: { rows: [{ id: "m1", subject: "Hallo" }], nextCursor: null },
-          });
-        },
-      });
-      const fake = makeFakeLiveEvents();
-
-      renderWithLive(
-        <InfinityList<Page, Row>
-          query="inbox:query:message:list"
-          rows={(data) => data.rows}
-          nextCursor={(data) => data.nextCursor}
-          rowId={(row) => row.id}
-          renderRow={(row) => <span>{row.subject}</span>}
-          testId="inbox"
-          live={true}
-        />,
-        dispatcher,
-        fake.subscriber,
-      );
-
-      await waitFor(() => screen.getByText("Hallo"));
-
-      fake.inject("note.created", {
-        id: "n1",
-        aggregateType: "note",
-        version: 1,
-        eventType: "updated",
-        createdAt: "",
-      });
-
-      // Grace period for an unwanted extra refetch.
-      await sleep(20);
-      expect(calls).toBe(1);
-    });
-
-    // A live event arriving while the mount fetch is still in flight must not
-    // discard that fetch — it's the normal case for a screen that mounts while
-    // writes are already streaming in.
+    // The normal case for a screen that mounts while writes are already streaming in.
     test("SSE event during the initial loading phase still lets the mount request complete", async () => {
-      const resolvers: Array<(res: QueryResult) => void> = [];
-      const dispatcher = createMockDispatcher({
-        query: () =>
-          new Promise<QueryResult>((resolve) => {
-            resolvers.push(resolve);
-          }),
-      });
-      const fake = makeFakeLiveEvents();
-
-      renderWithLive(list("inbox:query:message:list", true), dispatcher, fake.subscriber);
-
+      const { dispatcher, resolvers } = pending();
+      const fake = renderLive(dispatcher);
       await waitFor(() => expect(resolvers.length).toBe(1));
 
-      act(() => {
-        fake.inject("message.created", {
-          id: "m2",
-          aggregateType: "message",
-          version: 1,
-          eventType: "updated",
-          createdAt: "",
-        });
-      });
+      act(() => fake.inject("message.created", event("m2")));
       await waitFor(() => expect(resolvers.length).toBe(2));
 
-      act(() => {
-        resolvers[0]?.({
-          isSuccess: true,
-          data: { rows: [{ id: "m1", subject: "Hallo" }], nextCursor: null },
-        });
-      });
-      act(() => {
-        resolvers[1]?.({
-          isSuccess: true,
-          data: { rows: [{ id: "m1", subject: "Hallo" }], nextCursor: null },
-        });
-      });
+      act(() => resolvers[0]?.(page([row("m1", "Hallo")])));
+      act(() => resolvers[1]?.(page([row("m1", "Hallo")])));
 
-      await waitFor(() => screen.getByText("Hallo"));
+      await shows("Hallo");
     });
   });
 });
 
 describe("InfinityList selection position", () => {
-  const threeRows = createMockDispatcher({
-    query: async () => ({
-      isSuccess: true,
-      data: {
-        rows: [
-          { id: "m1", subject: "Eins" },
-          { id: "m2", subject: "Zwei" },
-          { id: "m3", subject: "Drei" },
-        ],
-        nextCursor: null,
-      },
-    }),
-  });
+  const threeRows = serve(
+    page([row("m1", "Eins"), row("m2", "Zwei"), row("m3", "Drei")]),
+  ).dispatcher;
 
-  function selectionList(selectedId: string | null, seen: InfinityListSelection[]): ReactNode {
-    return (
-      <InfinityList<Page, Row>
-        query="inbox:query:message:list"
-        rows={(data) => data.rows}
-        nextCursor={(data) => data.nextCursor}
-        rowId={(row) => row.id}
-        renderRow={(row) => <span>{row.subject}</span>}
-        selectedId={selectedId}
-        onSelectionChange={(selection) => seen.push(selection)}
-      />
-    );
+  function renderSelection(selectedId: string | null) {
+    const seen: InfinityListSelection[] = [];
+    const view = (id: string | null) =>
+      inbox({
+        testId: undefined,
+        selectedId: id,
+        onSelectionChange: (selection) => seen.push(selection),
+      });
+    const { rerender } = renderList(view(selectedId), threeRows);
+    return { seen, select: (id: string) => rerender(view(id)) };
   }
 
   test("reports index, total and both neighbours for a middle row", async () => {
-    const seen: InfinityListSelection[] = [];
-    renderWithDispatcher(selectionList("m2", seen), threeRows);
+    const { seen } = renderSelection("m2");
     await waitFor(() => expect(seen.length).toBeGreaterThan(0));
     expect(seen.at(-1)).toEqual({
       index: 1,
@@ -744,26 +394,18 @@ describe("InfinityList selection position", () => {
   });
 
   test("has no previous neighbour on the first row and follows a changed selection", async () => {
-    const seen: InfinityListSelection[] = [];
-    const view = renderWithDispatcher(selectionList("m1", seen), threeRows);
+    const { seen, select } = renderSelection("m1");
     await waitFor(() => expect(seen.at(-1)?.index).toBe(0));
     expect(seen.at(-1)?.prevId).toBeNull();
-    view.rerender(
-      <DispatcherProvider dispatcher={threeRows}>{selectionList("m3", seen)}</DispatcherProvider>,
-    );
+    select("m3");
     await waitFor(() => expect(seen.at(-1)?.index).toBe(2));
     expect(seen.at(-1)?.nextId).toBeNull();
   });
 
   test("stays silent without a selection or for a row that is not loaded", async () => {
-    const seen: InfinityListSelection[] = [];
-    const view = renderWithDispatcher(selectionList(null, seen), threeRows);
+    const { seen, select } = renderSelection(null);
     await waitFor(() => screen.getByText("Drei"));
-    view.rerender(
-      <DispatcherProvider dispatcher={threeRows}>
-        {selectionList("missing", seen)}
-      </DispatcherProvider>,
-    );
+    select("missing");
     expect(seen).toEqual([]);
   });
 });

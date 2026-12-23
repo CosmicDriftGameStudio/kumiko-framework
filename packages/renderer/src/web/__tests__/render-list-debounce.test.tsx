@@ -11,7 +11,7 @@ import type {
   EntityListScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useLayoutEffect } from "react";
+import { type ReactNode, useLayoutEffect } from "react";
 import {
   createStaticLocaleResolver,
   LocaleProvider,
@@ -35,25 +35,43 @@ const screenDef: EntityListScreenDefinition = {
   columns: ["title"],
 };
 
-function renderRL(props: {
+type ListProps = {
   readonly searchValue?: string;
   readonly onSearchChange?: (next: string) => void;
-}) {
-  return render(
-    <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-      <PrimitivesProvider value={defaultPrimitives}>
-        <RenderList
-          screen={screenDef}
-          entity={entity}
-          rows={[]}
-          featureName="t"
-          searchable
-          {...props}
-        />
-      </PrimitivesProvider>
-    </LocaleProvider>,
-  );
+};
+
+const tree = (props: ListProps, sibling?: ReactNode) => (
+  <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
+    <PrimitivesProvider value={defaultPrimitives}>
+      <RenderList
+        screen={screenDef}
+        entity={entity}
+        rows={[]}
+        featureName="t"
+        searchable
+        {...props}
+      />
+      {sibling}
+    </PrimitivesProvider>
+  </LocaleProvider>
+);
+
+/** Renders the list; `echo` is the parent answering with a new searchValue. */
+function renderList(searchValue: string) {
+  const onSearchChange = mock();
+  const view = render(tree({ searchValue, onSearchChange }));
+  const echo = (next: string) => view.rerender(tree({ searchValue: next, onSearchChange }));
+  return { onSearchChange, echo };
 }
+
+const searchInput = () =>
+  screen.getByPlaceholderText(/kumiko\.list\.search-placeholder|suchen/i) as HTMLInputElement;
+const type = (input: HTMLInputElement, value: string) =>
+  fireEvent.change(input, { target: { value } });
+const advance = (ms: number) =>
+  act(() => {
+    jest.advanceTimersByTime(ms);
+  });
 
 function KeystrokeOnMount(): null {
   useLayoutEffect(() => {
@@ -74,242 +92,109 @@ describe("RenderList — Search-Debounce", () => {
   });
 
   test("typing under 300ms does not fire onSearchChange repeatedly", () => {
-    const onSearchChange = mock();
-    renderRL({ searchValue: "", onSearchChange });
+    const { onSearchChange } = renderList("");
 
-    const input = screen.getByPlaceholderText(/kumiko\.list\.search-placeholder|suchen/i);
-    fireEvent.change(input, { target: { value: "a" } });
-    fireEvent.change(input, { target: { value: "ac" } });
-    fireEvent.change(input, { target: { value: "acm" } });
-    fireEvent.change(input, { target: { value: "acme" } });
+    const input = searchInput();
+    type(input, "a");
+    type(input, "ac");
+    type(input, "acm");
+    type(input, "acme");
 
     // Before the debounce expires: no call (each keypress reset the timer).
-    //
-    act(() => {
-      jest.advanceTimersByTime(299);
-    });
+    advance(299);
     expect(onSearchChange).not.toHaveBeenCalled();
 
     // At 300ms, it fires exactly once with the latest value.
-    act(() => {
-      jest.advanceTimersByTime(1);
-    });
+    advance(1);
     expect(onSearchChange).toHaveBeenCalledTimes(1);
     expect(onSearchChange).toHaveBeenCalledWith("acme");
   });
 
   test("External searchValue update syncs the local buffer (browser back)", () => {
-    const onSearchChange = mock();
-    const { rerender } = renderRL({ searchValue: "first", onSearchChange });
+    const { echo } = renderList("first");
     const input = screen.getByDisplayValue("first") as HTMLInputElement;
     expect(input.value).toBe("first");
 
     // An external source (browser back navigation or a cross-component reset)
     // changes searchValue, so RenderList must mirror it in the input value.
-    rerender(
-      <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-        <PrimitivesProvider value={defaultPrimitives}>
-          <RenderList
-            screen={screenDef}
-            entity={entity}
-            rows={[]}
-            featureName="t"
-            searchable
-            searchValue="second"
-            onSearchChange={onSearchChange}
-          />
-        </PrimitivesProvider>
-      </LocaleProvider>,
-    );
+    echo("second");
     expect((screen.getByDisplayValue("second") as HTMLInputElement).value).toBe("second");
   });
 
   test("A keystroke in the same commit as mounting is not lost", () => {
     const onSearchChange = mock();
-    render(
-      <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-        <PrimitivesProvider value={defaultPrimitives}>
-          <RenderList
-            screen={screenDef}
-            entity={entity}
-            rows={[]}
-            featureName="t"
-            searchable
-            searchValue=""
-            onSearchChange={onSearchChange}
-          />
-          <KeystrokeOnMount />
-        </PrimitivesProvider>
-      </LocaleProvider>,
-    );
+    render(tree({ searchValue: "", onSearchChange }, <KeystrokeOnMount />));
 
     expect((screen.getByDisplayValue("a") as HTMLInputElement).value).toBe("a");
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
+    advance(300);
     expect(onSearchChange).toHaveBeenCalledTimes(1);
     expect(onSearchChange).toHaveBeenCalledWith("a");
   });
 
+  // Emitting an already-matching value again would create a loop with the parent.
   test("onSearchChange is NOT called when local === searchValue (no echo)", () => {
-    // If the parent sets searchValue to "x" while the local buffer is already
-    // "x" (for example, due to cleanup timing), RenderList must not emit the
-    // value again, or it would create a loop.
-    const onSearchChange = mock();
-    renderRL({ searchValue: "x", onSearchChange });
-    act(() => {
-      jest.advanceTimersByTime(500);
-    });
+    const { onSearchChange } = renderList("x");
+    advance(500);
     expect(onSearchChange).not.toHaveBeenCalled();
   });
 
-  test("A delayed echo of its own emission does not overwrite keys typed in the meantime", () => {
-    const onSearchChange = mock();
-    const tree = (searchValue: string) => (
-      <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-        <PrimitivesProvider value={defaultPrimitives}>
-          <RenderList
-            screen={screenDef}
-            entity={entity}
-            rows={[]}
-            featureName="t"
-            searchable
-            searchValue={searchValue}
-            onSearchChange={onSearchChange}
-          />
-        </PrimitivesProvider>
-      </LocaleProvider>
-    );
-    const { rerender } = render(tree(""));
-    const input = screen.getByPlaceholderText(
-      /kumiko\.list\.search-placeholder|suchen/i,
-    ) as HTMLInputElement;
+  test("A delayed echo of its own emission keeps keys typed in the meantime", () => {
+    const { onSearchChange, echo } = renderList("");
+    const input = searchInput();
 
-    fireEvent.change(input, { target: { value: "ab" } });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
+    type(input, "ab");
+    advance(300);
     expect(onSearchChange).toHaveBeenCalledWith("ab");
 
     // User keeps typing while the parent (router) has not yet echoed "ab".
-    fireEvent.change(input, { target: { value: "abc" } });
-    rerender(tree("ab"));
+    type(input, "abc");
+    echo("ab");
     expect(input.value).toBe("abc");
 
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
+    advance(300);
     expect(onSearchChange).toHaveBeenLastCalledWith("abc");
   });
 
-  test("A delayed echo of an older emission does not resend the newer value that was already sent", () => {
-    const onSearchChange = mock();
-    const tree = (searchValue: string) => (
-      <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-        <PrimitivesProvider value={defaultPrimitives}>
-          <RenderList
-            screen={screenDef}
-            entity={entity}
-            rows={[]}
-            featureName="t"
-            searchable
-            searchValue={searchValue}
-            onSearchChange={onSearchChange}
-          />
-        </PrimitivesProvider>
-      </LocaleProvider>
-    );
-    const { rerender } = render(tree(""));
-    const input = screen.getByPlaceholderText(
-      /kumiko\.list\.search-placeholder|suchen/i,
-    ) as HTMLInputElement;
+  /** Emits "a" then "ab" before the parent has answered anything. */
+  function emitTwice() {
+    const list = renderList("");
+    const input = searchInput();
+    type(input, "a");
+    advance(300);
+    type(input, "ab");
+    advance(300);
+    expect(list.onSearchChange.mock.calls).toEqual([["a"], ["ab"]]);
+    return { ...list, input };
+  }
 
-    fireEvent.change(input, { target: { value: "a" } });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
-    fireEvent.change(input, { target: { value: "ab" } });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
-    expect(onSearchChange.mock.calls).toEqual([["a"], ["ab"]]);
+  test("A delayed echo of an older emission does not resend the newer value", () => {
+    const { onSearchChange, echo, input } = emitTwice();
 
-    rerender(tree("a"));
-    act(() => {
-      jest.advanceTimersByTime(600);
-    });
+    echo("a");
+    advance(600);
     expect(input.value).toBe("ab");
     expect(onSearchChange.mock.calls).toEqual([["a"], ["ab"]]);
   });
 
-  test("An external change to the last emitted value is adopted again after another external value", () => {
-    const onSearchChange = mock();
-    const tree = (searchValue: string) => (
-      <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-        <PrimitivesProvider value={defaultPrimitives}>
-          <RenderList
-            screen={screenDef}
-            entity={entity}
-            rows={[]}
-            featureName="t"
-            searchable
-            searchValue={searchValue}
-            onSearchChange={onSearchChange}
-          />
-        </PrimitivesProvider>
-      </LocaleProvider>
-    );
-    const { rerender } = render(tree(""));
-    const input = screen.getByPlaceholderText(
-      /kumiko\.list\.search-placeholder|suchen/i,
-    ) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "ab" } });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
-    rerender(tree("ab"));
-    rerender(tree("other"));
+  test("The last emitted value is adopted again after another external value", () => {
+    const { echo } = renderList("");
+    const input = searchInput();
+    type(input, "ab");
+    advance(300);
+    echo("ab");
+    echo("other");
     expect(input.value).toBe("other");
-    rerender(tree("ab"));
+    echo("ab");
     expect(input.value).toBe("ab");
   });
 
-  test("An echo of an older emission after a newer emission does not overwrite the input", () => {
-    const onSearchChange = mock();
-    const tree = (searchValue: string) => (
-      <LocaleProvider resolver={createStaticLocaleResolver({ locale: "en" })}>
-        <PrimitivesProvider value={defaultPrimitives}>
-          <RenderList
-            screen={screenDef}
-            entity={entity}
-            rows={[]}
-            featureName="t"
-            searchable
-            searchValue={searchValue}
-            onSearchChange={onSearchChange}
-          />
-        </PrimitivesProvider>
-      </LocaleProvider>
-    );
-    const { rerender } = render(tree(""));
-    const input = screen.getByPlaceholderText(
-      /kumiko\.list\.search-placeholder|suchen/i,
-    ) as HTMLInputElement;
-
-    fireEvent.change(input, { target: { value: "a" } });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
-    fireEvent.change(input, { target: { value: "ab" } });
-    act(() => {
-      jest.advanceTimersByTime(300);
-    });
-    expect(onSearchChange.mock.calls).toEqual([["a"], ["ab"]]);
+  test("An older echo after a newer emission does not overwrite the input", () => {
+    const { echo, input } = emitTwice();
 
     // The router answers the first emit only after the second one went out.
-    rerender(tree("a"));
+    echo("a");
     expect(input.value).toBe("ab");
-    rerender(tree("ab"));
+    echo("ab");
     expect(input.value).toBe("ab");
   });
 });

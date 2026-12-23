@@ -10,7 +10,6 @@ import type {
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
-import type { Dispatcher } from "../../headless/index.ts";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen } from "../../index.ts";
 import {
@@ -32,46 +31,68 @@ const invoiceEntity = {
   },
 } as unknown as EntityDefinition;
 
-const editScreen: EntityEditScreenDefinition = {
-  id: "invoice-edit",
-  type: "entityEdit",
-  entity: "invoice",
-  layout: { sections: [{ fields: ["price", "cost", "fee"] }] },
-};
+function schemaFor(entity: string, definition: EntityDefinition, fields: string[]): FeatureSchema {
+  const editScreen: EntityEditScreenDefinition = {
+    id: `${entity}-edit`,
+    type: "entityEdit",
+    entity,
+    layout: { sections: [{ fields }] },
+  };
+  return { featureName: "billing", entities: { [entity]: definition }, screens: [editScreen] };
+}
 
-const schema: FeatureSchema = {
-  featureName: "billing",
-  entities: { invoice: invoiceEntity },
-  screens: [editScreen],
-};
+const schema = schemaFor("invoice", invoiceEntity, ["price", "cost", "fee"]);
 
 const TENANT_CURRENCY_VALUES = {
   "tenant-settings:config:currency": { value: "GBP", scope: "tenant", source: "tenant-row" },
 };
 
-function makeDispatcher(overrides: MockDispatcherOptions = {}): Dispatcher {
-  return createMockDispatcher({
-    query: async (type: string) => {
-      if (type === "billing:query:invoice:detail") {
-        return {
-          isSuccess: true,
-          data: {
-            id: "inv-1",
-            version: 4,
-            price: null,
-            cost: { amount: 5000, currency: "EUR" },
-            fee: null,
-          },
-        };
-      }
-      if (type === "config:query:values") {
-        return { isSuccess: true, data: TENANT_CURRENCY_VALUES };
-      }
-      return { isSuccess: true, data: { rows: [], nextCursor: null } };
+const storedInvoice = {
+  id: "inv-1",
+  version: 4,
+  price: null,
+  cost: { amount: 5000, currency: "EUR" },
+  fee: null,
+};
+
+const emptyList = { isSuccess: true as const, data: { rows: [], nextCursor: null } };
+
+type Query = NonNullable<MockDispatcherOptions["query"]>;
+
+const tenantQuery: Query = async (type: string) => {
+  if (type === "billing:query:invoice:detail") return { isSuccess: true, data: storedInvoice };
+  if (type === "config:query:values") return { isSuccess: true, data: TENANT_CURRENCY_VALUES };
+  return emptyList;
+};
+
+/** Mounts the invoice edit screen and records every write. */
+function mountInvoice({ query = tenantQuery, entityId = "" } = {}) {
+  const writeCalls: { type: string; payload: unknown }[] = [];
+  const dispatcher = createMockDispatcher({
+    query,
+    write: async (type: string, payload: unknown) => {
+      writeCalls.push({ type, payload });
+      return { isSuccess: true, data: { id: entityId || "inv-2" } };
     },
-    ...overrides,
   });
+  render(
+    <DispatcherProvider dispatcher={dispatcher}>
+      <KumikoScreen
+        schema={schema}
+        qn="billing:screen:invoice-edit"
+        {...(entityId !== "" && { entityId })}
+      />
+    </DispatcherProvider>,
+  );
+  return writeCalls;
 }
+
+// Two sequential real async stages (detail, then tenant-currency): the default 1000ms
+// waitFor timeout flakes under load (render-edit.test.tsx uses the same 3000ms).
+const formLoaded = () =>
+  waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull(), {
+    timeout: 3000,
+  });
 
 async function typeMoney(testId: string, amount: string): Promise<void> {
   const input = screen.getByTestId(testId).querySelector("input");
@@ -81,34 +102,21 @@ async function typeMoney(testId: string, amount: string): Promise<void> {
   await user.type(input, amount);
 }
 
+const submit = () => userEvent.setup().click(screen.getByTestId("render-edit-submit"));
+
+const eur = (amount: number) => ({ amount, currency: "EUR" });
+
 describe("money field currency: { kind: 'tenant' }", () => {
-  test("update: empty tenant-declared field uses the tenant currency; stored value keeps its own currency; undeclared empty field keeps entity.defaultCurrency", async () => {
-    const writeCalls: { type: string; payload: unknown }[] = [];
-    const dispatcher = makeDispatcher({
-      write: async (type: string, payload: unknown) => {
-        writeCalls.push({ type, payload });
-        return { isSuccess: true, data: { id: "inv-1" } };
-      },
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="billing:screen:invoice-edit" entityId="inv-1" />
-      </DispatcherProvider>,
-    );
-
-    // Two sequential real async stages (detail, then tenant-currency) — the
-    // default 1000ms waitFor timeout flakes under load (render-edit.test.tsx
-    // uses the same 3000ms bump for comparable multi-stage async waits).
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull(), {
-      timeout: 3000,
-    });
+  test("update: tenant currency for the empty declared field, others keep theirs", async () => {
+    const writeCalls = mountInvoice({ entityId: "inv-1" });
+    await formLoaded();
     screen.getByTestId("render-edit-form");
 
     await typeMoney("field-price", "10.00");
+    // stored value keeps its own currency; the undeclared empty field entity.defaultCurrency
     await typeMoney("field-cost", "75.00");
     await typeMoney("field-fee", "5.00");
-    await userEvent.setup().click(screen.getByTestId("render-edit-submit"));
+    await submit();
 
     await waitFor(() => expect(writeCalls.length).toBe(1));
     const [call] = writeCalls;
@@ -118,125 +126,81 @@ describe("money field currency: { kind: 'tenant' }", () => {
       version: 4,
       changes: {
         price: { amount: 1000, currency: "GBP" },
-        cost: { amount: 7500, currency: "EUR" },
-        fee: { amount: 500, currency: "EUR" },
+        cost: eur(7500),
+        fee: eur(500),
       },
     });
   });
 
-  test("create: a typed tenant-declared field submits with the tenant currency, not EUR; untouched money stays out of the payload", async () => {
-    const writeCalls: { type: string; payload: unknown }[] = [];
-    const dispatcher = makeDispatcher({
-      write: async (type: string, payload: unknown) => {
-        writeCalls.push({ type, payload });
-        return { isSuccess: true, data: { id: "inv-2" } };
-      },
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="billing:screen:invoice-edit" />
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull(), {
-      timeout: 3000,
-    });
+  test("create: declared field submits the tenant currency, untouched money omitted", async () => {
+    const writeCalls = mountInvoice();
+    await formLoaded();
     await typeMoney("field-price", "10.00");
     await typeMoney("field-cost", "20.00");
-    await userEvent.setup().click(screen.getByTestId("render-edit-submit"));
+    await submit();
 
     await waitFor(() => expect(writeCalls.length).toBe(1));
     const [call] = writeCalls;
     expect(call?.type).toBe("billing:write:invoice:create");
     const payload = call?.payload as { price?: unknown; cost?: unknown; fee?: unknown };
     expect(payload.price).toEqual({ amount: 1000, currency: "GBP" });
-    expect(payload.cost).toEqual({ amount: 2000, currency: "EUR" });
+    expect(payload.cost).toEqual(eur(2000));
     expect(payload.fee).toBeUndefined();
   });
 
-  // Both degradation paths must release the form (not hang on the loading
-  // banner) and fall back to entity.defaultCurrency instead of a silent wrong code.
-  for (const [label, configResult] of [
-    [
-      "config query fails",
-      {
-        isSuccess: false,
-        error: {
-          code: "internal",
-          httpStatus: 500,
-          i18nKey: "errors.internal",
-          message: "internal error",
-        },
-      },
-    ],
+  const configError = {
+    isSuccess: false as const,
+    error: {
+      code: "internal",
+      httpStatus: 500,
+      i18nKey: "errors.internal",
+      message: "internal error",
+    },
+  };
+  const emptyCurrency = { value: "", scope: "tenant", source: "x" };
+
+  // Every degradation path must release the form (not hang on the loading banner) and
+  // fall back to entity.defaultCurrency instead of a silently wrong code.
+  test.each<[string, Awaited<ReturnType<Query>>]>([
+    ["config query fails", configError],
     ["config key absent (tenant-settings not installed)", { isSuccess: true, data: {} }],
     [
       "config key empty",
-      {
-        isSuccess: true,
-        data: { "tenant-settings:config:currency": { value: "", scope: "tenant", source: "x" } },
-      },
+      { isSuccess: true, data: { "tenant-settings:config:currency": emptyCurrency } },
     ],
-  ] as const) {
-    test(`create: ${label} → form renders and tenant-declared field falls back to EUR`, async () => {
-      const writeCalls: { type: string; payload: unknown }[] = [];
-      const dispatcher = makeDispatcher({
-        query: async (type: string) => {
-          if (type === "config:query:values") return configResult;
-          return { isSuccess: true, data: { rows: [], nextCursor: null } };
-        },
-        write: async (type: string, payload: unknown) => {
-          writeCalls.push({ type, payload });
-          return { isSuccess: true, data: { id: "inv-3" } };
-        },
-      });
-
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <KumikoScreen schema={schema} qn="billing:screen:invoice-edit" />
-        </DispatcherProvider>,
-      );
-
-      await waitFor(() => expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull(), {
-        timeout: 3000,
-      });
-      await typeMoney("field-price", "7.00");
-      await userEvent.setup().click(screen.getByTestId("render-edit-submit"));
-
-      await waitFor(() => expect(writeCalls.length).toBe(1));
-      const payload = writeCalls[0]?.payload as { price?: unknown };
-      expect(payload.price).toEqual({ amount: 700, currency: "EUR" });
+  ])("create: %s → form renders, declared field falls back to EUR", async (_name, res) => {
+    const writeCalls = mountInvoice({
+      query: async (type: string) => (type === "config:query:values" ? res : emptyList),
     });
-  }
+
+    await formLoaded();
+    await typeMoney("field-price", "7.00");
+    await submit();
+
+    await waitFor(() => expect(writeCalls.length).toBe(1));
+    const payload = writeCalls[0]?.payload as { price?: unknown };
+    expect(payload.price).toEqual(eur(700));
+  });
 
   test("entity without a tenant-declared money field never calls config:query:values", async () => {
     const plainEntity = {
       defaultCurrency: "EUR",
       fields: { cost: { type: "money" } },
     } as unknown as EntityDefinition;
-    const plainScreen: EntityEditScreenDefinition = {
-      id: "plain-edit",
-      type: "entityEdit",
-      entity: "plain",
-      layout: { sections: [{ fields: ["cost"] }] },
-    };
-    const plainSchema: FeatureSchema = {
-      featureName: "billing",
-      entities: { plain: plainEntity },
-      screens: [plainScreen],
-    };
     const queriedTypes: string[] = [];
-    const dispatcher = makeDispatcher({
+    const dispatcher = createMockDispatcher({
       query: async (type: string) => {
         queriedTypes.push(type);
-        return { isSuccess: true, data: { rows: [], nextCursor: null } };
+        return emptyList;
       },
     });
 
     render(
       <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={plainSchema} qn="billing:screen:plain-edit" />
+        <KumikoScreen
+          schema={schemaFor("plain", plainEntity, ["cost"])}
+          qn="billing:screen:plain-edit"
+        />
       </DispatcherProvider>,
     );
 

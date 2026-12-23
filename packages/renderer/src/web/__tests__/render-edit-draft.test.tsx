@@ -4,11 +4,13 @@ import type {
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
+import type { ComponentProps } from "react";
 import * as z from "zod";
 import { PATCH_DRAFT_SAVE_DEBOUNCE_MS } from "../../components/use-wizard-form-draft.ts";
 import type { Dispatcher, SubmitResult } from "../../headless/index.ts";
 import {
   DispatcherProvider,
+  type DraftStorage,
   DraftStorageProvider,
   RenderEdit,
   type RenderEditControls,
@@ -26,25 +28,103 @@ import {
   within,
 } from "./test-utils.tsx";
 
+type Values = TestValues & { apiToken?: string; iban?: string };
+
+type DraftBlob = {
+  readonly values: Record<string, unknown>;
+  readonly stepIndex: number;
+  readonly draftKey?: string;
+};
+type StoredDraft = DraftBlob & { readonly savedAt: string };
+
+function wizardScreen(
+  id: string,
+  { draft = true, basics = ["title"] }: { draft?: boolean; basics?: readonly string[] } = {},
+): EntityEditScreenDefinition {
+  return {
+    id: `orders:screen:${id}`,
+    type: "entityEdit",
+    entity: "order",
+    layout: {
+      mode: "wizard",
+      ...(draft && { draft: true }),
+      sections: [
+        { title: "Basics", columns: 1, fields: basics.map((field) => ({ field })) },
+        { title: "Details", columns: 1, fields: [{ field: "count" }] },
+      ],
+    },
+  };
+}
+
+const draftScreen = wizardScreen("order-wizard-draft");
+
+type EditOverrides = Partial<ComponentProps<typeof RenderEdit<Values>>> & {
+  readonly dispatcher: Dispatcher;
+  /** Without it RenderEdit runs on its built-in draft storage. */
+  readonly storage?: DraftStorage;
+};
+
+function renderEdit({ dispatcher, storage, ...props }: EditOverrides) {
+  const edit = (
+    <RenderEdit<Values>
+      screen={draftScreen}
+      entity={orderEntity}
+      featureName="orders"
+      initial={{ title: "", count: 0 }}
+      writeCommand="order:create"
+      {...props}
+    />
+  );
+  return render(
+    <DispatcherProvider dispatcher={dispatcher}>
+      {storage === undefined ? (
+        edit
+      ) : (
+        <DraftStorageProvider value={storage}>{edit}</DraftStorageProvider>
+      )}
+    </DispatcherProvider>,
+  );
+}
+
+function controlsProbe() {
+  const probe: {
+    current?: RenderEditControls<Values>;
+    onControlsReady: (controls: RenderEditControls<Values>) => void;
+  } = {
+    onControlsReady: (controls) => {
+      probe.current = controls;
+    },
+  };
+  return probe;
+}
+
+function inputOf(field: string, container?: HTMLElement): HTMLInputElement {
+  const queries = container === undefined ? screen : within(container);
+  return queries.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
+}
+
+function typeInto(field: string, value: string, container?: HTMLElement): void {
+  fireEvent.change(inputOf(field, container), { target: { value } });
+}
+
+async function submitForm(container?: HTMLElement): Promise<void> {
+  const queries = container === undefined ? screen : within(container);
+  await act(async () => {
+    fireEvent.submit(queries.getByTestId("render-edit-form"));
+    await Promise.resolve();
+  });
+}
+
+async function press(testId: "render-edit-wizard-next" | "render-edit-submit"): Promise<void> {
+  await act(async () => {
+    fireEvent.click(screen.getByTestId(testId));
+    await Promise.resolve();
+  });
+}
+
+const stepLabel = () => screen.getByTestId("render-edit-wizard-step-label").textContent;
+
 describe("RenderEdit wizard draft", () => {
-  function makeDraftWizardScreen(draft: boolean): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-wizard-draft",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        ...(draft && { draft: true }),
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-    };
-  }
-
-  type DraftBlob = { readonly values: Record<string, unknown>; readonly stepIndex: number };
-
   function isDraftSavePayload(payload: unknown): payload is DraftBlob {
     return (
       typeof payload === "object" &&
@@ -54,16 +134,12 @@ describe("RenderEdit wizard draft", () => {
     );
   }
 
-  // In-memory fake of the bundled form-draft feature's query/write handlers —
-  // proves RenderEdit round-trips through the dispatcher (real values, real
-  // step), not just that it calls the right command names.
-  function makeDraftDispatcher(): {
-    readonly dispatcher: Dispatcher;
-    readonly store: { current: DraftBlob | null };
-    readonly calls: string[];
-  } {
+  // Single-slot fake of the bundled form-draft feature: proves RenderEdit round-trips
+  // real values and the real step through the dispatcher, not just the command names.
+  function makeDraftDispatcher() {
     const store: { current: DraftBlob | null } = { current: null };
     const calls: string[] = [];
+    const saves: DraftBlob[] = [];
     const dispatcher = createMockDispatcher({
       query: async (type: string) => {
         calls.push(type);
@@ -75,6 +151,7 @@ describe("RenderEdit wizard draft", () => {
       write: async (type: string, payload: unknown) => {
         calls.push(type);
         if (type === "form-draft:write:save" && isDraftSavePayload(payload)) {
+          saves.push(payload);
           store.current = { values: payload.values, stepIndex: payload.stepIndex };
         } else if (type === "form-draft:write:discard") {
           store.current = null;
@@ -82,324 +159,81 @@ describe("RenderEdit wizard draft", () => {
         return { isSuccess: true, data: { id: "1" } };
       },
     });
-    return { dispatcher, store, calls };
+    const saveCount = () => calls.filter((c) => c === "form-draft:write:save").length;
+    return { dispatcher, store, calls, saves, saveCount };
   }
 
   test("values and step survive a remount", async () => {
     const { dispatcher } = makeDraftDispatcher();
-    // Simulates the browser: the same DraftStorage instance (sessionStorage
-    // in production) survives the remount below, RenderEdit's in-memory
-    // React state does not. Without it there's no draftId to resume from
-    // and the mount would fall back to `form-draft:query:list` instead —
-    // this test is specifically about the storage-resume path.
-    const draftStorage = createFakeDraftStorage();
+    // The DraftStorage instance (sessionStorage in production) survives the remount;
+    // without it there is no draftId to resume and the mount would use query:list.
+    const storage = createFakeDraftStorage();
+    const first = renderEdit({ dispatcher, storage });
 
-    const first = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={draftStorage}>
-          <RenderEdit<TestValues>
-            screen={makeDraftWizardScreen(true)}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Acme" } });
-
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
-
+    typeInto("title", "Acme");
+    await submitForm();
     first.unmount();
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={draftStorage}>
-          <RenderEdit<TestValues>
-            screen={makeDraftWizardScreen(true)}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
+    renderEdit({ dispatcher, storage });
 
     await waitFor(() => screen.getByTestId("field-count"));
     expect(screen.getByTestId("field-title").closest("[hidden]")).not.toBeNull();
-    expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("2");
+    expect(stepLabel()).toContain("2");
 
     fireEvent.click(screen.getByTestId("render-edit-wizard-back"));
-    const titleInputAgain = screen
-      .getByTestId("field-title")
-      .querySelector("input") as HTMLInputElement;
-    expect(titleInputAgain.value).toBe("Acme");
+    expect(inputOf("title").value).toBe("Acme");
   });
 
-  // security: a `format: "password"` field must never reach the
-  // persisted draft blob — it would be stored in the clear server-side and
-  // restored in plaintext on resume.
-  test("a password-format field is stripped from the draft save payload", async () => {
-    const passwordEntity = {
-      fields: {
-        title: { type: "text", required: true },
-        apiToken: { type: "text", format: "password" },
-        count: { type: "number" },
-      },
-    } as unknown as EntityDefinition;
-
-    const passwordScreen: EntityEditScreenDefinition = {
-      id: "orders:screen:order-wizard-draft-password",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        draft: true,
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }, { field: "apiToken" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-    };
-
-    const savedPayloads: DraftBlob[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: {} }),
-      write: async (type: string, payload: unknown) => {
-        if (type === "form-draft:write:save" && isDraftSavePayload(payload)) {
-          savedPayloads.push(payload);
-        }
-        return { isSuccess: true, data: { id: "1" } };
-      },
+  // Security: the draft blob is stored in the clear server-side and restored in
+  // plaintext on resume, so a typed secret must never reach it.
+  test.each([
+    ["password-format", "apiToken", { type: "text", format: "password" }, "hunter2"],
+    ["writeOnly", "apiToken", { type: "text", writeOnly: true }, "hunter2"],
+    ["sensitive", "iban", { type: "text", sensitive: true }, "DE89370400440532013000"],
+  ])("a %s field is stripped from the draft save payload", async (_kind, field, def, secret) => {
+    const { dispatcher, saves } = makeDraftDispatcher();
+    renderEdit({
+      dispatcher,
+      storage: createFakeDraftStorage(),
+      screen: wizardScreen("order-wizard-draft-secret", { basics: ["title", field] }),
+      entity: {
+        fields: {
+          title: { type: "text", required: true },
+          [field]: def,
+          count: { type: "number" },
+        },
+      } as unknown as EntityDefinition,
+      initial: { title: "", count: 0, [field]: "" },
     });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues & { apiToken?: string }>
-            screen={passwordScreen}
-            entity={passwordEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0, apiToken: "" }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
+    typeInto("title", "Acme");
+    typeInto(field, secret);
+    await press("render-edit-wizard-next");
 
-    fireEvent.change(screen.getByTestId("field-title").querySelector("input") as HTMLInputElement, {
-      target: { value: "Acme" },
-    });
-    fireEvent.change(
-      screen.getByTestId("field-apiToken").querySelector("input") as HTMLInputElement,
-      { target: { value: "hunter2" } },
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
-    });
-
-    expect(savedPayloads.length).toBeGreaterThan(0);
-    const saved = savedPayloads[0] as DraftBlob;
+    expect(saves.length).toBeGreaterThan(0);
+    const saved = saves[0] as DraftBlob;
     expect(saved.values["title"]).toBe("Acme");
-    expect(Object.keys(saved.values)).not.toContain("apiToken");
-    expect(JSON.stringify(saved.values)).not.toContain("hunter2");
+    expect(Object.keys(saved.values)).not.toContain(field);
+    expect(JSON.stringify(saved.values)).not.toContain(secret);
   });
 
-  // A writeOnly field must never reach the persisted draft blob either — the
-  // typed secret would be stored in the clear server-side.
-  test("a writeOnly field is stripped from the draft save payload", async () => {
-    const writeOnlyEntity = {
-      fields: {
-        title: { type: "text", required: true },
-        apiToken: { type: "text", writeOnly: true },
-        count: { type: "number" },
-      },
-    } as unknown as EntityDefinition;
-
-    const writeOnlyScreen: EntityEditScreenDefinition = {
-      id: "orders:screen:order-wizard-draft-write-only",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        draft: true,
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }, { field: "apiToken" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-    };
-
-    const savedPayloads: DraftBlob[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: {} }),
-      write: async (type: string, payload: unknown) => {
-        if (type === "form-draft:write:save" && isDraftSavePayload(payload)) {
-          savedPayloads.push(payload);
-        }
-        return { isSuccess: true, data: { id: "1" } };
-      },
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues & { apiToken?: string }>
-            screen={writeOnlyScreen}
-            entity={writeOnlyEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0, apiToken: "" }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    fireEvent.change(screen.getByTestId("field-title").querySelector("input") as HTMLInputElement, {
-      target: { value: "Acme" },
-    });
-    fireEvent.change(
-      screen.getByTestId("field-apiToken").querySelector("input") as HTMLInputElement,
-      { target: { value: "hunter2" } },
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
-    });
-
-    expect(savedPayloads.length).toBeGreaterThan(0);
-    const saved = savedPayloads[0] as DraftBlob;
-    expect(saved.values["title"]).toBe("Acme");
-    expect(Object.keys(saved.values)).not.toContain("apiToken");
-    expect(JSON.stringify(saved.values)).not.toContain("hunter2");
-  });
-
-  test("a sensitive field is stripped from the draft save payload", async () => {
-    const sensitiveEntity = {
-      fields: {
-        title: { type: "text", required: true },
-        iban: { type: "text", sensitive: true },
-        count: { type: "number" },
-      },
-    } as unknown as EntityDefinition;
-
-    const sensitiveScreen: EntityEditScreenDefinition = {
-      id: "orders:screen:order-wizard-draft-sensitive",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        draft: true,
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }, { field: "iban" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-    };
-
-    const savedPayloads: DraftBlob[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: {} }),
-      write: async (type: string, payload: unknown) => {
-        if (type === "form-draft:write:save" && isDraftSavePayload(payload)) {
-          savedPayloads.push(payload);
-        }
-        return { isSuccess: true, data: { id: "1" } };
-      },
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues & { iban?: string }>
-            screen={sensitiveScreen}
-            entity={sensitiveEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0, iban: "" }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    fireEvent.change(screen.getByTestId("field-title").querySelector("input") as HTMLInputElement, {
-      target: { value: "Acme" },
-    });
-    fireEvent.change(screen.getByTestId("field-iban").querySelector("input") as HTMLInputElement, {
-      target: { value: "DE89370400440532013000" },
-    });
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
-    });
-
-    expect(savedPayloads.length).toBeGreaterThan(0);
-    const saved = savedPayloads[0] as DraftBlob;
-    expect(saved.values["title"]).toBe("Acme");
-    expect(Object.keys(saved.values)).not.toContain("iban");
-    expect(JSON.stringify(saved.values)).not.toContain("DE89370400440532013000");
-  });
-
-  // Bare crypto.randomUUID() breaks in non-secure contexts and
-  // React Native/Hermes without a polyfill. With it deleted, minting a
-  // draftId must still work through the mintDraftId() fallback instead of
-  // throwing.
+  // Bare crypto.randomUUID() breaks in non-secure contexts and React Native/Hermes
+  // without a polyfill, so mintDraftId() needs its fallback.
   test("draft id still mints when crypto.randomUUID is unavailable", async () => {
     const cryptoRef = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
     const original = cryptoRef?.randomUUID;
-    // `randomUUID` lives on crypto's prototype (non-configurable) — `delete`
-    // is a silent no-op there, so shadow it with an own `undefined` instead.
+    // `randomUUID` lives on crypto's prototype (non-configurable): `delete` is a
+    // silent no-op there, so shadow it with an own `undefined`.
     if (cryptoRef) cryptoRef.randomUUID = undefined;
 
     try {
-      const draftKeys: string[] = [];
-      const dispatcher = createMockDispatcher({
-        query: async () => ({ isSuccess: true, data: {} }),
-        write: async (type: string, payload: unknown) => {
-          if (type === "form-draft:write:save") {
-            draftKeys.push((payload as { draftKey: string }).draftKey);
-          }
-          return { isSuccess: true, data: { id: "1" } };
-        },
-      });
+      const { dispatcher, saves } = makeDraftDispatcher();
+      renderEdit({ dispatcher, storage: createFakeDraftStorage() });
 
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <DraftStorageProvider value={createFakeDraftStorage()}>
-            <RenderEdit<TestValues>
-              screen={makeDraftWizardScreen(true)}
-              entity={orderEntity}
-              featureName="orders"
-              initial={{ title: "", count: 0 }}
-              writeCommand="order:create"
-            />
-          </DraftStorageProvider>
-        </DispatcherProvider>,
-      );
+      typeInto("title", "Acme");
+      await submitForm();
 
-      fireEvent.change(
-        screen.getByTestId("field-title").querySelector("input") as HTMLInputElement,
-        { target: { value: "Acme" } },
-      );
-      await act(async () => {
-        fireEvent.submit(screen.getByTestId("render-edit-form"));
-        await Promise.resolve();
-      });
-
-      expect(draftKeys.length).toBeGreaterThan(0);
-      expect(draftKeys[0]).toContain(":new:draft-");
+      expect(saves.length).toBeGreaterThan(0);
+      expect(saves[0]?.draftKey).toContain(":new:draft-");
     } finally {
       if (cryptoRef && original) cryptoRef.randomUUID = original;
     }
@@ -407,83 +241,43 @@ describe("RenderEdit wizard draft", () => {
 
   test("a successful submit discards the draft", async () => {
     const { dispatcher, store, calls } = makeDraftDispatcher();
+    renderEdit({ dispatcher });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(true)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
-
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Acme" } });
-
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    typeInto("title", "Acme");
+    await submitForm();
     screen.getByTestId("field-count");
     expect(store.current).not.toBeNull();
 
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    await submitForm();
 
     expect(store.current).toBeNull();
     expect(calls).toContain("form-draft:write:discard");
   });
 
-  // payloadMode "changes" + an untouched form means
-  // controller.submit() never calls dispatcher.write (nothing changed to
-  // send) — handleSubmit must not treat that no-write success like a normal
-  // submit and discard the draft underneath it, or a host driving
-  // controls.submit() on a pre-filled, untouched form silently loses it.
-  test("payloadMode 'changes' + an unchanged form: submit() is a no-op that keeps the draft alive", async () => {
+  // An untouched form in payloadMode "changes" never writes; that no-op success must
+  // not discard the draft, or a host driving controls.submit() silently loses it.
+  test("payloadMode 'changes' + an unchanged form: submit() keeps the draft alive", async () => {
     const { dispatcher, store, calls } = makeDraftDispatcher();
-    let controls: RenderEditControls<TestValues> | undefined;
+    const controls = controlsProbe();
     let submitResult: SubmitResult<unknown> | undefined;
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(true)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0 }}
-          writeCommand="order:create"
-          payloadMode="changes"
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-          onSubmit={(result) => {
-            submitResult = result;
-          }}
-        />
-      </DispatcherProvider>,
-    );
-
-    // Step to the last wizard step without touching any field — saveDraft()
-    // persists the current (unmodified) values, so a draft exists, but the
-    // form itself is still not dirty.
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
+    renderEdit({
+      dispatcher,
+      initial: { title: "Acme", count: 0 },
+      payloadMode: "changes",
+      onControlsReady: controls.onControlsReady,
+      onSubmit: (result) => {
+        submitResult = result;
+      },
     });
+
+    // Next saves the unmodified values: a draft exists, the form is still not dirty.
+    await press("render-edit-wizard-next");
     await waitFor(() => expect(store.current).not.toBeNull());
     calls.length = 0;
 
-    // The built-in Save button stays disabled on an unchanged form — drive
-    // the write the way a host would (RenderEditControls.submit(), the API
-    // this changeset's "pre-filled, untouched form" use case documents).
+    // The built-in Save button stays disabled on an unchanged form, so submit as a host.
     await act(async () => {
-      await controls?.submit();
+      await controls.current?.submit();
     });
 
     expect(submitResult?.validationBlocked).toBe(false);
@@ -498,45 +292,20 @@ describe("RenderEdit wizard draft", () => {
 
   test("without layout.draft nothing hits the form-draft feature", async () => {
     const { dispatcher, calls } = makeDraftDispatcher();
+    renderEdit({ dispatcher, screen: wizardScreen("order-wizard-draft", { draft: false }) });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(false)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-        />
-      </DispatcherProvider>,
-    );
-
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Acme" } });
-
-    const form = screen.getByTestId("render-edit-form");
-    await act(async () => {
-      fireEvent.submit(form);
-      await Promise.resolve();
-    });
+    typeInto("title", "Acme");
+    await submitForm();
 
     screen.getByTestId("field-count");
     expect(calls.some((c) => c.startsWith("form-draft:"))).toBe(false);
   });
 
-  // The restore effect's `if (controller.getSnapshot().isDirty) return;`
-  // guard (render-edit.tsx) — a user who starts typing before the
-  // form-draft:query:get round-trip resolves must not have their input
-  // clobbered by the stored draft landing afterwards.
-  test("typing while the restore query is in flight — the typed value wins over the stored draft", async () => {
-    let resolveRestore: (result: {
-      readonly isSuccess: true;
-      readonly data: { readonly draft: DraftBlob | null };
-    }) => void = () => {};
-    const restorePromise = new Promise<{
-      readonly isSuccess: true;
-      readonly data: { readonly draft: DraftBlob | null };
-    }>((resolve) => {
+  // A user typing before query:get resolves must not be clobbered by the stored draft.
+  test("typing while the restore query is in flight wins over the stored draft", async () => {
+    type Restore = { isSuccess: true; data: { draft: DraftBlob | null } };
+    let resolveRestore: (result: Restore) => void = () => {};
+    const restorePromise = new Promise<Restore>((resolve) => {
       resolveRestore = resolve;
     });
     const dispatcher = createMockDispatcher({
@@ -546,415 +315,196 @@ describe("RenderEdit wizard draft", () => {
       },
       write: async () => ({ isSuccess: true, data: { id: "1" } }),
     });
+    renderEdit({ dispatcher, entityId: "order-1", writeCommand: "order:update" });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(true)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          entityId="order-1"
-          writeCommand="order:update"
-        />
-      </DispatcherProvider>,
-    );
-
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Typed while loading" } });
-
+    const titleInput = inputOf("title");
+    typeInto("title", "Typed while loading");
     resolveRestore({
       isSuccess: true,
       data: { draft: { values: { title: "From storage", count: 9 }, stepIndex: 1 } },
     });
-    // The step advancing to 2 only happens once setValues/setRawStep from
-    // the restore effect actually ran — waiting for it proves the restore
-    // fully landed before asserting the title was left untouched.
-    await waitFor(() =>
-      expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("2"),
-    );
+    // Step 2 only shows once the restore effect ran, so the title check is meaningful.
+    await waitFor(() => expect(stepLabel()).toContain("2"));
 
     expect(titleInput.value).toBe("Typed while loading");
   });
 
-  // patch() (controlled mode / extension sections) previously
-  // never triggered a draft save — only handleWizardNext/Back did. A patch()
-  // on the last step (no further Next click coming) or on a step abandoned
-  // without Next/Back was silently lost, forcing e.g. a repeat of a paid
-  // VIN-decode round-trip on resume.
+  // Only Next/Back used to save: a patch() on the last step was silently lost.
   test("controls.patch() on the last step persists into the draft blob (debounced)", async () => {
     const { dispatcher, store } = makeDraftDispatcher();
-    let controls: RenderEditControls<TestValues> | undefined;
+    const controls = controlsProbe();
+    renderEdit({ dispatcher, onControlsReady: controls.onControlsReady });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(true)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
-
-    // Reach the last step first (handleWizardNext's own saveDraft mints the
-    // draftId) — the bug is specifically about a patch() AFTER that, with no
-    // further Next/Back to piggyback a save on.
     fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
     screen.getByTestId("field-count");
-
     act(() => {
-      controls?.patch({ count: 7 });
+      controls.current?.patch({ count: 7 });
     });
 
-    await waitFor(
-      () => {
-        const values = store.current?.values as { count?: number } | undefined;
-        expect(values?.count).toBe(7);
-      },
-      { timeout: 3000 },
-    );
+    await waitFor(() => expect(store.current?.values["count"]).toBe(7), { timeout: 3000 });
   });
 
   test("remount after patch() without a Next/Back click shows the patched value", async () => {
     const { dispatcher, store } = makeDraftDispatcher();
-    const draftStorage = createFakeDraftStorage();
-    let controls: RenderEditControls<TestValues> | undefined;
+    const storage = createFakeDraftStorage();
+    const controls = controlsProbe();
+    const first = renderEdit({ dispatcher, storage, onControlsReady: controls.onControlsReady });
 
-    const first = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={draftStorage}>
-          <RenderEdit<TestValues>
-            screen={makeDraftWizardScreen(true)}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-            onControlsReady={(c) => {
-              controls = c;
-            }}
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    // No Next/Back click anywhere in this test — patch() alone, on the
-    // first step, must still mint a draftId and persist (proves there is
-    // no second, blob-bypassing write path for patch()'d data either: this
-    // writes exclusively via patch(), the remount below reads exclusively
-    // via form-draft:query:get).
+    // patch() alone, on the first step, must mint a draftId and persist.
     act(() => {
-      controls?.patch({ title: "Patched" });
+      controls.current?.patch({ title: "Patched" });
     });
-
     await waitFor(() => expect(store.current).not.toBeNull(), { timeout: 3000 });
-
     first.unmount();
+    renderEdit({ dispatcher, storage });
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={draftStorage}>
-          <RenderEdit<TestValues>
-            screen={makeDraftWizardScreen(true)}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    await waitFor(
-      () => {
-        const titleInput = screen
-          .getByTestId("field-title")
-          .querySelector("input") as HTMLInputElement;
-        expect(titleInput.value).toBe("Patched");
-      },
-      { timeout: 3000 },
-    );
+    await waitFor(() => expect(inputOf("title").value).toBe("Patched"), { timeout: 3000 });
   });
 
-  test("a draftKey over the server's 256-char limit is not sent — warns and skips instead of failing silently server-side", async () => {
-    const { dispatcher, calls } = makeDraftDispatcher();
-    let controls: RenderEditControls<TestValues> | undefined;
+  test("a draftKey over the server's 256-char limit is not sent: warns and skips", async () => {
+    const { dispatcher, saveCount } = makeDraftDispatcher();
+    const controls = controlsProbe();
     const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
 
     try {
-      render(
-        <DispatcherProvider dispatcher={dispatcher}>
-          <RenderEdit<TestValues>
-            screen={{ ...makeDraftWizardScreen(true), id: `orders:screen:${"x".repeat(300)}` }}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-            onControlsReady={(c) => {
-              controls = c;
-            }}
-          />
-        </DispatcherProvider>,
-      );
-
+      renderEdit({
+        dispatcher,
+        screen: { ...draftScreen, id: `orders:screen:${"x".repeat(300)}` },
+        onControlsReady: controls.onControlsReady,
+      });
       act(() => {
-        controls?.patch({ count: 1 });
+        controls.current?.patch({ count: 1 });
       });
 
       await waitFor(() => expect(warnSpy).toHaveBeenCalled(), { timeout: 3000 });
-      expect(calls.filter((c) => c === "form-draft:write:save").length).toBe(0);
+      expect(saveCount()).toBe(0);
     } finally {
       warnSpy.mockRestore();
     }
   });
 
   test("a burst of patch() calls collapses into a single debounced draft save", async () => {
-    const { dispatcher, calls } = makeDraftDispatcher();
-    let controls: RenderEditControls<TestValues> | undefined;
+    const { dispatcher, saveCount } = makeDraftDispatcher();
+    const controls = controlsProbe();
+    renderEdit({ dispatcher, onControlsReady: controls.onControlsReady });
+    const before = saveCount();
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(true)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "", count: 0 }}
-          writeCommand="order:create"
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
-
-    const savesSoFar = () => calls.filter((c) => c === "form-draft:write:save").length;
-    const before = savesSoFar();
-
-    // Each patch() resets the same debounce timer — three patches in one
-    // burst must still land as exactly one form-draft:write:save, not three.
     act(() => {
-      controls?.patch({ count: 1 });
-      controls?.patch({ count: 2 });
-      controls?.patch({ count: 3 });
+      controls.current?.patch({ count: 1 });
+      controls.current?.patch({ count: 2 });
+      controls.current?.patch({ count: 3 });
     });
 
-    await waitFor(() => expect(savesSoFar()).toBe(before + 1), { timeout: 3000 });
-    expect(savesSoFar()).toBe(before + 1);
+    await waitFor(() => expect(saveCount()).toBe(before + 1), { timeout: 3000 });
+    expect(saveCount()).toBe(before + 1);
 
-    // The debounce collapses bursts into one save, but a save landing in a
-    // LATER window (the burst's tail re-arming the timer, or an unrelated
-    // second burst) would slip past an assertion taken right after the
-    // first save. Wait out a full extra debounce window to prove there is
-    // no straggler.
+    // Wait out a full extra debounce window to prove there is no straggler save.
     await sleep(PATCH_DRAFT_SAVE_DEBOUNCE_MS + 1000);
-    expect(savesSoFar()).toBe(before + 1);
+    expect(saveCount()).toBe(before + 1);
   });
 
-  // A patch() inside the 500ms debounce window followed by an
-  // unmount (navigation away, dialog close) must not drop the save — the
-  // old cleanup only cleared the timer, silently discarding the last edit.
+  // Unmount inside the debounce window used to only clear the timer, dropping the edit.
   test("a pending debounced patch-save flushes on unmount instead of being dropped", async () => {
     const { dispatcher, store } = makeDraftDispatcher();
-    let controls: RenderEditControls<TestValues> | undefined;
-
-    const rendered = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(true)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0 }}
-          writeCommand="order:create"
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
+    const controls = controlsProbe();
+    const rendered = renderEdit({
+      dispatcher,
+      initial: { title: "Acme", count: 0 },
+      onControlsReady: controls.onControlsReady,
+    });
 
     fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
     screen.getByTestId("field-count");
-
-    // Arms the debounce, then unmounts well inside the 500ms window — before
-    // the timer could ever fire on its own.
     act(() => {
-      controls?.patch({ count: 7 });
+      controls.current?.patch({ count: 7 });
     });
     rendered.unmount();
 
     await waitFor(() => expect(store.current?.values["count"]).toBe(7));
   });
 
-  // The debounce must not resurrect a draft after it was intentionally
-  // ended: discardDraft() clears the pending timer (render-edit.tsx:735-738)
-  // specifically so a patch() immediately followed by submit can't have its
-  // debounced save land AFTER the discard and leave an orphaned row behind.
-  test("a pending debounced patch-save is killed by submit's discard, not resurrected later", async () => {
-    const { dispatcher, store, calls } = makeDraftDispatcher();
-    let controls: RenderEditControls<TestValues> | undefined;
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <RenderEdit<TestValues>
-          screen={makeDraftWizardScreen(true)}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 0 }}
-          writeCommand="order:create"
-          onControlsReady={(c) => {
-            controls = c;
-          }}
-        />
-      </DispatcherProvider>,
-    );
+  // discardDraft() must clear the pending timer, or the debounced save lands after the
+  // discard and leaves an orphaned row behind.
+  test("a pending debounced patch-save is killed by submit's discard", async () => {
+    const { dispatcher, store, calls, saveCount } = makeDraftDispatcher();
+    const controls = controlsProbe();
+    renderEdit({
+      dispatcher,
+      initial: { title: "Acme", count: 0 },
+      onControlsReady: controls.onControlsReady,
+    });
 
     fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
     screen.getByTestId("field-count");
-
-    // patch() arms a 500ms debounced draft save, then submit fires well
-    // inside that window — before the timer could ever run on its own.
     act(() => {
-      controls?.patch({ count: 9 });
+      controls.current?.patch({ count: 9 });
     });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-      await Promise.resolve();
-    });
+    await press("render-edit-submit");
 
     expect(calls).toContain("form-draft:write:discard");
-    const savesAtSubmit = calls.filter((c) => c === "form-draft:write:save").length;
+    const savesAtSubmit = saveCount();
     expect(store.current).toBeNull();
 
-    // Wait past the debounce window the patch() call armed. If discard
-    // hadn't cleared the timer, a straggling save would land here and
-    // resurrect the just-discarded draft.
     await sleep(PATCH_DRAFT_SAVE_DEBOUNCE_MS + 1000);
 
-    expect(calls.filter((c) => c === "form-draft:write:save").length).toBe(savesAtSubmit);
+    expect(saveCount()).toBe(savesAtSubmit);
     expect(store.current).toBeNull();
   });
 
-  // A rejected discard write (network error) must be best-effort: the entity
-  // write already succeeded by the time discardDraft() runs, so a failure
-  // here must not propagate out of handleSubmit and break onSubmit/
-  // navigation — that would risk a duplicate submit on retry. Orphaned draft
-  // rows are swept later by cleanup.job.ts.
+  // The entity write already succeeded when discardDraft() runs; propagating its
+  // failure would break onSubmit/navigation and risk a duplicate submit on retry.
   test("a rejected discard write does not break an otherwise successful submit", async () => {
     const seenResults: SubmitResult<unknown>[] = [];
     const write = mock<MockWriteHandler>(async (type: string) => {
       if (type === "form-draft:write:discard") throw new Error("network error");
       return { isSuccess: true, data: { id: "1" } };
     });
-    const dispatcher = makeDispatcher(write);
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={makeDraftWizardScreen(true)}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-            onSubmit={(r) => seenResults.push(r)}
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Acme" } });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
+    renderEdit({
+      dispatcher: makeDispatcher(write),
+      storage: createFakeDraftStorage(),
+      onSubmit: (r) => seenResults.push(r),
     });
 
-    const countInput = screen.getByTestId("field-count").querySelector("input") as HTMLInputElement;
-    fireEvent.change(countInput, { target: { value: "5" } });
+    typeInto("title", "Acme");
+    await press("render-edit-wizard-next");
+    typeInto("count", "5");
     await act(async () => {
       fireEvent.click(screen.getByTestId("render-edit-submit"));
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    // handleSubmit completed despite the rejected discard: onSubmit still
-    // fired with the successful entity-write result, not an unhandled
-    // rejection or an aborted handler.
     expect(seenResults).toHaveLength(1);
     expect(seenResults[0]?.isSuccess).toBe(true);
   });
 
-  // `disabled` means "no input/no write", not "no navigation". The
-  // old `if (disabled) return` guard sat BEFORE the wizard-next branch, and
-  // Next itself carried `disabled={disabled}` — together they made a
-  // disabled wizard unnavigable past step 0. Next must still step forward,
-  // but without running validate() (would block on an empty required field
-  // nobody can fill in) or saveDraft() (would mint a draftId / dispatch a
-  // write — exactly what `disabled` forbids).
-  test("disabled: clicking Next on step 0 navigates without validating or writing a draft", async () => {
-    const schema = z.object({ title: z.string().min(1), count: z.number().optional() });
+  // `disabled` means "no input/no write", not "no navigation". Next must step forward
+  // without validate() (nobody could fill the field) and without saveDraft().
+  test("disabled: Next on step 0 navigates without validating or writing a draft", async () => {
     const write = mock<MockWriteHandler>(async () => ({ isSuccess: true, data: { id: "1" } }));
-
-    render(
-      <DispatcherProvider dispatcher={makeDispatcher(write)}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={makeDraftWizardScreen(true)}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-            schema={schema}
-            disabled
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
+    renderEdit({
+      dispatcher: makeDispatcher(write),
+      storage: createFakeDraftStorage(),
+      schema: z.object({ title: z.string().min(1), count: z.number().optional() }),
+      disabled: true,
+    });
 
     screen.getByTestId("field-title");
     fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
 
-    // Navigated despite the empty required `title` field.
     screen.getByTestId("field-count");
     expect(screen.getByTestId("field-title").closest("[hidden]")).not.toBeNull();
-    // No validate() ran (no field error painted) and no write fired
-    // (neither a form-draft:write:save nor an order:create).
     expect(write).not.toHaveBeenCalled();
   });
 });
 
 describe("RenderEdit create-mode draftId", () => {
-  function makeDraftWizardScreen(): EntityEditScreenDefinition {
-    return {
-      id: "orders:screen:order-wizard-draftid",
-      type: "entityEdit",
-      entity: "order",
-      layout: {
-        mode: "wizard",
-        draft: true,
-        sections: [
-          { title: "Basics", columns: 1, fields: [{ field: "title" }] },
-          { title: "Details", columns: 1, fields: [{ field: "count" }] },
-        ],
-      },
-    };
-  }
+  const screenDef = wizardScreen("order-wizard-draftid");
+  const createPrefix = `${screenDef.id}:new:`;
 
-  type DraftBlob = { readonly values: Record<string, unknown>; readonly stepIndex: number };
-  type StoredDraft = DraftBlob & { readonly savedAt: string };
-
-  // Per-draftKey fake (unlike the single-slot `makeDraftDispatcher` above) —
-  // needed to prove two parallel create sessions land on two distinct rows,
-  // and to back the `form-draft:query:list` fallback (multiple candidates,
-  // picker, adopt).
-  function makeMultiDraftDispatcher(): {
-    readonly dispatcher: Dispatcher;
-    readonly drafts: Map<string, StoredDraft>;
-  } {
+  // Keyed by draftKey (unlike the single-slot fake above) to tell parallel create
+  // sessions apart and to back the query:list fallback (picker, adopt).
+  function makeMultiDraftDispatcher() {
     const drafts = new Map<string, StoredDraft>();
     let seq = 0;
     const dispatcher = createMockDispatcher({
@@ -965,14 +515,13 @@ describe("RenderEdit create-mode draftId", () => {
         }
         if (type === "form-draft:query:list") {
           const { screenId } = payload as { screenId: string };
-          const prefix = `${screenId}:`;
           const matches = [...drafts.entries()]
-            .filter(([key]) => key.startsWith(prefix))
-            .map(([key, draft]) => ({
+            .filter(([key]) => key.startsWith(`${screenId}:`))
+            .map(([key, { stepIndex, savedAt }]) => ({
               id: key,
               draftKey: key,
-              stepIndex: draft.stepIndex,
-              savedAt: draft.savedAt,
+              stepIndex,
+              savedAt,
             }));
           return { isSuccess: true, data: { drafts: matches } };
         }
@@ -980,17 +529,10 @@ describe("RenderEdit create-mode draftId", () => {
       },
       write: async (type: string, payload: unknown) => {
         if (type === "form-draft:write:save") {
-          const { draftKey, values, stepIndex } = payload as {
-            draftKey: string;
-            values: Record<string, unknown>;
-            stepIndex: number;
-          };
+          const { draftKey, values, stepIndex } = payload as DraftBlob & { draftKey: string };
           seq += 1;
-          drafts.set(draftKey, {
-            values,
-            stepIndex,
-            savedAt: `2026-01-01T00:00:${String(seq).padStart(2, "0")}Z`,
-          });
+          const savedAt = `2026-01-01T00:00:${String(seq).padStart(2, "0")}Z`;
+          drafts.set(draftKey, { values, stepIndex, savedAt });
         } else if (type === "form-draft:write:discard") {
           const { draftKey } = payload as { draftKey: string };
           drafts.delete(draftKey);
@@ -1001,325 +543,135 @@ describe("RenderEdit create-mode draftId", () => {
     return { dispatcher, drafts };
   }
 
-  test("two parallel create sessions on the same screen get different draftKeys and don't overwrite each other", async () => {
+  function seedDraft(
+    drafts: Map<string, StoredDraft>,
+    key: string,
+    title: string,
+    { count = 0, savedAt = "2026-01-01T00:00:00Z" } = {},
+  ): void {
+    drafts.set(key, { values: { title, count }, stepIndex: 0, savedAt });
+  }
+
+  const mintedKeys = (drafts: Map<string, StoredDraft>, ...seeded: string[]) =>
+    [...drafts.keys()].filter(
+      (key) => key.startsWith(createPrefix) && !seeded.includes(key.slice(createPrefix.length)),
+    );
+
+  const titleOf = (drafts: Map<string, StoredDraft>, key: string) =>
+    drafts.get(key)?.values["title"];
+
+  const picker = () => screen.getByTestId("render-edit-draft-picker");
+
+  function renderCreate(dispatcher: Dispatcher, storage = createFakeDraftStorage()) {
+    return renderEdit({ dispatcher, storage, screen: screenDef });
+  }
+
+  // A shared DraftStorage is one browser tab with two open create forms: the mint keys
+  // off each component's own draftId state, not a re-read of the shared slot.
+  const separateStorages = () => [createFakeDraftStorage(), createFakeDraftStorage()] as const;
+  const sharedStorage = () => {
+    const storage = createFakeDraftStorage();
+    return [storage, storage] as const;
+  };
+
+  test.each([
+    ["their own DraftStorage", separateStorages],
+    ["one shared DraftStorage", sharedStorage],
+  ])("two parallel create sessions with %s get different draftKeys", async (_name, storages) => {
     const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
+    const [storageA, storageB] = storages();
+    const sessionA = renderCreate(dispatcher, storageA);
+    const sessionB = renderCreate(dispatcher, storageB);
 
-    const sessionA = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-    const sessionB = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
+    typeInto("title", "Session A", sessionA.container);
+    await submitForm(sessionA.container);
+    typeInto("title", "Session B", sessionB.container);
+    await submitForm(sessionB.container);
 
-    const titleA = within(sessionA.container)
-      .getByTestId("field-title")
-      .querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleA, { target: { value: "Session A" } });
-    await act(async () => {
-      fireEvent.submit(within(sessionA.container).getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
-
-    const titleB = within(sessionB.container)
-      .getByTestId("field-title")
-      .querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleB, { target: { value: "Session B" } });
-    await act(async () => {
-      fireEvent.submit(within(sessionB.container).getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
-
-    const prefix = `${screenDef.id}:new:`;
-    const createDraftKeys = [...drafts.keys()].filter((k) => k.startsWith(prefix));
+    const createDraftKeys = mintedKeys(drafts);
     expect(createDraftKeys).toHaveLength(2);
     const [keyA, keyB] = createDraftKeys as [string, string];
     expect(keyA).not.toBe(keyB);
-    const titles = createDraftKeys.map((k) => drafts.get(k)?.values["title"]).sort();
+    const titles = createDraftKeys.map((key) => titleOf(drafts, key)).sort();
     expect(titles).toEqual(["Session A", "Session B"]);
   });
 
-  // Same-tab variant of the test above: two RenderEdit instances sharing
-  // ONE DraftStorage AND one dispatcher — the layout a single browser tab
-  // with two open create forms actually has (a fresh DraftStorage per
-  // session only happens across tabs). The mint keys off each component's
-  // own `draftId` React state, not a re-read of the shared storage slot, so
-  // this must isolate too.
-  test("two parallel create sessions sharing one DraftStorage still get different draftKeys", async () => {
+  // The one open draft may be a parallel session's: adopting it silently would hand
+  // this tab someone else's in-progress work.
+  test("cleared storage with exactly one open draft still shows the picker", async () => {
     const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-    const sharedDraftStorage = createFakeDraftStorage();
-
-    const sessionA = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={sharedDraftStorage}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-    const sessionB = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={sharedDraftStorage}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    const titleA = within(sessionA.container)
-      .getByTestId("field-title")
-      .querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleA, { target: { value: "Session A" } });
-    await act(async () => {
-      fireEvent.submit(within(sessionA.container).getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
-
-    const titleB = within(sessionB.container)
-      .getByTestId("field-title")
-      .querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleB, { target: { value: "Session B" } });
-    await act(async () => {
-      fireEvent.submit(within(sessionB.container).getByTestId("render-edit-form"));
-      await Promise.resolve();
-    });
-
-    const prefix = `${screenDef.id}:new:`;
-    const createDraftKeys = [...drafts.keys()].filter((k) => k.startsWith(prefix));
-    expect(createDraftKeys).toHaveLength(2);
-    const [keyA, keyB] = createDraftKeys as [string, string];
-    expect(keyA).not.toBe(keyB);
-    const titles = createDraftKeys.map((k) => drafts.get(k)?.values["title"]).sort();
-    expect(titles).toEqual(["Session A", "Session B"]);
-  });
-
-  test("cleared storage with exactly one open draft still shows the picker — no silent cross-tab adopt", async () => {
-    const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-    // Pre-seed one existing create-mode draft, as if minted by an earlier,
-    // now-storage-less session (new tab / cleared sessionStorage) — or a
-    // genuinely different parallel session on the same screen. Auto-adopting
-    // it would silently hand this tab someone else's in-progress draft.
-    drafts.set(`${screenDef.id}:new:existing-id`, {
-      values: { title: "Resumed", count: 0 },
-      stepIndex: 0,
-      savedAt: "2026-01-01T00:00:00Z",
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
+    seedDraft(drafts, `${createPrefix}existing-id`, "Resumed");
+    renderCreate(dispatcher);
 
     await waitFor(() => screen.getByTestId("render-edit-draft-picker"));
-    // No silent adopt: the form stays pristine until the user picks.
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    expect(titleInput.value).toBe("");
-    // single-candidate is now the normal case (auto-adopt removed) —
-    // the banner text and the "start new" button must both resolve to real
-    // copy, not the raw i18n keys.
-    const picker = screen.getByTestId("render-edit-draft-picker");
-    expect(picker.textContent).toContain("Found an open draft for this form");
-    expect(picker.textContent).not.toContain("kumiko.form.draft.resume-single");
+    expect(inputOf("title").value).toBe("");
+    expect(picker().textContent).toContain("Found an open draft for this form");
+    expect(picker().textContent).not.toContain("kumiko.form.draft.resume-single");
     expect(screen.getByTestId("render-edit-draft-start-new").textContent).toBe("Start new");
   });
 
-  test("start-new on a one-candidate picker clears it without adopting, leaving the candidate untouched", async () => {
+  test("start-new on a one-candidate picker clears it and leaves the candidate alone", async () => {
     const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-    drafts.set(`${screenDef.id}:new:existing-id`, {
-      values: { title: "Resumed", count: 0 },
-      stepIndex: 0,
-      savedAt: "2026-01-01T00:00:00Z",
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
+    seedDraft(drafts, `${createPrefix}existing-id`, "Resumed");
+    renderCreate(dispatcher);
 
     await waitFor(() => screen.getByTestId("render-edit-draft-picker"));
     fireEvent.click(screen.getByTestId("render-edit-draft-start-new"));
     expect(screen.queryByTestId("render-edit-draft-picker")).toBeNull();
 
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Brand new" } });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
-    });
+    typeInto("title", "Brand new");
+    await press("render-edit-wizard-next");
 
-    // Minted a genuinely different draftId — the ignored candidate is untouched.
-    expect(drafts.get(`${screenDef.id}:new:existing-id`)?.values["title"]).toBe("Resumed");
-    const prefix = `${screenDef.id}:new:`;
-    const mintedKeys = [...drafts.keys()].filter(
-      (k) => k.startsWith(prefix) && k !== `${prefix}existing-id`,
-    );
-    expect(mintedKeys).toHaveLength(1);
-    expect(drafts.get(mintedKeys[0] as string)?.values["title"]).toBe("Brand new");
+    expect(titleOf(drafts, `${createPrefix}existing-id`)).toBe("Resumed");
+    const minted = mintedKeys(drafts, "existing-id");
+    expect(minted).toHaveLength(1);
+    expect(titleOf(drafts, minted[0] as string)).toBe("Brand new");
   });
 
-  test("cleared storage with multiple open drafts shows a picker; picking one resumes it", async () => {
-    const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-    drafts.set(`${screenDef.id}:new:draft-1`, {
-      values: { title: "First draft", count: 0 },
-      stepIndex: 0,
-      savedAt: "2026-01-01T00:00:00Z",
-    });
-    drafts.set(`${screenDef.id}:new:draft-2`, {
-      values: { title: "Second draft", count: 0 },
-      stepIndex: 0,
+  function seedTwoDrafts(drafts: Map<string, StoredDraft>): void {
+    seedDraft(drafts, `${createPrefix}draft-1`, "First draft");
+    seedDraft(drafts, `${createPrefix}draft-2`, "Second draft", {
       savedAt: "2026-01-02T00:00:00Z",
     });
+  }
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
+  test("cleared storage with multiple open drafts: picking one in the picker resumes it", async () => {
+    const { dispatcher, drafts } = makeMultiDraftDispatcher();
+    seedTwoDrafts(drafts);
+    renderCreate(dispatcher);
 
     await waitFor(() => screen.getByTestId("render-edit-draft-picker"));
-    // Multiple candidates keep the plural banner copy.
-    expect(screen.getByTestId("render-edit-draft-picker").textContent).toContain(
-      "Found multiple open drafts",
-    );
-    const pickSecond = screen.getByTestId(`render-edit-draft-pick-${screenDef.id}:new:draft-2`);
-    fireEvent.click(pickSecond);
+    expect(picker().textContent).toContain("Found multiple open drafts");
+    fireEvent.click(screen.getByTestId(`render-edit-draft-pick-${createPrefix}draft-2`));
 
-    await waitFor(() => {
-      const titleInput = screen
-        .getByTestId("field-title")
-        .querySelector("input") as HTMLInputElement;
-      expect(titleInput.value).toBe("Second draft");
-    });
+    await waitFor(() => expect(inputOf("title").value).toBe("Second draft"));
     expect(screen.queryByTestId("render-edit-draft-picker")).toBeNull();
   });
 
-  test("minting a draftId clears a stale picker — a candidate can't hijack the just-minted key", async () => {
+  test("minting a draftId clears a stale picker", async () => {
     const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-    drafts.set(`${screenDef.id}:new:draft-1`, {
-      values: { title: "First draft", count: 0 },
-      stepIndex: 0,
-      savedAt: "2026-01-01T00:00:00Z",
-    });
-    drafts.set(`${screenDef.id}:new:draft-2`, {
-      values: { title: "Second draft", count: 0 },
-      stepIndex: 0,
-      savedAt: "2026-01-02T00:00:00Z",
-    });
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
+    seedTwoDrafts(drafts);
+    renderCreate(dispatcher);
     await waitFor(() => screen.getByTestId("render-edit-draft-picker"));
 
-    // The user ignores the picker and starts a genuinely new record instead.
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Fresh session" } });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
-    });
+    // The user ignores the picker and starts a new record.
+    typeInto("title", "Fresh session");
+    await press("render-edit-wizard-next");
 
-    // The stale picker must not survive the mint — picking draft-1/draft-2
-    // afterwards would repoint draftKey at an unrelated draft mid-edit.
+    // A surviving picker could repoint draftKey at an unrelated draft mid-edit.
     expect(screen.queryByTestId("render-edit-draft-picker")).toBeNull();
-
-    const prefix = `${screenDef.id}:new:`;
-    const mintedKeys = [...drafts.keys()].filter(
-      (k) => k.startsWith(prefix) && k !== `${prefix}draft-1` && k !== `${prefix}draft-2`,
-    );
-    expect(mintedKeys).toHaveLength(1);
-    const [mintedKey] = mintedKeys as [string];
-    expect(drafts.get(mintedKey)?.values["title"]).toBe("Fresh session");
-    // The two pre-existing candidates are untouched by the fresh mint.
-    expect(drafts.get(`${prefix}draft-1`)?.values["title"]).toBe("First draft");
-    expect(drafts.get(`${prefix}draft-2`)?.values["title"]).toBe("Second draft");
+    const minted = mintedKeys(drafts, "draft-1", "draft-2");
+    expect(minted).toHaveLength(1);
+    expect(titleOf(drafts, minted[0] as string)).toBe("Fresh session");
+    expect(titleOf(drafts, `${createPrefix}draft-1`)).toBe("First draft");
+    expect(titleOf(drafts, `${createPrefix}draft-2`)).toBe("Second draft");
   });
 
-  test("discarding a draft doesn't re-arm the list fallback and silently adopt a parallel draft", async () => {
+  test("discarding a draft doesn't re-arm the list fallback", async () => {
     const { dispatcher: baseDispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-    // A parallel create session on the same screen, still open.
-    drafts.set(`${screenDef.id}:new:other-session`, {
-      values: { title: "Someone else's draft", count: 0 },
-      stepIndex: 0,
-      savedAt: "2026-01-01T00:00:00Z",
-    });
-
-    // Counts `form-draft:query:list` calls directly — the mechanism under
-    // test (didListRef) gates exactly this call, so this is a more precise
-    // signal than any DOM side effect of a (possibly delayed) re-adopt.
+    const otherKey = `${createPrefix}other-session`;
+    seedDraft(drafts, otherKey, "Someone else's draft");
+    // didListRef gates exactly this call, so counting it beats any DOM side effect.
     let listCallCount = 0;
     const dispatcher = createMockDispatcher({
       query: async (type, payload, opts) => {
@@ -1329,67 +681,26 @@ describe("RenderEdit create-mode draftId", () => {
       write: (type, payload, opts) => baseDispatcher.write(type, payload, opts),
       batch: (commands, opts) => baseDispatcher.batch(commands, opts),
     });
+    renderCreate(dispatcher);
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            writeCommand="order:create"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    // The lone open draft (`other-session`) shows in the picker on mount —
-    // the user explicitly picks it (no silent cross-tab auto-adopt).
     await waitFor(() => screen.getByTestId("render-edit-draft-picker"));
-    fireEvent.click(screen.getByTestId(`render-edit-draft-pick-${screenDef.id}:new:other-session`));
-    await waitFor(() => {
-      const titleInput = screen
-        .getByTestId("field-title")
-        .querySelector("input") as HTMLInputElement;
-      expect(titleInput.value).toBe("Someone else's draft");
-    });
+    fireEvent.click(screen.getByTestId(`render-edit-draft-pick-${otherKey}`));
+    await waitFor(() => expect(inputOf("title").value).toBe("Someone else's draft"));
     expect(listCallCount).toBe(1);
 
-    // The user overwrites the adopted draft with their own new record,
-    // steps through the wizard, and submits on the last step — a real
-    // submit (not just a draft-save Next), which discards the (now
-    // theirs) draftId.
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "My own record" } });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-wizard-next"));
-      await Promise.resolve();
-    });
-    const countInput = screen.getByTestId("field-count").querySelector("input") as HTMLInputElement;
-    fireEvent.change(countInput, { target: { value: "5" } });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("render-edit-submit"));
-      await Promise.resolve();
-    });
+    // A real submit (not only a draft-saving Next) discards the adopted draftId.
+    typeInto("title", "My own record");
+    await press("render-edit-wizard-next");
+    typeInto("count", "5");
+    await press("render-edit-submit");
+    expect(drafts.has(otherKey)).toBe(false);
 
-    expect(drafts.has(`${screenDef.id}:new:other-session`)).toBe(false);
-
-    // A second parallel draft appears on the same screen right after submit
-    // (e.g. another tab). The just-discarded instance's draftId reset to
-    // null must not re-run the list fallback and silently repopulate the
-    // form with it — a re-arm would auto-adopt it, jump the wizard back to
-    // its saved step (0) and overwrite the just-submitted values, which
-    // would put step 0's "field-title" section back on screen.
-    drafts.set(`${screenDef.id}:new:yet-another-session`, {
-      values: { title: "A completely different draft", count: 0 },
-      stepIndex: 0,
+    // Another tab's draft appears. A re-armed fallback would adopt it, jump back to
+    // step 0 and overwrite the just-submitted values.
+    seedDraft(drafts, `${createPrefix}yet-another-session`, "A completely different draft", {
       savedAt: "2026-01-03T00:00:00Z",
     });
-    // Flush thoroughly (not just one microtask tick) — a re-armed effect's
-    // full chain (query → filter → setDraftId → re-render → GET restore →
-    // setValues) needs several turns to complete, and this assertion must
-    // hold even after every one of them ran.
+    // query, filter, setDraftId, restore GET and setValues need several turns.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
@@ -1397,92 +708,43 @@ describe("RenderEdit create-mode draftId", () => {
     expect(listCallCount).toBe(1);
     expect(screen.getByTestId("field-title").closest("[hidden]")).not.toBeNull();
     expect(screen.queryByTestId("render-edit-draft-picker")).toBeNull();
-    const countAfterSubmit = screen
-      .getByTestId("field-count")
-      .querySelector("input") as HTMLInputElement;
-    expect(countAfterSubmit.value).toBe("5");
+    expect(inputOf("count").value).toBe("5");
   });
 
-  test("edit-mode draftKey stays screenId:entityId — unaffected by create-mode draftId minting", async () => {
+  test("edit-mode draftKey stays screenId:entityId", async () => {
     const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "Existing", count: 5 }}
-            entityId="order-77"
-            writeCommand="order:update"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    const titleInput = screen.getByTestId("field-title").querySelector("input") as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Existing edited" } });
-    await act(async () => {
-      fireEvent.submit(screen.getByTestId("render-edit-form"));
-      await Promise.resolve();
+    renderEdit({
+      dispatcher,
+      storage: createFakeDraftStorage(),
+      screen: screenDef,
+      initial: { title: "Existing", count: 5 },
+      entityId: "order-77",
+      writeCommand: "order:update",
     });
+
+    typeInto("title", "Existing edited");
+    await submitForm();
 
     expect([...drafts.keys()]).toEqual([`${screenDef.id}:order-77`]);
   });
 
-  // draftKey is `${screen.id}:${entityId}` — opening a different entity on
-  // the same screen must not resume the previous entity's saved draft.
   test("switching entityId does not load the previous entity's draft", async () => {
     const { dispatcher, drafts } = makeMultiDraftDispatcher();
-    const screenDef = makeDraftWizardScreen();
-    drafts.set(`${screenDef.id}:order-A`, {
-      values: { title: "Draft for A", count: 1 },
-      stepIndex: 0,
-      savedAt: "2026-01-01T00:00:00Z",
-    });
+    seedDraft(drafts, `${screenDef.id}:order-A`, "Draft for A", { count: 1 });
+    const open = (entityId: string) =>
+      renderEdit({
+        dispatcher,
+        storage: createFakeDraftStorage(),
+        screen: screenDef,
+        entityId,
+        writeCommand: "order:update",
+      });
 
-    const first = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            entityId="order-A"
-            writeCommand="order:update"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    await waitFor(() =>
-      expect(
-        (screen.getByTestId("field-title").querySelector("input") as HTMLInputElement).value,
-      ).toBe("Draft for A"),
-    );
+    const first = open("order-A");
+    await waitFor(() => expect(inputOf("title").value).toBe("Draft for A"));
     first.unmount();
+    open("order-B");
 
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <DraftStorageProvider value={createFakeDraftStorage()}>
-          <RenderEdit<TestValues>
-            screen={screenDef}
-            entity={orderEntity}
-            featureName="orders"
-            initial={{ title: "", count: 0 }}
-            entityId="order-B"
-            writeCommand="order:update"
-          />
-        </DraftStorageProvider>
-      </DispatcherProvider>,
-    );
-
-    const titleInputB = screen
-      .getByTestId("field-title")
-      .querySelector("input") as HTMLInputElement;
-    expect(titleInputB.value).toBe("");
+    expect(inputOf("title").value).toBe("");
   });
 });

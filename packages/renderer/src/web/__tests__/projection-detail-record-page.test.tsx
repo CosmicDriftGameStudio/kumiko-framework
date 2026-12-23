@@ -11,20 +11,25 @@ import {
   fireEvent,
   type MockQueryHandler,
   type MockWriteHandler,
+  mountScreen,
   render,
   screen,
   waitFor,
 } from "./test-utils.tsx";
 
+type Section = ProjectionDetailScreenDefinition["layout"]["sections"][number];
+
 function renderScreen(
   definition: ProjectionDetailScreenDefinition,
   data: unknown,
   write?: MockWriteHandler,
+  besideScreen?: ReactNode,
 ): void {
   const query: MockQueryHandler = async () => ({ isSuccess: true, data });
   render(
     <DispatcherProvider dispatcher={createMockDispatcher({ query, ...(write && { write }) })}>
       <PageHeaderSlotProvider>
+        {besideScreen}
         <KumikoScreen
           schema={{ featureName: "shop", entities: {}, screens: [definition] }}
           qn={`shop:screen:${definition.id}`}
@@ -35,27 +40,23 @@ function renderScreen(
   );
 }
 
+const reviewSection = {
+  id: "review",
+  tabLabel: "Check",
+  kind: "writeForm",
+  title: "Decision",
+  fieldDefs: { reason: { type: "text", required: true } },
+  fields: ["reason"],
+  handler: "shop:write:unused",
+  submitWith: "approve",
+} satisfies Section;
+const historySection = { id: "history", tabLabel: "Log", title: "History", fields: ["name"] };
+
 const approval: ProjectionDetailScreenDefinition = {
   id: "approval",
   type: "projectionDetail",
   query: "shop:query:approval",
-  layout: {
-    mode: "tabs",
-    narrowTabs: false,
-    sections: [
-      {
-        id: "review",
-        tabLabel: "Check",
-        kind: "writeForm",
-        title: "Decision",
-        fieldDefs: { reason: { type: "text", required: true } },
-        fields: ["reason"],
-        handler: "shop:write:unused",
-        submitWith: "approve",
-      },
-      { id: "history", tabLabel: "Log", title: "History", fields: ["name"] },
-    ],
-  },
+  layout: { mode: "tabs", narrowTabs: false, sections: [reviewSection, historySection] },
   actions: [
     {
       kind: "writeHandler",
@@ -68,18 +69,30 @@ const approval: ProjectionDetailScreenDefinition = {
   ],
   footerActions: ["approve"],
 };
+const withSections = (...sections: Section[]): ProjectionDetailScreenDefinition => ({
+  ...approval,
+  layout: { ...approval.layout, sections },
+});
 
 const record = { id: "r1", name: "Anna" };
 
+const okWrite = () => mock<MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
+const findTabs = () => screen.findByTestId("kumiko-screen-projection-detail-tabs");
+
+function typeReason(): void {
+  const input = screen.getByTestId("field-reason").querySelector("input") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "ok" } });
+  fireEvent.click(screen.getByText("Approve"));
+}
+
+async function expectApproveWritesReason(write: ReturnType<typeof okWrite>): Promise<void> {
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  expect(write).toHaveBeenCalledWith("shop:write:approve", { noteId: "r1", reason: "ok" });
+}
+
 describe("writeForm section title", () => {
   test("a record page draws the title as the small uppercase label", async () => {
-    renderScreen(
-      {
-        ...approval,
-        layout: { sections: approval.layout.sections.filter((s) => s.kind === "writeForm") },
-      },
-      record,
-    );
+    renderScreen({ ...approval, layout: { sections: [reviewSection] } }, record);
     const title = await screen.findByTestId("write-form-Decision-title");
     expect(title.className).toContain("uppercase");
   });
@@ -88,7 +101,7 @@ describe("writeForm section title", () => {
 describe("tabLabel", () => {
   test("names the tab while the section keeps its title", async () => {
     renderScreen(approval, record);
-    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
+    const tabs = await findTabs();
     expect(tabs.textContent).toContain("Check");
     expect(tabs.textContent).toContain("Log");
     expect(tabs.textContent).not.toContain("Decision");
@@ -96,58 +109,48 @@ describe("tabLabel", () => {
 });
 
 describe("section title on a single-section tab", () => {
-  const tabbed = (
-    tabLabel: string | undefined,
-    showTitleInTab?: true,
-  ): ProjectionDetailScreenDefinition => ({
+  const tabbed = (extra: {
+    tabLabel?: string;
+    showTitleInTab?: true;
+  }): ProjectionDetailScreenDefinition => ({
     id: "profile",
     type: "projectionDetail",
     query: "shop:query:profile",
     layout: {
       mode: "tabs",
       sections: [
-        {
-          id: "bound",
-          title: "Bound resources",
-          ...(tabLabel !== undefined && { tabLabel }),
-          ...(showTitleInTab !== undefined && { showTitleInTab }),
-          fields: ["name"],
-        },
+        { id: "bound", title: "Bound resources", ...extra, fields: ["name"] },
         { id: "other", title: "Other", fields: ["name"] },
       ],
     },
   });
 
   test("with tabLabel the section title stays hidden as well", async () => {
-    renderScreen(tabbed("Resources"), record);
-    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
-    expect(tabs.textContent).toContain("Resources");
+    renderScreen(tabbed({ tabLabel: "Resources" }), record);
+    expect((await findTabs()).textContent).toContain("Resources");
     expect(screen.queryByText("Bound resources")).toBeNull();
   });
 
   test("showTitleInTab keeps the section title on the card next to the tab name", async () => {
-    renderScreen(tabbed("Resources", true), record);
-    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
+    renderScreen(tabbed({ tabLabel: "Resources", showTitleInTab: true }), record);
+    const tabs = await findTabs();
     expect(tabs.textContent).toContain("Resources");
     expect(tabs.textContent).not.toContain("Bound resources");
     screen.getByText("Bound resources");
   });
 
   test("without tabLabel the single section title stays hidden behind the tab name", async () => {
-    renderScreen(tabbed(undefined), record);
-    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
-    expect(tabs.textContent).toContain("Bound resources");
+    renderScreen(tabbed({}), record);
+    expect((await findTabs()).textContent).toContain("Bound resources");
     expect(screen.getAllByText("Bound resources")).toHaveLength(1);
   });
 });
 
 describe("narrowTabs: false", () => {
-  test("hides the tab strip on the phone and shows the other tabs' sections there only", async () => {
+  test("hides the tab strip on the phone, shows other tabs' sections there only", async () => {
     renderScreen(approval, record);
-    const tabs = await screen.findByTestId("kumiko-screen-projection-detail-tabs");
-    expect(tabs.closest("[class*='max-sm:hidden']")).not.toBeNull();
-    const history = screen.getByText("Anna").closest("[class*='sm:hidden']");
-    expect(history).not.toBeNull();
+    expect((await findTabs()).closest("[class*='max-sm:hidden']")).not.toBeNull();
+    expect(screen.getByText("Anna").closest("[class*='sm:hidden']")).not.toBeNull();
   });
 });
 
@@ -159,136 +162,74 @@ describe("writeForm submitWith", () => {
   });
 
   test("the action writes its payload plus the form values once, after validation", async () => {
-    const write = mock<MockWriteHandler>(async () => ({
-      isSuccess: true,
-      data: {},
-    }));
+    const write = okWrite();
     renderScreen(approval, record, write);
-    const approve = await screen.findByText("Approve");
-    fireEvent.click(approve);
+    fireEvent.click(await screen.findByText("Approve"));
     await waitFor(() => expect(screen.queryByText("Approve")).not.toBeNull());
     expect(write).not.toHaveBeenCalled();
 
-    const input = screen.getByTestId("field-reason").querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "ok" } });
-    fireEvent.click(screen.getByText("Approve"));
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    expect(write).toHaveBeenCalledWith("shop:write:approve", { noteId: "r1", reason: "ok" });
+    typeReason();
+    await expectApproveWritesReason(write);
   });
 });
 
 describe("writeForm submitWith payload", () => {
-  test("an untouched optional empty field is left out of the write, like on a normal submit", async () => {
-    const w = mock<MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
-    const withOptional = {
-      ...approval,
-      layout: {
-        ...approval.layout,
-        sections: [
-          {
-            ...(approval.layout.sections[0] as object),
-            fieldDefs: {
-              reason: { type: "text", required: true },
-              note: { type: "text" },
-            },
-            fields: ["reason", "note"],
-          },
-          approval.layout.sections[1],
-        ],
+  test("an untouched optional empty field is left out of the write", async () => {
+    const write = okWrite();
+    const withOptional = withSections(
+      {
+        ...reviewSection,
+        fieldDefs: { ...reviewSection.fieldDefs, note: { type: "text" as const } },
+        fields: ["reason", "note"],
       },
-    } as ProjectionDetailScreenDefinition;
-    renderScreen(withOptional, { ...record, note: "" }, w);
-    const input = (await screen.findByTestId("field-reason")).querySelector(
-      "input",
-    ) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "ok" } });
-    fireEvent.click(screen.getByText("Approve"));
-    await waitFor(() => expect(w).toHaveBeenCalledTimes(1));
-    expect(w).toHaveBeenCalledWith("shop:write:approve", { noteId: "r1", reason: "ok" });
+      historySection,
+    );
+    renderScreen(withOptional, { ...record, note: "" }, write);
+    await screen.findByTestId("field-reason");
+    typeReason();
+    await expectApproveWritesReason(write);
   });
 });
 
 describe("writeForm hint and badge from the record", () => {
-  test("a hintField and a badge field that the form does not hold show their record text and are not submitted", async () => {
-    const w = mock<MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
-    const withHint = {
-      ...approval,
-      layout: {
-        ...approval.layout,
-        sections: [
-          {
-            ...(approval.layout.sections[0] as object),
-            fieldDefs: { reason: { type: "text", required: true } },
-            fields: [
-              {
-                field: "reason",
-                hintField: "ownCarHint",
-                badge: { field: "mileageHint", tone: "warn" },
-              },
-            ],
-          },
-          approval.layout.sections[1],
-        ],
-      },
-    } as ProjectionDetailScreenDefinition;
+  test("hintField and badge field outside the form show record text, unsubmitted", async () => {
+    const write = okWrite();
+    const field = {
+      field: "reason",
+      hintField: "ownCarHint",
+      badge: { field: "mileageHint", tone: "warn" as const },
+    };
     renderScreen(
-      withHint,
+      withSections({ ...reviewSection, fields: [field] }, historySection),
       { ...record, ownCarHint: "Skoda Octavia", mileageHint: "Mileage open" },
-      w,
+      write,
     );
     await screen.findByText("Skoda Octavia");
     expect(screen.getByTestId("field-badge-reason").textContent).toContain("Mileage open");
-    const input = screen.getByTestId("field-reason").querySelector("input") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "ok" } });
-    fireEvent.click(screen.getByText("Approve"));
-    await waitFor(() => expect(w).toHaveBeenCalledTimes(1));
-    expect(w).toHaveBeenCalledWith("shop:write:approve", { noteId: "r1", reason: "ok" });
+    typeReason();
+    await expectApproveWritesReason(write);
   });
 });
 
 describe("narrowTabs: false with a hideOnNarrow section of another tab", () => {
   test("it shows neither on the phone nor under the active tab on desktop", async () => {
-    const def = {
-      ...approval,
-      layout: {
-        ...approval.layout,
-        sections: [
-          approval.layout.sections[0],
-          {
-            id: "history",
-            tabLabel: "Log",
-            title: "History",
-            hideOnNarrow: true,
-            fields: ["name"],
-          },
-        ],
-      },
-    } as ProjectionDetailScreenDefinition;
-    renderScreen(def, record);
+    renderScreen(withSections(reviewSection, { ...historySection, hideOnNarrow: true }), record);
     await screen.findByText("Approve");
     expect(screen.queryByText("Anna")).toBeNull();
   });
 });
 
 describe("writeForm submitWith with a form that is not usable", () => {
-  const write = () => mock<MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
-
   test("a form hidden for the phone still blocks the write with a named field", async () => {
-    const hidden: ProjectionDetailScreenDefinition = {
-      ...approval,
-      layout: {
-        mode: "tabs",
-        sections: [
-          { ...(approval.layout.sections[0] as object), hideOnNarrow: true },
-          { id: "history", title: "History", fields: ["name"] },
-        ],
-      },
-    } as ProjectionDetailScreenDefinition;
-    const w = write();
-    renderScreen(hidden, record, w);
+    const write = okWrite();
+    const sections = [
+      { ...reviewSection, hideOnNarrow: true as const },
+      { id: "history", title: "History", fields: ["name"] },
+    ];
+    renderScreen({ ...approval, layout: { mode: "tabs", sections } }, record, write);
     fireEvent.click(await screen.findByText("Approve"));
     await screen.findByText(/Please check: .*reason/i);
-    expect(w).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
   });
 });
 
@@ -322,9 +263,8 @@ describe("narrow-only presentation", () => {
     };
     expect(inSection("Wide only").closest("[class*='max-sm:hidden']")).not.toBeNull();
     expect(inSection("Phone only").closest("[class*='sm:hidden']")).not.toBeNull();
-    expect(inSection("Untitled on phone").closest("[data-section-title]")?.className).toContain(
-      "max-sm:hidden",
-    );
+    const untitled = inSection("Untitled on phone").closest("[data-section-title]");
+    expect(untitled?.className).toContain("max-sm:hidden");
     expect(screen.getByText("Long text").className).toContain("max-sm:hidden");
     expect(screen.getByText("Short text").className).toContain("sm:hidden");
     expect(screen.getByText("Ulm").closest("[class*='max-sm:hidden']")).toBeNull();
@@ -341,70 +281,54 @@ describe("mobileSummary", () => {
   } as const satisfies ProjectionDetailScreenDefinition;
   const data = { id: "r1", title: "Request", subtitle: "sub line", summary: "AI line", name: "A" };
 
-  test("hides the subtitle on the phone when a mobileSummary is set", async () => {
-    renderScreen({ ...header, mobileSummary: "summary" }, data);
+  test.each([
+    ["hides the subtitle on the phone when a mobileSummary is set", "summary", true],
+    ["keeps the subtitle without a mobileSummary", undefined, false],
+  ])("%s", async (_case, mobileSummary, hidden) => {
+    renderScreen({ ...header, ...(mobileSummary && { mobileSummary }) }, data);
     const subtitle = await screen.findByTestId("kumiko-screen-projection-detail-subtitle");
-    expect(subtitle.closest("[class*='max-sm:hidden']")).not.toBeNull();
-  });
-
-  test("keeps the subtitle without a mobileSummary", async () => {
-    renderScreen(header, data);
-    const subtitle = await screen.findByTestId("kumiko-screen-projection-detail-subtitle");
-    expect(subtitle.closest("[class*='max-sm:hidden']")).toBeNull();
+    expect(subtitle.closest("[class*='max-sm:hidden']") !== null).toBe(hidden);
   });
 });
 
 describe("photoGrid badgeFirst", () => {
   function renderPhotos(badgeFirst: boolean): void {
-    const query: MockQueryHandler = async (type: string) =>
-      type === "shop:query:photos"
-        ? {
+    const rows = [
+      { id: "p1", file: "f1", label: "Plain one", flag: "" },
+      { id: "p2", file: "f2", label: "Flagged", flag: "Blurry" },
+      { id: "p3", file: "f3", label: "Plain two", flag: "" },
+    ];
+    const photos: Section = {
+      kind: "relatedList",
+      title: "Photos",
+      query: "shop:query:photos",
+      parentParam: "fileId",
+      columns: [{ field: "label", label: "Label" }],
+      photoGrid: {
+        imageField: "file",
+        captionField: "label",
+        badgeField: "flag",
+        ...(badgeFirst && { badgeFirst: true as const }),
+      },
+    };
+    mountScreen(
+      {
+        id: "photos",
+        type: "projectionDetail",
+        query: "shop:query:file",
+        layout: { sections: [photos] },
+      },
+      {
+        feature: { featureName: "shop" },
+        appFeatures: [],
+        entityId: "r1",
+        server: {
+          query: async (type: string) => ({
             isSuccess: true,
-            data: {
-              rows: [
-                { id: "p1", file: "f1", label: "Plain one", flag: "" },
-                { id: "p2", file: "f2", label: "Flagged", flag: "Blurry" },
-                { id: "p3", file: "f3", label: "Plain two", flag: "" },
-              ],
-              nextCursor: null,
-            },
-          }
-        : { isSuccess: true, data: { id: "r1" } };
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
-        <KumikoScreen
-          schema={{
-            featureName: "shop",
-            entities: {},
-            screens: [
-              {
-                id: "photos",
-                type: "projectionDetail",
-                query: "shop:query:file",
-                layout: {
-                  sections: [
-                    {
-                      kind: "relatedList",
-                      title: "Photos",
-                      query: "shop:query:photos",
-                      parentParam: "fileId",
-                      columns: [{ field: "label", label: "Label" }],
-                      photoGrid: {
-                        imageField: "file",
-                        captionField: "label",
-                        badgeField: "flag",
-                        ...(badgeFirst && { badgeFirst: true as const }),
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          }}
-          qn="shop:screen:photos"
-          entityId="r1"
-        />
-      </DispatcherProvider>,
+            data: type === "shop:query:photos" ? { rows, nextCursor: null } : { id: "r1" },
+          }),
+        },
+      },
     );
   }
 
@@ -416,7 +340,7 @@ describe("photoGrid badgeFirst", () => {
       )
       .map(({ text }) => text);
 
-  test("moves tiles with a badge to the front on a phone only, the DOM order stays", async () => {
+  test("moves badged tiles to the front on a phone only, the DOM order stays", async () => {
     renderPhotos(true);
     await screen.findByText("Flagged");
     expect(captionOrder()).toEqual(["Plain one", "Flagged", "Plain two"]);
@@ -439,34 +363,14 @@ function SlotReader(): ReactNode {
 
 describe("header.narrowTitle", () => {
   test("reaches the page-header slot translated, next to the record title", async () => {
-    const query: MockQueryHandler = async () => ({
-      isSuccess: true,
-      data: { id: "r1", title: "Long request title" },
-    });
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher({ query })}>
-        <PageHeaderSlotProvider>
-          <SlotReader />
-          <KumikoScreen
-            schema={{
-              featureName: "shop",
-              entities: {},
-              screens: [
-                {
-                  id: "file",
-                  type: "projectionDetail",
-                  query: "shop:query:file",
-                  header: { title: "title", narrowTitle: "Request" },
-                  layout: { sections: [{ title: "Data", fields: ["title"] }] },
-                },
-              ],
-            }}
-            qn="shop:screen:file"
-            entityId="r1"
-          />
-        </PageHeaderSlotProvider>
-      </DispatcherProvider>,
-    );
+    const definition: ProjectionDetailScreenDefinition = {
+      id: "file",
+      type: "projectionDetail",
+      query: "shop:query:file",
+      header: { title: "title", narrowTitle: "Request" },
+      layout: { sections: [{ title: "Data", fields: ["title"] }] },
+    };
+    renderScreen(definition, { id: "r1", title: "Long request title" }, undefined, <SlotReader />);
     await waitFor(() => expect(screen.getByTestId("slot-narrow").textContent).toBe("Request"));
   });
 });

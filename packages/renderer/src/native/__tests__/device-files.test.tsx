@@ -91,19 +91,59 @@ const StandInMenu: NonNullable<Controls["Menu"]> = ({ actions, onPick, children 
 
 const PDF: DeviceFile = { uri: "file:///a.pdf", name: "a.pdf", mimeType: "application/pdf" };
 
+const JPG: DeviceFile = { uri: "file:///p.jpg", name: "p.jpg", mimeType: "image/jpeg" };
+
+type PickOptions = { readonly source: "camera" | "library" };
+const imagePicker = (picked?: DeviceFile) => mock(async (_options: PickOptions) => picked);
+const picking = (...files: DeviceFile[]): Controls => ({ pickDocuments: async () => files });
+
+type HarnessProps = Omit<Parameters<typeof FileHarness>[0], "kind" | "onChange">;
+
+function renderIn(controls: Controls, node: ReactNode, server: FileServer = fakeServer()) {
+  return render(
+    <Wrapped controls={controls} server={server}>
+      {node}
+    </Wrapped>,
+  );
+}
+
+function renderField(
+  kind: "file" | "image",
+  controls: Controls,
+  options: HarnessProps & { readonly server?: FileServer } = {},
+) {
+  const { server = fakeServer(), ...props } = options;
+  const onChange = mock((_next: string | null) => {});
+  const view = renderIn(
+    controls,
+    <FileHarness kind={kind} onChange={onChange} {...props} />,
+    server,
+  );
+  return { server, onChange, user: userEvent.setup(), view };
+}
+
+const uploadErrors = async (field: string) =>
+  (await screen.findByTestId(`${field}-upload-errors`)).textContent;
+const click = (testId: string) => userEvent.setup().click(screen.getByTestId(testId));
+const gone = (testId: string) => expect(screen.queryByTestId(testId)).toBeNull();
+const noButton = () => expect(screen.queryByRole("button")).toBeNull();
+
+function deferredUpload() {
+  const upload = { finish: (_id: string) => {} };
+  const server = fakeServer({
+    upload: () =>
+      new Promise<string>((resolve) => {
+        upload.finish = resolve;
+      }),
+  });
+  return { upload, server };
+}
+
 describe("file input", () => {
   test("a picked file is uploaded, its name shows, and removing clears the value", async () => {
-    const user = userEvent.setup();
-    const server = fakeServer();
-    const onChange = mock((_next: string | null) => {});
-    const pickDocuments = mock(async () => [PDF]);
-    render(
-      <Wrapped controls={{ pickDocuments }} server={server}>
-        <FileHarness kind="file" onChange={onChange} />
-      </Wrapped>,
-    );
-    expect(screen.queryByTestId("f-file")).toBeNull();
-    await user.click(screen.getByTestId("f-add"));
+    const { server, onChange } = renderField("file", picking(PDF));
+    gone("f-file");
+    await click("f-add");
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("id-a.pdf"));
     expect(server.upload).toHaveBeenCalledWith(PDF, {
       entityType: undefined,
@@ -112,177 +152,117 @@ describe("file input", () => {
       actionForm: undefined,
     });
     await screen.findByText("a.pdf");
-    expect(screen.queryByTestId("f-add")).toBeNull();
-    await user.click(screen.getByTestId("f-file-remove"));
+    gone("f-add");
+    await click("f-file-remove");
     expect(onChange).toHaveBeenLastCalledWith(null);
     expect(screen.queryByText("a.pdf")).toBeNull();
     screen.getByTestId("f-add");
   });
 
   test("cancelling the picker uploads nothing and changes nothing", async () => {
-    const user = userEvent.setup();
-    const server = fakeServer();
-    const onChange = mock((_next: string | null) => {});
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [] }} server={server}>
-        <FileHarness kind="file" onChange={onChange} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("f-add"));
+    const { server, onChange } = renderField("file", picking());
+    await click("f-add");
     expect(server.upload).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
   });
 
   test("a file over the field's maxSize is refused with its name and the limit and never sent", async () => {
-    const user = userEvent.setup();
-    const server = fakeServer();
-    const onChange = mock((_next: string | null) => {});
     const big: DeviceFile = { ...PDF, size: 11 * 1024 * 1024 };
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [big] }} server={server}>
-        <FileHarness kind="file" onChange={onChange} extra={{ maxSize: "10MB" }} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("f-add"));
-    expect((await screen.findByTestId("f-upload-errors")).textContent).toBe(
-      `${PDF.name}: File is too large (up to 10 MB per file)`,
-    );
+    const { server, onChange } = renderField("file", picking(big), { extra: { maxSize: "10MB" } });
+    await click("f-add");
+    expect(await uploadErrors("f")).toBe(`${PDF.name}: File is too large (up to 10 MB per file)`);
     expect(server.upload).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
   });
 
   test("a file that does not match accept is refused and never sent", async () => {
-    const user = userEvent.setup();
-    const server = fakeServer();
     const png: DeviceFile = { uri: "file:///a.png", name: "a.png", mimeType: "image/png" };
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [png] }} server={server}>
-        <FileHarness kind="file" onChange={() => {}} extra={{ accept: ["pdf"] }} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("f-add"));
-    expect((await screen.findByTestId("f-upload-errors")).textContent).toBe(
-      "a.png: File type not allowed",
-    );
+    const { server } = renderField("file", picking(png), { extra: { accept: ["pdf"] } });
+    await click("f-add");
+    expect(await uploadErrors("f")).toBe("a.png: File type not allowed");
     expect(server.upload).not.toHaveBeenCalled();
   });
 
   test("a 413 from the server reads as too large, with the limit", async () => {
-    const user = userEvent.setup();
     const server = fakeServer({
       upload: async () => {
         throw new FileUploadFailedError("upload failed (413)", false, 413);
       },
     });
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [PDF] }} server={server}>
-        <FileHarness kind="file" onChange={() => {}} extra={{ maxSize: "10MB" }} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("f-add"));
-    expect((await screen.findByTestId("f-upload-errors")).textContent).toBe(
-      "File is too large (up to 10 MB per file)",
-    );
+    renderField("file", picking(PDF), { server, extra: { maxSize: "10MB" } });
+    await click("f-add");
+    expect(await uploadErrors("f")).toBe("File is too large (up to 10 MB per file)");
   });
 
   test("a refused upload shows the server's reason at the field and keeps the value", async () => {
-    const user = userEvent.setup();
     const server = fakeServer({
       upload: async () => {
         throw new FileUploadFailedError("file_too_large: 12 MB", true, 413);
       },
     });
-    const onChange = mock((_next: string | null) => {});
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [PDF] }} server={server}>
-        <FileHarness kind="file" onChange={onChange} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("f-add"));
-    expect((await screen.findByTestId("f-upload-errors")).textContent).toBe("File is too large");
+    const { onChange } = renderField("file", picking(PDF), { server });
+    await click("f-add");
+    expect(await uploadErrors("f")).toBe("File is too large");
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("f-add-uploading")).toBeNull();
+    gone("f-add-uploading");
   });
 
   test("a spinner replaces the plus while the upload runs", async () => {
-    const user = userEvent.setup();
-    let finish: (id: string) => void = () => {};
-    const server = fakeServer({
-      upload: () =>
-        new Promise<string>((resolve) => {
-          finish = resolve;
-        }),
-    });
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [PDF] }} server={server}>
-        <FileHarness kind="file" onChange={() => {}} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("f-add"));
+    const { upload, server } = deferredUpload();
+    renderField("file", picking(PDF), { server });
+    await click("f-add");
     await screen.findByTestId("f-add-uploading");
-    finish("id-a.pdf");
+    upload.finish("id-a.pdf");
     await screen.findByTestId("f-file");
-    expect(screen.queryByTestId("f-add-uploading")).toBeNull();
+    gone("f-add-uploading");
   });
 
   test("without a picker binding the stored file shows its name and no control", async () => {
-    render(
-      <Wrapped controls={{}} server={fakeServer()}>
-        <FileHarness kind="file" onChange={() => {}} initial="stored" />
-      </Wrapped>,
-    );
+    renderField("file", {}, { initial: "stored" });
     await screen.findByText("stored.pdf");
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByTestId("f-file-remove")).toBeNull();
+    noButton();
+    gone("f-file-remove");
   });
 
   test("without a file server the stored file is read-only and no add control shows", () => {
     render(
-      <SystemControlsContext value={{ pickDocuments: async () => [PDF] }}>
+      <SystemControlsContext value={picking(PDF)}>
         <FileHarness kind="file" onChange={() => {}} />
       </SystemControlsContext>,
     );
-    expect(screen.queryByTestId("f-add")).toBeNull();
+    gone("f-add");
   });
 
   test("a pick-only file input is left to the gap report, nothing is uploaded", () => {
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [PDF] }} server={fakeServer()}>
-        <NativeInput
-          kind="file"
-          id="f"
-          name="f"
-          value={null}
-          onChange={() => {}}
-          onFilesPicked={() => {}}
-        />
-      </Wrapped>,
+    renderIn(
+      picking(PDF),
+      <NativeInput
+        kind="file"
+        id="f"
+        name="f"
+        value={null}
+        onChange={() => {}}
+        onFilesPicked={() => {}}
+      />,
     );
-    expect(screen.queryByRole("button")).toBeNull();
+    noButton();
   });
 });
 
 describe("image input", () => {
   test("a photo from the library is uploaded and previewed with the auth header", async () => {
-    const user = userEvent.setup();
     const headers = mock(() => AUTH_HEADERS);
-    const server = fakeServer({ headers });
-    const onChange = mock((_next: string | null) => {});
-    const pickImage = mock(async (_options: { readonly source: "camera" | "library" }) => ({
-      uri: "file:///p.jpg",
-      name: "p.jpg",
-      mimeType: "image/jpeg",
-    }));
-    const { container } = render(
-      <Wrapped controls={{ pickImage }} server={server}>
-        <FileHarness kind="image" onChange={onChange} extra={{ imageVariant: "thumb" }} />
-      </Wrapped>,
+    const pickImage = imagePicker(JPG);
+    const { onChange, view } = renderField(
+      "image",
+      { pickImage },
+      { server: fakeServer({ headers }), extra: { imageVariant: "thumb" } },
     );
-    await user.click(screen.getByTestId("f-library"));
+    await click("f-library");
     expect(pickImage).toHaveBeenCalledWith({ source: "library" });
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("id-p.jpg"));
     await waitFor(() =>
-      expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
         "https://srv.test/api/files/id-p.jpg/variant/thumb",
       ),
     );
@@ -290,23 +270,13 @@ describe("image input", () => {
   });
 
   test("a photo that does not match accept is refused and never sent", async () => {
-    const user = userEvent.setup();
-    const server = fakeServer();
-    const onChange = mock((_next: string | null) => {});
-    const pickImage = mock(async (_options: { readonly source: "camera" | "library" }) => ({
-      uri: "file:///p.jpg",
-      name: "p.jpg",
-      mimeType: "image/jpeg",
-    }));
-    render(
-      <Wrapped controls={{ pickImage }} server={server}>
-        <FileHarness kind="image" onChange={onChange} extra={{ accept: ["png"] }} />
-      </Wrapped>,
+    const { server, onChange } = renderField(
+      "image",
+      { pickImage: imagePicker(JPG) },
+      { extra: { accept: ["png"] } },
     );
-    await user.click(screen.getByTestId("f-library"));
-    expect((await screen.findByTestId("f-upload-errors")).textContent).toBe(
-      "p.jpg: File type not allowed",
-    );
+    await click("f-library");
+    expect(await uploadErrors("f")).toBe("p.jpg: File type not allowed");
     expect(server.upload).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -317,66 +287,37 @@ describe("image input", () => {
         <FileHarness kind="image" onChange={() => {}} />
       </SystemControlsContext>,
     );
-    expect(screen.queryByTestId("f-add")).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
+    gone("f-add");
+    noButton();
   });
 
   test("while a photo uploads the system menu is gone, so no second pick can start", async () => {
-    const user = userEvent.setup();
-    let finish: (id: string) => void = () => {};
-    const server = fakeServer({
-      upload: () =>
-        new Promise<string>((resolve) => {
-          finish = resolve;
-        }),
-    });
-    const pickImage = mock(async (_options: { readonly source: "camera" | "library" }) => ({
-      uri: "file:///p.jpg",
-      name: "p.jpg",
-      mimeType: "image/jpeg",
-    }));
-    render(
-      <Wrapped controls={{ pickImage, Menu: StandInMenu }} server={server}>
-        <FileHarness kind="image" onChange={() => {}} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByRole("button", { name: "menu Choose photo" }));
+    const { upload, server } = deferredUpload();
+    const pickImage = imagePicker(JPG);
+    renderField("image", { pickImage, Menu: StandInMenu }, { server });
+    await userEvent.setup().click(screen.getByRole("button", { name: "menu Choose photo" }));
     await screen.findByTestId("f-add-uploading");
     expect(screen.queryByRole("button", { name: "menu Choose photo" })).toBeNull();
     expect(pickImage).toHaveBeenCalledTimes(1);
-    finish("id-p.jpg");
+    upload.finish("id-p.jpg");
     await screen.findByTestId("f-file");
   });
 
   test("the camera is offered too", async () => {
-    const user = userEvent.setup();
-    const pickImage = mock(
-      async (_options: { readonly source: "camera" | "library" }) => undefined,
-    );
-    const onChange = mock((_next: string | null) => {});
-    render(
-      <Wrapped controls={{ pickImage }} server={fakeServer()}>
-        <FileHarness kind="image" onChange={onChange} extra={{ capture: "environment" }} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("f-camera"));
+    const pickImage = imagePicker();
+    const extra = { capture: "environment" } as const;
+    const { onChange } = renderField("image", { pickImage }, { extra });
+    await click("f-camera");
     expect(pickImage).toHaveBeenCalledWith({ source: "camera" });
     expect(onChange).not.toHaveBeenCalled();
   });
 
   test("with a system menu one add row opens it with camera and library", async () => {
-    const user = userEvent.setup();
-    const pickImage = mock(
-      async (_options: { readonly source: "camera" | "library" }) => undefined,
-    );
-    render(
-      <Wrapped controls={{ pickImage, Menu: StandInMenu }} server={fakeServer()}>
-        <FileHarness kind="image" onChange={() => {}} />
-      </Wrapped>,
-    );
-    expect(screen.queryByTestId("f-camera")).toBeNull();
+    const pickImage = imagePicker();
+    renderField("image", { pickImage, Menu: StandInMenu });
+    gone("f-camera");
     screen.getByTestId("f-add");
-    await user.click(screen.getByRole("button", { name: "menu Take photo" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "menu Take photo" }));
     expect(pickImage).toHaveBeenCalledWith({ source: "camera" });
   });
 });
@@ -408,51 +349,44 @@ describe("files dropzone input", () => {
   const A: DeviceFile = { uri: "file:///a", name: "a.pdf" };
   const B: DeviceFile = { uri: "file:///b", name: "b.pdf" };
 
-  test("two picked files are uploaded in order and listed, each removable", async () => {
-    const user = userEvent.setup();
+  function renderDropzone(controls: Controls, maxCount?: number) {
     const onChange = mock((_next: readonly string[]) => {});
+    renderIn(controls, <DropzoneHarness onChange={onChange} maxCount={maxCount} />);
+    return onChange;
+  }
+
+  test("two picked files are uploaded in order and listed, each removable", async () => {
     const pickDocuments = mock(async (_options: { readonly multiple: boolean }) => [A, B]);
-    render(
-      <Wrapped controls={{ pickDocuments }} server={fakeServer()}>
-        <DropzoneHarness onChange={onChange} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("d-add"));
+    const onChange = renderDropzone({ pickDocuments });
+    await click("d-add");
     expect(pickDocuments).toHaveBeenCalledWith({ multiple: true });
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(["id-a.pdf", "id-b.pdf"]));
     await screen.findByText("a.pdf");
     await screen.findByText("b.pdf");
-    await user.click(screen.getByTestId("d-file-id-a.pdf-remove"));
+    await click("d-file-id-a.pdf-remove");
     expect(onChange).toHaveBeenLastCalledWith(["id-b.pdf"]);
   });
 
   test("files beyond maxCount are refused with the limit shown", async () => {
-    const user = userEvent.setup();
-    const onChange = mock((_next: readonly string[]) => {});
-    render(
-      <Wrapped controls={{ pickDocuments: async () => [A, B] }} server={fakeServer()}>
-        <DropzoneHarness onChange={onChange} maxCount={1} />
-      </Wrapped>,
-    );
-    await user.click(screen.getByTestId("d-add"));
-    expect((await screen.findByTestId("d-upload-errors")).textContent).toBe("At most 1 files");
+    const onChange = renderDropzone(picking(A, B), 1);
+    await click("d-add");
+    expect(await uploadErrors("d")).toBe("At most 1 files");
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenLastCalledWith(["id-a.pdf"]);
-    expect(screen.queryByTestId("d-add")).toBeNull();
+    gone("d-add");
   });
 });
 
 describe("file display", () => {
+  const download = () => userEvent.setup().click(screen.getByRole("button", { name: /Download/ }));
+  const imageSources = (container: HTMLElement) =>
+    [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+
   test("a stored file opens through the system with the auth headers", async () => {
-    const user = userEvent.setup();
     const openFile = mock(async (_file: { readonly url: string }) => {});
-    render(
-      <Wrapped controls={{ openFile }} server={fakeServer()}>
-        <NativeFileValueList fileIds={["f1"]} />
-      </Wrapped>,
-    );
+    renderIn({ openFile }, <NativeFileValueList fileIds={["f1"]} />);
     await screen.findByText("f1.pdf");
-    await user.click(screen.getByRole("button", { name: /Download/ }));
+    await download();
     expect(openFile).toHaveBeenCalledWith({
       url: "https://srv.test/api/files/f1",
       headers: AUTH_HEADERS,
@@ -462,7 +396,6 @@ describe("file display", () => {
   });
 
   test("a file that fails to open says so", async () => {
-    const user = userEvent.setup();
     const openFile = async (): Promise<void> => {
       throw new Error("offline");
     };
@@ -474,46 +407,35 @@ describe("file display", () => {
       </NativeToastHost>,
     );
     await screen.findByText("f1.pdf");
-    await user.click(screen.getByRole("button", { name: /Download/ }));
+    await download();
     await screen.findByText("Action failed");
     // Once in the row, once in the toast.
     expect(screen.getAllByText("f1.pdf")).toHaveLength(2);
   });
 
   test("without an open binding the names show and nothing is tappable", async () => {
-    render(
-      <Wrapped controls={{}} server={fakeServer()}>
-        <NativeFileValueList fileIds={["f1"]} />
-      </Wrapped>,
-    );
+    renderIn({}, <NativeFileValueList fileIds={["f1"]} />);
     await screen.findByText("f1.pdf");
-    expect(screen.queryByRole("button")).toBeNull();
+    noButton();
   });
 
   test("the photo grid draws stored images from the server and linked ones from their url", () => {
-    const { container } = render(
-      <Wrapped controls={{}} server={fakeServer()}>
-        <NativePhotoGrid
-          tiles={[
-            { id: "t1", imageId: "p1", title: "Front" },
-            { id: "t2", imageUrl: "https://cdn.test/x.png", caption: "Linked" },
-          ]}
-        />
-      </Wrapped>,
-    );
-    const sources = [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
-    expect(sources).toEqual(["https://srv.test/api/files/p1", "https://cdn.test/x.png"]);
+    const tiles = [
+      { id: "t1", imageId: "p1", title: "Front" },
+      { id: "t2", imageUrl: "https://cdn.test/x.png", caption: "Linked" },
+    ];
+    const { container } = renderIn({}, <NativePhotoGrid tiles={tiles} />);
+    expect(imageSources(container)).toEqual([
+      "https://srv.test/api/files/p1",
+      "https://cdn.test/x.png",
+    ]);
     screen.getByText("Front");
     screen.getByText("Linked");
   });
 
   test("a same-origin image path resolves against the server, without a server it is dropped", () => {
     const tiles = [{ id: "t1", imageUrl: "/api/files/link/abc", caption: "Signed" }];
-    const withServer = render(
-      <Wrapped controls={{}} server={fakeServer()}>
-        <NativePhotoGrid tiles={tiles} />
-      </Wrapped>,
-    );
+    const withServer = renderIn({}, <NativePhotoGrid tiles={tiles} />);
     expect(withServer.container.querySelector("img")?.getAttribute("src")).toBe(
       "https://srv.test/api/files/link/abc",
     );

@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/react";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { groupOptions } from "../../headless/option-groups.ts";
 import { ComboboxInput } from "../primitives/combobox.tsx";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { render, screen, within } from "./test-utils.tsx";
 
 const { Input } = defaultPrimitives;
+type SelectProps = Extract<ComponentProps<typeof Input>, { kind: "select" }>;
 
 const OPTIONS = [
   { value: "solo", label: "Solo", description: "Ungrouped choice" },
@@ -14,6 +15,26 @@ const OPTIONS = [
   { value: "b", label: "Beta", description: "Runs on your hardware", group: "Local" },
   { value: "c", label: "Gamma", group: "Cloud" },
 ] as const;
+
+const Y = { value: "y", label: "Y" };
+const DESCRIBED = [{ value: "x", label: "X", description: "Explains X" }, Y];
+
+function renderSelect(props: Pick<SelectProps, "options" | "display" | "radioVariant" | "value">) {
+  render(<Input kind="select" id="s" name="s" onChange={() => {}} {...props} />);
+}
+
+function renderCombobox(value: string): void {
+  render(
+    <ComboboxInput
+      id="combo"
+      name="combo"
+      value={value}
+      onChange={() => {}}
+      options={OPTIONS}
+      defaultOpen
+    />,
+  );
+}
 
 describe("groupOptions", () => {
   test("ungrouped options come first, groups follow in order of first occurrence", () => {
@@ -33,17 +54,8 @@ describe("groupOptions", () => {
 });
 
 describe("ComboboxInput description and group", () => {
-  test("renders group headings and the description as a second line; trigger shows the label only", async () => {
-    render(
-      <ComboboxInput
-        id="combo"
-        name="combo"
-        value="a"
-        onChange={() => {}}
-        options={OPTIONS}
-        defaultOpen
-      />,
-    );
+  test("renders group headings and the description line; trigger shows the label only", async () => {
+    renderCombobox("a");
     await screen.findByText("Cloud");
     screen.getByText("Local");
     screen.getByText("Runs on your hardware");
@@ -51,16 +63,7 @@ describe("ComboboxInput description and group", () => {
   });
 
   test("local search also matches the description", async () => {
-    render(
-      <ComboboxInput
-        id="combo"
-        name="combo"
-        value=""
-        onChange={() => {}}
-        options={OPTIONS}
-        defaultOpen
-      />,
-    );
+    renderCombobox("");
     const searchInput = await screen.findByRole("combobox");
     await act(async () => {
       fireEvent.change(searchInput, { target: { value: "hardware" } });
@@ -91,114 +94,48 @@ describe("ComboboxInput description and group", () => {
 });
 
 describe("select Input presentation with description or group", () => {
-  const plain = [
-    { value: "x", label: "X" },
-    { value: "y", label: "Y" },
-  ];
-
   test("without description or group two short options stay segmented", () => {
-    render(<Input kind="select" id="s" name="s" value="x" onChange={() => {}} options={plain} />);
+    renderSelect({ value: "x", options: [{ value: "x", label: "X" }, Y] });
     screen.getByTestId("segmented-s");
   });
 
   test("display radio with a description renders the radio list, not the segmented control", () => {
-    render(
-      <Input
-        kind="select"
-        id="s"
-        name="s"
-        value="x"
-        display="radio"
-        onChange={() => {}}
-        options={[
-          { value: "x", label: "X", description: "Explains X" },
-          { value: "y", label: "Y" },
-        ]}
-      />,
-    );
+    renderSelect({ value: "x", display: "radio", options: DESCRIBED });
     expect(screen.queryByTestId("segmented-s")).toBeNull();
     screen.getByTestId("radio-list-s");
   });
 
   test("the heuristic also switches to the radio list when an option has a group", () => {
-    render(
-      <Input
-        kind="select"
-        id="s"
-        name="s"
-        value="x"
-        onChange={() => {}}
-        options={[
-          { value: "x", label: "X", group: "G" },
-          { value: "y", label: "Y" },
-        ]}
-      />,
-    );
+    renderSelect({ value: "x", options: [{ value: "x", label: "X", group: "G" }, Y] });
     expect(screen.queryByTestId("segmented-s")).toBeNull();
     screen.getByTestId("radio-list-s");
   });
 
   test("display dropdown stays a dropdown despite descriptions", () => {
-    render(
-      <Input
-        kind="select"
-        id="s"
-        name="s"
-        value="x"
-        display="dropdown"
-        onChange={() => {}}
-        options={[
-          { value: "x", label: "X", description: "Explains X" },
-          { value: "y", label: "Y" },
-        ]}
-      />,
-    );
+    renderSelect({ value: "x", display: "dropdown", options: DESCRIBED });
     screen.getByTestId("combobox-s");
     expect(screen.queryByTestId("radio-list-s")).toBeNull();
   });
 
-  test("radio list: description linked by aria-describedby, groups as headings in one radiogroup", () => {
-    render(
-      <Input
-        kind="select"
-        id="s"
-        name="s"
-        value="a"
-        display="radio"
-        onChange={() => {}}
-        options={OPTIONS}
-      />,
-    );
-    const group = screen.getByRole("radiogroup");
-    expect(within(group).getAllByRole("radio")).toHaveLength(4);
-    const alpha = screen.getByTestId("radio-list-s-a");
-    const describedBy = alpha.getAttribute("aria-describedby");
+  test("radio list: description linked by aria-describedby, groups as headings in one group", () => {
+    renderSelect({ value: "a", display: "radio", options: OPTIONS });
+    const radios = within(screen.getByRole("radiogroup")).getAllByRole("radio");
+    expect(radios).toHaveLength(4);
+    const describedByOf = (value: string) =>
+      screen.getByTestId(`radio-list-s-${value}`).getAttribute("aria-describedby");
+    const describedBy = describedByOf("a");
     expect(describedBy).not.toBeNull();
     expect(document.getElementById(describedBy ?? "")?.textContent).toBe("First of the cloud");
-    expect(screen.getByTestId("radio-list-s-b").getAttribute("aria-describedby")).not.toBeNull();
-    expect(screen.getByTestId("radio-list-s-c").getAttribute("aria-describedby")).toBeNull();
+    expect(describedByOf("b")).not.toBeNull();
+    expect(describedByOf("c")).toBeNull();
     screen.getByTestId("radio-list-s-group-Cloud");
     screen.getByTestId("radio-list-s-group-Local");
     // Ungrouped first, then Cloud, then Local — the DOM order drives native arrow navigation.
-    expect(
-      within(group)
-        .getAllByRole("radio")
-        .map((r) => r.getAttribute("value")),
-    ).toEqual(["solo", "a", "c", "b"]);
+    expect(radios.map((r) => r.getAttribute("value"))).toEqual(["solo", "a", "c", "b"]);
   });
 
   test("radio list card variant shows the description too", () => {
-    render(
-      <Input
-        kind="select"
-        id="s"
-        name="s"
-        value="a"
-        radioVariant="card"
-        onChange={() => {}}
-        options={OPTIONS}
-      />,
-    );
+    renderSelect({ value: "a", radioVariant: "card", options: OPTIONS });
     screen.getByText("Runs on your hardware");
   });
 });

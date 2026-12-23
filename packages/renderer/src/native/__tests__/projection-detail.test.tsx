@@ -1,20 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactElement, type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   type ExtensionSectionProps,
   ExtensionSectionsProvider,
 } from "../../app/extension-sections.tsx";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import {
-  AppFeaturesProvider,
-  DispatcherProvider,
-  type FeatureSchema,
-  NavProvider,
-  PrimitivesProvider,
-} from "../../index.ts";
-import { createStubNav } from "../../testing.ts";
+import type { FeatureSchema } from "../../index.ts";
 import {
   act,
   cleanup,
@@ -25,21 +18,20 @@ import {
   waitFor,
   within,
 } from "../../web/__tests__/test-utils.tsx";
-import type { HeaderSpec } from "../header-bridge.ts";
+import type { HeaderButtonSpec, HeaderSpec } from "../header-spec.ts";
+import type { NativeTheme } from "../palette.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 20 });
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert, Platform, Text } = await import("react-native");
+const { Alert, Text } = await import("react-native");
 const { COLORS } = await import("../palette.ts");
-const { createNativePrimitives } = await import("../primitives.tsx");
 const { NativeProjectionDetail } = await import("../projection-detail.tsx");
-const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { OpenDetailSectionContext } = await import("../detail-section-context.ts");
 const { returnSubscriptionOf, ScreenReturnContext } = await import("../screen-return.ts");
-const { NativeThemeProvider } = await import("../theme.tsx");
+const { onPlatform, setPlatform, withNative } = await import("./native-test-utils.tsx");
 
 afterEach(cleanup);
 
@@ -68,96 +60,93 @@ function RevivingSection({ reportEmpty }: ExtensionSectionProps): ReactNode {
   return <Text testID="quiet-body">quiet</Text>;
 }
 
-const detailScreen: ProjectionDetailScreenDefinition = {
-  id: "contact-detail",
-  type: "projectionDetail",
-  query: "contacts:query:contact:detail",
-  idParam: "id",
-  header: { title: "name", status: "status", subtitle: "company" },
-  metrics: [{ field: "total", label: "Total" }],
-  actions: [
-    { kind: "navigate", id: "open-account", label: "Open account", screen: "account-detail" },
-    { kind: "navigate", id: "edit", label: "Edit contract", screen: "account-detail" },
+function detailOf(
+  id: string,
+  entity: string,
+  sections: ProjectionDetailScreenDefinition["layout"]["sections"],
+  rest: Partial<ProjectionDetailScreenDefinition> = {},
+): ProjectionDetailScreenDefinition {
+  return {
+    id,
+    type: "projectionDetail",
+    query: `contacts:query:${entity}:detail`,
+    idParam: "id",
+    layout: { sections },
+    ...rest,
+  };
+}
+
+const goTo = (id: string, label: string) =>
+  ({ kind: "navigate", id, label, screen: "account-detail" }) as const;
+
+const relatedList = (title: string, entity: string) =>
+  ({
+    kind: "relatedList",
+    title,
+    query: `contacts:query:${entity}:list`,
+    columns: ["name"],
+  }) as const;
+
+const deleteAccount = {
+  kind: "writeHandler",
+  id: "delete-account",
+  label: "Delete account",
+  handler: "contacts:write:account:delete",
+  style: "danger",
+  confirm: "All data is gone for good",
+} as const;
+
+const detailScreen = detailOf(
+  "contact-detail",
+  "contact",
+  [
+    { title: "Contact", fields: ["email"] },
+    {
+      ...relatedList("Positions", "position"),
+      id: "positions",
+      countField: "positionCount",
+      rowActions: [goTo("open-position", "Open")],
+      toolbarActions: [goTo("add-position", "Add position")],
+    },
   ],
-  layout: {
-    sections: [
-      { title: "Contact", fields: ["email"] },
-      {
-        id: "positions",
-        kind: "relatedList",
-        title: "Positions",
-        query: "contacts:query:position:list",
-        columns: ["name"],
-        countField: "positionCount",
-        rowActions: [
-          { kind: "navigate", id: "open-position", label: "Open", screen: "account-detail" },
-        ],
-        toolbarActions: [
-          { kind: "navigate", id: "add-position", label: "Add position", screen: "account-detail" },
-        ],
-      },
-    ],
+  {
+    header: { title: "name", status: "status", subtitle: "company" },
+    metrics: [{ field: "total", label: "Total" }],
+    actions: [goTo("open-account", "Open account"), goTo("edit", "Edit contract")],
+    fieldLabels: { email: "Email" },
   },
-  fieldLabels: { email: "Email" },
-};
+);
 
-const accountScreen: ProjectionDetailScreenDefinition = {
-  id: "account-detail",
-  type: "projectionDetail",
-  query: "contacts:query:account:detail",
-  idParam: "id",
-  layout: { sections: [{ title: "Account", fields: ["name"] }] },
-};
-
-const phasedScreen: ProjectionDetailScreenDefinition = {
-  id: "phased-detail",
-  type: "projectionDetail",
-  query: "contacts:query:phased:detail",
-  idParam: "id",
-  layout: {
-    sections: [
+const linkedSubtitleScreen: ProjectionDetailScreenDefinition = {
+  ...detailScreen,
+  header: {
+    title: "name",
+    subtitle: [
+      { field: "email" },
       {
-        kind: "relatedList",
-        title: "Drafts",
-        query: "contacts:query:draft:list",
-        columns: ["name"],
-        visibleWhen: { field: "phase", eq: "draft" },
-      },
-      {
-        kind: "relatedList",
-        title: "Tasks",
-        query: "contacts:query:task:list",
-        columns: ["name"],
+        field: "company",
+        prefix: "Company",
+        navigate: { screen: "account-detail", entityId: "id" },
       },
     ],
   },
 };
 
-const privacyScreen: ProjectionDetailScreenDefinition = {
-  id: "privacy-detail",
-  type: "projectionDetail",
-  query: "contacts:query:privacy:detail",
-  idParam: "id",
-  layout: {
-    sections: [
-      {
-        title: "Your data",
-        fields: ["email"],
-        actions: [
-          {
-            kind: "writeHandler",
-            id: "delete-account",
-            label: "Delete account",
-            handler: "contacts:write:account:delete",
-            style: "danger",
-            confirm: "All data is gone for good",
-          },
-        ],
-      },
-    ],
-  },
-  fieldLabels: { email: "Email" },
-};
+const accountScreen = detailOf("account-detail", "account", [
+  { title: "Account", fields: ["name"] },
+]);
+
+const phasedScreen = detailOf("phased-detail", "phased", [
+  { ...relatedList("Drafts", "draft"), visibleWhen: { field: "phase", eq: "draft" } },
+  relatedList("Tasks", "task"),
+]);
+
+const privacyScreen = detailOf(
+  "privacy-detail",
+  "privacy",
+  [{ title: "Your data", fields: ["email"], actions: [deleteAccount] }],
+  { fieldLabels: { email: "Email" } },
+);
 
 const privacyEmptyScreen: ProjectionDetailScreenDefinition = {
   ...privacyScreen,
@@ -165,126 +154,108 @@ const privacyEmptyScreen: ProjectionDetailScreenDefinition = {
   query: "contacts:query:privacy-empty:detail",
 };
 
-const describedScreen: ProjectionDetailScreenDefinition = {
-  id: "described-detail",
-  type: "projectionDetail",
-  query: "contacts:query:described:detail",
-  idParam: "id",
-  description: "What we hold about you",
-  layout: {
-    sections: [
-      { title: "Your data", description: "Shown only to you", fields: ["email"] },
-      { title: "Other", fields: ["email"] },
-    ],
-  },
-  fieldLabels: { email: "Email" },
-};
-
-const sectionsScreen: ProjectionDetailScreenDefinition = {
-  id: "sections-detail",
-  type: "projectionDetail",
-  query: "contacts:query:sections:detail",
-  idParam: "id",
-  layout: {
-    sections: [
-      {
-        title: "Your data",
-        description: "Shown only to you",
-        fields: ["email"],
-        actions: [
-          {
-            kind: "writeHandler",
-            id: "delete-account",
-            label: "Delete account",
-            handler: "contacts:write:account:delete",
-            style: "danger",
-            confirm: "All data is gone for good",
-          },
-        ],
-      },
-      { title: "Notes", kind: "extension", component: { react: { __component: "Stub" } } },
-      { title: "Quiet", kind: "extension", component: { react: { __component: "Quiet" } } },
-      {
-        id: "tasks",
-        kind: "relatedList",
-        title: "Tasks",
-        query: "contacts:query:task:list",
-        columns: ["name"],
-        readOnly: true,
-        showHeader: false,
-      },
-    ],
-  },
-  fieldLabels: { email: "Email" },
-};
-
-const usageScreen: ProjectionDetailScreenDefinition = {
-  id: "usage-detail",
-  type: "projectionDetail",
-  query: "contacts:query:usage:detail",
-  idParam: "id",
-  layout: {
-    sections: [
-      {
-        kind: "chart",
-        title: "Usage",
-        subtitle: "Per month",
-        field: "usage",
-        chart: { chart: "timeseries" },
-        actions: [
-          { kind: "navigate", id: "resize", label: "Change size", screen: "account-detail" },
-        ],
-      },
-      { kind: "stepList", title: "Next steps", field: "steps" },
-      { kind: "stepList", title: "No steps", field: "noSteps" },
-    ],
-  },
-};
-
-const ownedScreen: ProjectionDetailScreenDefinition = {
-  id: "owned-detail",
-  type: "projectionDetail",
-  query: "contacts:query:owned:detail",
-  idParam: "id",
-  metrics: [
-    { field: "total", label: "Total" },
-    { field: "unpaid", label: "Unpaid" },
+const describedScreen = detailOf(
+  "described-detail",
+  "described",
+  [
+    { title: "Your data", description: "Shown only to you", fields: ["email"] },
+    { title: "Other", fields: ["email"] },
   ],
-  layout: {
-    sections: [
-      {
-        fields: [
-          // Unqualified on purpose: the screen's own feature owns the entity, as on the web.
-          { field: "accountId", refEntity: "account", refLabelField: "name" },
-          { field: "formerAccountId", refEntity: "account", refLabelField: "name" },
-        ],
-      },
-    ],
-  },
-};
+  { description: "What we hold about you", fieldLabels: { email: "Email" } },
+);
 
-const translatedListScreen: ProjectionDetailScreenDefinition = {
-  id: "translated-list-detail",
-  type: "projectionDetail",
-  query: "contacts:query:phased:detail",
-  idParam: "id",
-  layout: {
-    sections: [
-      {
-        kind: "relatedList",
-        title: "contacts.tasks",
-        query: "contacts:query:task:list",
-        columns: ["name"],
-      },
+const sectionsScreen = detailOf(
+  "sections-detail",
+  "sections",
+  [
+    {
+      title: "Your data",
+      description: "Shown only to you",
+      fields: ["email"],
+      actions: [deleteAccount],
+    },
+    { title: "Notes", kind: "extension", component: { react: { __component: "Stub" } } },
+    { title: "Quiet", kind: "extension", component: { react: { __component: "Quiet" } } },
+    {
+      kind: "relatedList",
+      id: "tasks",
+      title: "Tasks",
+      query: "contacts:query:task:list",
+      columns: ["name"],
+      readOnly: true,
+      showHeader: false,
+    },
+  ],
+  { fieldLabels: { email: "Email" } },
+);
+
+const usageScreen = detailOf("usage-detail", "usage", [
+  {
+    kind: "chart",
+    title: "Usage",
+    subtitle: "Per month",
+    field: "usage",
+    chart: { chart: "timeseries" },
+    actions: [goTo("resize", "Change size")],
+  },
+  { kind: "stepList", title: "Next steps", field: "steps" },
+  { kind: "stepList", title: "No steps", field: "noSteps" },
+]);
+
+const ownedScreen = detailOf(
+  "owned-detail",
+  "owned",
+  [
+    {
+      fields: [
+        // Unqualified on purpose: the screen's own feature owns the entity, as on the web.
+        { field: "accountId", refEntity: "account", refLabelField: "name" },
+        { field: "formerAccountId", refEntity: "account", refLabelField: "name" },
+      ],
+    },
+  ],
+  {
+    metrics: [
+      { field: "total", label: "Total" },
+      { field: "unpaid", label: "Unpaid" },
     ],
   },
-};
+);
+
+const translatedListScreen = detailOf("translated-list-detail", "phased", [
+  relatedList("contacts.tasks", "task"),
+]);
 
 const restrictedScreen: ProjectionDetailScreenDefinition = {
   ...accountScreen,
   id: "restricted-detail",
   access: { roles: ["Admin"] },
 };
+
+const recordScreen = detailOf(
+  "record-detail",
+  "contact",
+  [
+    {
+      title: "Master data",
+      description: "What we hold",
+      groups: [
+        { title: "Contact", fields: ["email", "company", "status", "fax"] },
+        { title: "Assignment", fields: ["total"] },
+      ],
+    },
+  ],
+  {
+    header: { title: "name", status: "status", subtitle: "company" },
+    fieldLabels: {
+      email: "Email",
+      company: "Company",
+      status: "Status",
+      fax: "Fax",
+      total: "Total",
+    },
+  },
+);
 
 const schema: FeatureSchema = {
   featureName: "contacts",
@@ -307,215 +278,176 @@ afterEach(() => {
   changedStatus = undefined;
 });
 
-const dispatcher: Dispatcher = createMockDispatcher({
-  query: async (qn: string) => {
-    if (qn === "contacts:query:position:list") {
-      return {
-        isSuccess: true,
-        data: { rows: [{ id: "p-1", name: "Grundmiete" }], nextCursor: null, total: 4 },
-      };
-    }
-    if (qn === "contacts:query:task:list") {
-      return {
-        isSuccess: true,
-        data: { rows: [{ id: "t-1", name: "Call back" }], nextCursor: null, total: 1 },
-      };
-    }
-    if (qn === "contacts:query:owned:detail") {
-      return {
-        isSuccess: true,
-        data: {
-          id: "o-1",
-          accountId: "acc-7",
-          formerAccountId: "acc-gone",
-          total: 3,
-          unpaid: null,
-        },
-      };
-    }
-    if (qn === "contacts:query:account:list") {
-      return {
-        isSuccess: true,
-        data: { rows: [{ id: "acc-7", name: "Harbour Lofts" }], nextCursor: null },
-      };
-    }
-    if (qn === "contacts:query:privacy-empty:detail") {
-      return { isSuccess: true, data: { id: "c-1", email: "" } };
-    }
-    if (qn === "contacts:query:phased:detail") {
-      return { isSuccess: true, data: { id: "c-1", phase: "done" } };
-    }
-    if (qn === "contacts:query:usage:detail") {
-      return {
-        isSuccess: true,
-        data: {
-          id: "c-1",
-          usage: {
-            points: [
-              { atMs: 1_780_000_000_000, value: 3 },
-              { atMs: 1_782_600_000_000, value: 8 },
-            ],
-          },
-          steps: [{ title: "Sign the contract", status: "Done", statusTone: "ok" }],
-          noSteps: [],
-        },
-      };
-    }
-    return {
-      isSuccess: true,
-      data: {
-        id: "c-1",
-        name: "Ada Lovelace",
-        status: changedStatus ?? "active",
-        company: "Analytical Engines",
-        email: "ada@example.com",
-        total: 12,
-        positionCount: 7,
-      },
-    };
-  },
-});
+const page = (rows: object[], total?: number) => ({ rows, nextCursor: null, total });
 
-type Calls = {
-  titles: string[];
-  navigations: unknown[];
-  sections: unknown[];
-  specs: HeaderSpec[];
-  rowDetails: unknown[];
+const answers: Record<string, unknown> = {
+  "contacts:query:position:list": page([{ id: "p-1", name: "Grundmiete" }], 4),
+  "contacts:query:task:list": page([{ id: "t-1", name: "Call back" }], 1),
+  "contacts:query:account:list": page([{ id: "acc-7", name: "Harbour Lofts" }]),
+  "contacts:query:owned:detail": {
+    id: "o-1",
+    accountId: "acc-7",
+    formerAccountId: "acc-gone",
+    total: 3,
+    unpaid: null,
+  },
+  "contacts:query:privacy-empty:detail": { id: "c-1", email: "" },
+  "contacts:query:phased:detail": { id: "c-1", phase: "done" },
+  "contacts:query:usage:detail": {
+    id: "c-1",
+    usage: {
+      points: [
+        { atMs: 1_780_000_000_000, value: 3 },
+        { atMs: 1_782_600_000_000, value: 8 },
+      ],
+    },
+    steps: [{ title: "Sign the contract", status: "Done", statusTone: "ok" }],
+    noSteps: [],
+  },
 };
 
-function inNativeDetail(
-  calls: Calls,
-  node: ReactNode,
-  withHeader = true,
-  resolver = createStaticLocaleResolver(),
-): ReactElement {
-  const nav = createStubNav({
-    navigate: (target) => {
-      calls.navigations.push(target);
+const dispatcher: Dispatcher = createMockDispatcher({
+  query: async (qn: string) => ({
+    isSuccess: true,
+    data: answers[qn] ?? {
+      id: "c-1",
+      name: "Ada Lovelace",
+      status: changedStatus ?? "active",
+      company: "Analytical Engines",
+      email: "ada@example.com",
+      total: 12,
+      positionCount: 7,
     },
-  });
-  return (
-    <LocaleProvider resolver={resolver}>
-      <AppFeaturesProvider features={[schema]}>
-        <NavProvider value={nav}>
-          <DispatcherProvider dispatcher={dispatcher}>
-            <ScreenHeaderContext
-              value={
-                withHeader
-                  ? {
-                      setSpec: (spec) => calls.specs.push(spec),
-                      enableLargeTitle: () => {},
-                      setTitle: (title) => calls.titles.push(title),
-                    }
-                  : undefined
-              }
-            >
-              <OpenDetailSectionContext value={(target) => calls.sections.push(target)}>
-                <RowDetailContext value={(detail) => calls.rowDetails.push(detail)}>
-                  {node}
-                </RowDetailContext>
-              </OpenDetailSectionContext>
-            </ScreenHeaderContext>
-          </DispatcherProvider>
-        </NavProvider>
-      </AppFeaturesProvider>
-    </LocaleProvider>
+  }),
+});
+
+type RenderOptions = {
+  readonly entityId?: string;
+  readonly sectionId?: string;
+  /** `false` is a sheet: no navigation header at all. */
+  readonly header?: false;
+  /** The bare header of most tests has no place for buttons that stay in the bar. */
+  readonly extraButtons?: true;
+  readonly resolver?: ReturnType<typeof createStaticLocaleResolver>;
+  readonly theme?: NativeTheme;
+  readonly nativePrimitives?: true;
+  readonly sections?: Record<string, (props: ExtensionSectionProps) => ReactNode>;
+  readonly onReturn?: ReturnType<typeof returnSubscriptionOf>;
+};
+
+function show(screenDef: ProjectionDetailScreenDefinition, options: RenderOptions = {}) {
+  const calls = {
+    titles: [] as string[],
+    navigations: [] as unknown[],
+    sections: [] as unknown[],
+    specs: [] as HeaderSpec[],
+    rowDetails: [] as unknown[],
+    bars: [] as (readonly HeaderButtonSpec[])[],
+  };
+  let node: ReactNode = (
+    <NativeProjectionDetail
+      schema={schema}
+      screen={screenDef}
+      entityId={options.entityId ?? "c-1"}
+      sectionId={options.sectionId}
+    />
   );
+  if (options.sections) {
+    node = <ExtensionSectionsProvider value={options.sections}>{node}</ExtensionSectionsProvider>;
+  }
+  if (options.onReturn) {
+    node = <ScreenReturnContext value={options.onReturn}>{node}</ScreenReturnContext>;
+  }
+  const headerControl = {
+    setSpec: (spec: HeaderSpec) => void calls.specs.push(spec),
+    enableLargeTitle: () => {},
+    setTitle: (title: string) => void calls.titles.push(title),
+    setExtraButtons: options.extraButtons
+      ? (buttons: readonly HeaderButtonSpec[]) => void calls.bars.push(buttons)
+      : undefined,
+  };
+  render(
+    <LocaleProvider resolver={options.resolver ?? createStaticLocaleResolver()}>
+      {withNative(
+        <OpenDetailSectionContext value={(target) => calls.sections.push(target)}>
+          <RowDetailContext value={(detail) => calls.rowDetails.push(detail)}>
+            {node}
+          </RowDetailContext>
+        </OpenDetailSectionContext>,
+        {
+          appFeatures: [schema],
+          nav: { navigate: (target) => void calls.navigations.push(target) },
+          dispatcher,
+          header: options.header === false ? undefined : headerControl,
+          theme: options.theme,
+          nativePrimitives: options.nativePrimitives,
+        },
+      )}
+    </LocaleProvider>,
+  );
+  return calls;
 }
+
+const found = (testId: string) => waitFor(() => screen.getByTestId(testId));
+const textOf = (testId: string) => screen.getByTestId(testId).textContent;
+const absent = (testId: string) => expect(screen.queryByTestId(testId)).toBeNull();
+
+function expectFollows(first: HTMLElement, later: HTMLElement): void {
+  expect(first.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
+const firstEmailField = () =>
+  screen.getAllByTestId("projection-detail-field-email")[0] as HTMLElement;
+
+const toAccount = [expect.objectContaining({ screenId: "account-detail", entityId: "c-1" })];
+
+const brand: NativeTheme = { ...COLORS, brandLook: true };
 
 describe("NativeProjectionDetail", () => {
   test("a subtitle part with a target opens it, the others stay text", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    const linked: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      header: {
-        title: "name",
-        subtitle: [
-          { field: "email" },
-          {
-            field: "company",
-            prefix: "Company",
-            navigate: { screen: "account-detail", entityId: "id" },
-          },
-        ],
-      },
-    };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={linked} entityId="c-1" />,
-      ),
-    );
+    const calls = show(linkedSubtitleScreen);
 
-    const subtitle = await waitFor(() => screen.getByTestId("projection-detail-subtitle"));
+    const subtitle = await found("projection-detail-subtitle");
     expect(subtitle.textContent).toBe("ada@example.com · Company Analytical Engines");
-    expect(screen.queryByTestId("projection-detail-subtitle-email")).toBeNull();
+    absent("projection-detail-subtitle-email");
     fireEvent.click(screen.getByTestId("projection-detail-subtitle-company"));
-    expect(calls.navigations).toEqual([
-      expect.objectContaining({ screenId: "account-detail", entityId: "c-1" }),
-    ]);
+    expect(calls.navigations).toEqual(toAccount);
   });
 
   test("shows the record as grouped rows under a large navigation title", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
-      ),
-    );
+    const calls = show(detailScreen);
 
     // The scroll view is there before the record is, so the system can tie the large title to it.
     screen.getByTestId("projection-detail");
-    await waitFor(() => screen.getByTestId("projection-detail-status"));
+    await found("projection-detail-status");
     expect(calls.titles).toContain("Ada Lovelace");
-    expect(screen.getByTestId("projection-detail-status").textContent).toBe("active");
-    expect(screen.getByTestId("projection-detail-subtitle").textContent).toBe("Analytical Engines");
-    expect(screen.getByTestId("projection-detail-metric-total").textContent).toContain("12");
-    expect(screen.getByTestId("projection-detail-field-email").textContent).toContain(
-      "ada@example.com",
-    );
-    expect(screen.getByTestId("projection-detail-field-email").textContent).toContain("Email");
+    expect(textOf("projection-detail-status")).toBe("active");
+    expect(textOf("projection-detail-subtitle")).toBe("Analytical Engines");
+    expect(textOf("projection-detail-metric-total")).toContain("12");
+    expect(textOf("projection-detail-field-email")).toContain("ada@example.com");
+    expect(textOf("projection-detail-field-email")).toContain("Email");
   });
 
   test("shows what changed while a sheet covered the page", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
     const listeners = new Map<string, () => void>();
-    const navigation = {
+    const onReturn = returnSubscriptionOf({
       addListener: (event: "focus" | "blur", listener: () => void) => {
         listeners.set(event, listener);
         return () => listeners.delete(event);
       },
-    };
-    const onReturn = returnSubscriptionOf(navigation);
-    render(
-      inNativeDetail(
-        calls,
-        <ScreenReturnContext value={onReturn}>
-          <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />
-        </ScreenReturnContext>,
-      ),
-    );
-    await waitFor(() => screen.getByTestId("projection-detail-status"));
+    });
+    show(detailScreen, { onReturn });
+    await found("projection-detail-status");
     listeners.get("blur")?.();
     changedStatus = "resolved";
     listeners.get("focus")?.();
-    await waitFor(() =>
-      expect(screen.getByTestId("projection-detail-status").textContent).toBe("resolved"),
-    );
+    await waitFor(() => expect(textOf("projection-detail-status")).toBe("resolved"));
   });
 
   test("a related list is one row with its count; tapping it opens the section page", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
-      ),
-    );
+    const calls = show(detailScreen);
 
-    const row = await waitFor(() => screen.getByTestId("projection-detail-section-positions"));
+    const row = await found("projection-detail-section-positions");
     await waitFor(() => expect(row.textContent).toContain("7"));
     expect(row.textContent).toContain("Positions");
     fireEvent.click(row);
@@ -526,15 +458,9 @@ describe("NativeProjectionDetail", () => {
   });
 
   test("a header action is a row and runs when pressed", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
-      ),
-    );
+    const calls = show(detailScreen);
 
-    const action = await waitFor(() => screen.getByTestId("row-detail-action-open-account"));
+    const action = await found("row-detail-action-open-account");
     expect(action.textContent).toContain("Open account");
     fireEvent.click(action);
 
@@ -542,72 +468,41 @@ describe("NativeProjectionDetail", () => {
   });
 
   test("in the brand look the primary and inline actions are buttons, the rest stay rows", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
     const branded: ProjectionDetailScreenDefinition = {
       ...detailScreen,
       primaryAction: "open-account",
       inlineActions: ["close"],
       actions: [
-        { kind: "navigate", id: "open-account", label: "Open account", screen: "account-detail" },
-        { kind: "navigate", id: "close", label: "Close", screen: "account-detail" },
-        { kind: "navigate", id: "other", label: "Other", screen: "account-detail" },
+        goTo("open-account", "Open account"),
+        goTo("close", "Close"),
+        goTo("other", "Other"),
       ],
     };
-    render(
-      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
-        <PrimitivesProvider value={createNativePrimitives()}>
-          {inNativeDetail(
-            calls,
-            <NativeProjectionDetail schema={schema} screen={branded} entityId="c-1" />,
-          )}
-        </PrimitivesProvider>
-      </NativeThemeProvider>,
-    );
+    const calls = show(branded, { theme: brand, nativePrimitives: true });
 
-    const main = await waitFor(() => screen.getByTestId("projection-detail-main-actions"));
+    const main = await found("projection-detail-main-actions");
     expect(main.textContent).toBe("Open accountClose");
-    expect(screen.queryByTestId("row-detail-action-open-account")).toBeNull();
+    absent("row-detail-action-open-account");
     screen.getByTestId("row-detail-action-other");
     fireEvent.click(within(main).getByText("Close"));
     await waitFor(() => expect(calls.navigations.length).toBe(1));
   });
 
   test("Edit sits in the navigation bar and is no longer a row", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
-      ),
-    );
+    const calls = show(detailScreen);
 
-    await waitFor(() => screen.getByTestId("projection-detail-status"));
+    await found("projection-detail-status");
     const button = calls.specs.at(-1)?.buttons?.[0];
     expect(button?.key).toBe("edit");
     expect(button?.label).toBeTruthy();
-    expect(screen.queryByTestId("row-detail-action-edit")).toBeNull();
-    expect(screen.getByTestId("row-detail-action-open-account").textContent).toContain(
-      "Open account",
-    );
+    absent("row-detail-action-edit");
+    expect(textOf("row-detail-action-open-account")).toContain("Open account");
     button?.onPress();
     await waitFor(() => expect(calls.navigations.length).toBe(1));
   });
 
   test("the related list page lists its rows", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      <PrimitivesProvider value={createNativePrimitives()}>
-        {inNativeDetail(
-          calls,
-          <NativeProjectionDetail
-            schema={schema}
-            screen={detailScreen}
-            entityId="c-1"
-            sectionId="positions"
-          />,
-        )}
-      </PrimitivesProvider>,
-    );
+    const calls = show(detailScreen, { sectionId: "positions", nativePrimitives: true });
 
     await waitFor(() => screen.getByText("Grundmiete"));
     // The create action moves into the navigation bar as the list's own screens do.
@@ -620,17 +515,10 @@ describe("NativeProjectionDetail", () => {
 
   test("an action of a field section sits under its fields and a danger action asks first", async () => {
     const alert = spyOn(Alert, "alert").mockImplementation(() => {});
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={privacyScreen} entityId="c-1" />,
-      ),
-    );
+    show(privacyScreen);
 
-    const action = await waitFor(() => screen.getByTestId("row-detail-action-delete-account"));
-    const field = screen.getByTestId("projection-detail-field-email");
-    expect(field.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const action = await found("row-detail-action-delete-account");
+    expectFollows(screen.getByTestId("projection-detail-field-email"), action);
     fireEvent.click(action);
     expect(alert).toHaveBeenCalledTimes(1);
     expect(alert.mock.calls[0]?.[1]).toBe("All data is gone for good");
@@ -638,72 +526,36 @@ describe("NativeProjectionDetail", () => {
   });
 
   test("header actions come after the related list rows", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
-      ),
-    );
+    show(detailScreen);
 
-    const action = await waitFor(() => screen.getByTestId("row-detail-action-open-account"));
-    const sectionRow = screen.getByTestId("projection-detail-section-positions");
-    expect(
-      sectionRow.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const action = await found("row-detail-action-open-account");
+    expectFollows(screen.getByTestId("projection-detail-section-positions"), action);
   });
 
   test("without a navigation header (a sheet) Edit stays a row", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={detailScreen} entityId="c-1" />,
-        false,
-      ),
-    );
+    const calls = show(detailScreen, { header: false });
 
-    fireEvent.click(await waitFor(() => screen.getByTestId("row-detail-action-edit")));
+    fireEvent.click(await found("row-detail-action-edit"));
     await waitFor(() => expect(calls.navigations.length).toBe(1));
   });
 
   test("a section page is addressed by the section, not its position, when an earlier list is hidden", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      <PrimitivesProvider value={createNativePrimitives()}>
-        {inNativeDetail(
-          calls,
-          <NativeProjectionDetail
-            schema={schema}
-            screen={phasedScreen}
-            entityId="c-1"
-            sectionId="contacts:query:task:list||||Tasks"
-          />,
-        )}
-      </PrimitivesProvider>,
-    );
+    const sectionId = "contacts:query:task:list||||Tasks";
+    show(phasedScreen, { sectionId, nativePrimitives: true });
 
     await waitFor(() => screen.getByText("Call back"));
   });
 
   describe("a related list without an id whose title is an i18n key", () => {
-    const germanResolver = {
+    const resolver = {
       ...createStaticLocaleResolver(),
       translate: (key: string) => (key === "contacts.tasks" ? "Aufgaben" : key),
     };
     const listKey = "contacts:query:task:list||||contacts.tasks";
 
     test("its row shows the count under the translated title", async () => {
-      const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-      render(
-        inNativeDetail(
-          calls,
-          <NativeProjectionDetail schema={schema} screen={translatedListScreen} entityId="c-1" />,
-          true,
-          germanResolver,
-        ),
-      );
-      const row = await waitFor(() => screen.getByTestId(`projection-detail-section-${listKey}`));
+      const calls = show(translatedListScreen, { resolver });
+      const row = await found(`projection-detail-section-${listKey}`);
       expect(row.textContent).toContain("Aufgaben");
       await waitFor(() => expect(row.textContent).toContain("1"));
       fireEvent.click(row);
@@ -718,130 +570,63 @@ describe("NativeProjectionDetail", () => {
     });
 
     test("its section page is found by the same key", async () => {
-      const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-      render(
-        <PrimitivesProvider value={createNativePrimitives()}>
-          {inNativeDetail(
-            calls,
-            <NativeProjectionDetail
-              schema={schema}
-              screen={translatedListScreen}
-              entityId="c-1"
-              sectionId={listKey}
-            />,
-            true,
-            germanResolver,
-          )}
-        </PrimitivesProvider>,
-      );
+      show(translatedListScreen, { sectionId: listKey, resolver, nativePrimitives: true });
       await waitFor(() => screen.getByText("Call back"));
     });
   });
 
   test("a section page whose list is gone says so instead of rendering nothing", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      <PrimitivesProvider value={createNativePrimitives()}>
-        {inNativeDetail(
-          calls,
-          <NativeProjectionDetail
-            schema={schema}
-            screen={phasedScreen}
-            entityId="c-1"
-            sectionId="contacts:query:draft:list||||Drafts"
-          />,
-        )}
-      </PrimitivesProvider>,
-    );
+    const sectionId = "contacts:query:draft:list||||Drafts";
+    show(phasedScreen, { sectionId, nativePrimitives: true });
 
-    await waitFor(() => screen.getByTestId("kumiko-screen-record-missing"));
+    await found("kumiko-screen-record-missing");
   });
 
   test("shows the screen description above and a section description under its group", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
-      ),
-    );
+    show(describedScreen);
 
-    const screenText = await waitFor(() => screen.getByTestId("projection-detail-description"));
+    const screenText = await found("projection-detail-description");
     expect(screenText.textContent).toBe("What we hold about you");
     const footnotes = screen.getAllByTestId("projection-detail-section-description");
     expect(footnotes).toHaveLength(1);
     expect(footnotes[0]?.textContent).toBe("Shown only to you");
-    const firstField = screen.getAllByTestId("projection-detail-field-email")[0] as HTMLElement;
-    expect(firstField.compareDocumentPosition(footnotes[0] as HTMLElement)).toBe(
+    expect(firstEmailField().compareDocumentPosition(footnotes[0] as HTMLElement)).toBe(
       Node.DOCUMENT_POSITION_PRECEDING,
     );
   });
 
   test("an explained section is one card: heading, text, rows, then full-width action buttons", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: QuietSection }}>
-          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
-        </ExtensionSectionsProvider>,
-      ),
-    );
+    show(sectionsScreen, { sections: { Stub: StubNotes, Quiet: QuietSection } });
 
-    const card = await waitFor(() => screen.getByTestId("projection-detail-card-Your data"));
+    const card = await found("projection-detail-card-Your data");
     expect(within(card).getByRole("heading").textContent).toBe("Your data");
     expect(screen.getAllByText("Your data")).toHaveLength(1);
     expect(screen.getAllByText("Shown only to you")).toHaveLength(1);
     const description = within(card).getByTestId("projection-detail-section-description");
     const row = within(card).getByTestId("projection-detail-field-email");
-    expect(
-      description.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    const button = within(card).getByTestId("render-edit-action-delete-account");
-    expect(row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expectFollows(description, row);
+    expectFollows(row, within(card).getByTestId("render-edit-action-delete-account"));
   });
 
   test("an explained section keeps the titles of its field groups", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    const groupedScreen: ProjectionDetailScreenDefinition = {
+    const groups = [{ title: "Reachable at", fields: ["email"] }];
+    show({
       ...describedScreen,
-      layout: {
-        sections: [
-          {
-            title: "Your data",
-            description: "Shown only to you",
-            groups: [{ title: "Reachable at", fields: ["email"] }],
-          },
-        ],
-      },
-    };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={groupedScreen} entityId="c-1" />,
-      ),
-    );
-    const card = await waitFor(() => screen.getByTestId("projection-detail-card-Your data"));
+      layout: { sections: [{ title: "Your data", description: "Shown only to you", groups }] },
+    });
+    const card = await found("projection-detail-card-Your data");
     const groupTitle = within(card).getByText("Reachable at");
     const row = within(card).getByTestId("projection-detail-field-email");
-    expect(groupTitle.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expectFollows(groupTitle, row);
     const titleBox = getComputedStyle(groupTitle);
     expect(titleBox.marginLeft).toBe(getComputedStyle(row).paddingLeft);
     expect(Number.parseFloat(titleBox.marginBottom)).toBeGreaterThanOrEqual(0);
   });
 
   test("an extension section gets the record and sits in a card; one that reports itself empty vanishes with its title", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: QuietSection }}>
-          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
-        </ExtensionSectionsProvider>,
-      ),
-    );
+    show(sectionsScreen, { sections: { Stub: StubNotes, Quiet: QuietSection } });
 
-    const card = await waitFor(() => screen.getByTestId("projection-detail-extension-Notes"));
+    const card = await found("projection-detail-extension-Notes");
     expect(within(card).getByRole("heading").textContent).toBe("Notes");
     expect(within(card).getByTestId("stub-notes").textContent).toBe("c-1|ada@example.com");
     await waitFor(() =>
@@ -851,17 +636,9 @@ describe("NativeProjectionDetail", () => {
   });
 
   test("an extension section that reported itself empty comes back when it reports content again", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
     reportQuietEmpty = undefined;
-    render(
-      inNativeDetail(
-        calls,
-        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: RevivingSection }}>
-          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
-        </ExtensionSectionsProvider>,
-      ),
-    );
-    await waitFor(() => screen.getByTestId("quiet-body"));
+    show(sectionsScreen, { sections: { Stub: StubNotes, Quiet: RevivingSection } });
+    await found("quiet-body");
     act(() => reportQuietEmpty?.(true));
     expect(isShown(screen.getByTestId("quiet-body"))).toBe(false);
     act(() => reportQuietEmpty?.(false));
@@ -870,37 +647,21 @@ describe("NativeProjectionDetail", () => {
   });
 
   test("a short read-only list stands on the page with its rows instead of behind a row", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <ExtensionSectionsProvider value={{ Stub: StubNotes, Quiet: QuietSection }}>
-          <NativeProjectionDetail schema={schema} screen={sectionsScreen} entityId="c-1" />
-        </ExtensionSectionsProvider>,
-      ),
-    );
+    show(sectionsScreen, { sections: { Stub: StubNotes, Quiet: QuietSection } });
 
     await waitFor(() => screen.getByText("Call back"));
-    expect(screen.queryByTestId("projection-detail-section-tasks")).toBeNull();
+    absent("projection-detail-section-tasks");
     expect(screen.getAllByText("Tasks").length).toBeGreaterThan(0);
   });
 
   test("a chart and a step list stand on the page with their heading, an empty step list is gone", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      <PrimitivesProvider value={createNativePrimitives()}>
-        {inNativeDetail(
-          calls,
-          <NativeProjectionDetail schema={schema} screen={usageScreen} entityId="c-1" />,
-        )}
-      </PrimitivesProvider>,
-    );
+    const calls = show(usageScreen, { nativePrimitives: true });
 
-    const chart = await waitFor(() => screen.getByTestId("chart-section"));
+    const chart = await found("chart-section");
     expect(chart.textContent).toContain("Usage");
     expect(chart.textContent).toContain("Per month");
     expect(within(chart).getByTestId("chart-plot").getAttribute("aria-label")).toContain("8");
-    expect(screen.getByTestId("step-list-section").textContent).toContain("Sign the contract");
+    expect(textOf("step-list-section")).toContain("Sign the contract");
     expect(screen.queryByText("No steps")).toBeNull();
     fireEvent.click(screen.getByText("Change size"));
     expect(calls.navigations).toHaveLength(1);
@@ -909,14 +670,8 @@ describe("NativeProjectionDetail", () => {
 
 describe("NativeProjectionDetail reference fields and metrics", () => {
   test("a reference shows the name, never the stored id, and an empty metric is left out", async () => {
-    const calls: Calls = { titles: [], navigations: [], sections: [], specs: [], rowDetails: [] };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={ownedScreen} entityId="o-1" />,
-      ),
-    );
-    const reference = await waitFor(() => screen.getByTestId("projection-detail-field-accountId"));
+    show(ownedScreen, { entityId: "o-1" });
+    const reference = await found("projection-detail-field-accountId");
     expect(reference.textContent).not.toContain("acc-7");
     await waitFor(() => expect(reference.textContent).toContain("Harbour Lofts"));
     // A record the lookup cannot find still says there is a value, without its id.
@@ -924,357 +679,151 @@ describe("NativeProjectionDetail reference fields and metrics", () => {
     await waitFor(() => expect(former.textContent).toContain("kumiko.reference.unknown"));
     expect(former.textContent).not.toContain("acc-gone");
     screen.getByTestId("projection-detail-metric-total");
-    expect(screen.queryByTestId("projection-detail-metric-unpaid")).toBeNull();
+    absent("projection-detail-metric-unpaid");
   });
 });
 
 describe("NativeProjectionDetail in the iPhone system look", () => {
-  const originalOs = Platform.OS;
-  afterEach(() => {
-    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-  });
-  const setPlatformOs = (os: "ios" | "android"): void => {
-    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
-  };
+  onPlatform("ios");
 
-  type Bar = { key: string; label: string; symbol: string; onPress: () => void };
-  function withBar(calls: Calls, bars: Bar[][], node: ReactNode): ReactElement {
-    return inNativeDetail(
-      calls,
-      <ScreenHeaderContext
-        value={{
-          setSpec: (spec) => calls.specs.push(spec),
-          enableLargeTitle: () => {},
-          setTitle: (title) => calls.titles.push(title),
-          setExtraButtons: (buttons) => bars.push([...buttons] as Bar[]),
-        }}
-      >
-        {node}
-      </ScreenHeaderContext>,
-    );
-  }
-  const newCalls = (): Calls => ({
-    titles: [],
-    navigations: [],
-    sections: [],
-    specs: [],
-    rowDetails: [],
-  });
+  const helpButton = (bars: (readonly HeaderButtonSpec[])[]) =>
+    bars.flat().find((button) => button.key === "help");
 
   test("the page description is help in the bar, not a paragraph; the group description is a footer after the fields", async () => {
-    setPlatformOs("ios");
-    const calls = newCalls();
-    const bars: Bar[][] = [];
-    render(
-      withBar(
-        calls,
-        bars,
-        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
-      ),
-    );
+    const calls = show(describedScreen, { extraButtons: true });
 
-    const footnote = await waitFor(() =>
-      screen.getByTestId("projection-detail-section-description"),
-    );
-    expect(screen.queryByTestId("projection-detail-description")).toBeNull();
-    const help = bars.flat().find((button) => button.key === "help");
-    expect(help?.symbol).toBe("questionmark.circle");
-    const firstField = screen.getAllByTestId("projection-detail-field-email")[0] as HTMLElement;
-    expect(
-      firstField.compareDocumentPosition(footnote) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const footnote = await found("projection-detail-section-description");
+    absent("projection-detail-description");
+    expect(helpButton(calls.bars)?.symbol).toBe("questionmark.circle");
+    expectFollows(firstEmailField(), footnote);
     expect(footnote.textContent).toBe("Shown only to you");
   });
 
   test("the help opens a sheet with the description", async () => {
-    setPlatformOs("ios");
-    const calls = newCalls();
-    const bars: Bar[][] = [];
-    render(
-      withBar(
-        calls,
-        bars,
-        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
-      ),
-    );
-    await waitFor(() => screen.getByTestId("projection-detail-section-description"));
-    expect(screen.queryByTestId("description-help-drawer")).toBeNull();
-    act(() =>
-      bars
-        .flat()
-        .find((button) => button.key === "help")
-        ?.onPress(),
-    );
-    const sheet = await waitFor(() => screen.getByTestId("description-help-drawer"));
+    const calls = show(describedScreen, { extraButtons: true });
+    await found("projection-detail-section-description");
+    absent("description-help-drawer");
+    act(() => helpButton(calls.bars)?.onPress());
+    const sheet = await found("description-help-drawer");
     expect(sheet.textContent).toContain("What we hold about you");
   });
 
   test("a subtitle part with a target is a navigation cell under the header, not a link in the line", async () => {
-    setPlatformOs("ios");
-    const calls = newCalls();
-    const linked: ProjectionDetailScreenDefinition = {
-      ...detailScreen,
-      header: {
-        title: "name",
-        subtitle: [
-          { field: "email" },
-          {
-            field: "company",
-            prefix: "Company",
-            navigate: { screen: "account-detail", entityId: "id" },
-          },
-        ],
-      },
-    };
-    render(
-      inNativeDetail(
-        calls,
-        <NativeProjectionDetail schema={schema} screen={linked} entityId="c-1" />,
-      ),
-    );
-    const cell = await waitFor(() => screen.getByTestId("projection-detail-subtitle-company"));
+    const calls = show(linkedSubtitleScreen);
+    const cell = await found("projection-detail-subtitle-company");
     expect(cell.textContent).toContain("Company");
     expect(cell.textContent).toContain("Analytical Engines");
-    expect(screen.getByTestId("projection-detail-subtitle").textContent).toBe("ada@example.com");
+    expect(textOf("projection-detail-subtitle")).toBe("ada@example.com");
     fireEvent.click(cell);
-    expect(calls.navigations).toEqual([
-      expect.objectContaining({ screenId: "account-detail", entityId: "c-1" }),
-    ]);
+    expect(calls.navigations).toEqual(toAccount);
   });
 
-  const recordScreen: ProjectionDetailScreenDefinition = {
-    id: "record-detail",
-    type: "projectionDetail",
-    query: "contacts:query:contact:detail",
-    idParam: "id",
-    header: { title: "name", status: "status", subtitle: "company" },
-    layout: {
-      sections: [
-        {
-          title: "Master data",
-          description: "What we hold",
-          groups: [
-            { title: "Contact", fields: ["email", "company", "status", "fax"] },
-            { title: "Assignment", fields: ["total"] },
-          ],
-        },
-      ],
-    },
-    fieldLabels: {
-      email: "Email",
-      company: "Company",
-      status: "Status",
-      fax: "Fax",
-      total: "Total",
-    },
-  };
-
-  function renderRecord(theme?: typeof COLORS): void {
-    const node = <NativeProjectionDetail schema={schema} screen={recordScreen} entityId="c-1" />;
-    render(
-      inNativeDetail(
-        newCalls(),
-        theme === undefined ? (
-          node
-        ) : (
-          <NativeThemeProvider theme={theme}>{node}</NativeThemeProvider>
-        ),
-      ),
-    );
-  }
-
   test("a record leaves out empty fields and what the header says, and gives every titled block its own group", async () => {
-    setPlatformOs("ios");
-    renderRecord();
-    await waitFor(() => screen.getByTestId("projection-detail-field-email"));
-    expect(screen.queryByTestId("projection-detail-field-fax")).toBeNull();
-    expect(screen.queryByTestId("projection-detail-field-company")).toBeNull();
-    expect(screen.queryByTestId("projection-detail-field-status")).toBeNull();
-    expect(screen.queryByTestId("projection-detail-card-Master data")).toBeNull();
+    show(recordScreen);
+    await found("projection-detail-field-email");
+    absent("projection-detail-field-fax");
+    absent("projection-detail-field-company");
+    absent("projection-detail-field-status");
+    absent("projection-detail-card-Master data");
     screen.getByText("Contact");
     screen.getByText("Assignment");
     screen.getByTestId("projection-detail-field-total");
     screen.getByText("What we hold");
   });
 
+  const mailField = { field: "email", format: "email" } as const;
+
   test("an email the header only repeats as text keeps its row with the mail link, plain text does not", async () => {
-    setPlatformOs("ios");
-    const repeated: ProjectionDetailScreenDefinition = {
+    show({
       ...recordScreen,
       header: { title: "name", subtitle: [{ field: "email" }, { field: "company" }] },
-      layout: {
-        sections: [{ title: "Contact", fields: [{ field: "email", format: "email" }, "company"] }],
-      },
-    };
-    render(
-      inNativeDetail(
-        newCalls(),
-        <NativeProjectionDetail schema={schema} screen={repeated} entityId="c-1" />,
-      ),
-    );
-    const row = await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+      layout: { sections: [{ title: "Contact", fields: [mailField, "company"] }] },
+    });
+    const row = await found("projection-detail-field-email");
     expect(row.getAttribute("role")).toBe("link");
     expect(row.textContent).toContain("ada@example.com");
-    expect(screen.queryByTestId("projection-detail-field-company")).toBeNull();
+    absent("projection-detail-field-company");
   });
 
   test("an email whose header part opens a screen keeps its row with the mail link", async () => {
-    setPlatformOs("ios");
-    const linkedEmail: ProjectionDetailScreenDefinition = {
+    const navigate = { screen: "account-detail", entityId: "id" };
+    show({
       ...recordScreen,
-      header: {
-        title: "name",
-        subtitle: [{ field: "email", navigate: { screen: "account-detail", entityId: "id" } }],
-      },
-      layout: { sections: [{ title: "Contact", fields: [{ field: "email", format: "email" }] }] },
-    };
-    render(
-      inNativeDetail(
-        newCalls(),
-        <NativeProjectionDetail schema={schema} screen={linkedEmail} entityId="c-1" />,
-      ),
-    );
-    const row = await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+      header: { title: "name", subtitle: [{ field: "email", navigate }] },
+      layout: { sections: [{ title: "Contact", fields: [mailField] }] },
+    });
+    const row = await found("projection-detail-field-email");
     expect(row.getAttribute("role")).toBe("link");
     screen.getByTestId("projection-detail-subtitle-email");
   });
 
   test("a reference row goes only when its header part really is a link for this role", async () => {
-    setPlatformOs("ios");
+    const companyRef = { field: "company", refEntity: "account", refLabelField: "name" };
     const referencing = (target: string): ProjectionDetailScreenDefinition => ({
       ...recordScreen,
       header: {
         title: "name",
         subtitle: [{ field: "company", navigate: { screen: target, entityId: "id" } }],
       },
-      layout: {
-        sections: [
-          {
-            title: "Contact",
-            fields: ["email", { field: "company", refEntity: "account", refLabelField: "name" }],
-          },
-        ],
-      },
+      layout: { sections: [{ title: "Contact", fields: ["email", companyRef] }] },
     });
-    const show = (target: string): void => {
-      render(
-        inNativeDetail(
-          newCalls(),
-          <NativeProjectionDetail schema={schema} screen={referencing(target)} entityId="c-1" />,
-        ),
-      );
-    };
 
-    show("restricted-detail");
-    await waitFor(() => screen.getByTestId("projection-detail-field-company"));
+    show(referencing("restricted-detail"));
+    await found("projection-detail-field-company");
     cleanup();
 
-    show("account-detail");
-    await waitFor(() => screen.getByTestId("projection-detail-field-email"));
+    show(referencing("account-detail"));
+    await found("projection-detail-field-email");
     screen.getByTestId("projection-detail-subtitle-company");
-    expect(screen.queryByTestId("projection-detail-field-company")).toBeNull();
+    absent("projection-detail-field-company");
   });
 
   test("a field a metric tile already shows is left out, and its group goes with it", async () => {
-    setPlatformOs("ios");
-    const withMetric: ProjectionDetailScreenDefinition = {
-      ...recordScreen,
-      metrics: [{ field: "total", label: "Total" }],
-    };
-    render(
-      inNativeDetail(
-        newCalls(),
-        <NativeProjectionDetail schema={schema} screen={withMetric} entityId="c-1" />,
-      ),
-    );
-    await waitFor(() => screen.getByTestId("projection-detail-field-email"));
-    expect(screen.queryByTestId("projection-detail-field-total")).toBeNull();
+    show({ ...recordScreen, metrics: [{ field: "total", label: "Total" }] });
+    await found("projection-detail-field-email");
+    absent("projection-detail-field-total");
     expect(screen.queryByText("Assignment")).toBeNull();
     screen.getByTestId("projection-detail-metric-total");
   });
 
   test("a field whose metric tile is hidden on the phone stays in its section", async () => {
-    setPlatformOs("ios");
-    const hiddenTile: ProjectionDetailScreenDefinition = {
-      ...recordScreen,
-      metrics: [{ field: "total", label: "Total", hideOnNarrow: true }],
-    };
-    render(
-      inNativeDetail(
-        newCalls(),
-        <NativeProjectionDetail schema={schema} screen={hiddenTile} entityId="c-1" />,
-      ),
-    );
-    await waitFor(() => screen.getByTestId("projection-detail-field-total"));
-    expect(screen.queryByTestId("projection-detail-metric-total")).toBeNull();
+    show({ ...recordScreen, metrics: [{ field: "total", label: "Total", hideOnNarrow: true }] });
+    await found("projection-detail-field-total");
+    absent("projection-detail-metric-total");
   });
 
   test("a visible section whose fields are all empty keeps its title above its actions", async () => {
-    setPlatformOs("ios");
-    render(
-      inNativeDetail(
-        newCalls(),
-        <NativeProjectionDetail schema={schema} screen={privacyEmptyScreen} entityId="c-1" />,
-      ),
-    );
-    await waitFor(() => screen.getByTestId("row-detail-action-delete-account"));
-    expect(screen.queryByTestId("projection-detail-field-email")).toBeNull();
+    show(privacyEmptyScreen);
+    await found("row-detail-action-delete-account");
+    absent("projection-detail-field-email");
     screen.getByText("Your data");
   });
 
   test("the status is a grey line without a coloured badge or dot for a settled state", async () => {
-    setPlatformOs("ios");
-    renderRecord();
-    const status = await waitFor(() => screen.getByTestId("projection-detail-status"));
+    show(recordScreen);
+    const status = await found("projection-detail-status");
     expect(status.textContent).toBe("active");
-    expect(screen.queryByTestId("projection-detail-status-dot")).toBeNull();
+    absent("projection-detail-status-dot");
   });
 
-  test("the brand look keeps the card, the empty field and the duplicate", async () => {
-    setPlatformOs("ios");
-    renderRecord({ ...COLORS, brandLook: true });
-    await waitFor(() => screen.getByTestId("projection-detail-card-Master data"));
+  test.each<[string, "ios" | "android", NativeTheme | undefined]>([
+    ["the brand look", "ios", brand],
+    ["Android", "android", undefined],
+  ])("%s keeps the card, the empty field and the duplicate", async (_name, os, theme) => {
+    setPlatform(os);
+    show(recordScreen, { theme });
+    await found("projection-detail-card-Master data");
     screen.getByTestId("projection-detail-field-fax");
     screen.getByTestId("projection-detail-field-company");
   });
 
-  test("Android keeps the card, the empty field and the duplicate", async () => {
-    setPlatformOs("android");
-    renderRecord();
-    await waitFor(() => screen.getByTestId("projection-detail-card-Master data"));
-    screen.getByTestId("projection-detail-field-fax");
-    screen.getByTestId("projection-detail-field-company");
-  });
-
-  test("the brand look keeps the description paragraph", async () => {
-    setPlatformOs("ios");
-    const calls = newCalls();
-    const bars: Bar[][] = [];
-    render(
-      <NativeThemeProvider theme={{ ...COLORS, brandLook: true }}>
-        {withBar(
-          calls,
-          bars,
-          <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
-        )}
-      </NativeThemeProvider>,
-    );
-    await waitFor(() => screen.getByTestId("projection-detail-description"));
-    expect(bars.flat().find((button) => button.key === "help")).toBeUndefined();
-  });
-
-  test("Android keeps the description paragraph", async () => {
-    setPlatformOs("android");
-    const calls = newCalls();
-    const bars: Bar[][] = [];
-    render(
-      withBar(
-        calls,
-        bars,
-        <NativeProjectionDetail schema={schema} screen={describedScreen} entityId="c-1" />,
-      ),
-    );
-    await waitFor(() => screen.getByTestId("projection-detail-description"));
-    expect(bars.flat().find((button) => button.key === "help")).toBeUndefined();
+  test.each<[string, "ios" | "android", NativeTheme | undefined]>([
+    ["the brand look", "ios", brand],
+    ["Android", "android", undefined],
+  ])("%s keeps the description paragraph", async (_name, os, theme) => {
+    setPlatform(os);
+    const calls = show(describedScreen, { theme, extraButtons: true });
+    await found("projection-detail-description");
+    expect(helpButton(calls.bars)).toBeUndefined();
   });
 });
