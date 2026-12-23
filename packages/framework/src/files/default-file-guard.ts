@@ -1,5 +1,5 @@
 import { isAnonymousSessionUser, SYSTEM_USER_ID } from "../engine/system-user.ts";
-import type { FileAccessGuard } from "./file-routes.ts";
+import type { FileAccessGuard } from "./file-route-contract.ts";
 import type { RecordReadCheck } from "./record-read-check.ts";
 
 export const DEFAULT_PRIVILEGED_ROLES = ["TenantAdmin", "Admin", "SystemAdmin"] as const;

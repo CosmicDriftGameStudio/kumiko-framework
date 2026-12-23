@@ -1,9 +1,3 @@
-import { requestContext } from "@cosmicdrift/kumiko-framework/api";
-import {
-  configuredPiiSubjectKms,
-  decryptPiiValueForSubject,
-  type KmsContext,
-} from "@cosmicdrift/kumiko-framework/crypto";
 import type { DbConnection, TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type {
   ConfigCascade,
@@ -18,8 +12,10 @@ import type {
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
-import { assertUnreachable, parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
+import { assertUnreachable } from "@cosmicdrift/kumiko-framework/utils";
+import type { AppConfigOverrides } from "./app-overrides.ts";
 import { selectConfigRowsForKeys, selectConfigRowsForScope } from "./db/queries/resolver.ts";
+import { decryptStoredValue, deserializeValue } from "./stored-value.ts";
 
 type ConfigRow = {
   id: string;
@@ -29,33 +25,33 @@ type ConfigRow = {
   userId: string | null;
 };
 
-// Re-export so existing call sites that imported ConfigResolver from
-// "../resolver" keep compiling — the shape now lives in the framework.
 export type { ConfigResolver };
 
-export function deserializeValue(
-  raw: string | null,
-  type: ConfigKeyDefinition["type"],
-): string | number | boolean | undefined {
-  if (raw === null || raw === undefined) return undefined;
-  const parsed = parseJsonOrThrow<unknown>(raw, `config value (type=${type})`);
-  switch (type) {
-    case "number": {
-      const n = typeof parsed === "number" ? parsed : Number(parsed);
-      if (!Number.isFinite(n)) {
-        throw new Error(`config value (type=number): "${raw}" does not deserialize to a number.`);
-      }
-      return n;
-    }
-    case "boolean":
-      return typeof parsed === "boolean" ? parsed : parsed === "true";
-    case "text":
-    case "select":
-      return String(parsed);
-    default:
-      assertUnreachable(type, "config key type");
-  }
-}
+export type ConfigResolverOptions = {
+  // Envelope cipher for `encrypted: true` keys. run{Prod,Dev}App wire it
+  // automatically from the secrets master key — apps only pass their own
+  // to override (tests, custom providers).
+  cipher?: EnvelopeCipher;
+  appOverrides?: AppConfigOverrides;
+};
+
+type KeyRead = {
+  readonly qualifiedKey: string;
+  readonly keyDef: ConfigKeyDefinition;
+  readonly tenantId: TenantId;
+  readonly userId: string;
+  readonly db: DbConnection | TenantDb;
+  readonly secretsReader: ConfigSecretsReader | undefined;
+};
+
+type StoredHit = { readonly value: string | number | boolean | undefined } | undefined;
+
+type CascadeLookup = {
+  tenantId: string;
+  userId: string | null;
+  source: ConfigValueSource;
+  label: string;
+};
 
 // Stored text of a key that is no longer registered (renamed or moved): the tenant row,
 // else the system row. Registered keys go through the resolver; this only serves a
@@ -67,95 +63,45 @@ export async function readStoredTextOfFormerKey(
   userId: string,
 ): Promise<string | undefined> {
   const rows = await selectConfigRowsForKeys(db, [key], SYSTEM_TENANT_ID, tenantId, userId);
-  const row =
-    rows.find((r) => r.tenantId === tenantId && r.userId === null && r.value !== null) ??
-    rows.find((r) => r.tenantId === SYSTEM_TENANT_ID && r.userId === null && r.value !== null);
+  const storedRowOf = (owner: string) =>
+    rows.find((r) => r.tenantId === owner && r.userId === null && r.value !== null);
+  const row = storedRowOf(tenantId) ?? storedRowOf(SYSTEM_TENANT_ID);
   const value = row ? deserializeValue(row.value, "text") : undefined;
   return typeof value === "string" ? value : undefined;
 }
 
-// App-Boot overrides: deploy-time defaults that sit between the
-// tenant/system rows and the feature-declared `default`. Use-case: the
-// framework ships a default of 10 MB for maxUploadSizeMB, but this
-// particular deploy is a photo-app that wants 200 MB — no DB-seed needed,
-// just a single Map at boot.
-//
-// Keys are the fully-qualified names (e.g. "files:config:max-upload-size-mb").
-// Values are the raw primitive — serialization happens as part of the
-// cascade so the boot-code doesn't need to know about JSON encoding.
-//
-// Validation at construction time (buildServer-path): unknown keys,
-// type-mismatches, and bounds violations throw synchronously. See
-// validateAppOverrides below.
-export type AppConfigOverrides = ReadonlyMap<string, string | number | boolean>;
-
-export type ConfigResolverOptions = {
-  // Envelope cipher for `encrypted: true` keys. run{Prod,Dev}App wire it
-  // automatically from the secrets master key — apps only pass their own
-  // to override (tests, custom providers).
-  cipher?: EnvelopeCipher;
-  appOverrides?: AppConfigOverrides;
-};
-
-// Decrypt gate for encrypted keys: an encrypted row without a cipher MUST
-// throw — passing the ciphertext through as the "value" (the pre-envelope
-// behavior) silently feeds base64 garbage to whatever consumes the key
-// (e.g. an SMTP password) and is a debugging nightmare.
-async function decryptEncrypted(
-  cipher: EnvelopeCipher | undefined,
-  raw: string,
-  qualifiedKey: string,
-): Promise<string> {
-  if (!cipher) {
-    throw new InternalError({
-      message:
-        `[config] key "${qualifiedKey}" is encrypted but no cipher is wired — the boot must ` +
-        `provide a master key (KUMIKO_SECRETS_MASTER_KEY_V<n>) or pass ConfigResolverOptions.cipher.`,
-      i18nKey: "config.errors.cipher_missing",
-    });
+// Most specific rung first.
+function cascadeLookupsForScope(
+  scope: ConfigKeyDefinition["scope"],
+  tenantId: string,
+  userId: string,
+): CascadeLookup[] {
+  const system: CascadeLookup = {
+    tenantId: SYSTEM_TENANT_ID,
+    userId: null,
+    source: "system-row",
+    label: "System",
+  };
+  const tenant: CascadeLookup = { tenantId, userId: null, source: "tenant-row", label: "Tenant" };
+  switch (scope) {
+    case "user":
+      return [{ tenantId, userId, source: "user-row", label: "User" }, tenant, system];
+    case "tenant":
+      return [tenant, system];
+    case "system":
+      return [system];
+    default:
+      assertUnreachable(scope, "config scope");
   }
-  return cipher.decrypt(raw);
 }
 
-// Decrypt gate for piiEncrypted keys, mirroring decryptEncrypted above.
-// The subject lives inside the ciphertext (kumiko-pii:v1:<subject>:...),
-// so unlike the write side, no scope/subject resolution is needed here —
-// same call works for a user-row or a tenant-row value.
-async function decryptPiiEncrypted(raw: string, qualifiedKey: string): Promise<string> {
-  const kms = configuredPiiSubjectKms();
-  if (!kms) {
-    throw new InternalError({
-      message:
-        `[config] key "${qualifiedKey}" is piiEncrypted but no PII subject-KMS is wired — the ` +
-        `boot must configure one via runProdApp({ kms }) / configurePiiSubjectKms(adapter).`,
-      i18nKey: "config.errors.cipher_missing",
-    });
-  }
-  const kmsCtx: KmsContext = { requestId: requestContext.get()?.requestId ?? "config:resolver" };
-  return decryptPiiValueForSubject(kms, raw, kmsCtx, qualifiedKey);
-}
-
-// Plaintext form of a stored config_values.value for every read path (resolver,
-// bootstrap idempotency check).
-export async function decryptStoredValue(
-  raw: string,
-  keyDef: ConfigKeyDefinition,
-  cipher: EnvelopeCipher | undefined,
-  qualifiedKey: string,
-): Promise<string> {
-  if (keyDef.encrypted) return decryptEncrypted(cipher, raw, qualifiedKey);
-  if (keyDef.piiEncrypted) return decryptPiiEncrypted(raw, qualifiedKey);
-  return raw;
-}
-
-// backing="secrets" keys store their value in the secrets store (flat per
-// (tenant,key) at SYSTEM_TENANT_ID), not in config_values. Both read paths
-// (getWithSource + buildCascade) route the system rung here. Missing reader =
-// the app never wired extraContext.secrets → fail loud, never silently miss.
-async function readBackingSecret(
-  secretsReader: ConfigSecretsReader | undefined,
-  qualifiedKey: string,
-): Promise<string | undefined> {
+// backing="secrets" keys live in the secrets store (flat per (tenant,key) at SYSTEM_TENANT_ID),
+// not in config_values. The secret is the same JSON form a row would hold, already plaintext.
+async function readBackingSecret({
+  keyDef,
+  qualifiedKey,
+  secretsReader,
+}: KeyRead): Promise<StoredHit> {
   if (!secretsReader) {
     throw new InternalError({
       message:
@@ -164,207 +110,121 @@ async function readBackingSecret(
         `store is reachable at request time.`,
     });
   }
-  const secret = await secretsReader.get(SYSTEM_TENANT_ID, qualifiedKey);
-  return secret?.reveal();
+  const secret = (await secretsReader.get(SYSTEM_TENANT_ID, qualifiedKey))?.reveal();
+  return secret === undefined ? undefined : { value: deserializeValue(secret, keyDef.type) };
 }
 
-type CascadeLookup = {
-  tenantId: string;
-  userId: string | null;
-  source: ConfigValueSource;
-  label: string;
-};
-
-// user: userId+tenantId → tenantId → SYSTEM_TENANT_ID; tenant: tenantId → SYSTEM_TENANT_ID;
-// system: SYSTEM_TENANT_ID only.
-function cascadeLookupsForScope(
-  scope: ConfigKeyDefinition["scope"],
-  tenantId: string,
-  userId: string,
-): CascadeLookup[] {
-  const lookups: CascadeLookup[] = [];
-  switch (scope) {
-    case "user":
-      lookups.push({ tenantId, userId, source: "user-row", label: "User" });
-      lookups.push({ tenantId, userId: null, source: "tenant-row", label: "Tenant" });
-      lookups.push({
-        tenantId: SYSTEM_TENANT_ID,
-        userId: null,
-        source: "system-row",
-        label: "System",
-      });
-      break;
-    case "tenant":
-      lookups.push({ tenantId, userId: null, source: "tenant-row", label: "Tenant" });
-      lookups.push({
-        tenantId: SYSTEM_TENANT_ID,
-        userId: null,
-        source: "system-row",
-        label: "System",
-      });
-      break;
-    case "system":
-      lookups.push({
-        tenantId: SYSTEM_TENANT_ID,
-        userId: null,
-        source: "system-row",
-        label: "System",
-      });
-      break;
-    default:
-      assertUnreachable(scope, "config scope");
-  }
-  return lookups;
-}
-
-function findPreloadedRow(
+async function readRowValue(
+  { keyDef, qualifiedKey }: KeyRead,
   rows: readonly ConfigRow[],
-  tenantId: string,
-  userId: string | null,
-): ConfigRow | null {
-  return rows.find((r) => r.tenantId === tenantId && (r.userId ?? null) === userId) ?? null;
+  lookup: CascadeLookup,
+  cipher: EnvelopeCipher | undefined,
+): Promise<StoredHit> {
+  const row = rows.find(
+    (r) => r.tenantId === lookup.tenantId && (r.userId ?? null) === lookup.userId,
+  );
+  if (row?.value === null || row?.value === undefined) return undefined;
+  const raw = await decryptStoredValue(row.value, keyDef, cipher, qualifiedKey);
+  return { value: deserializeValue(raw, keyDef.type) };
 }
 
-// Shared cascade-builder: callers hand in a lookup over pre-loaded rows.
-async function buildCascade(
-  qualifiedKey: string,
-  keyDef: ConfigKeyDefinition,
-  tenantId: string,
-  userId: string,
-  db: DbConnection | TenantDb,
-  fetchRow: (
-    tenantId: string,
-    userId: string | null,
-  ) => Promise<ConfigRow | null> | ConfigRow | null,
-  appOverrides: AppConfigOverrides | undefined,
+// The winning stored value only: stops at the first hit, so lower rungs are never decrypted.
+async function readWinningStoredValue(
+  key: KeyRead,
   cipher: EnvelopeCipher | undefined,
-  secretsReader: ConfigSecretsReader | undefined,
-): Promise<ConfigCascade> {
+): Promise<ConfigValueWithSource | undefined> {
+  const { keyDef, qualifiedKey, tenantId, userId, db } = key;
+  if (keyDef.backing === "secrets") {
+    const secret = await readBackingSecret(key);
+    return secret && { value: secret.value, source: "system-row" };
+  }
   const lookups = cascadeLookupsForScope(keyDef.scope, tenantId, userId);
-
-  const levels: ConfigCascadeLevel[] = [];
-  let activeIndex = -1;
-
+  const rows = await selectConfigRowsForKeys(
+    db,
+    [qualifiedKey],
+    SYSTEM_TENANT_ID,
+    tenantId,
+    userId,
+  );
   for (const lookup of lookups) {
-    // backing="secrets" is system-only (boot-guard), so the single system-row
-    // rung reads from the secrets store instead of config_values. The secret
-    // value is the same JSON-serialized form a config row would hold (set.write
-    // serializes before handing it to secrets), so deserializeValue applies;
-    // no config-level decrypt — the secrets envelope already returned plaintext.
-    if (keyDef.backing === "secrets" && lookup.source === "system-row") {
-      const secret = await readBackingSecret(secretsReader, qualifiedKey);
-      if (secret !== undefined) {
-        if (activeIndex === -1) activeIndex = levels.length;
-        levels.push({
-          label: lookup.label,
-          value: deserializeValue(secret, keyDef.type),
-          source: lookup.source,
-          isActive: false,
-          hasValue: true,
-        });
-      } else {
-        levels.push({
-          label: lookup.label,
-          value: undefined,
-          source: lookup.source,
-          isActive: false,
-          hasValue: false,
-        });
-      }
-      continue;
-    }
-
-    const row = await fetchRow(lookup.tenantId, lookup.userId);
-    if (row?.value !== null && row?.value !== undefined) {
-      const raw = await decryptStoredValue(row.value, keyDef, cipher, qualifiedKey);
-      if (activeIndex === -1) activeIndex = levels.length;
-      levels.push({
-        label: lookup.label,
-        value: deserializeValue(raw, keyDef.type),
-        source: lookup.source,
-        isActive: false,
-        hasValue: true,
-      });
-    } else {
-      levels.push({
-        label: lookup.label,
-        value: undefined,
-        source: lookup.source,
-        isActive: false,
-        hasValue: false,
-      });
-    }
+    const hit = await readRowValue(key, rows, lookup, cipher);
+    if (hit) return { value: hit.value, source: lookup.source };
   }
+  return undefined;
+}
 
-  const overrideValue = appOverrides?.get(qualifiedKey);
-  const hasOverride = overrideValue !== undefined;
-  if (activeIndex === -1 && hasOverride) activeIndex = levels.length;
-  levels.push({
-    label: "App-Override",
-    value: overrideValue,
-    source: "app-override",
-    isActive: false,
-    hasValue: hasOverride,
-  });
-
+// Precedence below the stored values: app override, computed, declared default.
+async function resolveUnstoredValue(
+  { keyDef, qualifiedKey, tenantId, userId, db }: KeyRead,
+  appOverrides: AppConfigOverrides | undefined,
+): Promise<ConfigValueWithSource> {
+  if (appOverrides?.has(qualifiedKey)) {
+    return { value: appOverrides.get(qualifiedKey), source: "app-override" };
+  }
   if (keyDef.computed) {
-    const value = await keyDef.computed({ tenantId, userId, db });
-    if (activeIndex === -1) activeIndex = levels.length;
-    levels.push({
-      label: "Computed",
-      value,
-      source: "computed",
-      isActive: false,
-      hasValue: true,
-    });
-  } else {
-    levels.push({
-      label: "Computed",
-      value: undefined,
-      source: "computed",
-      isActive: false,
-      hasValue: false,
-    });
+    return { value: await keyDef.computed({ tenantId, userId, db }), source: "computed" };
+  }
+  if (keyDef.default !== undefined) return { value: keyDef.default, source: "default" };
+  return { value: undefined, source: "missing" };
+}
+
+// The first rung with a value wins; with none, the trailing "missing" rung is the active one.
+function cascadeOf(rungs: readonly Omit<ConfigCascadeLevel, "isActive">[]): ConfigCascade {
+  const firstWithValue = rungs.findIndex((rung) => rung.hasValue);
+  const activeIndex = firstWithValue === -1 ? rungs.length - 1 : firstWithValue;
+  const levels = rungs.map((rung, index) => ({ ...rung, isActive: index === activeIndex }));
+  const active = levels[activeIndex];
+  return { value: active?.value, source: active?.source ?? "missing", levels };
+}
+
+// Every rung with its own value, unlike the two readers above: all rows are decrypted and
+// computed always runs.
+async function buildCascade(
+  key: KeyRead,
+  rows: readonly ConfigRow[],
+  { cipher, appOverrides }: ConfigResolverOptions,
+): Promise<ConfigCascade> {
+  const { keyDef, qualifiedKey, tenantId, userId, db } = key;
+  const rungs: Omit<ConfigCascadeLevel, "isActive">[] = [];
+  for (const lookup of cascadeLookupsForScope(keyDef.scope, tenantId, userId)) {
+    const hit =
+      keyDef.backing === "secrets" && lookup.source === "system-row"
+        ? await readBackingSecret(key)
+        : await readRowValue(key, rows, lookup, cipher);
+    const { label, source } = lookup;
+    rungs.push({ label, source, value: hit?.value, hasValue: hit !== undefined });
   }
 
-  if (keyDef.default !== undefined) {
-    if (activeIndex === -1) activeIndex = levels.length;
-    levels.push({
+  const override = appOverrides?.get(qualifiedKey);
+  const computed = keyDef.computed ? await keyDef.computed({ tenantId, userId, db }) : undefined;
+  const hasDefault = keyDef.default !== undefined;
+  return cascadeOf([
+    ...rungs,
+    {
+      label: "App-Override",
+      source: "app-override",
+      value: override,
+      hasValue: override !== undefined,
+    },
+    {
+      label: "Computed",
+      source: "computed",
+      value: computed,
+      hasValue: keyDef.computed !== undefined,
+    },
+    {
       label: "Default",
+      source: hasDefault ? "default" : "missing",
       value: keyDef.default,
-      source: "default",
-      isActive: false,
-      hasValue: true,
-    });
-  } else {
-    if (activeIndex === -1) activeIndex = levels.length;
-    levels.push({
-      label: "Default",
-      value: undefined,
-      source: "missing",
-      isActive: false,
-      hasValue: false,
-    });
-  }
-
-  const active = activeIndex >= 0 ? levels[activeIndex] : undefined;
-  if (active !== undefined) {
-    levels[activeIndex] = { ...active, isActive: true };
-  }
-
-  return {
-    value: active?.value,
-    source: active?.source ?? "missing",
-    levels,
-  };
+      hasValue: hasDefault,
+    },
+  ]);
 }
 
 export function createConfigResolver(options: ConfigResolverOptions = {}): ConfigResolver {
   const { cipher, appOverrides } = options;
   return {
     async get(qualifiedKey, keyDef, tenantId, userId, db, secretsReader) {
-      // get() is a thin wrapper around getWithSource that discards the
-      // source tag. Keeps the hot-path a single implementation.
       const result = await this.getWithSource(
         qualifiedKey,
         keyDef,
@@ -376,95 +236,27 @@ export function createConfigResolver(options: ConfigResolverOptions = {}): Confi
       return result.value;
     },
 
-    async getWithSource(
-      qualifiedKey,
-      keyDef,
-      tenantId,
-      userId,
-      db,
-      secretsReader,
-    ): Promise<ConfigValueWithSource> {
-      // backing="secrets": the value lives in the secrets store at the system
-      // tenant, not config_values (system-only by boot-guard), so no row lookup;
-      // app-override/computed/default still form the fallback ladder when unset.
-      if (keyDef.backing === "secrets") {
-        const secret = await readBackingSecret(secretsReader, qualifiedKey);
-        if (secret !== undefined) {
-          return { value: deserializeValue(secret, keyDef.type), source: "system-row" };
-        }
-      } else {
-        const lookups = cascadeLookupsForScope(keyDef.scope, tenantId, userId);
-        const rows = await selectConfigRowsForKeys(
-          db,
-          [qualifiedKey],
-          SYSTEM_TENANT_ID,
-          tenantId,
-          userId,
-        );
-        for (const lookup of lookups) {
-          const row = findPreloadedRow(rows, lookup.tenantId, lookup.userId);
-          if (row?.value !== null && row?.value !== undefined) {
-            const raw = await decryptStoredValue(row.value, keyDef, cipher, qualifiedKey);
-            return { value: deserializeValue(raw, keyDef.type), source: lookup.source };
-          }
-        }
-      }
-
-      // App-Boot-Override: one step above the feature-declared default.
-      // The override only kicks in when no scope-specific row exists —
-      // a tenant-admin that deliberately set a value still wins.
-      if (appOverrides?.has(qualifiedKey)) {
-        return { value: appOverrides.get(qualifiedKey), source: "app-override" };
-      }
-
-      // Computed fallback: plan-based values, feature-flag-Resolver etc.
-      // Called after rows + app-overrides miss, before the static default.
-      if (keyDef.computed) {
-        const value = await keyDef.computed({ tenantId, userId, db });
-        return { value, source: "computed" };
-      }
-
-      if (keyDef.default !== undefined) {
-        return { value: keyDef.default, source: "default" };
-      }
-
-      return { value: undefined, source: "missing" };
+    async getWithSource(qualifiedKey, keyDef, tenantId, userId, db, secretsReader) {
+      const key = { qualifiedKey, keyDef, tenantId, userId, db, secretsReader };
+      return (await readWinningStoredValue(key, cipher)) ?? resolveUnstoredValue(key, appOverrides);
     },
 
-    // NOTE: getAll reads only config_values rows and does NOT dispatch to the
-    // secrets store (unlike get/getCascade/getWithSource). A backing="secrets"
-    // key has no config_values row, so it is simply ABSENT from the result map
-    // — never a stale/undefined value. Callers needing a secrets-backed value
-    // must use get/getCascade; this bulk reader is for config_values-backed
-    // keys only.
+    // Reads config_values only: a backing="secrets" key is ABSENT from the result, never stale.
+    // Callers that need one must use get/getCascade.
     async getAll(tenantId, userId, db) {
-      // Only load rows relevant to this user/tenant (system + tenant + user scope)
       const rows = await selectConfigRowsForScope(db, SYSTEM_TENANT_ID, tenantId, userId);
-
-      const result = new Map<string, ConfigRow>();
-      for (const r of rows) {
-        // Higher specificity wins: user > tenant > system. Under the ES
-        // schema system rows carry SYSTEM_TENANT_ID instead of NULL, so the
-        // "tenant set" check compares against the sentinel rather than null.
-        const specificityOf = (candidate: ConfigRow) =>
-          (candidate.userId !== null ? 2 : 0) + (candidate.tenantId !== SYSTEM_TENANT_ID ? 1 : 0);
-        const existing = result.get(r.key);
-        if (!existing || specificityOf(r) > specificityOf(existing)) {
-          result.set(r.key, r);
-        }
-      }
-
-      return result;
+      // user > tenant > system; system rows carry SYSTEM_TENANT_ID rather than NULL.
+      const specificityOf = (row: ConfigRow) =>
+        (row.userId !== null ? 2 : 0) + (row.tenantId !== SYSTEM_TENANT_ID ? 1 : 0);
+      return new Map(
+        [...Map.groupBy(rows, (row) => row.key)].map(([key, candidates]) => [
+          key,
+          candidates.reduce((best, row) => (specificityOf(row) > specificityOf(best) ? row : best)),
+        ]),
+      );
     },
 
-    async getCascade(
-      qualifiedKey,
-      keyDef,
-      tenantId,
-      userId,
-      db,
-      secretsReader,
-    ): Promise<ConfigCascade> {
+    async getCascade(qualifiedKey, keyDef, tenantId, userId, db, secretsReader) {
       const rows = await selectConfigRowsForKeys(
         db,
         [qualifiedKey],
@@ -472,211 +264,26 @@ export function createConfigResolver(options: ConfigResolverOptions = {}): Confi
         tenantId,
         userId,
       );
-      return buildCascade(
-        qualifiedKey,
-        keyDef,
-        tenantId,
-        userId,
-        db,
-        (tid, uid) => findPreloadedRow(rows, tid, uid),
-        appOverrides,
-        cipher,
-        secretsReader,
-      );
+      const key = { qualifiedKey, keyDef, tenantId, userId, db, secretsReader };
+      return buildCascade(key, rows, options);
     },
 
-    async getCascadeBatch(
-      keys,
-      keyDefs,
-      tenantId,
-      userId,
-      db,
-      secretsReader,
-    ): Promise<ReadonlyMap<string, ConfigCascade>> {
-      if (keys.length === 0) return new Map();
-
-      // One SQL query for all keys + every scope (user-row,
-      // tenant-row, system-row). The cascade-builder then matches
-      // per-key from this preloaded set instead of querying again.
-      const rows = await selectConfigRowsForKeys(db, keys, SYSTEM_TENANT_ID, tenantId, userId);
-
-      const grouped = new Map<string, ConfigRow[]>();
-      for (const r of rows) {
-        const g = grouped.get(r.key) ?? [];
-        g.push(r);
-        grouped.set(r.key, g);
-      }
-
+    async getCascadeBatch(keys, keyDefs, tenantId, userId, db, secretsReader) {
       const result = new Map<string, ConfigCascade>();
-      for (const key of keys) {
-        const keyDef = keyDefs.get(key);
+      if (keys.length === 0) return result;
+      // One query covers every key and rung.
+      const rows = await selectConfigRowsForKeys(db, keys, SYSTEM_TENANT_ID, tenantId, userId);
+      const rowsByKey = Map.groupBy(rows, (row) => row.key);
+      for (const qualifiedKey of keys) {
+        const keyDef = keyDefs.get(qualifiedKey);
         if (!keyDef) continue;
-
-        const keyRows = grouped.get(key) ?? [];
-        const cascade = await buildCascade(
-          key,
-          keyDef,
-          tenantId,
-          userId,
-          db,
-          (tid, uid) => findPreloadedRow(keyRows, tid, uid),
-          appOverrides,
-          cipher,
-          secretsReader,
+        const key = { qualifiedKey, keyDef, tenantId, userId, db, secretsReader };
+        result.set(
+          qualifiedKey,
+          await buildCascade(key, rowsByKey.get(qualifiedKey) ?? [], options),
         );
-        result.set(key, cascade);
       }
-
       return result;
     },
   };
-}
-
-// Validates an app-override Map against a registry before the resolver
-// ingests it. Call this from buildServer (or the app's boot wiring) with
-// the registry's config keys + the overrides the app-dev provided.
-//
-// Four classes of errors, all thrown eagerly so a typo in boot-code fails
-// immediately instead of silently returning stale defaults in production:
-//   1. unknown key → feature probably renamed or not required
-//   2. type mismatch → wrong primitive (number for a text key, etc.)
-//   3. bounds / options violation → same rule as tenant-admin Set
-//   4. computed conflict → app-override would silently beat plan-based
-//      logic; incompatible paradigm, requires explicit resolution
-//
-// The return is a narrowed Map ready to hand to createConfigResolver.
-export function validateAppOverrides(
-  registry: {
-    getConfigKey: (
-      key: string,
-    ) => import("@cosmicdrift/kumiko-framework/engine").ConfigKeyDefinition | undefined;
-  },
-  overrides: Readonly<Record<string, string | number | boolean>>,
-): AppConfigOverrides {
-  const validated = new Map<string, string | number | boolean>();
-
-  for (const [key, value] of Object.entries(overrides)) {
-    const keyDef = registry.getConfigKey(key);
-    if (!keyDef) {
-      throw new Error(
-        `App-Boot-Override for unknown config key "${key}" — no feature declares it. Typo or missing feature-require?`,
-      );
-    }
-
-    // computed keys encode plan-based business logic ("zahlender Tenant
-    // bekommt 100 MB"). An app-override would silently beat that — the
-    // cascade puts overrides above computed, so the plan becomes invisible.
-    // Force an explicit decision: either drop the override and trust the
-    // computed function, or drop computed if the deploy really wants a
-    // static default for everyone. Mixing silently is a footgun.
-    if (keyDef.computed) {
-      throw new Error(
-        `App-Boot-Override for "${key}": this key has a computed resolver (plan-based / derived). App-overrides would silently bypass that logic — remove the override, or remove the computed resolver if a flat deploy-default is intended.`,
-      );
-    }
-
-    // Narrow by keyDef.type inline because TypeScript cannot narrow through
-    // `typeof value !== typeForKey(...)`, whose return type is string rather
-    // than a discriminator. This avoids `value as string|number` casts below;
-    // value is correctly typed within each branch.
-    if (keyDef.type === "number") {
-      if (typeof value !== "number") {
-        throw new Error(`App-Boot-Override for "${key}": expected number, got ${typeof value}`);
-      }
-      if (keyDef.bounds) {
-        const { min, max } = keyDef.bounds;
-        if (min !== undefined && value < min) {
-          throw new Error(
-            `App-Boot-Override for "${key}": value ${value} is below bounds.min (${min})`,
-          );
-        }
-        if (max !== undefined && value > max) {
-          throw new Error(
-            `App-Boot-Override for "${key}": value ${value} is above bounds.max (${max})`,
-          );
-        }
-      }
-    } else if (keyDef.type === "boolean") {
-      if (typeof value !== "boolean") {
-        throw new Error(`App-Boot-Override for "${key}": expected boolean, got ${typeof value}`);
-      }
-    } else {
-      // text or select
-      if (typeof value !== "string") {
-        throw new Error(`App-Boot-Override for "${key}": expected string, got ${typeof value}`);
-      }
-      if (keyDef.type === "select" && keyDef.options && !keyDef.options.includes(value)) {
-        throw new Error(
-          `App-Boot-Override for "${key}": value "${value}" is not in options [${keyDef.options.join(", ")}]`,
-        );
-      }
-    }
-
-    validated.set(key, value);
-  }
-
-  return validated;
-}
-
-// --- ENV → App-Override Bridge ---
-//
-// Realises the `env` field of a config key: at boot every config
-// key that declares `env` reads its value from the process environment and
-// injects it as an app-override default (the cascade rung between the
-// tenant/system rows and the declared default). String env values are coerced
-// to the key's type; a mismatch fails the boot loudly rather than silently
-// resolving to the wrong value. Reuses validateAppOverrides for the
-// existence / bounds / options / computed-conflict gates.
-//
-// undefined OR blank env vars are skipped — an unset, empty (`FOO=`) or
-// whitespace-only (`FOO="   "`) variable must not clobber a declared default.
-
-type EnvSource = Readonly<Record<string, string | undefined>>;
-
-type ConfigKeyRegistry = {
-  getAllConfigKeys: () => ReadonlyMap<string, ConfigKeyDefinition>;
-  getConfigKey: (key: string) => ConfigKeyDefinition | undefined;
-};
-
-function coerceEnvValue(
-  qualifiedKey: string,
-  envName: string,
-  type: ConfigKeyDefinition["type"],
-  raw: string,
-): string | number | boolean {
-  if (type === "number") {
-    const n = Number(raw.trim());
-    if (!Number.isFinite(n)) {
-      throw new Error(
-        `ENV config bridge: "${envName}" → "${qualifiedKey}" expects a number, got "${raw}".`,
-      );
-    }
-    return n;
-  }
-  if (type === "boolean") {
-    const v = raw.trim().toLowerCase();
-    if (v === "true" || v === "1") return true;
-    if (v === "false" || v === "0") return false;
-    throw new Error(
-      `ENV config bridge: "${envName}" → "${qualifiedKey}" expects a boolean (true/false/1/0), got "${raw}".`,
-    );
-  }
-  // text | select — trimmed so e.g. `THEME=" dark"` resolves to a real option;
-  // select-option membership is validated by validateAppOverrides.
-  return raw.trim();
-}
-
-export function buildEnvConfigOverrides(
-  registry: ConfigKeyRegistry,
-  env: EnvSource,
-): AppConfigOverrides {
-  const record: Record<string, string | number | boolean> = {};
-  for (const [qualifiedKey, keyDef] of registry.getAllConfigKeys()) {
-    const envName = keyDef.env;
-    if (!envName) continue;
-    const raw = env[envName];
-    if (raw === undefined || raw.trim() === "") continue;
-    record[qualifiedKey] = coerceEnvValue(qualifiedKey, envName, keyDef.type, raw);
-  }
-  return validateAppOverrides(registry, record);
 }

@@ -1,7 +1,8 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 
 import type { JobDeferral } from "@cosmicdrift/kumiko-types/handlers";
-import { UnrecoverableError } from "bullmq";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { DelayedError, UnrecoverableError } from "bullmq";
 import { requestContext } from "../api/request-context.ts";
 import { runInSystemRowLevelSecurityScope } from "../db/row-level-security-scope.ts";
 import { qnScope } from "../engine/qualified-name.ts";
@@ -12,6 +13,15 @@ import { withEscapeHatchAuditScope } from "../observability/escape-hatch-report.
 import { emitJobLastSuccess } from "../observability/standard-metrics.ts";
 
 import type { JobRun } from "./job-runner-context.ts";
+import {
+  claimSequentialSlot,
+  deferOverTenantLimit,
+  fanOutPerTenantJob,
+  perTenantTargetOf,
+  releaseSequentialSlot,
+  resolveJobDefinitionOrFail,
+  startJobRun,
+} from "./job-runner-gates.ts";
 import {
   DEFAULT_MAX_DEFERS,
   HANDLER_DEFER_COUNT_KEY,
@@ -104,7 +114,7 @@ async function recordJobSuccess(scope: JobRunnerScope, run: JobRun): Promise<voi
     } catch (err) {
       scope.errorLogger.warn("job last-success metric failed", {
         job: run.jobName,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorMessageOf(err),
       });
     }
   }
@@ -119,7 +129,7 @@ async function recordJobSuccess(scope: JobRunnerScope, run: JobRun): Promise<voi
 }
 
 async function recordJobFailure(scope: JobRunnerScope, run: JobRun, err: unknown): Promise<void> {
-  const errorMsg = err instanceof Error ? err.message : String(err);
+  const errorMsg = errorMessageOf(err);
   run.logs.push({ level: "error", message: errorMsg, timestamp: Temporal.Now.instant() });
   logFailedAttempt(scope, {
     job: run.jobName,
@@ -230,7 +240,7 @@ export async function applyHandlerDeferral(
     scope.errorLogger.warn("job deferred hook failed", {
       job: run.jobName,
       jobId: run.jobId,
-      error: scrubLogText(err instanceof Error ? err.message : String(err)),
+      error: scrubLogText(errorMessageOf(err)),
     });
   }
   await bullJob.updateData?.({
@@ -239,4 +249,45 @@ export async function applyHandlerDeferral(
   });
   await bullJob.moveToDelayed(Date.now() + deferral.delayMs, token);
   return "deferred";
+}
+
+// Per invocation, never around the worker loop: the loop itself must stay outside any scope.
+export function handleJob(
+  scope: JobRunnerScope,
+  bullJob: JobInvocation,
+  token?: string,
+): Promise<void> {
+  return runInSystemRowLevelSecurityScope("job runner executes jobs of every tenant", () =>
+    handleJobInScope(scope, bullJob, token),
+  );
+}
+
+async function handleJobInScope(
+  scope: JobRunnerScope,
+  bullJob: JobInvocation,
+  token?: string,
+): Promise<void> {
+  const perTenantTarget = perTenantTargetOf(bullJob.name);
+  if (perTenantTarget !== undefined) {
+    await fanOutPerTenantJob(scope, bullJob, perTenantTarget);
+    // skip: fan-out dispatcher job, per-tenant children enqueued
+    return;
+  }
+  const jobDef = await resolveJobDefinitionOrFail(scope, bullJob);
+  if ((await deferOverTenantLimit(scope, jobDef, bullJob, token)) === "deferred") {
+    throw new DelayedError();
+  }
+  const slot = await claimSequentialSlot(scope, jobDef, bullJob, token);
+  if (slot.kind === "deferred") {
+    throw new DelayedError();
+  }
+  try {
+    const run = await startJobRun(scope, jobDef, bullJob, token);
+    const deferral = await executeJobInSpan(scope, run);
+    if ((await applyHandlerDeferral(scope, run, bullJob, deferral, token)) === "deferred") {
+      throw new DelayedError();
+    }
+  } finally {
+    await releaseSequentialSlot(scope, bullJob.name, slot.lockToken);
+  }
 }

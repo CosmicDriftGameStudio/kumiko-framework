@@ -4,6 +4,8 @@ import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
 import { configValueEntity, configValuesTable } from "./table.ts";
 
+export type { AppConfigOverrides } from "./app-overrides.ts";
+export { buildEnvConfigOverrides, validateAppOverrides } from "./app-overrides.ts";
 export type {
   ConfigContext,
   ConfigSourceReader,
@@ -21,13 +23,8 @@ export {
   buildProviderSelectionGate,
   collectMissingRequiredConfig,
 } from "./handlers/readiness.query.ts";
-export type { AppConfigOverrides, ConfigResolver } from "./resolver.ts";
-export {
-  buildEnvConfigOverrides,
-  createConfigResolver,
-  readStoredTextOfFormerKey,
-  validateAppOverrides,
-} from "./resolver.ts";
+export type { ConfigResolver } from "./resolver.ts";
+export { createConfigResolver, readStoredTextOfFormerKey } from "./resolver.ts";
 export { configValueEntity, configValuesTable } from "./table.ts";
 export {
   CONFIG_FEATURE,

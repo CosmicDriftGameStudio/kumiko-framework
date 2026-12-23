@@ -16,7 +16,7 @@ import {
 import { assertRowFitsBindTarget } from "./bind-pending-file-refs.ts";
 import { type CanReadFileRefContext, canCallerReadFileRef } from "./can-caller-read-file-ref.ts";
 import { getFileRefExecutor } from "./create-file-ref.ts";
-import type { FileRef } from "./file-routes.ts";
+import type { FileRef } from "./file-route-contract.ts";
 import { loadFileRefRows } from "./load-save-file-refs.ts";
 import { createRecordReadCheck } from "./record-read-check.ts";
 import {

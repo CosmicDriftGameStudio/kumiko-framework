@@ -2,14 +2,24 @@ import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
 import type { Tracer } from "@cosmicdrift/kumiko-types/observability";
 import type { Queue } from "bullmq";
 import { requestContext } from "../api/request-context.ts";
+import { PER_TENANT_PREFIX } from "./job-runner-gates.ts";
 import {
   buildRetryBullOpts,
   captureTraceContext,
   stampGatedWriteOrigin,
   TRACE_CONTEXT_KEY,
 } from "./job-runner-helpers.ts";
-import { announceDropped, type JobRunnerScope } from "./job-runner-scope.ts";
+import {
+  announceDropped,
+  announceQueued,
+  isOverPerTenantLimit,
+  type JobRunnerScope,
+  laneForJob,
+  requireJob,
+} from "./job-runner-scope.ts";
+import { acquireTenantCapLock } from "./job-runner-tenant-cap-lock.ts";
 import type { JobMeta } from "./job-runner-types.ts";
+import { resolveMaxPerTenant } from "./max-per-tenant.ts";
 
 // case "sequential" is rejected at boot — see createJobRunner. Once the OSS-compatible
 // implementation lands (per-name Redis lock), re-add the dispatch branch here.
@@ -71,4 +81,58 @@ export function buildEnqueueInputs(
   if (reqCtx?.correlationId) data["_correlationId"] = reqCtx.correlationId;
   stampGatedWriteOrigin(data);
   return data;
+}
+
+export async function dispatchJob(
+  scope: JobRunnerScope,
+  jobName: string,
+  payload?: Record<string, unknown>,
+  meta?: JobMeta,
+): Promise<string> {
+  const jobDef = requireJob(scope, jobName);
+  // The job's declared lane, not the runner's consumer lane: an api-runner may enqueue a
+  // worker-lane job and vice versa.
+  const targetQueue = scope.queues[laneForJob(jobDef)];
+
+  // perTenant: dispatch the fan-out wrapper instead
+  if (jobDef.perTenant) {
+    const perTenantData: Record<string, unknown> = { ...(payload ?? {}) };
+    stampGatedWriteOrigin(perTenantData);
+    const job = await targetQueue.add(
+      `${PER_TENANT_PREFIX}${jobName}`,
+      perTenantData,
+      buildRetryBullOpts(jobDef),
+    );
+    return job.id ?? "unknown";
+  }
+
+  // maxPerTenant runs before the concurrency mode: over the limit nothing else matters. Without a
+  // `_tenantId` in the payload the guard is inactive; perTenant fan-out children do carry it.
+  const maxPerTenant = resolveMaxPerTenant(jobDef);
+  const capTenantId =
+    maxPerTenant?.onLimit === "skip"
+      ? (payload as { _tenantId?: string } | undefined)?._tenantId // @cast-boundary dynamic-key
+      : undefined;
+  const releaseCapLock =
+    capTenantId === undefined ? undefined : await acquireTenantCapLock(scope, jobName, capTenantId);
+  try {
+    if (
+      maxPerTenant !== undefined &&
+      capTenantId !== undefined &&
+      (await isOverPerTenantLimit(scope, jobName, capTenantId, maxPerTenant.limit))
+    ) {
+      return "skipped:max-per-tenant";
+    }
+
+    const bullOpts: Record<string, unknown> = {};
+    const mode = await applyConcurrencyMode(scope, targetQueue, jobName, jobDef, bullOpts);
+    if (mode === "skipped") return "skipped";
+    const data = buildEnqueueInputs(scope.tracer, jobDef, payload, meta, bullOpts);
+
+    const job = await targetQueue.add(jobName, data, bullOpts);
+    await announceQueued(scope, jobName, jobDef, job, data);
+    return job.id ?? "unknown";
+  } finally {
+    await releaseCapLock?.();
+  }
 }

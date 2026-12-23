@@ -6,12 +6,7 @@ import type { Registry, SessionUser } from "../engine/types/index.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import { isKumikoError } from "../errors/index.ts";
 import { createFallbackLogger } from "../logging/index.ts";
-import type { FileRef } from "./file-routes.ts";
-
-export type ForeignTenantFileReadCheck = (args: {
-  readonly fileRef: FileRef;
-  readonly user: SessionUser;
-}) => Promise<boolean>;
+import type { ForeignTenantFileReadCheck } from "./file-route-contract.ts";
 
 type QueryAsUser = (type: string, payload: unknown, user: SessionUser) => Promise<unknown>;
 

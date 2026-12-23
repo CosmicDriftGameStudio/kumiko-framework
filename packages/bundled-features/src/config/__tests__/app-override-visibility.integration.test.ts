@@ -7,8 +7,9 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { buildEnvConfigOverrides } from "../app-overrides.ts";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
-import { buildEnvConfigOverrides, createConfigResolver } from "../resolver.ts";
+import { createConfigResolver } from "../resolver.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
 // Proves the ENV→app-override bridge end-to-end over real HTTP:

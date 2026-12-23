@@ -40,7 +40,7 @@ import {
   type PendingGapEntry,
   SHARED_INSTANCE_SENTINEL,
 } from "./event-consumer-state.ts";
-import type { BatchTurnControl, ConsumerTurn, EventConsumer } from "./event-dispatcher.ts";
+import type { BatchTurnControl, ConsumerTurn, EventConsumer } from "./event-dispatcher-types.ts";
 import { parseWriteOrigin } from "./write-origin.ts";
 
 // Fails closed without throwing: a throw would poison the event for every consumer.

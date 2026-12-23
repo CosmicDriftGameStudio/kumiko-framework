@@ -1,9 +1,10 @@
 import type { JobDefinition } from "@cosmicdrift/kumiko-types/config";
 import type { DispatchWriteRef } from "@cosmicdrift/kumiko-types/handlers";
 import type { Tracer } from "@cosmicdrift/kumiko-types/observability";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
-import type { JobType, Queue } from "bullmq";
+import { errorMessageOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import type { JobType, Queue, Worker } from "bullmq";
 import { UnrecoverableError } from "bullmq";
+import type { Redis } from "ioredis";
 import type { AppContext, JobRunIn, Registry, TenantId } from "../engine/types/index.ts";
 import { SYSTEM_TENANT_ID } from "../engine/types/index.ts";
 import type { createFallbackLogger } from "../logging/index.ts";
@@ -18,6 +19,7 @@ import {
   handlerPayloadOf,
   jobSubjectKey,
   jobsActivatedBefore,
+  type parseRedisOpts,
   tenantIdOfJobData,
 } from "./job-runner-helpers.ts";
 import type { JobRunner, JobRunnerOptions } from "./job-runner-types.ts";
@@ -40,6 +42,28 @@ export type JobRunnerScope = {
   // The runner API and the dispatcher exist only after construction (attachDispatcher), so they are bound late.
   readonly getSelfRunner: () => JobRunner | undefined;
   readonly getDispatchWriteRef: () => DispatchWriteRef | undefined;
+};
+
+export type JobRunnerState = {
+  stopping: boolean;
+  worker: Worker | null;
+  queueDepthTimer: ReturnType<typeof setInterval> | null;
+  schedulerSeenTimer: ReturnType<typeof setInterval> | null;
+  lockRedis: Redis | null;
+};
+
+export type JobRunnerLifecycle = {
+  readonly scope: JobRunnerScope;
+  readonly state: JobRunnerState;
+  // Shared by the queues and the worker.
+  readonly redis: {
+    readonly connection: ReturnType<typeof parseRedisOpts>;
+    readonly prefix: string;
+  };
+  // A timed-out gate is abandoned, not aborted (the job context carries no AbortSignal); stop()
+  // waits for it so it cannot write after the shutdown.
+  readonly abandonedBootGates: Set<Promise<void>>;
+  readonly onRedisError: (label: string, err: { readonly message: string }) => void;
 };
 
 // Resolve the lane for a job — "worker" is the default because that's the
@@ -130,7 +154,7 @@ export async function announceQueued(
   } catch (err) {
     scope.errorLogger.warn("tenant-visible queued state not recorded", {
       job: jobName,
-      error: err instanceof Error ? err.message : String(err),
+      error: errorMessageOf(err),
     });
   }
 }
@@ -153,7 +177,7 @@ export async function announceDropped(
   } catch (err) {
     scope.errorLogger.warn("tenant-visible queued state not cleared", {
       job: jobName,
-      error: err instanceof Error ? err.message : String(err),
+      error: errorMessageOf(err),
     });
   }
 }
@@ -175,7 +199,36 @@ export function logFailedAttempt(
     attempt: entry.attempt,
     // BullMQ never retries an UnrecoverableError, whatever attempts remain.
     final: entry.finalAttempt || entry.err instanceof UnrecoverableError,
-    error: scrubLogText(entry.err instanceof Error ? entry.err.message : String(entry.err)),
+    error: scrubLogText(errorMessageOf(entry.err)),
     ...(entry.err instanceof Error && entry.err.stack && { stack: scrubLogText(entry.err.stack) }),
   });
+}
+
+export function requireJob(scope: JobRunnerScope, jobName: string): JobDefinition {
+  const jobDef = scope.allJobs.get(jobName);
+  if (!jobDef) throw new Error(`Unknown job: ${jobName}`);
+  return jobDef;
+}
+
+const PENDING_JOB_STATES = [
+  "waiting",
+  "active",
+  "prioritized",
+  "waiting-children",
+  "delayed",
+] as const satisfies readonly JobType[];
+
+export async function countPendingJobs(queues: Readonly<Record<JobRunIn, Queue>>): Promise<number> {
+  let total = 0;
+  for (const queue of Object.values(queues)) {
+    // One getJobCounts call is an atomic snapshot; reading delayed separately would miss a deferred
+    // job cycling delayed -> active. Repeat schedulers stay delayed, so they are subtracted after.
+    // BullMQ answers "waiting" with an extra "paused" count, so the states are picked one by one.
+    const counts = await queue.getJobCounts(...PENDING_JOB_STATES);
+    total += PENDING_JOB_STATES.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
+    // getJobs loads full Job objects just to read .id; fine for test-draining, not a hot loop.
+    const delayed = await queue.getJobs(["delayed"]);
+    total -= delayed.filter((job) => (job.id ?? "").startsWith("repeat:")).length;
+  }
+  return total;
 }

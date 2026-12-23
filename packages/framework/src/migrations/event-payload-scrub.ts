@@ -5,7 +5,7 @@
 
 import { PII_ERASED_SENTINEL } from "../crypto/pii-field-encryption.ts";
 import type { DbConnection, DbRunner } from "../db/connection.ts";
-import { isLifecycleEventOf, lifecycleSections } from "../db/queries/backfill-pii.ts";
+import { isLifecycleEventOf, lifecycleSections } from "../db/queries/backfill-pii-transform.ts";
 import {
   deleteSnapshotsOfAggregates,
   replaceEventPayload,

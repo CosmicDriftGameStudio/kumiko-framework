@@ -20,12 +20,13 @@ import {
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { validateAppOverrides } from "../app-overrides.ts";
 import {
   createConfigAccessor,
   createConfigAccessorFactory,
   createConfigFeature,
 } from "../feature.ts";
-import { type ConfigResolver, createConfigResolver, validateAppOverrides } from "../resolver.ts";
+import { type ConfigResolver, createConfigResolver } from "../resolver.ts";
 import { configValueEntity, configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 

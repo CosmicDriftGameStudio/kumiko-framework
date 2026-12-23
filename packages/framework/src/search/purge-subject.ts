@@ -23,125 +23,62 @@ import type { FeatureDefinition } from "../engine/types/index.ts";
 import { toSnakeCase } from "../utils/case.ts";
 import type { SearchAdapter } from "./types.ts";
 
-function finalizePredicateParts(
-  parts: readonly string[],
-  params: readonly unknown[],
-): { sql: string; params: unknown[] } | null {
-  if (parts.length === 0) return null;
-  return { sql: parts.join(" OR "), params: [...params] };
-}
+type Field = EntityDefinition["fields"][string];
+// Appends the value to the statement's params and returns its placeholder.
+type Bind = (value: unknown) => string;
 
-function userOwnershipPredicates(
-  entity: EntityDefinition,
-  searchableFields: readonly string[],
-  userId: string,
-  nextParam: () => number,
-): { sql: string; params: unknown[] } | null {
-  const parts: string[] = [];
-  const params: unknown[] = [];
-  let selfIdN: number | undefined;
-  const ownerFieldN = new Map<string, number>();
-
-  for (const fieldName of searchableFields) {
-    const field = entity.fields[fieldName];
-    if (!field) continue;
+function userOwnershipClauses(fields: readonly Field[], userId: string, bind: Bind): string[] {
+  const columns = fields.flatMap((field) => {
     if ("userOwned" in field && field.userOwned !== undefined) {
-      const col = toSnakeCase(field.userOwned.ownerField);
-      let n = ownerFieldN.get(col);
-      if (n === undefined) {
-        n = nextParam();
-        ownerFieldN.set(col, n);
-        params.push(userId);
-        parts.push(`${quoteIdent(col)} = $${n}`);
-      }
-    } else if (isSelfPiiField(field) && selfIdN === undefined) {
-      selfIdN = nextParam();
-      params.push(userId);
-      parts.push(`${quoteIdent("id")} = $${selfIdN}`);
+      return [toSnakeCase(field.userOwned.ownerField)];
     }
-  }
-  return finalizePredicateParts(parts, params);
+    return isSelfPiiField(field) ? ["id"] : [];
+  });
+  return [...new Set(columns)].map((column) => `${quoteIdent(column)} = ${bind(userId)}`);
 }
 
-function tenantOwnershipPredicates(
-  entity: EntityDefinition,
-  searchableFields: readonly string[],
-  tenantId: string,
-  nextParam: () => number,
-): { sql: string; params: unknown[] } | null {
-  const parts: string[] = [];
-  const params: unknown[] = [];
-  let tenantIdN: number | undefined;
-
-  for (const fieldName of searchableFields) {
-    const field = entity.fields[fieldName];
-    if (!field) continue;
-    if ("tenantOwned" in field && field.tenantOwned === true && tenantIdN === undefined) {
-      tenantIdN = nextParam();
-      params.push(tenantId);
-      parts.push(`${quoteIdent("tenant_id")} = $${tenantIdN}`);
-    }
-  }
-  return finalizePredicateParts(parts, params);
+function tenantOwnershipClauses(fields: readonly Field[], tenantId: string, bind: Bind): string[] {
+  const isTenantOwned = fields.some(
+    (field) => "tenantOwned" in field && field.tenantOwned === true,
+  );
+  return isTenantOwned ? [`${quoteIdent("tenant_id")} = ${bind(tenantId)}`] : [];
 }
 
-function recordOwnershipPredicates(
-  entity: EntityDefinition,
-  searchableFields: readonly string[],
-  entityName: string,
-  subjectEntity: string,
-  subjectId: string,
-  nextParam: () => number,
-): { sql: string; params: unknown[] } | null {
-  const ownerlessColumns = new Set<string>();
-  let hasRecordOwnedField = false;
-
-  for (const fieldName of searchableFields) {
-    const field = entity.fields[fieldName];
-    if (!field || entityName !== subjectEntity || !isRecordKeyedField(field)) continue;
+function recordOwnershipClauses(fields: readonly Field[], recordId: string, bind: Bind): string[] {
+  let isRecordOwned = false;
+  const ownerColumns = new Set<string>();
+  for (const field of fields.filter((f) => isRecordKeyedField(f))) {
     if ("recordOwned" in field && field.recordOwned === true) {
-      hasRecordOwnedField = true;
+      isRecordOwned = true;
     } else if ("userOwned" in field && field.userOwned !== undefined) {
-      ownerlessColumns.add(toSnakeCase(field.userOwned.ownerField));
+      ownerColumns.add(toSnakeCase(field.userOwned.ownerField));
     }
   }
-  if (!hasRecordOwnedField && ownerlessColumns.size === 0) return null;
+  if (!isRecordOwned && ownerColumns.size === 0) return [];
 
-  const idN = nextParam();
-  const parts: string[] = [];
-  if (hasRecordOwnedField) parts.push(`${quoteIdent("id")} = $${idN}`);
+  const idMatches = `${quoteIdent("id")} = ${bind(recordId)}`;
   // whenAbsent: "self" keys a row on itself only while its owner is empty
-  for (const col of ownerlessColumns) {
-    parts.push(
-      `(${quoteIdent("id")} = $${idN} AND (${quoteIdent(col)} IS NULL OR ${quoteIdent(col)}::text = ''))`,
-    );
-  }
-  const params: unknown[] = [subjectId];
-  return finalizePredicateParts(parts, params);
+  const whileOwnerless = [...ownerColumns].map(
+    (column) =>
+      `(${idMatches} AND (${quoteIdent(column)} IS NULL OR ${quoteIdent(column)}::text = ''))`,
+  );
+  return isRecordOwned ? [idMatches, ...whileOwnerless] : whileOwnerless;
 }
 
-/** Build OR predicates for rows owned by `subject` (id / ownerField / tenant_id). */
-function ownershipPredicates(
-  entity: EntityDefinition,
-  searchableFields: readonly string[],
+// OR clauses for rows owned by `subject` (id / ownerField / tenant_id).
+function ownershipClauses(
+  fields: readonly Field[],
   entityName: string,
   subject: SubjectId,
-  nextParam: () => number,
-): { sql: string; params: unknown[] } | null {
+  bind: Bind,
+): string[] {
   switch (subject.kind) {
     case "user":
-      return userOwnershipPredicates(entity, searchableFields, subject.userId, nextParam);
+      return userOwnershipClauses(fields, subject.userId, bind);
     case "tenant":
-      return tenantOwnershipPredicates(entity, searchableFields, subject.tenantId, nextParam);
+      return tenantOwnershipClauses(fields, subject.tenantId, bind);
     case "record":
-      return recordOwnershipPredicates(
-        entity,
-        searchableFields,
-        entityName,
-        subject.entity,
-        subject.id,
-        nextParam,
-      );
+      return entityName === subject.entity ? recordOwnershipClauses(fields, subject.id, bind) : [];
     default: {
       const exhaustiveCheck: never = subject;
       throw new Error(`Unhandled subject kind: ${JSON.stringify(exhaustiveCheck)}`);
@@ -149,15 +86,33 @@ function ownershipPredicates(
   }
 }
 
+type SubjectMatch = { readonly likePattern: string; readonly subject: SubjectId | undefined };
+
+function subjectPredicate(
+  [entityName, entity]: readonly [string, EntityDefinition],
+  fieldNames: readonly string[],
+  { likePattern, subject }: SubjectMatch,
+): { sql: string; params: unknown[] } {
+  const params: unknown[] = [];
+  const bind: Bind = (value) => `$${params.push(value)}`;
+  const like = bind(likePattern);
+  const ciphertext = fieldNames
+    .map((f) => `${quoteIdent(toSnakeCase(f))} LIKE ${like}`)
+    .join(" OR ");
+  const fields = fieldNames.flatMap((name) => entity.fields[name] ?? []);
+  const owned = subject ? ownershipClauses(fields, entityName, subject, bind) : [];
+  const anyOwned = owned.length > 0 ? ` OR (${owned.join(" OR ")})` : "";
+  return { sql: `(${ciphertext})${anyOwned}`, params };
+}
+
 type MatchedRow = { id: string; tenant_id: string };
 
 const PURGE_BATCH_SIZE = 500;
 
-async function collectMatchingRowsForEntity(
+async function collectMatchingRows(
   db: DbRunner,
   tableName: string,
-  whereSql: string,
-  params: readonly unknown[],
+  { sql, params }: { readonly sql: string; readonly params: readonly unknown[] },
 ): Promise<readonly MatchedRow[]> {
   const rows: MatchedRow[] = [];
   let lastId: string | undefined;
@@ -167,46 +122,34 @@ async function collectMatchingRowsForEntity(
       lastId === undefined ? "" : ` AND ${quoteIdent("id")} > $${params.length + 1}`;
     const page = await executeRawQueryRead<MatchedRow>(
       db,
-      `SELECT id, tenant_id FROM ${quoteIdent(tableName)} WHERE (${whereSql})${afterLastId}
+      `SELECT id, tenant_id FROM ${quoteIdent(tableName)} WHERE (${sql})${afterLastId}
         ORDER BY ${quoteIdent("id")} ASC
         LIMIT ${PURGE_BATCH_SIZE}`,
       lastId === undefined ? params : [...params, lastId],
     );
-    if (page.length === 0) break;
     rows.push(...page);
-    lastId = page[page.length - 1]?.id;
-    if (page.length < PURGE_BATCH_SIZE) break;
+    lastId = page.at(-1)?.id;
+    if (page.length < PURGE_BATCH_SIZE) return rows;
   }
-  return rows;
 }
 
-function buildSubjectPredicate(
-  entity: EntityDefinition,
-  fields: readonly string[],
-  likePattern: string,
-  entityName: string,
-  subject: SubjectId | undefined,
-): { sql: string; params: unknown[] } {
-  let paramIdx = 0;
-  const nextParam = () => ++paramIdx;
-  const params: unknown[] = [];
-  const orParts: string[] = [];
-
-  const likeN = nextParam();
-  params.push(likePattern);
-  orParts.push(
-    `(${fields.map((f) => `${quoteIdent(toSnakeCase(f))} LIKE $${likeN}`).join(" OR ")})`,
-  );
-
-  if (subject) {
-    const owned = ownershipPredicates(entity, fields, entityName, subject, nextParam);
-    if (owned) {
-      params.push(...owned.params);
-      orParts.push(`(${owned.sql})`);
-    }
-  }
-
-  return { sql: orParts.join(" OR "), params };
+async function matchingRowsOfEntity(
+  db: DbRunner,
+  named: readonly [string, EntityDefinition],
+  match: SubjectMatch,
+): Promise<readonly MatchedRow[]> {
+  const [entityName, entity] = named;
+  const declaredFields = collectSearchableSubjectFields(entity);
+  if (declaredFields.length === 0) return [];
+  const tableName = resolveTableName(entityName, entity, undefined);
+  // Same post-eraseKey hazard as nullBlindIndexesForSubject: a mounted feature without its
+  // migration must not abort the purge (and the audit event after it).
+  if (!(await tableExists(db, tableName))) return [];
+  // A migrated table can still lack a later-added searchable column.
+  const columns = await columnNamesOf(db, tableName);
+  const fields = declaredFields.filter((f) => columns.has(toSnakeCase(f)));
+  if (fields.length === 0) return [];
+  return collectMatchingRows(db, tableName, subjectPredicate(named, fields, match));
 }
 
 export async function purgeSearchDocumentsForSubject(
@@ -217,43 +160,19 @@ export async function purgeSearchDocumentsForSubject(
   /** When set, also match rows by ownership — needed after anonymize rewrites ciphertext. */
   subject?: SubjectId,
 ): Promise<void> {
-  const likePattern = subjectCiphertextLikePattern(subjectKey);
-  const byTenant = new Map<string, { entityType: string; entityId: EntityId }[]>();
-  const seen = new Set<string>();
-
-  for (const feature of features.values()) {
-    for (const [entityName, entity] of Object.entries(feature.entities ?? {})) {
-      const declaredFields = collectSearchableSubjectFields(entity);
-      if (declaredFields.length === 0) continue;
-      const tableName = resolveTableName(entityName, entity, undefined);
-      // Same post-eraseKey hazard as nullBlindIndexesForSubject:
-      // a mounted feature without its migration must not abort the purge
-      // (and the audit event after it).
-      if (!(await tableExists(db, tableName))) continue;
-      // A migrated table can still lack a later-added searchable column.
-      const columns = await columnNamesOf(db, tableName);
-      const fields = declaredFields.filter((f) => columns.has(toSnakeCase(f)));
-      if (fields.length === 0) continue;
-      const predicate = buildSubjectPredicate(entity, fields, likePattern, entityName, subject);
-      const rows = await collectMatchingRowsForEntity(
-        db,
-        tableName,
-        predicate.sql,
-        predicate.params,
-      );
-      for (const row of rows) {
-        const key = `${row.tenant_id}:${entityName}:${row.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const list = byTenant.get(row.tenant_id) ?? [];
-        list.push({ entityType: entityName, entityId: row.id });
-        byTenant.set(row.tenant_id, list);
-      }
+  const match = { likePattern: subjectCiphertextLikePattern(subjectKey), subject };
+  const entities = [...features.values()].flatMap((f) => Object.entries(f.entities ?? {}));
+  const documents = new Map<string, { tenantId: string; entityType: string; entityId: EntityId }>();
+  for (const named of entities) {
+    const [entityType] = named;
+    const rows = await matchingRowsOfEntity(db, named, match);
+    for (const { id, tenant_id: tenantId } of rows) {
+      documents.set(`${tenantId}:${entityType}:${id}`, { tenantId, entityType, entityId: id });
     }
   }
 
-  for (const [tenantId, items] of byTenant) {
-    if (items.length === 0) continue;
+  for (const [tenantId, ofTenant] of Map.groupBy(documents.values(), (d) => d.tenantId)) {
+    const items = ofTenant.map(({ entityType, entityId }) => ({ entityType, entityId }));
     if (search.removeBatch) {
       await search.removeBatch(tenantId, items);
     } else {

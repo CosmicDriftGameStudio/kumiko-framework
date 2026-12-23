@@ -16,8 +16,8 @@ import type { ListWhere } from "./event-store-executor-read-filter.ts";
 import {
   isSoftDeletedTargetHidden,
   referenceTargetOwnership,
-  referenceTargetTable,
-} from "./event-store-executor-read-search.ts";
+} from "./event-store-executor-read-search-target.ts";
+import { referenceTargetTable } from "./parent-ownership.ts";
 import type { ParentVisibilityOption } from "./parent-ref-clause.ts";
 import { quoteIdent } from "./sql-identifier.ts";
 import { physicalColumnName } from "./table-builder.ts";

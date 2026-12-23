@@ -1,7 +1,7 @@
 import { defineFeature, type FeatureDefinition } from "../engine/index.ts";
 import { bindReferencedFilesWrite } from "./bind-referenced-files.write.ts";
 import { fileRefEntity } from "./file-ref-entity.ts";
-import type { FileAccessGuard, FileUploadCheck } from "./file-routes.ts";
+import type { FileAccessGuard, FileUploadCheck } from "./file-route-contract.ts";
 import {
   DEFAULT_UPLOAD_SWEEP_GRACE_HOURS,
   MIN_UPLOAD_SWEEP_GRACE_HOURS,
