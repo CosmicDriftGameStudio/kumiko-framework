@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-11-17
+verified: 2026-12-23
 ---
 
 # The test standard
@@ -84,6 +84,31 @@ one constant, `E2E_TIMEOUT_MS.real` (`test:real` passes it as `--timeout` via
 `KUMIKO_REAL_PROVIDERS=1` is set). It is 240 s because solon's
 document-onboarding flow, the slowest real-provider run today, needs that
 long; the default suite keeps its own budget.
+
+## Short tests
+
+A test states what is special about its case: the input, the step, the expected result. Everything else
+comes from a helper. Three habits keep a file short:
+
+- Cases with the same steps are rows of one `test.each`. The row names the case, so a failure still says
+  which one broke.
+- Setup comes from the shared helpers of `@cosmicdrift/kumiko-testing` and `@cosmicdrift/kumiko-renderer/testing`.
+  A setup that a second file needs moves into a helper instead of being copied.
+- An entity, a feature or a screen lists only the fields the case looks at.
+
+Every expectation stays. Two cases become one only when they check the same rule with the same input.
+
+`scripts/guard-test-length.ts` holds pull requests to this. A test file has a budget of code lines, imports,
+comments and blank lines not counted:
+
+| Kind | Setup | Per case |
+|---|---|---|
+| unit (`*.test.ts`) | 20 | 10 |
+| component (`*.test.tsx`) | 30 | 15 |
+| integration (`*.integration.test.ts`) | 60 | 20 |
+
+A new file stays inside its budget. An existing file above it may not grow further. Ten lines more are
+tolerated in both cases. A file with a good reason to be longer says so: `// kumiko-lint-ignore-file test-length <reason>`.
 
 ## Parallel by default
 
