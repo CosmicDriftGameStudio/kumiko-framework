@@ -86,7 +86,7 @@
     "packages/renderer/src/web/primitives/data-table/column-picker-section.tsx": 2,
     "packages/renderer/src/web/primitives/data-table/column-resize-handle.tsx": 1,
     "packages/renderer/src/web/primitives/data-table/export-button.tsx": 2,
-    "packages/renderer/src/web/primitives/data-table/facet-cluster.tsx": 2,
+    "packages/renderer/src/web/primitives/data-table/facet-cluster.tsx": 1,
     "packages/renderer/src/web/primitives/data-table/group-band.tsx": 1,
     "packages/renderer/src/web/primitives/data-table/pin-section.tsx": 2,
     "packages/renderer/src/web/primitives/data-table/reset-all-button.tsx": 1,
