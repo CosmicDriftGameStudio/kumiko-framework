@@ -32,6 +32,11 @@ export const TEST_LINE_BUDGETS: Readonly<Record<TestKind, { readonly setup: numb
 // Overshoots this small were half of the hits in 60 real changes and 9 % of the surplus lines.
 export const TOLERATED_LINES = 10;
 const UNREADABLE_TABLE_ROWS = 3;
+const parser = new Project({
+  useInMemoryFileSystem: true,
+  skipFileDependencyResolution: true,
+  skipLoadingLibFiles: true,
+});
 const TEST_FILE_RE = /\.test\.tsx?$/;
 const OPT_OUT_RE = /^\s*\/\/ kumiko-lint-ignore-file test-length \S/m;
 
@@ -87,8 +92,7 @@ function countCodeLines(sf: SourceFile): number {
 /** Lines above the budget; 0 for a file inside it, without a case, or with an opt-out. */
 export function linesOverBudget(path: string, text: string): number {
   if (OPT_OUT_RE.test(text)) return 0;
-  const project = new Project({ useInMemoryFileSystem: true, skipFileDependencyResolution: true });
-  const sf = project.createSourceFile(path.endsWith("x") ? "/test.tsx" : "/test.ts", text);
+  const sf = parser.createSourceFile(path.endsWith("x") ? "/test.tsx" : "/test.ts", text, { overwrite: true });
   const cases = countCases(sf);
   if (cases === 0) return 0;
   const { setup, perCase } = TEST_LINE_BUDGETS[kindOf(path)];
