@@ -47,7 +47,7 @@ describe("iterateSseChunks", () => {
   test("error frame throws mapped DispatcherError", async () => {
     const data =
       '{"code":"access_denied","httpStatus":403,"i18nKey":"errors.access","message":"nope"}';
-    await expect(async () => drain(frames(["error", data]))).toThrow(/nope/);
+    await expect(drain(frames(["error", data]))).rejects.toThrow(/nope/);
   });
 
   test("error frame with non-string code falls back to stream_error", async () => {
@@ -62,7 +62,7 @@ describe("iterateSseChunks", () => {
 
   test("stream closed without a done frame throws instead of ending cleanly", async () => {
     const chunks: unknown[] = [];
-    await expect(async () => drain(frames(["chunk", '{"i":0}']), chunks)).toThrow(
+    await expect(drain(frames(["chunk", '{"i":0}']), chunks)).rejects.toThrow(
       /without a done frame/,
     );
     expect(chunks).toEqual([{ i: 0 }]);
@@ -70,7 +70,7 @@ describe("iterateSseChunks", () => {
 
   test("malformed chunk JSON throws a DispatcherError instead of a raw SyntaxError", async () => {
     const text = frames(["chunk", "{not json"], ["done", ""]);
-    await expect(async () => drain(text)).toThrow(/malformed chunk frame/);
+    await expect(drain(text)).rejects.toThrow(/malformed chunk frame/);
   });
 
   test("cancels the reader on early break instead of leaving the response open", async () => {
