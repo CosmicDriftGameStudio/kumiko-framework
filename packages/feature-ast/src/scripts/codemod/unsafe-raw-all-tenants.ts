@@ -24,7 +24,7 @@ const MANUAL_DESCRIPTION = "TenantDb stub or type: add unsafeRawAllTenants";
 const SKIPPED_PATH_SUFFIXES: readonly string[] = [
   "packages/feature-ast/src/scripts/codemod/unsafe-raw-all-tenants.ts",
   "packages/feature-ast/src/__tests__/unsafe-raw-all-tenants-codemod.test.ts",
-  "packages/framework/src/db/__tests__/unsafe-raw-scope.integration.test.ts",
+  "packages/framework/src/db/__tests__/row-level-security-scope.integration.test.ts",
 ];
 
 function isNoArgumentCall(node: Node): boolean {

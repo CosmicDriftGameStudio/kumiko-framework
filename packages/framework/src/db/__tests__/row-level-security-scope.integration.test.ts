@@ -1,15 +1,24 @@
-// Ambient row-level-security scope against real Postgres, connected as a non-bypass application role.
+// The ambient scope decides which rows a statement of the application role sees. The pool has a
+// single connection, so a scope or transaction that outlives its statement hits the next one.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { applicationRoleUrlOf, createTestDb, type TestDb } from "@cosmicdrift/kumiko-testing/stack";
-import { SYSTEM_TENANT_ID, type TenantId } from "../../engine/types/index.ts";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
+import { applicationRoleUrlOf, createTestDb } from "@cosmicdrift/kumiko-testing/stack";
+import type { DbTx } from "@cosmicdrift/kumiko-types/db-connection";
+import type { TenantDb } from "@cosmicdrift/kumiko-types/tenant-db-types";
+import { SYSTEM_TENANT_ID } from "../../engine/index.ts";
 import { AccessDeniedError } from "../../errors/index.ts";
-import { testTenantId } from "../../seeding/seed-users.ts";
-import type { DbRunner } from "../connection.ts";
-import { defineUnmanagedTable } from "../entity-table-meta.ts";
+import { TestUsers } from "../../seeding/seed-users.ts";
 import { hasExecutorManagedWriteCapability } from "../executor-managed-tables.ts";
+import { runMigrations } from "../migrate-runner.ts";
 import { applyTableRowLevelSecurity } from "../queries/ddl.ts";
-import { readRowLevelSecurityState } from "../queries/rls-catalog.ts";
+import {
+  ensureIdempotencyKeyIndex,
+  ensureSecondaryEventIndexes,
+} from "../queries/event-store-indexes.ts";
 import { asRawClient, runInSavepoint, transaction } from "../query.ts";
 import {
   enforceRowLevelSecurity,
@@ -22,314 +31,311 @@ import {
   tenantRowLevelSecurityScope,
   withRowLevelSecurityScope,
 } from "../row-level-security-scope.ts";
-import { unsafePushTables } from "../table-push.ts";
-import { createTenantDb } from "../tenant-db.ts";
+import { createTenantDb, type TenantDbGrants } from "../tenant-db.ts";
+import {
+  dbStage,
+  globalLabelTable,
+  labelsIn,
+  labelsOf,
+  labelTable,
+  seedRowPerTenant,
+  tenantDbOf,
+} from "./db-stage.ts";
 import { INSUFFICIENT_PRIVILEGE, pgCodeOf } from "./rls-probe.ts";
 
-const itemsTable = defineUnmanagedTable({
-  tableName: "store_rls_scope_items",
-  systemRowsReadable: true,
-  columns: [
-    {
-      name: "id",
-      pgType: "uuid",
-      notNull: true,
-      primaryKey: true,
-      defaultSql: "gen_random_uuid()",
-    },
-    { name: "tenant_id", pgType: "uuid", notNull: true },
-    { name: "label", pgType: "text", notNull: false },
-  ],
-});
+const { admin, otherTenant } = TestUsers;
+const items = labelTable("store_rls_scope_items");
+const globals = globalLabelTable("store_rls_scope_global");
+const OWN_ROWS = ["own", "system"];
+const FOREIGN_ROWS = ["foreign", "system"];
+const ALL_ROWS = ["foreign", "own", "system"];
 
-// Unmanaged global tables carry no tenant_id of their own; entity-derived ones do, so it is added below.
-const globalTable = defineUnmanagedTable({
-  tableName: "store_rls_scope_global",
-  tenancy: "global",
-  columns: [
-    {
-      name: "id",
-      pgType: "uuid",
-      notNull: true,
-      primaryKey: true,
-      defaultSql: "gen_random_uuid()",
-    },
-    { name: "label", pgType: "text", notNull: true },
-  ],
-});
-
-const tenantA = testTenantId(311);
-const tenantB = testTenantId(312);
-const SESSION_SCOPE = `SELECT coalesce(current_setting('kumiko.scope', true), '') AS scope`;
-const SELECT_LABELS = `SELECT label FROM "store_rls_scope_items" ORDER BY label`;
-
-function testDatabaseUrl(): string {
-  const url = process.env["TEST_DATABASE_URL"];
-  if (url === undefined) throw new Error("TEST_DATABASE_URL is not set");
-  return url;
-}
-
-let testDb: TestDb;
-let plainDb: TestDb;
-
-async function labelsOf(runner: unknown): Promise<string[]> {
-  const rows = await asRawClient(runner).unsafe<{ label: string }>(SELECT_LABELS);
-  return rows.map((row) => row.label);
-}
-
-const asTenant = <T>(tenantId: TenantId, fn: () => T): T =>
-  runInRowLevelSecurityScope(tenantRowLevelSecurityScope(tenantId), fn);
-
-const labelOf = (tenantId: string) => `seed-${tenantId}`;
-
-beforeAll(async () => {
-  testDb = await createTestDb({ applicationRole: true });
-  plainDb = await createTestDb();
-  await unsafePushTables(testDb.db, { items: itemsTable, globalItems: globalTable });
-  await asRawClient(testDb.db).unsafe(
-    `ALTER TABLE "store_rls_scope_global" ADD COLUMN tenant_id uuid NOT NULL DEFAULT '${SYSTEM_TENANT_ID}'`,
+const stage = dbStage({ poolMax: 1, tables: [items, globals] });
+const pool = () => stage.unscopedDb;
+const seen = (runner: unknown = pool()) => labelsOf(runner, items);
+const asUser = <T>({ tenantId }: typeof admin, run: () => T): T =>
+  runInRowLevelSecurityScope(tenantRowLevelSecurityScope(tenantId), run);
+const asSystem = <T>(run: () => T): T =>
+  runInSystemRowLevelSecurityScope("test reads the rows of every tenant", run);
+const insertForeign = (runner: unknown) =>
+  asRawClient(runner).unsafe(
+    `INSERT INTO "store_rls_scope_items" (tenant_id, label) VALUES ($1::uuid, 'forged')`,
+    [otherTenant.tenantId],
   );
-  await applyTableRowLevelSecurity(testDb.db, {
-    ...globalTable,
-    columns: [...globalTable.columns, { name: "tenant_id", pgType: "uuid", notNull: true }],
+beforeEach(() => seedRowPerTenant(stage.db, items));
+
+type TaggedSql = (strings: TemplateStringsArray) => Promise<Record<string, unknown>[]>;
+const isTaggedSql = (value: unknown): value is TaggedSql => typeof value === "function";
+
+describe("a pool statement", () => {
+  type FileSql = { file: (path: string) => Promise<unknown[]> };
+  const hasFile = (value: unknown): value is FileSql =>
+    typeof value === "function" && typeof Reflect.get(value, "file") === "function";
+  const SCOPE_STATE = `SELECT current_setting('kumiko.tenant_id', true) AS tenant,
+    coalesce(current_setting('kumiko.scope', true), '') AS scope`;
+
+  test("sees the rows of its scope, and without one nothing", async () => {
+    expect(await asUser(admin, () => seen())).toEqual(OWN_ROWS);
+    expect(await asUser(otherTenant, () => seen())).toEqual(FOREIGN_ROWS);
+    expect(await asSystem(() => seen())).toEqual(ALL_ROWS);
+    expect(await seen()).toEqual([]);
   });
-  await runInSystemRowLevelSecurityScope("test seeds rows for several tenants", async () => {
-    for (const tenant of [tenantA, tenantB, SYSTEM_TENANT_ID]) {
-      await asRawClient(testDb.db).unsafe(
-        `INSERT INTO "store_rls_scope_items" (tenant_id, label) VALUES ($1::uuid, $2)`,
-        [tenant, labelOf(tenant)],
+
+  test.each<[string, () => Promise<unknown>, string | undefined]>([
+    ["that succeeds", () => seen(), undefined],
+    ["that fails", () => asRawClient(pool()).unsafe(`SELECT 1/0`), "22012"],
+    ["that a policy refuses", () => insertForeign(pool()), INSUFFICIENT_PRIVILEGE],
+  ])("%s leaves no scope and no open transaction", async (_case, statement, code) => {
+    expect(await pgCodeOf(asUser(admin, statement))).toBe(code);
+
+    // Outside the scope, otherwise the observing statement would open its own transaction.
+    const session = await outsideRowLevelSecurityScope(() =>
+      asRawClient(pool()).unsafe(`SELECT
+        coalesce(current_setting('kumiko.tenant_id', true), '') AS tenant,
+        coalesce(current_setting('kumiko.scope', true), '') AS scope,
+        now() <> statement_timestamp() AS in_open_transaction`),
+    );
+    expect(session).toEqual([{ tenant: "", scope: "", in_open_transaction: false }]);
+    expect(await seen()).toEqual([]);
+  });
+
+  test("never crosses tenants among 50 concurrent ones on two connections", async () => {
+    const { dbName } = stage.testDb;
+    const pair = await createTestDb({
+      applicationRole: true,
+      poolMax: 2,
+      dbName,
+      persistent: true,
+    });
+    try {
+      const users = Array.from({ length: 50 }, (_, i) => (i % 2 === 0 ? admin : otherTenant));
+      const reads = await Promise.all(users.map((user) => asUser(user, () => seen(pair.db))));
+      expect(reads).toEqual(users.map((user) => (user === admin ? OWN_ROWS : FOREIGN_ROWS)));
+    } finally {
+      await pair.cleanup();
+    }
+  });
+
+  // set_config is transaction-local: seeing the tenant proves the statement shared its transaction.
+  test.each<[string, (file: string) => Promise<readonly unknown[]>]>([
+    [
+      "tagged template",
+      async () => {
+        const sql = pool();
+        if (!isTaggedSql(sql)) throw new Error("expected a callable pool");
+        return sql`SELECT current_setting('kumiko.tenant_id', true) AS tenant,
+          coalesce(current_setting('kumiko.scope', true), '') AS scope`;
+      },
+    ],
+    ["unsafe", async () => asRawClient(pool()).unsafe(SCOPE_STATE)],
+    [
+      "unsafe with params",
+      async () => asRawClient(pool()).unsafe(`${SCOPE_STATE} WHERE $1::int = 1`, [1]),
+    ],
+    [
+      "file",
+      async (path) => {
+        const sql = pool();
+        if (!hasFile(sql)) throw new Error("expected a pool with file()");
+        return sql.file(path);
+      },
+    ],
+  ])("issued as %s runs inside the scoped transaction", async (_style, issue) => {
+    const path = join(tmpdir(), `rls-scope-${crypto.randomUUID()}.sql`);
+    await Bun.write(path, SCOPE_STATE);
+    try {
+      const rows = await asUser(admin, () => issue(path));
+      expect([...rows]).toEqual([{ tenant: admin.tenantId, scope: "" }]);
+    } finally {
+      await rm(path);
+    }
+  });
+
+  test("sees nothing over a system scope left on the session of its connection", async () => {
+    // A startup parameter is a session default, the leak a pooled connection could carry over.
+    const planted = enforceRowLevelSecurity(
+      new Bun.SQL(applicationRoleUrlOf(testDatabaseUrl(), stage.testDb.dbName), {
+        max: 1,
+        connection: { "kumiko.scope": "system" },
+      }),
+    );
+    try {
+      const session = await outsideRowLevelSecurityScope(() =>
+        asRawClient(planted).unsafe(`SELECT current_setting('kumiko.scope', true) AS scope`),
       );
+      expect(session).toEqual([{ scope: "system" }]);
+      expect(await seen(planted)).toEqual([]);
+      expect(await transaction(planted, (tx) => seen(tx))).toEqual([]);
+    } finally {
+      await planted.close();
     }
   });
 });
 
-afterAll(async () => {
-  await testDb.cleanup();
-  await plainDb.cleanup();
-});
-
-describe("pool statements", () => {
-  test("policies exist on the pushed table", async () => {
-    const state = await readRowLevelSecurityState(testDb.db, "public", "store_rls_scope_items");
-    expect(state?.forced).toBe(true);
-    expect(state?.policies.map((policy) => policy.name)).toEqual([
-      "kumiko_system_tenant_read",
-      "kumiko_tenant_isolation",
-    ]);
-  });
-
-  test("without a scope nothing is visible", async () => {
-    expect(await labelsOf(testDb.db)).toEqual([]);
-  });
-
-  test("a tenant scope sees its own rows plus system rows, a system scope sees all", async () => {
-    expect(await asTenant(tenantA, () => labelsOf(testDb.db))).toEqual(
-      [labelOf(tenantA), labelOf(SYSTEM_TENANT_ID)].sort(),
-    );
-    expect(
-      await runInSystemRowLevelSecurityScope("test reads rows of all tenants", () =>
-        labelsOf(testDb.db),
-      ),
-    ).toHaveLength(3);
-  });
-});
-
-describe("transactions", () => {
-  test("a released savepoint with a system read does not leak into the next tenant read", async () => {
-    await asTenant(tenantA, () =>
-      transaction(testDb.db, async (tx) => {
-        expect(await labelsOf(tx)).toHaveLength(2);
-        await runInSavepoint(tx, async (sp) => {
-          const all = await runInSystemRowLevelSecurityScope(
-            "test reads all tenants inside a savepoint",
-            () => labelsOf(sp),
-          );
-          expect(all).toHaveLength(3);
+describe("a transaction", () => {
+  test.each([
+    ["released", "SELECT 1", undefined],
+    ["rolled-back", "SELECT 1/0", "22012"],
+  ])("does not keep the system scope of a %s savepoint", async (_end, lastStatement, code) => {
+    const reads = await asUser(admin, () =>
+      transaction(pool(), async (tx) => {
+        const before = await seen(tx);
+        const inside: string[][] = [];
+        const savepoint = runInSavepoint(tx, async (sp) => {
+          inside.push(await asSystem(() => seen(sp)));
+          await asRawClient(sp).unsafe(lastStatement);
         });
-        expect(await labelsOf(tx)).not.toContain(labelOf(tenantB));
+        const ended = await pgCodeOf(savepoint);
+        return { before, inside, ended, after: await seen(tx) };
       }),
     );
-  });
-
-  test("a rolled-back savepoint does not leak either", async () => {
-    await asTenant(tenantA, () =>
-      transaction(testDb.db, async (tx) => {
-        await labelsOf(tx);
-        await runInSavepoint(tx, async (sp) => {
-          await runInSystemRowLevelSecurityScope(
-            "test reads all tenants inside a rolled-back savepoint",
-            () => labelsOf(sp),
-          );
-          throw new Error("roll back the savepoint");
-        }).catch(() => undefined);
-        expect(await labelsOf(tx)).not.toContain(labelOf(tenantB));
-      }),
-    );
-  });
-
-  test("concurrent statements on one tx each see their own scope", async () => {
-    await transaction(testDb.db, async (tx) => {
-      const [first, all, second] = await Promise.all([
-        asTenant(tenantA, () => labelsOf(tx)),
-        runInSystemRowLevelSecurityScope(
-          "test reads all tenants concurrently with a tenant scope",
-          () => labelsOf(tx),
-        ),
-        asTenant(tenantB, () => labelsOf(tx)),
-      ]);
-      expect(first).toEqual([labelOf(tenantA), labelOf(SYSTEM_TENANT_ID)].sort());
-      expect(all).toHaveLength(3);
-      expect(second).toEqual([labelOf(tenantB), labelOf(SYSTEM_TENANT_ID)].sort());
+    expect(reads).toEqual({
+      before: OWN_ROWS,
+      inside: [ALL_ROWS],
+      ended: code,
+      after: OWN_ROWS,
     });
   });
 
-  test("a tenant insert after a system statement cannot write another tenant's row", async () => {
-    const attempt = transaction(testDb.db, async (tx) => {
-      await runInSystemRowLevelSecurityScope(
-        "test reads all tenants before a tenant-scoped write",
-        () => labelsOf(tx),
-      );
-      await asTenant(tenantA, () =>
-        asRawClient(tx).unsafe(
-          `INSERT INTO "store_rls_scope_items" (tenant_id, label) VALUES ($1::uuid, 'forged')`,
-          [tenantB],
-        ),
-      );
+  test("gives concurrent and following statements each their own scope", async () => {
+    await transaction(pool(), async (tx) => {
+      expect(
+        await Promise.all([
+          asUser(admin, () => seen(tx)),
+          asSystem(() => seen(tx)),
+          asUser(otherTenant, () => seen(tx)),
+        ]),
+      ).toEqual([OWN_ROWS, ALL_ROWS, FOREIGN_ROWS]);
+      expect(await seen(tx)).toEqual([]);
+    });
+  });
+
+  test("gives every tagged template the scope it is issued in", async () => {
+    const reads = await transaction(pool(), async (tx: DbTx) => {
+      const sql: unknown = tx;
+      if (!isTaggedSql(sql)) throw new Error("expected a callable transaction handle");
+      const read = (user: typeof admin) =>
+        asUser(user, async () =>
+          (await sql`SELECT label FROM "store_rls_scope_items" ORDER BY label`).map(
+            (row) => row["label"],
+          ),
+        );
+      return [await read(admin), await read(otherTenant), await read(admin)];
+    });
+    expect(reads).toEqual([OWN_ROWS, FOREIGN_ROWS, OWN_ROWS]);
+  });
+
+  test("refuses a foreign insert of a tenant after a system statement", async () => {
+    const attempt = transaction(pool(), async (tx) => {
+      await asSystem(() => seen(tx));
+      await asUser(admin, () => insertForeign(tx));
     });
     expect(await pgCodeOf(attempt)).toBe(INSUFFICIENT_PRIVILEGE);
   });
-
-  test("a statement without a scope after a tenant statement sees nothing", async () => {
-    await transaction(testDb.db, async (tx) => {
-      expect(await asTenant(tenantA, () => labelsOf(tx))).toHaveLength(2);
-      expect(await labelsOf(tx)).toEqual([]);
-    });
-  });
-
-  test("a session-level system scope planted by an earlier transaction does not leak into the next one", async () => {
-    const single = await createTestDb({ applicationRole: true, poolMax: 1 });
-    try {
-      await unsafePushTables(single.db, { items: itemsTable });
-      await runInSystemRowLevelSecurityScope("test seeds a row", () =>
-        asRawClient(single.db).unsafe(
-          `INSERT INTO "store_rls_scope_items" (tenant_id, label) VALUES ($1::uuid, 'seed')`,
-          [tenantA],
-        ),
-      );
-      // A startup parameter is a session-level default, the leak a pooled connection could carry over.
-      const planted = enforceRowLevelSecurity(
-        new Bun.SQL(applicationRoleUrlOf(testDatabaseUrl(), single.dbName), {
-          max: 1,
-          connection: { "kumiko.scope": "system" },
-        }),
-      );
-      try {
-        expect(
-          await outsideRowLevelSecurityScope(() =>
-            asRawClient(planted).unsafe<{ scope: string }>(SESSION_SCOPE),
-          ),
-        ).toEqual([{ scope: "system" }]);
-        expect(await labelsOf(planted)).toEqual([]);
-        await transaction(planted, async (tx) => {
-          expect(await labelsOf(tx)).toEqual([]);
-        });
-      } finally {
-        await planted.close();
-      }
-    } finally {
-      await single.cleanup();
-    }
-  });
 });
 
-describe("TenantDb", () => {
-  const labels = async (db: ReturnType<typeof createTenantDb>) =>
-    (await db.selectMany<{ label: string }>(itemsTable)).map((row) => row.label).sort();
-
-  test("tenant mode reads its own rows plus system rows even inside a system scope", async () => {
-    const tenantDb = createTenantDb({ db: testDb.db, tenantId: tenantA, mode: "tenant" });
-    const expected = [labelOf(tenantA), labelOf(SYSTEM_TENANT_ID)].sort();
-    expect(await labels(tenantDb)).toEqual(expected);
-    expect(
-      await runInSystemRowLevelSecurityScope("test reads all tenants through the tenant db", () =>
-        labels(tenantDb),
-      ),
-    ).toEqual(expected);
-  });
-
-  test("system mode sees every tenant", async () => {
-    const systemDb = createTenantDb({
-      db: testDb.db,
-      tenantId: tenantA,
+describe("a TenantDb", () => {
+  const grants: TenantDbGrants = {
+    unsafeRaw: { reason: "unsafe raw scope test", grants: ["unsafeRaw"] },
+  };
+  const { tenantId } = admin;
+  const rawDb = () => createTenantDb({ db: pool(), tenantId, grants });
+  const systemDb = () =>
+    createTenantDb({
+      db: pool(),
+      tenantId,
       mode: "system",
-      reason: "test proves system mode sees rows of every tenant",
+      reason: "test proves system mode sees rows of every tenant, also on unsafeRaw",
+      grants,
     });
-    expect(await labels(systemDb)).toHaveLength(3);
+
+  test("in tenant mode keeps to its tenant even inside a system scope", async () => {
+    expect(await labelsIn(tenantDbOf(pool(), admin), items)).toEqual(OWN_ROWS);
+    expect(await asSystem(() => labelsIn(tenantDbOf(pool(), admin), items))).toEqual(OWN_ROWS);
   });
 
-  test("a granted unsafeRawAllTenants runner sees every tenant, the audited raw escape for cross-tenant handlers", async () => {
-    const tenantDb = createTenantDb({
-      db: testDb.db,
-      tenantId: tenantA,
-      mode: "tenant",
-      grants: { unsafeRaw: { reason: "scope test", grants: ["unsafeRaw"] } },
-    });
-    expect(await labelsOf(tenantDb.unsafeRawAllTenants())).toHaveLength(3);
+  test("in system mode sees every tenant, also through unsafeRaw()", async () => {
+    expect(await labelsIn(systemDb(), items)).toEqual(ALL_ROWS);
+    expect(await seen(systemDb().unsafeRaw())).toEqual(ALL_ROWS);
   });
 
-  test("createTenantDb over an unsafeRaw runner inherits the personal-data gate and no executor capability", async () => {
-    const denied: string[] = [];
-    const tenantDb = createTenantDb({
-      db: testDb.db,
-      tenantId: tenantA,
-      mode: "tenant",
-      grants: {
-        unsafeRaw: { reason: "scope test", grants: ["unsafeRaw"] },
-        personalDataGate: (tableName) => {
-          denied.push(tableName);
-          throw new AccessDeniedError({ message: "personal data denied" });
-        },
-      },
-    });
-    const runner: DbRunner = tenantDb.unsafeRawAllTenants();
-    expect(hasExecutorManagedWriteCapability(runner)).toBe(false);
-    const inner = createTenantDb({ db: runner, tenantId: tenantA, mode: "tenant" });
-    await expect(inner.insertOne(itemsTable, { label: "blocked" })).rejects.toThrow(
-      AccessDeniedError,
+  test("holds unsafeRaw() to its tenant, on the pool and in a transaction", async () => {
+    expect(await seen(rawDb().unsafeRaw())).toEqual(OWN_ROWS);
+    expect(await pgCodeOf(insertForeign(rawDb().unsafeRaw()))).toBe(INSUFFICIENT_PRIVILEGE);
+    const inTransaction = transaction(pool(), (tx) =>
+      seen(createTenantDb({ db: tx, tenantId, grants }).unsafeRaw()),
     );
+    expect(await inTransaction).toEqual(OWN_ROWS);
+  });
+
+  test("shows every tenant through unsafeRawAllTenants(), the audited escape", async () => {
+    expect(await seen(rawDb().unsafeRawAllTenants())).toEqual(ALL_ROWS);
+  });
+
+  test("hands out no raw runner without the grant", () => {
+    const db = tenantDbOf(pool(), admin);
+    expect(() => db.unsafeRaw()).toThrow(AccessDeniedError);
+    expect(() => db.unsafeRawAllTenants()).toThrow(AccessDeniedError);
+  });
+
+  test("on a raw runner keeps the personal-data gate, without write capability", async () => {
+    const denied: string[] = [];
+    const personalDataGate = (tableName: string) => {
+      denied.push(tableName);
+      throw new AccessDeniedError({ message: "personal data denied" });
+    };
+    const gated = createTenantDb({ db: pool(), tenantId, grants: { ...grants, personalDataGate } });
+    const runner = gated.unsafeRawAllTenants();
+    expect(hasExecutorManagedWriteCapability(runner)).toBe(false);
+
+    const inner: TenantDb = tenantDbOf(runner, admin);
+    await expect(inner.insertOne(items, { label: "blocked" })).rejects.toThrow(AccessDeniedError);
     expect(denied).toContain("store_rls_scope_items");
   });
+
+  test("writes a global table whose tenant_id column has policies", async () => {
+    // Unmanaged global tables carry no tenant_id of their own; entity-derived ones do.
+    await asRawClient(pool()).unsafe(`ALTER TABLE "store_rls_scope_global"
+      ADD COLUMN tenant_id uuid NOT NULL DEFAULT '${SYSTEM_TENANT_ID}'`);
+    await applyTableRowLevelSecurity(pool(), { ...globals, columns: items.columns });
+    const globalWrites = { reason: "scope test", grants: ["globalWrites"] } as const;
+    const db = createTenantDb({ db: pool(), tenantId, grants: { globalWrites } });
+
+    expect(await db.global(globals).insertOne({ label: "new" })).toMatchObject({ label: "new" });
+  });
 });
 
-describe("db.global()", () => {
-  test("a tenant-mode write on a global table succeeds under row level security", async () => {
-    const tenantDb = createTenantDb({
-      db: testDb.db,
-      tenantId: tenantA,
-      mode: "tenant",
-      grants: { globalWrites: { reason: "scope test", grants: ["globalWrites"] } },
+describe("maintenance over the application role", () => {
+  test("a migration without a tenant filter reaches every tenant and leaves no scope", async () => {
+    const { applied } = await runMigrations(pool(), [
+      {
+        id: "0001_rewrite_labels",
+        checksum: "rls-test-0001",
+        statements: [`UPDATE "store_rls_scope_items" SET label = 'after'`],
+      },
+    ]);
+    expect(applied).toEqual(["0001_rewrite_labels"]);
+    expect(await seen()).toEqual([]);
+    expect(await seen(stage.db)).toEqual(["after", "after", "after"]);
+  });
+
+  test("the event indexes are created inside a scope, outside a transaction", async () => {
+    const ensured = asSystem(async () => {
+      await ensureIdempotencyKeyIndex(pool());
+      await ensureSecondaryEventIndexes(pool());
     });
-    const inserted = await tenantDb
-      .global(globalTable)
-      .insertOne<{ label: string }>({ label: "global-row" });
-    expect(inserted?.label).toBe("global-row");
+    await expect(ensured).resolves.toBeUndefined();
   });
 });
 
 describe("rowLevelSecurityModeOf", () => {
-  test("is on for the enforced pool, its tx handles and scope wrappers", async () => {
-    expect(rowLevelSecurityModeOf(testDb.db)).toBe("on");
-    expect(
-      rowLevelSecurityModeOf(
-        withRowLevelSecurityScope(testDb.db, { kind: "system", reason: "test scope wrapper" }),
-      ),
-    ).toBe("on");
-    await transaction(testDb.db, async (tx) => {
-      expect(rowLevelSecurityModeOf(tx)).toBe("on");
-    });
-  });
+  const superuser = dbStage({ applicationRole: false, tables: [] });
 
-  test("is off for a plain test pool", () => {
-    expect(rowLevelSecurityModeOf(plainDb.db)).toBe("off");
+  test("is on for the pool of the application role, its transactions and wrappers", async () => {
+    const wrapper = withRowLevelSecurityScope(pool(), { kind: "system", reason: "scope wrapper" });
+    expect(rowLevelSecurityModeOf(pool())).toBe("on");
+    expect(rowLevelSecurityModeOf(wrapper)).toBe("on");
+    expect(await transaction(pool(), async (tx) => rowLevelSecurityModeOf(tx))).toBe("on");
+    expect(rowLevelSecurityModeOf(superuser.unscopedDb)).toBe("off");
   });
 });

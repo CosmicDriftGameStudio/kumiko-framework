@@ -1,20 +1,27 @@
 import { afterAll, beforeAll, beforeEach } from "bun:test";
-import { storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
+import { seedRows, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   type CreateTestDbOptions,
   createTestDb,
   type TestDb,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import type { DbConnection, DbRunner } from "@cosmicdrift/kumiko-types/db-connection";
+import type { DbConnection, DbRunner, DbTx } from "@cosmicdrift/kumiko-types/db-connection";
+import type { UnmanagedTableInput } from "@cosmicdrift/kumiko-types/entity-table-meta-types";
 import type { WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import type { WhereObject } from "@cosmicdrift/kumiko-types/where-clause-types";
-import { createTextField, type EntityDefinition, type SessionUser } from "../../engine/index.ts";
+import {
+  createTextField,
+  type EntityDefinition,
+  type SessionUser,
+  SYSTEM_TENANT_ID,
+} from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
+import { defineUnmanagedTable, type EntityTableMeta } from "../entity-table-meta.ts";
 import { createEventStoreExecutor } from "../event-store-executor.ts";
 import { truncateTablesRestartIdentity } from "../queries/test-stack.ts";
-import { selectMany, transaction } from "../query.ts";
+import { asRawClient, selectMany, transaction } from "../query.ts";
 import { systemScopedRunner, unscopedRunnerOf } from "../row-level-security-scope.ts";
 import { buildEntityTable } from "../table-builder.ts";
 import { tableToMeta } from "../table-push.ts";
@@ -32,6 +39,73 @@ const testFixture = { personal: false, reason: "test_fixture" } as const;
 export const plainText = createTextField(testFixture);
 export const requiredText = createTextField({ ...testFixture, required: true });
 export const encryptedText = createTextField({ ...testFixture, encrypted: true });
+
+/**
+ * What keeps tenants apart. A superuser ignores the policies, so only there a hole in the filter
+ * of the TenantDb shows; the application role is held by both, like an app.
+ */
+export const TENANT_LAYERS = [
+  { layer: "TenantDb filter alone", applicationRole: false },
+  { layer: "TenantDb filter plus row-level security", applicationRole: true },
+];
+
+const idColumn = {
+  name: "id",
+  pgType: "uuid",
+  notNull: true,
+  primaryKey: true,
+  defaultSql: "gen_random_uuid()",
+} as const;
+
+type LabelTableOptions = Partial<UnmanagedTableInput> & { readonly tenantIdType?: "uuid" | "text" };
+
+/** A table without an entity: id, tenant_id, label and `columns`; tenants also read system rows. */
+export function labelTable(
+  tableName: string,
+  { columns = [], tenantIdType = "uuid", ...options }: LabelTableOptions = {},
+) {
+  return defineUnmanagedTable({
+    tableName,
+    systemRowsReadable: true,
+    columns: [
+      idColumn,
+      { name: "tenant_id", pgType: tenantIdType, notNull: true },
+      { name: "label", pgType: "text", notNull: false },
+      ...columns,
+    ],
+    ...options,
+  });
+}
+
+/** A table shared by all tenants: id and label, no tenant_id. */
+export const globalLabelTable = (tableName: string) =>
+  defineUnmanagedTable({
+    tableName,
+    tenancy: "global",
+    columns: [idColumn, { name: "label", pgType: "text", notNull: true }],
+  });
+
+/** Rows "own" of TestUsers.admin, "foreign" of TestUsers.otherTenant and "system". */
+export const seedRowPerTenant = (db: DbRunner, table: EntityTableMeta) =>
+  seedRows(db, table, [
+    { label: "own", tenantId: TestUsers.admin.tenantId },
+    { label: "foreign", tenantId: TestUsers.otherTenant.tenantId },
+    { label: "system", tenantId: SYSTEM_TENANT_ID },
+  ]);
+
+/** The labels in `table` a runner sees, without any filter of its own. */
+export async function labelsOf(db: unknown, { tableName }: EntityTableMeta): Promise<string[]> {
+  const rows = await asRawClient(db).unsafe<{ label: string }>(
+    `SELECT label FROM "${tableName}" ORDER BY label`,
+  );
+  return rows.map(({ label }) => label);
+}
+
+/** The labels in `table` a TenantDb answers with. */
+export async function labelsIn(db: TenantDb, table: EntityTableMeta, where?: WhereObject) {
+  const rows = await db.selectMany<{ label: string }>(table, where);
+  return rows.map(({ label }) => label).sort();
+}
 
 /**
  * One database for the enclosing file or describe; every test starts without rows and events. Like
@@ -151,3 +225,21 @@ export const inTransaction = <T>(
   user: SessionUser,
   write: (tx: TenantDb) => Promise<T>,
 ): Promise<T> => transaction(unscopedRunnerOf(db), (tx) => write(tenantDbOf(tx, user)));
+
+/** A transaction that ran `take` and stays open until `release`, which waits for its commit. */
+export async function openTransaction(db: DbConnection, take: (tx: DbTx) => Promise<unknown>) {
+  const taken = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const committed = transaction(db, async (tx) => {
+    await take(tx);
+    taken.resolve();
+    await released.promise;
+  });
+  await Promise.race([taken.promise, committed]);
+  return {
+    release: () => {
+      released.resolve();
+      return committed;
+    },
+  };
+}

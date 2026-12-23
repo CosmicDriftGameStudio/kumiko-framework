@@ -1,577 +1,293 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createTestDb,
-  type TestDb,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { asRawClient, selectMany } from "../../db/query.ts";
-import {
-  createBooleanField,
-  createEntity,
-  createTextField,
-  SYSTEM_TENANT_ID,
-} from "../../engine/index.ts";
+// What a TenantDb reads and writes: its own tenant's rows, the shared system rows read-only,
+// and nothing of another tenant. Runs once per layer, so neither can hide a hole in the other.
+
+import { beforeEach, describe, expect, test } from "bun:test";
+import { seedRow, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { createEntity, SYSTEM_TENANT_ID } from "../../engine/index.ts";
+import { AccessDeniedError } from "../../errors/index.ts";
 import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
 import { table as pgTable, serial, text, timestamp } from "../dialect.ts";
 import { deriveEntityTableMeta } from "../entity-table-meta.ts";
-import { createTenantDb, createUncheckedSystemDb } from "../tenant-db.ts";
+import { asRawClient, selectMany } from "../query.ts";
+import {
+  createTenantDb,
+  createUncheckedSystemDb,
+  type TenantDbGrants,
+  withUnsafeRawGrant,
+} from "../tenant-db.ts";
+import {
+  dbStage,
+  globalLabelTable,
+  labelsIn,
+  labelsOf,
+  requiredText,
+  seedRowPerTenant,
+  TENANT_LAYERS,
+  tenantDbOf,
+} from "./db-stage.ts";
 
-// --- Entity table (has tenantId via buildBaseColumns) ---
-
-const entity = createEntity({
+const { admin, otherTenant } = TestUsers;
+const itemEntity = createEntity({
   name: "tenantDbItem",
   table: "tenant_db_items",
-  fields: {
-    name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    status: createTextField({ default: "draft", personal: false, reason: "test_fixture" }),
-    isActive: createBooleanField({ default: true }),
-  },
+  systemRowsReadable: true,
+  fields: { label: requiredText, status: { ...requiredText, default: "draft" } },
   softDelete: true,
 });
-
-const table = deriveEntityTableMeta(entity, { source: "unmanaged" });
-
-// --- System table (no tenantId — like job_runs) ---
-
-const systemTable = pgTable("tdb_system_entries", {
+const items = deriveEntityTableMeta(itemEntity, { source: "unmanaged" });
+const jobRuns = pgTable("tdb_job_runs", {
   id: serial("id").primaryKey(),
   label: text("label").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+const globals = globalLabelTable("store_tdb_globals");
 
-let testDb: TestDb;
-const tenant1 = TestUsers.admin; // tenantId: 1
-const tenant2 = TestUsers.otherTenant; // tenantId: 2
+const rowOf = (label: string, tenantId: string, status = "draft") => ({ label, tenantId, status });
+const OWN = rowOf("own", admin.tenantId);
+const FOREIGN = rowOf("foreign", otherTenant.tenantId);
+const SYSTEM = rowOf("system", SYSTEM_TENANT_ID);
+const OWN_ID = { tenantId: admin.tenantId };
+const FOREIGN_ID = { tenantId: otherTenant.tenantId };
+const own = { label: "own" };
+const status = "changed";
 
-const scoped = (tenant: typeof tenant1) =>
-  createTenantDb({ db: testDb.db, tenantId: tenant.tenantId });
-
-function systemMode() {
-  return createTenantDb({
-    db: testDb.db,
-    tenantId: tenant1.tenantId,
-    mode: "system",
-    reason: "test proves system mode reads and writes across tenants",
-  });
-}
-
-const withSignal = (signal: AbortSignal) =>
-  createTenantDb({ db: testDb.db, tenantId: tenant1.tenantId, mode: "tenant", signal });
-
-async function insertedId(tdb: ReturnType<typeof scoped>, name: string): Promise<string> {
-  const row = await tdb.insertOne(table, { name });
-  return row!["id"] as string;
-}
-
-// Reference rows carry tenantId = 0, like seedReferenceData writes them.
-async function seedReferenceRow(name: string): Promise<void> {
-  await seedRow(testDb.db, table, {
-    name,
-    status: "ref",
-    tenantId: "00000000-0000-4000-8000-000000000000",
-    version: 1,
-    insertedAt: Temporal.Now.instant(),
-  });
-}
-
-async function thrownBy(run: () => unknown): Promise<unknown> {
-  try {
-    await run();
-  } catch (error) {
-    return error;
+describe.each(TENANT_LAYERS)("$layer", ({ applicationRole }) => {
+  const stage = dbStage({ applicationRole, tables: [items, jobRuns, globals] });
+  const ownDb = () => tenantDbOf(stage.db, admin);
+  const foreignDb = () => tenantDbOf(stage.db, otherTenant);
+  const systemDb = () =>
+    createTenantDb({
+      db: stage.db,
+      tenantId: admin.tenantId,
+      mode: "system",
+      reason: "test proves system mode reads and writes across tenants",
+    });
+  /** All rows of all tenants, past the TenantDb. */
+  async function stored() {
+    const rows = await selectMany<typeof OWN>(stage.db, items, {}, { orderBy: { col: "label" } });
+    return rows.map((row) => rowOf(row.label, row.tenantId, row.status));
   }
-  return undefined;
-}
+  beforeEach(() => seedRowPerTenant(stage.db, items));
 
-async function errorNameOf(run: () => unknown): Promise<string | undefined> {
-  const thrown = await thrownBy(run);
-  return thrown instanceof Error ? thrown.name : undefined;
-}
+  describe("tenant mode", () => {
+    test.each([
+      ["own rows and system rows", admin, {}, ["own", "own 2", "system"]],
+      ["the same for another tenant", otherTenant, {}, ["foreign", "system"]],
+      ["those of a condition", admin, { status: "active" }, ["own 2"]],
+      ["not the foreign row by name", admin, { label: "foreign" }, []],
+      ["its own, asked for a foreign tenantId", otherTenant, OWN_ID, ["foreign", "system"]],
+      ["no system rows, asked for its own tenantId", otherTenant, FOREIGN_ID, ["foreign"]],
+    ])("select, count and fetchOne: %s", async (_case, user, where, visible) => {
+      await ownDb().insertOne(items, { label: "own 2", status: "active" });
+      const db = tenantDbOf(stage.db, user);
 
-beforeAll(async () => {
-  testDb = await createTestDb();
-  await unsafeCreateEntityTable(testDb.db, entity, "tenantDbItem");
-  await unsafePushTables(testDb.db, { tdb_system_entries: systemTable });
-});
-
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-// MODE 1: Scoped (default) — tenant filter on reads, tenantId forced on insert
-
-describe("scoped mode (default)", () => {
-  describe("insert", () => {
-    test("auto-injects tenantId into values", async () => {
-      const tdb = scoped(tenant1);
-
-      const row = await tdb.insertOne(table, { name: "Item 1" });
-      expect(row?.["tenantId"]).toBe(testTenantId(1));
-      expect(row?.["name"]).toBe("Item 1");
+      expect(await labelsIn(db, items, where)).toEqual(visible);
+      expect(await db.count(items, where)).toBe(visible.length);
+      const [first] = visible;
+      const row = await db.fetchOne(items, { label: first ?? "foreign", ...where });
+      expect(row?.["label"]).toBe(first);
     });
 
-    test("cannot override tenantId via values", async () => {
-      const tdb = scoped(tenant1);
+    test.each(["foreign", "system"])("changes and deletes no %s row", async (label) => {
+      const [row] = await selectMany<{ id: string }>(stage.db, items, { label });
 
-      const row = await tdb.insertOne(table, { name: "Sneaky", tenantId: testTenantId(999) });
-      expect(row?.["tenantId"]).toBe(testTenantId(1));
-    });
-  });
-
-  describe("select", () => {
-    test("only returns rows for own tenant", async () => {
-      const tdb1 = scoped(tenant1);
-      const tdb2 = scoped(tenant2);
-
-      await tdb1.insertOne(table, { name: "T1 Scoped" });
-      await tdb2.insertOne(table, { name: "T2 Scoped" });
-
-      const rows1 = await tdb1.selectMany(table);
-      const rows2 = await tdb2.selectMany(table);
-
-      expect(rows1.every((r) => r!["tenantId"] === testTenantId(1))).toBe(true);
-      expect(rows2.every((r) => r!["tenantId"] === testTenantId(2))).toBe(true);
-    });
-
-    test("additional where conditions combine with tenant filter", async () => {
-      const tdb = scoped(tenant1);
-
-      await tdb.insertOne(table, { name: "findme", status: "active" });
-      await tdb.insertOne(table, { name: "notme", status: "draft" });
-
-      const rows = await tdb.selectMany(table, { status: "active" });
-
-      expect(rows.length).toBeGreaterThanOrEqual(1);
-      expect(
-        rows.every((r) => r!["tenantId"] === testTenantId(1) && r!["status"] === "active"),
-      ).toBe(true);
-    });
-
-    test("select with columns", async () => {
-      const tdb = scoped(tenant1);
-
-      await tdb.insertOne(table, { name: "ColSelect" });
-
-      // This probes a custom column projection, not tenant-scoping, so it goes
-      // straight at the underlying runner tdb was built from.
-      const rows = await asRawClient(testDb.db).unsafe<Record<string, unknown>>(
-        `SELECT id, name FROM "tenant_db_items" WHERE name = $1 LIMIT 10`,
-        ["ColSelect"],
-      );
-
-      expect(rows.length).toBeGreaterThanOrEqual(1);
-      const row = rows[0]!;
-      expect(row["name"]).toBe("ColSelect");
-      expect(row["id"]).toBeDefined();
-      expect(row["status"]).toBeUndefined();
-    });
-
-    test("select with limit", async () => {
-      const tdb = scoped(tenant1);
-
-      for (let i = 0; i < 5; i++) {
-        await tdb.insertOne(table, { name: `Limit${i}` });
+      for (const where of [{ label }, { id: row?.id }]) {
+        expect(await ownDb().updateMany(items, { status }, where)).toEqual([]);
+        await ownDb().deleteMany(items, where);
       }
 
-      const rows = await tdb.selectMany(table, {}, { limit: 2 });
-      expect(rows).toHaveLength(2);
+      expect(await stored()).toEqual([FOREIGN, OWN, SYSTEM]);
+    });
+
+    test("changes and deletes its own rows, also when asked for a foreign tenantId", async () => {
+      expect(await ownDb().updateMany(items, { status }, own)).toMatchObject([{ status }]);
+      expect(await stored()).toEqual([FOREIGN, { ...OWN, status }, SYSTEM]);
+
+      await ownDb().updateMany(items, { status: "again" }, FOREIGN_ID);
+      expect(await stored()).toEqual([FOREIGN, { ...OWN, status: "again" }, SYSTEM]);
+
+      await ownDb().deleteMany(items, FOREIGN_ID);
+      expect(await stored()).toEqual([FOREIGN, SYSTEM]);
+    });
+
+    test("an insert lands in the own tenant, whatever tenantId it carries", async () => {
+      expect(await ownDb().insertOne(items, { label: "new" })).toMatchObject(
+        rowOf("new", admin.tenantId),
+      );
+      const forged = rowOf("forged", testTenantId(999));
+      expect(await ownDb().insertOne(items, forged)).toMatchObject({ tenantId: admin.tenantId });
+    });
+
+    test("inserts more rows than one statement can bind, all in the own tenant", async () => {
+      // Each row binds at least label and tenantId, so 40_000 rows exceed 65_535 parameters.
+      const rows = Array.from({ length: 40_000 }, (_, i) =>
+        rowOf(`row-${String(i).padStart(5, "0")}`, otherTenant.tenantId, "bulk"),
+      );
+
+      expect(await ownDb().insertMany(items, rows)).toHaveLength(40_000);
+
+      expect(await ownDb().count(items, { status: "bulk" })).toBe(40_000);
+      const page = { orderBy: { col: "label" }, limit: 2, offset: 3 };
+      expect(await ownDb().selectMany(items, { status: "bulk" }, page)).toMatchObject([
+        { label: "row-00003", tenantId: admin.tenantId },
+        { label: "row-00004", tenantId: admin.tenantId },
+      ]);
+    });
+
+    test("an update without a condition is refused before it reaches a row", async () => {
+      const { updateMany } = ownDb();
+      await expect(Reflect.apply(updateMany, undefined, [items, { status }])).rejects.toThrow(
+        /without where would mass-update/,
+      );
+      expect(await stored()).toEqual([FOREIGN, OWN, SYSTEM]);
+    });
+
+    test("exposes its tenantId", () => {
+      expect(tenantDbOf(stage.db, { tenantId: testTenantId(42) }).tenantId).toBe(testTenantId(42));
+    });
+
+    test("a raw select answers with the listed columns only", async () => {
+      const rows = asRawClient(stage.db).unsafe(
+        `SELECT id, label FROM "tenant_db_items" WHERE label = $1`,
+        ["own"],
+      );
+      expect(await rows).toEqual([{ id: expect.any(String), label: "own" }]);
     });
   });
 
-  describe("update", () => {
-    test("only updates rows for own tenant", async () => {
-      const tdb1 = scoped(tenant1);
-      const tdb2 = scoped(tenant2);
+  describe("system mode", () => {
+    test("reads, changes and deletes the rows of every tenant", async () => {
+      expect(await labelsIn(systemDb(), items)).toEqual(["foreign", "own", "system"]);
+      expect(await systemDb().count(items)).toBe(3);
 
-      const row = await tdb1.insertOne(table, { name: "T1 Update" });
-      const id = row!["id"] as string;
+      const changed = await systemDb().updateMany(items, { status }, { label: "foreign" });
+      expect(changed).toMatchObject([{ ...FOREIGN, status }]);
 
-      const result = await tdb2.updateMany(table, { name: "Hacked" }, { id: id });
-
-      expect(result).toHaveLength(0);
-
-      const [updated] = await tdb1.updateMany(table, { name: "Updated" }, { id: id });
-
-      expect(updated!["name"]).toBe("Updated");
+      await systemDb().deleteMany(items, { label: "foreign" });
+      expect(await stored()).toEqual([OWN, SYSTEM]);
     });
 
-    test("update without returning", async () => {
-      const tdb = scoped(tenant1);
-
-      const id = await insertedId(tdb, "NoReturn");
-
-      await tdb.updateMany(table, { name: "NoReturnUpdated" }, { id: id });
-
-      const [updated] = await tdb.selectMany(table, { id: id });
-      expect(updated!["name"]).toBe("NoReturnUpdated");
+    test("an insert takes the own tenantId unless it names another", async () => {
+      expect(await systemDb().insertOne(items, { label: "x" })).toMatchObject({
+        tenantId: admin.tenantId,
+      });
+      const other = rowOf("y", testTenantId(99));
+      expect(await systemDb().insertOne(items, other)).toMatchObject(other);
     });
-  });
 
-  describe("delete", () => {
-    test("only deletes rows for own tenant", async () => {
-      const tdb1 = scoped(tenant1);
-      const tdb2 = scoped(tenant2);
+    test("scopedTo holds it to one tenant again", async () => {
+      const scoped = createUncheckedSystemDb(systemDb()).scopedTo(admin.tenantId);
 
-      const row = await tdb1.insertOne(table, { name: "T1 Delete" });
-      const id = row!["id"] as string;
-
-      await tdb2.deleteMany(table, { id: id });
-
-      const rows = await tdb1.selectMany(table, { id: id });
-      expect(rows).toHaveLength(1);
+      expect(await labelsIn(scoped, items)).toEqual(["own", "system"]);
+      expect(await scoped.insertOne(items, rowOf("new", otherTenant.tenantId))).toMatchObject({
+        tenantId: admin.tenantId,
+      });
     });
   });
 
-  describe("cross-tenant isolation", () => {
-    test("tenant cannot see, update, or delete other tenant data", async () => {
-      const tdb1 = scoped(tenant1);
-      const tdb2 = scoped(tenant2);
+  test("a table without tenantId is neither filtered nor given one", async () => {
+    await seedRows(stage.db, jobRuns, [{ label: "a" }, { label: "b" }]);
+    const labels = async (where = {}) =>
+      (await ownDb().selectMany(jobRuns, where)).map(({ label }) => label).sort();
 
-      const id = await insertedId(tdb1, "Secret");
+    const row = await ownDb().insertOne(jobRuns, { label: "c" });
+    expect(row).toEqual({ id: 3, label: "c", createdAt: expect.any(Temporal.Instant) });
+    expect(await labels()).toEqual(["a", "b", "c"]);
+    expect(await labels({ label: "b" })).toEqual(["b"]);
 
-      const seen = await tdb2.selectMany(table, { id: id });
-      expect(seen).toHaveLength(0);
-
-      const updated = await tdb2.updateMany(table, { name: "Hacked" }, { id: id });
-      expect(updated).toHaveLength(0);
-
-      await tdb2.deleteMany(table, { id: id });
-      const stillThere = await tdb1.selectMany(table, { id: id });
-      expect(stillThere).toHaveLength(1);
-    });
+    await ownDb().updateMany(jobRuns, { label: "changed" }, { id: 3 });
+    expect(await labels({ id: 3 })).toEqual(["changed"]);
+    await ownDb().deleteMany(jobRuns, { id: 3 });
+    expect(await labels()).toEqual(["a", "b"]);
   });
 
-  describe("reference data (tenantId = 0)", () => {
-    test("scoped select includes rows with tenantId = 0", async () => {
-      await seedReferenceRow("GlobalRef");
+  describe("global()", () => {
+    const grants: TenantDbGrants = {
+      globalWrites: { reason: "test writes a global table", grants: ["globalWrites"] },
+    };
+    const grantedDb = () => createTenantDb({ db: stage.db, tenantId: admin.tenantId, grants });
+    const values = { label: "new" };
 
-      const tdb1 = scoped(tenant1);
-      const tdb2 = scoped(tenant2);
+    test("every tenant reads the same rows", async () => {
+      await seedRows(stage.db, globals, [{ label: "match" }, { label: "match" }, { label: "no" }]);
+      const matches = await ownDb().global(globals).selectMany({ label: "match" });
 
-      // Both tenants can see the global reference row
-      const rows1 = await tdb1.selectMany(table, { name: "GlobalRef" });
-      expect(rows1).toHaveLength(1);
-
-      const rows2 = await tdb2.selectMany(table, { name: "GlobalRef" });
-      expect(rows2).toHaveLength(1);
+      expect(matches).toHaveLength(2);
+      expect(await foreignDb().global(globals).selectMany({ label: "match" })).toEqual(matches);
+      expect(await ownDb().global(globals).fetchOne({ label: "no" })).toMatchObject({
+        label: "no",
+      });
     });
 
-    test("scoped update does NOT affect tenantId = 0 rows", async () => {
-      await seedReferenceRow("RefNoUpdate");
-
-      const tdb1 = scoped(tenant1);
-
-      const result = await tdb1.updateMany(table, { name: "Hacked" }, { name: "RefNoUpdate" });
-
-      // Writes from a tenant scope must never touch reference rows (tenantId = 0).
-      // Reading them is fine, modifying them is a cross-tenant integrity bug.
-      expect(result).toHaveLength(0);
-
-      const [untouched] = await selectMany(testDb.db, table, { name: "RefNoUpdate" });
-      expect(untouched!["name"]).toBe("RefNoUpdate");
+    test("a write needs the grant, also from a hook of a granted handler", async () => {
+      const rawGrant = { reason: "test hook reads raw", grants: ["unsafeRaw"] } as const;
+      const refused = [ownDb(), withUnsafeRawGrant(grantedDb(), rawGrant)];
+      for (const db of refused) {
+        await expect(db.global(globals).insertOne(values)).rejects.toThrow(AccessDeniedError);
+      }
+      expect(await labelsOf(stage.db, globals)).toEqual([]);
     });
 
-    test("scoped delete does NOT affect tenantId = 0 rows", async () => {
-      await seedReferenceRow("RefNoDelete");
+    test("with the grant it inserts, changes and deletes", async () => {
+      const db = grantedDb().global(globals);
 
-      const tdb1 = scoped(tenant1);
-      await tdb1.deleteMany(table, { name: "RefNoDelete" });
+      expect(await db.insertOne(values)).toMatchObject(values);
+      expect(await db.updateMany({ label: "changed" }, values)).toMatchObject([
+        { label: "changed" },
+      ]);
+      await db.deleteMany({ label: "changed" });
 
-      const [stillThere] = await selectMany(testDb.db, table, { name: "RefNoDelete" });
-      expect(stillThere).toBeDefined();
+      expect(await db.selectMany()).toEqual([]);
     });
   });
 });
 
-// MODE 2: System (r.systemScope()) — no tenant filter, tenantId as default
+describe("an abort signal", () => {
+  const stage = dbStage({ tables: [items] });
+  const dbWith = (signal: AbortSignal) =>
+    createTenantDb({ db: stage.db, tenantId: admin.tenantId, signal });
+  const aborted = { name: "AbortError" };
 
-describe("system mode (r.systemScope())", () => {
-  test("select returns rows from ALL tenants", async () => {
-    const scoped1 = scoped(tenant1);
-    const scoped2 = scoped(tenant2);
+  test("stops every verb before its statement", async () => {
+    await seedRow(stage.db, items, OWN);
+    const db = dbWith(AbortSignal.abort());
 
-    await scoped1.insertOne(table, { name: "System-T1" });
-    await scoped2.insertOne(table, { name: "System-T2" });
-
-    const systemDb = systemMode();
-    const rows = await systemDb.selectMany(table);
-
-    const tenantIds = new Set(rows.map((r) => r!["tenantId"]));
-    // Must see rows from at least 2 different tenants
-    expect(tenantIds.size).toBeGreaterThanOrEqual(2);
+    await expect(db.selectMany(items)).rejects.toMatchObject(aborted);
+    await expect(db.insertOne(items, { label: "new" })).rejects.toMatchObject(aborted);
+    await expect(db.updateMany(items, { status }, own)).rejects.toMatchObject(aborted);
+    await expect(db.deleteMany(items, own)).rejects.toMatchObject(aborted);
+    expect(await selectMany(stage.db, items)).toMatchObject([OWN]);
   });
 
-  test("insert uses tenantId as default but handler can override", async () => {
-    const systemDb = systemMode();
-
-    // Without explicit tenantId — uses the default (tenant1)
-    const defaultRow = await systemDb.insertOne(table, { name: "SystemDefault" });
-    expect(defaultRow!["tenantId"]).toBe(testTenantId(1));
-
-    // With explicit tenantId — handler's value wins
-    const overrideRow = await systemDb.insertOne(table, {
-      name: "SystemOverride",
-      tenantId: testTenantId(99),
-    });
-    expect(overrideRow!["tenantId"]).toBe(testTenantId(99));
-  });
-
-  test("insert with tenantId null (system config pattern)", async () => {
-    // Config feature sets tenantId = null for system-scoped values
-    // This requires the column to allow NULL — using systemTable which has no tenantId col,
-    // but we can test the spread order logic directly:
-    const systemDb = systemMode();
-
-    // In scoped mode, tenantId: 77 would be overridden to 1
-    const scopedDb = scoped(tenant1);
-    const scopedRow = await scopedDb.insertOne(table, {
-      name: "ScopedForce",
-      tenantId: testTenantId(77),
-    });
-    expect(scopedRow!["tenantId"]).toBe(testTenantId(1)); // forced
-
-    // In unscoped mode, explicit tenantId wins
-    const unscopedRow = await systemDb.insertOne(table, {
-      name: "SystemExplicit",
-      tenantId: testTenantId(77),
-    });
-    expect(unscopedRow!["tenantId"]).toBe(testTenantId(77)); // handler wins
-  });
-
-  test("update affects rows from any tenant", async () => {
-    const scoped2 = scoped(tenant2);
-    const id = await insertedId(scoped2, "T2-System-Upd");
-
-    // Scoped tenant 1 cannot update tenant 2's row
-    const scoped1 = scoped(tenant1);
-    const scopedResult = await scoped1.updateMany(table, { name: "ScopedFail" }, { id: id });
-    expect(scopedResult).toHaveLength(0);
-
-    // Unscoped CAN update tenant 2's row
-    const systemDb = systemMode();
-    const updated = await systemDb.updateMany(table, { name: "SystemWin" }, { id: id });
-    expect(updated[0]!["name"]).toBe("SystemWin");
-  });
-
-  test("delete affects rows from any tenant", async () => {
-    const scoped2 = scoped(tenant2);
-    const id = await insertedId(scoped2, "T2-System-Del");
-
-    // Unscoped can delete tenant 2's row from tenant 1 context
-    const systemDb = systemMode();
-    await systemDb.deleteMany(table, { id: id });
-
-    // Verify it's gone
-    const remaining = await scoped2.selectMany(table, { id: id });
-    expect(remaining).toHaveLength(0);
-  });
-});
-
-describe("UncheckedSystemDb.scopedTo", () => {
-  function scopedToTenant1() {
-    return createUncheckedSystemDb(systemMode()).scopedTo(tenant1.tenantId);
-  }
-
-  test("reads own and system rows, never another tenant's", async () => {
-    const insertedAt = Temporal.Now.instant();
-    for (const [name, tenantId] of [
-      ["ScopedTo-own", tenant1.tenantId],
-      ["ScopedTo-other", tenant2.tenantId],
-      ["ScopedTo-system", SYSTEM_TENANT_ID],
-    ]) {
-      await seedRow(testDb.db, table, { name, tenantId, version: 1, insertedAt });
-    }
-
-    const rows = await scopedToTenant1().selectMany(table);
-
-    const names = rows
-      .map((row) => String(row!["name"]))
-      .filter((name) => name.startsWith("ScopedTo-"))
-      .sort();
-    expect(names).toEqual(["ScopedTo-own", "ScopedTo-system"]);
-  });
-
-  test("pins inserts to the tenant", async () => {
-    const row = await scopedToTenant1().insertOne(table, {
-      name: "ScopedTo-insert",
-      tenantId: tenant2.tenantId,
-    });
-
-    expect(row!["tenantId"]).toBe(tenant1.tenantId);
-  });
-});
-
-// MODE 3: Tables without tenantId column — no filter, no injection
-
-describe("tables without tenantId column", () => {
-  test("select returns all rows (no tenant filter)", async () => {
-    // Insert two rows via raw db
-    await seedRow(testDb.db, systemTable, { label: "System-A" });
-    await seedRow(testDb.db, systemTable, { label: "System-B" });
-
-    const tdb = scoped(tenant1);
-    const rows = await tdb.selectMany(systemTable);
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-  });
-
-  test("insert does not inject tenantId", async () => {
-    const tdb = scoped(tenant1);
-
-    const row = await tdb.insertOne(systemTable, { label: "NoTenantInjection" });
-    const data = row!;
-    expect(data["label"]).toBe("NoTenantInjection");
-    // No tenantId column at all — should not be in the result
-    expect(data["tenantId"]).toBeUndefined();
-  });
-
-  test("select with where works without tenant filter", async () => {
-    const tdb = scoped(tenant1);
-
-    await tdb.insertOne(systemTable, { label: "FindThis" });
-
-    const rows = await tdb.selectMany(systemTable, { label: "FindThis" });
-    expect(rows).toHaveLength(1);
-  });
-
-  test("update works without tenant filter", async () => {
-    const tdb = scoped(tenant1);
-
-    const row = await tdb.insertOne(systemTable, { label: "BeforeUpd" });
-    const id = row!["id"] as number;
-
-    await tdb.updateMany(systemTable, { label: "AfterUpd" }, { id: id });
-
-    const [updated] = await tdb.selectMany(systemTable, { id: id });
-    expect(updated!["label"]).toBe("AfterUpd");
-  });
-
-  test("delete works without tenant filter", async () => {
-    const tdb = scoped(tenant1);
-
-    const row = await tdb.insertOne(systemTable, { label: "ToDelete" });
-    const id = row!["id"] as number;
-
-    await tdb.deleteMany(systemTable, { id: id });
-
-    const remaining = await tdb.selectMany(systemTable, { id: id });
-    expect(remaining).toHaveLength(0);
-  });
-});
-
-describe("tenantId property", () => {
-  test("exposes tenantId for use in cursor queries etc.", () => {
-    const tdb = createTenantDb({ db: testDb.db, tenantId: testTenantId(42) });
-    expect(tdb.tenantId).toBe(testTenantId(42));
-  });
-});
-
-// A handler that forgets the WHERE clause would overwrite every row of the tenant; TenantDb stops it.
-describe("mass-update guard", () => {
-  test.each([
-    [".set().returning()", ["MassUpdateVictim1", "MassUpdateVictim2"], "Wiped"],
-    [".set() awaited", ["AwaitGuardVictim"], "WipedByAwait"],
-  ])("%s without .where() rejects with a clear error", async (_label, victims, wipedName) => {
-    const tdb = scoped(tenant1);
-    for (const name of victims) await tdb.insertOne(table, { name });
-
-    // biome-ignore lint/suspicious/noExplicitAny: test cast
-    await expect((tdb as any).updateMany(table, { name: wipedName })).rejects.toThrow(
-      /without where would mass-update/,
-    );
-
-    // Rows must be untouched — the rejection happened before any SQL ran.
-    const rows = await tdb.selectMany(table);
-    expect(rows.filter((r) => r["name"] === wipedName)).toHaveLength(0);
-  });
-
-  test(".set().where(...).returning() still works (guard only triggers on missing where)", async () => {
-    const tdb = scoped(tenant1);
-    const id = await insertedId(tdb, "HappyPath");
-
-    const updated = await tdb.updateMany(table, { name: "HappyPathUpdated" }, { id: id });
-    expect(updated[0]!["name"]).toBe("HappyPathUpdated");
-  });
-});
-
-describe("pre-flight signal cancellation", () => {
-  test("aborted signal: select throws AbortError before SQL is issued", async () => {
-    const tdb = withSignal(AbortSignal.abort());
-    expect(await errorNameOf(() => tdb.selectMany(table))).toBe("AbortError");
-  });
-
-  test("aborted signal: insert/update/delete all throw AbortError", async () => {
-    const tdb = withSignal(AbortSignal.abort());
-    const byId = { id: "00000000-0000-0000-0000-000000000001" };
-
-    expect(await errorNameOf(() => tdb.insertOne(table, { name: "x" }))).toBe("AbortError");
-    expect(await errorNameOf(() => tdb.updateMany(table, { name: "y" }, byId))).toBe("AbortError");
-    expect(await errorNameOf(() => tdb.deleteMany(table, byId))).toBe("AbortError");
-  });
-
-  test("mid-chain abort: first query succeeds, abort, next query throws", async () => {
-    // Simulates a handler doing N sequential queries where the client
-    // disconnects after query 1. Without the pre-flight check, queries
-    // 2..N would all execute and waste DB-CPU. With it, the chain stops
-    // immediately.
+  test("between two writes keeps the first and stops the second", async () => {
     const controller = new AbortController();
-    const tdb = withSignal(controller.signal);
-
-    const first = await tdb.insertOne(table, { name: "preflight-first" });
-    expect(first).toBeDefined();
+    const db = dbWith(controller.signal);
+    await db.insertOne(items, { label: "first" });
 
     controller.abort();
 
-    const secondInsert = () => tdb.insertOne(table, { name: "preflight-second" });
-    expect(await errorNameOf(secondInsert)).toBe("AbortError");
-
-    // Proves the first row was actually committed and the second never
-    // made it — the abort prevented future work, didn't roll back done
-    // work.
-    const rows = await selectMany(testDb.db, table);
-    const names = rows.map((r) => r["name"] as string);
-    expect(names).toContain("preflight-first");
-    expect(names).not.toContain("preflight-second");
+    await expect(db.insertOne(items, { label: "second" })).rejects.toMatchObject(aborted);
+    expect(await labelsOf(stage.db, items)).toEqual(["first"]);
   });
 
-  test("aborted signal: parallel reads reject with signal.reason, no sync throw, no unhandledRejection", async () => {
+  test("rejects parallel reads with its reason, never synchronously or unhandled", async () => {
     const reason = new DOMException("client gone", "AbortError");
-    const tdb = withSignal(AbortSignal.abort(reason));
-
+    const db = dbWith(AbortSignal.abort(reason));
     const unhandled: unknown[] = [];
-    const onUnhandled = (err: unknown) => {
-      unhandled.push(err);
-    };
+    const onUnhandled = (error: unknown) => unhandled.push(error);
     process.on("unhandledRejection", onUnhandled);
     try {
-      const asyncReader = async () => (await tdb.selectMany(table)).length;
-      let combined: Promise<unknown> | undefined;
-      // The later elements used to throw while the array was built, leaving the two
-      // async readers without a handler.
-      expect(() => {
-        combined = Promise.all([
-          asyncReader(),
-          asyncReader(),
-          tdb.count(table),
-          tdb.fetchOne(table, {}),
-        ]);
-      }).not.toThrow();
+      const read = async () => (await db.selectMany(items)).length;
+      // A throw while the array is built would leave the two reads before it without a handler.
+      const reads = Promise.all([read(), read(), db.count(items), db.fetchOne(items, {})]);
 
-      expect(await thrownBy(() => combined)).toBe(reason);
+      expect(await reads.catch((error: unknown) => error)).toBe(reason);
 
       // unhandledRejection fires after the microtask queue drains.
       await new Promise((resolve) => setImmediate(resolve));
-      expect(unhandled).toHaveLength(0);
+      expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
-  });
-
-  test("no signal passed: queries run normally (signal is opt-in)", async () => {
-    const tdb = scoped(tenant1);
-    const result = await tdb.insertOne(table, { name: "no-signal" });
-    expect(result).toBeDefined();
-    expect(result?.["name"]).toBe("no-signal");
   });
 });

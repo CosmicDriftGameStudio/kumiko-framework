@@ -1,7 +1,7 @@
 ---
 status: reference
 verified: 2026-11-17
-evidence: "packages/framework/src/db/cross-tenant-reads.ts, packages/types/src/handlers.ts, packages/server-runtime/src/security-headers.ts, csp-hashes.ts, rate-limit-defaults.ts; packages/server-runtime/src/__tests__/security-headers.test.ts, csp-hashes.test.ts, run-prod-app.integration.test.ts; packages/framework/src/db/tenant-db-runner-binding.ts, packages/framework/src/db/render-rls-ddl.ts, row-level-security-connection.ts, row-level-security-boot-check.ts; packages/framework/src/db/__tests__/row-level-security-scope.integration.test.ts, packages/framework/src/db/__tests__/unsafe-raw-scope.integration.test.ts, row-level-security-boot-check.integration.test.ts"
+evidence: "packages/framework/src/db/cross-tenant-reads.ts, packages/types/src/handlers.ts, packages/server-runtime/src/security-headers.ts, csp-hashes.ts, rate-limit-defaults.ts; packages/server-runtime/src/__tests__/security-headers.test.ts, csp-hashes.test.ts, run-prod-app.integration.test.ts; packages/framework/src/db/tenant-db-runner-binding.ts, packages/framework/src/db/render-rls-ddl.ts, row-level-security-connection.ts, row-level-security-boot-check.ts; packages/framework/src/db/__tests__/row-level-security-scope.integration.test.ts, row-level-security-boot-check.integration.test.ts"
 ---
 
 # Security defaults: CSP, rate limits and row level security
