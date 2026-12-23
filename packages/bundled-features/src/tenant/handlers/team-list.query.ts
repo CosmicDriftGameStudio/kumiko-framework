@@ -96,12 +96,17 @@ function matchesStatusFilter(
   return allowed.includes(row.status);
 }
 
-function matchesSearch(row: TeamRow, search: string): boolean {
+// Apps with generated addresses (guest accounts) search the name alone, or every guest matches.
+const SEARCH_FIELDS = ["email", "displayName"] as const;
+type SearchField = (typeof SEARCH_FIELDS)[number];
+
+function matchesSearch(
+  row: TeamRow,
+  search: string,
+  fields: readonly SearchField[] = SEARCH_FIELDS,
+): boolean {
   if (search === "") return true;
-  return (
-    (row.email?.toLowerCase().includes(search) ?? false) ||
-    (row.displayName?.toLowerCase().includes(search) ?? false)
-  );
+  return fields.some((field) => row[field]?.toLowerCase().includes(search) ?? false);
 }
 
 function sortFieldOf(requested: string | undefined): SortField {
@@ -220,6 +225,7 @@ export const teamListQuery = definePagedQueryHandler({
     sort: z.string().optional(),
     sortDirection: z.enum(["asc", "desc"]).optional(),
     search: z.string().optional(),
+    searchFields: z.array(z.enum(SEARCH_FIELDS)).min(1).optional(),
     totalCount: z.boolean().optional(),
     filter: z
       .object({
@@ -243,7 +249,7 @@ export const teamListQuery = definePagedQueryHandler({
   liveEntities: [tenantMembershipEntity.name, tenantInvitationEntity.name],
   systemScope: true,
   description:
-    "Pages through the caller's tenant team as one list of active members and pending invitations, with email, display name, roles, last-seen time and a status of active or pending, sortable (including by display name) and filterable by status, or by userId (eq or in), which reads only those members and leaves out invitations.",
+    "Pages through the caller's tenant team as one list of active members and pending invitations, with email, display name, roles, last-seen time and a status of active or pending, sortable (including by display name), searchable in email and display name or only the fields in searchFields, and filterable by status, or by userId (eq or in), which reads only those members and leaves out invitations.",
   handler: async (query, ctx) => {
     const { systemDb } = ctx;
     const db = systemDb.assertTenantMatch(query.user.tenantId);
@@ -309,7 +315,9 @@ export const teamListQuery = definePagedQueryHandler({
       matchesStatusFilter(row, filters),
     );
     const candidates = needsAllNames ? await withDecryptedPii(allRows) : allRows;
-    const filtered = candidates.filter((row) => matchesSearch(row, search));
+    const filtered = candidates.filter((row) =>
+      matchesSearch(row, search, query.payload.searchFields),
+    );
 
     const sortDirection = query.payload.sortDirection ?? "desc";
     const sorted = [...filtered].sort((a, b) => compareTeamRows(a, b, sortField, sortDirection));
