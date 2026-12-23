@@ -20,7 +20,7 @@ migration: `table.resetAll`: remove the option (screens and `listDefaults`). A c
 feature: renderer
 type: breaking
 title: Every actionForm in a web drawer has Cancel in its footer
-detail: Cancel asks before discarding unsaved input, like the close button. The phone drawer has no Cancel; on Android, forms that had opted in lose it there, back and the close button stay.
+detail: A screen with `cancelTarget: false` has none. Cancel asks before discarding unsaved input, like the close button. The phone drawer has no Cancel; on Android, forms that had opted in lose it there, back and the close button stay.
 affects: cancelInDrawer
 migration: `cancelInDrawer`: remove the option.
 -->

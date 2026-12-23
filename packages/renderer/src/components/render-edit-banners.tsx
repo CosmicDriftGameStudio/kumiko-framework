@@ -217,6 +217,7 @@ function applyDeleteRejection(state: RenderEditState, rejection: DispatcherError
   const [issue, ...otherIssues] = rejection.details?.fields ?? [];
   state.setExtraDeleteIssues(otherIssues);
   state.setFormErrorSource("delete");
+  state.setFocusFirstErrorKey((key) => key + 1);
   state.setFormError(
     issue === undefined
       ? rejection

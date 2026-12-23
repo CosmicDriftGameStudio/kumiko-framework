@@ -83,7 +83,10 @@ export function useErrorRegistration(
 }
 
 /** Scrolls the form to its first field with an error or error banner each time the host bumps `focusKey`, unless that one is already in view. */
-export function useScrollToFirstError(focusKey: number | undefined): {
+export function useScrollToFirstError(
+  focusKey: number | undefined,
+  bannerFirst?: boolean,
+): {
   readonly scrollRef: RefObject<ScrollViewInstance | null>;
   readonly registry: ErrorFieldRegistry;
 } {
@@ -105,13 +108,13 @@ export function useScrollToFirstError(focusKey: number | undefined): {
     seenKey.current = focusKey;
     const all = [...targets.current.values()];
     const fields = all.filter((target) => target.kind === "field");
-    const candidates = fields.length > 0 ? fields : all;
+    const candidates = fields.length > 0 && !bannerFirst ? fields : all;
     if (scrollRef.current === null || candidates.length === 0) return;
     void scrollToHighest(
       scrollRef.current,
       candidates.map((target) => target.ref),
       windowShrinksForKeyboard,
     );
-  }, [focusKey, windowShrinksForKeyboard]);
+  }, [focusKey, bannerFirst, windowShrinksForKeyboard]);
   return { scrollRef, registry };
 }

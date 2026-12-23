@@ -192,9 +192,10 @@ export function NativeForm({
   sideRail,
   sidebar,
   focusFirstErrorKey,
+  focusBannerFirst,
 }: FormProps): ReactNode {
   const styles = useThemedStyles(formStyles);
-  const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey);
+  const { scrollRef, registry } = useScrollToFirstError(focusFirstErrorKey, focusBannerFirst);
   const rememberedScroll = useRememberedScroll(scrollRef);
   const pinned = stickyActions === true;
   const placement = useFormBarPlacement({

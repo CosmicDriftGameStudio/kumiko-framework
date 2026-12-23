@@ -53,6 +53,8 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
   // — same "jump to the erroring step" treatment as a server field
   // error below, sourced from the freshly-validated snapshot.
   function handleValidationBlocked(): void {
+    // A rejected delete is stale now and would take the scroll from the invalid field.
+    if (state.formErrorSource === "delete") state.setFormError(null);
     state.setFocusFirstErrorKey((key) => key + 1);
     jumpToFirstErroringStep(Object.keys(controller.getSnapshot().errors));
   }
@@ -66,6 +68,12 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
       error.code === "version_conflict" &&
       form.live.canMergeAgain()
     );
+  }
+
+  function showBannerAfterConflict(error: DispatcherError): void {
+    state.setFormErrorSource("submit");
+    state.setFormError(error);
+    state.setFocusFirstErrorKey((key) => key + 1);
   }
 
   async function mergeAfterConflict(
@@ -82,16 +90,14 @@ export function createSubmitResultHandlers<TValues extends FormValues, TCtx>({
       if (outcome === "failed") {
         // No fresh record arrived: a second save with the old version would only conflict again.
         form.live.cancelConflictMerge();
-        state.setFormErrorSource("submit");
-        state.setFormError(error);
+        showBannerAfterConflict(error);
         return;
       }
       form.live.finishConflictMerge();
     } catch {
       // The refetch failed: no merge will come, so no automatic second save may stay armed.
       form.live.cancelConflictMerge();
-      state.setFormErrorSource("submit");
-      state.setFormError(error);
+      showBannerAfterConflict(error);
     }
   }
 

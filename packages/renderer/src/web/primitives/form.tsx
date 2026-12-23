@@ -54,19 +54,23 @@ export function FormRoot({
   className,
   children,
   focusFirstErrorKey,
+  focusBannerFirst,
 }: {
   readonly onSubmit: FormProps["onSubmit"];
   readonly testId?: string;
   readonly className?: string;
   readonly children: ReactNode;
   readonly focusFirstErrorKey?: number | undefined;
+  readonly focusBannerFirst?: boolean | undefined;
 }): ReactNode {
   const rootRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (focusFirstErrorKey === undefined || focusFirstErrorKey === 0) return;
-    const firstInvalid = rootRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const firstInvalid = focusBannerFirst
+      ? null
+      : rootRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (firstInvalid === null || firstInvalid === undefined) {
-      // An error no field can show sits in the banner at the end of the form, below the fold of a long one.
+      // An error no field can show sits in the banner above the fields, out of view after scrolling down a long form.
       rootRef.current
         ?.querySelector('[role="alert"][data-variant="error"]')
         ?.scrollIntoView({ block: "center" });
@@ -74,7 +78,7 @@ export function FormRoot({
     }
     firstInvalid.focus();
     firstInvalid.scrollIntoView({ block: "center" });
-  }, [focusFirstErrorKey]);
+  }, [focusFirstErrorKey, focusBannerFirst]);
   if (useContext(InsideFormContext)) {
     return (
       <div

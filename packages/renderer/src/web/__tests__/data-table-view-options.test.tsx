@@ -99,11 +99,34 @@ describe("DataTable view options", () => {
     expect(onReset).toHaveBeenCalledTimes(1);
   });
 
+  const search = <input aria-label="search" />;
+
   test("resetAll shows without facets while something deviates and hides at the default", () => {
-    const { unmount } = renderTable({ resetAll: { active: true, onReset: () => {} } });
+    const { unmount } = renderTable({
+      toolbarStart: search,
+      resetAll: { active: true, onReset: () => {} },
+    });
     screen.getByTestId("list-reset-all");
     unmount();
-    renderTable({ resetAll: { active: false, onReset: () => {} } });
+    renderTable({ toolbarStart: search, resetAll: { active: false, onReset: () => {} } });
+    expect(screen.queryByTestId("list-reset-all")).toBeNull();
+  });
+
+  test("below sm a search without filters shows the reset button in the bar, no filter icon", () => {
+    atViewportWidth(500, () => {
+      renderTable({
+        scrollBody: true,
+        toolbarStart: search,
+        resetAll: { active: true, onReset: () => {} },
+      });
+      screen.getByTestId("list-reset-all");
+      expect(screen.queryByTestId("t-filter-toggle")).toBeNull();
+    });
+  });
+
+  test("resetAll alone opens no toolbar row, so sorting does not move the table", () => {
+    renderTable({ resetAll: { active: true, onReset: () => {} } });
+    expect(screen.queryByTestId("t-toolbar")).toBeNull();
     expect(screen.queryByTestId("list-reset-all")).toBeNull();
   });
 });

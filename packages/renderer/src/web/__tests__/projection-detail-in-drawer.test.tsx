@@ -481,12 +481,18 @@ describe("field actions in a fields section", () => {
 });
 
 describe("actionForm Cancel in a drawer", () => {
-  async function openNote(): Promise<HTMLElement> {
-    mount({ ...schema, screens: [offerList, offerDetail, positionNote] });
+  async function openNote(note = positionNote): Promise<HTMLElement> {
+    mount({ ...schema, screens: [offerList, offerDetail, note] });
     const detailDrawer = await openDetail();
     await openPositionsTab(detailDrawer);
     return openNoteFromRow(detailDrawer);
   }
+
+  test("cancelTarget: false leaves the drawer form without Cancel", async () => {
+    const noteDrawer = await openNote({ ...positionNote, cancelTarget: false });
+
+    expect(within(noteDrawer).queryByTestId("render-edit-cancel")).toBeNull();
+  });
 
   test("Cancel closes the pristine drawer, labelled Cancel", async () => {
     const noteDrawer = await openNote();

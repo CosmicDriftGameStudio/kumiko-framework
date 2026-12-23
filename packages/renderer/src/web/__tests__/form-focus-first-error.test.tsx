@@ -114,4 +114,40 @@ describe("focus the first invalid field after a failed submit", () => {
       Element.prototype.scrollIntoView = original;
     }
   });
+
+  test("a rejected delete scrolls to the banner, past a field that is still invalid", async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      render(
+        <DispatcherProvider dispatcher={createMockDispatcher()}>
+          <RenderEdit<Values>
+            screen={editScreen}
+            entity={entity}
+            featureName="tasks"
+            initial={{ title: "", notes: "x" }}
+            schema={buildFormSchema(entity, editScreen, "create")}
+            writeCommand="task:create"
+            onDelete={() => ({
+              code: "unprocessable",
+              httpStatus: 422,
+              i18nKey: "errors.validation.custom",
+              message: "locked",
+            })}
+          />
+        </DispatcherProvider>,
+      );
+      await submit();
+      await waitFor(() => expect(scrolled).toEqual([inputOf("title")]));
+      fireEvent.click(screen.getByTestId("render-edit-delete"));
+      fireEvent.click(await screen.findByTestId("render-edit-delete-dialog-confirm"));
+      const banner = await screen.findByTestId("render-edit-form-error");
+      await waitFor(() => expect(scrolled.at(-1)).toBe(banner));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });

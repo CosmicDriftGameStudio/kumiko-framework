@@ -62,13 +62,14 @@ const testButton: ComponentType<ButtonProps> = ({ children, onClick, testId, typ
   </button>
 );
 
-const testForm: ComponentType<FormProps> = ({ children, actions, onSubmit }) => (
+const testForm: ComponentType<FormProps> = ({ children, actions, topBanner, onSubmit }) => (
   <form
     onSubmit={(e) => {
       e.preventDefault();
       onSubmit();
     }}
   >
+    {topBanner}
     {children}
     {actions}
   </form>

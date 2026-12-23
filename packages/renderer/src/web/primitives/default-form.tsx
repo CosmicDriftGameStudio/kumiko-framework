@@ -153,8 +153,8 @@ function FormSidebarColumn({ sidebar }: { readonly sidebar: ReactNode }): ReactN
   return <aside className="min-w-0 flex-1 xl:sticky xl:top-0 xl:self-start">{sidebar}</aside>;
 }
 
-function rootProps({ onSubmit, focusFirstErrorKey, testId }: FormProps) {
-  return { onSubmit, focusFirstErrorKey, testId };
+function rootProps({ onSubmit, focusFirstErrorKey, focusBannerFirst, testId }: FormProps) {
+  return { onSubmit, focusFirstErrorKey, focusBannerFirst, testId };
 }
 
 function titleProps({ title, subtitle, titleAction, testId }: FormProps) {

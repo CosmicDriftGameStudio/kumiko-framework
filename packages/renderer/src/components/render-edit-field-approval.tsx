@@ -131,7 +131,9 @@ function WithdrawRequestButton<TValues extends FormValues, TCtx>({
         version: request.version,
       });
       if (!result.isSuccess) {
+        state.setFormErrorSource("submit");
         state.setFormError(result.error);
+        state.setFocusFirstErrorKey((key) => key + 1);
         return;
       }
       state.fieldApproval.reload();

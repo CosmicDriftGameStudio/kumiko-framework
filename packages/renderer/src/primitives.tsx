@@ -726,6 +726,8 @@ export type FormProps = {
   /** Bumped by the host each time a submit fails; the form then moves focus to
    *  its first invalid control, or scrolls to the error banner when no field is invalid. */
   readonly focusFirstErrorKey?: number;
+  /** The failure concerns the whole form (a rejected delete): scroll to the banner even past invalid fields. */
+  readonly focusBannerFirst?: boolean;
   readonly children: ReactNode;
   readonly title?: ReactNode;
   /** Optional muted subtitle below the title (e.g. "Add a new item to

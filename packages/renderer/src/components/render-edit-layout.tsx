@@ -197,6 +197,8 @@ export function renderEditLayout<TValues extends FormValues, TCtx>(
         <Form
           onSubmit={() => void handleSubmit()}
           {...(state.focusFirstErrorKey > 0 && { focusFirstErrorKey: state.focusFirstErrorKey })}
+          {...(state.formErrorSource === "delete" &&
+            state.formError !== null && { focusBannerFirst: true })}
           {...buildFormHeadingProps(model)}
           {...buildFormActionProps(model, header)}
           testId="render-edit-form"

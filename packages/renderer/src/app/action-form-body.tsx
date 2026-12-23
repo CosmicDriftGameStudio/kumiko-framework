@@ -518,6 +518,7 @@ export function ActionFormBody({
   // In a drawer, Cancel goes through the host's close request, so it confirms unsaved input like ×.
   const handleCancel = useMemo<(() => void) | undefined>(() => {
     if (insideDrawer) {
+      if (screen.cancelTarget === false) return undefined;
       return drawerOmitsCancel && showCancel !== true ? undefined : requestDrawerClose;
     }
     const target =
