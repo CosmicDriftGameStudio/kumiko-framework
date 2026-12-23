@@ -1,299 +1,79 @@
 // Drives the real tenant-lifecycle destruction sweep: a direct hook call with a hand-built
 // TenantDb hides the escapeHatch grant the "app-data" stage actually resolves.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { asRawClient, selectMany, withEsMaintenance } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { isStreamArchived, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  resetPiiSubjectKmsForTests,
-  resetTestTables,
-  seedRowViaEventStore,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
-import {
-  ComplianceProfileHandlers,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { createTemplateResolverApi } from "../../template-resolver/api.ts";
-import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { templateResourcesTable } from "../../template-resolver/table.ts";
-import { SYSTEM_TENANT_ID, TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
-import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { TenantHandlers } from "../../tenant/web/constants.ts";
+import { expect, test } from "bun:test";
+import { isStreamArchived } from "@cosmicdrift/kumiko-framework/event-store";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
+import { storedTenant } from "../../__tests__/account-stage.ts";
+import { ComplianceProfileHandlers } from "../../compliance-profiles/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
 } from "../../tenant-lifecycle/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { paymentAggregateId, subscriptionAggregateId } from "../aggregate-id.ts";
-import { consentTextVersion } from "../consumer-protection/consent-text.ts";
 import { CHECKOUT_CONSENT_RECORDED_EVENT_QN } from "../events.ts";
-import { createBillingFoundationFeature } from "../feature.ts";
-import { paymentsProjectionTable, subscriptionsProjectionTable } from "../projection.ts";
-import { SubscriptionEventTypes, SubscriptionFoundationHandlers } from "../web/constants.ts";
-import { ledgerWriteAs, openSubscriptionCheckout } from "./ledgered-subscription.ts";
+import { CONSENT, consumerBillingSuite, TOPUP_PRICE } from "./billing-stage.ts";
 
-const DESTROY_PROVIDER = "mock-destroy-provider";
+const { stack, as } = consumerBillingSuite();
 
-const mockProviderFeature = defineFeature("test-mock-destroy-provider", (r) => {
-  r.requires({ features: ["billing-foundation"] });
-  r.applyExtension({
-    name: "subscriptionProvider",
-    entity: DESTROY_PROVIDER,
-    verifyAndParseWebhook: async () => null,
-    oneOffPriceIds: ["price_topup"],
-    priceToTier: { price_pro: "pro" },
-    retrievePrices: async () => [
-      {
-        priceId: "price_topup",
-        unitAmount: 500,
-        currency: "eur",
-        interval: null,
-        intervalCount: null,
-        active: true,
-        metadata: {},
-      },
-    ],
-    createCheckoutSession: async () => ({
-      url: "https://mock.example/checkout",
-      providerCheckoutId: "cs_destroy",
-    }),
-  });
-});
-
-let stack: TestStack;
-let db: DbConnection;
-
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
-  });
-}
-
-const tenantA = adminFor(9001);
-const tenantB = adminFor(9002);
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      ...tenantLifecycleFeatures(),
-      createUserFeature(),
-      createTemplateResolverFeature(),
-      createDeliveryFeature(),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        consumerProtection: {
-          termsTextBlock: "billing-terms",
-          vatNote: { de: "inkl. USt.", en: "incl. VAT" },
-          operatorEmail: "billing@example.com",
-          legalLinks: { terms: "/terms", withdrawal: "/withdrawal", privacy: "/privacy" },
-        },
-      }),
-      mockProviderFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
-    }),
-  });
-  db = stack.db;
-  await seedRowViaEventStore(db, templateResourcesTable, {
-    tenantId: SYSTEM_TENANT_ID,
-    slug: "billing-terms",
-    kind: TEXT_BLOCK_KIND,
-    locale: "de",
-    scope: "system",
-    status: "active",
-    content: "Terms",
-    contentFormat: "markdown",
-    variableSchema: JSON.stringify({}),
-    linkedResources: JSON.stringify({}),
-    parentTemplateId: null,
-  });
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-  resetPiiSubjectKmsForTests();
-});
-
-beforeEach(async () => {
-  stack.events.reset();
-  await resetTestTables(db, [tenantTable, tenantComplianceProfileTable]);
-  await withEsMaintenance(stack.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, read_subscriptions, read_payments RESTART IDENTITY CASCADE`,
-    ),
-  );
-});
-
-async function seedTenant(user: typeof tenantA, profileKey = "eu-dsgvo"): Promise<void> {
-  await stack.http.writeOk(
-    TenantHandlers.create,
-    { id: user.tenantId, key: `t-${user.tenantId}`, name: "Tenant" },
-    TestUsers.systemAdmin,
-  );
-  await stack.http.writeOk(ComplianceProfileHandlers.setProfile, { profileKey }, user);
-}
-
-async function seedSubscription(user: typeof tenantA, eventIdSuffix: string): Promise<void> {
-  const providerCheckoutId = await openSubscriptionCheckout(ledgerWriteAs(stack, user.tenantId), {
-    providerName: DESTROY_PROVIDER,
-    providerSubscriptionId: `sub_${eventIdSuffix}`,
-    priceId: "price_pro",
-  });
-  await stack.http.writeOk(
-    SubscriptionFoundationHandlers.processEvent,
-    {
-      providerEventId: `evt_${eventIdSuffix}`,
-      providerName: DESTROY_PROVIDER,
-      providerCheckoutId,
-      type: SubscriptionEventTypes.created,
-      status: "active",
-      tier: "pro",
-      providerCustomerId: `cus_${eventIdSuffix}`,
-      providerSubscriptionId: `sub_${eventIdSuffix}`,
-      currentPeriodEndIso: "2030-01-01T00:00:00Z",
+async function tenantWithProfile(profileKey = "eu-dsgvo") {
+  const tenantId = await storedTenant(stack);
+  const customer = as({ ...userOfNewTenant(), tenantId });
+  await customer.write(ComplianceProfileHandlers.setProfile, { profileKey });
+  return {
+    ...customer,
+    async payAndSubscribe() {
+      await customer.send();
+      await customer.sendPayment(await customer.ledgeredPayment());
     },
-    user,
-  );
-}
-
-async function seedPayment(user: typeof tenantA, eventIdSuffix: string): Promise<void> {
-  const providerCheckoutId = await openSubscriptionCheckout(ledgerWriteAs(stack, user.tenantId), {
-    providerName: DESTROY_PROVIDER,
-    providerSubscriptionId: `pay_${eventIdSuffix}`,
-    priceId: "price_one_off",
-    mode: "payment",
-  });
-  await stack.http.writeOk(
-    SubscriptionFoundationHandlers.processPaymentEvent,
-    {
-      providerEventId: `evt_pay_${eventIdSuffix}`,
-      providerName: DESTROY_PROVIDER,
-      providerCheckoutId,
-      providerCustomerId: `cus_pay_${eventIdSuffix}`,
-      priceId: "price_one_off",
+    async destroy() {
+      await seedDestroyingTenant(stack, tenantId);
+      expect(await driveDestructionToCompletion(stack, stack.db, tenantId)).toBe("destroyed");
     },
-    user,
-  );
+    streamsArchived: async () => ({
+      subscription: await isStreamArchived(stack.db, tenantId, subscriptionAggregateId(tenantId)),
+      payment: await isStreamArchived(stack.db, tenantId, paymentAggregateId(tenantId)),
+    }),
+  };
 }
 
-describe("billing-foundation :: tenant destroy", () => {
-  test("deletes the subscription row for the destroyed tenant, archives its stream, leaves another tenant's row untouched", async () => {
-    await seedTenant(tenantA);
-    await seedTenant(tenantB);
+test("the tenant's rows go, its streams are archived, another tenant keeps all", async () => {
+  const [destroyed, other] = [await tenantWithProfile(), await tenantWithProfile()];
+  await destroyed.payAndSubscribe();
+  await other.payAndSubscribe();
 
-    await seedSubscription(tenantA, "a");
-    await seedSubscription(tenantB, "b");
-    await seedPayment(tenantA, "a");
-    await seedPayment(tenantB, "b");
+  await destroyed.destroy();
 
-    await seedDestroyingTenant(stack, tenantA.tenantId);
+  expect(await destroyed.storedSubscriptions()).toEqual([]);
+  expect(await destroyed.payments()).toEqual([]);
+  expect(await destroyed.streamsArchived()).toEqual({ subscription: true, payment: true });
+  expect(await other.storedSubscriptions()).toHaveLength(1);
+  expect(await other.payments()).toHaveLength(1);
+  expect(await other.streamsArchived()).toEqual({ subscription: false, payment: false });
+});
 
-    const finalStatus = await driveDestructionToCompletion(stack, db, tenantA.tenantId);
-    expect(finalStatus).toBe("destroyed");
+test("the HGB profile keeps rows without provider ids and archives the streams", async () => {
+  const customer = await tenantWithProfile("de-hr-dsgvo-hgb");
+  await customer.payAndSubscribe();
 
-    const rowsA = await selectMany(db, subscriptionsProjectionTable, {
-      id: subscriptionAggregateId(tenantA.tenantId),
-    });
-    expect(rowsA).toHaveLength(0);
+  await customer.destroy();
 
-    const rowsB = await selectMany(db, subscriptionsProjectionTable, {
-      id: subscriptionAggregateId(tenantB.tenantId),
-    });
-    expect(rowsB).toHaveLength(1);
+  expect(await customer.storedSubscriptions()).toMatchObject([
+    { providerCustomerId: "[erased]", providerSubscriptionId: "[erased]" },
+  ]);
+  expect(await customer.payments()).toMatchObject([{ providerCustomerId: "[erased]" }]);
+  expect(await customer.streamsArchived()).toEqual({ subscription: true, payment: true });
+});
 
-    expect(
-      await isStreamArchived(db, tenantA.tenantId, subscriptionAggregateId(tenantA.tenantId)),
-    ).toBe(true);
+test("a recorded checkout consent is archived with its stream and stays readable", async () => {
+  const customer = await tenantWithProfile();
+  await customer.checkout({ priceId: TOPUP_PRICE, mode: "payment", consent: CONSENT });
+  const consentRecorded = [expect.objectContaining({ type: CHECKOUT_CONSENT_RECORDED_EVENT_QN })];
+  expect(await customer.paymentEvents()).toEqual(consentRecorded);
 
-    expect(
-      await selectMany(db, paymentsProjectionTable, { tenantId: tenantA.tenantId }),
-    ).toHaveLength(0);
-    expect(
-      await selectMany(db, paymentsProjectionTable, { tenantId: tenantB.tenantId }),
-    ).toHaveLength(1);
-    expect(await isStreamArchived(db, tenantA.tenantId, paymentAggregateId(tenantA.tenantId))).toBe(
-      true,
-    );
-  });
+  await customer.destroy();
 
-  test("HGB profile: redacts PII fields but keeps the row and archives its stream", async () => {
-    const tenantHgb = adminFor(9003);
-    await seedTenant(tenantHgb, "de-hr-dsgvo-hgb");
-
-    await seedSubscription(tenantHgb, "c");
-    await seedPayment(tenantHgb, "c");
-
-    await seedDestroyingTenant(stack, tenantHgb.tenantId);
-
-    const finalStatus = await driveDestructionToCompletion(stack, db, tenantHgb.tenantId);
-    expect(finalStatus).toBe("destroyed");
-
-    const rowsA = await selectMany(db, subscriptionsProjectionTable, {
-      id: subscriptionAggregateId(tenantHgb.tenantId),
-    });
-    expect(rowsA).toHaveLength(1);
-    expect(rowsA[0]?.["providerCustomerId"]).toBe("[erased]");
-    expect(rowsA[0]?.["providerSubscriptionId"]).toBe("[erased]");
-
-    expect(
-      await isStreamArchived(db, tenantHgb.tenantId, subscriptionAggregateId(tenantHgb.tenantId)),
-    ).toBe(true);
-
-    const paymentRows = await selectMany(db, paymentsProjectionTable, {
-      tenantId: tenantHgb.tenantId,
-    });
-    expect(paymentRows).toHaveLength(1);
-    expect(paymentRows[0]?.["providerCustomerId"]).toBe("[erased]");
-    expect(
-      await isStreamArchived(db, tenantHgb.tenantId, paymentAggregateId(tenantHgb.tenantId)),
-    ).toBe(true);
-  });
-
-  test("archives a recorded checkout consent together with its stream and keeps it readable", async () => {
-    const tenant = adminFor(9004);
-    await seedTenant(tenant);
-    const consent = {
-      earlyPerformanceRequested: true,
-      withdrawalLossAcknowledged: true,
-      consentTextVersion: consentTextVersion("de"),
-      locale: "de",
-    };
-    await stack.http.writeOk(
-      SubscriptionFoundationHandlers.createCheckoutSession,
-      {
-        providerName: "mock-destroy-provider",
-        priceId: "price_topup",
-        successUrl: "https://app.example.com/ok",
-        cancelUrl: "https://app.example.com/cancel",
-        mode: "payment",
-        consent,
-      },
-      tenant,
-    );
-    const paymentStream = paymentAggregateId(tenant.tenantId);
-    const before = await loadAggregate(db, paymentStream, tenant.tenantId);
-    expect(before.filter((e) => e.type === CHECKOUT_CONSENT_RECORDED_EVENT_QN)).toHaveLength(1);
-
-    await seedDestroyingTenant(stack, tenant.tenantId);
-    expect(await driveDestructionToCompletion(stack, db, tenant.tenantId)).toBe("destroyed");
-
-    expect(await isStreamArchived(db, tenant.tenantId, paymentStream)).toBe(true);
-    expect(await loadAggregate(db, paymentStream, tenant.tenantId)).toHaveLength(0);
-    const archived = await loadAggregate(db, paymentStream, tenant.tenantId, {
-      includeArchived: true,
-    });
-    expect(archived.filter((e) => e.type === CHECKOUT_CONSENT_RECORDED_EVENT_QN)).toHaveLength(1);
-  });
+  expect((await customer.streamsArchived()).payment).toBe(true);
+  expect(await customer.paymentEvents()).toEqual([]);
+  expect(await customer.paymentEvents({ includeArchived: true })).toEqual(consentRecorded);
 });

@@ -1,18 +1,10 @@
-// Stub provider from billing-foundation/testing, driven through the real stack:
-// plans query, per-tenant billing toggle and ledger-admitted seeding.
+// The stub provider that billing-foundation/testing offers to apps, with none of its hooks
+// replaced: plans, the billing switch per tenant and a seeded subscription the ledger admits.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
-import { subscriptionAggregateId } from "../aggregate-id.ts";
-import { createBillingFoundationFeature } from "../feature.ts";
-import { subscriptionsProjectionTable } from "../projection.ts";
+import { expect, test } from "bun:test";
 import { createStubSubscriptionProvider } from "../testing.ts";
-import { SubscriptionFoundationHandlers, SubscriptionStatuses } from "../web/constants.ts";
+import { SubscriptionStatuses } from "../web/constants.ts";
+import { BASE_URL, billingSuite, planCatalog } from "./billing-stage.ts";
 
 const stub = createStubSubscriptionProvider({
   providerName: "stub-test",
@@ -21,141 +13,49 @@ const stub = createStubSubscriptionProvider({
     { tier: "pro", priceId: "price_pro", unitAmount: 1900 },
   ],
 });
-
-async function resolveCurrentTier(db: TenantDb, tenantId: string): Promise<string> {
-  const rows = await db.selectMany(
-    subscriptionsProjectionTable,
-    { id: subscriptionAggregateId(tenantId) },
-    { limit: 1 },
-  );
-  const row = rows[0];
-  if (!row) return "free";
-  const status = row["status"];
-  const tier = row["tier"];
-  return (status === SubscriptionStatuses.active || status === SubscriptionStatuses.trialing) &&
-    typeof tier === "string"
-    ? tier
-    : "free";
-}
-
-type PlansResult = {
-  enabled: boolean;
-  currentTier: { tier: string };
-  plans: Array<{ tier: string; action: string; price: { unitAmount: number } | null }>;
-};
-
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      ...tenantLifecycleFeatures(),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog: {
-          plans: ["starter", "pro"],
-          tierLabelKey: (tier) => `plan.${tier}.label`,
-          benefits: (tier) => [{ labelKey: `plan.${tier}.benefit.core` }],
-          resolveCurrentTier,
-          viewRoles: ["TenantAdmin", "SystemAdmin"],
-          successPath: "/billing/success",
-          cancelPath: "/billing/cancel",
-          providerName: "stub-test",
-        },
-      }),
-      stub.feature,
-    ],
-  });
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
+const { as } = billingSuite({
+  billing: { catalog: planCatalog({ providerName: "stub-test" }) },
+  providers: [],
+  features: [stub.feature],
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-  resetPiiSubjectKmsForTests();
+test("the plans are for sale at the stub's prices", async () => {
+  const { enabled, plans } = await as().plans();
+  expect(enabled).toBe(true);
+  expect(plans).toMatchObject([
+    { tier: "starter", action: "checkout", price: { unitAmount: 900 } },
+    { tier: "pro", action: "checkout", price: { unitAmount: 1900 } },
+  ]);
 });
 
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
-  });
-}
+test("setBillingEnabled(false) disables billing for that tenant only", async () => {
+  const [disabled, other] = [as(), as()];
+  stub.setBillingEnabled(disabled.tenantId, false);
+  expect((await disabled.plans()).enabled).toBe(false);
+  expect((await other.plans()).enabled).toBe(true);
+});
 
-async function queryPlans(admin: ReturnType<typeof adminFor>): Promise<PlansResult> {
-  return (await stack.http.queryOk(
-    "billing-foundation:query:billing-plans",
-    {},
-    admin,
-  )) as PlansResult;
-}
+test("seedSubscription creates an active subscription the ledger admits", async () => {
+  const buyer = as();
+  await stub.seedSubscription(buyer.systemWrite, buyer.tenantId, { tier: "pro" });
+  const { active } = SubscriptionStatuses;
+  expect(await buyer.storedSubscriptions()).toMatchObject([{ status: active, tier: "pro" }]);
+  expect((await buyer.plans()).currentTier.tier).toBe("pro");
+});
 
-describe("stub subscription provider", () => {
-  test("billing-plans lists the stub plans with checkout actions and their prices", async () => {
-    const result = await queryPlans(adminFor(8101));
-    expect(result.enabled).toBe(true);
-    const starter = result.plans.find((p) => p.tier === "starter");
-    const pro = result.plans.find((p) => p.tier === "pro");
-    expect(starter?.action).toBe("checkout");
-    expect(starter?.price?.unitAmount).toBe(900);
-    expect(pro?.action).toBe("checkout");
-    expect(pro?.price?.unitAmount).toBe(1900);
-  });
+test("seedSubscription rejects a tier without a stub plan", async () => {
+  const { systemWrite, tenantId } = as();
+  const seeding = stub.seedSubscription(systemWrite, tenantId, { tier: "enterprise" });
+  await expect(seeding).rejects.toThrow("no plan for tier enterprise");
+});
 
-  test("setBillingEnabled(false) disables billing for that tenant only", async () => {
-    const disabled = adminFor(8102);
-    const other = adminFor(8103);
-    stub.setBillingEnabled(disabled.tenantId, false);
-    try {
-      expect((await queryPlans(disabled)).enabled).toBe(false);
-      expect((await queryPlans(other)).enabled).toBe(true);
-    } finally {
-      stub.setBillingEnabled(disabled.tenantId, true);
-    }
-  });
-
-  test("seedSubscription creates an active subscription the ledger admits", async () => {
-    const admin = adminFor(8104);
-    await stub.seedSubscription(
-      (qn, payload) => stack.http.writeOk(qn, payload, admin),
-      admin.tenantId,
-      { tier: "pro" },
-    );
-
-    const rows = await selectMany(stack.db, subscriptionsProjectionTable, {
-      id: subscriptionAggregateId(admin.tenantId),
-    });
-    expect(rows[0]?.["status"]).toBe(SubscriptionStatuses.active);
-    expect(rows[0]?.["tier"]).toBe("pro");
-    expect((await queryPlans(admin)).currentTier.tier).toBe("pro");
-  });
-
-  test("seedSubscription rejects a tier without a stub plan", async () => {
-    const admin = adminFor(8105);
-    await expect(
-      stub.seedSubscription(
-        (qn, payload) => stack.http.writeOk(qn, payload, admin),
-        admin.tenantId,
-        {
-          tier: "enterprise",
-        },
-      ),
-    ).rejects.toThrow("no plan for tier enterprise");
-  });
-
-  test("start-plan-checkout records the checkout call with the plan's price", async () => {
-    stub.resetCalls();
-    const admin = adminFor(8106);
-
-    await stack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    );
-
-    expect(stub.calls.checkout).toHaveLength(1);
-    expect(stub.calls.checkout[0]?.priceId).toBe("price_pro");
-    expect(stub.calls.checkout[0]?.tenantId).toBe(admin.tenantId);
-    expect(stub.calls.checkout[0]?.successUrl).toBe("https://app.example.com/billing/success");
-  });
+test("start-plan-checkout records the checkout call with the plan's price", async () => {
+  stub.resetCalls();
+  const buyer = as();
+  await buyer.startPlan("pro");
+  const { tenantId } = buyer;
+  const successUrl = `${BASE_URL}/billing/success`;
+  expect(stub.calls.checkout).toEqual([
+    expect.objectContaining({ priceId: "price_pro", tenantId, successUrl }),
+  ]);
 });

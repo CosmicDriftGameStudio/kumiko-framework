@@ -1,452 +1,194 @@
-// Integration-tests for createSubscriptionWebhookRoute. No injected
-// dispatchWrite/resolveProvider stubs anymore — the route is a real
-// `entry:"signature"` extraRoute mounted through setupTestStack, driven with
-// real HTTP against the real dispatcher + registry (never
-// createTestDispatcher, per project rule).
+// The webhook route over HTTP: what the provider is told, and that late, early or foreign events
+// leave the tenant's subscription as it is.
 
 import { describe, expect, test } from "bun:test";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
-import { subscriptionAggregateId } from "../aggregate-id.ts";
-import { createBillingFoundationFeature } from "../feature.ts";
-import { subscriptionsProjectionTable } from "../projection.ts";
-import type { SubscriptionEvent, SubscriptionProviderPlugin } from "../types.ts";
-import {
-  SubscriptionEventTypes,
-  type SubscriptionStatus,
-  SubscriptionStatuses,
-} from "../web/constants.ts";
+import type { SubscriptionEvent } from "../types.ts";
+import { SubscriptionEventTypes, SubscriptionStatuses } from "../web/constants.ts";
 import { createSubscriptionWebhookRoute } from "../webhook-handler.ts";
-import {
-  ledgerWriteAs,
-  openSubscriptionCheckout,
-  priceIdForTier,
-} from "./ledgered-subscription.ts";
+import { billingSuite, stageProvider } from "./billing-stage.ts";
 
-const PRICE_TO_TIER: Readonly<Record<string, string>> = { price_pro: "pro" };
-
-const stripeLikePlugin: SubscriptionProviderPlugin = {
-  verifyAndParseWebhook: async (rawBody) => JSON.parse(rawBody) as SubscriptionEvent | null,
-  priceToTier: PRICE_TO_TIER,
-};
-const paypalLikePlugin: SubscriptionProviderPlugin = {
-  verifyAndParseWebhook: async (rawBody) => JSON.parse(rawBody) as SubscriptionEvent | null,
-  priceToTier: PRICE_TO_TIER,
-};
-
-// Asks for redelivery of every ignored event whose id starts with "redeliver".
-const redeliveringPlugin: SubscriptionProviderPlugin = {
-  verifyAndParseWebhook: async (rawBody) => JSON.parse(rawBody) as SubscriptionEvent | null,
-  priceToTier: PRICE_TO_TIER,
-  shouldRedeliverIgnoredEvent: async ({ event }) => event.providerEventId.startsWith("redeliver"),
-};
-
+const { created, updated, canceled } = SubscriptionEventTypes;
+const { active, incomplete, pastDue } = SubscriptionStatuses;
 const AFTER_DISPATCH_PATH = "/api/test/after-dispatch/:providerName";
-const afterDispatchCalls: string[] = [];
+const followedUp: string[] = [];
 
-// Test-mock-provider whose `verifyAndParseWebhook` is swapped per test via
-// `resolvedPlugin` — lets each scenario control verify()'s throw/return
-// behavior without touching the wired extraRoute.
-const mockProviderFeature = defineFeature("test-mock-webhook-provider", (r) => {
-  r.requires({ features: ["billing-foundation"] });
-  r.applyExtension({ name: "subscriptionProvider", entity: "stripe", ...stripeLikePlugin });
-  r.applyExtension({ name: "subscriptionProvider", entity: "paypal", ...paypalLikePlugin });
-  r.applyExtension({ name: "subscriptionProvider", entity: "redelivering", ...redeliveringPlugin });
-});
-
-const stack = setupTestStackForSuite(() => ({
-  features: [...tenantLifecycleFeatures(), createBillingFoundationFeature(), mockProviderFeature],
+const { as, postWebhook } = billingSuite({
+  providers: [
+    stageProvider(),
+    stageProvider("paypal"),
+    stageProvider("redelivering", {
+      shouldRedeliverIgnoredEvent: async ({ event }) =>
+        event.providerEventId.startsWith("redeliver"),
+    }),
+  ],
   extraRoutes: [
     createSubscriptionWebhookRoute(),
     createSubscriptionWebhookRoute({
       path: AFTER_DISPATCH_PATH,
       afterDispatch: async (dispatched, _tenantId, _deps, event) => {
-        afterDispatchCalls.push(event.providerEventId);
+        followedUp.push(event.providerEventId);
         return dispatched;
       },
     }),
   ],
-}));
-
-function buildEvent(overrides: Partial<SubscriptionEvent> = {}): SubscriptionEvent {
-  return {
-    providerEventId: "evt_test_001",
-    providerName: "stripe",
-    type: SubscriptionEventTypes.created,
-    tenantId: testTenantId(5001),
-    providerCustomerId: "cus_test",
-    providerSubscriptionId: "sub_test",
-    status: SubscriptionStatuses.active,
-    tier: "pro",
-    currentPeriodEnd: "2026-06-01T00:00:00Z",
-    ...overrides,
-  };
-}
-
-async function withLedgeredCheckout(event: SubscriptionEvent): Promise<SubscriptionEvent> {
-  const providerCheckoutId = await openSubscriptionCheckout(ledgerWriteAs(stack, event.tenantId), {
-    providerName: event.providerName,
-    providerSubscriptionId: event.providerSubscriptionId,
-    priceId: priceIdForTier(PRICE_TO_TIER, event.tier),
-  });
-  return { ...event, providerCheckoutId };
-}
-
-async function postWebhook(providerName: string, body: unknown, path?: string) {
-  const url = (path ?? "/api/subscription/webhook/:providerName").replace(
-    ":providerName",
-    providerName,
-  );
-  return stack.app.request(url, {
-    method: "POST",
-    body: JSON.stringify(body),
-    headers: { "stripe-signature": "test_sig" },
-  });
-}
-
-describe("webhook-handler — happy path", () => {
-  test("verifyAndParseWebhook → SubscriptionEvent → process-event write → 200 processed", async () => {
-    const res = await postWebhook(
-      "stripe",
-      await withLedgeredCheckout(buildEvent({ tenantId: testTenantId(5002) })),
-    );
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { processed: boolean; duplicate: boolean };
-    expect(body.processed).toBe(true);
-    expect(body.duplicate).toBe(false);
-  });
-
-  test("plugin returns null (unknown event-type) → 200 ignored", async () => {
-    const res = await stack.app.request("/api/subscription/webhook/stripe", {
-      method: "POST",
-      body: "null",
-      headers: { "stripe-signature": "test_sig" },
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { ignored: boolean };
-    expect(body.ignored).toBe(true);
-  });
 });
 
-describe("webhook-handler — error paths", () => {
-  test("provider not registered → 404 subscription_provider_not_registered", async () => {
-    const res = await postWebhook("ghost-provider", buildEvent());
-    expect(res.status).toBe(404);
-    const body = (await res.json()) as { error: { code: string; message: string } };
-    expect(body.error.code).toBe("subscription_provider_not_registered");
-    expect(body.error.message).toMatch(/ghost-provider/);
+describe("the answer to the provider", () => {
+  test.each(["stripe", "paypal"])("a verified %s event is processed", async (providerName) => {
+    const buyer = as();
+    const response = await buyer.webhook({ providerName });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ processed: true, duplicate: false });
+    expect(await buyer.subscriptions()).toEqual([expect.objectContaining({ providerName })]);
   });
 
-  test("verify() throws (sig mismatch) → 401 extra_route_signature_invalid", async () => {
-    const res = await stack.app.request("/api/subscription/webhook/stripe", {
-      method: "POST",
-      body: "not valid json — forces JSON.parse to throw inside verify()",
-      headers: { "stripe-signature": "test_sig" },
+  test("an event the plugin does not know is ignored", async () => {
+    const response = await postWebhook("stripe", "null");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ignored: true });
+  });
+
+  test("an unknown provider is answered with 404 and its name", async () => {
+    const response = await postWebhook("ghost-provider", as().event());
+    expect(response.status).toBe(404);
+    const code = "subscription_provider_not_registered";
+    const message = expect.stringMatching(/ghost-provider/);
+    expect((await response.json()).error).toEqual(expect.objectContaining({ code, message }));
+  });
+
+  test("a body the plugin cannot verify is answered with 401", async () => {
+    const response = await postWebhook("stripe", "no json, so verify() throws");
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: { code: "extra_route_signature_invalid" },
     });
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("extra_route_signature_invalid");
   });
 
-  test("process-event write rejected by schema → 500 subscription_webhook_processing_failed", async () => {
-    // status outside the enum trips processEventSchema validation inside
-    // process-event.write.ts, so dispatchSystemWrite returns isSuccess:false
-    // — a real dispatch failure, not a stubbed one.
-    const res = await postWebhook(
-      "stripe",
-      // @cast-boundary test-only invalid input — deliberately outside the
-      // SubscriptionStatus enum to trip processEventSchema validation.
-      await withLedgeredCheckout(
-        buildEvent({
-          tenantId: testTenantId(5003),
-          status: "not-a-real-status" as SubscriptionStatus,
-        }),
-      ),
-    );
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { error: Record<string, unknown> };
-    expect(body.error).toEqual({
+  test("a rejected write is a 500 that names no detail", async () => {
+    const event = await as().ledgered();
+    const response = await postWebhook("stripe", { ...event, status: "not-a-real-status" });
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toEqual({
       code: "subscription_webhook_processing_failed",
       message: "Internal error processing subscription event",
     });
   });
 });
 
-describe("webhook-handler — multi-provider mounting", () => {
-  test("two different path-segments resolve to two different plugins", async () => {
-    const stripeRes = await postWebhook(
-      "stripe",
-      await withLedgeredCheckout(
-        buildEvent({ tenantId: testTenantId(5004), providerEventId: "evt_multi_stripe" }),
-      ),
-    );
-    const paypalRes = await postWebhook(
-      "paypal",
-      await withLedgeredCheckout(
-        buildEvent({
-          tenantId: testTenantId(5005),
-          providerEventId: "evt_multi_paypal",
-          providerName: "paypal",
-        }),
-      ),
-    );
-
-    expect(stripeRes.status).toBe(200);
-    expect(paypalRes.status).toBe(200);
-  });
-});
-
-describe("webhook-handler — late events of a superseded subscription", () => {
-  const tenantId = testTenantId(5100);
-
-  async function currentRow() {
-    const rows = await selectMany(stack.db, subscriptionsProjectionTable, {
-      id: subscriptionAggregateId(tenantId),
-    });
-    return rows[0] as { status: string; providerSubscriptionId: string } | undefined;
+describe("events of a superseded subscription", () => {
+  // Every event names a checkout in the ledger, so nothing is turned away before its age counts.
+  async function buyerWithNewSubscription() {
+    const buyer = as();
+    const deliver = async (change: Partial<SubscriptionEvent>) => {
+      const response = await postWebhook("stripe", await buyer.ledgered(change));
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const old = { providerSubscriptionId: "sub_old" };
+    await deliver({ ...old, type: created, status: incomplete });
+    await deliver({ ...old, type: canceled, status: SubscriptionStatuses.canceled });
+    await deliver({ type: created, providerSubscriptionId: "sub_new" });
+    return { ...buyer, deliver };
   }
 
-  async function post(overrides: Partial<SubscriptionEvent>) {
-    const event = await withLedgeredCheckout(buildEvent({ tenantId, ...overrides }));
-    const res = await postWebhook("stripe", event);
-    expect(res.status).toBe(200);
-    return (await res.json()) as { processed: boolean; duplicate: boolean; stale?: boolean };
-  }
-
-  test("a late canceled event of the old subscription leaves the new subscription's row active", async () => {
-    await post({
-      providerEventId: "evt_old_created",
-      type: SubscriptionEventTypes.created,
-      providerSubscriptionId: "sub_old",
-      status: SubscriptionStatuses.incomplete,
-    });
-    await post({
-      providerEventId: "evt_old_cancel",
-      type: SubscriptionEventTypes.canceled,
+  test("neither a late cancellation nor a late creation replaces the live one", async () => {
+    const { deliver, subscriptions } = await buyerWithNewSubscription();
+    const lateCancel = {
+      type: updated,
       providerSubscriptionId: "sub_old",
       status: SubscriptionStatuses.canceled,
-    });
-    await post({
-      providerEventId: "evt_new_created",
-      type: SubscriptionEventTypes.created,
-      providerSubscriptionId: "sub_new",
-      status: SubscriptionStatuses.active,
-    });
+    };
+    expect(await deliver(lateCancel)).toMatchObject({ stale: true });
+    const live = { providerSubscriptionId: "sub_new" };
+    expect(await subscriptions()).toEqual([expect.objectContaining({ ...live, status: active })]);
 
-    const late = await post({
-      providerEventId: "evt_old_late_cancel",
-      type: SubscriptionEventTypes.updated,
-      providerSubscriptionId: "sub_old",
-      status: SubscriptionStatuses.canceled,
-    });
-
-    expect(late.stale).toBe(true);
-    expect(await currentRow()).toMatchObject({
-      status: SubscriptionStatuses.active,
-      providerSubscriptionId: "sub_new",
-    });
-  });
-
-  test("events of the tracked subscription keep applying", async () => {
-    const update = await post({
-      providerEventId: "evt_new_update",
-      type: SubscriptionEventTypes.updated,
-      providerSubscriptionId: "sub_new",
-      status: SubscriptionStatuses.pastDue,
-    });
-
+    const update = await deliver({ ...live, type: updated, status: pastDue });
     expect(update.stale).toBeUndefined();
-    expect(await currentRow()).toMatchObject({ status: SubscriptionStatuses.pastDue });
+    expect(await subscriptions()).toEqual([expect.objectContaining({ ...live, status: pastDue })]);
+
+    const third = { type: created, providerSubscriptionId: "sub_third", status: incomplete };
+    expect(await deliver(third)).toMatchObject({ stale: true });
+    expect(await subscriptions()).toEqual([expect.objectContaining({ ...live, status: pastDue })]);
   });
 
-  test("a first-delivered created event of another subscription does not replace a live row", async () => {
-    const late = await post({
-      providerEventId: "evt_third_created",
-      type: SubscriptionEventTypes.created,
-      providerSubscriptionId: "sub_third",
-      status: SubscriptionStatuses.incomplete,
-    });
-
-    expect(late.stale).toBe(true);
-    expect(await currentRow()).toMatchObject({
-      providerSubscriptionId: "sub_new",
-      status: SubscriptionStatuses.pastDue,
-    });
-  });
-
-  test("once the tracked subscription is canceled, an event of another subscription applies", async () => {
-    await post({
-      providerEventId: "evt_new_cancel",
-      type: SubscriptionEventTypes.canceled,
+  test("once the live one is canceled, an event of another subscription applies", async () => {
+    const { deliver, subscriptions } = await buyerWithNewSubscription();
+    await deliver({
+      type: canceled,
       providerSubscriptionId: "sub_new",
       status: SubscriptionStatuses.canceled,
     });
-    const next = await post({
-      providerEventId: "evt_fourth_update",
-      type: SubscriptionEventTypes.updated,
-      providerSubscriptionId: "sub_fourth",
-      status: SubscriptionStatuses.active,
-    });
-
+    const next = await deliver({ type: updated, providerSubscriptionId: "sub_fourth" });
     expect(next.stale).toBeUndefined();
-    expect(await currentRow()).toMatchObject({ providerSubscriptionId: "sub_fourth" });
+    expect(await subscriptions()).toEqual([
+      expect.objectContaining({ providerSubscriptionId: "sub_fourth" }),
+    ]);
   });
 });
 
-describe("webhook-handler — checkout ledger admission", () => {
-  const tenantId = testTenantId(5200);
+describe("events without a checkout in the ledger", () => {
+  test("a forged checkout is ignored, stores nothing and has no follow-up", async () => {
+    const buyer = as();
+    const forged = { providerEventId: "evt_forged", providerCheckoutId: "cs_forged" };
+    for (const path of [undefined, AFTER_DISPATCH_PATH]) {
+      const response = await buyer.webhook(forged, path);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ ignored: true });
+    }
+    expect(await buyer.subscriptions()).toEqual([]);
 
-  async function rowCount() {
-    const rows = await selectMany(stack.db, subscriptionsProjectionTable, {
-      id: subscriptionAggregateId(tenantId),
-    });
-    return rows.length;
-  }
-
-  test("a created event for a checkout the server never opened answers 200 ignored and stores nothing", async () => {
-    const res = await postWebhook(
-      "stripe",
-      buildEvent({ tenantId, providerEventId: "evt_unledgered", providerCheckoutId: "cs_forged" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ignored: true });
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("afterDispatch runs for a processed event and is skipped for an ignored one", async () => {
-    afterDispatchCalls.length = 0;
-    const ignored = await postWebhook(
-      "stripe",
-      buildEvent({
-        tenantId,
-        providerEventId: "evt_after_ignored",
-        providerCheckoutId: "cs_forged",
-      }),
-      AFTER_DISPATCH_PATH,
-    );
-    expect(ignored.status).toBe(200);
-    expect(await ignored.json()).toMatchObject({ ignored: true });
-    expect(afterDispatchCalls).toEqual([]);
-
-    const processed = await postWebhook(
-      "stripe",
-      await withLedgeredCheckout(buildEvent({ tenantId, providerEventId: "evt_after_processed" })),
-      AFTER_DISPATCH_PATH,
-    );
+    const processed = await buyer.webhook({ providerEventId: "evt_real" }, AFTER_DISPATCH_PATH);
     expect(processed.status).toBe(200);
     expect(await processed.json()).toMatchObject({ processed: true });
-    expect(afterDispatchCalls).toEqual(["evt_after_processed"]);
+    expect(followedUp).toEqual(["evt_real"]);
+  });
+
+  test("the provider plugin decides whether an ignored event is delivered again", async () => {
+    const early = { providerName: "redelivering", providerCheckoutId: "cs_not_yet_ledgered" };
+    const asked = await as().webhook({ ...early, providerEventId: "redeliver_1" });
+    expect(asked.status).toBe(503);
+    const declined = await as().webhook({ ...early, providerEventId: "other_1" });
+    expect(declined.status).toBe(200);
+    expect(await declined.json()).toMatchObject({ ignored: true });
   });
 });
 
-describe("webhook-handler — delivery order and redelivery", () => {
-  const tenantId = testTenantId(5300);
-
-  test("an updated event before its created answers a retryable 503, and is applied once redelivered after created", async () => {
-    const updated = buildEvent({
-      tenantId,
-      providerEventId: "evt_order_updated",
-      type: SubscriptionEventTypes.updated,
-      providerSubscriptionId: "sub_order",
-      status: SubscriptionStatuses.pastDue,
-    });
-    const early = await postWebhook("stripe", updated);
-    expect(early.status).toBe(503);
-    expect(early.headers.get("retry-after")).not.toBeNull();
-    expect(await early.json()).toMatchObject({
+describe("an update without its subscription", () => {
+  test("before the creation it is asked for again, then applied", async () => {
+    const buyer = as();
+    const early = buyer.event({ type: updated, status: pastDue });
+    const refused = await postWebhook("stripe", early);
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).not.toBeNull();
+    expect(await refused.json()).toMatchObject({
       error: { code: "subscription_event_redeliver", reason: "subscription_not_yet_created" },
     });
 
-    const created = await postWebhook(
-      "stripe",
-      await withLedgeredCheckout(
-        buildEvent({
-          tenantId,
-          providerEventId: "evt_order_created",
-          providerSubscriptionId: "sub_order",
-        }),
-      ),
-    );
-    expect(created.status).toBe(200);
-
-    const redelivered = await postWebhook("stripe", updated);
+    expect((await buyer.webhook()).status).toBe(200);
+    const redelivered = await postWebhook("stripe", early);
     expect(redelivered.status).toBe(200);
     expect(await redelivered.json()).toMatchObject({ processed: true });
-    const rows = await selectMany(stack.db, subscriptionsProjectionTable, {
-      id: subscriptionAggregateId(tenantId),
-    });
-    expect(rows[0]).toMatchObject({ status: SubscriptionStatuses.pastDue });
+    expect(await buyer.subscriptions()).toEqual([expect.objectContaining({ status: pastDue })]);
   });
 
-  test("an updated event without subscription is retried only while it is young", async () => {
-    const ageMinutes = (minutes: number) => Temporal.Now.instant().subtract({ minutes }).toString();
-    const old = await postWebhook(
-      "stripe",
-      buildEvent({
-        tenantId: testTenantId(5302),
-        providerEventId: "evt_orphan_old",
-        type: SubscriptionEventTypes.updated,
-        providerSubscriptionId: "sub_orphan_old",
-        providerEventAt: ageMinutes(120),
-      }),
-    );
+  test("it is asked for again only while it is young", async () => {
+    const aged = (minutes: number) =>
+      as().webhook({
+        type: updated,
+        providerEventAt: Temporal.Now.instant().subtract({ minutes }).toString(),
+      });
+    const old = await aged(120);
     expect(old.status).toBe(200);
     expect(await old.json()).toMatchObject({ ignored: true });
-
-    const young = await postWebhook(
-      "stripe",
-      buildEvent({
-        tenantId: testTenantId(5303),
-        providerEventId: "evt_orphan_young",
-        type: SubscriptionEventTypes.updated,
-        providerSubscriptionId: "sub_orphan_young",
-        providerEventAt: ageMinutes(5),
-      }),
-    );
-    expect(young.status).toBe(503);
+    expect((await aged(5)).status).toBe(503);
   });
 
-  test("an updated event of another subscription than the held one stays a 200 ignore", async () => {
-    const res = await postWebhook(
-      "stripe",
-      buildEvent({
-        tenantId,
-        providerEventId: "evt_order_foreign",
-        type: SubscriptionEventTypes.updated,
-        providerSubscriptionId: "sub_someone_else",
-      }),
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ignored: true });
-  });
-
-  test("a provider plugin can ask for redelivery of an event that is not in the ledger", async () => {
-    const asked = await postWebhook(
-      "redelivering",
-      buildEvent({
-        tenantId: testTenantId(5301),
-        providerName: "redelivering",
-        providerEventId: "redeliver_1",
-        providerCheckoutId: "cs_not_yet_ledgered",
-      }),
-    );
-    expect(asked.status).toBe(503);
-
-    const declined = await postWebhook(
-      "redelivering",
-      buildEvent({
-        tenantId: testTenantId(5301),
-        providerName: "redelivering",
-        providerEventId: "other_1",
-        providerCheckoutId: "cs_not_yet_ledgered",
-      }),
-    );
-    expect(declined.status).toBe(200);
-    expect(await declined.json()).toMatchObject({ ignored: true });
+  test("next to another held subscription it is ignored for good", async () => {
+    const buyer = as();
+    await buyer.send();
+    const response = await buyer.webhook({ type: updated, providerSubscriptionId: "sub_other" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ignored: true });
   });
 });
