@@ -173,7 +173,7 @@ describe("hardDelete removes the files of the row", () => {
 
     await runCleanupJob();
 
-    expect(await labels(docEntity)).toEqual([]);
+    expect(await labels(docEntity)).toStrictEqual([]);
     await expectFile(file, false);
   });
 
@@ -206,7 +206,7 @@ describe("a file another row still holds", () => {
 
     await tenant.cleanup(storedIn());
 
-    expect(await tenant.labels(docEntity)).toEqual([]);
+    expect(await tenant.labels(docEntity)).toStrictEqual([]);
     await tenant.expectFile(file, true);
     await tenant.expectBoundTo(file, holderEntity, holder);
   });
@@ -219,7 +219,7 @@ describe("a file another row still holds", () => {
     await tenant.seedHolder("live-other", holderEntity, file);
 
     expect((await tenant.cleanup(storedIn())).hardDeleted).toBe(1);
-    expect(await tenant.labels(docEntity)).toEqual([]);
+    expect(await tenant.labels(docEntity)).toStrictEqual([]);
     expect(await tenant.labels(holderEntity)).toEqual(["live-other"]);
     await tenant.expectFile(file, true);
   });
@@ -231,7 +231,7 @@ describe("a file another row still holds", () => {
     await tenant.remove(softDocEntity, holder);
 
     expect((await tenant.cleanup(storedIn())).hardDeleted).toBe(1);
-    expect(await tenant.labels(docEntity)).toEqual([]);
+    expect(await tenant.labels(docEntity)).toStrictEqual([]);
     await tenant.expectFile(file, true);
     await tenant.expectBoundTo(file, softDocEntity, holder);
 
@@ -282,7 +282,7 @@ describe("a file that cannot be removed", () => {
     await expectFile(file, true);
 
     expect((await cleanup(storedIn())).hardDeleted).toBe(1);
-    expect(await labels(docEntity)).toEqual([]);
+    expect(await labels(docEntity)).toStrictEqual([]);
     await expectFile(file, false);
   });
 
