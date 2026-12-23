@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
+
 import type { SnapshotReducer } from "@cosmicdrift/kumiko-types/snapshot-types";
 import { ensureSnapshotTenantPrimaryKey } from "../../db/queries/event-store.ts";
 import { transaction } from "../../db/query.ts";
@@ -202,8 +203,6 @@ describe("streamAllEventsByType", () => {
     const ids: string[] = [];
     for (const tenantId of [tenantA, tenantA, tenantB]) {
       ids.push((await add(uuid(), 0, "task.created", { tenantId })).id);
-      // Distinct createdAt per event so ordering assertions are strict.
-      await sleep(5);
     }
     const events = await replay("task");
     expect(events.map((e) => e.id)).toEqual(ids);

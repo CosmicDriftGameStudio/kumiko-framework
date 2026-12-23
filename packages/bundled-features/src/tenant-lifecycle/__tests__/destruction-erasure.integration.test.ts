@@ -231,8 +231,12 @@ describe("rows and streams without an entity", () => {
     const doomed = await createTenant("doomed");
     const survivor = await createTenant("survivor");
     for (const tenantId of [doomed, doomed, survivor, survivor]) {
-      const reason = "test seeds access log rows";
-      const db = createTenantDb({ db: stack.db, tenantId, mode: "system", reason });
+      const db = createTenantDb({
+        db: stack.db,
+        tenantId,
+        mode: "system",
+        reason: "test seeds access log rows",
+      });
       await db.insertOne(accessLogTable, {
         id: crypto.randomUUID(),
         tenantId,
