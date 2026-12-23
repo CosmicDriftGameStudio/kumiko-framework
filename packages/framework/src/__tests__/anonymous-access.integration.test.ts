@@ -3,11 +3,13 @@
 // authentication. Covers the resolution chain (defaultTenantId, X-Tenant
 // header, kumiko_tenant cookie, custom resolver) plus the rejection paths
 // (no tenant, unknown tenant, openToAll-protected).
-//
-// Bun.SQL-only setup. KEIN postgres-js, KEIN setupTestStack.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { readSseFrames, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  readSseFrames,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import type { AnonymousAccessConfig } from "../api/auth-middleware.ts";
@@ -49,33 +51,26 @@ const orderEntity = createEntity({
 });
 const orderTable = buildEntityTable(orderEntity);
 
+const anyRole = { roles: ["anonymous", "User", "Admin"] } as const;
+
 const shopFeature = defineFeature("anonshop", (r) => {
   r.entity(productEntity);
   r.entity(orderEntity);
 
-  // Public listing — anonymous + authenticated customers see it.
+  // Public listing next to an authenticated-only one: openToAll must still reject anonymous.
   r.queryHandler({
     name: "product:list",
     schema: z.object({}),
-    handler: async (_event, ctx) => {
-      const rows = await selectMany(ctx.db, productTable);
-      return rows;
-    },
-    access: { roles: ["anonymous", "User", "Admin"] },
+    handler: async (_event, ctx) => selectMany(ctx.db, productTable),
+    access: anyRole,
   });
-
-  // Authenticated-only listing — confirms openToAll still rejects anonymous.
   r.queryHandler({
     name: "product:list-auth-only",
     schema: z.object({}),
-    handler: async (_event, ctx) => {
-      const rows = await selectMany(ctx.db, productTable);
-      return rows;
-    },
+    handler: async (_event, ctx) => selectMany(ctx.db, productTable),
     access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
   });
 
-  // Anonymous can place a guest order.
   r.writeHandler({
     name: "order:guest-checkout",
     schema: z.object({ productName: z.string().min(1) }),
@@ -89,8 +84,6 @@ const shopFeature = defineFeature("anonshop", (r) => {
     },
     access: { roles: ["anonymous", "User"] },
   });
-
-  // Admin-only — confirms role-gated handlers still reject anonymous.
   r.writeHandler({
     name: "product:create",
     schema: z.object({ name: z.string().min(1) }),
@@ -106,34 +99,38 @@ const shopFeature = defineFeature("anonshop", (r) => {
 
 // --- Suite ---
 
+type Headers = Record<string, string>;
+
+const PRODUCT_LIST = { type: "anonshop:query:product:list", payload: {} };
+const AUTH_ONLY_LIST = { type: "anonshop:query:product:list-auth-only", payload: {} };
+const CREATE_TEA = { type: "anonshop:write:product:create", payload: { name: "Tea Set" } };
+const STALE_COOKIE = { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` };
+const tenantExists = async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID;
+const membershipQuery = "anonshop:query:memberships";
+
+const shopStack = (options: Omit<Parameters<typeof setupTestStack>[0], "features">) =>
+  setupTestStackForSuite(() => ({ features: [shopFeature], ...options }));
+const listProducts = (stack: TestStack, headers?: Headers) =>
+  stack.http.raw("POST", "/api/query", PRODUCT_LIST, headers);
+const sseFrames = (res: Response) => readSseFrames(res, { skipPings: false, until: () => true });
+
+async function expectError(res: Response, status: number, error: Record<string, string>) {
+  expect(res.status).toBe(status);
+  expect(await res.json()).toMatchObject({ error });
+}
+
 describe("anonymous access — single-tenant default", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-    });
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = shopStack({ anonymousAccess: { defaultTenantId: TENANT_ID } });
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [productTable, orderTable, eventsTable]);
   });
 
   test("anonymous query succeeds without any auth headers", async () => {
-    // Seed a product with the admin user so the query has data to return.
-    await stack.http.writeOk(
-      "anonshop:write:product:create",
-      { name: "Espresso Beans" },
-      TestUsers.admin,
-    );
+    const product = { name: "Espresso Beans" };
+    await stack.http.writeOk("anonshop:write:product:create", product, TestUsers.admin);
 
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
-    });
+    const res = await listProducts(stack);
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: Array<{ name: string }> };
@@ -148,83 +145,64 @@ describe("anonymous access — single-tenant default", () => {
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { isSuccess: boolean };
-    expect(body.isSuccess).toBe(true);
-
-    // Verify the row landed with placedBy=anonymous in the DB. Confirms the
-    // synthesised SessionUser actually flows through to the handler.
+    expect(await res.json()).toMatchObject({ isSuccess: true });
+    // The synthesised SessionUser must actually flow through to the handler.
     const rows = await selectMany(stack.db, orderTable);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["placedBy"]).toBe(ANONYMOUS_USER_ID);
   });
 
-  test("openToAll handler rejects anonymous with 401 unauthenticated (regression guard)", async () => {
-    // Enabling anonymousAccess must NOT silently expose every existing
-    // openToAll endpoint. 401 rather than 403: a browser drops the expired
-    // auth cookie, so this is how a lapsed session reaches the server.
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list-auth-only",
-      payload: {},
-    });
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("unauthenticated");
+  // 401 rather than 403: a browser drops the expired auth cookie, so this is how a lapsed
+  // session reaches the server. anonymousAccess must not expose existing openToAll endpoints.
+  test("openToAll handler rejects anonymous with 401 unauthenticated", async () => {
+    const res = await stack.http.raw("POST", "/api/query", AUTH_ONLY_LIST);
+    await expectError(res, 401, { code: "unauthenticated" });
   });
 
-  test("role-gated write rejects anonymous with 401 unauthenticated", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "anonshop:write:product:create",
-      payload: { name: "Tea Set" },
-    });
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("unauthenticated");
+  test.each<[string, Headers | undefined]>([
+    ["anonymous", undefined],
+    ["a stale auth cookie", STALE_COOKIE],
+  ])("role-gated write rejects %s with 401 unauthenticated", async (_name, headers) => {
+    const res = await stack.http.raw("POST", "/api/write", CREATE_TEA, headers);
+    await expectError(res, 401, { code: "unauthenticated" });
     expect(await selectMany(stack.db, productTable)).toHaveLength(0);
   });
 
   test("signed-in user without the role still gets 403 access_denied", async () => {
-    const res = await stack.http.write(
-      "anonshop:write:product:create",
-      { name: "Tea Set" },
-      TestUsers.user,
-    );
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("access_denied");
+    const { type, payload } = CREATE_TEA;
+    const res = await stack.http.write(type, payload, TestUsers.user);
+    await expectError(res, 403, { code: "access_denied" });
   });
 
-  test("stale auth cookie: anonymous handler stays reachable", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` },
-    );
-    expect(res.status).toBe(200);
+  // A redundant X-Tenant equal to the default is fine.
+  test.each<[string, Headers]>([
+    ["a stale auth cookie", STALE_COOKIE],
+    ["an X-Tenant header matching the default", { "X-Tenant": TENANT_ID }],
+  ])("anonymous handler stays reachable with %s", async (_name, headers) => {
+    expect((await listProducts(stack, headers)).status).toBe(200);
   });
 
-  test("stale auth cookie: protected handler answers 401 unauthenticated", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/write",
-      { type: "anonshop:write:product:create", payload: { name: "Tea Set" } },
-      { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` },
-    );
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("unauthenticated");
-    expect(await selectMany(stack.db, productTable)).toHaveLength(0);
+  // Single-tenant mode is locked: silently accepting another X-Tenant would let a confused
+  // client write into the wrong tenant.
+  test.each<[string, Headers, number, string]>([
+    ["an invalid bearer token", { Authorization: "Bearer not-a-valid-jwt" }, 401, "invalid_token"],
+    [
+      "an X-Tenant that disagrees with the default",
+      { "X-Tenant": OTHER_TENANT_ID },
+      400,
+      "tenant_mismatch",
+    ],
+  ])("anonymous handler rejects %s", async (_name, headers, status, code) => {
+    await expectError(await listProducts(stack, headers), status, { code });
   });
 
-  test("stale auth cookie on /api/sse: the downgraded stream opens with a session-ended frame and expires the cookie", async () => {
-    const res = await stack.http.raw("GET", "/api/sse", undefined, {
-      Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt`,
-    });
+  test("stale auth cookie on /api/sse: session-ended frame and expired cookie", async () => {
+    const res = await stack.http.raw("GET", "/api/sse", undefined, STALE_COOKIE);
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toMatch(
       new RegExp(`${AUTH_COOKIE_BASE}=;[^,]*Max-Age=0`, "i"),
     );
-    const frames = await readSseFrames(res, { skipPings: false, until: () => true });
+    const frames = await sseFrames(res);
     expect(frames.map((frame) => frame.event)).toEqual(["session-ended"]);
     expect(frames.at(-1)?.data).toContain('"code":"invalid_token"');
   });
@@ -233,503 +211,233 @@ describe("anonymous access — single-tenant default", () => {
     const res = await stack.http.raw("GET", "/api/sse");
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toBeNull();
-    const frames = await readSseFrames(res, { skipPings: false, until: () => true });
-    expect(frames.map((frame) => frame.event)).toEqual(["ping"]);
+    expect((await sseFrames(res)).map((frame) => frame.event)).toEqual(["ping"]);
   });
 
   test("stale auth cookie on /api/auth/* keeps 401 invalid_token", async () => {
-    const res = await stack.http.raw("GET", "/api/auth/tenants", undefined, {
-      Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt`,
-    });
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("invalid_token");
-  });
-
-  test("invalid bearer token keeps 401 invalid_token even on an anonymous handler", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Authorization: "Bearer not-a-valid-jwt" },
-    );
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("invalid_token");
+    const res = await stack.http.raw("GET", "/api/auth/tenants", undefined, STALE_COOKIE);
+    await expectError(res, 401, { code: "invalid_token" });
   });
 
   test("authenticated user with JWT bypasses anonymous path entirely", async () => {
-    const res = await stack.http.query("anonshop:query:product:list", {}, TestUsers.admin);
-    expect(res.status).toBe(200);
-  });
-
-  test("X-Tenant header that disagrees with default → 400 tenant_mismatch", async () => {
-    // Single-tenant mode is locked: a client cannot override defaultTenantId
-    // by sending a different X-Tenant. Silent acceptance would let a
-    // confused client write into the wrong tenant of a single-tenant
-    // deployment that happened to have data for OTHER_TENANT_ID.
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": OTHER_TENANT_ID },
-    );
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_mismatch");
-  });
-
-  test("X-Tenant header matching default → accepted", async () => {
-    // Same default, redundant header — fine.
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": TENANT_ID },
-    );
+    const res = await stack.http.query(PRODUCT_LIST.type, {}, TestUsers.admin);
     expect(res.status).toBe(200);
   });
 });
 
 describe("anonymous access — header-supplied tenant", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: {
-        // No defaultTenantId — every anonymous request must declare its tenant.
-        tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
-      },
-    });
-  });
-
-  afterAll(() => stack.cleanup());
+  // No defaultTenantId: every anonymous request must declare its tenant.
+  const stack = shopStack({ anonymousAccess: { tenantExists } });
 
   test("X-Tenant header resolves the tenant", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": TENANT_ID },
-    );
-    expect(res.status).toBe(200);
+    expect((await listProducts(stack, { "X-Tenant": TENANT_ID })).status).toBe(200);
   });
 
+  // Junk (SQL fragments, traversals, typos) must never reach the pipeline as a TenantId.
   test("malformed X-Tenant header → 400 invalid_tenant_format", async () => {
-    // Junk strings (SQL fragments, path traversals, plain typos) must never
-    // reach the pipeline as a TenantId. parseTenantId rejects anything that
-    // isn't a UUID-shape, the middleware turns that into a 400 here.
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": "not-a-uuid" },
-    );
+    const res = await listProducts(stack, { "X-Tenant": "not-a-uuid" });
     expect(res.status).toBe(400);
     const text = await res.text();
     expect(text).not.toContain("not-a-uuid");
-    const body = JSON.parse(text) as {
-      error: { code: string; details: { source: string } };
-    };
+    const body = JSON.parse(text) as { error: { code: string; details: { source: string } } };
     expect(body.error.code).toBe("invalid_tenant_format");
     expect(body.error.details).toEqual({ source: "X-Tenant header" });
   });
 
   test("missing tenant → 400 tenant_required", async () => {
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
+    await expectError(await listProducts(stack), 400, {
+      code: "tenant_required",
+      i18nKey: "auth.errors.tenantRequired",
     });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string; i18nKey: string } };
-    expect(body.error.code).toBe("tenant_required");
-    expect(body.error.i18nKey).toBe("auth.errors.tenantRequired");
   });
 
+  // Auth routes need a JWT but no tenant: tenant_required would misdiagnose an unauthenticated
+  // caller.
   test("/api/auth/* without JWT → 401 missing_token (not 400 tenant_required)", async () => {
-    // Auth routes (tenants, switch-tenant, logout) require a JWT but do not require tenant
-    // resolution. Without this ordering, they would enter handleAnonymous, which would report 400
-    // tenant_required when X-Tenant was absent—a misleading diagnosis because the caller is
-    // unauthenticated, not missing a tenant. Login is unaffected because it is in PUBLIC_API_PATHS
-    // and is skipped before authentication.
     const res = await stack.http.raw("GET", "/api/auth/tenants");
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string; i18nKey: string } };
-    expect(body.error.code).toBe("missing_token");
-    expect(body.error.i18nKey).toBe("auth.errors.missingToken");
+    await expectError(res, 401, { code: "missing_token", i18nKey: "auth.errors.missingToken" });
   });
 
-  test("authenticated request with conflicting X-Tenant header → 400 tenant_mismatch", async () => {
-    // JWT carries tenantId=TENANT_ID, but the client sends X-Tenant for a
-    // different tenant. Silent ignore would let the client think it's
-    // hitting OTHER_TENANT_ID while it's actually on TENANT_ID — defensive
-    // reject, same shape as ambiguous_auth.
+  // The client must not believe it is hitting the other tenant while the JWT's one is used.
+  test("authenticated request with conflicting X-Tenant → 400 tenant_mismatch", async () => {
     const token = await stack.jwt.sign(TestUsers.admin);
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Authorization: `Bearer ${token}`, "X-Tenant": OTHER_TENANT_ID },
-    );
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_mismatch");
+    const headers = { Authorization: `Bearer ${token}`, "X-Tenant": OTHER_TENANT_ID };
+    await expectError(await listProducts(stack, headers), 400, { code: "tenant_mismatch" });
   });
 
-  test("stale auth cookie without a resolvable tenant keeps 401 invalid_token, not 400", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` },
-    );
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("invalid_token");
+  test("stale auth cookie without a resolvable tenant keeps 401 invalid_token", async () => {
+    await expectError(await listProducts(stack, STALE_COOKIE), 401, { code: "invalid_token" });
   });
 
   test("unknown tenant → 404 tenant_not_found", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": "00000000-0000-4000-8000-deadbeefdead" },
-    );
-    expect(res.status).toBe(404);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_not_found");
+    const res = await listProducts(stack, { "X-Tenant": "00000000-0000-4000-8000-deadbeefdead" });
+    await expectError(res, 404, { code: "tenant_not_found" });
   });
 });
 
 describe("anonymous access — revoked session cookie", () => {
-  let stack: TestStack;
   const REVOKED_SID = "revoked-session";
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-      authConfig: {
-        membershipQuery: "anonshop:query:memberships",
-        sessionChecker: async (sid) => (sid === REVOKED_SID ? "revoked" : "live"),
-      },
-    });
+  const stack = shopStack({
+    anonymousAccess: { defaultTenantId: TENANT_ID },
+    authConfig: {
+      membershipQuery,
+      sessionChecker: async (sid) => (sid === REVOKED_SID ? "revoked" : "live"),
+    },
   });
 
-  afterAll(() => stack.cleanup());
-
-  async function revokedSessionCookie(): Promise<string> {
-    const token = await stack.jwt.sign({ ...TestUsers.admin, sid: REVOKED_SID });
-    return `${AUTH_COOKIE_BASE}=${token}`;
-  }
+  const revokedToken = () => stack.jwt.sign({ ...TestUsers.admin, sid: REVOKED_SID });
+  const revokedCookie = async () => ({ Cookie: `${AUTH_COOKIE_BASE}=${await revokedToken()}` });
 
   test("anonymous handler stays reachable", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Cookie: await revokedSessionCookie() },
-    );
-    expect(res.status).toBe(200);
+    expect((await listProducts(stack, await revokedCookie())).status).toBe(200);
   });
 
-  test("protected handler answers 401 unauthenticated instead of acting as the revoked user", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list-auth-only", payload: {} },
-      { Cookie: await revokedSessionCookie() },
-    );
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("unauthenticated");
+  test("protected handler answers 401 instead of acting as the revoked user", async () => {
+    const res = await stack.http.raw("POST", "/api/query", AUTH_ONLY_LIST, await revokedCookie());
+    await expectError(res, 401, { code: "unauthenticated" });
   });
 
-  test("/api/sse with the revoked cookie opens with a session-ended frame carrying session_invalid", async () => {
-    const res = await stack.http.raw("GET", "/api/sse", undefined, {
-      Cookie: await revokedSessionCookie(),
-    });
+  test("/api/sse with the revoked cookie opens with session-ended / session_invalid", async () => {
+    const res = await stack.http.raw("GET", "/api/sse", undefined, await revokedCookie());
     expect(res.status).toBe(200);
-    const frames = await readSseFrames(res, { skipPings: false, until: () => true });
+    const frames = await sseFrames(res);
     expect(frames.map((frame) => frame.event)).toEqual(["session-ended"]);
     expect(frames.at(-1)?.data).toContain('"code":"session_invalid"');
   });
 
   test("the same revoked token as bearer keeps 401 session_invalid", async () => {
-    const token = await stack.jwt.sign({ ...TestUsers.admin, sid: REVOKED_SID });
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Authorization: `Bearer ${token}` },
-    );
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("session_invalid");
+    const headers = { Authorization: `Bearer ${await revokedToken()}` };
+    await expectError(await listProducts(stack, headers), 401, { code: "session_invalid" });
   });
 });
 
 describe("anonymous access — stale cookie on a torn-down tenant", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-      authConfig: {
-        membershipQuery: "anonshop:query:memberships",
-        resolveTenantLifecycleStatus: async () => ({ status: "destroying" }),
-      },
-    });
+  const stack = shopStack({
+    anonymousAccess: { defaultTenantId: TENANT_ID },
+    authConfig: {
+      membershipQuery,
+      resolveTenantLifecycleStatus: async () => ({ status: "destroying" }),
+    },
   });
 
-  afterAll(() => stack.cleanup());
-
   test("answers the credential's 401 so the client ends the session", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` },
-    );
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("invalid_token");
+    await expectError(await listProducts(stack, STALE_COOKIE), 401, { code: "invalid_token" });
   });
 
   test("a caller without a cookie still gets 410 tenant_unavailable", async () => {
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
-    });
-    expect(res.status).toBe(410);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_unavailable");
+    await expectError(await listProducts(stack), 410, { code: "tenant_unavailable" });
   });
 });
 
+// Simulates a subdomain resolver that recognises TENANT_ID.
 describe("anonymous access — resolverTrust: authoritative", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    // Simulates a subdomain resolver: TENANT_ID is "known" (the resolver
-    // recognises it), everything else is an unrecognised host (null).
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: {
-        tenantResolver: () => TENANT_ID,
-        resolverTrust: "authoritative",
-        tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
-      },
-    });
+  const stack = shopStack({
+    anonymousAccess: {
+      tenantResolver: () => TENANT_ID,
+      resolverTrust: "authoritative",
+      tenantExists,
+    },
   });
 
-  afterAll(() => stack.cleanup());
-
-  test("no client tenant → resolver wins", async () => {
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
-    });
-    expect(res.status).toBe(200);
-  });
-
-  test("X-Tenant header agreeing with the resolver → accepted", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": TENANT_ID },
-    );
-    expect(res.status).toBe(200);
-  });
-
-  test("X-Tenant header disagreeing with the resolver → 400 tenant_mismatch, resolver's tenant is NOT overridden", async () => {
-    // The core #51 regression: a header claiming a different (real, active)
-    // tenant than the one the resolver derived must never win — that would
-    // let a guest on tenantA's subdomain write into tenantB by forging a
-    // header. Reject, don't silently prefer either side.
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": OTHER_TENANT_ID },
-    );
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_mismatch");
-  });
-
-  // resolveTenant treats header and
-  // cookie identically, but every case above only exercised the header.
-  // These two lock in that the cookie path behaves the same way.
-  test("kumiko_tenant cookie agreeing with the resolver → accepted", async () => {
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { Cookie: `kumiko_tenant=${TENANT_ID}` },
-    );
-    expect(res.status).toBe(200);
-  });
-
-  test("kumiko_tenant cookie disagreeing with the resolver → ignored, resolver's tenant wins (no 400)", async () => {
-    // An apex-scoped cookie left over from another tenant must not lock the
-    // visitor out of this subdomain.
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
+  // An apex-scoped cookie left over from another tenant must not lock the visitor out.
+  test.each<[string, Headers | undefined]>([
+    ["no client tenant → resolver wins", undefined],
+    ["an agreeing X-Tenant header → accepted", { "X-Tenant": TENANT_ID }],
+    ["an agreeing kumiko_tenant cookie → accepted", { Cookie: `kumiko_tenant=${TENANT_ID}` }],
+    [
+      "a disagreeing kumiko_tenant cookie → ignored, no 400",
       { Cookie: `kumiko_tenant=${OTHER_TENANT_ID}` },
-    );
-    expect(res.status).toBe(200);
+    ],
+  ])("%s", async (_name, headers) => {
+    expect((await listProducts(stack, headers)).status).toBe(200);
+  });
+
+  // #51: a header naming another real tenant must never win, else a guest on tenantA's
+  // subdomain could write into tenantB.
+  test("a disagreeing X-Tenant header → 400 tenant_mismatch, no override", async () => {
+    const res = await listProducts(stack, { "X-Tenant": OTHER_TENANT_ID });
+    await expectError(res, 400, { code: "tenant_mismatch" });
   });
 });
 
+// An unmapped host: falling back to the client header would be the override that
+// "authoritative" exists to prevent.
 describe("anonymous access — resolverTrust: authoritative, resolver returns null", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    // Resolver never recognises the host (e.g. an unmapped/unknown
-    // subdomain) — always returns null.
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: {
-        tenantResolver: () => null,
-        resolverTrust: "authoritative",
-        tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
-      },
-    });
+  const stack = shopStack({
+    anonymousAccess: {
+      tenantResolver: () => null,
+      resolverTrust: "authoritative",
+      tenantExists,
+    },
   });
 
-  afterAll(() => stack.cleanup());
-
-  test("resolver null + X-Tenant header present → 400 tenant_required, header does NOT pick the tenant", async () => {
-    // If this fell back to the client header, an unrecognised-host request
-    // could still choose its own tenant via X-Tenant — the same override
-    // "authoritative" exists to prevent, just reached via "unknown host"
-    // instead of "known host, disagreeing header".
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": TENANT_ID },
-    );
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_required");
-  });
-
-  test("resolver null + no client tenant → 400 tenant_required", async () => {
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
-    });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_required");
+  test.each<[string, Headers | undefined]>([
+    ["an X-Tenant header does NOT pick the tenant", { "X-Tenant": TENANT_ID }],
+    ["no client tenant", undefined],
+  ])("resolver null + %s → 400 tenant_required", async (_name, headers) => {
+    await expectError(await listProducts(stack, headers), 400, { code: "tenant_required" });
   });
 });
 
-describe("anonymous access — /api/schema without a session, authoritative resolver finds no tenant", () => {
-  let stack: TestStack;
+describe("anonymous access — /api/schema without a session, resolver finds no tenant", () => {
   const revokedSessionIds = new Set<string>();
   const LIVE_SID = "schema-session";
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: {
-        tenantResolver: () => null,
-        resolverTrust: "authoritative",
-        tenantExists: async (id: TenantId) => id === TENANT_ID,
+  const stack = shopStack({
+    anonymousAccess: {
+      tenantResolver: () => null,
+      resolverTrust: "authoritative",
+      tenantExists: async (id: TenantId) => id === TENANT_ID,
+    },
+    authConfig: {
+      membershipQuery,
+      sessionCreator: async () => LIVE_SID,
+      sessionChecker: async (sid) => (revokedSessionIds.has(sid) ? "revoked" : "live"),
+      sessionRevoker: async (sid) => {
+        revokedSessionIds.add(sid);
       },
-      authConfig: {
-        membershipQuery: "anonshop:query:memberships",
-        sessionCreator: async () => LIVE_SID,
-        sessionChecker: async (sid) => (revokedSessionIds.has(sid) ? "revoked" : "live"),
-        sessionRevoker: async (sid) => {
-          revokedSessionIds.add(sid);
-        },
-      },
-    });
+    },
   });
 
-  afterAll(() => stack.cleanup());
-
-  async function sessionCookie(): Promise<string> {
-    const token = await stack.jwt.sign({ ...TestUsers.admin, sid: LIVE_SID });
-    return `${AUTH_COOKIE_BASE}=${token}`;
-  }
+  const sessionToken = () => stack.jwt.sign({ ...TestUsers.admin, sid: LIVE_SID });
 
   test("after logout the cookie is gone → 401, not 400 tenant_required", async () => {
-    const token = await stack.jwt.sign({ ...TestUsers.admin, sid: LIVE_SID });
     const logout = await stack.http.raw("POST", "/api/auth/logout", undefined, {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${await sessionToken()}`,
     });
     expect(logout.status).toBe(200);
 
     const res = await stack.http.raw("GET", "/api/schema");
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("missing_token");
+    await expectError(res, 401, { code: "missing_token" });
   });
 
   test("revoked cookie still present → 401", async () => {
     revokedSessionIds.add(LIVE_SID);
     const res = await stack.http.raw("GET", "/api/schema", undefined, {
-      Cookie: await sessionCookie(),
+      Cookie: `${AUTH_COOKIE_BASE}=${await sessionToken()}`,
     });
     expect(res.status).toBe(401);
   });
 
   test("public anonymous handler without a tenant still answers 400 tenant_required", async () => {
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
-    });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_required");
+    await expectError(await listProducts(stack), 400, { code: "tenant_required" });
   });
 });
 
+// The opposite of "authoritative": for resolvers that carry no more trust than the client claim.
 describe("anonymous access — resolverTrust: fallback-only", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [shopFeature],
-      anonymousAccess: {
-        tenantResolver: () => TENANT_ID,
-        resolverTrust: "fallback-only",
-        tenantExists: async (id: TenantId) => id === TENANT_ID || id === OTHER_TENANT_ID,
-      },
-    });
+  const stack = shopStack({
+    anonymousAccess: {
+      tenantResolver: () => TENANT_ID,
+      resolverTrust: "fallback-only",
+      tenantExists,
+    },
   });
 
-  afterAll(() => stack.cleanup());
-
-  test("X-Tenant header disagreeing with the resolver → header wins (documented convenience-fallback behaviour)", async () => {
-    // Opposite of "authoritative": a client tenant that disagrees with the
-    // resolver is accepted, not rejected — this mode is for resolvers that
-    // carry no more trust than the client's own claim.
-    const res = await stack.http.raw(
-      "POST",
-      "/api/query",
-      { type: "anonshop:query:product:list", payload: {} },
-      { "X-Tenant": OTHER_TENANT_ID },
-    );
-    expect(res.status).toBe(200);
-  });
-
-  test("no client tenant → resolver runs as fallback", async () => {
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
-    });
-    expect(res.status).toBe(200);
+  test.each<[string, Headers | undefined]>([
+    ["a disagreeing X-Tenant header wins over the resolver", { "X-Tenant": OTHER_TENANT_ID }],
+    ["no client tenant → resolver runs as fallback", undefined],
+  ])("%s", async (_name, headers) => {
+    expect((await listProducts(stack, headers)).status).toBe(200);
   });
 });
 
@@ -751,30 +459,15 @@ describe("anonymous access — tenantResolver without resolverTrust", () => {
 });
 
 describe("anonymous access — disabled by default", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [shopFeature] });
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = shopStack({});
 
   test("missing JWT → 401 (no anonymous fall-through)", async () => {
-    const res = await stack.http.raw("POST", "/api/query", {
-      type: "anonshop:query:product:list",
-      payload: {},
-    });
-    expect(res.status).toBe(401);
+    expect((await listProducts(stack)).status).toBe(401);
   });
 
+  // The web client's EventSource probe relies on this to end the session.
   test("SSE handshake with a stale auth cookie → 401 with a session-end code", async () => {
-    // The web client's EventSource probe relies on exactly this contract to
-    // end the session instead of silently losing live updates.
-    const res = await stack.http.raw("GET", "/api/sse", undefined, {
-      Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt`,
-    });
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("invalid_token");
+    const res = await stack.http.raw("GET", "/api/sse", undefined, STALE_COOKIE);
+    await expectError(res, 401, { code: "invalid_token" });
   });
 });

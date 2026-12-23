@@ -145,17 +145,51 @@ async function accountsOf(
 const secretCount = async (tenant: Tenant) =>
   (await selectMany(stack.db, tenantSecretsTable, { tenantId: tenant.tenantId })).length;
 
+type User = Tenant["admin"];
+type FormOverrides = Partial<ReturnType<typeof form>>;
+
+async function connectMine(tenant: Tenant, overrides: FormOverrides = {}): Promise<string> {
+  const { accountId } = await stack.http.writeOk<{ accountId: string }>(
+    ImapHandlers.connectMyMailbox,
+    { ...form(PASSWORD), ...overrides },
+    tenant.member,
+  );
+  return accountId;
+}
+
+const mineError = (user: User, overrides: FormOverrides = {}) =>
+  stack.http.writeErr(ImapHandlers.connectMyMailbox, { ...form(PASSWORD), ...overrides }, user);
+
+const disconnect = (tenant: Tenant, accountId: string) =>
+  stack.http.writeOk(InboundMailFoundationHandlers.disconnectAccount, { accountId }, tenant.admin);
+
+// The member is refused while the mailbox is live and after it was disconnected; it stays as it was.
+async function expectAddressTaken(tenant: Tenant, accountId: string, ownerUserId: string | null) {
+  const live = await mineError(tenant.member);
+  expect(live.i18nKey).toBe(InboundMailConnectErrors.addressAlreadyConnected.i18nKey);
+
+  await disconnect(tenant, accountId);
+  const disconnected = await mineError(tenant.member);
+  expect(disconnected.i18nKey).toBe(InboundMailConnectErrors.addressDisconnected.i18nKey);
+
+  expect(await accountsOf(tenant)).toEqual([
+    expect.objectContaining({ id: accountId, status: "disconnected", ownerUserId }),
+  ]);
+  expect(await secretCount(tenant)).toBe(0);
+}
+
+async function expectNothingStored(tenant: Tenant) {
+  expect(await accountsOf(tenant)).toEqual([]);
+  expect(await secretCount(tenant)).toBe(0);
+}
+
 describe("connect-my-mailbox", () => {
   greenmailWithSmtpsTest(
     "a member with only the User role connects a personal mailbox",
     async () => {
       const tenant = await freshTenant();
 
-      const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        tenant.member,
-      );
+      const accountId = await connectMine(tenant);
 
       const expected = expect.objectContaining({
         id: accountId,
@@ -171,41 +205,31 @@ describe("connect-my-mailbox", () => {
   test("a user without a mail member role gets 403 and nothing is stored", async () => {
     const tenant = await freshTenant();
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMyMailbox,
-      form(PASSWORD),
-      tenant.outsider,
-    );
+    const error = await mineError(tenant.outsider);
 
     expect(error.httpStatus).toBe(403);
-    expect(await accountsOf(tenant)).toEqual([]);
-    expect(await secretCount(tenant)).toBe(0);
+    await expectNothingStored(tenant);
   });
 
   test("a foreign address is refused before any login is tried, nothing is stored", async () => {
     const tenant = await freshTenant();
     const newEvents = await markEvents(stack);
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMyMailbox,
-      { ...form(PASSWORD), address: "info@example.com" },
-      tenant.member,
-    );
+    const error = await mineError(tenant.member, { address: "info@example.com" });
 
     expect(error.i18nKey).toBe(InboundMailConnectErrors.personalAddressNotOwn.i18nKey);
-    expect(await accountsOf(tenant)).toEqual([]);
-    expect(await secretCount(tenant)).toBe(0);
+    await expectNothingStored(tenant);
     expect(await newEvents()).toEqual([]);
   });
 
   test("the own address in other casing passes the address rule and reaches the login check", async () => {
     const tenant = await freshTenant();
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMyMailbox,
-      { ...form(PASSWORD), address: "TestUser@EXAMPLE.com", host: "127.0.0.1", port: 1 },
-      tenant.member,
-    );
+    const error = await mineError(tenant.member, {
+      address: "TestUser@EXAMPLE.com",
+      host: "127.0.0.1",
+      port: 1,
+    });
 
     expect(error.i18nKey).not.toBe(InboundMailConnectErrors.personalAddressNotOwn.i18nKey);
     const imapKeys: readonly (string | undefined)[] = Object.values(IMAP_CONNECT_ERRORS).map(
@@ -217,11 +241,7 @@ describe("connect-my-mailbox", () => {
   greenmailWithSmtpsTest("the own address matches case-insensitively", async () => {
     const tenant = await freshTenant();
 
-    const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-      ImapHandlers.connectMyMailbox,
-      { ...form(PASSWORD), address: "TestUser@EXAMPLE.com" },
-      tenant.member,
-    );
+    const accountId = await connectMine(tenant, { address: "TestUser@EXAMPLE.com" });
 
     expect(await accountsOf(tenant, tenant.member)).toEqual([
       expect.objectContaining({ id: accountId, ownerUserId: tenant.member.id }),
@@ -232,24 +252,11 @@ describe("connect-my-mailbox", () => {
     "the member's own disconnected personal mailbox is reopened under its account id",
     async () => {
       const tenant = await freshTenant();
-      const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        tenant.member,
-      );
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.disconnectAccount,
-        { accountId },
-        tenant.admin,
-      );
+      const accountId = await connectMine(tenant);
+      await disconnect(tenant, accountId);
 
-      const reopened = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        tenant.member,
-      );
+      expect(await connectMine(tenant)).toBe(accountId);
 
-      expect(reopened.accountId).toBe(accountId);
       expect(await accountsOf(tenant, tenant.member)).toEqual([
         expect.objectContaining({ id: accountId, status: "active", ownerUserId: tenant.member.id }),
       ]);
@@ -269,33 +276,7 @@ describe("connect-my-mailbox", () => {
       );
       const { accountId } = (connected as { data: { accountId: string } }).data;
 
-      const live = await stack.http.writeErr(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        tenant.member,
-      );
-      expect(live.i18nKey).toBe(InboundMailConnectErrors.addressAlreadyConnected.i18nKey);
-
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.disconnectAccount,
-        { accountId },
-        tenant.admin,
-      );
-      const disconnected = await stack.http.writeErr(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        tenant.member,
-      );
-      expect(disconnected.i18nKey).toBe(InboundMailConnectErrors.addressDisconnected.i18nKey);
-
-      expect(await accountsOf(tenant)).toEqual([
-        expect.objectContaining({
-          id: accountId,
-          status: "disconnected",
-          ownerUserId: tenant.otherMember.id,
-        }),
-      ]);
-      expect(await secretCount(tenant)).toBe(0);
+      await expectAddressTaken(tenant, accountId, tenant.otherMember.id);
     },
   );
 
@@ -309,29 +290,7 @@ describe("connect-my-mailbox", () => {
         tenant.admin,
       );
 
-      const live = await stack.http.writeErr(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        tenant.member,
-      );
-      expect(live.i18nKey).toBe(InboundMailConnectErrors.addressAlreadyConnected.i18nKey);
-
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.disconnectAccount,
-        { accountId },
-        tenant.admin,
-      );
-      const disconnected = await stack.http.writeErr(
-        ImapHandlers.connectMyMailbox,
-        form(PASSWORD),
-        tenant.member,
-      );
-      expect(disconnected.i18nKey).toBe(InboundMailConnectErrors.addressDisconnected.i18nKey);
-
-      expect(await accountsOf(tenant)).toEqual([
-        expect.objectContaining({ id: accountId, status: "disconnected", ownerUserId: null }),
-      ]);
-      expect(await secretCount(tenant)).toBe(0);
+      await expectAddressTaken(tenant, accountId, null);
     },
   );
 
@@ -339,29 +298,27 @@ describe("connect-my-mailbox", () => {
     const tenant = await freshTenant();
     const newEvents = await markEvents(stack);
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.connectMyMailbox,
-      form(WRONG_PASSWORD),
-      tenant.member,
-    );
+    const error = await mineError(tenant.member, { password: WRONG_PASSWORD });
 
     expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.loginRejected.i18nKey);
     expect(JSON.stringify(error)).not.toContain(WRONG_PASSWORD);
-    expect(await accountsOf(tenant)).toEqual([]);
-    expect(await secretCount(tenant)).toBe(0);
+    await expectNothingStored(tenant);
     expect(await newEvents()).toEqual([]);
   });
 });
 
 describe("connect-account is admin-only", () => {
-  test("a member gets 403 for both scopes and claims no address", async () => {
+  test.each<[string, "member" | "outsider"]>([
+    ["a member", "member"],
+    ["a user without a mail member role", "outsider"],
+  ])("%s gets 403 for both scopes and claims no address", async (_name, who) => {
     const tenant = await freshTenant();
 
     for (const scope of ["user", "shared"] as const) {
       const error = await stack.http.writeErr(
         InboundMailFoundationHandlers.connectAccount,
         connectAccountPayload(scope),
-        tenant.member,
+        tenant[who],
       );
       expect(error.httpStatus).toBe(403);
     }
@@ -378,18 +335,5 @@ describe("connect-account is admin-only", () => {
     );
 
     expect(await accountsOf(tenant)).toEqual([expect.objectContaining({ ownerUserId: null })]);
-  });
-
-  test("a user without a mail member role gets 403 for both scopes", async () => {
-    const tenant = await freshTenant();
-
-    for (const scope of ["user", "shared"] as const) {
-      const error = await stack.http.writeErr(
-        InboundMailFoundationHandlers.connectAccount,
-        connectAccountPayload(scope),
-        tenant.outsider,
-      );
-      expect(error.httpStatus).toBe(403);
-    }
   });
 });

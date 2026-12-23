@@ -2,7 +2,7 @@
 // labelled rows, arrow-key navigation and the primary list toolbar action
 // promoted into the header.
 
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type {
   EntityDefinition,
   EntityListScreenDefinition,
@@ -46,6 +46,29 @@ function HeaderItems({ items }: { readonly items: readonly ActionMenuItemSpec[] 
   return PageHeader !== undefined ? <PageHeader overflowItems={items} /> : null;
 }
 
+function renderShellHeader(
+  options: { headerActions?: ReactNode; items?: readonly ActionMenuItemSpec[] } = {},
+) {
+  return renderWithSidebar(
+    <PageHeaderSlotProvider>
+      <ShellHeader schema={emptySchema} headerActions={options.headerActions} />
+      {options.items !== undefined && <HeaderItems items={options.items} />}
+    </PageHeaderSlotProvider>,
+  );
+}
+
+const plainItem: ActionMenuItemSpec = { id: "plain", label: "Plain", onSelect: () => {} };
+const lockedExportItem: ActionMenuItemSpec = {
+  id: "export",
+  label: "Export",
+  disabled: true,
+  disabledReason: "Needs the larger plan",
+  onSelect: () => {},
+};
+
+const overflowPanel = () => screen.getByTestId("shell-header-overflow");
+const overflowTrigger = () => screen.getByTestId("shell-header-overflow-trigger");
+
 function renderHeader(toggleMode: () => void, mode: "light" | "dark" = "light") {
   const items: ActionMenuItemSpec[] = [
     { id: "duplicate", label: "Duplicate", onSelect: () => {} },
@@ -69,21 +92,14 @@ function renderHeader(toggleMode: () => void, mode: "light" | "dark" = "light") 
 }
 
 describe("header overflow menu", () => {
+  beforeEach(() => setViewportWidth(PHONE));
+
   test("an item testId overrides the default data-testid and the item is clickable", () => {
-    setViewportWidth(PHONE);
     const onSelect = mock(() => {});
-    renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader schema={emptySchema} />
-        <HeaderItems
-          items={[
-            { id: "export", label: "Export", testId: "my-export", onSelect },
-            { id: "plain", label: "Plain", onSelect: () => {} },
-          ]}
-        />
-      </PageHeaderSlotProvider>,
-    );
-    fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
+    renderShellHeader({
+      items: [{ id: "export", label: "Export", testId: "my-export", onSelect }, plainItem],
+    });
+    fireEvent.click(overflowTrigger());
     expect(screen.queryByTestId("shell-header-overflow-item-export")).toBeNull();
     screen.getByTestId("shell-header-overflow-item-plain");
     fireEvent.click(screen.getByTestId("my-export"));
@@ -91,24 +107,7 @@ describe("header overflow menu", () => {
   });
 
   test("a disabled item lists its reason under the label", () => {
-    setViewportWidth(PHONE);
-    renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader schema={emptySchema} />
-        <HeaderItems
-          items={[
-            {
-              id: "export",
-              label: "Export",
-              disabled: true,
-              disabledReason: "Needs the larger plan",
-              onSelect: () => {},
-            },
-            { id: "plain", label: "Plain", onSelect: () => {} },
-          ]}
-        />
-      </PageHeaderSlotProvider>,
-    );
+    renderShellHeader({ items: [lockedExportItem, plainItem] });
     const row = screen.getByTestId("shell-header-overflow-item-export");
     expect(row.textContent).toContain("Needs the larger plan");
     expect((row as HTMLButtonElement).disabled).toBe(true);
@@ -116,23 +115,7 @@ describe("header overflow menu", () => {
   });
 
   test("only the label of a disabled item with a reason dims, the reason stays readable", () => {
-    setViewportWidth(PHONE);
-    renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader schema={emptySchema} />
-        <HeaderItems
-          items={[
-            {
-              id: "export",
-              label: "Export",
-              disabled: true,
-              disabledReason: "Needs the larger plan",
-              onSelect: () => {},
-            },
-          ]}
-        />
-      </PageHeaderSlotProvider>,
-    );
+    renderShellHeader({ items: [lockedExportItem] });
     const row = screen.getByTestId("shell-header-overflow-item-export");
     expect(row.className).toContain("disabled:opacity-100");
     expect(row.hasAttribute("title")).toBe(false);
@@ -141,27 +124,20 @@ describe("header overflow menu", () => {
   });
 
   test("an enabled item with a stray reason stays a plain, undimmed entry", () => {
-    setViewportWidth(PHONE);
-    renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader schema={emptySchema} />
-        <HeaderItems
-          items={[
-            { id: "export", label: "Export", disabledReason: "Needs the plan", onSelect: () => {} },
-          ]}
-        />
-      </PageHeaderSlotProvider>,
-    );
+    renderShellHeader({
+      items: [
+        { id: "export", label: "Export", disabledReason: "Needs the plan", onSelect: () => {} },
+      ],
+    });
     const row = screen.getByTestId("shell-header-overflow-item-export");
     expect(row.textContent).toBe("Export");
     expect(row.className).not.toContain("disabled:opacity-100");
   });
 
   test("is a right-aligned menu with menuitem rows, not a full-width panel", () => {
-    setViewportWidth(PHONE);
     renderHeader(() => {});
-    const panel = screen.getByTestId("shell-header-overflow");
-    const trigger = screen.getByTestId("shell-header-overflow-trigger");
+    const panel = overflowPanel();
+    const trigger = overflowTrigger();
     expect(panel.getAttribute("role")).toBe("menu");
     expect(panel.getAttribute("aria-label")).toBe("Page actions");
     expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
@@ -172,10 +148,9 @@ describe("header overflow menu", () => {
   });
 
   test("the theme toggle is a labelled row that switches the mode and closes the menu", () => {
-    setViewportWidth(PHONE);
     const toggleMode = mock(() => {});
     renderHeader(toggleMode);
-    const panel = screen.getByTestId("shell-header-overflow");
+    const panel = overflowPanel();
     fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
     fireEvent.click(within(panel).getByText("Dark theme"));
     expect(toggleMode).toHaveBeenCalledTimes(1);
@@ -183,16 +158,14 @@ describe("header overflow menu", () => {
   });
 
   test("in dark mode the row offers the light theme", () => {
-    setViewportWidth(PHONE);
     renderHeader(() => {}, "dark");
-    within(screen.getByTestId("shell-header-overflow")).getByText("Light theme");
+    within(overflowPanel()).getByText("Light theme");
   });
 
   test("opening focuses the first row, arrows cycle, Home/End jump, Escape returns focus", () => {
-    setViewportWidth(PHONE);
     renderHeader(() => {});
-    const panel = screen.getByTestId("shell-header-overflow");
-    const trigger = screen.getByTestId("shell-header-overflow-trigger");
+    const panel = overflowPanel();
+    const trigger = overflowTrigger();
     fireEvent.click(trigger);
     const [first, second, third] = within(panel).getAllByRole("menuitem") as [
       HTMLElement,
@@ -216,10 +189,9 @@ describe("header overflow menu", () => {
   });
 
   test("Tab on a menu row closes the menu and returns focus to the trigger", () => {
-    setViewportWidth(PHONE);
     renderHeader(() => {});
-    const panel = screen.getByTestId("shell-header-overflow");
-    const trigger = screen.getByTestId("shell-header-overflow-trigger");
+    const panel = overflowPanel();
+    const trigger = overflowTrigger();
     fireEvent.click(trigger);
     fireEvent.keyDown(within(panel).getAllByRole("menuitem")[0] as HTMLElement, { key: "Tab" });
     expect(panel.hidden).toBe(true);
@@ -234,67 +206,44 @@ describe("header overflow menu", () => {
         </button>
       </HeaderActionGroup>
     );
-    setViewportWidth(PHONE);
-    const phone = renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader schema={emptySchema} headerActions={actions} />
-      </PageHeaderSlotProvider>,
-    );
-    const stacked = within(screen.getByTestId("shell-header-overflow")).getByTestId(
-      "group-button",
-    ).parentElement;
+    const phone = renderShellHeader({ headerActions: actions });
+    const stacked = within(overflowPanel()).getByTestId("group-button").parentElement;
     expect(stacked?.className).toContain("flex-col");
     expect(stacked?.className).not.toContain("items-center");
     phone.unmount();
 
     setViewportWidth(DESKTOP);
-    renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader schema={emptySchema} headerActions={actions} />
-      </PageHeaderSlotProvider>,
-    );
+    renderShellHeader({ headerActions: actions });
     const row = screen.getByTestId("group-button").parentElement;
     expect(row?.className).toContain("items-center");
     expect(row?.className).not.toContain("flex-col");
   });
 
   test("a raw app wrapper in the overflow menu is no longer restyled", () => {
-    setViewportWidth(PHONE);
-    renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader
-          schema={emptySchema}
-          headerActions={
-            <div data-testid="raw-wrapper" className="flex items-center gap-2">
-              <button type="button">Go</button>
-            </div>
-          }
-        />
-      </PageHeaderSlotProvider>,
-    );
+    renderShellHeader({
+      headerActions: (
+        <div data-testid="raw-wrapper" className="flex items-center gap-2">
+          <button type="button">Go</button>
+        </div>
+      ),
+    });
     const wrapper = screen.getByTestId("raw-wrapper");
     expect(wrapper.className).toBe("flex items-center gap-2");
     expect(wrapper.parentElement?.className).not.toContain("[&>div]");
   });
 
   test("keys on opaque header actions are not hijacked by the menu", () => {
-    setViewportWidth(PHONE);
-    renderWithSidebar(
-      <PageHeaderSlotProvider>
-        <ShellHeader
-          schema={emptySchema}
-          headerActions={
-            <div>
-              <button type="button" data-testid="plain-button">
-                Plain
-              </button>
-              <input data-testid="search-input" />
-            </div>
-          }
-        />
-      </PageHeaderSlotProvider>,
-    );
-    const panel = screen.getByTestId("shell-header-overflow");
+    renderShellHeader({
+      headerActions: (
+        <div>
+          <button type="button" data-testid="plain-button">
+            Plain
+          </button>
+          <input data-testid="search-input" />
+        </div>
+      ),
+    });
+    const panel = overflowPanel();
     fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
     const input = screen.getByTestId("search-input");
     for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Tab"]) {
@@ -319,6 +268,17 @@ describe("primary toolbar action in the header", () => {
       ...overrides,
     };
   }
+
+  beforeEach(() => setViewportWidth(PHONE));
+
+  const uploadAction = () => action({ id: "upload", label: "Upload" });
+  const failWith = (message: string) => async () => {
+    throw new Error(message);
+  };
+  const openOverflowAndGet = (testId: string): HTMLElement => {
+    fireEvent.click(overflowTrigger());
+    return screen.getByTestId(testId);
+  };
 
   function renderList(options: {
     readonly toolbarActions: readonly ToolbarActionButton[];
@@ -346,7 +306,6 @@ describe("primary toolbar action in the header", () => {
     );
 
   test("on phones it becomes an icon button in the header and fires onTrigger", () => {
-    setViewportWidth(PHONE);
     const onTrigger = mock(() => {});
     renderList({ toolbarActions: [action({ onTrigger })] });
     const button = inHeader();
@@ -376,7 +335,7 @@ describe("primary toolbar action in the header", () => {
   test("with onCreate the promoted actions sit left of the create button in the header", () => {
     setViewportWidth(DESKTOP);
     renderList({
-      toolbarActions: [action(), action({ id: "upload", label: "Upload" })],
+      toolbarActions: [action(), uploadAction()],
       onCreate: () => {},
     });
     const header = document.querySelector('[data-kumiko-layout="page-header-actions"]');
@@ -393,13 +352,11 @@ describe("primary toolbar action in the header", () => {
   });
 
   test("on phones next to the create button the action moves into the overflow menu", () => {
-    setViewportWidth(PHONE);
     const onTrigger = mock(() => {});
     renderList({ toolbarActions: [action({ onTrigger })], onCreate: () => {} });
     expect(inHeader()).toBeNull();
     expect(screen.getByTestId("render-list-create").closest("[data-kumiko-layout]")).not.toBeNull();
-    fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
-    const item = screen.getByTestId("render-list-toolbar-action-new");
+    const item = openOverflowAndGet("render-list-toolbar-action-new");
     expect(item.textContent).toContain("New credit");
     expect(screen.getAllByTestId("render-list-toolbar-action-new")).toHaveLength(1);
     fireEvent.click(item);
@@ -407,34 +364,24 @@ describe("primary toolbar action in the header", () => {
   });
 
   test("on phones two icon-less actions without create go into the overflow menu, not two identical plus buttons", () => {
-    setViewportWidth(PHONE);
-    renderList({ toolbarActions: [action(), action({ id: "upload", label: "Upload" })] });
+    renderList({ toolbarActions: [action(), uploadAction()] });
     expect(inHeader()).toBeNull();
     expect(document.querySelector(".lucide-plus")).toBeNull();
-    fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
+    fireEvent.click(overflowTrigger());
     screen.getByTestId("render-list-toolbar-action-new");
     screen.getByTestId("render-list-toolbar-action-upload");
   });
 
   test("a failing overflow-menu action surfaces its error", async () => {
-    setViewportWidth(PHONE);
     renderList({
-      toolbarActions: [
-        action({
-          onTrigger: async () => {
-            throw new Error("menu boom");
-          },
-        }),
-      ],
+      toolbarActions: [action({ onTrigger: failWith("menu boom") })],
       onCreate: () => {},
     });
-    fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
-    fireEvent.click(screen.getByTestId("render-list-toolbar-action-new"));
+    fireEvent.click(openOverflowAndGet("render-list-toolbar-action-new"));
     await screen.findByText("menu boom");
   });
 
   test("a pending overflow-menu action blocks a second select and then surfaces its error", async () => {
-    setViewportWidth(PHONE);
     let rejectPending: (e: Error) => void = () => {};
     const onTrigger = mock(
       () =>
@@ -443,7 +390,7 @@ describe("primary toolbar action in the header", () => {
         }),
     );
     renderList({ toolbarActions: [action({ onTrigger })], onCreate: () => {} });
-    fireEvent.click(screen.getByTestId("shell-header-overflow-trigger"));
+    fireEvent.click(overflowTrigger());
     fireEvent.click(screen.getByTestId("render-list-toolbar-action-new"));
     fireEvent.click(screen.getByTestId("render-list-toolbar-action-new"));
     expect(onTrigger).toHaveBeenCalledTimes(1);
@@ -452,28 +399,19 @@ describe("primary toolbar action in the header", () => {
   });
 
   test("a failing promoted action surfaces its error instead of an unhandled rejection", async () => {
-    setViewportWidth(PHONE);
     renderList({
-      toolbarActions: [
-        action({
-          onTrigger: async () => {
-            throw new Error("boom");
-          },
-        }),
-      ],
+      toolbarActions: [action({ onTrigger: failWith("boom") })],
     });
     fireEvent.click(inHeader() as HTMLElement);
     await screen.findByText("boom");
   });
 
   test("an action without an icon is still promoted, with the plus icon", () => {
-    setViewportWidth(PHONE);
     renderList({ toolbarActions: [action()] });
     expect(inHeader()).not.toBeNull();
   });
 
   test("actions needing a confirm dialog stay in the toolbar", () => {
-    setViewportWidth(PHONE);
     renderList({ toolbarActions: [action({ confirm: "Sure?" })] });
     expect(inHeader()).toBeNull();
   });

@@ -106,15 +106,14 @@ function instantFromOffsetMs(offsetMs: number): Instant {
 
 const NOW = (): Instant => getTemporal().Now.instant();
 
-async function seedUser(
-  id: string,
-  overrides: {
-    status?: string;
-    gracePeriodEnd?: Instant | null;
-    email?: string;
-    displayName?: string;
-  } = {},
-): Promise<void> {
+type UserOverrides = {
+  status?: string;
+  gracePeriodEnd?: Instant | null;
+  email?: string;
+  displayName?: string;
+};
+
+async function seedUser(id: string, overrides: UserOverrides = {}): Promise<void> {
   await seedRowViaEventStore(stack.db, userTable, {
     id,
     email: overrides.email ?? `user-${id}@example.com`,
@@ -130,10 +129,30 @@ async function seedUser(
 
 async function seedMembership(userId: string, tenantId: string): Promise<void> {
   await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
-    tenantId: tenantId,
-    userId: userId,
+    tenantId,
+    userId,
     roles: '["Member"]',
   });
+}
+
+// A user whose deletion grace period expired 1min ago, member of `tenants`.
+async function seedDueUser(
+  id: string,
+  overrides: UserOverrides = {},
+  tenants: readonly string[] = [TENANT_A],
+): Promise<void> {
+  await seedUser(id, {
+    status: USER_STATUS.DeletionRequested,
+    gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
+    ...overrides,
+  });
+  for (const tenantId of tenants) await seedMembership(id, tenantId);
+}
+
+async function rawRows<T>(query: string, params: readonly unknown[]): Promise<T[]> {
+  const result = await asRawClient(stack.db).unsafe(query, [...params]);
+  // biome-ignore lint/suspicious/noExplicitAny: drizzle execute typing
+  return ((result as any).rows ?? result) as T[];
 }
 
 async function seedFileRef(
@@ -142,115 +161,92 @@ async function seedFileRef(
   insertedById: string | null,
   fileName: string,
 ): Promise<void> {
-  await asRawClient(stack.db).unsafe(
-    `
-    INSERT INTO file_refs (id, tenant_id, storage_key, file_name, mime_type, size, inserted_by_id)
-    VALUES ($1, $2, $3, $4, 'application/pdf', 1024, $5)
-    ON CONFLICT (id) DO NOTHING
-  `,
+  await rawRows(
+    `INSERT INTO file_refs (id, tenant_id, storage_key, file_name, mime_type, size, inserted_by_id)
+     VALUES ($1, $2, $3, $4, 'application/pdf', 1024, $5) ON CONFLICT (id) DO NOTHING`,
     [id, tenantId, `storage/${id}`, fileName, insertedById],
   );
 }
 
-async function fetchUser(id: string): Promise<{
-  email: string;
-  display_name: string;
-  password_hash: string | null;
-  status: string;
-  deleted_at: string | null;
-} | null> {
-  const result = await asRawClient(stack.db).unsafe(
-    `
-    SELECT email, display_name, password_hash, status, deleted_at
-    FROM read_users WHERE id = $1
-  `,
-    [id],
-  );
-  // biome-ignore lint/suspicious/noExplicitAny: drizzle execute typing
-  const rows = ((result as any).rows ?? result) as Array<{
+async function fetchUser(id: string) {
+  const rows = await rawRows<{
     email: string;
     display_name: string;
     password_hash: string | null;
     status: string;
     deleted_at: string | null;
-  }>;
+  }>(
+    "SELECT email, display_name, password_hash, status, deleted_at FROM read_users WHERE id = $1",
+    [id],
+  );
   return rows[0] ?? null;
 }
 
-async function fetchFileRefsForUser(tenantId: string, userId: string): Promise<unknown[]> {
-  const result = await asRawClient(stack.db).unsafe(
-    `
-    SELECT id, file_name, inserted_by_id
-    FROM file_refs WHERE tenant_id = $1 AND inserted_by_id = $2
-  `,
-    [tenantId, userId],
-  );
-  // biome-ignore lint/suspicious/noExplicitAny: drizzle execute typing
-  return ((result as any).rows ?? result) as unknown[];
+const fetchFileRefsForUser = (tenantId: string, userId: string) =>
+  rawRows("SELECT id FROM file_refs WHERE tenant_id = $1 AND inserted_by_id = $2", [
+    tenantId,
+    userId,
+  ]);
+
+function runForget(overrides: Partial<Parameters<typeof runForgetCleanup>[0]> = {}) {
+  return runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW(), ...overrides });
 }
 
-async function fetchAllFileRefs(tenantId: string): Promise<unknown[]> {
-  const result = await asRawClient(stack.db).unsafe(
-    `
-    SELECT id, file_name, inserted_by_id FROM file_refs WHERE tenant_id = $1
-  `,
-    [tenantId],
-  );
-  // biome-ignore lint/suspicious/noExplicitAny: drizzle execute typing
-  return ((result as any).rows ?? result) as unknown[];
+type DeleteOutcome = undefined | { status: "ok" } | { status: "incomplete"; reason: string };
+type DeleteHook = (
+  ctx: { userId: string; tenantId: string; db: unknown },
+  strategy: string,
+) => Promise<DeleteOutcome>;
+
+// The registry is shared across tests, so the patched user delete hook is always restored.
+async function withUserDeleteHook<T>(
+  patch: (original: DeleteHook) => DeleteHook,
+  run: () => Promise<T>,
+): Promise<T> {
+  const usages = stack.registry.getExtensionUsages("userData");
+  const userUsage = usages.find((u) => u.entityName === "user");
+  if (!userUsage?.options) throw new Error("user usage not found");
+  const options = userUsage.options as { delete: DeleteHook };
+  const original = options.delete;
+  options.delete = patch(original);
+  try {
+    return await run();
+  } finally {
+    options.delete = original;
+  }
 }
 
 describe("runForgetCleanup :: happy path (Cross-Tenant Account-Deletion)", () => {
   test("Alice (DeletionRequested + grace expired) → user anonymized + files weg in beiden Tenants", async () => {
-    // Alice has files in both tenants.
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000), // 1min ago
-      email: "alice@example.com",
-      displayName: "Alice",
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
-    await seedMembership(ALICE_ID, TENANT_B);
+    await seedDueUser(ALICE_ID, { email: "alice@example.com", displayName: "Alice" }, [
+      TENANT_A,
+      TENANT_B,
+    ]);
     await seedFileRef(uuid(101), TENANT_A, ALICE_ID, "alice-a-doc.pdf");
     await seedFileRef(uuid(102), TENANT_A, ALICE_ID, "alice-a-other.pdf");
     await seedFileRef(uuid(103), TENANT_B, ALICE_ID, "alice-b-doc.pdf");
-
-    // Bob (active) is a negative control with his own files — they must remain
-    // untouched.
+    // Negative control: Bob is active, his data must remain untouched.
     await seedUser(BOB_ID);
     await seedMembership(BOB_ID, TENANT_A);
     await seedFileRef(uuid(201), TENANT_A, BOB_ID, "bob-a-doc.pdf");
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
+    const result = await runForget();
 
     expect(result.processedUserIds).toContain(ALICE_ID);
     expect(result.errors).toEqual([]);
-
-    // User-Row anonymisiert + status=Deleted (default-strategy=delete).
     const aliceRow = await fetchUser(ALICE_ID);
     expect(aliceRow).not.toBeNull();
     expect(aliceRow?.status).toBe(USER_STATUS.Deleted);
-    // userDeleteHook replaces email/displayName with pseudonyms (see
-    // user-data-rights-defaults/hooks/user.userdata-hook). Verify that the
-    // ORIGINAL PII is gone — this is the essential GDPR assertion.
+    // The essential GDPR assertion: the original PII is gone, replaced by pseudonyms.
     expect(aliceRow?.email).not.toContain("alice@example.com");
     expect(aliceRow?.email).toContain("anonymized.invalid");
     expect([USER_DELETED_DISPLAY_NAME, USER_ANONYMIZED_DISPLAY_NAME]).toContain(
       aliceRow!.display_name,
     );
     expect(aliceRow?.password_hash).toBeNull();
-
-    // Alice's files in Tenant A + B beide weg (Cross-Tenant beweis).
     expect(await fetchFileRefsForUser(TENANT_A, ALICE_ID)).toHaveLength(0);
     expect(await fetchFileRefsForUser(TENANT_B, ALICE_ID)).toHaveLength(0);
-
-    // Bob's file in Tenant A bleibt.
-    const bobFiles = await fetchFileRefsForUser(TENANT_A, BOB_ID);
-    expect(bobFiles).toHaveLength(1);
+    expect(await fetchFileRefsForUser(TENANT_A, BOB_ID)).toHaveLength(1);
     const bobUser = await fetchUser(BOB_ID);
     expect(bobUser?.status).toBe(USER_STATUS.Active);
     expect(bobUser?.email).toBe(`user-${BOB_ID}@example.com`);
@@ -260,20 +256,14 @@ describe("runForgetCleanup :: happy path (Cross-Tenant Account-Deletion)", () =>
 describe("runForgetCleanup :: soft-deleted account", () => {
   test("a soft-deleted account with a due request is anonymized and reaches Deleted", async () => {
     const userId = uuid(8);
-    await seedUser(userId, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: "soft-deleted@example.com",
-      displayName: "Soft Deleted",
-    });
-    await seedMembership(userId, TENANT_A);
+    await seedDueUser(userId, { email: "soft-deleted@example.com", displayName: "Soft Deleted" });
     await deleteRowViaEventStore(
       stack.db,
       { table: userTable, entity: userEntity, entityName: "user" },
       { id: userId },
     );
 
-    const result = await runForgetCleanup({ db: stack.db, registry: stack.registry, now: NOW() });
+    const result = await runForget();
 
     expect(result.errors).toEqual([]);
     expect(result.processedUserIds).toContain(userId);
@@ -284,12 +274,11 @@ describe("runForgetCleanup :: soft-deleted account", () => {
 });
 
 describe("run-forget-cleanup :: registered cron (autonomous Art.17)", () => {
-  // Verifies that Forget cleanup is registered as an autonomous cron rather
-  // than only as a manual runForget API. Without the r.job registration,
-  // getJob returns undefined and deletion never runs after the grace period.
-  // Drive the actual registered job through the real JobContext (db + registry,
-  // no config), rather than the inner runForgetCleanup helper.
-  function capturingJobLog() {
+  // Drives the registered job through a real JobContext: without the r.job registration
+  // deletion would never run after the grace period.
+  async function runRegisteredJob(): Promise<string[]> {
+    const job = stack.registry.getJob(UserDataRightsJobs.runForgetCleanup);
+    expect(job).toBeTruthy();
     const warns: string[] = [];
     const log: JobContext["obs"]["log"] = {
       info() {},
@@ -302,24 +291,7 @@ describe("run-forget-cleanup :: registered cron (autonomous Art.17)", () => {
         return this;
       },
     };
-    return { log, warns };
-  }
-
-  test("registered job exists + erases through the real JobContext", async () => {
-    const job = stack.registry.getJob(UserDataRightsJobs.runForgetCleanup);
-    expect(job).toBeTruthy();
-
-    const CRON_USER = uuid(7);
-    await seedUser(CRON_USER, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: "cron-delete@example.com",
-      displayName: "CronDelete",
-    });
-    await seedMembership(CRON_USER, TENANT_A);
-
-    const { log } = capturingJobLog();
-    const jobCtx = {
+    await job?.handler({}, {
       db: createTenantDb({
         db: stack.db,
         tenantId: TENANT_A,
@@ -337,34 +309,41 @@ describe("run-forget-cleanup :: registered cron (autonomous Art.17)", () => {
       obs: { log },
       systemUser: createSystemUser(TENANT_A),
       tz: createTzContext(),
-    };
-    await job?.handler({}, jobCtx as unknown as JobContext);
+    } as unknown as JobContext);
+    return warns;
+  }
 
-    const row = await fetchUser(CRON_USER);
+  test("registered job exists + erases through the real JobContext", async () => {
+    const cronUserId = uuid(7);
+    await seedDueUser(cronUserId, {
+      email: "cron-delete@example.com",
+      displayName: "CronDelete",
+    });
+
+    await runRegisteredJob();
+
+    const row = await fetchUser(cronUserId);
     expect(row?.status).toBe(USER_STATUS.Deleted);
     expect(row?.email).not.toContain("cron-delete@example.com");
     expect(row?.email).toContain("anonymized.invalid");
   });
 
   test("the job dispatched through the job runner erases past the irreversible-operation gate", async () => {
-    const RUNNER_USER = uuid(8);
-    await seedUser(RUNNER_USER, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
+    const runnerUserId = uuid(8);
+    await seedDueUser(runnerUserId, {
       email: "runner-delete@example.com",
       displayName: "RunnerDelete",
     });
-    await seedMembership(RUNNER_USER, TENANT_A);
     const kms = new InMemoryKmsAdapter();
-    await kms.createKey({ kind: "user", userId: RUNNER_USER });
+    await kms.createKey({ kind: "user", userId: runnerUserId });
     configurePiiSubjectKms(kms);
 
     try {
       await stack.jobRunner?.dispatch(UserDataRightsJobs.runForgetCleanup, {});
       await waitFor(async () => {
-        expect((await fetchUser(RUNNER_USER))?.status).toBe(USER_STATUS.Deleted);
+        expect((await fetchUser(runnerUserId))?.status).toBe(USER_STATUS.Deleted);
       });
-      await expect(kms.getKey({ kind: "user", userId: RUNNER_USER })).rejects.toThrow(
+      await expect(kms.getKey({ kind: "user", userId: runnerUserId })).rejects.toThrow(
         "Subject key erased",
       );
     } finally {
@@ -373,83 +352,37 @@ describe("run-forget-cleanup :: registered cron (autonomous Art.17)", () => {
   });
 
   test("incomplete hooks are written to ctx.obs.log (job-run audit trail)", async () => {
-    const job = stack.registry.getJob(UserDataRightsJobs.runForgetCleanup);
-    expect(job).toBeTruthy();
+    await seedDueUser(ALICE_ID);
 
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
-
-    const usages = stack.registry.getExtensionUsages("userData");
-    const userUsage = usages.find((u) => u.entityName === "user");
-    if (!userUsage?.options) throw new Error("user usage not found");
-    type DeleteHook = (
-      ctx: { userId: string; tenantId: string; db: unknown },
-      strategy: string,
-    ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-    const originalUserDelete = (userUsage.options as { delete: DeleteHook }).delete;
-    (userUsage.options as { delete: DeleteHook }).delete = async (ctx, strategy) => {
-      if (ctx.userId === ALICE_ID) {
-        return { status: "incomplete", reason: "synthetic partial cleanup for alice" };
-      }
-      return originalUserDelete(ctx, strategy);
-    };
-
-    const { log, warns } = capturingJobLog();
-    try {
-      await job?.handler({}, {
-        db: createTenantDb({
-          db: stack.db,
-          tenantId: TENANT_A,
-          mode: "tenant",
-          grants: {
-            unsafeRaw: {
-              reason: "executes overdue Art.17 forget requests across every tenant",
-              grants: ["unsafeRaw"],
-            },
-          },
-        }),
-        registry: stack.registry,
-        systemUser: createSystemUser(TENANT_A),
-        tz: createTzContext(),
-        services: { extensions: {} },
-        lifecycle: {},
-        obs: { log },
-      } as unknown as JobContext);
-    } finally {
-      (userUsage.options as { delete: DeleteHook }).delete = originalUserDelete;
-    }
+    const warns = await withUserDeleteHook(
+      (original) => async (ctx, strategy) => {
+        if (ctx.userId === ALICE_ID) {
+          return { status: "incomplete", reason: "synthetic partial cleanup for alice" };
+        }
+        return original(ctx, strategy);
+      },
+      runRegisteredJob,
+    );
 
     const hit = warns.find((w) => w.includes("incomplete hook") && w.includes(ALICE_ID));
     expect(hit).toBeDefined();
     expect(hit).toContain("entityName=user");
     expect(hit).toContain("rolledBack=false");
     expect(hit).toContain("reason=synthetic partial cleanup for alice");
-
-    const aliceRow = await fetchUser(ALICE_ID);
-    expect(aliceRow?.status).toBe(USER_STATUS.Deleted);
+    expect((await fetchUser(ALICE_ID))?.status).toBe(USER_STATUS.Deleted);
   });
 });
 
 describe("runForgetCleanup :: time-window guards", () => {
   test("User with a future grace period is NOT processed", async () => {
-    await seedUser(FUTURE_USER_ID, {
-      status: USER_STATUS.DeletionRequested,
+    await seedDueUser(FUTURE_USER_ID, {
       gracePeriodEnd: instantFromOffsetMs(7 * 24 * 60 * 60 * 1000), // +7d
     });
-    await seedMembership(FUTURE_USER_ID, TENANT_A);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
+    const result = await runForget();
 
     expect(result.processedUserIds).toEqual([]);
     expect(result.hookCallsAttempted).toBe(0);
-
     const userRow = await fetchUser(FUTURE_USER_ID);
     expect(userRow?.status).toBe(USER_STATUS.DeletionRequested);
     expect(userRow?.email).toBe(`user-${FUTURE_USER_ID}@example.com`);
@@ -459,11 +392,7 @@ describe("runForgetCleanup :: time-window guards", () => {
     await seedUser(ALICE_ID, { status: USER_STATUS.Active });
     await seedMembership(ALICE_ID, TENANT_A);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
+    const result = await runForget();
 
     expect(result.processedUserIds).toEqual([]);
     const aliceRow = await fetchUser(ALICE_ID);
@@ -474,26 +403,13 @@ describe("runForgetCleanup :: time-window guards", () => {
 
 describe("runForgetCleanup :: idempotenz", () => {
   test("second run after cleanup is a no-op", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
     await seedFileRef(uuid(301), TENANT_A, ALICE_ID, "alice-doc.pdf");
 
-    const firstRun = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
+    const firstRun = await runForget();
     expect(firstRun.processedUserIds).toContain(ALICE_ID);
 
-    const secondRun = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
-    // No users remain in DeletionRequested after Run 1, so Run 2 finds nothing.
+    const secondRun = await runForget();
     expect(secondRun.processedUserIds).toEqual([]);
     expect(secondRun.hookCallsAttempted).toBe(0);
   });
@@ -501,272 +417,136 @@ describe("runForgetCleanup :: idempotenz", () => {
 
 describe("runForgetCleanup :: PII audit after cleanup", () => {
   test("after cleanup, NO original PII (email + displayName) remains in DB", async () => {
-    // Cross-data PII check: simulate multiple data points linked to Alice's
-    // identity, then verify that none still contain her original values.
-    const ORIGINAL_EMAIL = "alice.unique.audit@example.com";
-    const ORIGINAL_NAME = "Alice Audit Mueller";
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: ORIGINAL_EMAIL,
-      displayName: ORIGINAL_NAME,
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    const originalEmail = "alice.unique.audit@example.com";
+    const originalName = "Alice Audit Mueller";
+    await seedDueUser(ALICE_ID, { email: originalEmail, displayName: originalName });
     await seedFileRef(uuid(401), TENANT_A, ALICE_ID, "alice-medical-record.pdf");
 
-    await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
+    await runForget();
 
-    // Cross-table PII check: can any original values still be found anywhere?
-    const userRows = await asRawClient(stack.db).unsafe(
-      `
-      SELECT id FROM read_users WHERE email = $1 OR display_name = $2
-    `,
-      [ORIGINAL_EMAIL, ORIGINAL_NAME],
+    const userMatches = await rawRows(
+      "SELECT id FROM read_users WHERE email = $1 OR display_name = $2",
+      [originalEmail, originalName],
     );
-    // biome-ignore lint/suspicious/noExplicitAny: drizzle execute typing
-    const userMatches = (userRows as any).rows ?? userRows;
     expect(userMatches).toHaveLength(0);
-
-    const fileRows = await fetchAllFileRefs(TENANT_A);
+    const fileRows = await rawRows("SELECT id FROM file_refs WHERE tenant_id = $1", [TENANT_A]);
     expect(fileRows).toHaveLength(0);
   });
 });
 
 describe("runForgetCleanup :: 0-Memberships orphan-Pfad", () => {
-  // The orphan path previously flipped status=Deleted without running
-  // userDeleteHook, leaving email/displayName/passwordHash unchanged. It looked
-  // compliant but was not.
+  // The orphan path once flipped status=Deleted without userDeleteHook, keeping all PII.
   test("User without memberships → PII is still anonymized (no empty status flip)", async () => {
-    const ORIGINAL_EMAIL = "orphan.unique@example.com";
-    const ORIGINAL_NAME = "Orphan Original";
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: ORIGINAL_EMAIL,
-      displayName: ORIGINAL_NAME,
-    });
-    // No seedMembership calls — this user is an orphan.
+    const originalEmail = "orphan.unique@example.com";
+    const originalName = "Orphan Original";
+    await seedDueUser(ALICE_ID, { email: originalEmail, displayName: originalName }, []);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
+    const result = await runForget();
 
     expect(result.processedUserIds).toContain(ALICE_ID);
     expect(result.errors).toEqual([]);
-
     const aliceRow = await fetchUser(ALICE_ID);
     expect(aliceRow?.status).toBe(USER_STATUS.Deleted);
-    // Essential PII check: the original values are gone and pseudonyms are present.
-    expect(aliceRow?.email).not.toBe(ORIGINAL_EMAIL);
+    expect(aliceRow?.email).not.toBe(originalEmail);
     expect(aliceRow?.email).toContain("anonymized.invalid");
-    expect(aliceRow?.display_name).not.toBe(ORIGINAL_NAME);
+    expect(aliceRow?.display_name).not.toBe(originalName);
     expect(aliceRow?.password_hash).toBeNull();
   });
 });
 
 describe("runForgetCleanup :: sendDeletionExecutedEmail callback (Atom 5b)", () => {
   test("happy: callback fires with userEmail before tx + tenantIds + executedAt after success", async () => {
-    const ORIGINAL_EMAIL = "alice.callback@example.com";
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: ORIGINAL_EMAIL,
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
-    await seedMembership(ALICE_ID, TENANT_B);
-
-    type CallbackCall = {
+    const originalEmail = "alice.callback@example.com";
+    await seedDueUser(ALICE_ID, { email: originalEmail }, [TENANT_A, TENANT_B]);
+    const calls: {
       userId: string;
       userEmail: string;
       tenantIds: readonly string[];
       executedAt: string;
-    };
-    const calls: CallbackCall[] = [];
-    const sendDeletionExecutedEmail = async (args: CallbackCall): Promise<void> => {
-      calls.push(args);
-    };
+    }[] = [];
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-      sendDeletionExecutedEmail,
+    const result = await runForget({
+      sendDeletionExecutedEmail: async (args) => {
+        calls.push(args);
+      },
     });
 
     expect(result.processedUserIds).toContain(ALICE_ID);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.userId).toBe(ALICE_ID);
-    // Pre-transaction cache: pass the original email, not the anonymized version
-    // that the user hook sets during the transaction.
-    expect(calls[0]?.userEmail).toBe(ORIGINAL_EMAIL);
-    // Cross-Tenant-Beweis: callback bekommt beide Tenants.
+    // Cached before the transaction: the original email, not the hook's pseudonym.
+    expect(calls[0]?.userEmail).toBe(originalEmail);
     expect(calls[0]?.tenantIds).toHaveLength(2);
     expect(calls[0]?.tenantIds).toContain(TENANT_A);
     expect(calls[0]?.tenantIds).toContain(TENANT_B);
     expect(calls[0]?.executedAt).toBeTruthy();
-
-    // Anonymization still completed because the callback runs after success.
     const aliceRow = await fetchUser(ALICE_ID);
-    expect(aliceRow?.email).not.toBe(ORIGINAL_EMAIL);
+    expect(aliceRow?.email).not.toBe(originalEmail);
     expect(aliceRow?.email).toContain("anonymized.invalid");
   });
 
   test("no optional callback → success without crash, processedUserIds contains user", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-      // KEIN sendDeletionExecutedEmail
-    });
+    const result = await runForget();
 
     expect(result.processedUserIds).toContain(ALICE_ID);
     expect(result.errors).toEqual([]);
   });
 
   test("failed sub-tx (synthetic hook throw) → callback not fired", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
+    const calls: string[] = [];
 
-    type CallbackCall = { userId: string };
-    const calls: CallbackCall[] = [];
+    const result = await withUserDeleteHook(
+      () => async () => {
+        throw new Error("synthetic hook failure");
+      },
+      () =>
+        runForget({
+          sendDeletionExecutedEmail: async (args) => {
+            calls.push(args.userId);
+          },
+        }),
+    );
 
-    const usages = stack.registry.getExtensionUsages("userData");
-    const userUsage = usages.find((u) => u.entityName === "user");
-    if (!userUsage?.options) throw new Error("user usage not found");
-    const originalUserDelete = (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<void>;
-      }
-    ).delete;
-    (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<void>;
-      }
-    ).delete = async () => {
-      throw new Error("synthetic hook failure");
-    };
-
-    try {
-      const result = await runForgetCleanup({
-        db: stack.db,
-        registry: stack.registry,
-        now: NOW(),
-        sendDeletionExecutedEmail: async (args) => {
-          calls.push({ userId: args.userId });
-        },
-      });
-
-      expect(result.errors.length).toBeGreaterThan(0);
-      expect(result.processedUserIds).not.toContain(ALICE_ID);
-      // Key assertion: a failed sub-transaction must not send a notification;
-      // otherwise users could receive deletion emails even though their data was
-      // not actually deleted, creating a GDPR mismatch between the user's
-      // expectation and the database state.
-      expect(calls).toHaveLength(0);
-    } finally {
-      (
-        userUsage.options as {
-          delete: (
-            ctx: { userId: string; tenantId: string; db: unknown },
-            strategy: string,
-          ) => Promise<void>;
-        }
-      ).delete = originalUserDelete;
-    }
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.processedUserIds).not.toContain(ALICE_ID);
+    // A mail about a deletion that did not happen would be a GDPR mismatch.
+    expect(calls).toHaveLength(0);
   });
 
   test("best-effort: callback throw for User A does NOT stop the batch — User B is still processed", async () => {
-    // If sendEmail throws for User A, batch cleanup must continue for User B.
-    // User A's sub-transaction has already committed, so propagating the throw
-    // would make the job fail; a retry would find no expired users because all
-    // are already Deleted, causing a silent miss.
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: "alice.throws@example.com",
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
-    await seedUser(BOB_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: "bob.success@example.com",
-    });
-    await seedMembership(BOB_ID, TENANT_A);
+    // A's sub-tx is already committed, so a retry would never send B's mail if the job failed.
+    await seedDueUser(ALICE_ID, { email: "alice.throws@example.com" });
+    await seedDueUser(BOB_ID, { email: "bob.success@example.com" });
+    const calls: string[] = [];
 
-    const calls: Array<{ userId: string }> = [];
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
+    const result = await runForget({
       sendDeletionExecutedEmail: async (args) => {
-        calls.push({ userId: args.userId });
+        calls.push(args.userId);
         if (args.userId === ALICE_ID) {
           throw new Error("synthetic email transport failure for alice");
         }
       },
     });
 
-    // Both users were processed — Alice's callback error did not affect Bob,
-    // confirming that try/catch stops the error from bubbling.
     expect(result.processedUserIds).toContain(ALICE_ID);
     expect(result.processedUserIds).toContain(BOB_ID);
     expect(result.errors).toEqual([]);
-
-    // Beide Callbacks angerufen.
-    expect(calls.map((c) => c.userId).sort()).toEqual([ALICE_ID, BOB_ID].sort());
-
-    // Both database rows were deleted: the callback throws after the cleanup
-    // sub-transaction has committed, so it cannot roll the cleanup back.
+    expect(calls.sort()).toEqual([ALICE_ID, BOB_ID].sort());
     expect((await fetchUser(ALICE_ID))?.status).toBe(USER_STATUS.Deleted);
     expect((await fetchUser(BOB_ID))?.status).toBe(USER_STATUS.Deleted);
   });
 
   test("User without email field (NULL) → callback is NOT fired (skip without crash)", async () => {
-    // Edge case: the email column may be empty if a previous user hook already
-    // anonymized the user while leaving the status unchanged, or because of an
-    // external migration. Skipping the callback prevents invalid arguments from
-    // causing it to fail.
-    await seedRowViaEventStore(stack.db, userTable, {
-      id: ALICE_ID,
-      email: "",
-      passwordHash: "hashed",
-      displayName: "Alice",
-      locale: "de",
-      emailVerified: true,
-      roles: '["Member"]',
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    // E.g. an earlier user hook or an external migration emptied the column.
+    await seedDueUser(ALICE_ID, { email: "", displayName: "Alice" });
+    const calls: string[] = [];
 
-    const calls: Array<{ userId: string }> = [];
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
+    const result = await runForget({
       sendDeletionExecutedEmail: async (args) => {
-        calls.push({ userId: args.userId });
+        calls.push(args.userId);
       },
     });
 
@@ -776,285 +556,100 @@ describe("runForgetCleanup :: sendDeletionExecutedEmail callback (Atom 5b)", () 
 });
 
 describe("runForgetCleanup :: per-User-Sub-Tx-Isolation (advisor-pinned Architektur)", () => {
-  // Verifies the load-bearing property that a failing hook for User A cannot
-  // roll User B back with it. Removing the sub-transaction from
-  // run-forget-cleanup.ts must make this test fail.
+  // Removing the sub-transaction from run-forget-cleanup.ts must make this test fail.
   test("failing hook for User A → User B is still cleaned, A remains in DeletionRequested", async () => {
-    const ORIGINAL_A_EMAIL = "alice.failing.hook@example.com";
-    const ORIGINAL_B_EMAIL = "bob.success.hook@example.com";
+    const originalAEmail = "alice.failing.hook@example.com";
+    const originalBEmail = "bob.success.hook@example.com";
+    await seedDueUser(ALICE_ID, { email: originalAEmail });
+    await seedDueUser(BOB_ID, { email: originalBEmail });
 
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: ORIGINAL_A_EMAIL,
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    const result = await withUserDeleteHook(
+      (original) => async (ctx, strategy) => {
+        if (ctx.userId === ALICE_ID) throw new Error("synthetic hook failure for alice");
+        return original(ctx, strategy);
+      },
+      () => runForget(),
+    );
 
-    await seedUser(BOB_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: ORIGINAL_B_EMAIL,
-    });
-    await seedMembership(BOB_ID, TENANT_A);
-
-    // Inject a failing hook that throws only for Alice through a custom
-    // pseudo-extension usage in the registry. registry.getExtensionUsages
-    // returns a list, so spy on the first existing hook.
-    const usages = stack.registry.getExtensionUsages("userData");
-    const userUsage = usages.find((u) => u.entityName === "user");
-    if (!userUsage?.options) throw new Error("user usage not found");
-    const originalUserDelete = (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<void>;
-      }
-    ).delete;
-    (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<void>;
-      }
-    ).delete = async (ctx: { userId: string; tenantId: string; db: unknown }, strategy: string) => {
-      if (ctx.userId === ALICE_ID) {
-        throw new Error("synthetic hook failure for alice");
-      }
-      return originalUserDelete(ctx, strategy);
-    };
-
-    try {
-      const result = await runForgetCleanup({
-        db: stack.db,
-        registry: stack.registry,
-        now: NOW(),
-      });
-
-      // Bob was processed, but Alice was not.
-      expect(result.processedUserIds).toContain(BOB_ID);
-      expect(result.processedUserIds).not.toContain(ALICE_ID);
-      expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(true);
-
-      // Alice is unchanged because the sub-transaction rolled back: her original
-      // PII remains and the status is still DeletionRequested for a retry.
-      const aliceRow = await fetchUser(ALICE_ID);
-      expect(aliceRow?.status).toBe(USER_STATUS.DeletionRequested);
-      expect(aliceRow?.email).toBe(ORIGINAL_A_EMAIL);
-
-      // Bob anonymisiert + Deleted.
-      const bobRow = await fetchUser(BOB_ID);
-      expect(bobRow?.status).toBe(USER_STATUS.Deleted);
-      expect(bobRow?.email).not.toBe(ORIGINAL_B_EMAIL);
-      expect(bobRow?.email).toContain("anonymized.invalid");
-
-      // The error detail contains the correct tenant and entity name.
-      const aliceError = result.errors.find((e) => e.userId === ALICE_ID);
-      expect(aliceError?.tenantId).toBe(TENANT_A);
-      expect(aliceError?.entityName).toBe("user");
-    } finally {
-      // Restore the hook spy so other tests in this file are unaffected. The
-      // registry is shared across tests, even though beforeEach clears the DB.
-      (
-        userUsage.options as {
-          delete: (
-            ctx: { userId: string; tenantId: string; db: unknown },
-            strategy: string,
-          ) => Promise<void>;
-        }
-      ).delete = originalUserDelete;
-    }
+    expect(result.processedUserIds).toContain(BOB_ID);
+    expect(result.processedUserIds).not.toContain(ALICE_ID);
+    expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(true);
+    // Alice rolled back: PII and status remain for a retry.
+    const aliceRow = await fetchUser(ALICE_ID);
+    expect(aliceRow?.status).toBe(USER_STATUS.DeletionRequested);
+    expect(aliceRow?.email).toBe(originalAEmail);
+    const bobRow = await fetchUser(BOB_ID);
+    expect(bobRow?.status).toBe(USER_STATUS.Deleted);
+    expect(bobRow?.email).not.toBe(originalBEmail);
+    expect(bobRow?.email).toContain("anonymized.invalid");
+    const aliceError = result.errors.find((e) => e.userId === ALICE_ID);
+    expect(aliceError?.tenantId).toBe(TENANT_A);
+    expect(aliceError?.entityName).toBe("user");
   });
 
   test("Hook reports {status:'incomplete'} → no rollback, user still Deleted, collected in result.incomplete", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
 
-    const usages = stack.registry.getExtensionUsages("userData");
-    const userUsage = usages.find((u) => u.entityName === "user");
-    if (!userUsage?.options) throw new Error("user usage not found");
-    const originalUserDelete = (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-      }
-    ).delete;
-    (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-      }
-    ).delete = async (ctx: { userId: string; tenantId: string; db: unknown }, strategy: string) => {
-      if (ctx.userId === ALICE_ID) {
-        return { status: "incomplete", reason: "synthetic partial cleanup for alice" };
-      }
-      return originalUserDelete(ctx, strategy);
-    };
-
-    try {
-      const result = await runForgetCleanup({
-        db: stack.db,
-        registry: stack.registry,
-        now: NOW(),
-      });
-
-      // No hard failure: user flipped, no errors entry.
-      expect(result.processedUserIds).toContain(ALICE_ID);
-      expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(false);
-
-      // But collected in the incomplete set with reason + tenant + entity.
-      const aliceIncomplete = result.incomplete.find((i) => i.userId === ALICE_ID);
-      expect(aliceIncomplete?.reason).toBe("synthetic partial cleanup for alice");
-      expect(aliceIncomplete?.tenantId).toBe(TENANT_A);
-      expect(aliceIncomplete?.entityName).toBe("user");
-      expect(aliceIncomplete?.rolledBack).toBe(false);
-
-      // Status flip proceeded despite the incomplete report.
-      const aliceRow = await fetchUser(ALICE_ID);
-      expect(aliceRow?.status).toBe(USER_STATUS.Deleted);
-    } finally {
-      (
-        userUsage.options as {
-          delete: (
-            ctx: { userId: string; tenantId: string; db: unknown },
-            strategy: string,
-          ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
+    const result = await withUserDeleteHook(
+      (original) => async (ctx, strategy) => {
+        if (ctx.userId === ALICE_ID) {
+          return { status: "incomplete", reason: "synthetic partial cleanup for alice" };
         }
-      ).delete = originalUserDelete;
-    }
+        return original(ctx, strategy);
+      },
+      () => runForget(),
+    );
+
+    expect(result.processedUserIds).toContain(ALICE_ID);
+    expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(false);
+    expect(result.incomplete.find((i) => i.userId === ALICE_ID)).toMatchObject({
+      reason: "synthetic partial cleanup for alice",
+      tenantId: TENANT_A,
+      entityName: "user",
+      rolledBack: false,
+    });
+    expect((await fetchUser(ALICE_ID))?.status).toBe(USER_STATUS.Deleted);
   });
 
   test("hook incomplete on one tenant, then throws on a later tenant → the incomplete report survives, flagged rolledBack", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
-    await seedMembership(ALICE_ID, TENANT_B);
+    await seedDueUser(ALICE_ID, {}, [TENANT_A, TENANT_B]);
 
-    const usages = stack.registry.getExtensionUsages("userData");
-    const userUsage = usages.find((u) => u.entityName === "user");
-    if (!userUsage?.options) throw new Error("user usage not found");
-    const originalUserDelete = (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-      }
-    ).delete;
-    (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-      }
-    ).delete = async (ctx: { userId: string; tenantId: string; db: unknown }, strategy: string) => {
-      if (ctx.userId === ALICE_ID && ctx.tenantId === TENANT_A) {
-        return { status: "incomplete", reason: "synthetic partial cleanup for alice (tenant A)" };
-      }
-      if (ctx.userId === ALICE_ID && ctx.tenantId === TENANT_B) {
-        throw new Error("synthetic hook failure for alice (tenant B)");
-      }
-      return originalUserDelete(ctx, strategy);
-    };
-
-    try {
-      const result = await runForgetCleanup({
-        db: stack.db,
-        registry: stack.registry,
-        now: NOW(),
-      });
-
-      // The whole per-user sub-tx rolled back — the DB rows (including the
-      // status flip) are undone, and the failure surfaces as a hard error
-      // too. But tenant A's "incomplete" report describes an external,
-      // non-transactional side effect (already ran, not rolled back by a
-      // DB rollback) — it must still reach the operator, just marked
-      // rolledBack so they know the user itself is still DeletionRequested.
-      const aliceIncomplete = result.incomplete.find((i) => i.userId === ALICE_ID);
-      expect(aliceIncomplete?.rolledBack).toBe(true);
-      expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(true);
-      expect(result.processedUserIds).not.toContain(ALICE_ID);
-
-      const aliceRow = await fetchUser(ALICE_ID);
-      expect(aliceRow?.status).toBe(USER_STATUS.DeletionRequested);
-    } finally {
-      (
-        userUsage.options as {
-          delete: (
-            ctx: { userId: string; tenantId: string; db: unknown },
-            strategy: string,
-          ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
+    const result = await withUserDeleteHook(
+      (original) => async (ctx, strategy) => {
+        if (ctx.userId === ALICE_ID && ctx.tenantId === TENANT_A) {
+          return { status: "incomplete", reason: "synthetic partial cleanup for alice (tenant A)" };
         }
-      ).delete = originalUserDelete;
-    }
+        if (ctx.userId === ALICE_ID && ctx.tenantId === TENANT_B) {
+          throw new Error("synthetic hook failure for alice (tenant B)");
+        }
+        return original(ctx, strategy);
+      },
+      () => runForget(),
+    );
+
+    // Tenant A's report describes a non-transactional side effect a DB rollback cannot undo,
+    // so it must still reach the operator, marked rolledBack.
+    expect(result.incomplete.find((i) => i.userId === ALICE_ID)?.rolledBack).toBe(true);
+    expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(true);
+    expect(result.processedUserIds).not.toContain(ALICE_ID);
+    expect((await fetchUser(ALICE_ID))?.status).toBe(USER_STATUS.DeletionRequested);
   });
 
   test("hook returns {status:'ok'} → treated as a clean completion, not incomplete", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
 
-    const usages = stack.registry.getExtensionUsages("userData");
-    const userUsage = usages.find((u) => u.entityName === "user");
-    if (!userUsage?.options) throw new Error("user usage not found");
-    const originalUserDelete = (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-      }
-    ).delete;
-    (
-      userUsage.options as {
-        delete: (
-          ctx: { userId: string; tenantId: string; db: unknown },
-          strategy: string,
-        ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-      }
-    ).delete = async (ctx: { userId: string; tenantId: string; db: unknown }, strategy: string) => {
-      if (ctx.userId === ALICE_ID) {
-        return { status: "ok" };
-      }
-      return originalUserDelete(ctx, strategy);
-    };
+    const result = await withUserDeleteHook(
+      (original) => async (ctx, strategy) => {
+        if (ctx.userId === ALICE_ID) return { status: "ok" };
+        return original(ctx, strategy);
+      },
+      () => runForget(),
+    );
 
-    try {
-      const result = await runForgetCleanup({
-        db: stack.db,
-        registry: stack.registry,
-        now: NOW(),
-      });
-
-      expect(result.processedUserIds).toContain(ALICE_ID);
-      expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(false);
-      expect(result.incomplete.some((i) => i.userId === ALICE_ID)).toBe(false);
-
-      const aliceRow = await fetchUser(ALICE_ID);
-      expect(aliceRow?.status).toBe(USER_STATUS.Deleted);
-    } finally {
-      (
-        userUsage.options as {
-          delete: (
-            ctx: { userId: string; tenantId: string; db: unknown },
-            strategy: string,
-          ) => Promise<undefined | { status: "ok" } | { status: "incomplete"; reason: string }>;
-        }
-      ).delete = originalUserDelete;
-    }
+    expect(result.processedUserIds).toContain(ALICE_ID);
+    expect(result.errors.some((e) => e.userId === ALICE_ID)).toBe(false);
+    expect(result.incomplete.some((i) => i.userId === ALICE_ID)).toBe(false);
+    expect((await fetchUser(ALICE_ID))?.status).toBe(USER_STATUS.Deleted);
   });
 });
 
@@ -1068,21 +663,12 @@ class FailingEraseKms extends InMemoryKmsAdapter {
 
 describe("runForgetCleanup :: crypto-shredding (subject key erase)", () => {
   test("successful forget erases the user's subject key", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
 
     const kms = new InMemoryKmsAdapter();
     await kms.createKey({ kind: "user", userId: ALICE_ID });
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-      kms,
-    });
+    const result = await runForget({ kms });
 
     expect(result.processedUserIds).toEqual([ALICE_ID]);
     expect(result.errors).toHaveLength(0);
@@ -1092,37 +678,18 @@ describe("runForgetCleanup :: crypto-shredding (subject key erase)", () => {
   });
 
   test("user without a subject key: erase is a no-op, forget still completes", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-      kms: new InMemoryKmsAdapter(),
-    });
+    const result = await runForget({ kms: new InMemoryKmsAdapter() });
 
     expect(result.processedUserIds).toEqual([ALICE_ID]);
     expect(result.errors).toHaveLength(0);
   });
 
   test("eraseKey failure rolls back the user's sub-tx (stays DeletionRequested, PII intact)", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: "alice.erase-fail@example.com",
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID, { email: "alice.erase-fail@example.com" });
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-      kms: new FailingEraseKms(),
-    });
+    const result = await runForget({ kms: new FailingEraseKms() });
 
     expect(result.processedUserIds).toHaveLength(0);
     expect(result.errors.length).toBeGreaterThanOrEqual(1);
@@ -1144,11 +711,7 @@ describe("run-forget-cleanup write handler (manual, risk high) via configuredPii
   });
 
   test("erases the subject key through the gated KMS wrapper", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID);
 
     const kms = new InMemoryKmsAdapter();
     await kms.createKey({ kind: "user", userId: ALICE_ID });
@@ -1244,20 +807,10 @@ describe("runForgetCleanup :: user stored before the KMS existed", () => {
   });
 
   test("the follow-up writes after eraseKey finish and the update event carries the erased sentinel", async () => {
-    await seedUser(ALICE_ID, {
-      status: USER_STATUS.DeletionRequested,
-      gracePeriodEnd: instantFromOffsetMs(-60 * 1000),
-      email: "legacy-alice@example.com",
-      displayName: "Legacy Alice",
-    });
-    await seedMembership(ALICE_ID, TENANT_A);
+    await seedDueUser(ALICE_ID, { email: "legacy-alice@example.com", displayName: "Legacy Alice" });
     await getKms().eraseKey({ kind: "user", userId: ALICE_ID });
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
+    const result = await runForget();
 
     expect(result.errors).toEqual([]);
     expect(result.processedUserIds).toContain(ALICE_ID);

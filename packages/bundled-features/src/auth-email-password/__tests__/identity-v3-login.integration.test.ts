@@ -63,82 +63,59 @@ beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
 });
 
+async function seedLegacyUser(
+  email: string,
+  password: string,
+  displayName: string,
+  tenantIds: readonly TenantId[],
+): Promise<string> {
+  // Seed the migrated user with the legacy hash 1:1 — no rehash, no reset.
+  const passwordHash = buildBmcStyleV3Hash(password, randomBytes(16));
+  const created = await stack.http.writeOk<{ id: string }>(
+    UserHandlers.create,
+    { email, passwordHash, displayName },
+    systemAdmin,
+  );
+  for (const tenantId of tenantIds) {
+    await seedTenantMembership(stack.db, { userId: created.id, tenantId, roles: ["User"] });
+  }
+  return created.id;
+}
+
+// The same public route (no JWT) the BMC frontend hits after the migration.
+function login(email: string, password: string) {
+  return stack.http.raw("POST", "/api/auth/login", { email, password });
+}
+
 describe("Identity-V3 password-hash compatibility", () => {
   test("legacy V3-hashed user can log in with the right password", async () => {
-    const password = "Migrated!Password-2025";
-    const salt = randomBytes(16);
-    const v3Hash = buildBmcStyleV3Hash(password, salt);
-
-    // Seed the migrated user with the legacy hash 1:1 — no rehash, no reset.
     const tenantId = "00000000-0000-4000-8000-000000000099" as TenantId;
-    const created = await stack.http.writeOk<{ id: string }>(
-      UserHandlers.create,
-      {
-        email: "alice@legacy.example",
-        passwordHash: v3Hash,
-        displayName: "Alice Migrated",
-      },
-      systemAdmin,
-    );
-    await seedTenantMembership(stack.db, {
-      userId: created.id,
-      tenantId,
-      roles: ["User"],
-    });
+    const password = "Migrated!Password-2025";
+    const id = await seedLegacyUser("alice@legacy.example", password, "Alice Migrated", [tenantId]);
 
-    // Login: same /api/auth/login route the BMC frontend will hit
-    // post-migration. Public route — no JWT, no authenticated caller.
-    const res = await stack.http.raw("POST", "/api/auth/login", {
-      email: "alice@legacy.example",
-      password,
-    });
+    const res = await login("alice@legacy.example", password);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.isSuccess).toBe(true);
-    expect(body.user).toMatchObject({ id: created.id, tenantId });
+    expect(body.user).toMatchObject({ id, tenantId });
   });
 
   test("legacy V3-hashed user is rejected with the wrong password", async () => {
-    const password = "right-password";
-    const salt = randomBytes(16);
-    const v3Hash = buildBmcStyleV3Hash(password, salt);
-
     const tenantId = "00000000-0000-4000-8000-000000000098" as TenantId;
-    const created = await stack.http.writeOk<{ id: string }>(
-      UserHandlers.create,
-      {
-        email: "bob@legacy.example",
-        passwordHash: v3Hash,
-        displayName: "Bob Migrated",
-      },
-      systemAdmin,
-    );
-    await seedTenantMembership(stack.db, {
-      userId: created.id,
-      tenantId,
-      roles: ["User"],
-    });
+    await seedLegacyUser("bob@legacy.example", "right-password", "Bob Migrated", [tenantId]);
 
-    const res = await stack.http.raw("POST", "/api/auth/login", {
-      email: "bob@legacy.example",
-      password: "wrong-password",
-    });
+    const res = await login("bob@legacy.example", "wrong-password");
     expect(res.status).toBe(401);
     const body = await res.json();
     expect(body.error?.details?.reason).toBe(AuthErrors.invalidCredentials);
   });
 });
 
-// Disabled tenants must not appear in the login tenant selection: the
-// auto-select (chosen = preferred ?? memberships[0]) must never choose a
-// disabled tenant. The disabled tenant is deliberately the FIRST membership,
-// making it the memberships[0] candidate.
+// The disabled tenant is deliberately the FIRST membership, making it the candidate of the
+// auto-select (preferred ?? memberships[0]) which must never pick it.
 describe("login auto-select skips disabled tenants", () => {
   test("first membership disabled → login lands on the active tenant", async () => {
     const password = "Active!Tenant-2026";
-    const salt = randomBytes(16);
-    const v3Hash = buildBmcStyleV3Hash(password, salt);
-
     const disabledTenantId = "00000000-0000-4000-8000-000000000301" as TenantId;
     const activeTenantId = "00000000-0000-4000-8000-000000000302" as TenantId;
     await stack.http.writeOk(
@@ -153,32 +130,13 @@ describe("login auto-select skips disabled tenants", () => {
     );
     await stack.http.writeOk(TenantHandlers.disable, { id: disabledTenantId }, systemAdmin);
 
-    const created = await stack.http.writeOk<{ id: string }>(
-      UserHandlers.create,
-      {
-        email: "carol@autoselect.example",
-        passwordHash: v3Hash,
-        displayName: "Carol Two-Tenants",
-      },
-      systemAdmin,
-    );
-    await seedTenantMembership(stack.db, {
-      userId: created.id,
-      tenantId: disabledTenantId,
-      roles: ["User"],
-    });
-    await seedTenantMembership(stack.db, {
-      userId: created.id,
-      tenantId: activeTenantId,
-      roles: ["User"],
-    });
+    const email = "carol@autoselect.example";
+    const tenantIds = [disabledTenantId, activeTenantId];
+    const id = await seedLegacyUser(email, password, "Carol Two-Tenants", tenantIds);
 
-    const res = await stack.http.raw("POST", "/api/auth/login", {
-      email: "carol@autoselect.example",
-      password,
-    });
+    const res = await login(email, password);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.user).toMatchObject({ id: created.id, tenantId: activeTenantId });
+    expect(body.user).toMatchObject({ id, tenantId: activeTenantId });
   });
 });

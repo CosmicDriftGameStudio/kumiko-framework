@@ -64,20 +64,55 @@ const stubCtx = { obs: { log: { warn() {} } } } as unknown as HandlerContext;
 // createCheckoutSession
 // =============================================================================
 
+type CheckoutConfig = Parameters<typeof createStripeCheckoutSession>[1];
+type CheckoutOptions = Parameters<ReturnType<typeof createStripeCheckoutSession>>[1];
+
+const REDIRECTS = {
+  successUrl: "https://example.com/success",
+  cancelUrl: "https://example.com/cancel",
+};
+const SHORT_REDIRECTS = { successUrl: "https://x/s", cancelUrl: "https://x/c" };
+
+function checkoutSetup(
+  config?: CheckoutConfig,
+  session: DeepPartial<Stripe.Checkout.Session> = { url: "https://x" },
+  billingLive = true,
+) {
+  const stripe = buildStripe();
+  const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
+    stripeMockResult<Stripe.Checkout.Session>(session),
+  );
+  const checkout = createStripeCheckoutSession(ctxRuntime(stripe, billingLive), config);
+  const run = (options: Partial<CheckoutOptions> = {}) =>
+    checkout(stubCtx, {
+      priceId: "price_x",
+      tenantId: "tenant-1",
+      ...SHORT_REDIRECTS,
+      ...options,
+    });
+  return { createMock, run };
+}
+
+function resourceMissing(param: string, message = "No such customer: 'cus_stale'") {
+  return new Stripe.errors.StripeInvalidRequestError({
+    type: "invalid_request_error",
+    code: "resource_missing",
+    param,
+    message,
+  });
+}
+
 describe("createStripeCheckoutSession", () => {
   test("calls stripe.checkout.sessions.create with mode=subscription + tenant metadata", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue({
+    const { createMock, run } = checkoutSetup(undefined, {
       id: "cs_test_sub",
       url: "https://checkout.stripe.com/c/pay/test",
-    } as unknown as Stripe.Response<Stripe.Checkout.Session>);
+    });
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe));
-    const result = await checkout(stubCtx, {
+    const result = await run({
       priceId: "price_pro_monthly",
       tenantId: "tenant-001",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
+      ...REDIRECTS,
     });
 
     expect(result).toEqual({
@@ -99,20 +134,9 @@ describe("createStripeCheckoutSession", () => {
     });
   });
 
-  async function createdParams(
-    options: Partial<Parameters<ReturnType<typeof createStripeCheckoutSession>>[1]>,
-  ) {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }),
-    );
-    await createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, {
-      priceId: "price_x",
-      tenantId: "tenant-1",
-      successUrl: "https://x/s",
-      cancelUrl: "https://x/c",
-      ...options,
-    });
+  async function createdParams(options: Partial<CheckoutOptions>) {
+    const { createMock, run } = checkoutSetup();
+    await run(options);
     return createMock.mock.calls[0]?.[0] as Stripe.Checkout.SessionCreateParams; // @cast-boundary test-mock
   }
 
@@ -124,11 +148,8 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("submitMessage lands in custom_text.submit.message, capped at 1200 chars", async () => {
-    expect(
-      (await createdParams({ submitMessage: "Zahlungspflichtig bestellen" })).custom_text,
-    ).toEqual({
-      submit: { message: "Zahlungspflichtig bestellen" },
-    });
+    const short = await createdParams({ submitMessage: "Zahlungspflichtig bestellen" });
+    expect(short.custom_text).toEqual({ submit: { message: "Zahlungspflichtig bestellen" } });
     const long = await createdParams({ submitMessage: "a".repeat(1500) });
     expect(long.custom_text?.submit).toEqual({ message: "a".repeat(1200) });
     expect(await createdParams({})).not.toHaveProperty("custom_text");
@@ -145,38 +166,17 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("throws FeatureDisabledError and does NOT call Stripe when billing-live is off", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }),
-    );
+    const { createMock, run } = checkoutSetup(undefined, undefined, false);
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe, false));
-    await expect(
-      checkout(stubCtx, {
-        priceId: "price_x",
-        tenantId: "t",
-        successUrl: "https://x/s",
-        cancelUrl: "https://x/c",
-      }),
-    ).rejects.toBeInstanceOf(FeatureDisabledError);
+    await expect(run()).rejects.toBeInstanceOf(FeatureDisabledError);
     // No Stripe call—the gate runs BEFORE any session is created.
     expect(createMock).not.toHaveBeenCalled();
   });
 
   test("passes existing customer-id when set (plan switch flow)", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }),
-    );
+    const { createMock, run } = checkoutSetup();
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe));
-    await checkout(stubCtx, {
-      priceId: "price_x",
-      tenantId: "tenant-002",
-      successUrl: "https://x/s",
-      cancelUrl: "https://x/c",
-      providerCustomerId: "cus_existing_123",
-    });
+    await run({ tenantId: "tenant-002", providerCustomerId: "cus_existing_123" });
 
     expect(createMock).toHaveBeenCalledWith(
       expect.objectContaining({ customer: "cus_existing_123" }),
@@ -184,18 +184,15 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("mode='payment': calls stripe.checkout.sessions.create with mode=payment + payment_intent_data.metadata (NO subscription_data)", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue({
+    const { createMock, run } = checkoutSetup(undefined, {
       id: "cs_test_topup",
       url: "https://checkout.stripe.com/c/pay/topup",
-    } as unknown as Stripe.Response<Stripe.Checkout.Session>);
+    });
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe));
-    const result = await checkout(stubCtx, {
+    const result = await run({
       priceId: "price_credits_topup",
       tenantId: "tenant-003",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
+      ...REDIRECTS,
       mode: "payment",
     });
 
@@ -225,18 +222,9 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("allowPromotionCodes:true: checkout shows the promotion-code field", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://checkout.stripe.com/c/pay/promo" }),
-    );
+    const { createMock, run } = checkoutSetup({ allowPromotionCodes: true });
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe), { allowPromotionCodes: true });
-    await checkout(stubCtx, {
-      priceId: "price_team",
-      tenantId: "tenant-004",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-    });
+    await run({ priceId: "price_team", tenantId: "tenant-004" });
 
     expect(createMock).toHaveBeenCalledWith(
       expect.objectContaining({ allow_promotion_codes: true }),
@@ -244,21 +232,9 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("allowPromotionCodes:true in mode='payment': promotion-code field next to payment_intent_data and invoice_creation", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({
-        url: "https://checkout.stripe.com/c/pay/promo-payment",
-      }),
-    );
+    const { createMock, run } = checkoutSetup({ allowPromotionCodes: true });
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe), { allowPromotionCodes: true });
-    await checkout(stubCtx, {
-      priceId: "price_once",
-      tenantId: "tenant-005",
-      mode: "payment",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-    });
+    await run({ priceId: "price_once", tenantId: "tenant-005", mode: "payment" });
 
     expect(createMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -271,21 +247,9 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("mode='payment' sets tenantId on the session metadata too", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({
-        id: "cs_1",
-        url: "https://checkout.stripe.com/c/pay/m",
-      }),
-    );
+    const { createMock, run } = checkoutSetup();
 
-    await createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, {
-      priceId: "price_once",
-      tenantId: "tenant-meta",
-      mode: "payment",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-    });
+    await run({ priceId: "price_once", tenantId: "tenant-meta", mode: "payment" });
 
     expect(createMock).toHaveBeenCalledWith(
       expect.objectContaining({ metadata: { tenantId: "tenant-meta" } }),
@@ -293,70 +257,36 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("default: no allow_promotion_codes in the session params", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://checkout.stripe.com/c/pay/plain" }),
-    );
-
-    await createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, {
-      priceId: "price_team",
-      tenantId: "tenant-004",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-    });
-
-    expect(createMock.mock.calls[0]?.[0]).not.toHaveProperty("allow_promotion_codes");
+    expect(await createdParams({})).not.toHaveProperty("allow_promotion_codes");
   });
 
   test("requireCompanyDetails: company name and full address are mandatory, an existing customer is updated", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://checkout.stripe.com/c/pay/biz" }),
-    );
-    const options = {
-      priceId: "price_team",
-      tenantId: "tenant-005",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-    };
+    const required = checkoutSetup({ requireCompanyDetails: true });
+    const plain = checkoutSetup();
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe), {
-      requireCompanyDetails: true,
-    });
-    await checkout(stubCtx, options);
-    await checkout(stubCtx, { ...options, providerCustomerId: "cus_existing" });
-    await createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, options);
+    await required.run();
+    await required.run({ providerCustomerId: "cus_existing" });
+    await plain.run();
 
     const companyFields = {
       billing_address_collection: "required",
       name_collection: { business: { enabled: true, optional: false } },
     };
-    expect(createMock.mock.calls[0]?.[0]).toMatchObject(companyFields);
-    expect(createMock.mock.calls[0]?.[0]).not.toHaveProperty("customer_update");
-    expect(createMock.mock.calls[1]?.[0]).toMatchObject({
+    const [fresh, existing] = required.createMock.mock.calls;
+    expect(fresh?.[0]).toMatchObject(companyFields);
+    expect(fresh?.[0]).not.toHaveProperty("customer_update");
+    expect(existing?.[0]).toMatchObject({
       ...companyFields,
       customer_update: { address: "auto", name: "auto" },
     });
-    expect(createMock.mock.calls[2]?.[0]).not.toHaveProperty("billing_address_collection");
-    expect(createMock.mock.calls[2]?.[0]).not.toHaveProperty("name_collection");
+    expect(plain.createMock.mock.calls[0]?.[0]).not.toHaveProperty("billing_address_collection");
+    expect(plain.createMock.mock.calls[0]?.[0]).not.toHaveProperty("name_collection");
   });
 
   test("mode='payment' + paymentInvoiceCreation:false: invoice_creation.enabled is false", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://checkout.stripe.com/c/pay/topup" }),
-    );
+    const { createMock, run } = checkoutSetup({ paymentInvoiceCreation: false });
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe), {
-      paymentInvoiceCreation: false,
-    });
-    await checkout(stubCtx, {
-      priceId: "price_credits_topup",
-      tenantId: "tenant-003",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-      mode: "payment",
-    });
+    await run({ priceId: "price_credits_topup", tenantId: "tenant-003", mode: "payment" });
 
     expect(createMock).toHaveBeenCalledWith(
       expect.objectContaining({ invoice_creation: { enabled: false } }),
@@ -364,37 +294,13 @@ describe("createStripeCheckoutSession", () => {
   });
 
   test("mode='subscription': NEVER invoice_creation — Stripe rejects it outside payment mode", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }),
-    );
-
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe));
-    await checkout(stubCtx, {
-      priceId: "price_x",
-      tenantId: "tenant-005",
-      successUrl: "https://x/s",
-      cancelUrl: "https://x/c",
-      mode: "subscription",
-    });
-
-    const callArgs = createMock.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(callArgs).not.toHaveProperty("invoice_creation");
+    expect(await createdParams({ mode: "subscription" })).not.toHaveProperty("invoice_creation");
   });
 
   test("mode omitted defaults to 'subscription' (regression pin for existing callers)", async () => {
-    const stripe = buildStripe();
-    const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }),
-    );
+    const { createMock, run } = checkoutSetup();
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe));
-    await checkout(stubCtx, {
-      priceId: "price_x",
-      tenantId: "tenant-004",
-      successUrl: "https://x/s",
-      cancelUrl: "https://x/c",
-    });
+    await run({ tenantId: "tenant-004" });
 
     expect(createMock).toHaveBeenCalledWith(
       expect.objectContaining({ mode: "subscription", subscription_data: expect.anything() }),
@@ -404,37 +310,23 @@ describe("createStripeCheckoutSession", () => {
   describe("trialEndsAtEpochMs", () => {
     const NOW_MS = Date.UTC(2027, 0, 10, 12, 0, 0);
     const HOUR_MS = 60 * 60 * 1000;
-    const baseOptions = {
-      priceId: "price_x",
-      tenantId: "tenant-trial",
-      successUrl: "https://x/s",
-      cancelUrl: "https://x/c",
-    };
 
-    async function createSession(
-      options: Partial<Parameters<ReturnType<typeof createStripeCheckoutSession>>[1]>,
-    ) {
-      const stripe = buildStripe();
-      const createMock = spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-        stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }),
-      );
-      await createStripeCheckoutSession(ctxRuntime(stripe), { now: () => NOW_MS })(stubCtx, {
-        ...baseOptions,
-        ...options,
-      });
+    async function createSession(options: Partial<CheckoutOptions>) {
+      const { createMock, run } = checkoutSetup({ now: () => NOW_MS });
+      await run({ tenantId: "tenant-trial", ...options });
       return createMock;
     }
+
+    const subscriptionData = (extra: Record<string, unknown> = {}) =>
+      expect.objectContaining({
+        subscription_data: { metadata: { tenantId: "tenant-trial" }, ...extra },
+      });
 
     test("lands as trial_end in whole seconds, rounded up", async () => {
       const endsAt = NOW_MS + 27 * 24 * HOUR_MS + 400;
       const createMock = await createSession({ trialEndsAtEpochMs: endsAt });
       expect(createMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          subscription_data: {
-            metadata: { tenantId: "tenant-trial" },
-            trial_end: Math.ceil(endsAt / 1000),
-          },
-        }),
+        subscriptionData({ trial_end: Math.ceil(endsAt / 1000) }),
       );
     });
 
@@ -442,21 +334,12 @@ describe("createStripeCheckoutSession", () => {
       const createMock = await createSession({ trialEndsAtEpochMs: NOW_MS + 47 * HOUR_MS });
       const raisedMs = NOW_MS + 48 * HOUR_MS + 5 * 60 * 1000;
       expect(raisedMs).toBeGreaterThan(NOW_MS + 48 * HOUR_MS);
-      expect(createMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          subscription_data: {
-            metadata: { tenantId: "tenant-trial" },
-            trial_end: raisedMs / 1000,
-          },
-        }),
-      );
+      expect(createMock).toHaveBeenCalledWith(subscriptionData({ trial_end: raisedMs / 1000 }));
     });
 
     test("without a value the field is absent", async () => {
       const createMock = await createSession({});
-      expect(createMock).toHaveBeenCalledWith(
-        expect.objectContaining({ subscription_data: { metadata: { tenantId: "tenant-trial" } } }),
-      );
+      expect(createMock).toHaveBeenCalledWith(subscriptionData());
       expect(createMock.mock.calls[0]?.[0]).not.toHaveProperty("subscription_data.trial_end");
     });
 
@@ -470,80 +353,41 @@ describe("createStripeCheckoutSession", () => {
     });
 
     test("the retry without the stale customer keeps it", async () => {
-      const stripe = buildStripe();
-      const createMock = spyOn(stripe.checkout.sessions, "create")
-        .mockRejectedValueOnce(
-          new Stripe.errors.StripeInvalidRequestError({
-            type: "invalid_request_error",
-            code: "resource_missing",
-            param: "customer",
-            message: "No such customer: 'cus_stale'",
-          }),
-        )
-        .mockResolvedValueOnce(stripeMockResult<Stripe.Checkout.Session>({ url: "https://x" }));
+      const { createMock, run } = checkoutSetup({ now: () => NOW_MS });
+      createMock.mockRejectedValueOnce(resourceMissing("customer"));
       const endsAt = NOW_MS + 20 * 24 * HOUR_MS;
 
-      await createStripeCheckoutSession(ctxRuntime(stripe), { now: () => NOW_MS })(stubCtx, {
-        ...baseOptions,
+      await run({
+        tenantId: "tenant-trial",
         providerCustomerId: "cus_stale",
         trialEndsAtEpochMs: endsAt,
       });
 
       expect(createMock).toHaveBeenCalledTimes(2);
-      for (const call of createMock.mock.calls) {
-        expect(call[0]).toMatchObject({ subscription_data: { trial_end: endsAt / 1000 } });
-      }
+      const trial = { subscription_data: { trial_end: endsAt / 1000 } };
+      expect(createMock.mock.calls[0]?.[0]).toMatchObject(trial);
+      expect(createMock.mock.calls[1]?.[0]).toMatchObject(trial);
       expect(createMock.mock.calls[1]?.[0]).not.toHaveProperty("customer");
     });
   });
 
   test("throws when Stripe returns no url (defensive — should never happen with mode=subscription)", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.checkout.sessions, "create").mockResolvedValue(
-      stripeMockResult<Stripe.Checkout.Session>({ url: null }),
-    );
+    const { run } = checkoutSetup(undefined, { url: null });
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe));
-    await expect(
-      checkout(stubCtx, {
-        priceId: "p",
-        tenantId: "t",
-        successUrl: "https://x/s",
-        cancelUrl: "https://x/c",
-      }),
-    ).rejects.toThrow(/returned no url/);
+    await expect(run()).rejects.toThrow(/returned no url/);
   });
 
   describe("stored customer unknown to Stripe", () => {
-    const baseOptions = {
-      priceId: "price_x",
-      tenantId: "tenant-stale",
-      successUrl: "https://x/s",
-      cancelUrl: "https://x/c",
-    };
-
-    function unknownCustomerError(param: string): Stripe.errors.StripeInvalidRequestError {
-      return new Stripe.errors.StripeInvalidRequestError({
-        type: "invalid_request_error",
-        code: "resource_missing",
-        param,
-        message: "No such customer: 'cus_stale'",
-      });
-    }
+    const stale = { tenantId: "tenant-stale", providerCustomerId: "cus_stale" };
 
     test("subscription-mode: retries once without customer and returns the url", async () => {
-      const stripe = buildStripe();
-      const createMock = spyOn(stripe.checkout.sessions, "create")
-        .mockRejectedValueOnce(unknownCustomerError("customer"))
-        .mockResolvedValueOnce({
-          id: "cs_test_fresh",
-          url: "https://checkout.stripe.com/c/pay/fresh",
-        } as unknown as Stripe.Response<Stripe.Checkout.Session>);
-
-      const result = await createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, {
-        ...baseOptions,
-        providerCustomerId: "cus_stale",
+      const { createMock, run } = checkoutSetup(undefined, {
+        id: "cs_test_fresh",
+        url: "https://checkout.stripe.com/c/pay/fresh",
       });
+      createMock.mockRejectedValueOnce(resourceMissing("customer"));
+
+      const result = await run(stale);
 
       expect(result).toEqual({
         url: "https://checkout.stripe.com/c/pay/fresh",
@@ -555,18 +399,10 @@ describe("createStripeCheckoutSession", () => {
     });
 
     test("payment-mode: retry creates a customer via customer_creation=always", async () => {
-      const stripe = buildStripe();
-      const createMock = spyOn(stripe.checkout.sessions, "create")
-        .mockRejectedValueOnce(unknownCustomerError("customer"))
-        .mockResolvedValueOnce(
-          stripeMockResult<Stripe.Checkout.Session>({ url: "https://x/fresh" }),
-        );
+      const { createMock, run } = checkoutSetup(undefined, { url: "https://x/fresh" });
+      createMock.mockRejectedValueOnce(resourceMissing("customer"));
 
-      await createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, {
-        ...baseOptions,
-        mode: "payment",
-        providerCustomerId: "cus_stale",
-      });
+      await run({ ...stale, mode: "payment" });
 
       expect(createMock).toHaveBeenCalledTimes(2);
       const retryParams = createMock.mock.calls[1]?.[0];
@@ -574,30 +410,14 @@ describe("createStripeCheckoutSession", () => {
       expect(retryParams).toHaveProperty("customer_creation", "always");
     });
 
-    test("resource_missing on another param is rethrown without retry", async () => {
-      const stripe = buildStripe();
-      const createMock = spyOn(stripe.checkout.sessions, "create").mockRejectedValue(
-        unknownCustomerError("line_items[0][price]"),
-      );
+    test.each<[string, string, Partial<CheckoutOptions>]>([
+      ["resource_missing on another param", "line_items[0][price]", stale],
+      ["without providerCustomerId the error", "customer", { tenantId: "tenant-stale" }],
+    ])("%s is rethrown without retry", async (_name, param, options) => {
+      const { createMock, run } = checkoutSetup();
+      createMock.mockRejectedValue(resourceMissing(param));
 
-      await expect(
-        createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, {
-          ...baseOptions,
-          providerCustomerId: "cus_stale",
-        }),
-      ).rejects.toBeInstanceOf(Stripe.errors.StripeInvalidRequestError);
-      expect(createMock).toHaveBeenCalledTimes(1);
-    });
-
-    test("without providerCustomerId the error is rethrown without retry", async () => {
-      const stripe = buildStripe();
-      const createMock = spyOn(stripe.checkout.sessions, "create").mockRejectedValue(
-        unknownCustomerError("customer"),
-      );
-
-      await expect(
-        createStripeCheckoutSession(ctxRuntime(stripe))(stubCtx, baseOptions),
-      ).rejects.toBeInstanceOf(Stripe.errors.StripeInvalidRequestError);
+      await expect(run(options)).rejects.toBeInstanceOf(Stripe.errors.StripeInvalidRequestError);
       expect(createMock).toHaveBeenCalledTimes(1);
     });
   });
@@ -607,20 +427,10 @@ describe("createStripeCheckoutSession", () => {
     // relies on create-checkout-session-handler receiving a thrown error
     // and mapping it to HTTP 500 (transient—Provider/Stripe should be
     // retried instead of silently succeeding with an empty URL).
-    const stripe = buildStripe();
-    spyOn(stripe.checkout.sessions, "create").mockRejectedValue(
-      new Error("Stripe API: Internal server error"),
-    );
+    const { createMock, run } = checkoutSetup();
+    createMock.mockRejectedValue(new Error("Stripe API: Internal server error"));
 
-    const checkout = createStripeCheckoutSession(ctxRuntime(stripe));
-    await expect(
-      checkout(stubCtx, {
-        priceId: "p",
-        tenantId: "t",
-        successUrl: "https://x/s",
-        cancelUrl: "https://x/c",
-      }),
-    ).rejects.toThrow(/Internal server error/);
+    await expect(run()).rejects.toThrow(/Internal server error/);
   });
 });
 
@@ -629,44 +439,37 @@ describe("createStripeCheckoutSession", () => {
 // =============================================================================
 
 describe("createStripePortalSession", () => {
-  test("calls stripe.billingPortal.sessions.create with customer + return_url", async () => {
+  const returnUrl = "https://example.com/return";
+  const options = { providerCustomerId: "cus_001", returnUrl };
+
+  function portalSetup() {
     const stripe = buildStripe();
-    const createMock = spyOn(stripe.billingPortal.sessions, "create").mockResolvedValue(
+    const createMock = spyOn(stripe.billingPortal.sessions, "create");
+    return { createMock, portal: createStripePortalSession(ctxRuntime(stripe)) };
+  }
+
+  test("calls stripe.billingPortal.sessions.create with customer + return_url", async () => {
+    const { createMock, portal } = portalSetup();
+    createMock.mockResolvedValue(
       stripeMockResult<Stripe.BillingPortal.Session>({
         url: "https://billing.stripe.com/p/session/test",
       }),
     );
 
-    const portal = createStripePortalSession(ctxRuntime(stripe));
-    const result = await portal(stubCtx, {
-      providerCustomerId: "cus_001",
-      returnUrl: "https://example.com/return",
-    });
+    const result = await portal(stubCtx, options);
 
     expect(result).toEqual({ url: "https://billing.stripe.com/p/session/test" });
     expect(createMock).toHaveBeenCalledTimes(1);
-    expect(createMock).toHaveBeenCalledWith({
-      customer: "cus_001",
-      return_url: "https://example.com/return",
-    });
+    expect(createMock).toHaveBeenCalledWith({ customer: "cus_001", return_url: returnUrl });
   });
 
   test("unknown customer → UnprocessableError instead of the raw Stripe error", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.billingPortal.sessions, "create").mockRejectedValue(
-      new Stripe.errors.StripeInvalidRequestError({
-        type: "invalid_request_error",
-        code: "resource_missing",
-        param: "customer",
-        message: "No such customer: 'cus_stale'",
-      }),
-    );
+    const { createMock, portal } = portalSetup();
+    createMock.mockRejectedValue(resourceMissing("customer"));
 
-    const portal = createStripePortalSession(ctxRuntime(stripe));
-    const error = await portal(stubCtx, {
-      providerCustomerId: "cus_stale",
-      returnUrl: "https://example.com/return",
-    }).catch((caught: unknown) => caught);
+    const error = await portal(stubCtx, { providerCustomerId: "cus_stale", returnUrl }).catch(
+      (caught: unknown) => caught,
+    );
 
     expect(error).toBeInstanceOf(UnprocessableError);
     expect(error).toMatchObject({
@@ -675,31 +478,17 @@ describe("createStripePortalSession", () => {
     });
   });
 
-  test("other Stripe errors are propagated unchanged", async () => {
-    const stripe = buildStripe();
-    const failure = new Error("Stripe API: Internal server error");
-    spyOn(stripe.billingPortal.sessions, "create").mockRejectedValue(failure);
+  test.each<[string, Error]>([
+    ["another Stripe error", new Error("Stripe API: Internal server error")],
+    [
+      "a resource_missing error for another param (not read as a stale customer)",
+      resourceMissing("configuration", "No such configuration: 'bpc_x'"),
+    ],
+  ])("%s is propagated unchanged", async (_name, failure) => {
+    const { createMock, portal } = portalSetup();
+    createMock.mockRejectedValue(failure);
 
-    const portal = createStripePortalSession(ctxRuntime(stripe));
-    await expect(
-      portal(stubCtx, { providerCustomerId: "cus_001", returnUrl: "https://example.com/return" }),
-    ).rejects.toBe(failure);
-  });
-
-  test("a resource_missing error for another param is propagated, not read as a stale customer", async () => {
-    const stripe = buildStripe();
-    const failure = new Stripe.errors.StripeInvalidRequestError({
-      type: "invalid_request_error",
-      code: "resource_missing",
-      param: "configuration",
-      message: "No such configuration: 'bpc_x'",
-    });
-    spyOn(stripe.billingPortal.sessions, "create").mockRejectedValue(failure);
-
-    const portal = createStripePortalSession(ctxRuntime(stripe));
-    await expect(
-      portal(stubCtx, { providerCustomerId: "cus_001", returnUrl: "https://example.com/return" }),
-    ).rejects.toBe(failure);
+    await expect(portal(stubCtx, options)).rejects.toBe(failure);
   });
 });
 
@@ -708,16 +497,19 @@ describe("createStripePortalSession", () => {
 // =============================================================================
 
 describe("createStripeCancelSubscription", () => {
-  test("when=period-end: stripe.subscriptions.update with cancel_at_period_end, no cancel", async () => {
+  function cancelSetup() {
     const stripe = buildStripe();
-    const updateMock = spyOn(stripe.subscriptions, "update").mockResolvedValue(
-      stripeMockResult<Stripe.Subscription>({ id: "sub_001" }),
-    );
-    const cancelMock = spyOn(stripe.subscriptions, "cancel").mockResolvedValue(
-      stripeMockResult<Stripe.Subscription>({ id: "sub_001" }),
-    );
+    const answer = stripeMockResult<Stripe.Subscription>({ id: "sub_001" });
+    const updateMock = spyOn(stripe.subscriptions, "update").mockResolvedValue(answer);
+    const cancelMock = spyOn(stripe.subscriptions, "cancel").mockResolvedValue(answer);
+    const cancel = createStripeCancelSubscription(ctxRuntime(stripe));
+    return { updateMock, cancelMock, cancel };
+  }
 
-    await createStripeCancelSubscription(ctxRuntime(stripe))(stubCtx, {
+  test("when=period-end: stripe.subscriptions.update with cancel_at_period_end, no cancel", async () => {
+    const { updateMock, cancelMock, cancel } = cancelSetup();
+
+    await cancel(stubCtx, {
       providerSubscriptionId: "sub_001",
       when: SubscriptionCancelTimings.periodEnd,
     });
@@ -727,12 +519,8 @@ describe("createStripeCancelSubscription", () => {
   });
 
   test("when=immediately: calls stripe.subscriptions.cancel with subscription-id", async () => {
-    const stripe = buildStripe();
-    const cancelMock = spyOn(stripe.subscriptions, "cancel").mockResolvedValue(
-      stripeMockResult<Stripe.Subscription>({ id: "sub_001", status: "canceled" }),
-    );
+    const { cancelMock, cancel } = cancelSetup();
 
-    const cancel = createStripeCancelSubscription(ctxRuntime(stripe));
     await cancel(stubCtx, {
       providerSubscriptionId: "sub_001",
       when: SubscriptionCancelTimings.immediately,
@@ -763,58 +551,61 @@ function stripePrice(overrides: DeepPartial<Stripe.Price> = {}): Stripe.Response
   });
 }
 
+// prices.retrieve answers every id with a price carrying that id.
+function mockPrices(stripe: Stripe, overrides: (id: string) => DeepPartial<Stripe.Price>) {
+  return spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
+    stripePrice({ id, ...overrides(id) })) as never);
+}
+
+const mappedPrice = (priceId: string) => ({
+  priceId,
+  unitAmount: 999,
+  currency: "usd",
+  interval: "month" as const,
+  intervalCount: 1,
+  active: true,
+  metadata: {},
+});
+
 describe("createStripeRetrievePrices", () => {
-  test("maps Stripe prices to ProviderPrice", async () => {
+  function pricesSetup(overrides: DeepPartial<Stripe.Price> = {}) {
     const stripe = buildStripe();
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({ id })) as never);
+    const retrieveMock = mockPrices(stripe, () => overrides);
     const retrieve = createStripeRetrievePrices(ctxRuntime(stripe), createStripePriceCache());
-    const result = await retrieve(stubCtx, ["price_pro"]);
-    expect(result).toEqual([
-      {
-        priceId: "price_pro",
-        unitAmount: 999,
-        currency: "usd",
-        interval: "month",
-        intervalCount: 1,
-        active: true,
-        metadata: {},
-      },
-    ]);
+    return { retrieveMock, retrieve };
+  }
+
+  // stripe >= 22.5 types Recurring.Interval as a forward-compatible union
+  // (known literals | string); a future Stripe interval isn't one of
+  // KNOWN_RECURRING_INTERVALS and must map to null, not widen ProviderPrice.
+  const unknownInterval = { recurring: { interval: "biannual", interval_count: 1 } };
+
+  test("maps Stripe prices to ProviderPrice", async () => {
+    const { retrieve } = pricesSetup();
+
+    expect(await retrieve(stubCtx, ["price_pro"])).toEqual([mappedPrice("price_pro")]);
   });
 
   test.each(["day", "week", "month", "year"] as const)(
     "passes a known recurring interval %s through",
     async (interval) => {
-      const stripe = buildStripe();
-      spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-        stripePrice({ id, recurring: { interval, interval_count: 1 } })) as never);
-      const retrieve = createStripeRetrievePrices(ctxRuntime(stripe), createStripePriceCache());
+      const { retrieve } = pricesSetup({ recurring: { interval, interval_count: 1 } });
       const [result] = await retrieve(stubCtx, ["price_pro"]);
       expect(result?.interval).toBe(interval);
     },
   );
 
   test("maps an interval unknown to ProviderPrice to null — forward-compat with stripe's open Interval union", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      // stripe >= 22.5 types Recurring.Interval as a forward-compatible union
-      // (known literals | string); a future Stripe interval isn't one of
-      // KNOWN_RECURRING_INTERVALS and must map to null, not widen ProviderPrice.
-      stripePrice({ id, recurring: { interval: "biannual", interval_count: 1 } })) as never);
-    const retrieve = createStripeRetrievePrices(ctxRuntime(stripe), createStripePriceCache());
+    const { retrieve } = pricesSetup(unknownInterval);
     const [result] = await retrieve(stubCtx, ["price_pro"]);
     expect(result?.interval).toBeNull();
     expect(result?.intervalCount).toBeNull();
   });
 
   test("warns once per priceId about an unknown interval", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({ id, recurring: { interval: "biannual", interval_count: 1 } })) as never);
+    const { retrieve } = pricesSetup(unknownInterval);
     const warn = mock(() => {});
     const ctx = { obs: { log: { warn } } } as unknown as HandlerContext;
-    const retrieve = createStripeRetrievePrices(ctxRuntime(stripe), createStripePriceCache());
 
     await retrieve(ctx, ["price_pro"]);
     await retrieve(ctx, ["price_pro"]);
@@ -842,25 +633,14 @@ describe("createStripeRetrievePrices", () => {
 
     const result = await createStripeRetrievePrices(runtime, cache)(stubCtx, ["price_cached"]);
 
-    expect(result).toEqual([
-      {
-        priceId: "price_cached",
-        unitAmount: 999,
-        currency: "usd",
-        interval: "month",
-        intervalCount: 1,
-        active: true,
-        metadata: {},
-      },
-    ]);
+    expect(result).toEqual([mappedPrice("price_cached")]);
     expect(retrieveMock).not.toHaveBeenCalled();
     expect(clientForCtxCalls).toBe(0);
   });
 
   test("a cache entry expires after ttlMs, per an injected clock", async () => {
     const stripe = buildStripe();
-    const retrieveMock = spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({ id })) as never);
+    const retrieveMock = mockPrices(stripe, () => ({}));
     let now = 0;
     const cache = createStripePriceCache({ ttlMs: 1000, now: () => now });
     const retrieve = createStripeRetrievePrices(ctxRuntime(stripe), cache);
@@ -895,47 +675,76 @@ describe("createStripeRetrievePrices", () => {
 // createPlanSwitchSession
 // =============================================================================
 
+function subscriptionItem(id: string, priceId: string, quantity = 1) {
+  return { id, price: stripePrice({ id: priceId }), quantity };
+}
+
 function stripeSubscription(
   overrides: DeepPartial<Stripe.Subscription> = {},
 ): Stripe.Response<Stripe.Subscription> {
   return stripeMockResult<Stripe.Subscription>({
     id: "sub_switch_001",
     customer: "cus_switch_001",
-    items: {
-      data: [{ id: "si_001", price: stripePrice({ id: "price_switch_current" }), quantity: 1 }],
-    },
+    items: { data: [subscriptionItem("si_001", "price_switch_current")] },
     ...overrides,
   });
 }
 
 describe("createStripePlanSwitchSession", () => {
-  test("builds the subscription_update_confirm flow_data payload and creates a portal configuration", async () => {
+  const returnUrl = "https://example.com/return";
+
+  const switchTo = (targetPriceId: string, allowed = ["price_switch_current", targetPriceId]) => ({
+    providerSubscriptionId: "sub_switch_001",
+    targetPriceId,
+    allowedPriceIds: allowed,
+    returnUrl,
+  });
+
+  function planSwitchSetup(items?: ReturnType<typeof subscriptionItem>[], billingLive = true) {
     const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({
-        id,
-        product: id === "price_switch_current" ? "prod_switch_a" : "prod_switch_b",
-      })) as never);
-    spyOn(stripe.billingPortal.configurations, "list").mockResolvedValue({ data: [] } as never);
+    const retrieveMock = spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
+      stripeSubscription(items && { items: { data: items } }),
+    );
+    const configCache = new Map<string, string>();
+    const planSwitch = createStripePlanSwitchSession(
+      ctxRuntime(stripe, billingLive),
+      createStripePriceCache(),
+      configCache,
+    );
+    return { stripe, retrieveMock, configCache, planSwitch };
+  }
+
+  // The current price and every other price sit on their own products.
+  function ownProducts(stripe: Stripe) {
+    mockPrices(stripe, (id) => ({
+      product: id === "price_switch_current" ? "prod_switch_a" : "prod_switch_b",
+    }));
+  }
+
+  function mockPortal(stripe: Stripe, existing: object[], createdId: string, url: string) {
+    const listMock = spyOn(stripe.billingPortal.configurations, "list").mockResolvedValue({
+      data: existing,
+    } as never);
     const createConfigMock = spyOn(stripe.billingPortal.configurations, "create").mockResolvedValue(
-      { id: "bpc_switch_new" } as never,
+      { id: createdId } as never,
     );
     const createSessionMock = spyOn(stripe.billingPortal.sessions, "create").mockResolvedValue({
-      url: "https://billing.stripe.com/p/session/switch",
+      url,
     } as never);
+    return { listMock, createConfigMock, createSessionMock };
+  }
 
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
+  test("builds the subscription_update_confirm flow_data payload and creates a portal configuration", async () => {
+    const { stripe, planSwitch } = planSwitchSetup();
+    ownProducts(stripe);
+    const { createConfigMock, createSessionMock } = mockPortal(
+      stripe,
+      [],
+      "bpc_switch_new",
+      "https://billing.stripe.com/p/session/switch",
     );
-    const result = await planSwitch(stubCtx, {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_target",
-      allowedPriceIds: ["price_switch_current", "price_switch_target"],
-      returnUrl: "https://example.com/return",
-    });
+
+    const result = await planSwitch(stubCtx, switchTo("price_switch_target"));
 
     expect(result).toEqual({ url: "https://billing.stripe.com/p/session/switch" });
     expect(createConfigMock).toHaveBeenCalledWith({
@@ -963,78 +772,51 @@ describe("createStripePlanSwitchSession", () => {
           subscription: "sub_switch_001",
           items: [{ id: "si_001", price: "price_switch_target", quantity: 1 }],
         },
-        after_completion: {
-          type: "redirect",
-          redirect: { return_url: "https://example.com/return" },
-        },
+        after_completion: { type: "redirect", redirect: { return_url: returnUrl } },
       },
     });
   });
 
-  test("with several positions the switch is rejected before any portal call", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
-      stripeSubscription({
-        items: {
-          data: [
-            { id: "si_seat", price: stripePrice({ id: "price_seat" }), quantity: 7 },
-            { id: "si_plan", price: stripePrice({ id: "price_switch_current" }), quantity: 1 },
-          ],
-        },
-      }),
-    );
+  test.each<[string, ReturnType<typeof subscriptionItem>[]]>([
+    [
+      "several positions with seat quantities",
+      [
+        subscriptionItem("si_seat", "price_seat", 7),
+        subscriptionItem("si_plan", "price_switch_current"),
+      ],
+    ],
+    [
+      "two single-quantity items",
+      [subscriptionItem("si_001", "price_a"), subscriptionItem("si_002", "price_b")],
+    ],
+  ])("with %s the switch is rejected before any portal call", async (_name, items) => {
+    const { stripe, planSwitch } = planSwitchSetup(items);
     const createSessionMock = spyOn(stripe.billingPortal.sessions, "create");
     const listConfigsMock = spyOn(stripe.billingPortal.configurations, "list");
 
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
+    const rejection = await planSwitch(stubCtx, switchTo("price_switch_target")).catch(
+      (error: unknown) => error,
     );
-    const rejection = await planSwitch(stubCtx, {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_target",
-      allowedPriceIds: ["price_switch_current", "price_switch_target"],
-      returnUrl: "https://example.com/return",
-    }).catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(UnprocessableError);
-    expect((rejection as UnprocessableError).i18nKey).toBe(
-      "billing-foundation.errors.planSwitchWithQuantities",
-    );
+    expect(rejection).toMatchObject({
+      i18nKey: "billing-foundation.errors.planSwitchWithQuantities",
+    });
     expect(createSessionMock).not.toHaveBeenCalled();
     expect(listConfigsMock).not.toHaveBeenCalled();
   });
 
   test("a second call for the same price set reuses the in-process configuration cache", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({
-        id,
-        product: id === "price_switch_current" ? "prod_switch_c" : "prod_switch_d",
-      })) as never);
-    const listMock = spyOn(stripe.billingPortal.configurations, "list").mockResolvedValue({
-      data: [],
-    } as never);
-    const createConfigMock = spyOn(stripe.billingPortal.configurations, "create").mockResolvedValue(
-      { id: "bpc_switch_reused" } as never,
+    const { stripe, planSwitch } = planSwitchSetup();
+    ownProducts(stripe);
+    const { listMock, createConfigMock } = mockPortal(
+      stripe,
+      [],
+      "bpc_switch_reused",
+      "https://billing.stripe.com/p/session/switch-reuse",
     );
-    spyOn(stripe.billingPortal.sessions, "create").mockResolvedValue({
-      url: "https://billing.stripe.com/p/session/switch-reuse",
-    } as never);
+    const options = switchTo("price_switch_reuse_target");
 
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
-    );
-    const options = {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_reuse_target",
-      allowedPriceIds: ["price_switch_current", "price_switch_reuse_target"],
-      returnUrl: "https://example.com/return",
-    };
     await planSwitch(stubCtx, options);
     await planSwitch(stubCtx, options);
 
@@ -1043,43 +825,27 @@ describe("createStripePlanSwitchSession", () => {
   });
 
   test("list() finding a configuration with a matching metadata hash skips create() entirely", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({
-        id,
-        product: id === "price_switch_current" ? "prod_switch_e" : "prod_switch_f",
-      })) as never);
+    const { stripe, planSwitch } = planSwitchSetup();
+    ownProducts(stripe);
     // Content-addressed hash: same algorithm as priceSetHash() in
     // plugin-methods.ts (not exported), computed here so the mocked list()
     // response can carry a metadata value the code will actually match on.
     const productPricePairs = [
-      "prod_switch_e:price_switch_current",
-      "prod_switch_f:price_switch_list_target",
+      "prod_switch_a:price_switch_current",
+      "prod_switch_b:price_switch_list_target",
     ].sort();
     const matchingHash = createHash("sha256")
       .update(productPricePairs.join(","))
       .digest("hex")
       .slice(0, 16);
-    const listMock = spyOn(stripe.billingPortal.configurations, "list").mockResolvedValue({
-      data: [{ id: "bpc_switch_existing", metadata: { kumikoPlanSwitch: matchingHash } }],
-    } as never);
-    const createConfigMock = spyOn(stripe.billingPortal.configurations, "create");
-    const createSessionMock = spyOn(stripe.billingPortal.sessions, "create").mockResolvedValue({
-      url: "https://billing.stripe.com/p/session/switch-existing",
-    } as never);
-
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
+    const { listMock, createConfigMock, createSessionMock } = mockPortal(
+      stripe,
+      [{ id: "bpc_switch_existing", metadata: { kumikoPlanSwitch: matchingHash } }],
+      "bpc_must_not_be_created",
+      "https://billing.stripe.com/p/session/switch-existing",
     );
-    const result = await planSwitch(stubCtx, {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_list_target",
-      allowedPriceIds: ["price_switch_current", "price_switch_list_target"],
-      returnUrl: "https://example.com/return",
-    });
+
+    const result = await planSwitch(stubCtx, switchTo("price_switch_list_target"));
 
     expect(result).toEqual({ url: "https://billing.stripe.com/p/session/switch-existing" });
     expect(listMock).toHaveBeenCalledTimes(1);
@@ -1090,40 +856,19 @@ describe("createStripePlanSwitchSession", () => {
   });
 
   test("a sessions.create failure evicts the cached configuration id so the next call re-resolves it", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({
-        id,
-        product: id === "price_switch_current" ? "prod_switch_g" : "prod_switch_h",
-      })) as never);
-    const listMock = spyOn(stripe.billingPortal.configurations, "list").mockResolvedValue({
-      data: [],
-    } as never);
-    const createConfigMock = spyOn(stripe.billingPortal.configurations, "create").mockResolvedValue(
-      { id: "bpc_switch_evict" } as never,
+    const { stripe, configCache, planSwitch } = planSwitchSetup();
+    ownProducts(stripe);
+    const { listMock, createConfigMock, createSessionMock } = mockPortal(
+      stripe,
+      [],
+      "bpc_switch_evict",
+      "https://billing.stripe.com/p/session/switch-recovered",
     );
-    const createSessionMock = spyOn(stripe.billingPortal.sessions, "create")
-      .mockRejectedValueOnce(new Error("Stripe: no such configuration"))
-      .mockResolvedValueOnce({
-        url: "https://billing.stripe.com/p/session/switch-recovered",
-      } as never);
-
-    const sharedCache = new Map<string, string>();
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      sharedCache,
-    );
-    const options = {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_evict_target",
-      allowedPriceIds: ["price_switch_current", "price_switch_evict_target"],
-      returnUrl: "https://example.com/return",
-    };
+    createSessionMock.mockRejectedValueOnce(new Error("Stripe: no such configuration"));
+    const options = switchTo("price_switch_evict_target");
 
     await expect(planSwitch(stubCtx, options)).rejects.toThrow("Stripe: no such configuration");
-    expect(sharedCache.size).toBe(0);
+    expect(configCache.size).toBe(0);
 
     const result = await planSwitch(stubCtx, options);
     expect(result).toEqual({ url: "https://billing.stripe.com/p/session/switch-recovered" });
@@ -1133,27 +878,21 @@ describe("createStripePlanSwitchSession", () => {
   });
 
   test("two allowed prices sharing a product+interval throw UnprocessableError('plan_tiers_share_product') before any Stripe portal call", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({
-        id,
-        product: "prod_switch_collision",
-        recurring: { interval: "month", interval_count: 1 },
-      })) as never);
+    const { stripe, planSwitch } = planSwitchSetup();
+    mockPrices(stripe, () => ({
+      product: "prod_switch_collision",
+      recurring: { interval: "month", interval_count: 1 },
+    }));
     const listMock = spyOn(stripe.billingPortal.configurations, "list");
 
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
+    const promise = planSwitch(
+      stubCtx,
+      switchTo("price_switch_collision_b", [
+        "price_switch_collision_a",
+        "price_switch_collision_b",
+      ]),
     );
-    const promise = planSwitch(stubCtx, {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_collision_b",
-      allowedPriceIds: ["price_switch_collision_a", "price_switch_collision_b"],
-      returnUrl: "https://example.com/return",
-    });
+
     await expect(promise).rejects.toThrow(/every plan tier needs its own Stripe product/);
     await expect(promise).rejects.toBeInstanceOf(UnprocessableError);
     await expect(promise).rejects.toMatchObject({
@@ -1165,8 +904,7 @@ describe("createStripePlanSwitchSession", () => {
   });
 
   test("an allowed price whose prices.retrieve fails throws UnprocessableError('price_unavailable') before any portal configuration is listed or created", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
+    const { stripe, planSwitch } = planSwitchSetup();
     spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) => {
       if (id === "price_switch_flaky") throw new Error("stripe 503");
       return stripePrice({ id, product: "prod_switch_ok" });
@@ -1174,17 +912,8 @@ describe("createStripePlanSwitchSession", () => {
     const listMock = spyOn(stripe.billingPortal.configurations, "list");
     const createConfigMock = spyOn(stripe.billingPortal.configurations, "create");
 
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
-    );
-    const promise = planSwitch(stubCtx, {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_flaky",
-      allowedPriceIds: ["price_switch_current", "price_switch_flaky"],
-      returnUrl: "https://example.com/return",
-    });
+    const promise = planSwitch(stubCtx, switchTo("price_switch_flaky"));
+
     await expect(promise).rejects.toBeInstanceOf(UnprocessableError);
     await expect(promise).rejects.toMatchObject({
       httpStatus: 422,
@@ -1196,13 +925,8 @@ describe("createStripePlanSwitchSession", () => {
   });
 
   test("a StripeInvalidRequestError from configurations.create() concerning subscription_update products becomes UnprocessableError('plan_tiers_share_product')", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({
-        id,
-        product: id === "price_switch_current" ? "prod_switch_i" : "prod_switch_j",
-      })) as never);
+    const { stripe, planSwitch } = planSwitchSetup();
+    ownProducts(stripe);
     spyOn(stripe.billingPortal.configurations, "list").mockResolvedValue({ data: [] } as never);
     spyOn(stripe.billingPortal.configurations, "create").mockRejectedValue(
       new Stripe.errors.StripeInvalidRequestError({
@@ -1212,17 +936,8 @@ describe("createStripePlanSwitchSession", () => {
     );
     const createSessionMock = spyOn(stripe.billingPortal.sessions, "create");
 
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
-    );
-    const promise = planSwitch(stubCtx, {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_config_target",
-      allowedPriceIds: ["price_switch_current", "price_switch_config_target"],
-      returnUrl: "https://example.com/return",
-    });
+    const promise = planSwitch(stubCtx, switchTo("price_switch_config_target"));
+
     await expect(promise).rejects.toBeInstanceOf(UnprocessableError);
     await expect(promise).rejects.toMatchObject({
       i18nKey: "billing-foundation.errors.planTiersShareProduct",
@@ -1232,126 +947,45 @@ describe("createStripePlanSwitchSession", () => {
   });
 
   test("a StripeInvalidRequestError from sessions.create() for the flow items is NOT mapped to plan_tiers_share_product and still evicts the cached configuration", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    spyOn(stripe.prices, "retrieve").mockImplementation((async (id: string) =>
-      stripePrice({
-        id,
-        product: id === "price_switch_current" ? "prod_switch_k" : "prod_switch_l",
-      })) as never);
-    spyOn(stripe.billingPortal.configurations, "list").mockResolvedValue({ data: [] } as never);
-    spyOn(stripe.billingPortal.configurations, "create").mockResolvedValue({
-      id: "bpc_switch_session_err",
-    } as never);
-    spyOn(stripe.billingPortal.sessions, "create").mockRejectedValue(
+    const { stripe, configCache, planSwitch } = planSwitchSetup();
+    ownProducts(stripe);
+    const { createSessionMock } = mockPortal(stripe, [], "bpc_switch_session_err", "unused");
+    createSessionMock.mockRejectedValue(
       new Stripe.errors.StripeInvalidRequestError({
         message: "The price is not active",
         param: "flow_data.subscription_update_confirm.items[0].price",
       }),
     );
 
-    const sharedCache = new Map<string, string>();
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      sharedCache,
-    );
-    const promise = planSwitch(stubCtx, {
-      providerSubscriptionId: "sub_switch_001",
-      targetPriceId: "price_switch_session_target",
-      allowedPriceIds: ["price_switch_current", "price_switch_session_target"],
-      returnUrl: "https://example.com/return",
-    });
+    const promise = planSwitch(stubCtx, switchTo("price_switch_session_target"));
+
     await expect(promise).rejects.toBeInstanceOf(Stripe.errors.StripeInvalidRequestError);
     await expect(promise).rejects.not.toBeInstanceOf(UnprocessableError);
-    expect(sharedCache.size).toBe(0);
-  });
-
-  test("multi-item subscriptions are rejected with the quantity-positions error", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
-      stripeSubscription({
-        items: {
-          data: [
-            { id: "si_001", price: stripePrice({ id: "price_a" }), quantity: 1 },
-            { id: "si_002", price: stripePrice({ id: "price_b" }), quantity: 1 },
-          ],
-        },
-      }),
-    );
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
-    );
-    await expect(
-      planSwitch(stubCtx, {
-        providerSubscriptionId: "sub_switch_001",
-        targetPriceId: "price_c",
-        allowedPriceIds: ["price_a", "price_b", "price_c"],
-        returnUrl: "https://example.com/return",
-      }),
-    ).rejects.toBeInstanceOf(UnprocessableError);
+    expect(configCache.size).toBe(0);
   });
 
   test("switching to the currently-active price throws ConflictError('alreadyOnPlan')", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
-      stripeSubscription({
-        items: {
-          data: [{ id: "si_001", price: stripePrice({ id: "price_already" }), quantity: 1 }],
-        },
-      }),
-    );
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
-    );
+    const { planSwitch } = planSwitchSetup([subscriptionItem("si_001", "price_already")]);
+
     await expect(
-      planSwitch(stubCtx, {
-        providerSubscriptionId: "sub_switch_001",
-        targetPriceId: "price_already",
-        allowedPriceIds: ["price_already"],
-        returnUrl: "https://example.com/return",
-      }),
+      planSwitch(stubCtx, switchTo("price_already", ["price_already"])),
     ).rejects.toBeInstanceOf(ConflictError);
   });
 
   test("a target price outside allowedPriceIds throws", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscription());
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe),
-      createStripePriceCache(),
-      new Map<string, string>(),
-    );
+    const { planSwitch } = planSwitchSetup();
+
     await expect(
-      planSwitch(stubCtx, {
-        providerSubscriptionId: "sub_switch_001",
-        targetPriceId: "price_not_in_catalog",
-        allowedPriceIds: ["price_switch_current"],
-        returnUrl: "https://example.com/return",
-      }),
+      planSwitch(stubCtx, switchTo("price_not_in_catalog", ["price_switch_current"])),
     ).rejects.toThrow(/not one of the catalog's allowed prices/);
   });
 
   test("throws FeatureDisabledError when billing-live is off", async () => {
-    const stripe = buildStripe();
-    const retrieveMock = spyOn(stripe.subscriptions, "retrieve");
-    const planSwitch = createStripePlanSwitchSession(
-      ctxRuntime(stripe, false),
-      createStripePriceCache(),
-      new Map<string, string>(),
+    const { retrieveMock, planSwitch } = planSwitchSetup(undefined, false);
+
+    await expect(planSwitch(stubCtx, switchTo("price_switch_target"))).rejects.toBeInstanceOf(
+      FeatureDisabledError,
     );
-    await expect(
-      planSwitch(stubCtx, {
-        providerSubscriptionId: "sub_switch_001",
-        targetPriceId: "price_switch_target",
-        allowedPriceIds: ["price_switch_current", "price_switch_target"],
-        returnUrl: "https://example.com/return",
-      }),
-    ).rejects.toBeInstanceOf(FeatureDisabledError);
     expect(retrieveMock).not.toHaveBeenCalled();
   });
 });
@@ -1361,21 +995,14 @@ describe("createStripePlanSwitchSession", () => {
 // period-end/cancel_at mapping as verify-webhook.ts's mapStripeSubscriptionState.
 // =============================================================================
 
-const PRICE_TO_TIER = { price_retrieve_pro: "pro" };
-
-function stripeSubscriptionForRetrieve(overrides: Record<string, unknown> = {}) {
+function stripeSubscriptionForRetrieve(
+  overrides: Record<string, unknown> = {},
+  priceId = "price_retrieve_pro",
+) {
+  const item = { ...subscriptionItem("si_001", priceId), current_period_end: 1_800_000_000 };
   return stripeSubscription({
     status: "active",
-    items: {
-      data: [
-        {
-          id: "si_001",
-          price: stripePrice({ id: "price_retrieve_pro" }),
-          quantity: 1,
-          current_period_end: 1_800_000_000,
-        },
-      ],
-    },
+    items: { data: [item] },
     cancel_at: null,
     cancel_at_period_end: false,
     ...overrides,
@@ -1383,12 +1010,21 @@ function stripeSubscriptionForRetrieve(overrides: Record<string, unknown> = {}) 
 }
 
 describe("createStripeRetrieveSubscription", () => {
-  test("maps a live subscription to a ProviderSubscriptionSnapshot", async () => {
+  function retrieveSetup() {
     const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(stripeSubscriptionForRetrieve());
+    const retrieveMock = spyOn(stripe.subscriptions, "retrieve");
     const retrieve = createStripeRetrieveSubscription(ctxRuntime(stripe), {
-      priceToTier: PRICE_TO_TIER,
+      priceToTier: { price_retrieve_pro: "pro" },
     });
+    return { retrieveMock, retrieve };
+  }
+
+  const invalidRequest = (message: string, code: "resource_missing" | "rate_limit") =>
+    new Stripe.errors.StripeInvalidRequestError({ message, code });
+
+  test("maps a live subscription to a ProviderSubscriptionSnapshot", async () => {
+    const { retrieveMock, retrieve } = retrieveSetup();
+    retrieveMock.mockResolvedValue(stripeSubscriptionForRetrieve());
 
     const result = await retrieve(stubCtx, "sub_switch_001");
 
@@ -1404,54 +1040,24 @@ describe("createStripeRetrieveSubscription", () => {
   });
 
   test("a resource_missing StripeInvalidRequestError resolves to null instead of throwing", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockRejectedValue(
-      new Stripe.errors.StripeInvalidRequestError({
-        message: "No such subscription: 'sub_gone'",
-        code: "resource_missing",
-      }),
+    const { retrieveMock, retrieve } = retrieveSetup();
+    retrieveMock.mockRejectedValue(
+      invalidRequest("No such subscription: 'sub_gone'", "resource_missing"),
     );
-    const retrieve = createStripeRetrieveSubscription(ctxRuntime(stripe), {
-      priceToTier: PRICE_TO_TIER,
-    });
 
     expect(await retrieve(stubCtx, "sub_gone")).toBeNull();
   });
 
   test("an unmapped priceId resolves to null (same as verify-webhook's silent-drop)", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
-      stripeSubscriptionForRetrieve({
-        items: {
-          data: [
-            {
-              id: "si_001",
-              price: stripePrice({ id: "price_unmapped" }),
-              quantity: 1,
-              current_period_end: 1_800_000_000,
-            },
-          ],
-        },
-      }),
-    );
-    const retrieve = createStripeRetrieveSubscription(ctxRuntime(stripe), {
-      priceToTier: PRICE_TO_TIER,
-    });
+    const { retrieveMock, retrieve } = retrieveSetup();
+    retrieveMock.mockResolvedValue(stripeSubscriptionForRetrieve({}, "price_unmapped"));
 
     expect(await retrieve(stubCtx, "sub_switch_001")).toBeNull();
   });
 
   test("a non-resource_missing Stripe error rethrows", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockRejectedValue(
-      new Stripe.errors.StripeInvalidRequestError({
-        message: "rate limited",
-        code: "rate_limit",
-      }),
-    );
-    const retrieve = createStripeRetrieveSubscription(ctxRuntime(stripe), {
-      priceToTier: PRICE_TO_TIER,
-    });
+    const { retrieveMock, retrieve } = retrieveSetup();
+    retrieveMock.mockRejectedValue(invalidRequest("rate limited", "rate_limit"));
 
     await expect(retrieve(stubCtx, "sub_switch_001")).rejects.toBeInstanceOf(
       Stripe.errors.StripeInvalidRequestError,
@@ -1459,13 +1065,8 @@ describe("createStripeRetrieveSubscription", () => {
   });
 
   test("a scheduled cancel_at is mapped through", async () => {
-    const stripe = buildStripe();
-    spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
-      stripeSubscriptionForRetrieve({ cancel_at: 1_850_000_000 }),
-    );
-    const retrieve = createStripeRetrieveSubscription(ctxRuntime(stripe), {
-      priceToTier: PRICE_TO_TIER,
-    });
+    const { retrieveMock, retrieve } = retrieveSetup();
+    retrieveMock.mockResolvedValue(stripeSubscriptionForRetrieve({ cancel_at: 1_850_000_000 }));
 
     const result = await retrieve(stubCtx, "sub_switch_001");
     expect(result?.cancelAt).toBe("2028-08-16T00:53:20Z");

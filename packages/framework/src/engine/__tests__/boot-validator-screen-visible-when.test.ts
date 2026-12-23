@@ -9,6 +9,13 @@ const OPEN = { openToAll: { reason: "test handler callable by any signed-in test
 
 type GatedScreen = Pick<ScreenDefinition, "visibleWhen" | "fallback">;
 
+const statusGate = (query: string, field = "enabled") => ({
+  query: `demo:query:${query}`,
+  field,
+  eq: true,
+});
+const visibleWhen = statusGate("tier:status");
+
 function gatedFeature(
   gate: GatedScreen,
   upgradeGate: GatedScreen = {},
@@ -17,34 +24,20 @@ function gatedFeature(
   },
 ) {
   return defineFeature("demo", (r) => {
-    r.queryHandler({
-      name: "tier:scoped-status",
-      schema: z.object({ tierId: z.string() }),
-      handler: async () => ({ enabled: true }),
-      access: OPEN,
-      outputSchema: z.object({ enabled: z.boolean() }),
-    });
-    r.queryHandler({
-      name: "tier:status",
-      schema: z.object({}),
-      handler: async () => ({ enabled: true }),
-      access: OPEN,
-      outputSchema: z.object({ enabled: z.boolean() }),
-    });
-    r.queryHandler({
-      name: "tier:detail-status",
-      schema: z.object({ recordId: z.string().uuid() }),
-      handler: async () => ({ enabled: true }),
-      access: OPEN,
-      outputSchema: z.object({ enabled: z.boolean() }),
-    });
-    r.queryHandler({
-      name: "tier:detail-status-extra",
-      schema: z.object({ recordId: z.string().uuid(), other: z.string() }),
-      handler: async () => ({ enabled: true }),
-      access: OPEN,
-      outputSchema: z.object({ enabled: z.boolean() }),
-    });
+    for (const [name, schema] of [
+      ["tier:scoped-status", z.object({ tierId: z.string() })],
+      ["tier:status", z.object({})],
+      ["tier:detail-status", z.object({ recordId: z.string().uuid() })],
+      ["tier:detail-status-extra", z.object({ recordId: z.string().uuid(), other: z.string() })],
+    ] as const) {
+      r.queryHandler({
+        name,
+        schema,
+        handler: async () => ({ enabled: true }),
+        access: OPEN,
+        outputSchema: z.object({ enabled: z.boolean() }),
+      });
+    }
     r.queryHandler(stubQuery("items:list"));
     r.screen({
       id: "upgrade",
@@ -82,149 +75,106 @@ function gatedFeature(
 
 describe("validateBoot — screen visibleWhen", () => {
   test("accepts a known query, field and fallback screen", () => {
-    const feature = gatedFeature({
-      visibleWhen: { query: "demo:query:tier:status", field: "enabled", eq: true },
-      fallback: "upgrade",
-    });
+    const feature = gatedFeature({ visibleWhen, fallback: "upgrade" });
     expect(() => validateBoot([feature])).not.toThrow();
   });
 
-  test("rejects an unknown visibleWhen query", () => {
-    const feature = gatedFeature({
-      visibleWhen: { query: "demo:query:tier:ghost", field: "enabled", eq: true },
-    });
-    expect(() => validateBoot([feature])).toThrow(
+  test.each<[string, GatedScreen, RegExp]>([
+    [
+      "an unknown visibleWhen query",
+      { visibleWhen: statusGate("tier:ghost") },
       /Screen "items" \(projectionList\) visibleWhen query "demo:query:tier:ghost" is not a registered query-handler/,
-    );
-  });
-
-  test("rejects a visibleWhen field missing from the outputSchema", () => {
-    const feature = gatedFeature({
-      visibleWhen: { query: "demo:query:tier:status", field: "enable", eq: true },
-    });
-    expect(() => validateBoot([feature])).toThrow(
+    ],
+    [
+      "a visibleWhen field missing from the outputSchema",
+      { visibleWhen: statusGate("tier:status", "enable") },
       /Screen "items" \(projectionList\) visibleWhen references field "enable" which is not present in query "demo:query:tier:status"'s outputSchema/,
-    );
-  });
-
-  test("rejects a visibleWhen query whose input requires fields", () => {
-    const feature = gatedFeature({
-      visibleWhen: { query: "demo:query:tier:scoped-status", field: "enabled", eq: true },
-    });
-    expect(() => validateBoot([feature])).toThrow(
+    ],
+    [
+      "a visibleWhen query whose input requires fields",
+      { visibleWhen: statusGate("tier:scoped-status") },
       /visibleWhen query "demo:query:tier:scoped-status" requires input; visibleWhen queries run with an empty payload/,
-    );
-  });
-
-  test("rejects a fallback that resolves to no registered screen", () => {
-    const feature = gatedFeature({
-      visibleWhen: { query: "demo:query:tier:status", field: "enabled", eq: true },
-      fallback: "ghost",
-    });
-    expect(() => validateBoot([feature])).toThrow(/fallback "ghost" does not resolve/);
-  });
-
-  test("rejects a fallback without visibleWhen", () => {
-    const feature = gatedFeature({ fallback: "upgrade" });
-    expect(() => validateBoot([feature])).toThrow(/fallback without visibleWhen/);
-  });
-
-  test("rejects a fallback pointing at the screen itself", () => {
-    const feature = gatedFeature({
-      visibleWhen: { query: "demo:query:tier:status", field: "enabled", eq: true },
-      fallback: "items",
-    });
-    expect(() => validateBoot([feature])).toThrow(/fallback points at the screen itself/);
+    ],
+    [
+      "a fallback that resolves to no registered screen",
+      { visibleWhen, fallback: "ghost" },
+      /fallback "ghost" does not resolve/,
+    ],
+    ["a fallback without visibleWhen", { fallback: "upgrade" }, /fallback without visibleWhen/],
+    [
+      "a fallback pointing at the screen itself",
+      { visibleWhen, fallback: "items" },
+      /fallback points at the screen itself/,
+    ],
+  ])("rejects %s", (_name, gate, error) => {
+    expect(() => validateBoot([gatedFeature(gate)])).toThrow(error);
   });
 
   test("rejects a fallback that carries its own visibleWhen", () => {
-    const visibleWhen = { query: "demo:query:tier:status", field: "enabled", eq: true };
     const feature = gatedFeature({ visibleWhen, fallback: "upgrade" }, { visibleWhen });
     expect(() => validateBoot([feature])).toThrow(/fallback "upgrade" has its own visibleWhen/);
   });
 
   describe("fallback by reason", () => {
-    const visibleWhen = { query: "demo:query:tier:status", field: "enabled", eq: true };
-
     test("accepts a map whose entries resolve to registered screens", () => {
-      const feature = gatedFeature({
-        visibleWhen,
-        fallback: { forbidden: "upgrade", notFound: "upgrade" },
-      });
-      expect(() => validateBoot([feature])).not.toThrow();
+      const fallback = { forbidden: "upgrade", notFound: "upgrade" };
+      expect(() => validateBoot([gatedFeature({ visibleWhen, fallback })])).not.toThrow();
     });
 
-    test("rejects an empty map", () => {
-      const feature = gatedFeature({ visibleWhen, fallback: {} });
-      expect(() => validateBoot([feature])).toThrow(/fallback map is empty/);
-    });
+    // A string-keyed map stands in for untyped (JS or generated) callers.
+    const misspelled: Record<string, string> = { forbiden: "upgrade" };
 
-    test("rejects an unknown reason key", () => {
-      // A string-keyed map stands in for untyped (JS or generated) callers.
-      const misspelled: Record<string, string> = { forbiden: "upgrade" };
-      const feature = gatedFeature({ visibleWhen, fallback: misspelled });
-      expect(() => validateBoot([feature])).toThrow(/unknown reason "forbiden"/);
-    });
-
-    test("rejects a map entry that resolves to no registered screen", () => {
-      const feature = gatedFeature({ visibleWhen, fallback: { notFound: "ghost" } });
-      expect(() => validateBoot([feature])).toThrow(/fallback "ghost" does not resolve/);
-    });
-
-    test("rejects a map entry pointing at the screen itself", () => {
-      const feature = gatedFeature({ visibleWhen, fallback: { error: "items" } });
-      expect(() => validateBoot([feature])).toThrow(/fallback points at the screen itself/);
+    test.each<[string, GatedScreen["fallback"], RegExp]>([
+      ["an empty map", {}, /fallback map is empty/],
+      ["an unknown reason key", misspelled, /unknown reason "forbiden"/],
+      [
+        "a map entry that resolves to no registered screen",
+        { notFound: "ghost" },
+        /fallback "ghost" does not resolve/,
+      ],
+      [
+        "a map entry pointing at the screen itself",
+        { error: "items" },
+        /fallback points at the screen itself/,
+      ],
+    ])("rejects %s", (_name, fallback, error) => {
+      const feature = gatedFeature({ visibleWhen, fallback });
+      expect(() => validateBoot([feature])).toThrow(error);
     });
 
     test("rejects a map entry that carries its own visibleWhen", () => {
-      const feature = gatedFeature(
-        { visibleWhen, fallback: { hidden: "upgrade" } },
-        { visibleWhen },
-      );
+      const gate = { visibleWhen, fallback: { hidden: "upgrade" } };
+      const feature = gatedFeature(gate, { visibleWhen });
       expect(() => validateBoot([feature])).toThrow(/fallback "upgrade" has its own visibleWhen/);
     });
   });
 
   describe("idParam", () => {
     const detailGate = (query: string) => ({
-      visibleWhen: { query, field: "enabled", eq: true, idParam: "recordId" },
+      visibleWhen: { ...statusGate(query), idParam: "recordId" },
     });
+    const onDetail = { type: "projectionDetail" } as const;
 
     test("accepts a query with a required id on projectionDetail", () => {
-      const feature = gatedFeature(
-        detailGate("demo:query:tier:detail-status"),
-        {},
-        {
-          type: "projectionDetail",
-        },
-      );
+      const feature = gatedFeature(detailGate("tier:detail-status"), {}, onDetail);
       expect(() => validateBoot([feature])).not.toThrow();
     });
 
     test("rejects the same query without idParam, pointing at idParam", () => {
-      const feature = gatedFeature(
-        { visibleWhen: { query: "demo:query:tier:detail-status", field: "enabled", eq: true } },
-        {},
-        { type: "projectionDetail" },
-      );
+      const gate = { visibleWhen: statusGate("tier:detail-status") };
+      const feature = gatedFeature(gate, {}, onDetail);
       expect(() => validateBoot([feature])).toThrow(/requires input; .*set visibleWhen\.idParam/);
     });
 
     test("rejects idParam on a screen type without a route id", () => {
-      const feature = gatedFeature(detailGate("demo:query:tier:detail-status"));
+      const feature = gatedFeature(detailGate("tier:detail-status"));
       expect(() => validateBoot([feature])).toThrow(
         /Screen "items" \(projectionList\) visibleWhen\.idParam is only supported on projectionDetail/,
       );
     });
 
     test("rejects a query that needs another required field besides the id", () => {
-      const feature = gatedFeature(
-        detailGate("demo:query:tier:detail-status-extra"),
-        {},
-        {
-          type: "projectionDetail",
-        },
-      );
+      const feature = gatedFeature(detailGate("tier:detail-status-extra"), {}, onDetail);
       expect(() => validateBoot([feature])).toThrow(/requires input beyond idParam "recordId"/);
     });
   });

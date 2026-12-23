@@ -21,63 +21,55 @@ const OPEN_LOOKUP = "entry-gates:query:open-lookup";
 const SYSTEM_LOOKUP = "entry-gates:query:system-lookup";
 
 const NoteSchema = z.object({ note: z.string() });
-const INTAKE_RATE_LIMIT = { per: "ip", limit: 50, windowSeconds: 60 } as const;
+
+const anonymous = {
+  schema: z.object({}),
+  access: { roles: ["anonymous"] },
+  rateLimit: { per: "ip", limit: 50, windowSeconds: 60 },
+} as const;
+const userAccess = { roles: ["User"] };
 
 const gatesFeature = defineFeature("entry-gates", (r) => {
   r.writeHandler({
     name: "record-step",
     schema: NoteSchema,
-    access: { roles: ["User"] },
+    access: userAccess,
     dispatchOnly: true,
     handler: async (event) => ({ isSuccess: true as const, data: { by: event.user.id } }),
   });
   r.writeHandler({
     name: "run-flow",
     schema: NoteSchema,
-    access: { roles: ["User"] },
+    access: userAccess,
     handler: async (event, ctx) => ctx.dispatch.write(RECORD_STEP, { note: event.payload.note }),
   });
+  const accept = async () => ({ isSuccess: true as const, data: {} });
+  r.writeHandler({ ...anonymous, name: "open-intake", handler: accept });
   r.writeHandler({
-    name: "open-intake",
-    schema: z.object({}),
-    access: { roles: ["anonymous"] },
-    rateLimit: INTAKE_RATE_LIMIT,
-    handler: async () => ({ isSuccess: true as const, data: {} }),
-  });
-  r.writeHandler({
+    ...anonymous,
     name: "system-intake",
-    schema: z.object({}),
-    access: { roles: ["anonymous"] },
-    rateLimit: INTAKE_RATE_LIMIT,
     tenantlessAnonymous: true,
-    handler: async () => ({ isSuccess: true as const, data: {} }),
+    handler: accept,
   });
+  const lookup = async () => ({ ok: true });
+  r.queryHandler({ ...anonymous, name: "open-lookup", handler: lookup });
   r.queryHandler({
-    name: "open-lookup",
-    schema: z.object({}),
-    access: { roles: ["anonymous"] },
-    rateLimit: INTAKE_RATE_LIMIT,
-    handler: async () => ({ ok: true }),
-  });
-  r.queryHandler({
+    ...anonymous,
     name: "system-lookup",
-    schema: z.object({}),
-    access: { roles: ["anonymous"] },
-    rateLimit: INTAKE_RATE_LIMIT,
     tenantlessAnonymous: true,
-    handler: async () => ({ ok: true }),
+    handler: lookup,
   });
   r.queryHandler({
     name: "lookup-secret",
     schema: z.object({}),
-    access: { roles: ["User"] },
+    access: userAccess,
     dispatchOnly: true,
     handler: async (query) => ({ by: query.user.id }),
   });
   r.queryHandler({
     name: "show-lookup",
     schema: z.object({}),
-    access: { roles: ["User"] },
+    access: userAccess,
     handler: async (_query, ctx) => ctx.dispatch.query(LOOKUP_SECRET, {}),
   });
 });
@@ -127,27 +119,40 @@ async function postAnonymous(
   );
 }
 
+type PostOptions = Parameters<typeof postAnonymous>[2];
+const postQuery = (type: string, options?: PostOptions) =>
+  postAnonymous("/api/query", { type, payload: {} }, options);
+const postWrite = (type: string, options?: PostOptions, payload: object = {}) =>
+  postAnonymous("/api/write", { type, payload }, options);
+
+async function expectError(res: Response, status: number, code: string): Promise<void> {
+  expect(res.status).toBe(status);
+  const body = (await res.json()) as { error: { code: string } };
+  expect(body.error.code).toBe(code);
+}
+
+type WireError = { readonly code: string; readonly httpStatus: number };
+
+function expectHiddenLikeUnknown(hidden: WireError, unknown: WireError): void {
+  expect(hidden.code).toBe("not_found");
+  expect(hidden.httpStatus).toBe(404);
+  expect(hidden.code).toBe(unknown.code);
+}
+
 describe("dispatchOnly handlers behind the HTTP entry", () => {
   test("/api/write answers a dispatchOnly handler like an unknown one", async () => {
-    const hidden = await stack.http.writeErr(RECORD_STEP, { note: "x" }, user);
-    const unknown = await stack.http.writeErr(
-      "entry-gates:write:does-not-exist",
-      { note: "x" },
-      user,
+    const missing = "entry-gates:write:does-not-exist";
+    expectHiddenLikeUnknown(
+      await stack.http.writeErr(RECORD_STEP, { note: "x" }, user),
+      await stack.http.writeErr(missing, { note: "x" }, user),
     );
-    expect(hidden.code).toBe("not_found");
-    expect(hidden.httpStatus).toBe(404);
-    expect(hidden.code).toBe(unknown.code);
   });
 
-  test("/api/batch answers 404", async () => {
-    const res = await stack.http.batch([{ type: RECORD_STEP, payload: { note: "x" } }], user);
-    expect(res.status).toBe(404);
-  });
-
-  test("/api/command answers 404", async () => {
-    const res = await stack.http.command(RECORD_STEP, { note: "x" }, user);
-    expect(res.status).toBe(404);
+  test.each([
+    ["/api/batch", () => stack.http.batch([{ type: RECORD_STEP, payload: { note: "x" } }], user)],
+    ["/api/command", () => stack.http.command(RECORD_STEP, { note: "x" }, user)],
+  ])("%s answers 404", async (_path, send) => {
+    expect((await send()).status).toBe(404);
   });
 
   test("ctx.dispatch still reaches it with the calling user", async () => {
@@ -156,11 +161,10 @@ describe("dispatchOnly handlers behind the HTTP entry", () => {
   });
 
   test("/api/query answers a dispatchOnly query like an unknown one", async () => {
-    const hidden = await stack.http.queryErr(LOOKUP_SECRET, {}, user);
-    const unknown = await stack.http.queryErr("entry-gates:query:does-not-exist", {}, user);
-    expect(hidden.code).toBe("not_found");
-    expect(hidden.httpStatus).toBe(404);
-    expect(hidden.code).toBe(unknown.code);
+    expectHiddenLikeUnknown(
+      await stack.http.queryErr(LOOKUP_SECRET, {}, user),
+      await stack.http.queryErr("entry-gates:query:does-not-exist", {}, user),
+    );
   });
 
   test("ctx.dispatch.query still reaches a dispatchOnly query with the calling user", async () => {
@@ -171,75 +175,47 @@ describe("dispatchOnly handlers behind the HTTP entry", () => {
 
 describe("anonymous writes under SYSTEM_TENANT_ID", () => {
   test("a handler without tenantlessAnonymous fails with 422 tenant_required", async () => {
-    const res = await postAnonymous("/api/write", { type: OPEN_INTAKE, payload: {} });
+    const res = await postWrite(OPEN_INTAKE);
     expect(res.status).toBe(422);
     const body = (await res.json()) as { error: { details: { reason: string } } };
     expect(body.error.details.reason).toBe("tenant_required");
   });
 
-  test("a tenantlessAnonymous handler runs", async () => {
-    const res = await postAnonymous("/api/write", { type: SYSTEM_INTAKE, payload: {} });
-    expect(res.status).toBe(200);
+  test.each<[string, string, object, number]>([
+    ["a tenantlessAnonymous handler runs", SYSTEM_INTAKE, {}, 200],
+    ["a handler the anonymous role cannot call keeps its 401", RUN_FLOW, { note: "x" }, 401],
+    ["an unknown handler stays 404, not 422", "entry-gates:write:missing", {}, 404],
+  ])("%s", async (_case, type, payload, status) => {
+    expect((await postWrite(type, {}, payload)).status).toBe(status);
   });
 
   test("/api/batch applies the same gate", async () => {
-    const res = await postAnonymous("/api/batch", {
-      commands: [{ type: OPEN_INTAKE, payload: {} }],
-    });
-    expect(res.status).toBe(422);
-  });
-
-  test("a handler the anonymous role cannot call keeps its 401", async () => {
-    const res = await postAnonymous("/api/write", { type: RUN_FLOW, payload: { note: "x" } });
-    expect(res.status).toBe(401);
-  });
-
-  test("an unknown handler stays 404, not 422", async () => {
-    const res = await postAnonymous("/api/write", {
-      type: "entry-gates:write:missing",
-      payload: {},
-    });
-    expect(res.status).toBe(404);
+    const commands = [{ type: OPEN_INTAKE, payload: {} }];
+    expect((await postAnonymous("/api/batch", { commands })).status).toBe(422);
   });
 });
 
 describe("anonymous queries on an app anchored at SYSTEM_TENANT_ID by defaultTenantId", () => {
   test.each([OPEN_LOOKUP, SYSTEM_LOOKUP])("%s runs, flagged or not", async (type) => {
-    const res = await postAnonymous("/api/query", { type, payload: {} });
-    expect(res.status).toBe(200);
+    expect((await postQuery(type)).status).toBe(200);
   });
 
   test("a client-named tenant gets no exemption", async () => {
-    const res = await postAnonymous(
-      "/api/query",
-      { type: SYSTEM_LOOKUP, payload: {} },
-      { headers: { "X-Tenant": crypto.randomUUID() } },
-    );
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_mismatch");
+    const res = await postQuery(SYSTEM_LOOKUP, {
+      headers: { "X-Tenant": crypto.randomUUID() },
+    });
+    await expectError(res, 400, "tenant_mismatch");
   });
 });
 
 describe("anonymous queries on a host that resolves no tenant", () => {
   test("a tenantlessAnonymous query runs under the system tenant", async () => {
-    const res = await postAnonymous(
-      "/api/query",
-      { type: SYSTEM_LOOKUP, payload: {} },
-      { target: noTenantStack },
-    );
-    expect(res.status).toBe(200);
+    expect((await postQuery(SYSTEM_LOOKUP, { target: noTenantStack })).status).toBe(200);
   });
 
   test("any other anonymous query keeps 400 tenant_required", async () => {
-    const res = await postAnonymous(
-      "/api/query",
-      { type: OPEN_LOOKUP, payload: {} },
-      { target: noTenantStack },
-    );
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("tenant_required");
+    const res = await postQuery(OPEN_LOOKUP, { target: noTenantStack });
+    await expectError(res, 400, "tenant_required");
   });
 
   test("/api/query-batch gets no exemption", async () => {
@@ -253,14 +229,14 @@ describe("anonymous queries on a host that resolves no tenant", () => {
 
   describe("with a stale auth cookie", () => {
     const staleCookie = { Cookie: `${AUTH_COOKIE_BASE}=not-a-valid-jwt` };
+    const stale = () => ({ target: noTenantStack, headers: staleCookie });
+    const staleNaming = (target: TestStack, tenant: string) => ({
+      target,
+      headers: { ...staleCookie, "X-Tenant": tenant },
+    });
 
     test("a flagged query still runs", async () => {
-      const res = await postAnonymous(
-        "/api/query",
-        { type: SYSTEM_LOOKUP, payload: {} },
-        { target: noTenantStack, headers: staleCookie },
-      );
-      expect(res.status).toBe(200);
+      expect((await postQuery(SYSTEM_LOOKUP, stale())).status).toBe(200);
     });
 
     // The page stays open with its unsaved input and still names the tenant of its dead session.
@@ -268,61 +244,26 @@ describe("anonymous queries on a host that resolves no tenant", () => {
       ["a host that resolves no tenant", () => noTenantStack],
       ["an app anchored at another tenant", () => stack],
       ["a host whose tenant is gone", () => goneTenantStack],
-    ])(
-      "the tenant of the dead session does not stop a flagged query on %s",
-      async (_name, target) => {
-        const headers = { ...staleCookie, "X-Tenant": "not-a-tenant" };
-        const junk = await postAnonymous(
-          "/api/query",
-          { type: SYSTEM_LOOKUP, payload: {} },
-          { target: target(), headers },
-        );
-        expect(junk.status).toBe(401);
-        const named = { ...staleCookie, "X-Tenant": crypto.randomUUID() };
-        const flagged = await postAnonymous(
-          "/api/query",
-          { type: SYSTEM_LOOKUP, payload: {} },
-          { target: target(), headers: named },
-        );
-        expect(flagged.status).toBe(200);
-      },
-    );
+    ])("the tenant of the dead session does not stop a flagged query on %s", async (_, target) => {
+      const junk = await postQuery(SYSTEM_LOOKUP, staleNaming(target(), "not-a-tenant"));
+      expect(junk.status).toBe(401);
+      const named = staleNaming(target(), crypto.randomUUID());
+      expect((await postQuery(SYSTEM_LOOKUP, named)).status).toBe(200);
+    });
 
     test.each([
       ["an app anchored at another tenant", () => stack],
       ["a host whose tenant is gone", () => goneTenantStack],
-    ])(
-      "a flagged write keeps the tenant it names and stays refused on %s",
-      async (_name, target) => {
-        const res = await postAnonymous(
-          "/api/write",
-          { type: SYSTEM_INTAKE, payload: {} },
-          { target: target(), headers: { ...staleCookie, "X-Tenant": crypto.randomUUID() } },
-        );
-        expect(res.status).toBe(401);
-      },
-    );
-
-    test("an unflagged query keeps 401 invalid_token", async () => {
-      const res = await postAnonymous(
-        "/api/query",
-        { type: OPEN_LOOKUP, payload: {} },
-        { target: noTenantStack, headers: staleCookie },
-      );
+    ])("a flagged write keeps the tenant it names and stays refused on %s", async (_, target) => {
+      const res = await postWrite(SYSTEM_INTAKE, staleNaming(target(), crypto.randomUUID()));
       expect(res.status).toBe(401);
-      const body = (await res.json()) as { error: { code: string } };
-      expect(body.error.code).toBe("invalid_token");
     });
 
-    test("a flagged write keeps 401 invalid_token", async () => {
-      const res = await postAnonymous(
-        "/api/write",
-        { type: SYSTEM_INTAKE, payload: {} },
-        { target: noTenantStack, headers: staleCookie },
-      );
-      expect(res.status).toBe(401);
-      const body = (await res.json()) as { error: { code: string } };
-      expect(body.error.code).toBe("invalid_token");
+    test.each([
+      ["an unflagged query", () => postQuery(OPEN_LOOKUP, stale())],
+      ["a flagged write", () => postWrite(SYSTEM_INTAKE, stale())],
+    ])("%s keeps 401 invalid_token", async (_case, send) => {
+      await expectError(await send(), 401, "invalid_token");
     });
   });
 });

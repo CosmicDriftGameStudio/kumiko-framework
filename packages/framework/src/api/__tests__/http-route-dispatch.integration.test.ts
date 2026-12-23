@@ -9,12 +9,38 @@ import type { TenantId } from "../../engine/types/identifiers.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001" as TenantId;
+const AS_SYSTEM = { as: "system", tenantId: TENANT_ID } as const;
+const AS_SESSION = { as: "session" } as const;
 
 const SYSTEM_DISPATCH = {
   reason: "Test route that doubles a number as the system user",
   allow: ["route-dispatch:write:system-only"],
 };
+const ADMIN_SYSTEM_DISPATCH = {
+  reason: "Test route that tries a handler for admins only",
+  allow: ["route-dispatch:write:admin-only"],
+};
 let openWriteRuns = 0;
+
+const route = (
+  path: string,
+  write: "system-only" | "admin-only" | "open-write",
+  caller: typeof AS_SYSTEM | typeof AS_SESSION,
+  options: { anonymous?: boolean; systemDispatch?: typeof SYSTEM_DISPATCH } = {},
+) => ({ path, write, caller, anonymous: true, ...options });
+
+const routes = [
+  route("/dispatch-system-unlisted", "open-write", AS_SYSTEM, {
+    systemDispatch: SYSTEM_DISPATCH,
+  }),
+  route("/dispatch-system-no-optin", "system-only", AS_SYSTEM),
+  route("/dispatch-system", "system-only", AS_SYSTEM, { systemDispatch: SYSTEM_DISPATCH }),
+  route("/dispatch-system-admin", "admin-only", AS_SYSTEM, {
+    systemDispatch: ADMIN_SYSTEM_DISPATCH,
+  }),
+  route("/dispatch-session-anonymous", "admin-only", AS_SESSION),
+  route("/dispatch-session", "admin-only", AS_SESSION, { anonymous: false }),
+];
 
 const feature = defineFeature("route-dispatch", (r) => {
   r.writeHandler({
@@ -42,91 +68,27 @@ const feature = defineFeature("route-dispatch", (r) => {
       return { isSuccess: true as const, data: { ok: true } };
     },
   });
-  r.httpRoute({
-    method: "POST",
-    path: "/dispatch-system-unlisted",
-    anonymous: true,
-    systemDispatch: SYSTEM_DISPATCH,
-    handler: async (c, deps) =>
-      c.json(
-        await deps.dispatch.write(
-          "route-dispatch:write:open-write",
-          {},
-          { as: "system", tenantId: TENANT_ID },
-        ),
-      ),
-  });
-  r.httpRoute({
-    method: "POST",
-    path: "/dispatch-system-no-optin",
-    anonymous: true,
-    handler: async (c, deps) =>
-      c.json(
-        await deps.dispatch.write(
-          "route-dispatch:write:system-only",
-          { n: 1 },
-          { as: "system", tenantId: TENANT_ID },
-        ),
-      ),
-  });
-  r.httpRoute({
-    method: "POST",
-    path: "/dispatch-system",
-    anonymous: true,
-    systemDispatch: SYSTEM_DISPATCH,
-    handler: async (c, deps) =>
-      c.json(
-        await deps.dispatch.write(
-          "route-dispatch:write:system-only",
-          { n: 21 },
-          {
-            as: "system",
-            tenantId: TENANT_ID,
-          },
-        ),
-      ),
-  });
-  r.httpRoute({
-    method: "POST",
-    path: "/dispatch-system-admin",
-    anonymous: true,
-    systemDispatch: {
-      reason: "Test route that tries a handler for admins only",
-      allow: ["route-dispatch:write:admin-only"],
-    },
-    handler: async (c, deps) =>
-      c.json(
-        await deps.dispatch.write(
-          "route-dispatch:write:admin-only",
-          {},
-          {
-            as: "system",
-            tenantId: TENANT_ID,
-          },
-        ),
-      ),
-  });
-  r.httpRoute({
-    method: "POST",
-    path: "/dispatch-session-anonymous",
-    anonymous: true,
-    handler: async (c, deps) =>
-      c.json(await deps.dispatch.write("route-dispatch:write:admin-only", {}, { as: "session" })),
-  });
-  r.httpRoute({
-    method: "POST",
-    path: "/dispatch-session",
-    anonymous: false,
-    handler: async (c, deps) =>
-      c.json(await deps.dispatch.write("route-dispatch:write:admin-only", {}, { as: "session" })),
-  });
+  for (const { path, write, caller, anonymous, systemDispatch } of routes) {
+    const payload = write === "system-only" ? { n: 21 } : {};
+    r.httpRoute({
+      method: "POST",
+      path,
+      anonymous,
+      ...(systemDispatch && { systemDispatch }),
+      handler: async (c, deps) =>
+        c.json(await deps.dispatch.write(`route-dispatch:write:${write}`, payload, caller)),
+    });
+  }
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
+const post = (path: string, headers?: Record<string, string>) =>
+  stack.app.request(path, { method: "POST", headers });
+
 describe("r.httpRoute deps.dispatch", () => {
   test("a listed handler runs in-process and stays closed over /api/write", async () => {
-    const res = await stack.app.request("/dispatch-system", { method: "POST" });
+    const res = await post("/dispatch-system");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ isSuccess: true, data: { doubled: 42 } });
     const http = await stack.http.writeErr(
@@ -137,36 +99,28 @@ describe("r.httpRoute deps.dispatch", () => {
     expect(http.httpStatus).toBe(404);
   });
 
-  test("a handler outside allow is refused even when it is open to every caller", async () => {
+  // A session caller on an anonymous route is a programming error, not a silent anonymous call.
+  test.each([
+    ["a handler outside allow, although open to every caller", "/dispatch-system-unlisted"],
+    ["a route without systemDispatch has no system caller", "/dispatch-system-no-optin"],
+    ["session caller on an anonymous route", "/dispatch-session-anonymous"],
+  ])("refused with 500: %s", async (_case, path) => {
     const before = openWriteRuns;
-    const res = await stack.app.request("/dispatch-system-unlisted", { method: "POST" });
+    const res = await post(path);
     expect(res.status).toBe(500);
     expect(openWriteRuns).toBe(before);
   });
 
-  test("a route without systemDispatch has no system caller", async () => {
-    const res = await stack.app.request("/dispatch-system-no-optin", { method: "POST" });
-    expect(res.status).toBe(500);
-  });
-
   test("a listed handler that names only user roles still refuses the system caller", async () => {
-    const res = await stack.app.request("/dispatch-system-admin", { method: "POST" });
+    const res = await post("/dispatch-system-admin");
     const body = (await res.json()) as { isSuccess: boolean; error?: { httpStatus?: number } };
     expect(body.isSuccess).toBe(false);
     expect(JSON.stringify(body)).toContain("access_denied");
   });
 
-  test("session caller on an anonymous route is a programming error, not a silent anonymous call", async () => {
-    const res = await stack.app.request("/dispatch-session-anonymous", { method: "POST" });
-    expect(res.status).toBe(500);
-  });
-
   test("session caller runs as the signed-in user", async () => {
     const token = await stack.jwt.sign(TestUsers.admin);
-    const res = await stack.app.request("/dispatch-session", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await post("/dispatch-session", { Authorization: `Bearer ${token}` });
     expect(await res.json()).toMatchObject({ isSuccess: true, data: { ok: true } });
   });
 });

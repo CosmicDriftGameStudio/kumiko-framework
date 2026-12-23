@@ -202,38 +202,93 @@ async function setCover(
   );
 }
 
-async function seedFileRef(args: {
-  readonly tenantId: string;
-  readonly entityName: string | null;
-  readonly entityId: string | null;
-  readonly fieldName: string | null;
-  readonly key: string;
-}): Promise<string> {
-  await provider.write(args.key, new Uint8Array([1, 2, 3]), "application/octet-stream");
+async function seedFileRef(
+  entityName: string | null,
+  entityId: string | null,
+  fieldName: string | null,
+  key: string,
+  tenantId: string = T1,
+): Promise<string> {
+  await provider.write(key, new Uint8Array([1, 2, 3]), "application/octet-stream");
   const tdb = createTenantDb({
     db: stack.db,
-    tenantId: args.tenantId,
+    tenantId,
     mode: "system",
     reason: "test inspects file rows across tenants after the retention sweep",
   });
-  const systemUser = createSystemUser(args.tenantId);
   const id = crypto.randomUUID();
   const res = await fileRefCrud.create(
     {
       id,
-      storageKey: args.key,
+      storageKey: key,
       fileName: "f.bin",
       mimeType: "application/octet-stream",
       size: 3,
-      entityType: args.entityName,
-      entityId: args.entityId,
-      fieldName: args.fieldName,
+      entityType: entityName,
+      entityId,
+      fieldName,
     },
-    systemUser,
+    createSystemUser(tenantId),
     tdb,
   );
   expect(res.isSuccess).toBe(true);
   return id;
+}
+
+// A row whose cover points at a fileRef bound to that very row.
+async function seedDocWithCover(
+  label: string,
+  key: string,
+  { entity = docEntity, tenantId = T1 }: { entity?: DocEntity; tenantId?: string } = {},
+): Promise<{ rowId: string; fileRefId: string }> {
+  const rowId = await seedDoc(entity, tenantId, label, pastIso);
+  const fileRefId = await seedFileRef(entity.name, rowId, "cover", key, tenantId);
+  await setCover(entity, rowId, fileRefId, tenantId);
+  return { rowId, fileRefId };
+}
+
+function runCleanup(
+  options: { files?: ReturnType<typeof filesCtx>; batchLimit?: number } = { files: filesCtx() },
+) {
+  return runRetentionCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    tenantId: T1,
+    preloadedTenantPreset: null,
+    now,
+    ...options,
+  });
+}
+
+function providerFailingList(message: string): FileStorageProvider {
+  return {
+    ...provider,
+    list: async () => {
+      throw new Error(message);
+    },
+  };
+}
+
+function providerFailingDelete(fails: (key: string) => boolean): FileStorageProvider {
+  return {
+    ...provider,
+    delete: async (k: string) => {
+      if (fails(k)) throw new Error("boom");
+      return provider.delete(k);
+    },
+  };
+}
+
+async function expectFile(key: string, fileRefId: string, exists: boolean): Promise<void> {
+  expect(await provider.exists(key)).toBe(exists);
+  expect(await fileRefExists(fileRefId)).toBe(exists);
+}
+
+async function expectBoundTo(fileRefId: string, entityType: string, entityId: string) {
+  const [ref] = await selectMany<Record<string, unknown>>(stack.db, fileRefsTable, {
+    id: fileRefId,
+  });
+  expect(ref).toMatchObject({ entityType, entityId, fieldName: "cover" });
 }
 
 async function fileRefExists(id: string): Promise<boolean> {
@@ -263,184 +318,81 @@ beforeEach(async () => {
 
 describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fileRefs", () => {
   test("expired row: bytes + derivatives + fileRefs (single + plural field) gone; fresh + other-tenant untouched", async () => {
-    const expiredId = await seedDoc(docEntity, T1, "expired", pastIso);
     const coverKey = "t1/expired/cover/orig.jpg";
-    const coverId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: expiredId,
-      fieldName: "cover",
-      key: coverKey,
-    });
-    await setCover(docEntity, expiredId, coverId);
+    const expired = await seedDocWithCover("expired", coverKey);
     // Derivative-suffix grammar is "<name>-<16 hex chars>" (variantSuffix),
     // not a bare variant name — see isDerivativeKeyOf/DERIVATIVE_SUFFIX_PATTERN.
     const thumbKey = deriveKey(coverKey, "thumb-0123456789abcdef");
     await provider.write(thumbKey, new Uint8Array([9]), "image/jpeg");
-
     const attKey = "t1/expired/attachments/a.pdf";
-    const attId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: expiredId,
-      fieldName: "attachments",
-      key: attKey,
-    });
+    const attId = await seedFileRef("c8-doc", expired.rowId, "attachments", attKey);
 
     const freshId = await seedDoc(docEntity, T1, "fresh", withinIso);
-    const freshCoverKey = "t1/fresh/cover/orig.jpg";
-    const freshCoverId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: freshId,
-      fieldName: "cover",
-      key: freshCoverKey,
-    });
-    await setCover(docEntity, freshId, freshCoverId);
+    const freshKey = "t1/fresh/cover/orig.jpg";
+    const freshRefId = await seedFileRef("c8-doc", freshId, "cover", freshKey);
+    await setCover(docEntity, freshId, freshRefId);
 
-    const otherTenantId = await seedDoc(docEntity, T2, "expired-t2", pastIso);
-    const otherTenantKey = "t2/expired/cover/orig.jpg";
-    const otherTenantCoverId = await seedFileRef({
-      tenantId: T2,
-      entityName: "c8-doc",
-      entityId: otherTenantId,
-      fieldName: "cover",
-      key: otherTenantKey,
-    });
-    await setCover(docEntity, otherTenantId, otherTenantCoverId, T2);
+    const otherKey = "t2/expired/cover/orig.jpg";
+    const other = await seedDocWithCover("expired-t2", otherKey, { tenantId: T2 });
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    const result = await runCleanup();
 
     expect(result.hardDeleted).toBe(1);
     expect(await labels("read_c8_doc", T1)).toEqual(["fresh"]);
-
-    expect(await provider.exists(coverKey)).toBe(false);
+    await expectFile(coverKey, expired.fileRefId, false);
     expect(await provider.exists(thumbKey)).toBe(false);
-    expect(await provider.exists(attKey)).toBe(false);
-    expect(await fileRefExists(coverId)).toBe(false);
-    expect(await fileRefExists(attId)).toBe(false);
-
-    expect(await provider.exists(freshCoverKey)).toBe(true);
-    expect(await fileRefExists(freshCoverId)).toBe(true);
-
-    expect(await provider.exists(otherTenantKey)).toBe(true);
-    expect(await fileRefExists(otherTenantCoverId)).toBe(true);
+    await expectFile(attKey, attId, false);
+    await expectFile(freshKey, freshRefId, true);
+    await expectFile(otherKey, other.fileRefId, true);
     expect(await labels("read_c8_doc", T2)).toEqual(["expired-t2"]);
   });
 
   test("shared fileRef (same entity, second row) survives even though its owning row is purged", async () => {
-    const rowA = await seedDoc(docEntity, T1, "expired-shared", pastIso);
+    const key = "t1/shared/cover/orig.jpg";
+    const owner = await seedDocWithCover("expired-shared", key);
     const rowB = await seedDoc(docEntity, T1, "fresh-shared", withinIso);
-    const sharedKey = "t1/shared/cover/orig.jpg";
-    const sharedId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: rowA,
-      fieldName: "cover",
-      key: sharedKey,
-    });
-    await setCover(docEntity, rowA, sharedId);
-    await setCover(docEntity, rowB, sharedId);
+    await setCover(docEntity, rowB, owner.fileRefId);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    const result = await runCleanup();
 
     expect(result.hardDeleted).toBe(1);
     expect(await labels("read_c8_doc", T1)).toEqual(["fresh-shared"]);
-    expect(await provider.exists(sharedKey)).toBe(true);
-    expect(await fileRefExists(sharedId)).toBe(true);
+    await expectFile(key, owner.fileRefId, true);
   });
 
   test("a fileRef bound to the purged row but held by another entity's live row is rebound to that holder", async () => {
-    const rowA = await seedDoc(docEntity, T1, "expired-owner", pastIso);
+    const owner = await seedDocWithCover("expired-owner", "t1/rebind/cover/orig.jpg");
     const rowB = await seedDoc(otherDocEntity, T1, "live-holder", withinIso);
-    const sharedId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: rowA,
-      fieldName: "cover",
-      key: "t1/rebind/cover/orig.jpg",
-    });
-    await setCover(docEntity, rowA, sharedId);
-    await setCover(otherDocEntity, rowB, sharedId);
+    await setCover(otherDocEntity, rowB, owner.fileRefId);
 
-    await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    await runCleanup();
 
     expect(await labels("read_c8_doc", T1)).toEqual([]);
     expect(await provider.exists("t1/rebind/cover/orig.jpg")).toBe(true);
-    const [ref] = await selectMany<Record<string, unknown>>(stack.db, fileRefsTable, {
-      id: sharedId,
-    });
-    expect(ref).toMatchObject({
-      entityType: "c8-other-doc",
-      entityId: rowB,
-      fieldName: "cover",
-    });
+    await expectBoundTo(owner.fileRefId, "c8-other-doc", rowB);
   });
 
   test("unbound fileRef shared with another entity type's live row survives", async () => {
     const rowA = await seedDoc(docEntity, T1, "expired-xshared", pastIso);
     const rowB = await seedDoc(otherDocEntity, T1, "live-other", withinIso);
     const key = "t1/xshared/cover/orig.jpg";
-    const sharedId = await seedFileRef({
-      tenantId: T1,
-      entityName: null,
-      entityId: null,
-      fieldName: null,
-      key,
-    });
+    const sharedId = await seedFileRef(null, null, null, key);
     await setCover(docEntity, rowA, sharedId);
     await setCover(otherDocEntity, rowB, sharedId);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    const result = await runCleanup();
 
     expect(result.hardDeleted).toBe(1);
     expect(await labels("read_c8_doc", T1)).toEqual([]);
     expect(await labels("read_c8_other_doc", T1)).toEqual(["live-other"]);
-    expect(await provider.exists(key)).toBe(true);
-    expect(await fileRefExists(sharedId)).toBe(true);
+    await expectFile(key, sharedId, true);
   });
 
   test("a soft-deleted holder still holds the file: it survives, is rebound to it, and a restore finds it", async () => {
-    const rowA = await seedDoc(docEntity, T1, "expired-owner-softheld", pastIso);
-    const rowB = await seedDoc(softDocEntity, T1, "soft-deleted-holder", withinIso);
     const key = "t1/soft-holder/cover/orig.jpg";
-    const sharedId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: rowA,
-      fieldName: "cover",
-      key,
-    });
-    await setCover(docEntity, rowA, sharedId);
-    await setCover(softDocEntity, rowB, sharedId);
+    const owner = await seedDocWithCover("expired-owner-softheld", key);
+    const rowB = await seedDoc(softDocEntity, T1, "soft-deleted-holder", withinIso);
+    await setCover(softDocEntity, rowB, owner.fileRefId);
     await deleteRowViaEventStore(
       stack.db,
       {
@@ -452,26 +404,12 @@ describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fi
       { tenantId: T1 },
     );
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    const result = await runCleanup();
 
     expect(result.hardDeleted).toBe(1);
     expect(await labels("read_c8_doc", T1)).toEqual([]);
     expect(await provider.exists(key)).toBe(true);
-    const [ref] = await selectMany<Record<string, unknown>>(stack.db, fileRefsTable, {
-      id: sharedId,
-    });
-    expect(ref).toMatchObject({
-      entityType: "c8-soft-doc",
-      entityId: rowB,
-      fieldName: "cover",
-    });
+    await expectBoundTo(owner.fileRefId, "c8-soft-doc", rowB);
 
     const reader = createTestUser({ id: 1, tenantId: T1, roles: ["Reader"] });
     await stack.http.writeOk(
@@ -479,7 +417,7 @@ describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fi
       { id: rowB },
       reader,
     );
-    const download = await stack.app.request(`/api/files/${sharedId}`, {
+    const download = await stack.app.request(`/api/files/${owner.fileRefId}`, {
       headers: { Authorization: `Bearer ${await stack.jwt.sign(reader)}` },
     });
     expect(download.status).toBe(200);
@@ -487,52 +425,21 @@ describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fi
   });
 
   test("a throwing rebind skips the row (file_delete_failed) without aborting the tenant run", async () => {
-    const failingRow = await seedDoc(docEntity, T1, "expired-rebind-throws", pastIso);
-    const holderRow = await seedDoc(strictDocEntity, T1, "live-strict-holder", withinIso);
     const key = "t1/rebind-throws/cover/orig.jpg";
-    const sharedId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: failingRow,
-      fieldName: "cover",
-      key,
-    });
-    await setCover(docEntity, failingRow, sharedId);
-    await setCover(strictDocEntity, holderRow, sharedId);
+    const owner = await seedDocWithCover("expired-rebind-throws", key);
+    const holderRow = await seedDoc(strictDocEntity, T1, "live-strict-holder", withinIso);
+    await setCover(strictDocEntity, holderRow, owner.fileRefId);
     await seedDoc(docEntity, T1, "expired-plain", pastIso);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    const result = await runCleanup();
 
     expect(result.skipped).toContainEqual({ entityName: "c8-doc", reason: "file_delete_failed" });
     expect(await labels("read_c8_doc", T1)).toEqual(["expired-rebind-throws"]);
-    expect(await fileRefExists(sharedId)).toBe(true);
-    expect(await provider.exists(key)).toBe(true);
+    await expectFile(key, owner.fileRefId, true);
   });
 
   test("a storage failure logs the error class and a count, never the storage key or the adapter text", async () => {
-    const failingRow = await seedDoc(docEntity, T1, "expired-pii-key", pastIso);
-    const key = "t1/Max-Mustermann/cover/orig.jpg";
-    const fileRefId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: failingRow,
-      fieldName: "cover",
-      key,
-    });
-    await setCover(docEntity, failingRow, fileRefId);
-    const piiProvider: FileStorageProvider = {
-      ...provider,
-      list: async () => {
-        throw new Error("Max Mustermann +49 170 1234567");
-      },
-    };
+    await seedDocWithCover("expired-pii-key", "t1/Max-Mustermann/cover/orig.jpg");
     const warnings: string[] = [];
     const recorder: Logger = {
       info() {},
@@ -546,14 +453,7 @@ describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fi
     setProcessLogger(recorder);
 
     try {
-      await runRetentionCleanup({
-        db: stack.db,
-        registry: stack.registry,
-        tenantId: T1,
-        preloadedTenantPreset: null,
-        now,
-        files: filesCtx(piiProvider),
-      });
+      await runCleanup({ files: filesCtx(providerFailingList("Max Mustermann +49 170 1234567")) });
     } finally {
       setProcessLogger(null);
     }
@@ -566,147 +466,52 @@ describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fi
   });
 
   test("a throwing storage list() skips the row (file_delete_failed) without aborting the tenant run", async () => {
-    const failingRow = await seedDoc(docEntity, T1, "expired-list-throws", pastIso);
     const key = "t1/list-throws/cover/orig.jpg";
-    const fileRefId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: failingRow,
-      fieldName: "cover",
-      key,
-    });
-    await setCover(docEntity, failingRow, fileRefId);
+    const { fileRefId } = await seedDocWithCover("expired-list-throws", key);
     await seedDoc(docEntity, T1, "expired-plain", pastIso);
 
-    const noListProvider: FileStorageProvider = {
-      ...provider,
-      list: async () => {
-        throw new Error("AccessDenied");
-      },
-    };
-
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(noListProvider),
-    });
+    const result = await runCleanup({ files: filesCtx(providerFailingList("AccessDenied")) });
 
     expect(result.skipped).toContainEqual({ entityName: "c8-doc", reason: "file_delete_failed" });
     expect(await labels("read_c8_doc", T1)).toEqual(["expired-list-throws"]);
-    expect(await fileRefExists(fileRefId)).toBe(true);
-    expect(await provider.exists(key)).toBe(true);
+    await expectFile(key, fileRefId, true);
   });
 
   test("storage-delete failure fails the row closed; skipped + convergence on retry", async () => {
-    const rowId = await seedDoc(docEntity, T1, "expired-fails", pastIso);
     const key = "t1/fails/cover/orig.jpg";
-    const fileRefId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: rowId,
-      fieldName: "cover",
-      key,
-    });
-    await setCover(docEntity, rowId, fileRefId);
+    const { fileRefId } = await seedDocWithCover("expired-fails", key);
 
-    const failingProvider: FileStorageProvider = {
-      ...provider,
-      delete: async (k: string) => {
-        if (k === key) throw new Error("boom");
-        return provider.delete(k);
-      },
-    };
-
-    const failed = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(failingProvider),
-    });
+    const failingProvider = providerFailingDelete((k) => k === key);
+    const failed = await runCleanup({ files: filesCtx(failingProvider) });
 
     expect(failed.hardDeleted).toBe(0);
     expect(failed.skipped).toContainEqual({ entityName: "c8-doc", reason: "file_delete_failed" });
     expect(await labels("read_c8_doc", T1)).toEqual(["expired-fails"]);
-    expect(await fileRefExists(fileRefId)).toBe(true);
-    expect(await provider.exists(key)).toBe(true);
+    await expectFile(key, fileRefId, true);
 
-    const retried = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    const retried = await runCleanup();
     expect(retried.hardDeleted).toBe(1);
     expect(await labels("read_c8_doc", T1)).toEqual([]);
-    expect(await fileRefExists(fileRefId)).toBe(false);
-    expect(await provider.exists(key)).toBe(false);
+    await expectFile(key, fileRefId, false);
   });
 
   test("rows stuck on storage failure do not starve rows behind them (batchLimit=2)", async () => {
-    const stuckKeys = new Set<string>();
-    for (const n of ["a", "b"]) {
-      const rowId = await seedDoc(docEntity, T1, `stuck-${n}`, pastIso);
-      const key = `t1/stuck-${n}/cover/orig.jpg`;
-      stuckKeys.add(key);
-      const fileRefId = await seedFileRef({
-        tenantId: T1,
-        entityName: "c8-doc",
-        entityId: rowId,
-        fieldName: "cover",
-        key,
-      });
-      await setCover(docEntity, rowId, fileRefId);
-    }
+    await seedDocWithCover("stuck-a", "t1/stuck-a/cover/orig.jpg");
+    await seedDocWithCover("stuck-b", "t1/stuck-b/cover/orig.jpg");
     await seedDoc(docEntity, T1, "no-files", pastIso);
+    const failingProvider = providerFailingDelete((k) => k.startsWith("t1/stuck-"));
 
-    const failingProvider: FileStorageProvider = {
-      ...provider,
-      delete: async (k: string) => {
-        if (stuckKeys.has(k)) throw new Error("boom");
-        return provider.delete(k);
-      },
-    };
-
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(failingProvider),
-      batchLimit: 2,
-    });
+    const result = await runCleanup({ files: filesCtx(failingProvider), batchLimit: 2 });
 
     expect(result.hardDeleted).toBe(1);
     expect(await labels("read_c8_doc", T1)).toEqual(["stuck-a", "stuck-b"]);
   });
 
   test("no file storage wired → row stays, skipped missing_file_storage", async () => {
-    const rowId = await seedDoc(docEntity, T1, "expired-no-storage", pastIso);
     const key = "t1/no-storage/cover/orig.jpg";
-    const fileRefId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: rowId,
-      fieldName: "cover",
-      key,
-    });
-    await setCover(docEntity, rowId, fileRefId);
+    const { fileRefId } = await seedDocWithCover("expired-no-storage", key);
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-    });
+    const result = await runCleanup({});
 
     expect(result.hardDeleted).toBe(0);
     expect(result.skipped).toContainEqual({
@@ -718,56 +523,22 @@ describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fi
   });
 
   test("softDelete and anonymize entities with a file field never touch bytes", async () => {
-    const softRowId = await seedDoc(softDocEntity, T1, "soft-expired", pastIso);
     const softKey = "t1/soft/cover/orig.jpg";
-    const softFileRefId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-soft-doc",
-      entityId: softRowId,
-      fieldName: "cover",
-      key: softKey,
-    });
-    await setCover(softDocEntity, softRowId, softFileRefId);
-
-    const anonRowId = await seedDoc(anonDocEntity, T1, "anon-expired", pastIso);
+    const soft = await seedDocWithCover("soft-expired", softKey, { entity: softDocEntity });
     const anonKey = "t1/anon/cover/orig.jpg";
-    const anonFileRefId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-anon-doc",
-      entityId: anonRowId,
-      fieldName: "cover",
-      key: anonKey,
-    });
-    await setCover(anonDocEntity, anonRowId, anonFileRefId);
+    const anon = await seedDocWithCover("anon-expired", anonKey, { entity: anonDocEntity });
 
-    const result = await runRetentionCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      tenantId: T1,
-      preloadedTenantPreset: null,
-      now,
-      files: filesCtx(),
-    });
+    const result = await runCleanup();
 
     expect(result.softDeleted).toBe(1);
     expect(result.anonymized).toBe(1);
-    expect(await provider.exists(softKey)).toBe(true);
-    expect(await fileRefExists(softFileRefId)).toBe(true);
-    expect(await provider.exists(anonKey)).toBe(true);
-    expect(await fileRefExists(anonFileRefId)).toBe(true);
+    await expectFile(softKey, soft.fileRefId, true);
+    await expectFile(anonKey, anon.fileRefId, true);
   });
 
   test("the registered job handler forwards ctx.files — bytes gone after the cron runs", async () => {
-    const rowId = await seedDoc(docEntity, T1, "expired-via-job", pastIso);
     const key = "t1/via-job/cover/orig.jpg";
-    const fileRefId = await seedFileRef({
-      tenantId: T1,
-      entityName: "c8-doc",
-      entityId: rowId,
-      fieldName: "cover",
-      key,
-    });
-    await setCover(docEntity, rowId, fileRefId);
+    const { fileRefId } = await seedDocWithCover("expired-via-job", key);
 
     const job = stack.registry.getJob("data-retention:job:retention-cleanup");
     expect(job).toBeDefined();
@@ -797,7 +568,6 @@ describe("runRetentionCleanup :: hardDelete purges file bytes + derivatives + fi
     await job.handler({}, ctx);
 
     expect(await labels("read_c8_doc", T1)).toEqual([]);
-    expect(await fileRefExists(fileRefId)).toBe(false);
-    expect(await provider.exists(key)).toBe(false);
+    await expectFile(key, fileRefId, false);
   });
 });

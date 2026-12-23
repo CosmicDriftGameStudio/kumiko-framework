@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { CSRF_HEADER_NAME } from "@cosmicdrift/kumiko-renderer/live";
 import {
   AuthRequestError,
@@ -18,11 +18,28 @@ import {
   switchTenant,
   verifyEmail,
 } from "../auth-client.ts";
+import { installFetchMock } from "./fetch-mock.ts";
 
 const CSRF_TOKEN = "csrf-test-token";
 
+type Respond = () => Response;
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
+}
+
+function emptyResponse(status: number): Respond {
+  return () => new Response(null, { status });
+}
+
+function networkFailure(): never {
+  throw new TypeError("Failed to fetch");
+}
+
+function answerWith(respond: Respond = emptyResponse(200)) {
+  const fetchMock = mock(async () => respond());
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
 }
 
 function withCsrfDocument(): void {
@@ -35,17 +52,10 @@ function withoutCsrfDocument(): void {
   delete (globalThis as { document?: { cookie: string } }).document;
 }
 
-const originalFetch = globalThis.fetch;
-
-beforeEach(() => {
-  globalThis.fetch = mock(
-    async () => new Response(null, { status: 200 }),
-  ) as unknown as typeof fetch;
-});
+installFetchMock();
 
 afterEach(() => {
   withoutCsrfDocument();
-  globalThis.fetch = originalFetch;
 });
 
 describe("csrfHeader", () => {
@@ -61,141 +71,85 @@ describe("csrfHeader", () => {
 });
 
 describe("login", () => {
-  test("HTTP 429 → kind:failure reason:rate_limited", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 429 }),
-    ) as unknown as typeof fetch;
+  type LoginResult = Awaited<ReturnType<typeof login>>;
+  const failure = (reason: string): LoginResult => ({ kind: "failure", error: { reason } });
+  const session = { token: "jwt-1", user: { id: "u1", tenantId: "t1", roles: ["Admin"] } };
 
-    const res = await login({ email: "a@b.c", password: "secret" });
+  test.each<[string, Respond, LoginResult]>([
+    ["HTTP 429 → rate_limited", emptyResponse(429), failure("rate_limited")],
+    [
+      "success → token and user",
+      () => jsonResponse({ isSuccess: true, ...session }),
+      { kind: "success", data: session },
+    ],
+    [
+      "MFA enrolled → mfa-challenge",
+      () => jsonResponse({ isSuccess: true, mfaRequired: true, challengeToken: "challenge-abc" }),
+      { kind: "mfa-challenge", challengeToken: "challenge-abc" },
+    ],
+    [
+      "MFA enforcement blocks unenrolled user → mfa-setup-required",
+      () =>
+        jsonResponse({
+          isSuccess: true,
+          mfaSetupRequired: true,
+          preauthSetupToken: "setup-token-value",
+        }),
+      { kind: "mfa-setup-required", preauthSetupToken: "setup-token-value" },
+    ],
+    [
+      "mfaSetupRequired without preauthSetupToken → explicit failure",
+      () => jsonResponse({ isSuccess: true, mfaSetupRequired: true }),
+      failure("mfa_setup_required"),
+    ],
+    [
+      "string error → reason from string",
+      () => jsonResponse({ isSuccess: false, error: "invalid_credentials" }),
+      failure("invalid_credentials"),
+    ],
+    [
+      "structured error → reason, message, retryAfterSeconds from details",
+      () =>
+        jsonResponse({
+          isSuccess: false,
+          error: {
+            code: "login_failed",
+            message: "Account locked",
+            details: { reason: "account_locked", retryAfterSeconds: 300 },
+          },
+        }),
+      {
+        kind: "failure",
+        error: { reason: "account_locked", message: "Account locked", retryAfterSeconds: 300 },
+      },
+    ],
+    [
+      "structured error without details.reason → error.code",
+      () => jsonResponse({ isSuccess: false, error: { code: "no_membership" } }),
+      failure("no_membership"),
+    ],
+    ["no error field → login_failed", () => jsonResponse({}), failure("login_failed")],
+    [
+      "isSuccess true but missing token/user → login_failed",
+      () => jsonResponse({ isSuccess: true }),
+      failure("login_failed"),
+    ],
+    [
+      "malformed JSON body → login_failed",
+      () => new Response("not json", { status: 200 }),
+      failure("login_failed"),
+    ],
+  ])("%s", async (_case, respond, expected) => {
+    answerWith(respond);
 
-    expect(res).toEqual({ kind: "failure", error: { reason: "rate_limited" } });
-  });
-
-  test("success → kind:success with token and user", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: true,
-        token: "jwt-1",
-        user: { id: "u1", tenantId: "t1", roles: ["Admin"] },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({
-      kind: "success",
-      data: { token: "jwt-1", user: { id: "u1", tenantId: "t1", roles: ["Admin"] } },
-    });
-  });
-
-  test("MFA enrolled → kind:mfa-challenge", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: true, mfaRequired: true, challengeToken: "challenge-abc" }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({ kind: "mfa-challenge", challengeToken: "challenge-abc" });
-  });
-
-  test("MFA enforcement blocks unenrolled user → kind:mfa-setup-required", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: true,
-        mfaSetupRequired: true,
-        preauthSetupToken: "setup-token-value",
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({ kind: "mfa-setup-required", preauthSetupToken: "setup-token-value" });
-  });
-
-  test("mfaSetupRequired without preauthSetupToken → explicit mfa_setup_required failure", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: true, mfaSetupRequired: true }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "mfa_setup_required" } });
-  });
-
-  test("string error → kind:failure with reason from string", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: false, error: "invalid_credentials" }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "wrong" });
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "invalid_credentials" } });
-  });
-
-  test("structured error → reason, message, retryAfterSeconds from details", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        isSuccess: false,
-        error: {
-          code: "login_failed",
-          message: "Account locked",
-          details: { reason: "account_locked", retryAfterSeconds: 300 },
-        },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({
-      kind: "failure",
-      error: { reason: "account_locked", message: "Account locked", retryAfterSeconds: 300 },
-    });
-  });
-
-  test("structured error without details.reason → falls back to error.code", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: false, error: { code: "no_membership" } }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "no_membership" } });
-  });
-
-  test("no error field → default reason login_failed", async () => {
-    globalThis.fetch = mock(async () => jsonResponse({})) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "login_failed" } });
-  });
-
-  test("isSuccess true but missing token/user → login_failed fallback", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: true }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "login_failed" } });
-  });
-
-  test("malformed JSON body → login_failed fallback", async () => {
-    globalThis.fetch = mock(
-      async () => new Response("not json", { status: 200 }),
-    ) as unknown as typeof fetch;
-
-    const res = await login({ email: "a@b.c", password: "secret" });
-
-    expect(res).toEqual({ kind: "failure", error: { reason: "login_failed" } });
+    expect(await login({ email: "a@b.c", password: "secret" })).toEqual(expected);
   });
 });
 
 describe("logout", () => {
   test("POSTs to /api/auth/logout with CSRF header when cookie present", async () => {
     withCsrfDocument();
-    const fetchMock = mock(async () => new Response(null, { status: 200 }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = answerWith();
 
     await logout();
 
@@ -213,128 +167,70 @@ describe("logout", () => {
   });
 });
 
-type TokenEndpoint = {
-  name: string;
-  fn: (
-    arg: string,
-  ) => Promise<{ ok: true } | { ok: false; error: { reason: string; retryAfterSeconds?: number } }>;
-  url: string;
-  bodyKey: string;
-};
+type TokenResult =
+  { ok: true } | { ok: false; error: { reason: string; retryAfterSeconds?: number } };
+type TokenCall = (arg: string) => Promise<TokenResult>;
 
-const tokenEndpoints: TokenEndpoint[] = [
-  {
-    name: "requestPasswordReset",
-    fn: requestPasswordReset,
-    url: "/api/auth/request-password-reset",
-    bodyKey: "email",
-  },
-  {
-    name: "resetPassword",
-    fn: (email) => resetPassword("tok", email),
-    url: "/api/auth/reset-password",
-    bodyKey: "newPassword",
-  },
-  {
-    name: "requestEmailVerification",
-    fn: requestEmailVerification,
-    url: "/api/auth/request-email-verification",
-    bodyKey: "email",
-  },
-  {
-    name: "verifyEmail",
-    fn: verifyEmail,
-    url: "/api/auth/verify-email",
-    bodyKey: "token",
-  },
-  {
-    name: "requestAccountUnlock",
-    fn: requestAccountUnlock,
-    url: "/api/auth/request-account-unlock",
-    bodyKey: "email",
-  },
-  {
-    name: "confirmAccountUnlock",
-    fn: confirmAccountUnlock,
-    url: "/api/auth/confirm-account-unlock",
-    bodyKey: "token",
-  },
-  {
-    name: "requestSignup",
-    fn: requestSignup,
-    url: "/api/auth/signup-request",
-    bodyKey: "email",
-  },
-];
+const EMAIL = "user@test.com";
+const TOKEN = "token-1";
 
-for (const { name, fn, url, bodyKey } of tokenEndpoints) {
-  describe(name, () => {
-    test("ok → { ok: true }", async () => {
-      withCsrfDocument();
-      const fetchMock = mock(async () => new Response(null, { status: 200 }));
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+describe.each<[string, TokenCall, string, string]>([
+  ["requestPasswordReset", requestPasswordReset, "/api/auth/request-password-reset", EMAIL],
+  ["resetPassword", (pw) => resetPassword("tok", pw), "/api/auth/reset-password", TOKEN],
+  [
+    "requestEmailVerification",
+    requestEmailVerification,
+    "/api/auth/request-email-verification",
+    EMAIL,
+  ],
+  ["verifyEmail", verifyEmail, "/api/auth/verify-email", TOKEN],
+  ["requestAccountUnlock", requestAccountUnlock, "/api/auth/request-account-unlock", EMAIL],
+  ["confirmAccountUnlock", confirmAccountUnlock, "/api/auth/confirm-account-unlock", TOKEN],
+  ["requestSignup", requestSignup, "/api/auth/signup-request", EMAIL],
+])("%s", (_name, call, url, arg) => {
+  test("ok → { ok: true }", async () => {
+    withCsrfDocument();
+    const fetchMock = answerWith();
 
-      const res = await fn(bodyKey === "email" ? "user@test.com" : "token-1");
+    expect(await call(arg)).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(
+      url,
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        headers: expect.objectContaining({ [CSRF_HEADER_NAME]: CSRF_TOKEN }),
+      }),
+    );
+  });
 
-      expect(res).toEqual({ ok: true });
-      expect(fetchMock).toHaveBeenCalledWith(
-        url,
-        expect.objectContaining({
-          method: "POST",
-          credentials: "same-origin",
-          headers: expect.objectContaining({ [CSRF_HEADER_NAME]: CSRF_TOKEN }),
-        }),
-      );
-    });
-
-    test("429 → rate_limited with retryAfterSeconds", async () => {
-      globalThis.fetch = mock(async () =>
-        jsonResponse({ error: { details: { retryAfterSeconds: 120 } } }, 429),
-      ) as unknown as typeof fetch;
-
-      const res = await fn(bodyKey === "email" ? "user@test.com" : "token-1");
-
-      expect(res).toEqual({ ok: false, error: { reason: "rate_limited", retryAfterSeconds: 120 } });
-    });
-
-    test("other failure → reason from details or code", async () => {
-      globalThis.fetch = mock(async () =>
+  test.each<[string, Respond, { reason: string; retryAfterSeconds?: number }]>([
+    [
+      "429 → rate_limited with retryAfterSeconds",
+      () => jsonResponse({ error: { details: { retryAfterSeconds: 120 } } }, 429),
+      { reason: "rate_limited", retryAfterSeconds: 120 },
+    ],
+    [
+      "other failure → reason from details over code",
+      () =>
         jsonResponse(
           { error: { code: "validation_failed", details: { reason: "invalid_token" } } },
           422,
         ),
-      ) as unknown as typeof fetch;
+      { reason: "invalid_token" },
+    ],
+    ["failure without details → unknown", () => jsonResponse({}, 500), { reason: "unknown" }],
+    ["network failure → network instead of throwing", networkFailure, { reason: "network" }],
+  ])("%s", async (_case, respond, error) => {
+    answerWith(respond);
 
-      const res = await fn(bodyKey === "email" ? "user@test.com" : "token-1");
-
-      expect(res).toEqual({ ok: false, error: { reason: "invalid_token" } });
-    });
-
-    test("failure without details → unknown fallback", async () => {
-      globalThis.fetch = mock(async () => jsonResponse({}, 500)) as unknown as typeof fetch;
-
-      const res = await fn(bodyKey === "email" ? "user@test.com" : "token-1");
-
-      expect(res).toEqual({ ok: false, error: { reason: "unknown" } });
-    });
-
-    test("network failure → { ok: false, reason: network } instead of throwing", async () => {
-      globalThis.fetch = mock(async () => {
-        throw new TypeError("Failed to fetch");
-      }) as unknown as typeof fetch;
-
-      const res = await fn(bodyKey === "email" ? "user@test.com" : "token-1");
-
-      expect(res).toEqual({ ok: false, error: { reason: "network" } });
-    });
+    expect(await call(arg)).toEqual({ ok: false, error });
   });
-}
+});
 
 describe("resetPassword", () => {
   test("sends token and newPassword in body", async () => {
     withCsrfDocument();
-    const fetchMock = mock(async () => new Response(null, { status: 200 }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = answerWith();
 
     await resetPassword("reset-tok", "newpass123");
 
@@ -354,44 +250,35 @@ describe("confirmSignup", () => {
       user: { id: "u1", tenantId: "t1", roles: ["Member"] },
       tenantKey: "acme",
     };
-    globalThis.fetch = mock(async () => jsonResponse(data)) as unknown as typeof fetch;
+    answerWith(() => jsonResponse(data));
 
     const res = await confirmSignup("signup-tok", "password123");
 
     expect(res).toEqual({ ok: true, data: { kind: "signed-in", ...data } });
   });
 
-  test("failure → parseTokenFailure shape", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ error: { code: "invalid_signup_token" } }, 422),
-    ) as unknown as typeof fetch;
+  test.each<[string, Respond, string]>([
+    [
+      "failure → parseTokenFailure shape",
+      () => jsonResponse({ error: { code: "invalid_signup_token" } }, 422),
+      "invalid_signup_token",
+    ],
+    ["network failure returns a typed failure", networkFailure, "network"],
+  ])("%s", async (_case, respond, reason) => {
+    answerWith(respond);
 
-    const res = await confirmSignup("bad-tok", "password123");
-
-    expect(res).toEqual({ ok: false, error: { reason: "invalid_signup_token" } });
-  });
-
-  test("network failure returns a typed failure", async () => {
-    globalThis.fetch = mock(async () => {
-      throw new TypeError("Failed to fetch");
-    }) as unknown as typeof fetch;
-
-    expect(await confirmSignup("tok", "pw-12345678")).toEqual({
+    expect(await confirmSignup("bad-tok", "password123")).toEqual({
       ok: false,
-      error: { reason: "network" },
+      error: { reason },
     });
   });
 });
 
 describe("fetchTenants", () => {
   test("401 → null", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 401 }),
-    ) as unknown as typeof fetch;
+    answerWith(emptyResponse(401));
 
-    const res = await fetchTenants();
-
-    expect(res).toBeNull();
+    expect(await fetchTenants()).toBeNull();
   });
 
   test("ok → returns tenants and activeTenantId", async () => {
@@ -399,25 +286,19 @@ describe("fetchTenants", () => {
       tenants: [{ tenantId: "t1", roles: ["Admin"], name: "Acme" }],
       activeTenantId: "t1",
     };
-    globalThis.fetch = mock(async () => jsonResponse(body)) as unknown as typeof fetch;
+    answerWith(() => jsonResponse(body));
 
-    const res = await fetchTenants();
-
-    expect(res).toEqual(body);
+    expect(await fetchTenants()).toEqual(body);
   });
 
   test("non-ok status → throws", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 500 }),
-    ) as unknown as typeof fetch;
+    answerWith(emptyResponse(500));
 
     await expect(fetchTenants()).rejects.toThrow("auth/tenants failed: 500");
   });
 
   test("429 with Retry-After → AuthRequestError carries status + retryAfterSeconds", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 429, headers: { "Retry-After": "7" } }),
-    ) as unknown as typeof fetch;
+    answerWith(() => new Response(null, { status: 429, headers: { "Retry-After": "7" } }));
 
     const err = await fetchTenants().catch((e: unknown) => e);
 
@@ -427,9 +308,7 @@ describe("fetchTenants", () => {
   });
 
   test("non-ok without Retry-After header → retryAfterSeconds is undefined", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 500 }),
-    ) as unknown as typeof fetch;
+    answerWith(emptyResponse(500));
 
     const err = await fetchTenants().catch((e: unknown) => e);
 
@@ -441,8 +320,7 @@ describe("fetchTenants", () => {
 describe("switchTenant", () => {
   test("ok → resolves without error", async () => {
     withCsrfDocument();
-    const fetchMock = mock(async () => new Response(null, { status: 200 }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = answerWith();
 
     await switchTenant("tenant-2");
 
@@ -455,167 +333,89 @@ describe("switchTenant", () => {
     );
   });
 
-  test("!ok → throws with status and body", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ error: { code: "not_a_member" } }, 403),
-    ) as unknown as typeof fetch;
-
-    await expect(switchTenant("tenant-x")).rejects.toThrow(
+  test.each<[string, Respond, string]>([
+    [
+      "!ok → throws with status and body",
+      () => jsonResponse({ error: { code: "not_a_member" } }, 403),
       'switch-tenant failed: 403 {"error":{"code":"not_a_member"}}',
-    );
-  });
+    ],
+    [
+      "!ok with unparseable body → throws with empty object",
+      () => new Response("not json", { status: 400 }),
+      "switch-tenant failed: 400 {}",
+    ],
+  ])("%s", async (_case, respond, message) => {
+    answerWith(respond);
 
-  test("!ok with unparseable body → throws with empty object", async () => {
-    globalThis.fetch = mock(
-      async () => new Response("not json", { status: 400 }),
-    ) as unknown as typeof fetch;
-
-    await expect(switchTenant("tenant-x")).rejects.toThrow("switch-tenant failed: 400 {}");
+    await expect(switchTenant("tenant-x")).rejects.toThrow(message);
   });
 });
 
 describe("fetchCurrentUser", () => {
-  test("401 → null", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 401 }),
-    ) as unknown as typeof fetch;
+  const profile = { id: "u1", email: "a@b.c", displayName: "User" };
 
-    const res = await fetchCurrentUser();
+  test.each<[string, Respond]>([
+    ["401 → null", emptyResponse(401)],
+    ["missing data field → null", () => jsonResponse({})],
+  ])("%s", async (_case, respond) => {
+    answerWith(respond);
 
-    expect(res).toBeNull();
-  });
-
-  test("missing data field → null", async () => {
-    globalThis.fetch = mock(async () => jsonResponse({})) as unknown as typeof fetch;
-
-    const res = await fetchCurrentUser();
-
-    expect(res).toBeNull();
+    expect(await fetchCurrentUser()).toBeNull();
   });
 
   test("full profile with locale and roles JSON", async () => {
     withCsrfDocument();
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        data: {
-          id: "u1",
-          email: "user@test.com",
-          displayName: "Test User",
-          locale: "de",
-          roles: '["SystemAdmin","Support"]',
-        },
-      }),
-    ) as unknown as typeof fetch;
+    const user = { id: "u1", email: "user@test.com", displayName: "Test User", locale: "de" };
+    answerWith(() => jsonResponse({ data: { ...user, roles: '["SystemAdmin","Support"]' } }));
 
-    const res = await fetchCurrentUser();
-
-    expect(res).toEqual({
-      id: "u1",
-      email: "user@test.com",
-      displayName: "Test User",
-      locale: "de",
+    expect(await fetchCurrentUser()).toEqual({
+      ...user,
       globalRoles: ["SystemAdmin", "Support"],
     });
   });
 
-  test("undefined roles → empty globalRoles", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        data: { id: "u1", email: "a@b.c", displayName: "User" },
-      }),
-    ) as unknown as typeof fetch;
+  test.each<[string, string | string[] | undefined, string[]]>([
+    ["undefined roles → empty", undefined, []],
+    ["empty roles string → empty", "", []],
+    ["invalid JSON roles → empty", "not-json", []],
+    ["non-array JSON roles → empty", '{"role":"Admin"}', []],
+    ["mixed-type JSON roles → string entries only", '["Admin",1,true]', ["Admin"]],
+    ["native array roles (jsonb wire) → kept", ["SystemAdmin"], ["SystemAdmin"]],
+  ])("globalRoles: %s", async (_case, roles, globalRoles) => {
+    answerWith(() => jsonResponse({ data: { ...profile, roles } }));
 
     const res = await fetchCurrentUser();
 
-    expect(res?.globalRoles).toEqual([]);
-  });
-
-  test("empty roles string → empty globalRoles", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        data: { id: "u1", email: "a@b.c", displayName: "User", roles: "" },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await fetchCurrentUser();
-
-    expect(res?.globalRoles).toEqual([]);
-  });
-
-  test("invalid JSON roles → empty globalRoles", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        data: { id: "u1", email: "a@b.c", displayName: "User", roles: "not-json" },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await fetchCurrentUser();
-
-    expect(res?.globalRoles).toEqual([]);
-  });
-
-  test("non-array JSON roles → empty globalRoles", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        data: { id: "u1", email: "a@b.c", displayName: "User", roles: '{"role":"Admin"}' },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await fetchCurrentUser();
-
-    expect(res?.globalRoles).toEqual([]);
-  });
-
-  test("mixed-type JSON roles → keeps string entries only", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        data: { id: "u1", email: "a@b.c", displayName: "User", roles: '["Admin",1,true]' },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await fetchCurrentUser();
-
-    expect(res?.globalRoles).toEqual(["Admin"]);
-  });
-
-  test("native array roles (jsonb wire) → globalRoles", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({
-        data: { id: "u1", email: "a@b.c", displayName: "User", roles: ["SystemAdmin"] },
-      }),
-    ) as unknown as typeof fetch;
-
-    const res = await fetchCurrentUser();
-
-    expect(res?.globalRoles).toEqual(["SystemAdmin"]);
+    expect(res?.globalRoles).toEqual(globalRoles);
   });
 
   test("non-ok status → throws", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 500 }),
-    ) as unknown as typeof fetch;
+    answerWith(emptyResponse(500));
 
     await expect(fetchCurrentUser()).rejects.toThrow("user:me failed: 500");
   });
 });
 
 describe("confirmEmailChange retryable", () => {
-  const answer = (response: Response) => {
-    globalThis.fetch = mock(async () => response) as unknown as typeof fetch;
-  };
+  test.each<[string, Respond, boolean]>([
+    [
+      "a proxy 503 with an HTML body may be tried again",
+      () => new Response("<html>Service Unavailable</html>", { status: 503 }),
+      true,
+    ],
+    [
+      "a version conflict leaves the link valid and may be tried again",
+      () => jsonResponse({ isSuccess: false, error: { code: "version_conflict" } }, 409),
+      true,
+    ],
+    [
+      "a spent or unknown link may not be tried again",
+      () => jsonResponse({ isSuccess: false, error: { code: "invalid_verification_token" } }, 422),
+      false,
+    ],
+  ])("%s", async (_case, respond, retryable) => {
+    answerWith(respond);
 
-  test("a proxy 503 with an HTML body may be tried again", async () => {
-    answer(new Response("<html>Service Unavailable</html>", { status: 503 }));
-    expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable: true });
-  });
-
-  test("a version conflict leaves the link valid and may be tried again", async () => {
-    answer(jsonResponse({ isSuccess: false, error: { code: "version_conflict" } }, 409));
-    expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable: true });
-  });
-
-  test("a spent or unknown link may not be tried again", async () => {
-    answer(jsonResponse({ isSuccess: false, error: { code: "invalid_verification_token" } }, 422));
-    expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable: false });
+    expect(await confirmEmailChange("tok")).toMatchObject({ ok: false, retryable });
   });
 });

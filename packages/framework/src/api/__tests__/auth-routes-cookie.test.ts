@@ -27,20 +27,14 @@ import {
 
 const JWT_SECRET = "auth-routes-cookie-test-secret-min-32-characters";
 
+function loginResult(session: SessionUser): WriteResult {
+  return { isSuccess: true, data: { kind: "auth-session", session } };
+}
+
 function createStubDispatcher(overrides?: Partial<Dispatcher>): Dispatcher {
   const merged: Dispatcher = {
     async write(): Promise<WriteResult> {
-      // Explicit `const: WriteResult` locks the `isSuccess: true` branch of
-      // the union without an `as`-cast (which widens + silences the
-      // compiler). Success shape has to satisfy `{ isSuccess: true; data }`.
-      const ok: WriteResult = {
-        isSuccess: true,
-        data: {
-          kind: "auth-session",
-          session: TestUsers.user,
-        },
-      };
-      return ok;
+      return loginResult(TestUsers.user);
     },
     async query(): Promise<unknown> {
       return [];
@@ -48,15 +42,12 @@ function createStubDispatcher(overrides?: Partial<Dispatcher>): Dispatcher {
     async *stream(): AsyncGenerator<unknown> {},
     async command(): Promise<void> {},
     async batch(): Promise<BatchResult> {
-      const ok: BatchResult = { isSuccess: true, results: [] };
-      return ok;
+      return { isSuccess: true, results: [] };
     },
     async resolveAuthClaims(): Promise<Record<string, unknown>> {
       return {};
     },
-    // Delegates to `merged.query` (not to a pre-override `base`) so the
-    // switch-tenant test's `query` override — which answers
-    // "tenant:query:memberships" — is what this sees too.
+    // Delegates to `merged.query`, so a `query` override answering the memberships is seen here too.
     async resolveActiveMembership(userId, tenantId) {
       const memberships = (await merged.query(
         "tenant:query:memberships",
@@ -117,59 +108,64 @@ async function buildApp(
   return { app, validToken };
 }
 
+// The switch-tenant tests need a caller that is a member of `TestUsers.otherTenant`.
+function membershipDispatcher(): Dispatcher {
+  const { tenantId, roles } = TestUsers.otherTenant;
+  return createStubDispatcher({
+    async query(type: HandlerType): Promise<unknown> {
+      if (resolveType(type) !== "tenant:query:memberships") return [];
+      return [{ userId: TestUsers.user.id, tenantId, roles }];
+    },
+  });
+}
+
+async function postJson(app: Hono, path: string, body: unknown, token?: string): Promise<Response> {
+  return app.request(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token !== undefined && { Authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+const login = (app: Hono) => postJson(app, "/api/auth/login", { email: "a@b.c", password: "pw" });
+
+const switchToOtherTenant = (app: Hono, token: string) =>
+  postJson(app, "/api/auth/switch-tenant", { tenantId: TestUsers.otherTenant.tenantId }, token);
+
+const logout = async (app: Hono, headers: Record<string, string>) =>
+  app.request("/api/auth/logout", { method: "POST", headers });
+
 describe("auth-routes cookie behaviour on /auth/login", () => {
   test("login sets both kumiko_auth and kumiko_csrf cookies", async () => {
     const { app } = await buildApp();
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
+    const res = await login(app);
     expect(res.status).toBe(200);
     const cookies = getSetCookies(res);
     expect(cookies.get(AUTH_COOKIE_BASE)).toBeDefined();
     expect(cookies.get(CSRF_COOKIE_BASE)).toBeDefined();
   });
 
-  test("cookieSameSite defaults to Lax", async () => {
-    const { app } = await buildApp();
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
-    expect(getSetCookieRaw(res, AUTH_COOKIE_BASE)).toMatch(/SameSite=Lax/i);
-  });
-
-  test("cookieSameSite: strict → SameSite=Strict flag", async () => {
-    const { app } = await buildApp({ cookieSameSite: "strict" });
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
-    expect(getSetCookieRaw(res, AUTH_COOKIE_BASE)).toMatch(/SameSite=Strict/i);
+  test.each<[string, Partial<AuthRoutesConfig>, RegExp]>([
+    ["defaults to Lax", {}, /SameSite=Lax/i],
+    ["strict → SameSite=Strict flag", { cookieSameSite: "strict" }, /SameSite=Strict/i],
+  ])("cookieSameSite %s", async (_label, config, flag) => {
+    const { app } = await buildApp(config);
+    expect(getSetCookieRaw(await login(app), AUTH_COOKIE_BASE)).toMatch(flag);
   });
 
   test("auth cookie is HttpOnly, csrf cookie is not", async () => {
     const { app } = await buildApp();
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
+    const res = await login(app);
     expect(getSetCookieRaw(res, AUTH_COOKIE_BASE)).toMatch(/HttpOnly/i);
     expect(getSetCookieRaw(res, CSRF_COOKIE_BASE)).not.toMatch(/HttpOnly/i);
   });
 
   test("login still returns token in body (for native bearer clients)", async () => {
     const { app } = await buildApp();
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
-    const body = (await res.json()) as { isSuccess: boolean; token: string };
+    const body = (await (await login(app)).json()) as { isSuccess: boolean; token: string };
     expect(body.isSuccess).toBe(true);
     expect(typeof body.token).toBe("string");
     expect(body.token.length).toBeGreaterThan(20);
@@ -178,11 +174,7 @@ describe("auth-routes cookie behaviour on /auth/login", () => {
   test("cookie maxAge tracks the jwt helper's ttlSeconds, not a hardcoded default", async () => {
     const customTtl = 60 * 60; // 1h — distinct from the 24h default
     const { app } = await buildApp({}, undefined, customTtl);
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
+    const res = await login(app);
     expect(getSetCookieRaw(res, AUTH_COOKIE_BASE)).toMatch(new RegExp(`Max-Age=${customTtl}\\b`));
     expect(getSetCookieRaw(res, CSRF_COOKIE_BASE)).toMatch(new RegExp(`Max-Age=${customTtl}\\b`));
   });
@@ -191,10 +183,7 @@ describe("auth-routes cookie behaviour on /auth/login", () => {
 describe("auth-routes cookie behaviour on /auth/logout", () => {
   test("logout clears both cookies via Max-Age=0", async () => {
     const { app, validToken } = await buildApp();
-    const res = await app.request("/api/auth/logout", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${validToken}` },
-    });
+    const res = await logout(app, { Authorization: `Bearer ${validToken}` });
     expect(res.status).toBe(200);
     expect(getSetCookieRaw(res, AUTH_COOKIE_BASE)).toMatch(/Max-Age=0/i);
     expect(getSetCookieRaw(res, CSRF_COOKIE_BASE)).toMatch(/Max-Age=0/i);
@@ -203,7 +192,7 @@ describe("auth-routes cookie behaviour on /auth/logout", () => {
 
 describe("auth-routes cookie behaviour on /auth/switch-tenant", () => {
   test("a missing or malformed tenantId is a 400 invalid_tenant, not a membership lookup", async () => {
-    const { app, validToken } = await buildApp({}, createStubDispatcher({}));
+    const { app, validToken } = await buildApp();
     for (const body of [
       {},
       { tenantId: null },
@@ -212,41 +201,15 @@ describe("auth-routes cookie behaviour on /auth/switch-tenant", () => {
       { tenantId: "not-a-uuid" },
       { tenantId: "'; select 1 --" },
     ]) {
-      const res = await app.request("/api/auth/switch-tenant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${validToken}` },
-        body: JSON.stringify(body),
-      });
+      const res = await postJson(app, "/api/auth/switch-tenant", body, validToken);
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "invalid_tenant" });
     }
   });
 
   test("switch-tenant rotates both cookies", async () => {
-    const otherTenant = TestUsers.otherTenant;
-    const dispatcher = createStubDispatcher({
-      async query(type: HandlerType, _payload: unknown, _user: SessionUser): Promise<unknown> {
-        if (resolveType(type) === "tenant:query:memberships") {
-          return [
-            {
-              userId: TestUsers.user.id,
-              tenantId: otherTenant.tenantId,
-              roles: otherTenant.roles,
-            },
-          ];
-        }
-        return [];
-      },
-    });
-    const { app, validToken } = await buildApp({}, dispatcher);
-    const res = await app.request("/api/auth/switch-tenant", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${validToken}`,
-      },
-      body: JSON.stringify({ tenantId: otherTenant.tenantId }),
-    });
+    const { app, validToken } = await buildApp({}, membershipDispatcher());
+    const res = await switchToOtherTenant(app, validToken);
     expect(res.status).toBe(200);
     const cookies = getSetCookies(res);
     const newAuth = cookies.get(AUTH_COOKIE_BASE);
@@ -260,60 +223,25 @@ describe("auth-routes signedInAt (JWT auth_time)", () => {
   const verifier = createJwtHelper(JWT_SECRET);
   const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-  function switchDispatcher(): Dispatcher {
-    return createStubDispatcher({
-      async query(type: HandlerType): Promise<unknown> {
-        if (resolveType(type) === "tenant:query:memberships") {
-          return [
-            {
-              userId: TestUsers.user.id,
-              tenantId: TestUsers.otherTenant.tenantId,
-              roles: TestUsers.otherTenant.roles,
-            },
-          ];
-        }
-        return [];
-      },
-    });
-  }
-
   async function switchTenantToken(callerSignedInAt: number | undefined): Promise<string> {
-    const { app } = await buildApp({}, switchDispatcher());
+    const { app } = await buildApp({}, membershipDispatcher());
     const callerToken = await verifier.sign(
       callerSignedInAt === undefined
         ? TestUsers.user
         : { ...TestUsers.user, signedInAt: callerSignedInAt, signInMethod: "passkey" },
     );
-    const res = await app.request("/api/auth/switch-tenant", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${callerToken}`,
-      },
-      body: JSON.stringify({ tenantId: TestUsers.otherTenant.tenantId }),
-    });
+    const res = await switchToOtherTenant(app, callerToken);
     expect(res.status).toBe(200);
     return ((await res.json()) as { token: string }).token;
   }
 
   test("login stamps signedInAt with now, ignoring one the handler put on the session", async () => {
     const dispatcher = createStubDispatcher({
-      async write(): Promise<WriteResult> {
-        const ok: WriteResult = {
-          isSuccess: true,
-          data: { kind: "auth-session", session: { ...TestUsers.user, signedInAt: 1000 } },
-        };
-        return ok;
-      },
+      write: async () => loginResult({ ...TestUsers.user, signedInAt: 1000 }),
     });
     const { app } = await buildApp({}, dispatcher);
     const before = nowSeconds();
-    const res = await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
-    const { token } = (await res.json()) as { token: string };
+    const { token } = (await (await login(app)).json()) as { token: string };
     const payload = await verifier.verify(token);
     expect(payload.auth_time).toBeGreaterThanOrEqual(before);
     expect(payload.auth_time).toBeLessThanOrEqual(nowSeconds());
@@ -336,14 +264,6 @@ describe("auth-routes signedInAt (JWT auth_time)", () => {
 // cookieDomain: Login on the apex must set a session readable by admin.<domain>.
 // Without this option, the cookie remains host-only (no Domain attribute).
 describe("auth-routes cookieDomain", () => {
-  async function login(app: Hono): Promise<Response> {
-    return app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "pw" }),
-    });
-  }
-
   test("without cookieDomain: no Domain attribute on the cookies", async () => {
     const { app } = await buildApp();
     const res = await login(app);
@@ -386,30 +306,9 @@ describe("auth-routes cookieDomain", () => {
   });
 
   test("switch-tenant: rotated cookies carry the Domain attribute", async () => {
-    const otherTenant = TestUsers.otherTenant;
-    const dispatcher = createStubDispatcher({
-      async query(type: HandlerType, _payload: unknown, _user: SessionUser): Promise<unknown> {
-        if (resolveType(type) === "tenant:query:memberships") {
-          return [
-            {
-              userId: TestUsers.user.id,
-              tenantId: otherTenant.tenantId,
-              roles: otherTenant.roles,
-            },
-          ];
-        }
-        return [];
-      },
-    });
-    const { app, validToken } = await buildApp({ cookieDomain: "example.eu" }, dispatcher);
-    const res = await app.request("/api/auth/switch-tenant", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${validToken}`,
-      },
-      body: JSON.stringify({ tenantId: otherTenant.tenantId }),
-    });
+    const config = { cookieDomain: "example.eu" };
+    const { app, validToken } = await buildApp(config, membershipDispatcher());
+    const res = await switchToOtherTenant(app, validToken);
     expect(res.status).toBe(200);
     expect(getSetCookieRaw(res, AUTH_COOKIE_BASE)).toMatch(/Domain=example\.eu/i);
     // CSRF cookie is rotated with the same common options as the auth cookie:
@@ -419,10 +318,7 @@ describe("auth-routes cookieDomain", () => {
 
   test("logout deletes both variants: with Domain AND host-only", async () => {
     const { app, validToken } = await buildApp({ cookieDomain: "example.eu" });
-    const res = await app.request("/api/auth/logout", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${validToken}` },
-    });
+    const res = await logout(app, { Authorization: `Bearer ${validToken}` });
     expect(res.status).toBe(200);
     const raw = res.headers.getSetCookie();
     const authDeletes = raw.filter(
@@ -443,14 +339,6 @@ describe("auth-routes cookieDomain", () => {
 describe("auth-routes __Host- cookie prefix", () => {
   const PREFIXED_AUTH = `${HOST_COOKIE_PREFIX}${AUTH_COOKIE_BASE}`;
   const PREFIXED_CSRF = `${HOST_COOKIE_PREFIX}${CSRF_COOKIE_BASE}`;
-
-  async function login(app: Hono): Promise<Response> {
-    return await app.request("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "a@b.c", password: "[REDACTED:API key param]" }),
-    });
-  }
 
   function isDeleteFor(header: string, name: string): boolean {
     return header.startsWith(`${name}=`) && /Max-Age=0/i.test(header);
@@ -511,10 +399,7 @@ describe("auth-routes __Host- cookie prefix", () => {
 
   test("logout with the prefixed cookie clears prefixed and legacy names; prefixed deletes stay Secure + Path=/", async () => {
     const { app, validToken } = await buildApp({ secureCookies: true });
-    const res = await app.request("/api/auth/logout", {
-      method: "POST",
-      headers: { Cookie: `${PREFIXED_AUTH}=${validToken}` },
-    });
+    const res = await logout(app, { Cookie: `${PREFIXED_AUTH}=${validToken}` });
     expect(res.status).toBe(200);
     const headers = res.headers.getSetCookie();
     for (const name of [PREFIXED_AUTH, PREFIXED_CSRF]) {
@@ -531,19 +416,13 @@ describe("auth-routes __Host- cookie prefix", () => {
 
   test("a request carrying only the legacy auth cookie is not authenticated", async () => {
     const { app, validToken } = await buildApp({ secureCookies: true });
-    const res = await app.request("/api/auth/logout", {
-      method: "POST",
-      headers: { Cookie: `${AUTH_COOKIE_BASE}=${validToken}` },
-    });
+    const res = await logout(app, { Cookie: `${AUTH_COOKIE_BASE}=${validToken}` });
     expect(res.status).toBe(401);
   });
 
   test("the prefixed auth cookie authenticates", async () => {
     const { app, validToken } = await buildApp({ secureCookies: true });
-    const res = await app.request("/api/auth/logout", {
-      method: "POST",
-      headers: { Cookie: `${PREFIXED_AUTH}=${validToken}` },
-    });
+    const res = await logout(app, { Cookie: `${PREFIXED_AUTH}=${validToken}` });
     expect(res.status).toBe(200);
   });
 });

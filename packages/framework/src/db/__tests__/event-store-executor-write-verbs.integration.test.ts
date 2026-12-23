@@ -11,6 +11,7 @@ import {
   type TestDb,
   unsafeCreateEntityTable,
 } from "@cosmicdrift/kumiko-testing/stack";
+import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 import { asRawClient, transaction } from "../../db/query.ts";
 import { createEntity, createTextField } from "../../engine/index.ts";
@@ -32,6 +33,7 @@ let testDb: TestDb;
 let tdb: TenantDb;
 const admin = TestUsers.admin;
 const nonAdmin = TestUsers.user;
+const CIPHER_KEY = Buffer.from("a]bJm#kP9xQ2@wN!vL$hR5yT8eU0iO3f").toString("base64");
 
 beforeAll(async () => {
   testDb = await createTestDb();
@@ -42,190 +44,155 @@ afterAll(async () => {
   await testDb.cleanup();
 });
 
-// =============================================================================
-// entity-level ownership_denied — create/update/delete/forget/restore
-// =============================================================================
+const requiredText = () =>
+  createTextField({ required: true, personal: false, reason: "test_fixture" });
+const plainText = () => createTextField({ personal: false, reason: "test_fixture" });
+const encryptedText = () =>
+  createTextField({ personal: false, reason: "test_fixture", encrypted: true });
+
+// Builds the executor and registers table creation plus a per-test truncate for it.
+function executorFor<E extends EntityDefinition & { name: string }>(entity: E) {
+  const crud = createEventStoreExecutor(buildEntityTable(entity), entity, {
+    entityName: entity.name,
+  });
+  beforeAll(async () => {
+    await unsafeCreateEntityTable(testDb.db, entity, entity.name);
+  });
+  beforeEach(async () => {
+    await withEsMaintenance(testDb.db, (tx) =>
+      asRawClient(tx).unsafe(`TRUNCATE kumiko_events, ${entity.table} RESTART IDENTITY CASCADE`),
+    );
+  });
+  return crud;
+}
+
+type Outcome =
+  { isSuccess: true } | { isSuccess: false; error: { code: string; details?: unknown } };
+
+function unwrap<T>(result: { isSuccess: true; data: T } | { isSuccess: false }): T {
+  if (!result.isSuccess) throw new Error(`write failed: ${Bun.inspect(result)}`);
+  return result.data;
+}
+
+function errorOf(result: Outcome) {
+  if (result.isSuccess) throw new Error("expected the write to fail, but it succeeded");
+  return result.error;
+}
+
+const detailsOf = (result: Outcome) =>
+  errorOf(result).details as { reason?: string; scope?: string; field?: string };
+
+async function query<TRow>(sql: string, params: unknown[] = []): Promise<TRow[]> {
+  return (await asRawClient(testDb.db).unsafe(sql, params)) as TRow[];
+}
+
+// Guards against Bun.SQL's pooled-connection poisoning: a losing write provokes a real 23505 on
+// the shared pool, which would otherwise surface in a later, unrelated test.
+async function expectPoolHealthy() {
+  const rows = await query<{ ok: number }>(`SELECT 1 AS ok`);
+  expect(rows[0]?.ok).toBe(1);
+}
+
+const inTransaction = <T>(write: (db: TenantDb) => Promise<T>) =>
+  transaction(testDb.db, (tx) => write(createTenantDb({ db: tx, tenantId: admin.tenantId })));
+
+// Exactly one write must win; returns the error codes of the others.
+function loserCodes(results: Outcome[]) {
+  expect(results.filter((r) => r.isSuccess)).toHaveLength(1);
+  return results.filter((r) => !r.isSuccess).map((r) => errorOf(r).code);
+}
 
 const restrictedEntity = createEntity({
   name: "esWriteRestricted",
   table: "read_es_write_restricted",
-  fields: {
-    email: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
+  fields: { email: requiredText() },
   softDelete: true,
   access: { write: { Admin: "all" } },
 });
-const restrictedTable = buildEntityTable(restrictedEntity);
 
 describe("event-store-executor write-verbs — entity-level ownership_denied", () => {
-  const crud = createEventStoreExecutor(restrictedTable, restrictedEntity, {
-    entityName: "esWriteRestricted",
-  });
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, restrictedEntity, "esWriteRestricted");
-  });
-
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(
-        `TRUNCATE kumiko_events, read_es_write_restricted RESTART IDENTITY CASCADE`,
-      ),
-    );
-  });
+  const crud = executorFor(restrictedEntity);
+  const createAsAdmin = async (email: string) =>
+    unwrap(await crud.create({ email }, admin, tdb)).id;
 
   test("create: role without a write-rule → ownership_denied", async () => {
     const result = await crud.create({ email: "denied@test.de" }, nonAdmin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("ownership_denied");
+    expect(detailsOf(result).reason).toBe("ownership_denied");
   });
 
-  test("update: role without a write-rule → ownership_denied", async () => {
-    const created = await crud.create({ email: "owner@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
+  const deniedVerbs: Array<[string, (id: string) => Promise<Outcome>]> = [
+    [
+      "update",
+      (id) => crud.update({ id, version: 1, changes: { email: "changed@test.de" } }, nonAdmin, tdb),
+    ],
+    ["delete", (id) => crud.delete({ id }, nonAdmin, tdb)],
+    ["forget", (id) => crud.forget({ id }, nonAdmin, tdb)],
+    [
+      "restore",
+      async (id) => {
+        unwrap(await crud.delete({ id }, admin, tdb));
+        return crud.restore({ id }, nonAdmin, tdb);
+      },
+    ],
+  ];
 
-    const result = await crud.update(
-      { id: created.data.id, version: 1, changes: { email: "changed@test.de" } },
-      nonAdmin,
-      tdb,
-    );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("ownership_denied");
+  test.each(deniedVerbs)("%s: role without a write-rule → ownership_denied", async (verb, act) => {
+    const id = await createAsAdmin(`to-${verb}@test.de`);
+    expect(detailsOf(await act(id)).reason).toBe("ownership_denied");
   });
 
-  test("delete: role without a write-rule → ownership_denied", async () => {
-    const created = await crud.create({ email: "todelete@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
+  // GDPR erasure runs as SYSTEM, which bypasses ownership.
+  test.each([
+    ["admin (happy path)", admin],
+    ["framework system user (GDPR erasure)", createSystemUser(admin.tenantId)],
+  ])("forget by %s hard-deletes the row and appends a forgotten event", async (_label, user) => {
+    const id = await createAsAdmin("gone@test.de");
 
-    const result = await crud.delete({ id: created.data.id }, nonAdmin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("ownership_denied");
-  });
+    unwrap(await crud.forget({ id }, user, tdb));
 
-  test("forget: role without a write-rule → ownership_denied", async () => {
-    const created = await crud.create({ email: "toforget@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-
-    const result = await crud.forget({ id: created.data.id }, nonAdmin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("ownership_denied");
-  });
-
-  test("forget: happy path hard-deletes the row and appends a forgotten event", async () => {
-    const created = await crud.create({ email: "gone@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-
-    const result = await crud.forget({ id: created.data.id }, admin, tdb);
-    expect(result.isSuccess).toBe(true);
-
-    const rows = (await asRawClient(testDb.db).unsafe(
+    const rows = await query(
       `SELECT id FROM read_es_write_restricted WHERE email = 'gone@test.de'`,
-    )) as unknown[];
+    );
     expect(rows).toHaveLength(0);
-
-    const events = (await asRawClient(testDb.db).unsafe(
-      `SELECT type FROM kumiko_events WHERE type = 'esWriteRestricted.forgotten'`,
-    )) as unknown[];
-    expect(events).toHaveLength(1);
-  });
-
-  test("forget: framework system user bypasses ownership (GDPR erasure runs as SYSTEM)", async () => {
-    const created = await crud.create({ email: "erase-me@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-
-    const systemUser = createSystemUser(admin.tenantId);
-    const result = await crud.forget({ id: created.data.id }, systemUser, tdb);
-    expect(result.isSuccess).toBe(true);
-
-    const rows = (await asRawClient(testDb.db).unsafe(
-      `SELECT id FROM read_es_write_restricted WHERE email = 'erase-me@test.de'`,
-    )) as unknown[];
-    expect(rows).toHaveLength(0);
-
-    const events = (await asRawClient(testDb.db).unsafe(
+    const events = await query(
       `SELECT type FROM kumiko_events WHERE type = 'esWriteRestricted.forgotten' AND aggregate_id = $1`,
-      [String(created.data.id)],
-    )) as unknown[];
+      [String(id)],
+    );
     expect(events).toHaveLength(1);
   });
 
   test('forget: a role named "system" that isn\'t the framework SYSTEM_USER_ID is still denied', async () => {
-    // Proves the bypass is keyed on the id, not just the role name — a
-    // tenant-defined "system" role must not get an accidental Art.17
-    // shortcut around access.write.
-    const created = await crud.create({ email: "not-system@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-
+    // The bypass is keyed on the id: a tenant-defined "system" role must not get an accidental
+    // Art.17 shortcut around access.write.
+    const id = await createAsAdmin("not-system@test.de");
     const impostor = createTestUser({ id: 42, roles: ["system"] });
-    const result = await crud.forget({ id: created.data.id }, impostor, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("ownership_denied");
-  });
 
-  test("restore: role without a write-rule → ownership_denied", async () => {
-    const created = await crud.create({ email: "torestore@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    const deleted = await crud.delete({ id: created.data.id }, admin, tdb);
-    if (!deleted.isSuccess) throw new Error("setup failed: delete");
+    const result = await crud.forget({ id }, impostor, tdb);
 
-    const result = await crud.restore({ id: created.data.id }, nonAdmin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("ownership_denied");
+    expect(detailsOf(result).reason).toBe("ownership_denied");
   });
 
   test("restore: not yet deleted row → not_deleted", async () => {
-    const created = await crud.create({ email: "notdeleted@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-
-    const result = await crud.restore({ id: created.data.id }, admin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("not_deleted");
+    const id = await createAsAdmin("notdeleted@test.de");
+    expect(detailsOf(await crud.restore({ id }, admin, tdb)).reason).toBe("not_deleted");
   });
 });
-
-// =============================================================================
-// restore() on a non-soft-delete entity → soft_delete_not_enabled
-// =============================================================================
 
 const hardDeleteEntity = createEntity({
   name: "esWriteHard",
   table: "read_es_write_hard",
-  fields: {
-    email: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
+  fields: { email: requiredText() },
 });
-const hardDeleteTable = buildEntityTable(hardDeleteEntity);
 
 describe("event-store-executor write-verbs — restore without softDelete", () => {
-  const crud = createEventStoreExecutor(hardDeleteTable, hardDeleteEntity, {
-    entityName: "esWriteHard",
-  });
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, hardDeleteEntity, "esWriteHard");
-  });
-
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_write_hard RESTART IDENTITY CASCADE`),
-    );
-  });
+  const crud = executorFor(hardDeleteEntity);
 
   test("restore on an entity without softDelete → soft_delete_not_enabled", async () => {
-    const created = await crud.create({ email: "hard@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
+    const { id } = unwrap(await crud.create({ email: "hard@test.de" }, admin, tdb));
 
-    const result = await crud.restore({ id: created.data.id }, admin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("soft_delete_not_enabled");
+    const result = await crud.restore({ id }, admin, tdb);
+
+    expect(detailsOf(result).reason).toBe("soft_delete_not_enabled");
   });
 
   test("restore validation errors win over a missing runner binding", async () => {
@@ -235,128 +202,84 @@ describe("event-store-executor write-verbs — restore without softDelete", () =
       admin,
       unboundDb,
     );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("soft_delete_not_enabled");
+    expect(detailsOf(result).reason).toBe("soft_delete_not_enabled");
   });
 });
-
-// =============================================================================
-// update(includeDeleted) — move a soft-deleted row without un-deleting it
-// =============================================================================
 
 const teamRowEntity = createEntity({
   name: "esWriteTeamRow",
   table: "read_es_write_team_row",
-  fields: {
-    name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    teamId: createTextField({ personal: false, reason: "test_fixture" }),
-  },
+  fields: { name: requiredText(), teamId: plainText() },
   softDelete: true,
 });
-const teamRowTable = buildEntityTable(teamRowEntity);
 
+// update(includeDeleted) moves a soft-deleted row without un-deleting it.
 describe("event-store-executor write-verbs — update on soft-deleted rows", () => {
-  const crud = createEventStoreExecutor(teamRowTable, teamRowEntity, {
-    entityName: "esWriteTeamRow",
-  });
+  const crud = executorFor(teamRowEntity);
+  const createRow = async (name: string) =>
+    unwrap(await crud.create({ name, teamId: "team-a" }, admin, tdb));
 
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, teamRowEntity, "esWriteTeamRow");
-  });
-
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(
-        `TRUNCATE kumiko_events, read_es_write_team_row RESTART IDENTITY CASCADE`,
-      ),
-    );
-  });
-
-  async function createDeletedRow(): Promise<{ id: string; version: number }> {
-    const created = await crud.create({ name: "moved", teamId: "team-a" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    const deleted = await crud.delete({ id: created.data.id }, admin, tdb);
-    if (!deleted.isSuccess) throw new Error("delete setup failed");
-    return { id: created.data.id, version: 2 };
+  async function createDeletedRow() {
+    const { id } = await createRow("moved");
+    unwrap(await crud.delete({ id }, admin, tdb));
+    return { id, version: 2 };
   }
 
+  const toTeamB = { teamId: "team-b" };
+
   test("create, update and restore return the string aggregate id", async () => {
-    const created = await crud.create({ name: "typed", teamId: "team-a" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("create failed");
-    expectTypeOf(created.data.id).toEqualTypeOf<string>();
-    expect((await crud.list({}, admin, tdb)).rows[0]?.id).toBe(created.data.id);
+    const created = await createRow("typed");
+    expectTypeOf(created.id).toEqualTypeOf<string>();
+    expect((await crud.list({}, admin, tdb)).rows[0]?.id).toBe(created.id);
 
-    const updated = await crud.update(
-      { id: created.data.id, version: 1, changes: { teamId: "team-b" } },
-      admin,
-      tdb,
+    const updated = unwrap(
+      await crud.update({ id: created.id, version: 1, changes: toTeamB }, admin, tdb),
     );
-    if (!updated.isSuccess) throw new Error("update failed");
-    expectTypeOf(updated.data.id).toEqualTypeOf<string>();
-    expect(updated.data.id).toBe(created.data.id);
+    expectTypeOf(updated.id).toEqualTypeOf<string>();
+    expect(updated.id).toBe(created.id);
 
-    await crud.delete({ id: created.data.id }, admin, tdb);
-    const restored = await crud.restore({ id: created.data.id }, admin, tdb);
-    if (!restored.isSuccess) throw new Error("restore failed");
-    expectTypeOf(restored.data.id).toEqualTypeOf<string>();
-    expect(restored.data.id).toBe(created.data.id);
+    await crud.delete({ id: created.id }, admin, tdb);
+    const restored = unwrap(await crud.restore({ id: created.id }, admin, tdb));
+    expectTypeOf(restored.id).toEqualTypeOf<string>();
+    expect(restored.id).toBe(created.id);
   });
 
   test("without the option a soft-deleted row is not found", async () => {
     const row = await createDeletedRow();
-    const result = await crud.update(
-      { id: row.id, version: row.version, changes: { teamId: "team-b" } },
-      admin,
-      tdb,
-    );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.code).toBe("not_found");
+    const result = await crud.update({ ...row, changes: toTeamB }, admin, tdb);
+    expect(errorOf(result).code).toBe("not_found");
   });
 
   test("includeDeleted moves the row, keeps it deleted, and the later restore lands in the new team", async () => {
     const row = await createDeletedRow();
-    const moved = await crud.update(
-      { id: row.id, version: row.version, changes: { teamId: "team-b" } },
-      admin,
-      tdb,
-      { includeDeleted: true },
-    );
-    expect(moved.isSuccess).toBe(true);
+    unwrap(await crud.update({ ...row, changes: toTeamB }, admin, tdb, { includeDeleted: true }));
 
     const stillDeleted = await crud.list({}, admin, tdb, { includeDeleted: true });
     expect(stillDeleted.rows).toHaveLength(1);
     expect(stillDeleted.rows[0]).toMatchObject({ teamId: "team-b", isDeleted: true });
     expect((await crud.list({}, admin, tdb)).rows).toHaveLength(0);
 
-    const restored = await crud.restore({ id: row.id }, admin, tdb);
-    expect(restored.isSuccess).toBe(true);
+    unwrap(await crud.restore({ id: row.id }, admin, tdb));
     expect(await crud.detail({ id: row.id }, admin, tdb)).toMatchObject({ teamId: "team-b" });
   });
 
   test("includeDeleted does not cross the tenant boundary", async () => {
     const row = await createDeletedRow();
     const otherTenantDb = createTenantDb({ db: testDb.db, tenantId: testTenantId(99) });
-    const result = await crud.update(
-      { id: row.id, version: row.version, changes: { teamId: "team-b" } },
-      admin,
-      otherTenantDb,
-      { includeDeleted: true },
-    );
+
+    const result = await crud.update({ ...row, changes: toTeamB }, admin, otherTenantDb, {
+      includeDeleted: true,
+    });
+
     expect(result.isSuccess).toBe(false);
   });
 });
-
-// =============================================================================
-// field-level ownership_denied — checkWriteFieldOwnership via a row-scoped rule
-// =============================================================================
 
 const ownedFieldEntity = createEntity({
   name: "esWriteOwnedField",
   table: "read_es_write_owned_field",
   fields: {
-    authorId: createTextField({ personal: false, reason: "test_fixture", required: true }),
+    authorId: requiredText(),
     note: createTextField({
       personal: false,
       reason: "test_fixture",
@@ -364,24 +287,15 @@ const ownedFieldEntity = createEntity({
     }),
   },
 });
-const ownedFieldTable = buildEntityTable(ownedFieldEntity);
 
+// checkWriteFieldOwnership via a row-scoped rule.
 describe("event-store-executor write-verbs — field-level ownership_denied", () => {
-  const crud = createEventStoreExecutor(ownedFieldTable, ownedFieldEntity, {
-    entityName: "esWriteOwnedField",
-  });
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, ownedFieldEntity, "esWriteOwnedField");
-  });
-
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(
-        `TRUNCATE kumiko_events, read_es_write_owned_field RESTART IDENTITY CASCADE`,
-      ),
-    );
-  });
+  const crud = executorFor(ownedFieldEntity);
+  const createForDriver = async () =>
+    unwrap(await crud.create({ authorId: TestUsers.driver.id, note: "original" }, admin, tdb)).id;
+  const hookNote = {
+    preSave: async (changes: Record<string, unknown>) => ({ ...changes, note: "hook-derived" }),
+  };
 
   test("create: writing `note` while authorId names someone else → ownership_denied (field scope)", async () => {
     const result = await crud.create(
@@ -389,9 +303,7 @@ describe("event-store-executor write-verbs — field-level ownership_denied", ()
       nonAdmin,
       tdb,
     );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    const details = result.error.details as { reason?: string; scope?: string; field?: string };
+    const details = detailsOf(result);
     expect(details.reason).toBe("ownership_denied");
     expect(details.scope).toBe("field");
     expect(details.field).toBe("note");
@@ -403,540 +315,276 @@ describe("event-store-executor write-verbs — field-level ownership_denied", ()
   });
 
   test("update: changing `note` on someone else's row → ownership_denied (field scope)", async () => {
-    const created = await crud.create(
-      { authorId: TestUsers.driver.id, note: "original" },
-      admin,
-      tdb,
-    );
-    if (!created.isSuccess) throw new Error("setup failed");
+    const id = await createForDriver();
 
     const result = await crud.update(
-      { id: created.data.id, version: 1, changes: { note: "hijacked" } },
+      { id, version: 1, changes: { note: "hijacked" } },
       nonAdmin,
       tdb,
     );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect((result.error.details as { reason?: string }).reason).toBe("ownership_denied");
+
+    expect(detailsOf(result).reason).toBe("ownership_denied");
   });
 
-  // A preSave hook that derives a field the user never submitted
-  // must not have that field ownership-checked against the user —
-  // only what the user actually wrote in `payload.changes` is checked.
+  // Only what the user wrote in `payload.changes` is ownership-checked, not what a preSave hook
+  // derives.
   test("create: preSave-derived `note` (not submitted by the user) does not trigger ownership_denied", async () => {
-    const result = await crud.create({ authorId: TestUsers.driver.id }, nonAdmin, tdb, {
-      preSave: async (changes) => ({ ...changes, note: "hook-derived" }),
-    });
+    const result = await crud.create({ authorId: TestUsers.driver.id }, nonAdmin, tdb, hookNote);
     expect(result.isSuccess).toBe(true);
   });
 
   test("update: preSave-derived `note` (not submitted by the user) does not trigger ownership_denied", async () => {
-    const created = await crud.create(
-      { authorId: TestUsers.driver.id, note: "original" },
-      admin,
-      tdb,
-    );
-    if (!created.isSuccess) throw new Error("setup failed");
-
-    const result = await crud.update(
-      { id: created.data.id, version: 1, changes: {} },
-      nonAdmin,
-      tdb,
-      { preSave: async (changes) => ({ ...changes, note: "hook-derived" }) },
-    );
+    const id = await createForDriver();
+    const result = await crud.update({ id, version: 1, changes: {} }, nonAdmin, tdb, hookNote);
     expect(result.isSuccess).toBe(true);
   });
 
-  // A preSave hook that echoes `id`/
-  // `version` back in its return value must not have those leak into the
-  // persisted row — the framework-minted aggregateId stays authoritative.
+  // `id`/`version` echoed back by a preSave hook must not leak into the persisted row.
   test("create: preSave hook returning `id`/`version` does not override the minted aggregateId", async () => {
-    const result = await crud.create({ authorId: nonAdmin.id, note: "mine" }, nonAdmin, tdb, {
-      preSave: async (changes) => ({ ...changes, id: "hook-injected-id", version: 999 }),
-    });
-    expect(result.isSuccess).toBe(true);
-    if (!result.isSuccess) return;
-    expect(result.data.id).not.toBe("hook-injected-id");
-
-    const row = await asRawClient(testDb.db).unsafe(
-      `SELECT id FROM read_es_write_owned_field WHERE id = $1`,
-      [result.data.id],
+    const created = unwrap(
+      await crud.create({ authorId: nonAdmin.id, note: "mine" }, nonAdmin, tdb, {
+        preSave: async (changes) => ({ ...changes, id: "hook-injected-id", version: 999 }),
+      }),
     );
-    expect(row.length).toBe(1);
+    expect(created.id).not.toBe("hook-injected-id");
+
+    const rows = await query(`SELECT id FROM read_es_write_owned_field WHERE id = $1`, [
+      created.id,
+    ]);
+    expect(rows.length).toBe(1);
   });
 });
-
-// =============================================================================
-// version_conflict — explicit-id create collision, missing version on update
-// =============================================================================
 
 const versionEntity = createEntity({
   name: "esWriteVersion",
   table: "read_es_write_version",
-  fields: {
-    email: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
+  fields: { email: requiredText() },
 });
-const versionTable = buildEntityTable(versionEntity);
 
 describe("event-store-executor write-verbs — version_conflict edge cases", () => {
-  const crud = createEventStoreExecutor(versionTable, versionEntity, {
-    entityName: "esWriteVersion",
-  });
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, versionEntity, "esWriteVersion");
-  });
-
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(
-        `TRUNCATE kumiko_events, read_es_write_version RESTART IDENTITY CASCADE`,
-      ),
-    );
-  });
+  const crud = executorFor(versionEntity);
 
   test("create with an explicit id that already has a stream → version_conflict", async () => {
-    const first = await crud.create({ email: "first@test.de" }, admin, tdb);
-    if (!first.isSuccess) throw new Error("setup failed");
+    const { id } = unwrap(await crud.create({ email: "first@test.de" }, admin, tdb));
 
-    const collision = await crud.create({ id: first.data.id, email: "second@test.de" }, admin, tdb);
-    expect(collision.isSuccess).toBe(false);
-    if (collision.isSuccess) return;
-    expect(collision.error.code).toBe("version_conflict");
+    const collision = await crud.create({ id, email: "second@test.de" }, admin, tdb);
+
+    expect(errorOf(collision).code).toBe("version_conflict");
     // The native outbox reads these details to tell a lost answer from a real conflict.
-    expect(collision.error.details).toMatchObject({ entityId: first.data.id, expectedVersion: 0 });
+    expect(errorOf(collision).details).toMatchObject({ entityId: id, expectedVersion: 0 });
   });
 
   test("update without a version field (and no skipOptimisticLock) → version_conflict", async () => {
-    const created = await crud.create({ email: "noversion@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
+    const { id } = unwrap(await crud.create({ email: "noversion@test.de" }, admin, tdb));
 
-    const result = await crud.update(
-      { id: created.data.id, changes: { email: "changed@test.de" } },
-      admin,
-      tdb,
-    );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.code).toBe("version_conflict");
+    const result = await crud.update({ id, changes: { email: "changed@test.de" } }, admin, tdb);
+
+    expect(errorOf(result).code).toBe("version_conflict");
   });
 });
-
-// =============================================================================
-// expect precondition — declarative "exactly once"
-// guard on update(). The version_conflict describe above proves the pre-
-// existing stream-version race protection; these prove `expect:` closes the
-// gap that leaves open: a caller (like updateUserLifecycle) that opts out of
-// the optimistic lock entirely, so a "late" writer whose own version read is
-// fresh never trips version_conflict at all.
-// =============================================================================
 
 const expectEntity = createEntity({
   name: "esWriteExpect",
   table: "read_es_write_expect",
   fields: {
-    email: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-    status: createTextField({ personal: false, reason: "test_fixture" }),
-    note: createTextField({ personal: false, reason: "test_fixture" }),
-    secret: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
+    email: requiredText(),
+    status: plainText(),
+    note: plainText(),
+    secret: encryptedText(),
   },
 });
-const expectTable = buildEntityTable(expectEntity);
 
+// `expect:` is the declarative "exactly once" guard on update(). It closes the gap for callers
+// (like updateUserLifecycle) that opt out of the optimistic lock, so a "late" writer whose own
+// version read is fresh never trips version_conflict.
 describe("event-store-executor write-verbs — expect precondition", () => {
-  const crud = createEventStoreExecutor(expectTable, expectEntity, {
-    entityName: "esWriteExpect",
-  });
+  const crud = executorFor(expectEntity);
 
-  beforeAll(async () => {
-    configureEntityFieldEncryption(
-      createTestEnvelopeCipher(Buffer.from("a]bJm#kP9xQ2@wN!vL$hR5yT8eU0iO3f").toString("base64")),
-    );
-    await unsafeCreateEntityTable(testDb.db, expectEntity, "esWriteExpect");
+  beforeAll(() => {
+    configureEntityFieldEncryption(createTestEnvelopeCipher(CIPHER_KEY));
   });
 
   afterAll(() => {
     resetEntityFieldEncryptionCacheForTests();
   });
 
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(
-        `TRUNCATE kumiko_events, read_es_write_expect RESTART IDENTITY CASCADE`,
-      ),
-    );
+  const createRow = async (fields: Record<string, string>) =>
+    unwrap(await crud.create(fields, admin, tdb)).id;
+  const unlocked = (expected: Record<string, string | null>) => ({
+    skipOptimisticLock: true,
+    expect: expected,
   });
+  const update = (
+    id: string,
+    changes: Record<string, string>,
+    expected: Record<string, string | null>,
+  ) => crud.update({ id, changes }, admin, tdb, unlocked(expected));
+  const toRequested = { status: "Requested" };
 
   test("expect matching the fresh row → applies", async () => {
-    const created = await crud.create({ email: "match@test.de", status: "Active" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-
-    const result = await crud.update(
-      { id: created.data.id, changes: { status: "Requested" } },
-      admin,
-      tdb,
-      { skipOptimisticLock: true, expect: { status: "Active" } },
-    );
+    const id = await createRow({ email: "match@test.de", status: "Active" });
+    const result = await update(id, toRequested, { status: "Active" });
     expect(result.isSuccess).toBe(true);
   });
 
   test("expect not matching the fresh row → precondition_failed, row unchanged", async () => {
-    const created = await crud.create({ email: "stale@test.de", status: "Requested" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
+    const id = await createRow({ email: "stale@test.de", status: "Requested" });
 
-    const result = await crud.update(
-      { id: created.data.id, changes: { status: "Deleted" } },
-      admin,
-      tdb,
-      { skipOptimisticLock: true, expect: { status: "Active" } },
-    );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.code).toBe("precondition_failed");
+    const result = await update(id, { status: "Deleted" }, { status: "Active" });
 
-    const row = await asRawClient(testDb.db).unsafe(
+    expect(errorOf(result).code).toBe("precondition_failed");
+    const rows = await query<{ status: string }>(
       `SELECT status FROM read_es_write_expect WHERE id = $1`,
-      [created.data.id],
+      [id],
     );
-    expect((row as unknown as { status: string }[])[0]?.status).toBe("Requested");
+    expect(rows[0]?.status).toBe("Requested");
   });
 
   test("expect on an unknown field or an encrypted field is a developer error naming the field", async () => {
-    const created = await crud.create({ email: "bad-expect@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    const id = created.data.id;
-    const attempt = (expect: Readonly<Record<string, string>>) =>
-      crud.update({ id, changes: { status: "Requested" } }, admin, tdb, {
-        skipOptimisticLock: true,
-        expect,
-      });
+    const id = await createRow({ email: "bad-expect@test.de" });
 
-    await expect(attempt({ nonexistent: "x" })).rejects.toThrow(/"nonexistent"/);
-    await expect(attempt({ secret: "x" })).rejects.toThrow(/"secret".*encrypted/);
+    await expect(update(id, toRequested, { nonexistent: "x" })).rejects.toThrow(/"nonexistent"/);
+    await expect(update(id, toRequested, { secret: "x" })).rejects.toThrow(/"secret".*encrypted/);
   });
 
   test("multiple expect fields, one mismatches → precondition_failed", async () => {
-    const created = await crud.create(
-      { email: "multi@test.de", status: "Active", note: "kept" },
-      admin,
-      tdb,
-    );
-    if (!created.isSuccess) throw new Error("setup failed");
+    const id = await createRow({ email: "multi@test.de", status: "Active", note: "kept" });
 
-    const result = await crud.update(
-      { id: created.data.id, changes: { status: "Requested" } },
-      admin,
-      tdb,
-      { skipOptimisticLock: true, expect: { status: "Active", note: "different" } },
-    );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.code).toBe("precondition_failed");
+    const result = await update(id, toRequested, { status: "Active", note: "different" });
+
+    expect(errorOf(result).code).toBe("precondition_failed");
   });
 
   test("expect: null matches a null field, rejects a non-null one", async () => {
-    const withNullNote = await crud.create({ email: "null-note@test.de" }, admin, tdb);
-    if (!withNullNote.isSuccess) throw new Error("setup failed");
-    const matched = await crud.update(
-      { id: withNullNote.data.id, changes: { note: "now set" } },
-      admin,
-      tdb,
-      { skipOptimisticLock: true, expect: { note: null } },
-    );
-    expect(matched.isSuccess).toBe(true);
+    const withNullNote = await createRow({ email: "null-note@test.de" });
+    unwrap(await update(withNullNote, { note: "now set" }, { note: null }));
 
-    const withNote = await crud.create(
-      { email: "present-note@test.de", note: "present" },
-      admin,
-      tdb,
-    );
-    if (!withNote.isSuccess) throw new Error("setup failed");
-    const rejected = await crud.update(
-      { id: withNote.data.id, changes: { note: "overwritten" } },
-      admin,
-      tdb,
-      { skipOptimisticLock: true, expect: { note: null } },
-    );
+    const withNote = await createRow({ email: "present-note@test.de", note: "present" });
+    const rejected = await update(withNote, { note: "overwritten" }, { note: null });
     expect(rejected.isSuccess).toBe(false);
   });
 
-  // The scenario version_conflict alone can't catch: both callers skip the
-  // optimistic lock (updateUserLifecycle's shape), so the second caller's own
-  // stream-version read is fresh and never collides — only the fresh expect
+  // Both callers skip the optimistic lock (updateUserLifecycle's shape), so only the fresh expect
   // re-read at write time sees that the first caller already moved the row on.
   test("late writer: expect catches a precondition an earlier write already violated, with no version race", async () => {
-    const created = await crud.create({ email: "late@test.de", status: "Active" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    const id = created.data.id;
+    const id = await createRow({ email: "late@test.de", status: "Active" });
 
-    const first = await crud.update({ id, changes: { status: "Requested" } }, admin, tdb, {
-      skipOptimisticLock: true,
-      expect: { status: "Active" },
-    });
-    expect(first.isSuccess).toBe(true);
+    unwrap(await update(id, toRequested, { status: "Active" }));
+    const second = await update(id, toRequested, { status: "Active" });
 
-    const second = await crud.update({ id, changes: { status: "Requested" } }, admin, tdb, {
-      skipOptimisticLock: true,
-      expect: { status: "Active" },
-    });
-    expect(second.isSuccess).toBe(false);
-    if (second.isSuccess) return;
-    expect(second.error.code).toBe("precondition_failed");
+    expect(errorOf(second).code).toBe("precondition_failed");
   });
 
-  // Wrapped in its own transaction per racer, like "two concurrent first-time
-  // creates ... inside a transaction" above — this is how the dispatcher
-  // always calls update() in production (the whole handler runs in one
-  // transaction), and it matters here: without it, a single writer's own
-  // event-append and projection-update commit as two SEPARATE, independently
-  // visible statements against the bare pool, so a second reader can
-  // observe "event committed, projection not yet" — a torn state that
-  // doesn't exist once both writes commit together as one transaction. The
-  // HTTP-level equivalent (anonymous-deletion.integration.test.ts, real
-  // dispatcher, real transaction) already covers the true production
-  // guarantee; this test pins the same guarantee at the executor level with
-  // an explicit transaction to match.
+  // One transaction per racer, like the dispatcher in production. On the bare pool the winner's
+  // event-append and projection-update commit separately, so the loser could see a torn state.
   test("two concurrent updates with the same expect, both skipOptimisticLock → exactly one applies", async () => {
-    const created = await crud.create(
-      { email: "race-expect@test.de", status: "Active" },
-      admin,
-      tdb,
-    );
-    if (!created.isSuccess) throw new Error("setup failed");
-    const id = created.data.id;
-    const options = { skipOptimisticLock: true, expect: { status: "Active" } } as const;
+    const id = await createRow({ email: "race-expect@test.de", status: "Active" });
+    const race = () =>
+      inTransaction((db) =>
+        crud.update({ id, changes: toRequested }, admin, db, unlocked({ status: "Active" })),
+      );
 
-    const [a, b] = await Promise.all([
-      transaction(testDb.db, (tx) =>
-        crud.update(
-          { id, changes: { status: "Requested" } },
-          admin,
-          createTenantDb({ db: tx, tenantId: admin.tenantId }),
-          options,
-        ),
-      ),
-      transaction(testDb.db, (tx) =>
-        crud.update(
-          { id, changes: { status: "Requested" } },
-          admin,
-          createTenantDb({ db: tx, tenantId: admin.tenantId }),
-          options,
-        ),
-      ),
-    ]);
+    const results = await Promise.all([race(), race()]);
 
-    const results = [a, b];
-    expect(results.filter((r) => r.isSuccess)).toHaveLength(1);
-    const loser = results.find((r) => !r.isSuccess);
-    if (!loser || loser.isSuccess) throw new Error("expected exactly one loser");
-    expect(["precondition_failed", "version_conflict"]).toContain(loser.error.code);
-
-    const healthCheck = (await asRawClient(testDb.db).unsafe(`SELECT 1 AS ok`)) as Array<{
-      ok: number;
-    }>;
-    expect(healthCheck[0]?.ok).toBe(1);
+    const codes = loserCodes(results);
+    expect(["precondition_failed", "version_conflict"]).toContain(codes[0]!);
+    await expectPoolHealthy();
   });
 });
-
-// =============================================================================
-// Explicit-id create: cross-tenant isolation, no resurrection of a deleted row
-// =============================================================================
 
 const deletedIdEntity = createEntity({
   name: "esWriteDeletedId",
   table: "read_es_write_deleted_id",
-  fields: {
-    email: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
+  fields: { email: requiredText() },
   softDelete: true,
 });
-const deletedIdTable = buildEntityTable(deletedIdEntity);
 
 describe("event-store-executor write-verbs — explicit-id tenant isolation + soft-delete", () => {
-  const crud = createEventStoreExecutor(deletedIdTable, deletedIdEntity, {
-    entityName: "esWriteDeletedId",
-  });
+  const crud = executorFor(deletedIdEntity);
   let otherTenantDb: TenantDb;
 
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, deletedIdEntity, "esWriteDeletedId");
+  beforeAll(() => {
     otherTenantDb = createTenantDb({ db: testDb.db, tenantId: TestUsers.otherTenant.tenantId });
   });
 
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(
-        `TRUNCATE kumiko_events, read_es_write_deleted_id RESTART IDENTITY CASCADE`,
-      ),
-    );
-  });
-
   test("create with an id already used by another tenant → conflict, tenant A's row untouched, no leak", async () => {
-    // The event log itself is tenant-scoped (UNIQUE (tenant_id, aggregate_id,
-    // version)) and would happily let tenant B open its own stream at the
-    // same id — but every entity's projection table has a plain `id` primary
-    // key (table-builder.ts), shared across all tenants for that entity
-    // type. So a same-id create for a different tenant fails at the
-    // projection-insert step with `unique_violation`, not `version_conflict`
-    // — a different, still-typed error, and the mapped error's details carry
-    // only entityName/constraintName, nothing that identifies tenant A's row.
-    const first = await crud.create({ email: "tenant-a@test.de" }, admin, tdb);
-    if (!first.isSuccess) throw new Error("setup failed");
+    // The event log is tenant-scoped and would let tenant B open its own stream at the same id,
+    // but the projection's `id` primary key is shared across tenants. So this fails at the insert
+    // with unique_violation, and its details must not identify tenant A's row.
+    const { id } = unwrap(await crud.create({ email: "tenant-a@test.de" }, admin, tdb));
 
     const other = await crud.create(
-      { id: first.data.id, email: "tenant-b@test.de" },
+      { id, email: "tenant-b@test.de" },
       TestUsers.otherTenant,
       otherTenantDb,
     );
-    expect(other.isSuccess).toBe(false);
-    if (other.isSuccess) return;
-    expect(other.error.code).toBe("unique_violation");
-    expect(JSON.stringify(other.error.details)).not.toContain(admin.tenantId);
 
-    const row = await asRawClient(testDb.db).unsafe(
+    expect(errorOf(other).code).toBe("unique_violation");
+    expect(JSON.stringify(errorOf(other).details)).not.toContain(admin.tenantId);
+    const rows = await query<{ email: string }>(
       `SELECT email FROM read_es_write_deleted_id WHERE id = $1`,
-      [first.data.id],
+      [id],
     );
-    expect((row as unknown as { email: string }[])[0]?.email).toBe("tenant-a@test.de");
+    expect(rows[0]?.email).toBe("tenant-a@test.de");
   });
 
   test("create with the id of a soft-deleted row → version_conflict, no resurrection", async () => {
-    const created = await crud.create({ email: "gone@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
+    const { id } = unwrap(await crud.create({ email: "gone@test.de" }, admin, tdb));
+    unwrap(await crud.delete({ id }, admin, tdb));
 
-    const deleted = await crud.delete({ id: created.data.id }, admin, tdb);
-    expect(deleted.isSuccess).toBe(true);
+    const resurrect = await crud.create({ id, email: "back-from-the-dead@test.de" }, admin, tdb);
 
-    const resurrect = await crud.create(
-      { id: created.data.id, email: "back-from-the-dead@test.de" },
-      admin,
-      tdb,
-    );
-    expect(resurrect.isSuccess).toBe(false);
-    if (resurrect.isSuccess) return;
-    expect(resurrect.error.code).toBe("version_conflict");
+    expect(errorOf(resurrect).code).toBe("version_conflict");
   });
 });
-
-// =============================================================================
-// Concurrent update race → EventStoreVersionConflict catch
-// =============================================================================
 
 const raceEntity = createEntity({
   name: "esWriteRace",
   table: "read_es_write_race",
-  fields: {
-    email: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-  },
+  fields: { email: requiredText() },
   softDelete: true,
 });
-const raceTable = buildEntityTable(raceEntity);
 
 describe("event-store-executor write-verbs — concurrent version race", () => {
-  const crud = createEventStoreExecutor(raceTable, raceEntity, {
-    entityName: "esWriteRace",
-  });
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, raceEntity, "esWriteRace");
-  });
-
-  beforeEach(async () => {
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_es_write_race RESTART IDENTITY CASCADE`),
-    );
-  });
+  const crud = executorFor(raceEntity);
 
   test("two concurrent updates with the same version → one wins, one version_conflict", async () => {
-    const created = await crud.create({ email: "race@test.de" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    const id = created.data.id;
+    const { id } = unwrap(await crud.create({ email: "race@test.de" }, admin, tdb));
 
-    const [a, b] = await Promise.all([
+    const results = await Promise.all([
       crud.update({ id, version: 1, changes: { email: "a@test.de" } }, admin, tdb),
       crud.update({ id, version: 1, changes: { email: "b@test.de" } }, admin, tdb),
     ]);
 
-    const results = [a, b];
-    expect(results.filter((r) => r.isSuccess)).toHaveLength(1);
-    expect(results.filter((r) => !r.isSuccess && r.error.code === "version_conflict")).toHaveLength(
-      1,
-    );
-
-    // Guard against the known Bun.SQL pooled-connection-poisoning class: the
-    // losing update above provoked a real 23505 unique-violation on the
-    // shared pool. The two tests below this one reuse `tdb`/`testDb.db`, so
-    // a poisoned connection would surface as their unrelated queries
-    // failing — a trivial round-trip here catches that immediately instead
-    // of leaving it to whichever later test happens to hit the bad
-    // connection.
-    const healthCheck = (await asRawClient(testDb.db).unsafe(`SELECT 1 AS ok`)) as Array<{
-      ok: number;
-    }>;
-    expect(healthCheck[0]?.ok).toBe(1);
+    expect(loserCodes(results)).toEqual(["version_conflict"]);
+    await expectPoolHealthy();
   });
 
-  // kumiko-framework#1778 — a real write handler runs create() inside the
-  // dispatcher's transaction (sql.begin()), not on the bare pool like the
-  // race test above. postgres.js/Bun.SQL poison the WHOLE begin() block
-  // once any statement inside it errors, even if the JS layer already
-  // caught and classified that error — so without the runInSavepoint fix
-  // in event-store-executor-write.ts, the LOSER's transaction() call itself
-  // rejects with the raw PostgresError instead of resolving to the
-  // version_conflict writeFailure create() already produced.
+  // kumiko-framework#1778: Bun.SQL poisons the whole begin() block once a statement in it errors.
+  // Without runInSavepoint in event-store-executor-write.ts the loser's transaction() rejects with
+  // the raw PostgresError instead of resolving to the version_conflict writeFailure.
   test("two concurrent first-time creates of the same id inside a transaction → one succeeds, one converges to version_conflict", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
+    const race = (email: string) => inTransaction((db) => crud.create({ id, email }, admin, db));
 
-    const [a, b] = await Promise.all([
-      transaction(testDb.db, (tx) =>
-        crud.create(
-          { id, email: "a@test.de" },
-          admin,
-          createTenantDb({ db: tx, tenantId: admin.tenantId }),
-        ),
-      ),
-      transaction(testDb.db, (tx) =>
-        crud.create(
-          { id, email: "b@test.de" },
-          admin,
-          createTenantDb({ db: tx, tenantId: admin.tenantId }),
-        ),
-      ),
-    ]);
+    const results = await Promise.all([race("a@test.de"), race("b@test.de")]);
 
-    const results = [a, b];
-    expect(results.filter((r) => r.isSuccess)).toHaveLength(1);
-    expect(results.filter((r) => !r.isSuccess && r.error.code === "version_conflict")).toHaveLength(
-      1,
-    );
-
-    const healthCheck = (await asRawClient(testDb.db).unsafe(`SELECT 1 AS ok`)) as Array<{
-      ok: number;
-    }>;
-    expect(healthCheck[0]?.ok).toBe(1);
+    expect(loserCodes(results)).toEqual(["version_conflict"]);
+    await expectPoolHealthy();
   });
 });
-
-// =============================================================================
-// version_conflict details on a lost append race — expected is the version the
-// verb read, current is the stream version after the competing append.
-// =============================================================================
 
 const staleVersionEntity = createEntity({
   name: "esWriteStaleVersion",
   table: "read_es_write_stale_version",
-  fields: {
-    secret: createTextField({ personal: false, reason: "test_fixture", encrypted: true }),
-  },
+  fields: { secret: encryptedText() },
   softDelete: true,
 });
-const staleVersionTable = buildEntityTable(staleVersionEntity);
 
+// version_conflict details on a lost append race: expected is the version the verb read, current
+// is the stream version after the competing append.
 describe("event-store-executor write-verbs — version_conflict reports the real stream version", () => {
-  const crud = createEventStoreExecutor(staleVersionTable, staleVersionEntity, {
-    entityName: "esWriteStaleVersion",
-  });
+  const crud = executorFor(staleVersionEntity);
   type RaceStep = "encrypt" | "decrypt";
   let competingAppend: { readonly step: RaceStep; readonly run: () => Promise<void> } | undefined;
 
@@ -947,14 +595,11 @@ describe("event-store-executor write-verbs — version_conflict reports the real
     await race.run();
   }
 
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, staleVersionEntity, "esWriteStaleVersion");
-    const cipher = createTestEnvelopeCipher(
-      Buffer.from("a]bJm#kP9xQ2@wN!vL$hR5yT8eU0iO3f").toString("base64"),
-    );
-    // A write landing between the verb's stream-version read and its append is a deterministic
-    // lost race. Update and restore encrypt `previous` in that window; delete keeps `previous`
-    // in plaintext, so its only crypto call there is the snapshot decrypt.
+  beforeAll(() => {
+    const cipher = createTestEnvelopeCipher(CIPHER_KEY);
+    // A write between the verb's stream-version read and its append is a deterministic lost race.
+    // Update and restore encrypt `previous` in that window; delete keeps `previous` in plaintext,
+    // so its only crypto call there is the snapshot decrypt.
     configureEntityFieldEncryption({
       decrypt: async (stored, scope) => {
         await runCompetingAppendAt("decrypt");
@@ -971,13 +616,8 @@ describe("event-store-executor write-verbs — version_conflict reports the real
     resetEntityFieldEncryptionCacheForTests();
   });
 
-  beforeEach(async () => {
+  beforeEach(() => {
     competingAppend = undefined;
-    await withEsMaintenance(testDb.db, (tx) =>
-      asRawClient(tx).unsafe(
-        `TRUNCATE kumiko_events, read_es_write_stale_version RESTART IDENTITY CASCADE`,
-      ),
-    );
   });
 
   function armCompetingAppend(id: EntityId, predecessorVersion: number, step: RaceStep): void {
@@ -997,45 +637,52 @@ describe("event-store-executor write-verbs — version_conflict reports the real
     };
   }
 
-  test("update: expected = version read, current = version after the competing append", async () => {
-    const created = await crud.create({ secret: "s" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    armCompetingAppend(created.data.id, 1, "encrypt");
+  type StaleCase = {
+    verb: string;
+    version: number;
+    step: RaceStep;
+    prepare: (id: string) => Promise<unknown>;
+    act: (id: string) => Promise<Outcome>;
+  };
+  const nothing = async () => {};
+  const staleCases: StaleCase[] = [
+    {
+      verb: "update",
+      version: 1,
+      step: "encrypt",
+      prepare: nothing,
+      act: (id) => crud.update({ id, version: 1, changes: { secret: "changed" } }, admin, tdb),
+    },
+    {
+      verb: "delete",
+      version: 1,
+      step: "decrypt",
+      prepare: nothing,
+      act: (id) => crud.delete({ id }, admin, tdb),
+    },
+    {
+      verb: "restore",
+      version: 2,
+      step: "encrypt",
+      prepare: async (id) => unwrap(await crud.delete({ id }, admin, tdb)),
+      act: (id) => crud.restore({ id }, admin, tdb),
+    },
+  ];
 
-    const result = await crud.update(
-      { id: created.data.id, version: 1, changes: { secret: "changed" } },
-      admin,
-      tdb,
-    );
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.code).toBe("version_conflict");
-    expect(result.error.details).toMatchObject({ expectedVersion: 1, currentVersion: 2 });
-  });
+  test.each(staleCases)(
+    "$verb: expected = version read, current = version after the competing append",
+    async ({ version, step, prepare, act }) => {
+      const { id } = unwrap(await crud.create({ secret: "s" }, admin, tdb));
+      await prepare(id);
+      armCompetingAppend(id, version, step);
 
-  test("delete: expected = version read, current = version after the competing append", async () => {
-    const created = await crud.create({ secret: "s" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    armCompetingAppend(created.data.id, 1, "decrypt");
+      const error = errorOf(await act(id));
 
-    const result = await crud.delete({ id: created.data.id }, admin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.code).toBe("version_conflict");
-    expect(result.error.details).toMatchObject({ expectedVersion: 1, currentVersion: 2 });
-  });
-
-  test("restore: expected = version read, current = version after the competing append", async () => {
-    const created = await crud.create({ secret: "s" }, admin, tdb);
-    if (!created.isSuccess) throw new Error("setup failed");
-    const deleted = await crud.delete({ id: created.data.id }, admin, tdb);
-    if (!deleted.isSuccess) throw new Error("setup failed");
-    armCompetingAppend(created.data.id, 2, "encrypt");
-
-    const result = await crud.restore({ id: created.data.id }, admin, tdb);
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.code).toBe("version_conflict");
-    expect(result.error.details).toMatchObject({ expectedVersion: 2, currentVersion: 3 });
-  });
+      expect(error.code).toBe("version_conflict");
+      expect(error.details).toMatchObject({
+        expectedVersion: version,
+        currentVersion: version + 1,
+      });
+    },
+  );
 });

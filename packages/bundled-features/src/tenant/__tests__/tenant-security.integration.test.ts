@@ -114,6 +114,47 @@ const stack = setupTestStackForSuite(() => ({
   },
 }));
 
+async function seedMember(
+  email: string,
+  roles: readonly string[] = ["User"],
+  tenantId: TenantId = TENANT_A_ID,
+): Promise<string> {
+  const { id: userId } = await seedUser(stack.db, {
+    email,
+    displayName: email,
+    passwordHash: await hashPassword("pw-1234-seed"),
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId, tenantId, roles: [...roles] });
+  return userId;
+}
+
+function inTenantA(id: string, roles: readonly string[]): SessionUser {
+  return { id, tenantId: TENANT_A_ID, roles: [...roles] };
+}
+
+const invite = (email: string, role = "User", by = tenantAdminA()) =>
+  stack.http.writeOk<{ tenantId: string; email: string }>(
+    AuthHandlers.inviteCreate,
+    { email, role },
+    by,
+  );
+const inviteErr = (email: string, role: string, by = tenantAdminA()) =>
+  stack.http.writeErr(AuthHandlers.inviteCreate, { email, role }, by);
+const invitationsFor = (email: string) => selectMany(stack.db, tenantInvitationsTable, { email });
+const membershipsOf = (userId: string, tenantId: TenantId) =>
+  selectMany(stack.db, tenantMembershipsTable, { userId, tenantId });
+const rolesIn = (rows: Awaited<ReturnType<typeof membershipsOf>>) =>
+  JSON.parse(rows[0]?.["roles"] as string);
+const setRoles = (payload: object, by = tenantAdminA()) =>
+  stack.http.writeOk(TenantHandlers.updateMemberRoles, payload, by);
+const setRolesErr = (payload: object, by = tenantAdminA()) =>
+  stack.http.writeErr(TenantHandlers.updateMemberRoles, payload, by);
+const eventsOf = (aggregateId: unknown) =>
+  selectMany<{ type: string; tenantId: string; createdBy: string }>(stack.db, eventsTable, {
+    aggregateId,
+  });
+
 beforeAll(async () => {
   await seedAuthMailTemplates(stack);
 });
@@ -143,29 +184,8 @@ beforeEach(async () => {
     name: "Tenant B",
   });
 
-  ({ id: tenantAdminAId } = await seedUser(stack.db, {
-    email: "admin-a@example.com",
-    displayName: "Admin A",
-    passwordHash: await hashPassword("pw-a-1234"),
-    emailVerified: true,
-  }));
-  await seedTenantMembership(stack.db, {
-    userId: tenantAdminAId,
-    tenantId: TENANT_A_ID,
-    roles: ["TenantAdmin"],
-  });
-
-  ({ id: regularUserBId } = await seedUser(stack.db, {
-    email: "user-b@example.com",
-    displayName: "User B",
-    passwordHash: await hashPassword("pw-b-1234"),
-    emailVerified: true,
-  }));
-  await seedTenantMembership(stack.db, {
-    userId: regularUserBId,
-    tenantId: TENANT_B_ID,
-    roles: ["User"],
-  });
+  tenantAdminAId = await seedMember("admin-a@example.com", ["TenantAdmin"]);
+  regularUserBId = await seedMember("user-b@example.com", ["User"], TENANT_B_ID);
 });
 
 describe("access matrix: members screen handlers use access.admin", () => {
@@ -196,45 +216,32 @@ describe("access matrix: members screen handlers use access.admin", () => {
 });
 
 describe("TenantAdmin can use members-admin HTTP surface", () => {
+  const invitationsAs = <TRow>(user: SessionUser) =>
+    stack.http.queryOk<readonly TRow[]>(TenantQueries.invitations, {}, user);
+
   test("TenantAdmin invites → row persisted in own tenant", async () => {
-    const result = (await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "new@example.com", role: "User" },
-      tenantAdminA(),
-    )) as { tenantId: string; email: string };
+    const result = await invite("new@example.com");
     expect(result.tenantId).toBe(TENANT_A_ID);
-    const rows = await selectMany(stack.db, tenantInvitationsTable, { email: "new@example.com" });
+    const rows = await invitationsFor("new@example.com");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["tenantId"]).toBe(TENANT_A_ID);
   });
 
   test("TenantAdmin lists members and pending invitations for own tenant only", async () => {
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "pending@example.com", role: "Editor" },
-      tenantAdminA(),
-    );
+    await invite("pending@example.com", "Editor");
     const members = await stack.http.queryOk<
       readonly { userId: string; email: string | null; displayName: string | null }[]
     >(TenantQueries.members, {}, tenantAdminA());
     expect(members.some((m) => m.userId === tenantAdminAId)).toBe(true);
     const self = members.find((m) => m.userId === tenantAdminAId);
     expect(self?.email).toBe("admin-a@example.com");
-    const invitations = await stack.http.queryOk<readonly { email: string }[]>(
-      TenantQueries.invitations,
-      {},
-      tenantAdminA(),
-    );
+    const invitations = await invitationsAs<{ email: string }>(tenantAdminA());
     expect(invitations).toHaveLength(1);
     expect(invitations[0]?.email).toBe("pending@example.com");
   });
 
   test("invitations expose an explicit field allowlist; globalRoles only for a SystemAdmin", async () => {
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "allowlist@example.com", role: "Editor" },
-      tenantAdminA(),
-    );
+    await invite("allowlist@example.com", "Editor");
     await updateInvitationViaEventStore(
       stack.db,
       "allowlist@example.com",
@@ -242,11 +249,7 @@ describe("TenantAdmin can use members-admin HTTP surface", () => {
       TENANT_A_ID,
     );
 
-    const [asTenantAdmin] = await stack.http.queryOk<readonly Record<string, unknown>[]>(
-      TenantQueries.invitations,
-      {},
-      tenantAdminA(),
-    );
+    const [asTenantAdmin] = await invitationsAs<Record<string, unknown>>(tenantAdminA());
     expect(Object.keys(asTenantAdmin ?? {}).sort()).toEqual(
       [
         "email",
@@ -261,15 +264,8 @@ describe("TenantAdmin can use members-admin HTTP surface", () => {
       ].sort(),
     );
 
-    const systemAdminInTenantA: SessionUser = {
-      id: tenantAdminAId,
-      tenantId: TENANT_A_ID,
-      roles: ["SystemAdmin"],
-    };
-    const [asSystemAdmin] = await stack.http.queryOk<readonly Record<string, unknown>[]>(
-      TenantQueries.invitations,
-      {},
-      systemAdminInTenantA,
+    const [asSystemAdmin] = await invitationsAs<Record<string, unknown>>(
+      inTenantA(tenantAdminAId, ["SystemAdmin"]),
     );
     expect(asSystemAdmin?.["globalRoles"]).toEqual(["SystemAdmin"]);
     expect(asSystemAdmin?.["email"]).toBe("allowlist@example.com");
@@ -330,83 +326,39 @@ describe("regular User is denied members-admin surface", () => {
 describe("privilege escalation via invite role", () => {
   test("TenantAdmin cannot invite reserved/global roles", async () => {
     for (const role of FORBIDDEN_ROLES) {
-      const err = await stack.http.writeErr(
-        AuthHandlers.inviteCreate,
-        { email: "escalate@example.com", role },
-        tenantAdminA(),
-      );
-      expectErrorIncludes(err, "access_denied");
+      expectErrorIncludes(await inviteErr("escalate@example.com", role), "access_denied");
     }
-    const rows = await selectMany(stack.db, tenantInvitationsTable, {
-      email: "escalate@example.com",
-    });
-    expect(rows).toHaveLength(0);
+    expect(await invitationsFor("escalate@example.com")).toHaveLength(0);
     expect(emailTransport.sent).toHaveLength(0);
   });
 
   test("Admin cannot invite as TenantAdmin (elevation guard)", async () => {
-    const { id: adminUserId } = await seedUser(stack.db, {
-      email: "admin-inviter@example.com",
-      displayName: "Admin Inviter",
-    });
-    await seedTenantMembership(stack.db, {
-      userId: adminUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["Admin"],
-    });
-    const adminUser: SessionUser = { id: adminUserId, tenantId: TENANT_A_ID, roles: ["Admin"] };
-
-    const err = await stack.http.writeErr(
-      AuthHandlers.inviteCreate,
-      { email: "elevated-invitee@example.com", role: "TenantAdmin" },
-      adminUser,
-    );
+    const adminUser = inTenantA(await seedMember("admin-inviter@example.com", ["Admin"]), [
+      "Admin",
+    ]);
+    const err = await inviteErr("elevated-invitee@example.com", "TenantAdmin", adminUser);
     expectErrorIncludes(err, "unassignable_membership_role");
   });
 
   test("TenantAdmin can invite as TenantAdmin (same-rank owner invite)", async () => {
-    await stack.http.write(
-      AuthHandlers.inviteCreate,
-      { email: "co-owner@example.com", role: "TenantAdmin" },
-      tenantAdminA(),
-    );
-    const rows = await selectMany(stack.db, tenantInvitationsTable, {
-      email: "co-owner@example.com",
-    });
+    await invite("co-owner@example.com", "TenantAdmin");
+    const rows = await invitationsFor("co-owner@example.com");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["role"]).toBe("TenantAdmin");
   });
 
   test("TenantAdmin cannot invite with unknown unranked role (elevation guard)", async () => {
-    const err = await stack.http.writeErr(
-      AuthHandlers.inviteCreate,
-      { email: "unknown-role@example.com", role: "SuperCustomRole" },
-      tenantAdminA(),
-    );
+    const err = await inviteErr("unknown-role@example.com", "SuperCustomRole");
     expectErrorIncludes(err, "unassignable_membership_role");
   });
 });
 
 describe("tenant isolation on cancel-invitation", () => {
   test("TenantAdmin cannot cancel invitation belonging to another tenant", async () => {
-    const { id: adminBId } = await seedUser(stack.db, {
-      email: "admin-b@example.com",
-      displayName: "Admin B",
-      passwordHash: await hashPassword("pw-b-admin-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: adminBId,
-      tenantId: TENANT_B_ID,
-      roles: ["TenantAdmin"],
-    });
+    const adminBId = await seedMember("admin-b@example.com", ["TenantAdmin"], TENANT_B_ID);
     const adminB: SessionUser = { id: adminBId, tenantId: TENANT_B_ID, roles: ["TenantAdmin"] };
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "cross@example.com", role: "User" },
-      adminB,
-    );
-    const rows = await selectMany(stack.db, tenantInvitationsTable, { email: "cross@example.com" });
+    await invite("cross@example.com", "User", adminB);
+    const rows = await invitationsFor("cross@example.com");
     const invitationId = rows[0]?.["id"] as string;
 
     const err = await stack.http.writeErr(
@@ -438,54 +390,60 @@ async function queryTeamList(
   return result.rows;
 }
 
+function byEmail<TRow extends { readonly email: string | null }>(
+  rows: readonly TRow[],
+  email: string,
+): TRow | undefined {
+  return rows.find((r) => r.email === email);
+}
+
+function expectSameSecond(actual: string | null | undefined, expected: Temporal.Instant): void {
+  expect(actual).not.toBeNull();
+  const driftMs = Math.abs(
+    Temporal.Instant.from(actual as string).epochMilliseconds - expected.epochMilliseconds,
+  );
+  expect(driftMs).toBeLessThan(1_000);
+}
+
+const seedSession = (
+  userId: string,
+  createdAt: Temporal.Instant,
+  extra: { id?: string; lastSeenAt?: Temporal.Instant | null } = {},
+) =>
+  seedRow(stack.db, userSessionTable, {
+    id: crypto.randomUUID(),
+    userId,
+    tenantId: TENANT_A_ID,
+    createdAt,
+    expiresAt: Temporal.Now.instant().add({ hours: 2 }),
+    ...extra,
+  });
+const ago = (duration: { hours?: number; minutes?: number }) =>
+  Temporal.Now.instant().subtract(duration);
+
 describe("tenant:query:team:list — combined members + pending invitations (§2.6a)", () => {
   test("returns both memberships and pending invitations with correct per-row status", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "member-x@example.com",
-      displayName: "Member X",
-      passwordHash: await hashPassword("pw-x-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "invitee-x@example.com", role: "Editor" },
-      tenantAdminA(),
-    );
+    await seedMember("member-x@example.com");
+    await invite("invitee-x@example.com", "Editor");
 
     const rows = await queryTeamList({}, tenantAdminA());
-    const admin = rows.find((r) => r.email === "admin-a@example.com");
-    const member = rows.find((r) => r.email === "member-x@example.com");
-    const invitee = rows.find((r) => r.email === "invitee-x@example.com");
-    expect(admin?.status).toBe("active");
-    expect(admin?.roles).toEqual(["TenantAdmin"]);
-    expect(member?.status).toBe("active");
-    expect(member?.roles).toEqual(["User"]);
-    expect(invitee?.status).toBe("pending");
-    expect(invitee?.roles).toEqual(["Editor"]);
+    expect(byEmail(rows, "admin-a@example.com")).toMatchObject({
+      status: "active",
+      roles: ["TenantAdmin"],
+    });
+    expect(byEmail(rows, "member-x@example.com")).toMatchObject({
+      status: "active",
+      roles: ["User"],
+    });
+    expect(byEmail(rows, "invitee-x@example.com")).toMatchObject({
+      status: "pending",
+      roles: ["Editor"],
+    });
   });
 
   test("createdAt is the stored insertion time of the membership and invitation, not the query time", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "member-ts@example.com",
-      displayName: "Member TS",
-      passwordHash: await hashPassword("pw-ts-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "invitee-ts@example.com", role: "User" },
-      tenantAdminA(),
-    );
+    const memberUserId = await seedMember("member-ts@example.com");
+    await invite("invitee-ts@example.com");
     const memberAt = "2021-03-04T05:06:07Z";
     const inviteAt = "2022-04-05T06:07:08Z";
     await asRawClient(stack.db).unsafe(
@@ -500,56 +458,25 @@ describe("tenant:query:team:list — combined members + pending invitations (§2
     const rows = await stack.http.queryOk<{
       rows: readonly { email: string | null; createdAt: string }[];
     }>(TenantQueries.teamList, {}, tenantAdminA());
-    const instantOf = (email: string): string | undefined =>
-      rows.rows.find((r) => r.email === email)?.createdAt;
-    expect(Temporal.Instant.from(instantOf("member-ts@example.com") ?? "").toString()).toBe(
-      Temporal.Instant.from(memberAt).toString(),
-    );
-    expect(Temporal.Instant.from(instantOf("invitee-ts@example.com") ?? "").toString()).toBe(
-      Temporal.Instant.from(inviteAt).toString(),
-    );
+    const storedAt = (email: string) =>
+      Temporal.Instant.from(byEmail(rows.rows, email)?.createdAt ?? "").toString();
+    expect(storedAt("member-ts@example.com")).toBe(Temporal.Instant.from(memberAt).toString());
+    expect(storedAt("invitee-ts@example.com")).toBe(Temporal.Instant.from(inviteAt).toString());
   });
 
   test("status facet genuinely narrows to matching rows, not just the count", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "member-y@example.com",
-      displayName: "Member Y",
-      passwordHash: await hashPassword("pw-y-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "invitee-y1@example.com", role: "User" },
-      tenantAdminA(),
-    );
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "invitee-y2@example.com", role: "User" },
-      tenantAdminA(),
-    );
+    await seedMember("member-y@example.com");
+    await invite("invitee-y1@example.com");
+    await invite("invitee-y2@example.com");
 
-    const pendingOnly = await queryTeamList(
-      { filters: [{ field: "status", op: "in", value: ["pending"] }] },
-      tenantAdminA(),
-    );
-    expect(pendingOnly.map((r) => r.email).sort()).toEqual([
-      "invitee-y1@example.com",
-      "invitee-y2@example.com",
-    ]);
-
-    const activeOnly = await queryTeamList(
-      { filters: [{ field: "status", op: "in", value: ["active"] }] },
-      tenantAdminA(),
-    );
-    expect(activeOnly.map((r) => r.email).sort()).toEqual([
-      "admin-a@example.com",
-      "member-y@example.com",
-    ]);
+    const emailsWithStatus = async (status: string) => {
+      const filters = [{ field: "status", op: "in", value: [status] }];
+      return (await queryTeamList({ filters }, tenantAdminA())).map((r) => r.email).sort();
+    };
+    const pendingOnly = await emailsWithStatus("pending");
+    expect(pendingOnly).toEqual(["invitee-y1@example.com", "invitee-y2@example.com"]);
+    const activeOnly = await emailsWithStatus("active");
+    expect(activeOnly).toEqual(["admin-a@example.com", "member-y@example.com"]);
 
     const unfiltered = await queryTeamList({}, tenantAdminA());
     expect(unfiltered).toHaveLength(pendingOnly.length + activeOnly.length);
@@ -561,24 +488,18 @@ describe("tenant:query:team:list — combined members + pending invitations (§2
       "mmm-member@example.com",
       "zzz-member@example.com",
     ]) {
-      const { id: userId } = await seedUser(stack.db, {
-        email,
-        displayName: email,
-        passwordHash: await hashPassword("pw-sort-1234"),
-        emailVerified: true,
-      });
-      await seedTenantMembership(stack.db, { userId, tenantId: TENANT_A_ID, roles: ["User"] });
+      await seedMember(email);
     }
+    const emailsSorted = async (sortDirection: "asc" | "desc") =>
+      (await queryTeamList({ sort: "email", sortDirection }, tenantAdminA())).map((r) => r.email);
 
-    const asc = await queryTeamList({ sort: "email", sortDirection: "asc" }, tenantAdminA());
-    const desc = await queryTeamList({ sort: "email", sortDirection: "desc" }, tenantAdminA());
-    expect(asc.map((r) => r.email)).toEqual([
+    expect(await emailsSorted("asc")).toEqual([
       "aaa-member@example.com",
       "admin-a@example.com",
       "mmm-member@example.com",
       "zzz-member@example.com",
     ]);
-    expect(desc.map((r) => r.email)).toEqual([
+    expect(await emailsSorted("desc")).toEqual([
       "zzz-member@example.com",
       "mmm-member@example.com",
       "admin-a@example.com",
@@ -587,36 +508,16 @@ describe("tenant:query:team:list — combined members + pending invitations (§2
   });
 
   test("pagination crosses both sources: memberships-only page, then a page including invitations", async () => {
-    for (const email of ["page-member-1@example.com", "page-member-2@example.com"]) {
-      const { id: userId } = await seedUser(stack.db, {
-        email,
-        displayName: email,
-        passwordHash: await hashPassword("pw-page-1234"),
-        emailVerified: true,
-      });
-      await seedTenantMembership(stack.db, { userId, tenantId: TENANT_A_ID, roles: ["User"] });
-    }
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "page-invitee-1@example.com", role: "User" },
-      tenantAdminA(),
-    );
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "page-invitee-2@example.com", role: "User" },
-      tenantAdminA(),
-    );
-    // 3 members (adminA + 2 seeded, created first) + 2 invitations (created
-    // after) = 5 rows. Sorted oldest-first, a page size of 3 lands exactly
-    // on the members/invitations boundary.
-    const page1 = await queryTeamList(
-      { sort: "createdAt", sortDirection: "asc", limit: 3, offset: 0 },
-      tenantAdminA(),
-    );
-    const page2 = await queryTeamList(
-      { sort: "createdAt", sortDirection: "asc", limit: 3, offset: 3 },
-      tenantAdminA(),
-    );
+    await seedMember("page-member-1@example.com");
+    await seedMember("page-member-2@example.com");
+    await invite("page-invitee-1@example.com");
+    await invite("page-invitee-2@example.com");
+    // 3 members (created first) + 2 invitations (created after): sorted oldest-first,
+    // a page size of 3 lands exactly on the members/invitations boundary.
+    const page = (offset: number) =>
+      queryTeamList({ sort: "createdAt", sortDirection: "asc", limit: 3, offset }, tenantAdminA());
+    const page1 = await page(0);
+    const page2 = await page(3);
     expect(page1).toHaveLength(3);
     expect(page1.every((r) => r.status === "active")).toBe(true);
     expect(page2).toHaveLength(2);
@@ -627,102 +528,35 @@ describe("tenant:query:team:list — combined members + pending invitations (§2
   });
 
   test("lastSeenAt is set for a member with a session, null for one without, and null for an invitation", async () => {
-    const { id: withSessionId } = await seedUser(stack.db, {
-      email: "with-session@example.com",
-      displayName: "With Session",
-      passwordHash: await hashPassword("pw-sess-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: withSessionId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-    const seededLastSeen = Temporal.Now.instant().subtract({ minutes: 5 });
-    await seedRow(stack.db, userSessionTable, {
-      id: crypto.randomUUID(),
-      userId: withSessionId,
-      tenantId: TENANT_A_ID,
-      createdAt: Temporal.Now.instant().subtract({ hours: 1 }),
-      expiresAt: Temporal.Now.instant().add({ hours: 1 }),
-      lastSeenAt: seededLastSeen,
-    });
-
-    const { id: withoutSessionId } = await seedUser(stack.db, {
-      email: "without-session@example.com",
-      displayName: "Without Session",
-      passwordHash: await hashPassword("pw-nosess-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: withoutSessionId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "invitee-lastseen@example.com", role: "User" },
-      tenantAdminA(),
-    );
+    const withSessionId = await seedMember("with-session@example.com");
+    const seededLastSeen = ago({ minutes: 5 });
+    await seedSession(withSessionId, ago({ hours: 1 }), { lastSeenAt: seededLastSeen });
+    await seedMember("without-session@example.com");
+    await invite("invitee-lastseen@example.com");
 
     const rows = await queryTeamList({}, tenantAdminA());
-    const withSession = rows.find((r) => r.email === "with-session@example.com");
-    const withoutSession = rows.find((r) => r.email === "without-session@example.com");
-    const invitee = rows.find((r) => r.email === "invitee-lastseen@example.com");
 
-    expect(withSession?.lastSeenAt).not.toBeNull();
-    const driftMs = Math.abs(
-      Temporal.Instant.from(withSession?.lastSeenAt as string).epochMilliseconds -
-        seededLastSeen.epochMilliseconds,
-    );
-    expect(driftMs).toBeLessThan(1_000);
-    expect(withoutSession?.lastSeenAt).toBeNull();
-    expect(invitee?.lastSeenAt).toBeNull();
+    expectSameSecond(byEmail(rows, "with-session@example.com")?.lastSeenAt, seededLastSeen);
+    expect(byEmail(rows, "without-session@example.com")?.lastSeenAt).toBeNull();
+    expect(byEmail(rows, "invitee-lastseen@example.com")?.lastSeenAt).toBeNull();
   });
 
   test("lastSeenAt is the newest session of a member with several sessions", async () => {
-    const { id: userId } = await seedUser(stack.db, {
-      email: "many-sessions@example.com",
-      displayName: "Many Sessions",
-      passwordHash: await hashPassword("pw-many-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, { userId, tenantId: TENANT_A_ID, roles: ["User"] });
-    const newestLastSeen = Temporal.Now.instant().subtract({ minutes: 5 });
-    for (const lastSeenAt of [
-      Temporal.Now.instant().subtract({ hours: 2 }),
-      newestLastSeen,
-      null,
-    ]) {
-      await seedRow(stack.db, userSessionTable, {
-        id: crypto.randomUUID(),
-        userId,
-        tenantId: TENANT_A_ID,
-        createdAt: Temporal.Now.instant().subtract({ hours: 3 }),
-        expiresAt: Temporal.Now.instant().add({ hours: 1 }),
-        lastSeenAt,
-      });
+    const userId = await seedMember("many-sessions@example.com");
+    const newestLastSeen = ago({ minutes: 5 });
+    for (const lastSeenAt of [ago({ hours: 2 }), newestLastSeen, null]) {
+      await seedSession(userId, ago({ hours: 3 }), { lastSeenAt });
     }
 
     const rows = await queryTeamList({}, tenantAdminA());
-    const member = rows.find((r) => r.email === "many-sessions@example.com");
 
-    expect(member?.lastSeenAt).not.toBeNull();
-    const driftMs = Math.abs(
-      Temporal.Instant.from(member?.lastSeenAt as string).epochMilliseconds -
-        newestLastSeen.epochMilliseconds,
-    );
-    expect(driftMs).toBeLessThan(1_000);
+    expectSameSecond(byEmail(rows, "many-sessions@example.com")?.lastSeenAt, newestLastSeen);
   });
 });
 
 describe("cancel-invitation on the /members surface genuinely cancels", () => {
   test("a pending invitation created via invite-create disappears from team:list after cancel-invitation", async () => {
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "cancel-me@example.com", role: "User" },
-      tenantAdminA(),
-    );
+    await invite("cancel-me@example.com");
     const before = await queryTeamList({}, tenantAdminA());
     const pending = before.find((r) => r.email === "cancel-me@example.com");
     expect(pending?.status).toBe("pending");
@@ -740,192 +574,69 @@ describe("cancel-invitation on the /members surface genuinely cancels", () => {
 });
 
 describe("updateMemberRoles — TenantAdmin session-scoped path and safety gates", () => {
-  test("TenantAdmin can update roles of a member in own tenant", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "updatable-member@example.com",
-      displayName: "Updatable Member",
-      passwordHash: await hashPassword("pw-update-1234"),
-      emailVerified: true,
+  test.each<[string, string, boolean]>([
+    ["TenantAdmin can update roles of a member in own tenant", "updatable-member", true],
+    [
+      "TenantAdmin omits payload.tenantId — updates roles in own tenant (fallback)",
+      "tenant-fallback-member",
+      false,
+    ],
+  ])("%s", async (_name, mailbox, sendsTenantId) => {
+    const userId = await seedMember(`${mailbox}@example.com`);
+    const res = await setRoles({
+      userId,
+      ...(sendsTenantId && { tenantId: TENANT_A_ID }),
+      roles: ["Admin"],
     });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
+    expect(res).toMatchObject({ userId, tenantId: TENANT_A_ID, roles: ["Admin"] });
 
-    const res = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, tenantId: TENANT_A_ID, roles: ["Admin"] },
-      tenantAdminA(),
-    );
-    expect(res).toMatchObject({ userId: memberUserId, tenantId: TENANT_A_ID, roles: ["Admin"] });
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-    });
+    const rows = await membershipsOf(userId, TENANT_A_ID);
     expect(rows).toHaveLength(1);
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["Admin"]);
-  });
-
-  test("TenantAdmin omits payload.tenantId — updates roles in own tenant (fallback)", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "tenant-fallback-member@example.com",
-      displayName: "Tenant Fallback Member",
-      passwordHash: await hashPassword("pw-fallback-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-
-    const res = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, roles: ["Admin"] },
-      tenantAdminA(),
-    );
-    expect(res).toMatchObject({ userId: memberUserId, tenantId: TENANT_A_ID, roles: ["Admin"] });
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["Admin"]);
+    expect(rolesIn(rows)).toEqual(["Admin"]);
   });
 
   test("TenantAdmin cannot update membership of a user in another tenant", async () => {
-    const { id: otherTenantMemberId } = await seedUser(stack.db, {
-      email: "other-tenant-member@example.com",
-      displayName: "Other Tenant Member",
-      passwordHash: await hashPassword("pw-other-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: otherTenantMemberId,
-      tenantId: TENANT_B_ID,
-      roles: ["User"],
-    });
-
-    const err = await stack.http.writeErr(
-      TenantHandlers.updateMemberRoles,
-      { userId: otherTenantMemberId, tenantId: TENANT_B_ID, roles: ["Admin"] },
-      tenantAdminA(),
-    );
+    const userId = await seedMember("other-tenant-member@example.com", ["User"], TENANT_B_ID);
+    const err = await setRolesErr({ userId, tenantId: TENANT_B_ID, roles: ["Admin"] });
     expectErrorIncludes(err, "membership_not_found");
   });
 
   test("TenantAdmin cannot assign reserved/global roles", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "reserved-role-target@example.com",
-      displayName: "Reserved Role Target",
-      passwordHash: await hashPassword("pw-res-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-
+    const userId = await seedMember("reserved-role-target@example.com");
     for (const role of FORBIDDEN_ROLES) {
-      const err = await stack.http.writeErr(
-        TenantHandlers.updateMemberRoles,
-        { userId: memberUserId, tenantId: TENANT_A_ID, roles: [role] },
-        tenantAdminA(),
-      );
+      const err = await setRolesErr({ userId, tenantId: TENANT_A_ID, roles: [role] });
       expectErrorIncludes(err, "access_denied");
       expectErrorIncludes(err, "reserved_membership_role");
     }
   });
 
   test("TenantAdmin can demote a member that currently holds an app-defined role", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "editor-demote-target@example.com",
-      displayName: "Editor Demote Target",
-      passwordHash: await hashPassword("pw-ed-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-
-    const res = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, tenantId: TENANT_A_ID, roles: ["User"] },
-      tenantAdminA(),
-    );
-    expect(res).toMatchObject({ userId: memberUserId, roles: ["User"] });
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["User"]);
+    const userId = await seedMember("editor-demote-target@example.com", ["Editor"]);
+    const res = await setRoles({ userId, tenantId: TENANT_A_ID, roles: ["User"] });
+    expect(res).toMatchObject({ userId, roles: ["User"] });
+    expect(rolesIn(await membershipsOf(userId, TENANT_A_ID))).toEqual(["User"]);
   });
 
   test("TenantAdmin cannot assign unknown role (elevation guard)", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "elevation-guard-target@example.com",
-      displayName: "Elevation Guard Target",
-      passwordHash: await hashPassword("pw-elev-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-
-    const err = await stack.http.writeErr(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, tenantId: TENANT_A_ID, roles: ["SuperCustomRole"] },
-      tenantAdminA(),
-    );
+    const userId = await seedMember("elevation-guard-target@example.com");
+    const err = await setRolesErr({ userId, tenantId: TENANT_A_ID, roles: ["SuperCustomRole"] });
     expectErrorIncludes(err, "access_denied");
     expectErrorIncludes(err, "unassignable_membership_role");
   });
 
   test("Admin cannot elevate target to TenantAdmin or modify a TenantAdmin", async () => {
-    const { id: adminUserId } = await seedUser(stack.db, {
-      email: "plain-admin@example.com",
-      displayName: "Plain Admin",
-      passwordHash: await hashPassword("pw-adm-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: adminUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["Admin"],
-    });
-    const adminUser: SessionUser = { id: adminUserId, tenantId: TENANT_A_ID, roles: ["Admin"] };
-
-    const { id: regularMemberId } = await seedUser(stack.db, {
-      email: "plain-member@example.com",
-      displayName: "Plain Member",
-      passwordHash: await hashPassword("pw-mem-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: regularMemberId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
+    const adminUser = inTenantA(await seedMember("plain-admin@example.com", ["Admin"]), ["Admin"]);
+    const regularMemberId = await seedMember("plain-member@example.com");
 
     // 1. Admin tries to assign TenantAdmin to regular member -> rejected
-    const errElevate = await stack.http.writeErr(
-      TenantHandlers.updateMemberRoles,
+    const errElevate = await setRolesErr(
       { userId: regularMemberId, tenantId: TENANT_A_ID, roles: ["TenantAdmin"] },
       adminUser,
     );
     expectErrorIncludes(errElevate, "unassignable_membership_role");
 
     // 2. Admin tries to modify existing TenantAdmin -> rejected
-    const errModifyHigher = await stack.http.writeErr(
-      TenantHandlers.updateMemberRoles,
+    const errModifyHigher = await setRolesErr(
       { userId: tenantAdminAId, tenantId: TENANT_A_ID, roles: ["Admin"] },
       adminUser,
     );
@@ -934,48 +645,21 @@ describe("updateMemberRoles — TenantAdmin session-scoped path and safety gates
 
   test("refuses demoting/removing the last TenantAdmin", async () => {
     // tenantAdminA is currently the only TenantAdmin in TENANT_A_ID
-    const err = await stack.http.writeErr(
-      TenantHandlers.updateMemberRoles,
-      { userId: tenantAdminAId, tenantId: TENANT_A_ID, roles: ["User"] },
-      tenantAdminA(),
-    );
-    expectErrorIncludes(err, "last_tenant_admin");
-    expectErrorIncludes(err, "cannot demote the last tenant admin");
-
-    // Verify role remains unchanged
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
+    const err = await setRolesErr({
       userId: tenantAdminAId,
       tenantId: TENANT_A_ID,
+      roles: ["User"],
     });
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["TenantAdmin"]);
+    expectErrorIncludes(err, "last_tenant_admin");
+    expectErrorIncludes(err, "cannot demote the last tenant admin");
+    expect(rolesIn(await membershipsOf(tenantAdminAId, TENANT_A_ID))).toEqual(["TenantAdmin"]);
   });
 
   test("allows demoting a TenantAdmin when another TenantAdmin exists", async () => {
-    const { id: secondAdminId } = await seedUser(stack.db, {
-      email: "second-admin@example.com",
-      displayName: "Second Admin",
-      passwordHash: await hashPassword("pw-adm2-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: secondAdminId,
-      tenantId: TENANT_A_ID,
-      roles: ["TenantAdmin"],
-    });
-
-    // Now there are 2 TenantAdmins (tenantAdminA and secondAdminId)
-    const res = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId: secondAdminId, tenantId: TENANT_A_ID, roles: ["Admin"] },
-      tenantAdminA(),
-    );
-    expect(res).toMatchObject({ userId: secondAdminId, roles: ["Admin"] });
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: secondAdminId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["Admin"]);
+    const userId = await seedMember("second-admin@example.com", ["TenantAdmin"]);
+    const res = await setRoles({ userId, tenantId: TENANT_A_ID, roles: ["Admin"] });
+    expect(res).toMatchObject({ userId, roles: ["Admin"] });
+    expect(rolesIn(await membershipsOf(userId, TENANT_A_ID))).toEqual(["Admin"]);
   });
 
   test("refuses removing the last TenantAdmin and keeps the membership", async () => {
@@ -986,218 +670,90 @@ describe("updateMemberRoles — TenantAdmin session-scoped path and safety gates
     );
     expectErrorIncludes(err, "last_tenant_admin");
     expectErrorIncludes(err, "cannot remove the last tenant admin");
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: tenantAdminAId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(rows).toHaveLength(1);
+    expect(await membershipsOf(tenantAdminAId, TENANT_A_ID)).toHaveLength(1);
   });
 
   test("allows removing a TenantAdmin when another TenantAdmin exists", async () => {
-    const { id: secondAdminId } = await seedUser(stack.db, {
-      email: "remove-second-admin@example.com",
-      displayName: "Remove Second Admin",
-      passwordHash: await hashPassword("pw-rm-adm2-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: secondAdminId,
-      tenantId: TENANT_A_ID,
-      roles: ["TenantAdmin"],
-    });
-
-    const [membership] = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: secondAdminId,
-      tenantId: TENANT_A_ID,
-    });
+    const userId = await seedMember("remove-second-admin@example.com", ["TenantAdmin"]);
+    const [membership] = await membershipsOf(userId, TENANT_A_ID);
 
     await stack.http.writeOk(
       TenantHandlers.removeMember,
-      { userId: secondAdminId, tenantId: TENANT_A_ID },
+      { userId, tenantId: TENANT_A_ID },
       TestUsers.systemAdmin,
     );
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: secondAdminId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(rows).toHaveLength(0);
+    expect(await membershipsOf(userId, TENANT_A_ID)).toHaveLength(0);
 
     // The delete lands in the membership's own stream while the operator stays the actor.
-    const events = await selectMany<{ type: string; tenantId: string; createdBy: string }>(
-      stack.db,
-      eventsTable,
-      { aggregateId: membership?.["id"] },
-    );
+    const events = await eventsOf(membership?.["id"]);
     const deleted = events.find((event) => event.type.endsWith(".deleted"));
     expect(deleted?.tenantId).toBe(TENANT_A_ID);
     expect(deleted?.createdBy).toBe(TestUsers.systemAdmin.id);
   });
 
   test("SystemAdmin can update member roles across tenants", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "sysadmin-cross-target@example.com",
-      displayName: "SysAdmin Target",
-      passwordHash: await hashPassword("pw-sys-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_B_ID,
-      roles: ["User"],
-    });
-
-    const res = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, tenantId: TENANT_B_ID, roles: ["Admin"] },
+    const userId = await seedMember("sysadmin-cross-target@example.com", ["User"], TENANT_B_ID);
+    const res = await setRoles(
+      { userId, tenantId: TENANT_B_ID, roles: ["Admin"] },
       TestUsers.systemAdmin,
     );
-    expect(res).toMatchObject({ userId: memberUserId, tenantId: TENANT_B_ID, roles: ["Admin"] });
+    expect(res).toMatchObject({ userId, tenantId: TENANT_B_ID, roles: ["Admin"] });
 
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: memberUserId,
-      tenantId: TENANT_B_ID,
-    });
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["Admin"]);
-
-    const events = await selectMany<{ type: string; tenantId: string; createdBy: string }>(
-      stack.db,
-      eventsTable,
-      { aggregateId: rows[0]?.["id"] },
-    );
+    const rows = await membershipsOf(userId, TENANT_B_ID);
+    expect(rolesIn(rows)).toEqual(["Admin"]);
+    const events = await eventsOf(rows[0]?.["id"]);
     const updated = events.find((event) => event.type.endsWith(".updated"));
     expect(updated?.tenantId).toBe(TENANT_B_ID);
     expect(updated?.createdBy).toBe(TestUsers.systemAdmin.id);
   });
 
   test("SystemAdmin omits payload.tenantId — uses session tenant (actionForm UI shape)", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "sysadmin-session-tenant@example.com",
-      displayName: "SysAdmin Session Tenant",
-      passwordHash: await hashPassword("pw-sys-sess-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-
+    const userId = await seedMember("sysadmin-session-tenant@example.com");
     // Mirrors prod: SystemAdmin with an active tenant opens Edit roles; the
     // actionForm only posts userId+roles (no tenantId field).
-    const sysAdminInTenant: SessionUser = {
-      id: TestUsers.systemAdmin.id,
-      tenantId: TENANT_A_ID,
-      roles: ["SystemAdmin", "TenantAdmin"],
-    };
-    const res = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, roles: ["Admin"] },
-      sysAdminInTenant,
+    const res = await setRoles(
+      { userId, roles: ["Admin"] },
+      inTenantA(TestUsers.systemAdmin.id, ["SystemAdmin", "TenantAdmin"]),
     );
-    expect(res).toMatchObject({ userId: memberUserId, tenantId: TENANT_A_ID, roles: ["Admin"] });
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["Admin"]);
+    expect(res).toMatchObject({ userId, tenantId: TENANT_A_ID, roles: ["Admin"] });
+    expect(rolesIn(await membershipsOf(userId, TENANT_A_ID))).toEqual(["Admin"]);
   });
 
   test("SystemAdmin sending an explicit empty payload.tenantId is rejected, not silently falls back", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "no-tenant-target@example.com",
-      displayName: "No Tenant Target",
-      passwordHash: await hashPassword("pw-notenant-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-
-    // `payloadTenantId ?? sessionTenantId` only falls back on null/undefined —
-    // a JWT always carries a valid session tenantId (jwt.verify rejects a
-    // malformed/empty tenantId claim), so the only way to reach the
-    // `!targetTenantId` branch through the real HTTP path is an explicit
-    // empty-string payload.tenantId, which `??` does NOT treat as absent.
-    const sysAdminInTenant: SessionUser = {
-      id: TestUsers.systemAdmin.id,
-      tenantId: TENANT_A_ID,
-      roles: ["SystemAdmin"],
-    };
-    const err = await stack.http.writeErr(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, tenantId: "", roles: ["Admin"] },
-      sysAdminInTenant,
+    const userId = await seedMember("no-tenant-target@example.com");
+    // Only an explicit "" reaches the `!targetTenantId` branch over real HTTP: a JWT always
+    // carries a session tenantId, and `??` does not treat "" as absent.
+    const err = await setRolesErr(
+      { userId, tenantId: "", roles: ["Admin"] },
+      inTenantA(TestUsers.systemAdmin.id, ["SystemAdmin"]),
     );
     expectErrorIncludes(err, "validation_error");
     expectErrorIncludes(err, "tenantId");
-
-    const rows = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(JSON.parse(rows[0]?.["roles"] as string)).toEqual(["User"]);
+    expect(rolesIn(await membershipsOf(userId, TENANT_A_ID))).toEqual(["User"]);
   });
 
   test("updateMemberRoles appends audit event and invalidates active sessions for target user", async () => {
-    const { id: memberUserId } = await seedUser(stack.db, {
-      email: "session-target@example.com",
-      displayName: "Session Target",
-    });
-    await seedTenantMembership(stack.db, {
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-
+    const userId = await seedMember("session-target@example.com");
     const sessionTarget1Id = crypto.randomUUID();
     const sessionTarget2Id = crypto.randomUUID();
     const sessionAdminId = crypto.randomUUID();
-    await seedRow(stack.db, userSessionTable, {
-      id: sessionTarget1Id,
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      createdAt: Temporal.Now.instant().subtract({ minutes: 30 }),
-      expiresAt: Temporal.Now.instant().add({ hours: 2 }),
-    });
-    await seedRow(stack.db, userSessionTable, {
-      id: sessionTarget2Id,
-      userId: memberUserId,
-      tenantId: TENANT_A_ID,
-      createdAt: Temporal.Now.instant().subtract({ minutes: 10 }),
-      expiresAt: Temporal.Now.instant().add({ hours: 2 }),
-    });
-    await seedRow(stack.db, userSessionTable, {
-      id: sessionAdminId,
-      userId: tenantAdminAId,
-      tenantId: TENANT_A_ID,
-      createdAt: Temporal.Now.instant().subtract({ minutes: 5 }),
-      expiresAt: Temporal.Now.instant().add({ hours: 2 }),
-    });
+    await seedSession(userId, ago({ minutes: 30 }), { id: sessionTarget1Id });
+    await seedSession(userId, ago({ minutes: 10 }), { id: sessionTarget2Id });
+    await seedSession(tenantAdminAId, ago({ minutes: 5 }), { id: sessionAdminId });
 
-    const res = await stack.http.writeOk(
-      TenantHandlers.updateMemberRoles,
-      { userId: memberUserId, tenantId: TENANT_A_ID, roles: ["Admin"] },
-      tenantAdminA(),
-    );
-    expect(res).toMatchObject({ userId: memberUserId, tenantId: TENANT_A_ID, roles: ["Admin"] });
+    const res = await setRoles({ userId, tenantId: TENANT_A_ID, roles: ["Admin"] });
+    expect(res).toMatchObject({ userId, tenantId: TENANT_A_ID, roles: ["Admin"] });
 
-    const [s1] = await selectMany<SessionRow>(stack.db, userSessionTable, { id: sessionTarget1Id });
-    const [s2] = await selectMany<SessionRow>(stack.db, userSessionTable, { id: sessionTarget2Id });
-    expect(s1).toBeDefined();
-    expect(s2).toBeDefined();
-    expect(s1!.revokedAt).not.toBeNull();
-    expect(s2!.revokedAt).not.toBeNull();
-
-    const [sAdmin] = await selectMany<SessionRow>(stack.db, userSessionTable, {
-      id: sessionAdminId,
-    });
-    expect(sAdmin).toBeDefined();
-    expect(sAdmin!.revokedAt).toBeNull();
+    const sessionRow = async (id: string) =>
+      (await selectMany<SessionRow>(stack.db, userSessionTable, { id }))[0];
+    for (const id of [sessionTarget1Id, sessionTarget2Id]) {
+      const revoked = await sessionRow(id);
+      expect(revoked).toBeDefined();
+      expect(revoked?.revokedAt).not.toBeNull();
+    }
+    const adminSession = await sessionRow(sessionAdminId);
+    expect(adminSession).toBeDefined();
+    expect(adminSession?.revokedAt).toBeNull();
 
     // Event-store actor is createSystemUser (handler rewrites via system
     // stream), so filter by type + tenant — not the HTTP caller's user id.
@@ -1266,87 +822,48 @@ describe("invite + accept end-to-end integration against real stack", () => {
 });
 
 describe("addMember is system-context only across tenants", () => {
-  const systemAdminInA = (): SessionUser => ({
-    id: crypto.randomUUID(),
-    tenantId: TENANT_A_ID,
-    roles: ["SystemAdmin"],
-  });
+  const systemAdminInA = () => inTenantA(crypto.randomUUID(), ["SystemAdmin"]);
+  const addMember = (userId: string, tenantId: TenantId) => ({ userId, tenantId, roles: ["User"] });
 
-  test("a SystemAdmin request user cannot add themselves to a foreign tenant", async () => {
+  test.each<[string, boolean]>([
+    ["a SystemAdmin request user cannot add themselves to a foreign tenant", true],
+    ["a SystemAdmin request user cannot add another user to a foreign tenant", false],
+  ])("%s", async (_name, addsSelf) => {
     const caller = systemAdminInA();
+    const userId = addsSelf ? caller.id : tenantAdminAId;
     const err = await stack.http.writeErr(
       TenantHandlers.addMember,
-      { userId: caller.id, tenantId: TENANT_B_ID, roles: ["User"] },
+      addMember(userId, TENANT_B_ID),
       caller,
     );
     expect(err.httpStatus).toBe(403);
-    expect(
-      await selectMany(stack.db, tenantMembershipsTable, {
-        userId: caller.id,
-        tenantId: TENANT_B_ID,
-      }),
-    ).toHaveLength(0);
-  });
-
-  test("a SystemAdmin request user cannot add another user to a foreign tenant", async () => {
-    const err = await stack.http.writeErr(
-      TenantHandlers.addMember,
-      { userId: tenantAdminAId, tenantId: TENANT_B_ID, roles: ["User"] },
-      systemAdminInA(),
-    );
-    expect(err.httpStatus).toBe(403);
-    expect(
-      await selectMany(stack.db, tenantMembershipsTable, {
-        userId: tenantAdminAId,
-        tenantId: TENANT_B_ID,
-      }),
-    ).toHaveLength(0);
+    expect(await membershipsOf(userId, TENANT_B_ID)).toHaveLength(0);
   });
 
   test("a SystemAdmin request user can add a member to their own tenant", async () => {
     await stack.http.writeOk(
       TenantHandlers.addMember,
-      { userId: regularUserBId, tenantId: TENANT_A_ID, roles: ["User"] },
+      addMember(regularUserBId, TENANT_A_ID),
       systemAdminInA(),
     );
-    expect(
-      await selectMany(stack.db, tenantMembershipsTable, {
-        userId: regularUserBId,
-        tenantId: TENANT_A_ID,
-      }),
-    ).toHaveLength(1);
+    expect(await membershipsOf(regularUserBId, TENANT_A_ID)).toHaveLength(1);
   });
 
   test("the system context can add a member to any tenant", async () => {
     expectSuccess(
       await stack.dispatcher.write(
         TenantHandlers.addMember,
-        { userId: tenantAdminAId, tenantId: TENANT_B_ID, roles: ["User"] },
+        addMember(tenantAdminAId, TENANT_B_ID),
         createSystemUser(TENANT_A_ID, ["SystemAdmin"]),
       ),
     );
-    expect(
-      await selectMany(stack.db, tenantMembershipsTable, {
-        userId: tenantAdminAId,
-        tenantId: TENANT_B_ID,
-      }),
-    ).toHaveLength(1);
+    expect(await membershipsOf(tenantAdminAId, TENANT_B_ID)).toHaveLength(1);
   });
 });
 
 describe("team:list userStatus", () => {
   test("carries the member's account status and is null on a pending invitation", async () => {
-    const { id: restrictedId } = await seedUser(stack.db, {
-      email: "restricted@example.com",
-      displayName: "Restricted",
-      passwordHash: await hashPassword("pw-r-1234"),
-      emailVerified: true,
-    });
-    await seedTenantMembership(stack.db, {
-      userId: restrictedId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
+    const restrictedId = await seedMember("restricted@example.com");
     const restrictedRow = await selectMany(stack.db, userTable, { id: restrictedId });
     const userExecutor = createEventStoreExecutor(userTable, userEntity, { entityName: "user" });
     const restricted = await userExecutor.update(
@@ -1364,11 +881,7 @@ describe("team:list userStatus", () => {
       }),
     );
     expect(restricted.isSuccess).toBe(true);
-    await stack.http.writeOk(
-      AuthHandlers.inviteCreate,
-      { email: "pending-status@example.com", role: "Editor" },
-      tenantAdminA(),
-    );
+    await invite("pending-status@example.com", "Editor");
 
     const team = await stack.http.queryOk<{
       rows: readonly { userId: string | null; email: string | null; userStatus: string | null }[];

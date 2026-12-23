@@ -11,31 +11,16 @@ describe("NumericLineChart", () => {
     HTMLElement.prototype.getBoundingClientRect = originalRect;
   });
 
+  const points = (...values: readonly number[]) => values.map((y, index) => ({ x: index * 10, y }));
+
   function renderChart(): void {
     render(
       <NumericLineChart
         ariaLabel="Wealth"
         testId="wealth"
         series={[
-          {
-            key: "property",
-            label: "Property",
-            points: [
-              { x: 0, y: 100 },
-              { x: 10, y: 150 },
-              { x: 20, y: 300 },
-            ],
-          },
-          {
-            key: "etf",
-            label: "ETF",
-            dashed: true,
-            points: [
-              { x: 0, y: 100 },
-              { x: 10, y: 130 },
-              { x: 20, y: 200 },
-            ],
-          },
+          { key: "property", label: "Property", points: points(100, 150, 300) },
+          { key: "etf", label: "ETF", dashed: true, points: points(100, 130, 200) },
         ]}
         xAxis={{ ticks: 5, format: (x) => `${x} y` }}
         yAxis={{ ticks: 4 }}
@@ -71,15 +56,17 @@ describe("NumericLineChart", () => {
 });
 
 describe("SignedBarChart", () => {
+  const lossAndGain = [
+    { key: "loss", label: "Subsidy" },
+    { key: "gain", label: "Surplus" },
+  ];
+
   test("stacks negative values below and positive above the always drawn zero line", () => {
     render(
       <SignedBarChart
         ariaLabel="Cashflow"
         buckets={[{ x: 1, values: { loss: -200, gain: 300 } }]}
-        series={[
-          { key: "loss", label: "Subsidy" },
-          { key: "gain", label: "Surplus" },
-        ]}
+        series={lossAndGain}
         xAxis={{ format: (x) => `Year ${x}` }}
         yAxis={{ ticks: 5 }}
         formatValue={(value) => `${value} EUR`}
@@ -118,10 +105,7 @@ describe("SignedBarChart", () => {
       <SignedBarChart
         ariaLabel="Cashflow"
         buckets={[{ x: 2026, values: { loss: -4000, gain: 6000 } }]}
-        series={[
-          { key: "loss", label: "Subsidy" },
-          { key: "gain", label: "Surplus" },
-        ]}
+        series={lossAndGain}
         xAxis={{ format: (x) => `Year ${x}` }}
         yAxis={{ ticks: 5, format: (value) => `${value.toFixed(2)} EUR` }}
       />,
@@ -141,15 +125,28 @@ describe("SignedBarChart", () => {
 });
 
 describe("HistogramChart", () => {
+  const binsFrom = (start: number, width: number) =>
+    [10, 40, 20].map((count, index) => {
+      const binStart = start + index * width;
+      return { id: `bin-${index}`, start: binStart, end: binStart + width, count };
+    });
+  const euro = (value: number) => `${value} EUR`;
+
+  const renderWithEuroTicks = (bins: ReturnType<typeof binsFrom>) =>
+    render(
+      <HistogramChart
+        ariaLabel="Net result"
+        bins={bins}
+        xAxis={{ ticks: 4, format: euro }}
+        yAxis={{ ticks: 3 }}
+      />,
+    );
+
   test("draws a bar per bin, the breakeven line with its label and y tick labels", () => {
     render(
       <HistogramChart
         ariaLabel="Net result"
-        bins={[
-          { id: "a", start: -100, end: 0, count: 10 },
-          { id: "b", start: 0, end: 100, count: 40 },
-          { id: "c", start: 100, end: 200, count: 20 },
-        ]}
+        bins={binsFrom(-100, 100)}
         xAxis={{ ticks: 4 }}
         yAxis={{ ticks: 3, format: (value) => `${value} runs` }}
         referenceLines={[{ value: 0, label: "Breakeven" }]}
@@ -163,18 +160,7 @@ describe("HistogramChart", () => {
   });
 
   test("each x tick label sits at the left edge of the bar that starts at that value", () => {
-    render(
-      <HistogramChart
-        ariaLabel="Net result"
-        bins={[
-          { id: "a", start: -100, end: 0, count: 10 },
-          { id: "b", start: 0, end: 100, count: 40 },
-          { id: "c", start: 100, end: 200, count: 20 },
-        ]}
-        xAxis={{ ticks: 4, format: (value) => `${value} EUR` }}
-        yAxis={{ ticks: 3 }}
-      />,
-    );
+    renderWithEuroTicks(binsFrom(-100, 100));
     const viewBoxWidth = Number(
       screen.getByRole("img", { name: "Net result" }).getAttribute("viewBox")?.split(" ")[2],
     );
@@ -192,18 +178,7 @@ describe("HistogramChart", () => {
   });
 
   test("anchors the first tick to start and the last tick to end so labels stay inside the plot area", () => {
-    render(
-      <HistogramChart
-        ariaLabel="Net result"
-        bins={[
-          { id: "a", start: -100, end: 0, count: 10 },
-          { id: "b", start: 0, end: 100, count: 40 },
-          { id: "c", start: 100, end: 200, count: 20 },
-        ]}
-        xAxis={{ ticks: 4, format: (value) => `${value} EUR` }}
-        yAxis={{ ticks: 3 }}
-      />,
-    );
+    renderWithEuroTicks(binsFrom(-100, 100));
     const firstTick = screen.getByText("-100 EUR");
     const middleTick = screen.getByText("0 EUR");
     const lastTick = screen.getByText("200 EUR");
@@ -214,18 +189,7 @@ describe("HistogramChart", () => {
   });
 
   test("centers outer tick labels that do not sit on the plot edge", () => {
-    render(
-      <HistogramChart
-        ariaLabel="Net result"
-        bins={[
-          { id: "a", start: -60, end: 0, count: 10 },
-          { id: "b", start: 0, end: 60, count: 40 },
-          { id: "c", start: 60, end: 120, count: 20 },
-        ]}
-        xAxis={{ ticks: 4, format: (value) => `${value} EUR` }}
-        yAxis={{ ticks: 3 }}
-      />,
-    );
+    renderWithEuroTicks(binsFrom(-60, 60));
     const firstTick = screen.getByText("0 EUR");
     const lastTick = screen.getByText("100 EUR");
 

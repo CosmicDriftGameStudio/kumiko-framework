@@ -4,6 +4,7 @@ import type {
   ConfigCascade,
   ConfigKeyDefinition,
   ConfigKeyType,
+  ConfigValueSource,
 } from "@cosmicdrift/kumiko-framework/engine";
 import {
   access,
@@ -139,186 +140,118 @@ beforeAll(async () => {
   await seedConfigValues(seedDefs, configValuesTable, configValueEntity, stack.registry, stack.db);
 });
 
+type Level = ConfigCascade["levels"][number];
+
+function keyDefOf(key: string): ConfigKeyDefinition<ConfigKeyType> {
+  const keyDef = stack.registry.getConfigKey(key);
+  expect(keyDef).toBeDefined();
+  return keyDef!;
+}
+
+function cascadeOf(key: string, using: ConfigResolver = resolver) {
+  return using.getCascade(key, keyDefOf(key), tenantAdmin.tenantId, tenantAdmin.id, stack.db);
+}
+
+function batchOf(keys: string[]) {
+  const keyDefs = new Map(keys.map((key) => [key, keyDefOf(key)]));
+  return resolver.getCascadeBatch(keys, keyDefs, tenantAdmin.tenantId, tenantAdmin.id, stack.db);
+}
+
+function levelOf(cascade: ConfigCascade | undefined, source: Level["source"]) {
+  return cascade?.levels.find((l) => l.source === source);
+}
+
+function activeLevels(cascade: ConfigCascade) {
+  return cascade.levels.filter((l) => l.isActive);
+}
+
+function setValue(key: string, value: string | number, scope?: "tenant" | "user") {
+  return stack.http.writeOk(
+    ConfigHandlers.set,
+    { key, value, ...(scope !== undefined && { scope }) },
+    tenantAdmin,
+  );
+}
+
+function resetTenantValue(key: string) {
+  return stack.http.writeOk(ConfigHandlers.reset, { key, scope: "tenant" }, tenantAdmin);
+}
+
+function queryCascade(payload: { keys?: string[] }, user: ReturnType<typeof createTestUser>) {
+  return stack.http.queryOk<Record<string, ConfigCascade>>(ConfigQueries.cascade, payload, user);
+}
+
 describe("getCascade", () => {
   test("tenant-scope key with system-row (from seed) + default", async () => {
-    const keyDef = stack.registry.getConfigKey(TENANT_KEY);
-    expect(keyDef).toBeDefined();
-
-    const cascade = await resolver.getCascade(
-      TENANT_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
+    const cascade = await cascadeOf(TENANT_KEY);
 
     expect(cascade.levels.length).toBeGreaterThanOrEqual(4);
     // Seed creates a system-row (tenantId = SYSTEM_TENANT_ID)
-    const systemLevel = cascade.levels.find((l) => l.source === "system-row");
-    expect(systemLevel).toBeDefined();
-    expect(systemLevel?.hasValue).toBe(true);
-    expect(systemLevel?.value).toBe("SEED_TENANT");
-
-    // No tenant-row for this tenant
-    const tenantLevel = cascade.levels.find((l) => l.source === "tenant-row");
-    expect(tenantLevel).toBeDefined();
-    expect(tenantLevel?.hasValue).toBe(false);
-
-    const defaultLevel = cascade.levels.find((l) => l.source === "default");
-    expect(defaultLevel).toBeDefined();
-
-    const activeLevels = cascade.levels.filter((l) => l.isActive);
-    expect(activeLevels.length).toBe(1);
-    expect(activeLevels[0]?.source).toBe("system-row");
+    expect(levelOf(cascade, "system-row")).toMatchObject({ hasValue: true, value: "SEED_TENANT" });
+    expect(levelOf(cascade, "tenant-row")).toMatchObject({ hasValue: false });
+    expect(levelOf(cascade, "default")).toBeDefined();
+    expect(activeLevels(cascade).map((l) => l.source)).toEqual(["system-row"]);
   });
 
   test("tenant-scope key without tenant-row — default active", async () => {
-    const keyDef = stack.registry.getConfigKey(NUMBER_KEY);
-    expect(keyDef).toBeDefined();
-
-    const cascade = await resolver.getCascade(
-      NUMBER_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
+    const cascade = await cascadeOf(NUMBER_KEY);
 
     expect(cascade.levels.length).toBeGreaterThanOrEqual(4);
-
-    const tenantLevel = cascade.levels.find((l) => l.source === "tenant-row");
-    expect(tenantLevel).toBeDefined();
-    expect(tenantLevel?.hasValue).toBe(false);
-
-    const systemLevel = cascade.levels.find((l) => l.source === "system-row");
-    expect(systemLevel).toBeDefined();
-    expect(systemLevel?.hasValue).toBe(false);
-
-    const activeLevels = cascade.levels.filter((l) => l.isActive);
-    expect(activeLevels.length).toBe(1);
-    expect(activeLevels[0]?.source).toBe("default");
-    expect(activeLevels[0]?.value).toBe(0);
+    expect(levelOf(cascade, "tenant-row")).toMatchObject({ hasValue: false });
+    expect(levelOf(cascade, "system-row")).toMatchObject({ hasValue: false });
+    expect(activeLevels(cascade)).toEqual([
+      expect.objectContaining({ source: "default", value: 0 }),
+    ]);
   });
 
   test("tenant-scope key with default only (no rows)", async () => {
-    const keyDef = stack.registry.getConfigKey(BOOLEAN_KEY);
-    expect(keyDef).toBeDefined();
-
-    const cascade = await resolver.getCascade(
-      BOOLEAN_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-
-    const activeLevels = cascade.levels.filter((l) => l.isActive);
-    expect(activeLevels.length).toBe(1);
-    expect(activeLevels[0]?.source).toBe("default");
-    expect(activeLevels[0]?.value).toBe(false);
+    const cascade = await cascadeOf(BOOLEAN_KEY);
+    expect(activeLevels(cascade)).toEqual([
+      expect.objectContaining({ source: "default", value: false }),
+    ]);
   });
 
   test("user-scope key with user + tenant-row", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: USER_KEY, value: "TENANT_VAL", scope: "tenant" },
-      tenantAdmin,
-    );
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: USER_KEY, value: "USER_VAL", scope: "user" },
-      tenantAdmin,
-    );
+    await setValue(USER_KEY, "TENANT_VAL", "tenant");
+    await setValue(USER_KEY, "USER_VAL", "user");
 
-    const keyDef = stack.registry.getConfigKey(USER_KEY);
-    expect(keyDef).toBeDefined();
+    const cascade = await cascadeOf(USER_KEY);
 
-    const cascade = await resolver.getCascade(
-      USER_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-
-    const userLevel = cascade.levels.find((l) => l.source === "user-row");
-    expect(userLevel).toBeDefined();
-    expect(userLevel?.value).toBe("USER_VAL");
-    expect(userLevel?.isActive).toBe(true);
-
-    const tenantLevel = cascade.levels.find((l) => l.source === "tenant-row");
-    expect(tenantLevel).toBeDefined();
-    expect(tenantLevel?.value).toBe("TENANT_VAL");
-    expect(tenantLevel?.isActive).toBe(false);
+    expect(levelOf(cascade, "user-row")).toMatchObject({ value: "USER_VAL", isActive: true });
+    expect(levelOf(cascade, "tenant-row")).toMatchObject({ value: "TENANT_VAL", isActive: false });
   });
 
   test("user-scope key falls through to system-row when no user/tenant row exists", async () => {
     // No user-row, no tenant-row for this key — only a seeded system-row.
     // Before the user-cascade gained a SYSTEM_TENANT_ID rung, this resolved
     // straight to the static default, skipping the operator-set system value.
-    const keyDef = stack.registry.getConfigKey(USER_INHERIT_KEY);
-    expect(keyDef).toBeDefined();
+    const cascade = await cascadeOf(USER_INHERIT_KEY);
 
-    const cascade = await resolver.getCascade(
-      USER_INHERIT_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-
-    const userLevel = cascade.levels.find((l) => l.source === "user-row");
-    expect(userLevel?.hasValue).toBe(false);
-    const tenantLevel = cascade.levels.find((l) => l.source === "tenant-row");
-    expect(tenantLevel?.hasValue).toBe(false);
-
-    const systemLevel = cascade.levels.find((l) => l.source === "system-row");
-    expect(systemLevel).toBeDefined();
-    expect(systemLevel?.hasValue).toBe(true);
-    expect(systemLevel?.value).toBe("SEED_SYSTEM_FOR_USER");
-    expect(systemLevel?.isActive).toBe(true);
-
-    expect(cascade.value).toBe("SEED_SYSTEM_FOR_USER");
-    expect(cascade.source).toBe("system-row");
+    expect(levelOf(cascade, "user-row")).toMatchObject({ hasValue: false });
+    expect(levelOf(cascade, "tenant-row")).toMatchObject({ hasValue: false });
+    expect(levelOf(cascade, "system-row")).toMatchObject({
+      hasValue: true,
+      value: "SEED_SYSTEM_FOR_USER",
+      isActive: true,
+    });
+    expect(cascade).toMatchObject({ value: "SEED_SYSTEM_FOR_USER", source: "system-row" });
   });
 
   test("system-scope key with system-row + default", async () => {
-    const keyDef = stack.registry.getConfigKey(SYSTEM_KEY);
-    expect(keyDef).toBeDefined();
-
-    const cascade = await resolver.getCascade(
-      SYSTEM_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
+    const cascade = await cascadeOf(SYSTEM_KEY);
 
     expect(cascade.levels.length).toBeGreaterThanOrEqual(3);
-    const systemLevel = cascade.levels.find((l) => l.source === "system-row");
-    expect(systemLevel).toBeDefined();
-    expect(systemLevel?.hasValue).toBe(true);
-    expect(systemLevel?.value).toBe("SEED_SYSTEM");
-    expect(systemLevel?.isActive).toBe(true);
+    expect(levelOf(cascade, "system-row")).toMatchObject({
+      hasValue: true,
+      value: "SEED_SYSTEM",
+      isActive: true,
+    });
   });
 });
 
 describe("getCascadeBatch", () => {
   test("batch returns cascades for multiple keys", async () => {
-    const keys = [TENANT_KEY, NUMBER_KEY, BOOLEAN_KEY];
-    const keyDefs = new Map<string, ConfigKeyDefinition<ConfigKeyType>>();
-    for (const k of keys) {
-      const keyDef = stack.registry.getConfigKey(k);
-      if (keyDef) keyDefs.set(k, keyDef);
-    }
-
-    const cascades = await resolver.getCascadeBatch(
-      keys,
-      keyDefs,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
+    const cascades = await batchOf([TENANT_KEY, NUMBER_KEY, BOOLEAN_KEY]);
 
     expect(cascades.size).toBe(3);
     for (const [, cascade] of cascades) {
@@ -327,14 +260,7 @@ describe("getCascadeBatch", () => {
   });
 
   test("empty keys returns empty map", async () => {
-    const cascades = await resolver.getCascadeBatch(
-      [],
-      new Map(),
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-    expect(cascades.size).toBe(0);
+    expect((await batchOf([])).size).toBe(0);
   });
 
   test("user-scope key resolves its system-row via the batch preload", async () => {
@@ -342,79 +268,45 @@ describe("getCascadeBatch", () => {
     // gate) and matches them per (tenantId, userId) in buildCascade. This
     // pins that a user-scope key's system-row is preloaded AND surfaced —
     // the single-key path proves the lookup, this proves the preload feeds it.
-    const keyDef = stack.registry.getConfigKey(USER_INHERIT_KEY);
-    expect(keyDef).toBeDefined();
-    const keyDefs = new Map<string, ConfigKeyDefinition<ConfigKeyType>>([
-      [USER_INHERIT_KEY, keyDef!],
-    ]);
+    const cascade = (await batchOf([USER_INHERIT_KEY])).get(USER_INHERIT_KEY);
 
-    const cascades = await resolver.getCascadeBatch(
-      [USER_INHERIT_KEY],
-      keyDefs,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-
-    const cascade = cascades.get(USER_INHERIT_KEY);
     expect(cascade).toBeDefined();
-    const systemLevel = cascade?.levels.find((l) => l.source === "system-row");
-    expect(systemLevel?.hasValue).toBe(true);
-    expect(systemLevel?.value).toBe("SEED_SYSTEM_FOR_USER");
-    expect(systemLevel?.isActive).toBe(true);
-    expect(cascade?.value).toBe("SEED_SYSTEM_FOR_USER");
-    expect(cascade?.source).toBe("system-row");
+    expect(levelOf(cascade, "system-row")).toMatchObject({
+      hasValue: true,
+      value: "SEED_SYSTEM_FOR_USER",
+      isActive: true,
+    });
+    expect(cascade).toMatchObject({ value: "SEED_SYSTEM_FOR_USER", source: "system-row" });
   });
 });
 
 describe("cascade levels — non-DB sources", () => {
   test("computed key shows as active computed level when no row exists", async () => {
-    const keyDef = stack.registry.getConfigKey(COMPUTED_KEY);
-    expect(keyDef).toBeDefined();
+    const cascade = await cascadeOf(COMPUTED_KEY);
 
-    const cascade = await resolver.getCascade(
-      COMPUTED_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-
-    const computedLevel = cascade.levels.find((l) => l.source === "computed");
-    expect(computedLevel).toBeDefined();
-    expect(computedLevel?.hasValue).toBe(true);
-    expect(computedLevel?.value).toBe(42);
-    expect(computedLevel?.isActive).toBe(true);
-    expect(cascade.value).toBe(42);
-    expect(cascade.source).toBe("computed");
+    expect(levelOf(cascade, "computed")).toMatchObject({
+      hasValue: true,
+      value: 42,
+      isActive: true,
+    });
+    expect(cascade).toMatchObject({ value: 42, source: "computed" });
   });
 
   test("app-override appears above computed/default when set in resolver options", async () => {
-    // Build a one-off resolver with appOverrides to verify the cascade
-    // surfaces the override-level — main `resolver` is plain and would
-    // skip this path.
+    // The main `resolver` has no appOverrides and would skip this path.
     const overrideResolver = createConfigResolver({
       appOverrides: new Map<string, string | number | boolean>([[BOOLEAN_KEY, true]]),
     });
-    const keyDef = stack.registry.getConfigKey(BOOLEAN_KEY);
-    expect(keyDef).toBeDefined();
 
-    const cascade = await overrideResolver.getCascade(
-      BOOLEAN_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
+    const cascade = await cascadeOf(BOOLEAN_KEY, overrideResolver);
 
-    const overrideLevel = cascade.levels.find((l) => l.source === "app-override");
-    expect(overrideLevel).toBeDefined();
-    expect(overrideLevel?.hasValue).toBe(true);
-    expect(overrideLevel?.value).toBe(true);
-    expect(overrideLevel?.isActive).toBe(true);
+    expect(levelOf(cascade, "app-override")).toMatchObject({
+      hasValue: true,
+      value: true,
+      isActive: true,
+    });
     // System-row stays empty; tenant-row also empty → override wins.
-    expect(cascade.value).toBe(true);
-    expect(cascade.source).toBe("app-override");
+    expect(cascade).toMatchObject({ value: true, source: "app-override" });
   });
 
   test("end-to-end: env-declared key bridges through the real registry to the resolver", async () => {
@@ -425,71 +317,42 @@ describe("cascade levels — non-DB sources", () => {
     // A mismatch in key-qualification across registry/bridge/resolver would
     // leave the per-layer stub/registry tests green and only break on the
     // first real consumer. This pins the seam at a real qualified string.
-    const keyDef = stack.registry.getConfigKey(ENV_KEY);
-    expect(keyDef).toBeDefined();
-    expect(keyDef?.env).toBe("CASCADE_ENV_VALUE");
+    const keyDef = keyDefOf(ENV_KEY);
+    expect(keyDef.env).toBe("CASCADE_ENV_VALUE");
 
-    const overrides = buildEnvConfigOverrides(stack.registry, {
-      CASCADE_ENV_VALUE: "from-env",
-    });
+    const overrides = buildEnvConfigOverrides(stack.registry, { CASCADE_ENV_VALUE: "from-env" });
     expect(overrides.get(ENV_KEY)).toBe("from-env");
 
     const envResolver = createConfigResolver({ appOverrides: overrides });
     const result = await envResolver.getWithSource(
       ENV_KEY,
-      keyDef!,
+      keyDef,
       tenantAdmin.tenantId,
       tenantAdmin.id,
       stack.db,
     );
 
-    // No stored rows for this key → the env-bridged override wins over the
-    // declared default ("DEFAULT_ENV").
-    expect(result.source).toBe("app-override");
-    expect(result.value).toBe("from-env");
+    // No stored rows → the env-bridged override wins over the declared "DEFAULT_ENV".
+    expect(result).toMatchObject({ source: "app-override", value: "from-env" });
   });
 });
 
 describe("getWithSource", () => {
-  async function resolveWithSource(key: string, userId: string = tenantAdmin.id) {
-    const keyDef = stack.registry.getConfigKey(key);
-    expect(keyDef).toBeDefined();
-    return resolver.getWithSource(key, keyDef!, tenantAdmin.tenantId, userId, stack.db);
+  function resolveWithSource(key: string, userId: string = tenantAdmin.id) {
+    return resolver.getWithSource(key, keyDefOf(key), tenantAdmin.tenantId, userId, stack.db);
   }
 
   test("seeded system-row matches getCascade", async () => {
-    const keyDef = stack.registry.getConfigKey(TENANT_KEY);
-    const cascade = await resolver.getCascade(
-      TENANT_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
+    const cascade = await cascadeOf(TENANT_KEY);
     const result = await resolveWithSource(TENANT_KEY);
     expect(result).toEqual({ value: "SEED_TENANT", source: "system-row" });
     expect(result.value).toBe(cascade.value);
     expect(result.source).toBe(cascade.source);
   });
 
-  test("user-scope key falls through to the system-row", async () => {
-    expect(await resolveWithSource(USER_INHERIT_KEY)).toEqual({
-      value: "SEED_SYSTEM_FOR_USER",
-      source: "system-row",
-    });
-  });
-
   test("user-row beats tenant-row; another user sees the tenant-row", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: USER_KEY, value: "TENANT_VAL", scope: "tenant" },
-      tenantAdmin,
-    );
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: USER_KEY, value: "USER_VAL", scope: "user" },
-      tenantAdmin,
-    );
+    await setValue(USER_KEY, "TENANT_VAL", "tenant");
+    await setValue(USER_KEY, "USER_VAL", "user");
 
     expect(await resolveWithSource(USER_KEY)).toEqual({ value: "USER_VAL", source: "user-row" });
     expect(await resolveWithSource(USER_KEY, createTestUser({ id: 77 }).id)).toEqual({
@@ -498,12 +361,17 @@ describe("getWithSource", () => {
     });
   });
 
-  test("no row falls back to the default", async () => {
-    expect(await resolveWithSource(NUMBER_KEY)).toEqual({ value: 0, source: "default" });
-  });
-
-  test("no row falls back to computed", async () => {
-    expect(await resolveWithSource(COMPUTED_KEY)).toEqual({ value: 42, source: "computed" });
+  test.each<[string, string, string | number, ConfigValueSource]>([
+    [
+      "user-scope key falls through to the system-row",
+      USER_INHERIT_KEY,
+      "SEED_SYSTEM_FOR_USER",
+      "system-row",
+    ],
+    ["no row falls back to the default", NUMBER_KEY, 0, "default"],
+    ["no row falls back to computed", COMPUTED_KEY, 42, "computed"],
+  ])("%s", async (_, key, value, source) => {
+    expect(await resolveWithSource(key)).toEqual({ value, source });
   });
 
   test("a stored row wins without running computed", async () => {
@@ -517,45 +385,15 @@ describe("getWithSource", () => {
 });
 
 describe("reset cycle regression", () => {
-  // Pins the executor-create-with-fresh-id contract: hard-delete +
-  // re-set must hit a NEW aggregate stream, never version_conflict
-  // against the deleted one. If someone ever flips configValueEntity
-  // to deterministic IDs without adjusting set.write.ts, this test
-  // will catch the regression.
+  // Pins the executor-create-with-fresh-id contract: hard-delete + re-set must hit a NEW
+  // aggregate stream. Deterministic IDs in configValueEntity without adjusting
+  // set.write.ts would version_conflict here.
   test("set → reset → set succeeds (no version_conflict)", async () => {
-    const RESET_KEY = NUMBER_KEY;
+    await setValue(NUMBER_KEY, 11, "tenant");
+    await resetTenantValue(NUMBER_KEY);
+    await setValue(NUMBER_KEY, 22, "tenant");
 
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: RESET_KEY, value: 11, scope: "tenant" },
-      tenantAdmin,
-    );
-
-    await stack.http.writeOk(
-      ConfigHandlers.reset,
-      { key: RESET_KEY, scope: "tenant" },
-      tenantAdmin,
-    );
-
-    // Second set after reset — would version_conflict if the executor
-    // re-used the deleted stream's aggregateId.
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: RESET_KEY, value: 22, scope: "tenant" },
-      tenantAdmin,
-    );
-
-    const keyDef = stack.registry.getConfigKey(RESET_KEY);
-    expect(keyDef).toBeDefined();
-    const cascade = await resolver.getCascade(
-      RESET_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-    expect(cascade.value).toBe(22);
-    expect(cascade.source).toBe("tenant-row");
+    expect(await cascadeOf(NUMBER_KEY)).toMatchObject({ value: 22, source: "tenant-row" });
   });
 });
 
@@ -563,77 +401,42 @@ describe("clearing a query-backed select key", () => {
   // The settings form sends config:write:reset (not set "") for a cleared
   // optionsQuery select; set "" would pin an empty override.
   test("reset removes the tenant override so the cascade falls back to the default", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: QUERY_SELECT_KEY, value: "picked", scope: "tenant" },
-      tenantAdmin,
-    );
-    const keyDef = stack.registry.getConfigKey(QUERY_SELECT_KEY);
-    expect(keyDef).toBeDefined();
-    const overridden = await resolver.getCascade(
-      QUERY_SELECT_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-    expect(overridden.value).toBe("picked");
-    expect(overridden.source).toBe("tenant-row");
+    await setValue(QUERY_SELECT_KEY, "picked", "tenant");
+    expect(await cascadeOf(QUERY_SELECT_KEY)).toMatchObject({
+      value: "picked",
+      source: "tenant-row",
+    });
 
-    await stack.http.writeOk(
-      ConfigHandlers.reset,
-      { key: QUERY_SELECT_KEY, scope: "tenant" },
-      tenantAdmin,
-    );
+    await resetTenantValue(QUERY_SELECT_KEY);
 
-    const cleared = await resolver.getCascade(
-      QUERY_SELECT_KEY,
-      keyDef!,
-      tenantAdmin.tenantId,
-      tenantAdmin.id,
-      stack.db,
-    );
-    expect(cleared.value).toBe("DEFAULT_SELECT");
-    expect(cleared.source).toBe("default");
+    expect(await cascadeOf(QUERY_SELECT_KEY)).toMatchObject({
+      value: "DEFAULT_SELECT",
+      source: "default",
+    });
   });
 });
 
 describe("config:query:cascade handler", () => {
   test("systemAdmin sees all keys including SystemAdmin-restricted ones", async () => {
-    const data = await stack.http.queryOk<Record<string, ConfigCascade>>(
-      ConfigQueries.cascade,
-      {},
-      TestUsers.systemAdmin,
-    );
+    const data = await queryCascade({}, TestUsers.systemAdmin);
 
-    expect(data[TENANT_KEY]).toBeDefined();
-    expect(data[NUMBER_KEY]).toBeDefined();
-    expect(data[BOOLEAN_KEY]).toBeDefined();
-    expect(data[SYSTEM_KEY]).toBeDefined();
-
+    for (const key of [TENANT_KEY, NUMBER_KEY, BOOLEAN_KEY, SYSTEM_KEY]) {
+      expect(data[key]).toBeDefined();
+    }
     for (const cascade of Object.values(data)) {
-      expect(cascade.levels).toBeDefined();
       expect(Array.isArray(cascade.levels)).toBe(true);
     }
   });
 
   test("filters to specific keys when keys param is set", async () => {
-    const data = await stack.http.queryOk<Record<string, ConfigCascade>>(
-      ConfigQueries.cascade,
-      { keys: [TENANT_KEY] },
-      tenantAdmin,
-    );
+    const data = await queryCascade({ keys: [TENANT_KEY] }, tenantAdmin);
 
-    expect(Object.keys(data).length).toBe(1);
+    expect(Object.keys(data)).toEqual([TENANT_KEY]);
     expect(data[TENANT_KEY]).toBeDefined();
   });
 
   test("user without read access does not see SystemAdmin-restricted key", async () => {
-    const data = await stack.http.queryOk<Record<string, ConfigCascade>>(
-      ConfigQueries.cascade,
-      {},
-      createTestUser({ id: 99, roles: ["User"] }),
-    );
+    const data = await queryCascade({}, createTestUser({ id: 99, roles: ["User"] }));
 
     expect(data[SYSTEM_KEY]).toBeUndefined();
     // But keys with `read: access.all` stay visible to plain users.
@@ -641,36 +444,20 @@ describe("config:query:cascade handler", () => {
   });
 });
 
-// getAll is public ConfigResolver surface (packages/types/src/config.ts)
-// for app authors that need every config key for a scope at once (bulk
-// export/backup tooling, admin dashboards) — NOT wired to any handler in
-// this repo. `resolver.getAll(...)` is the ONLY call site in the whole
-// codebase; there is no handler
-// to route this through, so calling it directly isn't the
-// handfed-context/createTestDispatcher anti-pattern the "real HTTP calls"
-// rule targets — that rule is about bypassing a REAL handler's dispatch
-// path, and none exists here to bypass. This deliberately stays in the
-// .integration.test.ts file rather than a standalone .test.ts because it
-// shares the cascadeFeature/seed fixture above (duplicating that ~100-line
-// setup just to rename the file would cost more than it buys).
+// getAll is public ConfigResolver surface for app authors (bulk export, dashboards) and no
+// handler in this repo calls it, so calling it directly bypasses no dispatch path. It stays
+// here because it shares the cascadeFeature/seed fixture above.
 describe("getAll", () => {
   test("getAll picks the most specific row (user > tenant > system)", async () => {
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: TENANT_KEY, value: "TENANT_BULK" },
-      tenantAdmin,
-    );
-    await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: USER_KEY, value: "USER_BULK" },
-      tenantAdmin,
-    );
+    await setValue(TENANT_KEY, "TENANT_BULK");
+    await setValue(USER_KEY, "USER_BULK");
 
     const all = await resolver.getAll(tenantAdmin.tenantId, tenantAdmin.id, stack.db);
     // getAll returns raw stored strings (JSON-serialized); deserialize for asserts.
-    expect(JSON.parse(all.get(TENANT_KEY)?.value ?? "null")).toBe("TENANT_BULK");
-    expect(JSON.parse(all.get(USER_KEY)?.value ?? "null")).toBe("USER_BULK");
+    const storedValue = (key: string) => JSON.parse(all.get(key)?.value ?? "null");
+    expect(storedValue(TENANT_KEY)).toBe("TENANT_BULK");
+    expect(storedValue(USER_KEY)).toBe("USER_BULK");
     // System seed still present for keys without a more-specific row.
-    expect(JSON.parse(all.get(SYSTEM_KEY)?.value ?? "null")).toBe("SEED_SYSTEM");
+    expect(storedValue(SYSTEM_KEY)).toBe("SEED_SYSTEM");
   });
 });

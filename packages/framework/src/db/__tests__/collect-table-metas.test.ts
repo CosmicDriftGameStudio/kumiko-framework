@@ -17,6 +17,22 @@ function exampleEntity(tableName = "read_units") {
   });
 }
 
+function textFieldEntity(name: string, tableName: string, fieldNames: readonly string[]) {
+  const field = { required: true, personal: false, reason: "test_fixture" } as const;
+  return createEntity({
+    name,
+    table: tableName,
+    fields: Object.fromEntries(fieldNames.map((f) => [f, createTextField(field)])),
+  });
+}
+
+function idStore(tableName: string, pgType: "uuid" | "serial" = "uuid") {
+  return defineUnmanagedTable({
+    tableName,
+    columns: [{ name: "id", pgType, notNull: true, primaryKey: true }],
+  });
+}
+
 const counterTable = table("read_unit_counters", {
   id: uuid("id").primaryKey(),
   count: integer("count").notNull().default(0),
@@ -42,20 +58,8 @@ describe("collectTableMetas", () => {
       });
       // side-effect-only MSP — no table, must be skipped without throwing
       r.multiStreamProjection({ name: "unit-notify", apply: { "unit.created": async () => {} } });
-      r.storeTable(
-        defineUnmanagedTable({
-          tableName: "unit_cache",
-          columns: [{ name: "id", pgType: "uuid", notNull: true, primaryKey: true }],
-        }),
-        { reason: "test fixture" },
-      );
-      r.storeTable(
-        defineUnmanagedTable({
-          tableName: "store_unit_log",
-          columns: [{ name: "id", pgType: "serial", notNull: true, primaryKey: true }],
-        }),
-        { reason: "test fixture" },
-      );
+      r.storeTable(idStore("unit_cache"), { reason: "test fixture" });
+      r.storeTable(idStore("store_unit_log", "serial"), { reason: "test fixture" });
     });
 
     const names = collectTableMetas([feature]).map((m) => m.tableName);
@@ -84,30 +88,27 @@ describe("collectTableMetas", () => {
   });
 
   test("throws when two table-bearing registrations declare the same table with diverging columns", () => {
-    const a = defineFeature("feat-a", (r) => {
-      r.entity(exampleEntity());
-      r.projection({
-        name: "conflict-a",
-        source: "unit",
-        table: table("read_conflict", {
-          id: uuid("id").primaryKey(),
-          count: integer("count").notNull(),
-        }) as unknown as SchemaTable,
-        apply: {},
+    const conflicting = (
+      featureName: string,
+      entity: ReturnType<typeof exampleEntity>,
+      column: ReturnType<typeof integer> | ReturnType<typeof text>,
+      columnName: string,
+    ) =>
+      defineFeature(featureName, (r) => {
+        r.entity(entity);
+        r.projection({
+          name: `conflict-${featureName}`,
+          source: entity.name,
+          table: table("read_conflict", {
+            id: uuid("id").primaryKey(),
+            [columnName]: column.notNull(),
+          }) as unknown as SchemaTable,
+          apply: {},
+        });
       });
-    });
-    const b = defineFeature("feat-b", (r) => {
-      r.entity({ ...exampleEntity("read_things"), name: "thing" });
-      r.projection({
-        name: "conflict-b",
-        source: "thing",
-        table: table("read_conflict", {
-          id: uuid("id").primaryKey(),
-          label: text("label").notNull(),
-        }) as unknown as SchemaTable,
-        apply: {},
-      });
-    });
+    const a = conflicting("feat-a", exampleEntity(), integer("count"), "count");
+    const thing = { ...exampleEntity("read_things"), name: "thing" };
+    const b = conflicting("feat-b", thing, text("label"), "label");
 
     expect(() => collectTableMetas([a, b])).toThrow(/read_conflict.*diverging/);
   });
@@ -140,30 +141,22 @@ describe("collectTableMetas — r.entity backing table", () => {
     (t) => [uniqueIndex("read_widgets_name_unique").on(t.name)],
   ) as unknown as SchemaTable;
 
-  function widgetEntity() {
-    return createEntity({
-      name: "widget",
-      table: "read_widgets",
-      fields: {
-        name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-      },
-    });
-  }
-
-  test("ride-along column + index from the backing table reach the generated meta", () => {
+  const widgetEntity = () => textFieldEntity("widget", "read_widgets", ["name"]);
+  const richWidgetMeta = () => {
     const feature = defineFeature("test", (r) => {
       r.entity({ ...widgetEntity(), backingTable: richWidgetTable });
     });
-    const meta = collectTableMetas([feature]).find((m) => m.tableName === "read_widgets");
+    return collectTableMetas([feature]).find((m) => m.tableName === "read_widgets");
+  };
+
+  test("ride-along column + index from the backing table reach the generated meta", () => {
+    const meta = richWidgetMeta();
     expect(meta?.columns.map((c) => c.name)).toContain("tag");
     expect(meta?.indexes.map((i) => i.name)).toContain("read_widgets_name_unique");
   });
 
   test("generate draws from the backing table itself — one source", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity({ ...widgetEntity(), backingTable: richWidgetTable });
-    });
-    const meta = collectTableMetas([feature]).find((m) => m.tableName === "read_widgets");
+    const meta = richWidgetMeta();
     // Identical to the table the test-stack push + executor use → they cannot drift.
     const backingMeta = asEntityTableMeta(richWidgetTable);
     if (!backingMeta) throw new Error("backing meta missing");
@@ -171,21 +164,8 @@ describe("collectTableMetas — r.entity backing table", () => {
   });
 
   test("throws when the backing table is missing a field's column (superset violated)", () => {
-    const thin = createEntity({
-      name: "widget",
-      table: "read_widgets",
-      fields: {
-        name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-      },
-    });
-    const rich = createEntity({
-      name: "widget",
-      table: "read_widgets",
-      fields: {
-        name: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-        extra: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-      },
-    });
+    const thin = widgetEntity();
+    const rich = textFieldEntity("widget", "read_widgets", ["name", "extra"]);
     // Backing table built from the THIN entity lacks the `extra` column.
     const backing = buildEntityTable(thin) as unknown as SchemaTable;
     const feature = defineFeature("test", (r) => {
@@ -195,16 +175,11 @@ describe("collectTableMetas — r.entity backing table", () => {
   });
 
   test("throws naming both origins when two features register the same storeTable name", () => {
-    const sharedTable = () =>
-      defineUnmanagedTable({
-        tableName: "shared_cache",
-        columns: [{ name: "id", pgType: "uuid", notNull: true, primaryKey: true }],
-      });
     const featureA = defineFeature("alpha", (r) => {
-      r.storeTable(sharedTable(), { reason: "test fixture" });
+      r.storeTable(idStore("shared_cache"), { reason: "test fixture" });
     });
     const featureB = defineFeature("beta", (r) => {
-      r.storeTable(sharedTable(), { reason: "test fixture" });
+      r.storeTable(idStore("shared_cache"), { reason: "test fixture" });
     });
 
     expect(() => collectTableMetas([featureA, featureB])).toThrow(
@@ -259,13 +234,7 @@ describe("collectTableMetas — entity event version", () => {
     const feature = defineFeature("versions", (r) => {
       r.entity(versioned);
       r.entity({ ...exampleEntity("read_plain"), name: "plain" });
-      r.storeTable(
-        defineUnmanagedTable({
-          tableName: "version_cache",
-          columns: [{ name: "id", pgType: "uuid", notNull: true, primaryKey: true }],
-        }),
-        { reason: "test fixture" },
-      );
+      r.storeTable(idStore("version_cache"), { reason: "test fixture" });
     });
 
     const metas = collectTableMetas([feature]);

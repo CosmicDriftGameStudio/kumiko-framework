@@ -51,37 +51,88 @@ const confirmBody = {
   user: { id: "u1", tenantId: "t1", roles: [] },
 };
 
-beforeEach(() => {
-  globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+// Fetch double of the two preauth endpoints; `confirm` is what preauth-confirm answers.
+function stubFetch(confirm: unknown = confirmBody) {
+  const fetchMock = mock(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("preauth-enable-start")) return jsonResponse(startBody);
-    if (url.includes("preauth-confirm")) return jsonResponse(confirmBody);
+    if (url.includes("preauth-confirm")) return jsonResponse(confirm);
     return jsonResponse({ isSuccess: false, error: "unexpected_url" }, 500);
-  }) as unknown as typeof fetch;
+  });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+function stubReply(body: unknown) {
+  const fetchMock = mock(async () => jsonResponse(body));
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+beforeEach(() => {
+  stubFetch();
 });
+
+function renderScreen(
+  handlers: { readonly onSuccess?: () => void; readonly onCancel?: () => void } = {},
+): void {
+  render(
+    <Wrapper>
+      <MfaSetupPreauthScreen
+        preauthSetupToken="preauth-1"
+        accountLabel="user@example.com"
+        {...handlers}
+      />
+    </Wrapper>,
+  );
+}
+
+async function clickStart(): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+}
+
+async function startSetup(): Promise<void> {
+  await clickStart();
+  await waitFor(() => {
+    screen.getByText("ABCD1234");
+  });
+}
+
+const codeInput = () => screen.getByLabelText(/^Code from your authenticator app/);
+const queryCodeInput = () => screen.queryByLabelText(/^Code from your authenticator app/);
+
+function acknowledgeRecoveryCodes(): void {
+  fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
+}
+
+function typeCode(value: string): void {
+  fireEvent.change(codeInput(), { target: { value } });
+}
+
+async function submitCode(code: string): Promise<void> {
+  await startSetup();
+  acknowledgeRecoveryCodes();
+  typeCode(code);
+}
+
+async function findText(text: string): Promise<void> {
+  await waitFor(() => {
+    screen.getByText(text);
+  });
+}
 
 describe("MfaSetupPreauthScreen", () => {
   test("renders title + Start button, no setup section before starting", async () => {
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
+    renderScreen();
     screen.getByText("Set up two-step verification");
     await screen.findByRole("button", { name: "Start setup" });
-    expect(screen.queryByLabelText(/^Code from your authenticator app/)).toBeNull();
+    expect(queryCodeInput()).toBeNull();
   });
 
   test("Clicking Start → posts preauthSetupToken+accountLabel, then QR + recovery codes", async () => {
-    const fetchMock = mock(async () => jsonResponse(startBody));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
-
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+    const fetchMock = stubReply(startBody);
+    renderScreen();
+    await clickStart();
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -95,24 +146,18 @@ describe("MfaSetupPreauthScreen", () => {
         }),
       );
     });
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
+    await findText("ABCD1234");
     screen.getByText(/code-1/);
     screen.getByText(/code-2/);
   });
 
-  test("the key and the recovery codes can be copied, for a phone that cannot scan its own screen", async () => {
+  test("key and recovery codes can be copied, a phone cannot scan its own screen", async () => {
     const writeText = mock(async () => undefined);
     const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     try {
-      render(
-        <Wrapper>
-          <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-        </Wrapper>,
-      );
-      fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+      renderScreen();
+      await clickStart();
 
       fireEvent.click(await screen.findByRole("button", { name: "Copy key" }));
       fireEvent.click(screen.getByRole("button", { name: "Copy recovery codes" }));
@@ -126,34 +171,21 @@ describe("MfaSetupPreauthScreen", () => {
     }
   });
 
-  test("Confirm button waits for the recovery-code acknowledgement; an incomplete code is reported on click", async () => {
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
+  test("Confirm waits for the recovery-code ack; incomplete code is reported on click", async () => {
+    renderScreen();
+    await startSetup();
     expect(screen.queryByText(/Choose how you get it/)).toBeNull();
 
     const confirm = screen.getByRole("button", { name: "Complete setup" });
     expect(confirm).toHaveProperty("disabled", true);
-    expect(screen.getByLabelText(/^Code from your authenticator app/)).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(codeInput()).toHaveProperty("disabled", true);
 
-    fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
+    acknowledgeRecoveryCodes();
     expect(confirm).toHaveProperty("disabled", false);
-    expect(document.activeElement).toBe(screen.getByLabelText(/^Code from your authenticator app/));
+    expect(document.activeElement).toBe(codeInput());
 
-    const fetchMock = mock(async () => jsonResponse(confirmBody));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-    fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
-      target: { value: "12345" },
-    });
+    const fetchMock = stubReply(confirmBody);
+    typeCode("12345");
     expect(confirm).toHaveProperty("disabled", false);
     fireEvent.click(confirm);
     await screen.findByText("Please enter all 6 digits.");
@@ -162,25 +194,9 @@ describe("MfaSetupPreauthScreen", () => {
 
   test("sixth digit automatically confirms → posts setupToken+code, then onSuccess", async () => {
     const onSuccess = mock(() => {});
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen
-          preauthSetupToken="preauth-1"
-          accountLabel="user@example.com"
-          onSuccess={onSuccess}
-        />
-      </Wrapper>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
-    fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
-      target: { value: "123456" },
-    });
-
-    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>;
+    const fetchMock = stubFetch();
+    renderScreen({ onSuccess });
+    await submitCode("123456");
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -197,84 +213,37 @@ describe("MfaSetupPreauthScreen", () => {
   });
 
   test("enable-start fails → translated error banner, no setup section", async () => {
-    globalThis.fetch = mock(async () =>
-      jsonResponse({ isSuccess: false, error: "mfa_already_enabled" }),
-    ) as unknown as typeof fetch;
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
+    stubReply({ isSuccess: false, error: "mfa_already_enabled" });
+    renderScreen();
+    await clickStart();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-
-    await waitFor(() => {
-      screen.getByText("Two-step verification is already enabled.");
-    });
+    await findText("Two-step verification is already enabled.");
     expect(screen.queryByText("ABCD1234")).toBeNull();
   });
 
-  test("onCancel gesetzt → 'Back to sign in'-Button vorhanden, klick ruft onCancel", () => {
+  test("onCancel set → 'Back to sign in' button present, click calls onCancel", () => {
     const onCancel = mock(() => {});
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen
-          preauthSetupToken="preauth-1"
-          accountLabel="user@example.com"
-          onCancel={onCancel}
-        />
-      </Wrapper>,
-    );
-
+    renderScreen({ onCancel });
     fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
     expect(onCancel).toHaveBeenCalled();
   });
 
   test("without onCancel → no 'Back to sign in' button", () => {
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
+    renderScreen();
     expect(screen.queryByRole("button", { name: "Back to sign in" })).toBeNull();
   });
 
-  test("confirm fails with invalid_totp_code → translated banner, onSuccess NOT called, form remains usable", async () => {
+  test("invalid_totp_code → banner, onSuccess NOT called, form remains usable", async () => {
     const onSuccess = mock(() => {});
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("preauth-enable-start")) return jsonResponse(startBody);
-      if (url.includes("preauth-confirm")) {
-        return jsonResponse({ isSuccess: false, error: "invalid_totp_code" });
-      }
-      return jsonResponse({ isSuccess: false, error: "unexpected_url" }, 500);
-    }) as unknown as typeof fetch;
+    stubFetch({ isSuccess: false, error: "invalid_totp_code" });
+    renderScreen({ onSuccess });
+    await submitCode("000000");
 
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen
-          preauthSetupToken="preauth-1"
-          accountLabel="user@example.com"
-          onSuccess={onSuccess}
-        />
-      </Wrapper>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
-    fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
-      target: { value: "000000" },
-    });
-
-    await waitFor(() => {
-      screen.getByText("Invalid code. Please try again.");
-    });
+    await findText("Invalid code. Please try again.");
     expect(onSuccess).not.toHaveBeenCalled();
     // Form stays usable — QR/recovery section is still there, a retry is possible.
     screen.getByText("ABCD1234");
-    const input = screen.getByLabelText(/^Code from your authenticator app/);
+    const input = codeInput();
     expect(input).toHaveProperty("value", "");
     expect(input).toHaveProperty("disabled", false);
     // useFocusOnMount focuses in a passive effect, which can run after the banner render.
@@ -283,125 +252,46 @@ describe("MfaSetupPreauthScreen", () => {
     });
   });
 
-  // The banner told the user to "start over", but setup stayed
-  // non-null — the intro block (with the only "start setup" button) never
-  // came back, leaving the user stuck without a reload (which loses the
-  // preauthSetupToken entirely).
-  test("confirm fails with invalid_setup_token → restart path: Start button returns", async () => {
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("preauth-enable-start")) return jsonResponse(startBody);
-      if (url.includes("preauth-confirm")) {
-        return jsonResponse({ isSuccess: false, error: "invalid_setup_token" });
-      }
-      return jsonResponse({ isSuccess: false, error: "unexpected_url" }, 500);
-    }) as unknown as typeof fetch;
+  // Without the intro block returning, the user is stuck until a reload, which loses the
+  // preauthSetupToken entirely.
+  test("invalid_setup_token → restart path: Start button returns", async () => {
+    stubFetch({ isSuccess: false, error: "invalid_setup_token" });
+    renderScreen();
+    await submitCode("123456");
 
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
-    fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
-      target: { value: "123456" },
-    });
-
-    await waitFor(() => {
-      screen.getByText("Setup expired. Please start again.");
-    });
-    // The actual fix: intro re-appears with a working start button, the QR/
-    // recovery-codes section from the dead setup is gone.
+    await findText("Setup expired. Please start again.");
     screen.getByRole("button", { name: "Start setup" });
     expect(screen.queryByText("ABCD1234")).toBeNull();
   });
 
-  test("confirm fails with invalid_challenge_token → restart path too", async () => {
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("preauth-enable-start")) return jsonResponse(startBody);
-      if (url.includes("preauth-confirm")) {
-        return jsonResponse({ isSuccess: false, error: "invalid_challenge_token" });
-      }
-      return jsonResponse({ isSuccess: false, error: "unexpected_url" }, 500);
-    }) as unknown as typeof fetch;
-
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
-    fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
-      target: { value: "123456" },
-    });
+  test("invalid_challenge_token → restart path too", async () => {
+    stubFetch({ isSuccess: false, error: "invalid_challenge_token" });
+    renderScreen();
+    await submitCode("123456");
 
     await waitFor(() => {
       screen.getByRole("button", { name: "Start setup" });
     });
   });
 
-  // confirmMfaSetupPreauth already extracts
-  // retryAfterSeconds from error.details (see mfa-client.test.ts), but the
-  // screen used to drop it and show a generic "too many attempts" banner
-  // with no wait-time. Pins that the seconds actually reach the UI.
-  test("confirm fails with too_many_attempts → banner shows retryAfterSeconds", async () => {
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("preauth-enable-start")) return jsonResponse(startBody);
-      if (url.includes("preauth-confirm")) {
-        return jsonResponse({
-          isSuccess: false,
-          error: { code: "too_many_attempts", details: { retryAfterSeconds: 42 } },
-        });
-      }
-      return jsonResponse({ isSuccess: false, error: "unexpected_url" }, 500);
-    }) as unknown as typeof fetch;
+  // Pins that the retryAfterSeconds from error.details actually reach the UI.
+  test("too_many_attempts → banner shows retryAfterSeconds", async () => {
+    stubFetch({
+      isSuccess: false,
+      error: { code: "too_many_attempts", details: { retryAfterSeconds: 42 } },
+    });
+    renderScreen();
+    await submitCode("123456");
 
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
-    fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
-      target: { value: "123456" },
-    });
-
-    await waitFor(() => {
-      screen.getByText("Too many failed attempts. Try again in 42 seconds, or sign in again.");
-    });
+    await findText("Too many failed attempts. Try again in 42 seconds, or sign in again.");
   });
 
-  // Server validates z.string().length(6): a 7th pasted digit is cut off
-  // instead of reaching the server as invalid_body.
+  // Server validates z.string().length(6): a 7th pasted digit is cut off instead of
+  // reaching the server as invalid_body.
   test("7-digit paste is truncated to 6 digits and sent that way", async () => {
-    render(
-      <Wrapper>
-        <MfaSetupPreauthScreen preauthSetupToken="preauth-1" accountLabel="user@example.com" />
-      </Wrapper>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Start setup" }));
-    await waitFor(() => {
-      screen.getByText("ABCD1234");
-    });
-    fireEvent.click(screen.getByLabelText("I've saved my recovery codes."));
-    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>;
-    fireEvent.change(screen.getByLabelText(/^Code from your authenticator app/), {
-      target: { value: "1234567" },
-    });
+    const fetchMock = stubFetch();
+    renderScreen();
+    await submitCode("1234567");
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

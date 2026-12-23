@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { z } from "zod";
@@ -16,6 +16,30 @@ beforeAll(async () => {
 afterAll(async () => {
   await stack?.cleanup();
 });
+
+const ownerId = "11111111-0000-4000-8000-000000000001";
+
+async function createProject(name: string) {
+  const proj = await stack.http.writeOk<{ data: { id: string } }>(
+    "access-control:write:project:create",
+    { name, ownerId },
+    admin,
+  );
+  return proj.data.id;
+}
+
+function createTask(title: string, projectId: string, by: SessionUser = user) {
+  return stack.http.writeOk<{ data: { id: string } }>(
+    "access-control:write:task:create",
+    { title, projectId },
+    by,
+  );
+}
+
+async function expectRejected(type: string, payload: Record<string, unknown>, code: string) {
+  const error = await stack.http.writeErr(type, payload, user);
+  expect(error.code).toBe(code);
+}
 
 describe("default-deny: refuses handlers without access", () => {
   test("throws at registration when a handler lacks an access rule", () => {
@@ -40,35 +64,19 @@ describe("default-deny: refuses handlers without access", () => {
 
 describe("role-based vs openToAll", () => {
   test("Admin-only handler rejects a User caller with access_denied", async () => {
-    const raw = await stack.http.write(
+    await expectRejected(
       "access-control:write:project:create",
-      { name: "Rejected", ownerId: "11111111-0000-4000-8000-000000000001" },
-      user,
+      { name: "Rejected", ownerId },
+      "access_denied",
     );
-    const body = (await raw.json()) as { isSuccess: boolean; error?: { code: string } };
-    expect(body.isSuccess).toBe(false);
-    expect(body.error?.code).toBe("access_denied");
   });
 
   test("Admin-only handler accepts an Admin caller", async () => {
-    await stack.http.writeOk(
-      "access-control:write:project:create",
-      { name: "Alpha", ownerId: "11111111-0000-4000-8000-000000000001" },
-      admin,
-    );
+    await createProject("Alpha");
   });
 
   test("openToAll handler accepts any authenticated user", async () => {
-    const proj = await stack.http.writeOk<{ data: { id: string } }>(
-      "access-control:write:project:create",
-      { name: "Shared", ownerId: "11111111-0000-4000-8000-000000000001" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "access-control:write:task:create",
-      { title: "User's task", projectId: proj.data.id },
-      user,
-    );
+    await createTask("User's task", await createProject("Shared"));
   });
 });
 
@@ -87,39 +95,18 @@ describe("auto-indices from relations", () => {
 
 describe("optimistic locking: version required in update schema", () => {
   test("update without version fails schema validation before reaching the crud executor", async () => {
-    const proj = await stack.http.writeOk<{ data: { id: string } }>(
-      "access-control:write:project:create",
-      { name: "VersionedProject", ownerId: "11111111-0000-4000-8000-000000000001" },
-      admin,
-    );
-    const created = await stack.http.writeOk<{ data: { id: string } }>(
-      "access-control:write:task:create",
-      { title: "Needs version", projectId: proj.data.id },
-      user,
-    );
+    const created = await createTask("Needs version", await createProject("VersionedProject"));
 
-    const raw = await stack.http.write(
+    // Missing `version` — schema rejects before any DB call.
+    await expectRejected(
       "access-control:write:task:update",
-      // Missing `version` — schema rejects before any DB call.
       { id: created.data.id, changes: { title: "Updated" } },
-      user,
+      "validation_error",
     );
-    const body = (await raw.json()) as { isSuccess: boolean; error?: { code: string } };
-    expect(body.isSuccess).toBe(false);
-    expect(body.error?.code).toBe("validation_error");
   });
 
   test("update with correct version succeeds", async () => {
-    const proj = await stack.http.writeOk<{ data: { id: string } }>(
-      "access-control:write:project:create",
-      { name: "VersionedOk", ownerId: "11111111-0000-4000-8000-000000000001" },
-      admin,
-    );
-    const created = await stack.http.writeOk<{ data: { id: string } }>(
-      "access-control:write:task:create",
-      { title: "Task v1", projectId: proj.data.id },
-      user,
-    );
+    const created = await createTask("Task v1", await createProject("VersionedOk"));
 
     await stack.http.writeOk(
       "access-control:write:task:update",
@@ -134,22 +121,9 @@ describe("optimistic locking: version required in update schema", () => {
 // query will fail loudly.
 describe("end-to-end", () => {
   test("list returns seeded tasks across users", async () => {
-    const proj = await stack.http.writeOk<{ data: { id: string } }>(
-      "access-control:write:project:create",
-      { name: "ListTarget", ownerId: "11111111-0000-4000-8000-000000000001" },
-      admin,
-    );
-
-    await stack.http.writeOk(
-      "access-control:write:task:create",
-      { title: "t1", projectId: proj.data.id },
-      user,
-    );
-    await stack.http.writeOk(
-      "access-control:write:task:create",
-      { title: "t2", projectId: proj.data.id },
-      admin,
-    );
+    const projectId = await createProject("ListTarget");
+    await createTask("t1", projectId);
+    await createTask("t2", projectId, admin);
 
     const list = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
       "access-control:query:task:list",

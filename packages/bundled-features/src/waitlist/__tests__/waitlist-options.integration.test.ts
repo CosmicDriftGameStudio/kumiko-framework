@@ -16,6 +16,7 @@ import {
   publicstatusLegacyTable,
 } from "../legacy-migrate.ts";
 import { platformActor, waitlistExecutor } from "../lib.ts";
+import type { WaitlistOptions } from "../options.ts";
 import { WAITLIST_FIELD_LIMITS, WAITLIST_STATUS, WaitlistHandlers } from "../web/constants.ts";
 import {
   acceptInviteAsNewUser,
@@ -48,50 +49,76 @@ async function rowsOf(target: TestStack) {
   return selectMany(target.db, waitlistEntryTable, {});
 }
 
+// For tests that need their own options; the stack is cleaned up even when an assertion fails.
+async function withStack(
+  options: WaitlistOptions,
+  run: (target: TestStack) => Promise<void>,
+): Promise<void> {
+  const target = await createWaitlistTestStack(options);
+  try {
+    await run(target);
+  } finally {
+    await target.cleanup();
+  }
+}
+
+const statusOf = async (target: TestStack, email: string) =>
+  (await rowsOf(target)).find((row) => row["email"] === email)?.["status"];
+
+async function expectProvisioned(target: TestStack, email: string): Promise<void> {
+  await waitFor(async () => {
+    await target.eventDispatcher?.runOnce();
+    expect(await statusOf(target, email)).toBe(WAITLIST_STATUS.Provisioned);
+  });
+}
+
+async function submitAndInvite(target: TestStack, email: string): Promise<string> {
+  await submitOn(target, email);
+  const entry = (await rowsOf(target)).find((row) => row["email"] === email);
+  const invited = await target.http.writeOk<{ tenantId: string }>(
+    WaitlistHandlers.invite,
+    { id: String(entry?.["id"]) },
+    SYSTEM_ADMIN,
+  );
+  return invited.tenantId;
+}
+
+async function inviteAndAccept(target: TestStack, email: string): Promise<string> {
+  const tenantId = await submitAndInvite(target, email);
+  await acceptInviteAsNewUser(target, email);
+  return tenantId;
+}
+
+const unlimited = { disabled: true, reason: "test" } as const;
+
 describe("waitlist rateLimit option", () => {
-  test("the default limits one IP to five submits per window", async () => {
-    const limited = await createWaitlistTestStack({ emailRateLimits: [] });
-    try {
+  test.each<[string, WaitlistOptions, number[]]>([
+    [
+      "the default limits one IP to five submits per window",
+      { emailRateLimits: [] },
+      [200, 200, 200, 200, 200, 429],
+    ],
+    [
+      "{ disabled: true } leaves repeated submits from one IP unlimited",
+      {
+        emailRateLimits: [],
+        rateLimit: { disabled: true, reason: "a CDN throttles the route upstream" },
+      },
+      [200, 200, 200, 200, 200, 200, 200, 200],
+    ],
+    [
+      "a custom limit replaces the default",
+      { emailRateLimits: [], rateLimit: { per: "ip+handler", limit: 2, windowSeconds: 600 } },
+      [200, 200, 429],
+    ],
+  ])("%s", async (_case, options, expected) => {
+    await withStack(options, async (target) => {
       const statuses: number[] = [];
-      for (let attempt = 0; attempt < 6; attempt += 1) {
-        statuses.push((await submitOn(limited, `l${attempt}@example.com`)).status);
+      for (let attempt = 0; attempt < expected.length; attempt += 1) {
+        statuses.push((await submitOn(target, `l${attempt}@example.com`)).status);
       }
-      expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
-    } finally {
-      await limited.cleanup();
-    }
-  });
-
-  test("{ disabled: true } leaves repeated submits from one IP unlimited", async () => {
-    const open = await createWaitlistTestStack({
-      emailRateLimits: [],
-      rateLimit: { disabled: true, reason: "a CDN throttles the route upstream" },
+      expect(statuses).toEqual(expected);
     });
-    try {
-      const statuses: number[] = [];
-      for (let attempt = 0; attempt < 8; attempt += 1) {
-        statuses.push((await submitOn(open, `o${attempt}@example.com`)).status);
-      }
-      expect(statuses.every((status) => status === 200)).toBe(true);
-    } finally {
-      await open.cleanup();
-    }
-  });
-
-  test("a custom limit replaces the default", async () => {
-    const custom = await createWaitlistTestStack({
-      emailRateLimits: [],
-      rateLimit: { per: "ip+handler", limit: 2, windowSeconds: 600 },
-    });
-    try {
-      const statuses: number[] = [];
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        statuses.push((await submitOn(custom, `c${attempt}@example.com`)).status);
-      }
-      expect(statuses).toEqual([200, 200, 429]);
-    } finally {
-      await custom.cleanup();
-    }
   });
 });
 
@@ -99,7 +126,7 @@ describe("waitlist export and purge", () => {
   let stack: TestStack;
 
   beforeAll(async () => {
-    stack = await createWaitlistTestStack({ rateLimit: { disabled: true, reason: "test" } });
+    stack = await createWaitlistTestStack({ rateLimit: unlimited });
   });
   afterAll(async () => {
     await stack.cleanup();
@@ -172,8 +199,7 @@ describe("waitlist export and purge", () => {
   });
 
   test("exportPurge: false leaves both handlers out", async () => {
-    const without = await createWaitlistTestStack({ exportPurge: false });
-    try {
+    await withStack({ exportPurge: false }, async (without) => {
       const res = await without.http.raw(
         "POST",
         "/api/write",
@@ -183,137 +209,76 @@ describe("waitlist export and purge", () => {
       expect(res.status).not.toBe(200);
       const failure = await without.http.writeErr(WaitlistHandlers.export, {}, SYSTEM_ADMIN);
       expect(failure.httpStatus).toBe(404);
-    } finally {
-      await without.cleanup();
-    }
+    });
   });
 });
 
 describe("waitlist linkOnSignup option", () => {
-  async function inviteAndAccept(target: TestStack, email: string): Promise<string> {
-    await submitOn(target, email);
-    const [entry] = await rowsOf(target);
-    const invited = await target.http.writeOk<{ tenantId: string }>(
-      WaitlistHandlers.invite,
-      { id: String(entry?.["id"]) },
-      SYSTEM_ADMIN,
-    );
-    await acceptInviteAsNewUser(target, email);
-    return invited.tenantId;
-  }
+  const linking: WaitlistOptions = { linkOnSignup: true, rateLimit: unlimited };
 
   test("accepting the invite as first tenant admin marks the entry provisioned", async () => {
-    const linking = await createWaitlistTestStack({
-      linkOnSignup: true,
-      rateLimit: { disabled: true, reason: "test" },
-    });
-    try {
-      const tenantId = await inviteAndAccept(linking, "linked@example.com");
-      await waitFor(async () => {
-        await linking.eventDispatcher?.runOnce();
-        const [current] = await rowsOf(linking);
-        expect(current?.["status"]).toBe(WAITLIST_STATUS.Provisioned);
-      });
-      const [entry] = await rowsOf(linking);
+    await withStack(linking, async (target) => {
+      const tenantId = await inviteAndAccept(target, "linked@example.com");
+      await expectProvisioned(target, "linked@example.com");
+      const [entry] = await rowsOf(target);
       expect(entry?.["status"]).toBe(WAITLIST_STATUS.Provisioned);
       expect(entry?.["linkedTenantId"]).toBe(tenantId);
       expect(entry?.["provisionedAt"]).toBeDefined();
-    } finally {
-      await linking.cleanup();
-    }
+    });
   });
 
   test("open signup with an invited email marks the entry provisioned with the new tenant", async () => {
-    const linking = await createWaitlistTestStack({
-      linkOnSignup: true,
-      rateLimit: { disabled: true, reason: "test" },
-    });
-    try {
-      await submitOn(linking, "open-signup@example.com");
-      const [submitted] = await rowsOf(linking);
-      const invited = await linking.http.writeOk<{ tenantId: string }>(
-        WaitlistHandlers.invite,
-        { id: String(submitted?.["id"]) },
-        SYSTEM_ADMIN,
-      );
-      await signUpOpenly(linking, "open-signup@example.com");
-      await waitFor(async () => {
-        await linking.eventDispatcher?.runOnce();
-        const [current] = await rowsOf(linking);
-        expect(current?.["status"]).toBe(WAITLIST_STATUS.Provisioned);
-      });
-      const [entry] = await rowsOf(linking);
+    await withStack(linking, async (target) => {
+      const invitedTenantId = await submitAndInvite(target, "open-signup@example.com");
+      await signUpOpenly(target, "open-signup@example.com");
+      await expectProvisioned(target, "open-signup@example.com");
+      const [entry] = await rowsOf(target);
       expect(typeof entry?.["linkedTenantId"]).toBe("string");
-      expect(entry?.["linkedTenantId"]).not.toBe(invited.tenantId);
-    } finally {
-      await linking.cleanup();
-    }
+      expect(entry?.["linkedTenantId"]).not.toBe(invitedTenantId);
+    });
   });
 
   test("shared-tenant mode links the first member only; a later TenantAdmin joining stays invited", async () => {
     const sharedTenantId = testTenantId(77);
-    const shared = await createWaitlistTestStack({
-      linkOnSignup: true,
-      rateLimit: { disabled: true, reason: "test" },
+    const options: WaitlistOptions = {
+      ...linking,
       invite: { mode: "shared-tenant", tenantId: sharedTenantId, role: "TenantAdmin" },
-    });
-    try {
+    };
+    await withStack(options, async (shared) => {
       await shared.http.writeOk(
         TenantHandlers.create,
         { id: sharedTenantId, key: "shared-waitlist", name: "Shared" },
         SYSTEM_ADMIN,
       );
-      const statusOf = async (email: string) =>
-        (await rowsOf(shared)).find((row) => row["email"] === email)?.["status"];
-      const inviteAndAcceptEmail = async (email: string) => {
-        await submitOn(shared, email);
-        const entry = (await rowsOf(shared)).find((row) => row["email"] === email);
-        await shared.http.writeOk(
-          WaitlistHandlers.invite,
-          { id: String(entry?.["id"]) },
-          SYSTEM_ADMIN,
-        );
-        await acceptInviteAsNewUser(shared, email);
-      };
 
-      await inviteAndAcceptEmail("first-member@example.com");
-      await waitFor(async () => {
-        await shared.eventDispatcher?.runOnce();
-        expect(await statusOf("first-member@example.com")).toBe(WAITLIST_STATUS.Provisioned);
-      });
+      await inviteAndAccept(shared, "first-member@example.com");
+      await expectProvisioned(shared, "first-member@example.com");
 
-      await inviteAndAcceptEmail("later-admin@example.com");
+      await inviteAndAccept(shared, "later-admin@example.com");
       await shared.eventDispatcher?.runOnce();
-      expect(await statusOf("later-admin@example.com")).toBe(WAITLIST_STATUS.Invited);
-      expect(await statusOf("first-member@example.com")).toBe(WAITLIST_STATUS.Provisioned);
-    } finally {
-      await shared.cleanup();
-    }
+      expect(await statusOf(shared, "later-admin@example.com")).toBe(WAITLIST_STATUS.Invited);
+      expect(await statusOf(shared, "first-member@example.com")).toBe(WAITLIST_STATUS.Provisioned);
+    });
   });
 
   test("without the option the entry stays invited", async () => {
-    const plain = await createWaitlistTestStack({
-      rateLimit: { disabled: true, reason: "test" },
-    });
-    try {
+    await withStack({ rateLimit: unlimited }, async (plain) => {
       await inviteAndAccept(plain, "unlinked@example.com");
       const [entry] = await rowsOf(plain);
       expect(entry?.["status"]).toBe(WAITLIST_STATUS.Invited);
       expect(entry?.["provisionedAt"] ?? null).toBeNull();
-    } finally {
-      await plain.cleanup();
-    }
+    });
   });
 });
 
 describe("waitlist adminLocale option", () => {
   test("the admin notice follows adminLocale, not the entrant's form or request locale", async () => {
-    const localized = await createWaitlistTestStack({
+    const options: WaitlistOptions = {
       notifyRecipient: () => "admin-locale-ops@example.com",
       adminLocale: "de",
-      rateLimit: { disabled: true, reason: "test" },
-    });
-    try {
+      rateLimit: unlimited,
+    };
+    await withStack(options, async (localized) => {
       const res = await localized.http.raw(
         "POST",
         "/api/write",
@@ -327,9 +292,7 @@ describe("waitlist adminLocale option", () => {
       expect(mailsTo("admin-locale-ops@example.com").map((mail) => mail.subject)).toEqual([
         "Neuer Wartelisten-Eintrag: Ada Lovelace",
       ]);
-    } finally {
-      await localized.cleanup();
-    }
+    });
   });
 });
 
@@ -391,13 +354,16 @@ describe("legacy waitlist migration", () => {
     defaultLocale: "de",
   } as const;
 
-  test("dry run reports what would be created and writes nothing", async () => {
-    const report = await migrateLegacyWaitlist(stack.db, { ...offlotOptions, dryRun: true });
-    expect(report).toEqual({ read: 1, created: 1, skipped: 0, unreadable: 0, archivedStreams: 0 });
-    expect(await rowsOf(stack)).toHaveLength(0);
-  });
+  const systemDb = () =>
+    createTenantDb({
+      db: stack.db,
+      tenantId: SYSTEM_TENANT_ID,
+      mode: "system",
+      reason: "test reads system-tenant waitlist rows",
+    });
 
-  test("dry run counts the legacy stream it would archive and archives nothing", async () => {
+  // The offlot entry as it exists when an earlier import went through the event store.
+  async function createLegacyStream(): Promise<void> {
     const legacyStream = await waitlistExecutor.create(
       {
         id: offlotId,
@@ -408,14 +374,35 @@ describe("legacy waitlist migration", () => {
         submittedAt: Temporal.Instant.from("2026-08-01T10:00:00Z"),
       },
       platformActor(),
-      createTenantDb({
-        db: stack.db,
-        tenantId: SYSTEM_TENANT_ID,
-        mode: "system",
-        reason: "test reads system-tenant waitlist rows",
-      }),
+      systemDb(),
     );
     expect(legacyStream.isSuccess).toBe(true);
+  }
+
+  const rebuildEntries = () =>
+    rebuildProjection("waitlist:projection:waitlist-entry-entity", {
+      db: stack.db,
+      registry: stack.registry,
+    });
+
+  const importEntry = () =>
+    ({
+      sourceKey: `x:${crypto.randomUUID()}`,
+      name: "N",
+      email: "n@example.com",
+      locale: "en",
+      status: WAITLIST_STATUS.Pending,
+      submittedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
+    }) as const;
+
+  test("dry run reports what would be created and writes nothing", async () => {
+    const report = await migrateLegacyWaitlist(stack.db, { ...offlotOptions, dryRun: true });
+    expect(report).toEqual({ read: 1, created: 1, skipped: 0, unreadable: 0, archivedStreams: 0 });
+    expect(await rowsOf(stack)).toHaveLength(0);
+  });
+
+  test("dry run counts the legacy stream it would archive and archives nothing", async () => {
+    await createLegacyStream();
 
     const dry = await migrateLegacyWaitlist(stack.db, { ...offlotOptions, dryRun: true });
     expect(dry).toEqual({ read: 1, created: 1, skipped: 0, unreadable: 0, archivedStreams: 1 });
@@ -488,32 +475,12 @@ describe("legacy waitlist migration", () => {
   });
 
   test("a rebuild after the migration does not replay the legacy event stream next to the new entry", async () => {
-    const legacyStream = await waitlistExecutor.create(
-      {
-        id: offlotId,
-        name: "Dealer Dan",
-        email: "dan@dealer.example",
-        locale: "es",
-        status: WAITLIST_STATUS.Invited,
-        submittedAt: Temporal.Instant.from("2026-08-01T10:00:00Z"),
-      },
-      platformActor(),
-      createTenantDb({
-        db: stack.db,
-        tenantId: SYSTEM_TENANT_ID,
-        mode: "system",
-        reason: "test reads system-tenant waitlist rows",
-      }),
-    );
-    expect(legacyStream.isSuccess).toBe(true);
+    await createLegacyStream();
 
     const report = await migrateLegacyWaitlist(stack.db, offlotOptions);
     expect(report).toEqual({ read: 1, created: 1, skipped: 0, unreadable: 0, archivedStreams: 1 });
 
-    await rebuildProjection("waitlist:projection:waitlist-entry-entity", {
-      db: stack.db,
-      registry: stack.registry,
-    });
+    await rebuildEntries();
     const ids = (await rowsOf(stack)).map((row) => row["id"]);
     // Earlier tests' streams outlive the table reset and replay too, so assert on this entry only.
     expect(ids).toContain(waitlistImportId(`offlot:${offlotId}`));
@@ -524,24 +491,7 @@ describe("legacy waitlist migration", () => {
   });
 
   test("migrating from the entity table itself skips entries a previous run imported", async () => {
-    const legacyStream = await waitlistExecutor.create(
-      {
-        id: offlotId,
-        name: "Dealer Dan",
-        email: "dan@dealer.example",
-        locale: "es",
-        status: WAITLIST_STATUS.Invited,
-        submittedAt: Temporal.Instant.from("2026-08-01T10:00:00Z"),
-      },
-      platformActor(),
-      createTenantDb({
-        db: stack.db,
-        tenantId: SYSTEM_TENANT_ID,
-        mode: "system",
-        reason: "test reads system-tenant waitlist rows",
-      }),
-    );
-    expect(legacyStream.isSuccess).toBe(true);
+    await createLegacyStream();
     await migrateLegacyWaitlist(stack.db, offlotOptions);
     const importedId = waitlistImportId(`offlot:${offlotId}`);
 
@@ -552,49 +502,22 @@ describe("legacy waitlist migration", () => {
     expect(fromEntityTable.created).toBe(0);
     expect(fromEntityTable.archivedStreams).toBe(0);
 
-    await rebuildProjection("waitlist:projection:waitlist-entry-entity", {
-      db: stack.db,
-      registry: stack.registry,
-    });
+    await rebuildEntries();
     expect((await rowsOf(stack)).map((row) => row["id"])).toContain(importedId);
   });
 
   test("importWaitlistEntry keeps the same source key on one id", async () => {
-    const db = createTenantDb({
-      db: stack.db,
-      tenantId: SYSTEM_TENANT_ID,
-      mode: "system",
-      reason: "test reads system-tenant waitlist rows",
-    });
-    const entry = {
-      sourceKey: `x:${crypto.randomUUID()}`,
-      name: "N",
-      email: "n@example.com",
-      locale: "en",
-      status: WAITLIST_STATUS.Pending,
-      submittedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
-    } as const;
+    const db = systemDb();
+    const entry = importEntry();
     expect(await importWaitlistEntry(db, entry)).toBe("created");
     expect(await importWaitlistEntry(db, entry)).toBe("skipped");
   });
 
   test("importWaitlistEntry refuses an entry above a submit field limit", async () => {
-    const db = createTenantDb({
-      db: stack.db,
-      tenantId: SYSTEM_TENANT_ID,
-      mode: "system",
-      reason: "test reads system-tenant waitlist rows",
-    });
-    const entry = {
-      sourceKey: `x:${crypto.randomUUID()}`,
-      name: "N",
-      email: "n@example.com",
-      locale: "en",
-      status: WAITLIST_STATUS.Pending,
-      submittedAt: Temporal.Instant.from("2026-01-01T00:00:00Z"),
-      message: "m".repeat(WAITLIST_FIELD_LIMITS.message + 1),
-    } as const;
-    await expect(importWaitlistEntry(db, entry)).rejects.toThrow("exceeds a field length limit");
+    const entry = { ...importEntry(), message: "m".repeat(WAITLIST_FIELD_LIMITS.message + 1) };
+    await expect(importWaitlistEntry(systemDb(), entry)).rejects.toThrow(
+      "exceeds a field length limit",
+    );
     expect(await rowsOf(stack)).toEqual([]);
   });
 });

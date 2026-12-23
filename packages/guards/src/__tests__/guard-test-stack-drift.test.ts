@@ -14,148 +14,100 @@ function parseSource(file: string, source: string): SourceFile {
   return project.createSourceFile(file, source);
 }
 
+const integrationFile = "/repo/packages/framework/src/feature.integration.test.ts";
+const dispatcherImport = 'import { createDispatcher } from "@cosmicdrift/kumiko-framework";';
+const parallelStack = `${dispatcherImport}\nconst dispatcher = createDispatcher({});`;
+const ignoreMarker =
+  "// kumiko-lint-ignore-file test-stack-drift pure unit harness without any server";
+
+function scan(source: string) {
+  return scanFile(parseSource(integrationFile, source));
+}
+
 describe("isIntegrationTestFile", () => {
-  test("matches the canonical .integration.test.ts suffix", () => {
-    expect(isIntegrationTestFile("/repo/packages/framework/src/x.integration.test.ts")).toBe(true);
-  });
-
-  test("matches the legacy .integration.ts suffix", () => {
-    expect(isIntegrationTestFile("/repo/packages/framework/src/x.integration.ts")).toBe(true);
-  });
-
-  test("rejects plain unit tests and non-integration sources", () => {
-    expect(isIntegrationTestFile("/repo/packages/framework/src/x.test.ts")).toBe(false);
-    expect(isIntegrationTestFile("/repo/packages/framework/src/x.ts")).toBe(false);
+  test.each<[string, boolean]>([
+    ["x.integration.test.ts", true],
+    ["x.integration.ts", true],
+    ["x.test.ts", false],
+    ["x.ts", false],
+  ])("%s matches: %p", (file, expected) => {
+    expect(isIntegrationTestFile(`/repo/packages/framework/src/${file}`)).toBe(expected);
   });
 });
 
 describe("scanFile", () => {
-  test("a marker inside a string literal does not opt the file out", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/guard.integration.test.ts",
-      `import { createDispatcher } from "@cosmicdrift/kumiko-framework";
+  test.each<[string, string]>([
+    [
+      "a marker inside a string literal",
+      `${dispatcherImport}
 const fixture = "// kumiko-lint-ignore-file test-stack-drift fixture payload";
-const dispatcher = createDispatcher({});
-`,
-    );
-    expect(scanFile(sf)).not.toBeNull();
+const dispatcher = createDispatcher({});`,
+    ],
+    [
+      "the marker after the first statement",
+      `${dispatcherImport}\n${ignoreMarker}\nconst dispatcher = createDispatcher({});`,
+    ],
+    [
+      "the retired @no-server-stack marker",
+      `// @no-server-stack: pure redis adapter test, no server needed\n${parallelStack}`,
+    ],
+  ])("%s does not opt the file out", (_name, source) => {
+    expect(scan(source)).not.toBeNull();
   });
 
-  test("a real comment marker still opts the file out", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/guard.integration.test.ts",
-      `// kumiko-lint-ignore-file test-stack-drift pure unit harness without any server
-import { createDispatcher } from "@cosmicdrift/kumiko-framework";
-const dispatcher = createDispatcher({});
-`,
-    );
-    expect(scanFile(sf)).toBeNull();
-  });
-
-  test("the same marker after the first statement does not opt the file out", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/guard.integration.test.ts",
-      `import { createDispatcher } from "@cosmicdrift/kumiko-framework";
-// kumiko-lint-ignore-file test-stack-drift pure unit harness without any server
-const dispatcher = createDispatcher({});
-`,
-    );
-    expect(scanFile(sf)).not.toBeNull();
-  });
-
-  test("the retired @no-server-stack marker no longer opts the file out", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/guard.integration.test.ts",
-      `// @no-server-stack: pure redis adapter test, no server needed
-import { createDispatcher } from "@cosmicdrift/kumiko-framework";
-const dispatcher = createDispatcher({});
-`,
-    );
-    expect(scanFile(sf)).not.toBeNull();
-  });
-
-  test("blocks a .integration.test.ts that builds a parallel stack", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/feature.integration.test.ts",
-      `import { createDispatcher } from "@cosmicdrift/kumiko-framework";
+  test.each<[string, string]>([
+    ["a real comment marker", `${ignoreMarker}\n${parallelStack}`],
+    [
+      "the file-wide ignore marker",
+      `// kumiko-lint-ignore-file test-stack-drift pure redis adapter test, no server needed
+${parallelStack}`,
+    ],
+    [
+      "an aliased setupTestStack import as server entrypoint",
+      `import { setupTestStack as stack } from "@cosmicdrift/kumiko-testing/helpers";
+${dispatcherImport}
+const s = stack();
+const dispatcher = createDispatcher({});`,
+    ],
+    [
+      "going through buildServer",
+      `import { buildServer } from "@cosmicdrift/kumiko-framework";
 import { createOutboxPoller } from "@cosmicdrift/kumiko-framework";
-import { createLifecycleHooks } from "@cosmicdrift/kumiko-framework";
-
-const dispatcher = createDispatcher({});
-const poller = createOutboxPoller({});
-const hooks = createLifecycleHooks({});`,
-    );
-    const violation = scanFile(sf);
-    expect(violation).not.toBeNull();
-    const names = violation?.forbiddenCalls.map((c) => c.name).sort();
-    expect(names).toEqual(["createDispatcher", "createLifecycleHooks", "createOutboxPoller"]);
+const server = buildServer({});
+const poller = createOutboxPoller({});`,
+    ],
+    ["no pipeline internals", `import { connect } from "node:net";\nconst socket = connect(5432);`],
+  ])("permits %s", (_name, source) => {
+    expect(scan(source)).toBeNull();
   });
 
   test.each(["setupTestStack", "setupTestStackForSuite"])(
     "permits an integration test that goes through %s",
     (entrypoint) => {
-      const sf = parseSource(
-        "/repo/packages/framework/src/feature.integration.test.ts",
-        `import { ${entrypoint} } from "@cosmicdrift/kumiko-testing/helpers";
-import { createDispatcher } from "@cosmicdrift/kumiko-framework";
-
+      const source = `import { ${entrypoint} } from "@cosmicdrift/kumiko-testing/helpers";
+${dispatcherImport}
 const stack = ${entrypoint}();
-const dispatcher = createDispatcher({});`,
-      );
-      expect(scanFile(sf)).toBeNull();
+const dispatcher = createDispatcher({});`;
+      expect(scan(source)).toBeNull();
     },
   );
 
-  test("recognises an aliased setupTestStack import as server entrypoint", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/feature.integration.test.ts",
-      `import { setupTestStack as stack } from "@cosmicdrift/kumiko-testing/helpers";
-import { createDispatcher } from "@cosmicdrift/kumiko-framework";
+  test("blocks a .integration.test.ts that builds a parallel stack", () => {
+    const violation = scan(`${dispatcherImport}
+import { createOutboxPoller } from "@cosmicdrift/kumiko-framework";
+import { createLifecycleHooks } from "@cosmicdrift/kumiko-framework";
 
-const s = stack();
-const dispatcher = createDispatcher({});`,
-    );
-    expect(scanFile(sf)).toBeNull();
+const dispatcher = createDispatcher({});
+const poller = createOutboxPoller({});
+const hooks = createLifecycleHooks({});`);
+    expect(violation).not.toBeNull();
+    const names = violation?.forbiddenCalls.map((c) => c.name).sort();
+    expect(names).toEqual(["createDispatcher", "createLifecycleHooks", "createOutboxPoller"]);
   });
 
   test("flags an aliased forbidden factory under its imported name", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/feature.integration.test.ts",
-      `import { createDispatcher as cd } from "@cosmicdrift/kumiko-framework";
-const dispatcher = cd({});`,
-    );
-    expect(scanFile(sf)?.forbiddenCalls.map((c) => c.name)).toEqual(["createDispatcher"]);
-  });
-
-  test("permits an integration test that goes through buildServer", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/feature.integration.test.ts",
-      `import { buildServer } from "@cosmicdrift/kumiko-framework";
-import { createOutboxPoller } from "@cosmicdrift/kumiko-framework";
-
-const server = buildServer({});
-const poller = createOutboxPoller({});`,
-    );
-    expect(scanFile(sf)).toBeNull();
-  });
-
-  test("respects the file-wide test-stack-drift ignore marker", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/adapter.integration.test.ts",
-      `// kumiko-lint-ignore-file test-stack-drift pure redis adapter test, no server needed
-import { createDispatcher } from "@cosmicdrift/kumiko-framework";
-
-const dispatcher = createDispatcher({});`,
-    );
-    expect(scanFile(sf)).toBeNull();
-  });
-
-  test("ignores integration tests with no pipeline internals", () => {
-    const sf = parseSource(
-      "/repo/packages/framework/src/adapter.integration.test.ts",
-      `import { connect } from "node:net";
-const socket = connect(5432);`,
-    );
-    expect(scanFile(sf)).toBeNull();
+    const violation = scan(`import { createDispatcher as cd } from "@cosmicdrift/kumiko-framework";
+const dispatcher = cd({});`);
+    expect(violation?.forbiddenCalls.map((c) => c.name)).toEqual(["createDispatcher"]);
   });
 });

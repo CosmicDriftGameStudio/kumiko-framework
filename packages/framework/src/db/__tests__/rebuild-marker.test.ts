@@ -24,183 +24,139 @@ function meta(
   };
 }
 
-function tmpDir(): string {
-  return mkdtempSync(join(tmpdir(), "rebuild-marker-"));
+function withDir(run: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), "rebuild-marker-"));
+  try {
+    run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
+type Column = EntityTableMeta["columns"][number];
+
+const title = (notNull: boolean): Column => ({ name: "title", pgType: "text", notNull });
+const titleDefault = (defaultSql: string): Column => ({ ...title(true), defaultSql });
+const jsonbDefault = (defaultSql: string): Column => ({
+  name: "candidates",
+  pgType: "jsonb",
+  notNull: true,
+  defaultSql,
+});
+
 describe("rebuildTablesFromDiff", () => {
-  test("managed: new table rebuilt, additive-only change NOT rebuilt, dropped excluded", () => {
-    // read_a: only a nullable column added → in-place ALTER, no rebuild.
-    // read_b: new table → rebuild. read_c dropped → never included in the marker.
-    const prev = snapshotFromMetas([meta("read_a"), meta("read_c")]);
-    const next = snapshotFromMetas([
-      meta("read_a", { name: "title", pgType: "text", notNull: false }),
-      meta("read_b"),
-    ]);
-    const diff = diffSnapshots(prev, next);
-    expect(rebuildTablesFromDiff(diff)).toEqual(["read_b"]);
-  });
-
-  test("managed new _bidx column → rebuild (blind index needs plaintext HMAC, SQL can't backfill)", () => {
-    const prev = snapshotFromMetas([meta("read_a")]);
-    const next = snapshotFromMetas([
-      meta("read_a", { name: "invited_by_bidx", pgType: "text", notNull: false }),
-    ]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual(["read_a"]);
-  });
-
-  test("no schema change → empty", () => {
-    const snap = snapshotFromMetas([meta("read_a")]);
-    expect(rebuildTablesFromDiff(diffSnapshots(snap, snap))).toEqual([]);
-  });
-
-  test("managed non-unique index-only change → no rebuild (ALTER alone puts the table in the desired state)", () => {
-    const prev = snapshotFromMetas([meta("read_a")]);
-    const next = snapshotFromMetas([
-      meta("read_a", undefined, [{ name: "read_a_id_idx", columns: ["id"] }]),
-    ]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual([]);
-  });
-
-  test("managed new NULLABLE column → NO rebuild (in-place ADD COLUMN is sufficient; Rebuild would wipe the column)", () => {
-    const prev = snapshotFromMetas([meta("read_a")]);
-    const next = snapshotFromMetas([
-      meta("read_a", { name: "title", pgType: "text", notNull: false }),
-    ]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual([]);
-  });
-
-  test("managed new NOT-NULL column without a default → rebuild (recreate, cannot be done in-place)", () => {
-    const prev = snapshotFromMetas([meta("read_a")]);
-    const next = snapshotFromMetas([
-      meta("read_a", { name: "title", pgType: "text", notNull: true }),
-    ]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual(["read_a"]);
-  });
-
-  test("managed dropped column → rebuild (table is DROP+CREATE'd, refill)", () => {
-    const prev = snapshotFromMetas([
-      meta("read_a", { name: "old", pgType: "text", notNull: false }),
-    ]);
-    const next = snapshotFromMetas([meta("read_a")]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual(["read_a"]);
-  });
-
-  test("managed SET NOT NULL → rebuild (recreate)", () => {
-    const prev = snapshotFromMetas([
-      meta("read_a", { name: "title", pgType: "text", notNull: false }),
-    ]);
-    const next = snapshotFromMetas([
-      meta("read_a", { name: "title", pgType: "text", notNull: true }),
-    ]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual(["read_a"]);
-  });
-
-  test("managed jsonb default {} → [] rebuilds, so old rows get the new empty value", () => {
-    const jsonb = (defaultSql: string): EntityTableMeta["columns"][number] => ({
-      name: "candidates",
-      pgType: "jsonb",
-      notNull: true,
-      defaultSql,
-    });
-    const prev = snapshotFromMetas([meta("read_a", jsonb("'{}'::jsonb"))]);
-    const next = snapshotFromMetas([meta("read_a", jsonb("'[]'::jsonb"))]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual(["read_a"]);
-  });
-
-  test("a default change on a non-jsonb managed column stays in-place", () => {
-    const text = (defaultSql: string): EntityTableMeta["columns"][number] => ({
-      name: "title",
-      pgType: "text",
-      notNull: true,
-      defaultSql,
-    });
-    const prev = snapshotFromMetas([meta("read_a", text("'a'"))]);
-    const next = snapshotFromMetas([meta("read_a", text("'b'"))]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual([]);
-  });
-
-  test("managed new UNIQUE index → rebuild (recreate, could fail on duplicates)", () => {
-    const prev = snapshotFromMetas([meta("read_a")]);
-    const next = snapshotFromMetas([
-      meta("read_a", undefined, [{ name: "read_a_id_uq", columns: ["id"], unique: true }]),
-    ]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual(["read_a"]);
-  });
-
-  test("unmanaged tables are never rebuilt (real data, not a projection)", () => {
-    const prev = snapshotFromMetas([meta("u_a", undefined, [], "unmanaged")]);
-    const next = snapshotFromMetas([
-      meta("u_a", { name: "title", pgType: "text", notNull: true }, [], "unmanaged"),
-      meta("u_new", undefined, [], "unmanaged"),
-    ]);
-    expect(rebuildTablesFromDiff(diffSnapshots(prev, next))).toEqual([]);
+  test.each<[string, EntityTableMeta[], EntityTableMeta[], string[]]>([
+    [
+      // read_a only gains a nullable column (in-place ALTER), read_b is new, read_c is dropped.
+      "managed: new table rebuilt, additive-only change NOT rebuilt, dropped excluded",
+      [meta("read_a"), meta("read_c")],
+      [meta("read_a", title(false)), meta("read_b")],
+      ["read_b"],
+    ],
+    [
+      // The blind index needs a plaintext HMAC, SQL can't backfill it.
+      "managed new _bidx column → rebuild",
+      [meta("read_a")],
+      [meta("read_a", { name: "invited_by_bidx", pgType: "text", notNull: false })],
+      ["read_a"],
+    ],
+    ["no schema change → empty", [meta("read_a")], [meta("read_a")], []],
+    [
+      "managed non-unique index-only change → no rebuild (ALTER alone reaches the desired state)",
+      [meta("read_a")],
+      [meta("read_a", undefined, [{ name: "read_a_id_idx", columns: ["id"] }])],
+      [],
+    ],
+    [
+      "managed new NULLABLE column → NO rebuild (a rebuild would wipe the column)",
+      [meta("read_a")],
+      [meta("read_a", title(false))],
+      [],
+    ],
+    [
+      "managed new NOT-NULL column without a default → rebuild (cannot be done in-place)",
+      [meta("read_a")],
+      [meta("read_a", title(true))],
+      ["read_a"],
+    ],
+    [
+      "managed dropped column → rebuild (table is DROP+CREATE'd, refill)",
+      [meta("read_a", { name: "old", pgType: "text", notNull: false })],
+      [meta("read_a")],
+      ["read_a"],
+    ],
+    [
+      "managed SET NOT NULL → rebuild (recreate)",
+      [meta("read_a", title(false))],
+      [meta("read_a", title(true))],
+      ["read_a"],
+    ],
+    [
+      "managed jsonb default {} → [] rebuilds, so old rows get the new empty value",
+      [meta("read_a", jsonbDefault("'{}'::jsonb"))],
+      [meta("read_a", jsonbDefault("'[]'::jsonb"))],
+      ["read_a"],
+    ],
+    [
+      "a default change on a non-jsonb managed column stays in-place",
+      [meta("read_a", titleDefault("'a'"))],
+      [meta("read_a", titleDefault("'b'"))],
+      [],
+    ],
+    [
+      "managed new UNIQUE index → rebuild (recreate, could fail on duplicates)",
+      [meta("read_a")],
+      [meta("read_a", undefined, [{ name: "read_a_id_uq", columns: ["id"], unique: true }])],
+      ["read_a"],
+    ],
+    [
+      "unmanaged tables are never rebuilt (real data, not a projection)",
+      [meta("u_a", undefined, [], "unmanaged")],
+      [meta("u_a", title(true), [], "unmanaged"), meta("u_new", undefined, [], "unmanaged")],
+      [],
+    ],
+  ])("%s", (_name, prev, next, rebuilt) => {
+    const diff = diffSnapshots(snapshotFromMetas(prev), snapshotFromMetas(next));
+    expect(rebuildTablesFromDiff(diff)).toEqual(rebuilt);
   });
 });
 
 describe("write/read marker", () => {
   test("roundtrip: write tables → read them back via migration-id", () => {
-    const dir = tmpDir();
-    try {
+    withDir((dir) => {
       writeRebuildMarker(dir, "0002_add_locale.sql", ["read_users", "read_text_blocks"]);
       expect(existsSync(join(dir, "0002_add_locale.rebuild.json"))).toBe(true);
       expect(readRebuildMarker(dir, "0002_add_locale")).toEqual(["read_users", "read_text_blocks"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   test("empty table list → no marker file written, read returns []", () => {
-    const dir = tmpDir();
-    try {
+    withDir((dir) => {
       writeRebuildMarker(dir, "0003_noop.sql", []);
       expect(existsSync(join(dir, "0003_noop.rebuild.json"))).toBe(false);
       expect(readRebuildMarker(dir, "0003_noop")).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
   test("missing marker → []", () => {
-    const dir = tmpDir();
-    try {
+    withDir((dir) => {
       expect(readRebuildMarker(dir, "9999_absent")).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
-  test("corrupt marker file throws", () => {
-    const dir = tmpDir();
-    try {
-      writeFileSync(join(dir, "0004_broken.rebuild.json"), "{ not json");
-      expect(() => readRebuildMarker(dir, "0004_broken")).toThrow(/unusable/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("version-mismatch marker throws instead of treating v2 as v1", () => {
-    const dir = tmpDir();
-    try {
-      writeFileSync(
-        join(dir, "0005_future.rebuild.json"),
-        JSON.stringify({ version: 2, tables: ["read_x"] }),
-      );
-      expect(() => readRebuildMarker(dir, "0005_future")).toThrow(/unusable/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("missing version field throws", () => {
-    const dir = tmpDir();
-    try {
-      writeFileSync(join(dir, "0006_noversion.rebuild.json"), JSON.stringify({ tables: ["x"] }));
-      expect(() => readRebuildMarker(dir, "0006_noversion")).toThrow(/unusable/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  test.each([
+    ["corrupt marker file", "0004_broken", "{ not json"],
+    [
+      "version-mismatch marker (v2 read as v1)",
+      "0005_future",
+      JSON.stringify({ version: 2, tables: ["read_x"] }),
+    ],
+    ["missing version field", "0006_noversion", JSON.stringify({ tables: ["x"] })],
+  ])("%s throws", (_name, migrationId, content) => {
+    withDir((dir) => {
+      writeFileSync(join(dir, `${migrationId}.rebuild.json`), content);
+      expect(() => readRebuildMarker(dir, migrationId)).toThrow(/unusable/);
+    });
   });
 });
 

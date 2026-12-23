@@ -28,156 +28,87 @@ const featureB = {
   "packages/bundled-features/src/b/lib/sync.ts": "export function sync() {}",
 };
 
+const featureA = "packages/bundled-features/src/a/feature.ts";
+
+function violationsFor(source: string, extra: Record<string, string> = {}) {
+  return guard.run(files({ ...featureB, ...extra, [featureA]: source })).violations;
+}
+
 describe("Cross-Feature-Import Guard", () => {
-  test("allows the barrel import", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
-					import { barrel } from "../b";
-					export const a = barrel;
-				`,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("allows importing the contract module (public surface)", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
-					import type { Contract } from "../b/contract";
-					export const a: Contract | undefined = undefined;
-				`,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("allows importing the server-contract module (public surface)", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/b/server-contract.ts":
-        'export { entity } from "./schema/entity";',
-      "packages/bundled-features/src/a/feature.ts": `
-					import { entity } from "../b/server-contract";
-					export const a = entity;
-				`,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("allows importing schema/entity (public surface)", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
-					import { entity } from "../b/schema/entity";
-					export const a = entity;
-				`,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("honours the ignore tag as one entry of a comma-separated slug list", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
-					// kumiko-lint-ignore raw-sql,cross-feature-import shared bootstrap
-					import { feature } from "../b/feature";
-					export const a = feature;
-				`,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("blocks importing another feature's registration module (feature.ts) directly", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
-					import { feature } from "../b/feature";
-					export const a = feature;
-				`,
-    });
-    const { violations } = guard.run(sfs);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.message).toContain("../b/feature");
-  });
-
-  test("blocks a deep lib import", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
-					import { sync } from "../b/lib/sync";
-					export const a = sync;
-				`,
-    });
-    const { violations } = guard.run(sfs);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.message).toContain("../b/lib/sync");
-  });
-
-  test("same-feature relative imports stay unrestricted", () => {
-    const sfs = files({
-      "packages/bundled-features/src/a/feature.ts": `
-					import { helper } from "./helper";
-					export const a = helper;
-				`,
-      "packages/bundled-features/src/a/helper.ts": "export const helper = 1;",
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("non-relative imports stay unrestricted", () => {
-    const sfs = files({
-      "packages/bundled-features/src/a/feature.ts": `
-					import { z } from "zod";
-					export const a = z;
-				`,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("blocks a named re-export of another feature's internals", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": 'export { sync } from "../b/lib/sync";',
-    });
-    const violations = guard.run(sfs).violations;
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.message).toContain('feature "a" → "b" (../b/lib/sync)');
-  });
-
-  test("blocks `export *` from another feature's registration module", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": 'export * from "../b/feature";',
-    });
-    expect(guard.run(sfs).violations).toHaveLength(1);
-  });
-
-  test("allows re-exporting the barrel and the contract", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
-					export { barrel } from "../b";
-					export type { Contract } from "../b/contract";
-				`,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
-  });
-
-  test("honours the ignore tag on a re-export", () => {
-    const sfs = files({
-      ...featureB,
-      "packages/bundled-features/src/a/feature.ts": `
+  test.each<[string, string, Record<string, string>]>([
+    ["the barrel import", 'import { barrel } from "../b";\nexport const a = barrel;', {}],
+    [
+      "the contract module (public surface)",
+      'import type { Contract } from "../b/contract";\nexport const a: Contract | undefined = undefined;',
+      {},
+    ],
+    [
+      "the server-contract module (public surface)",
+      'import { entity } from "../b/server-contract";\nexport const a = entity;',
+      {
+        "packages/bundled-features/src/b/server-contract.ts":
+          'export { entity } from "./schema/entity";',
+      },
+    ],
+    [
+      "schema/entity (public surface)",
+      'import { entity } from "../b/schema/entity";\nexport const a = entity;',
+      {},
+    ],
+    [
+      "the ignore tag as one entry of a comma-separated slug list",
+      `// kumiko-lint-ignore raw-sql,cross-feature-import shared bootstrap
+import { feature } from "../b/feature";
+export const a = feature;`,
+      {},
+    ],
+    [
+      "same-feature relative imports",
+      'import { helper } from "./helper";\nexport const a = helper;',
+      { "packages/bundled-features/src/a/helper.ts": "export const helper = 1;" },
+    ],
+    ["non-relative imports", 'import { z } from "zod";\nexport const a = z;', {}],
+    [
+      "re-exporting the barrel and the contract",
+      'export { barrel } from "../b";\nexport type { Contract } from "../b/contract";',
+      {},
+    ],
+    [
+      "the ignore tag on a re-export",
+      `
 // kumiko-lint-ignore cross-feature-import re-export kept for the public api
 export { sync } from "../b/lib/sync";
 `,
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
+      {},
+    ],
+    ["a local export without a module specifier", "const x = 1; export { x };", {}],
+  ])("allows %s", (_name, source, extra) => {
+    expect(violationsFor(source, extra)).toHaveLength(0);
   });
 
-  test("a local export without a module specifier is not checked", () => {
-    const sfs = files({
-      "packages/bundled-features/src/a/feature.ts": "const x = 1; export { x };",
-    });
-    expect(guard.run(sfs).violations).toHaveLength(0);
+  test.each<[string, string, string]>([
+    [
+      "the registration module (feature.ts) imported directly",
+      'import { feature } from "../b/feature";\nexport const a = feature;',
+      "../b/feature",
+    ],
+    [
+      "a deep lib import",
+      'import { sync } from "../b/lib/sync";\nexport const a = sync;',
+      "../b/lib/sync",
+    ],
+    [
+      "a named re-export of internals",
+      'export { sync } from "../b/lib/sync";',
+      'feature "a" → "b" (../b/lib/sync)',
+    ],
+  ])("blocks %s", (_name, source, needle) => {
+    const violations = violationsFor(source);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.message).toContain(needle);
+  });
+
+  test("blocks `export *` from another feature's registration module", () => {
+    expect(violationsFor('export * from "../b/feature";')).toHaveLength(1);
   });
 });

@@ -20,6 +20,7 @@ import {
   defineEntityDetailHandler,
   defineEntityUpdateHandler,
   defineFeature,
+  type SessionUser,
 } from "../../engine/index.ts";
 import { loadAggregate } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -49,25 +50,23 @@ const lockFeature = defineFeature("lock", (r) => {
 
   const executor = createEventStoreExecutor(ticketTable, ticketEntity, { entityName: "ticket" });
 
+  const renameSchema = z.object({ id: z.uuid(), version: z.number(), title: z.string() });
+  const renameArgs = ({ id, version, title }: z.infer<typeof renameSchema>) => ({
+    id,
+    version,
+    changes: { title },
+  });
+
   r.writeHandler({
     name: "ticket:rename",
-    schema: z.object({ id: z.uuid(), version: z.number(), title: z.string() }),
-    handler: async (event, ctx) =>
-      executor.update(
-        {
-          id: event.payload.id,
-          version: event.payload.version,
-          changes: { title: event.payload.title },
-        },
-        event.user,
-        ctx.db,
-      ),
+    schema: renameSchema,
+    handler: async (event, ctx) => executor.update(renameArgs(event.payload), event.user, ctx.db),
     ...ROLES,
   });
 
   r.writeHandler({
     name: "ticket:rename-nested",
-    schema: z.object({ id: z.uuid(), version: z.number(), title: z.string() }),
+    schema: renameSchema,
     handler: async (event, ctx) => ctx.dispatch.write("lock:write:ticket:rename", event.payload),
     ...ROLES,
   });
@@ -75,44 +74,29 @@ const lockFeature = defineFeature("lock", (r) => {
   // Return something other than the lifecycle result: the guard must not depend on it.
   r.writeHandler({
     name: "ticket:rename-quiet",
-    schema: z.object({ id: z.uuid(), version: z.number(), title: z.string() }),
+    schema: renameSchema,
     handler: async (event, ctx) => {
-      const result = await executor.update(
-        {
-          id: event.payload.id,
-          version: event.payload.version,
-          changes: { title: event.payload.title },
-        },
-        event.user,
-        ctx.db,
-      );
+      const result = await executor.update(renameArgs(event.payload), event.user, ctx.db);
       if (!result.isSuccess) return result;
       return { isSuccess: true as const, data: { ok: true } };
     },
     ...ROLES,
   });
 
-  r.writeHandler({
-    name: "ticket:purge-quiet",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      const result = await executor.delete({ id: event.payload.id }, event.user, ctx.db);
-      if (!result.isSuccess) return result;
-      return { isSuccess: true as const, data: { ok: true } };
-    },
-    ...IRREVERSIBLE,
-  });
-
-  r.writeHandler({
-    name: "ticket:erase",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      const result = await executor.forget({ id: event.payload.id }, event.user, ctx.db);
-      if (!result.isSuccess) return result;
-      return { isSuccess: true as const, data: { ok: true } };
-    },
-    ...IRREVERSIBLE,
-  });
+  function quietRemoval(name: string, method: "delete" | "forget") {
+    r.writeHandler({
+      name,
+      schema: z.object({ id: z.uuid() }),
+      handler: async (event, ctx) => {
+        const result = await executor[method]({ id: event.payload.id }, event.user, ctx.db);
+        if (!result.isSuccess) return result;
+        return { isSuccess: true as const, data: { ok: true } };
+      },
+      ...IRREVERSIBLE,
+    });
+  }
+  quietRemoval("ticket:purge-quiet", "delete");
+  quietRemoval("ticket:erase", "forget");
 
   // Framework system-user writes: the purpose decides whether the lock applies.
   r.writeHandler({
@@ -201,55 +185,50 @@ async function expectLocked(
   expect(await eventCount(id)).toBe(before);
 }
 
+const update = (id: string, version: number, changes: Record<string, unknown>) => ({
+  id,
+  version,
+  changes,
+});
+
+const writeUpdate = (id: string, version: number, changes: Record<string, unknown>) =>
+  stack.http.writeOk("lock:write:ticket:update", update(id, version, changes), admin);
+
+async function titleOf(id: string): Promise<string> {
+  const detail = await stack.http.queryOk<{ title: string }>(
+    "lock:query:ticket:detail",
+    { id },
+    admin,
+  );
+  return detail.title;
+}
+
 describe("lockedWhen", () => {
   test("update and delete of a locked record are rejected with 409 and write no event", async () => {
     const id = await createTicket("closed");
-    await expectLocked(
-      "lock:write:ticket:update",
-      { id, version: 1, changes: { title: "changed" } },
-      id,
-    );
+    await expectLocked("lock:write:ticket:update", update(id, 1, { title: "changed" }), id);
     await expectLocked("lock:write:ticket:delete", { id, version: 1 }, id);
-    const detail = await stack.http.queryOk<{ title: string }>(
-      "lock:query:ticket:detail",
-      { id },
-      admin,
-    );
-    expect(detail.title).toBe("t");
+    expect(await titleOf(id)).toBe("t");
   });
 
   test("the write that sets the lock passes, the next write is rejected", async () => {
     const id = await createTicket();
-    await stack.http.writeOk(
-      "lock:write:ticket:update",
-      { id, version: 1, changes: { isAcknowledged: true } },
-      admin,
-    );
-    await expectLocked(
-      "lock:write:ticket:update",
-      { id, version: 2, changes: { title: "late" } },
-      id,
-    );
+    await writeUpdate(id, 1, { isAcknowledged: true });
+    await expectLocked("lock:write:ticket:update", update(id, 2, { title: "late" }), id);
   });
 
   test("an open record stays editable and deletable", async () => {
     const id = await createTicket();
-    await stack.http.writeOk(
-      "lock:write:ticket:update",
-      { id, version: 1, changes: { title: "changed" } },
-      admin,
-    );
+    await writeUpdate(id, 1, { title: "changed" });
     await stack.http.writeOk("lock:write:ticket:delete", { id, version: 2 }, admin);
   });
 
-  test("a custom write handler on a locked record is rejected", async () => {
+  test.each([
+    ["a custom write handler on", "lock:write:ticket:rename"],
+    ["a nested ctx.dispatch.write into", "lock:write:ticket:rename-nested"],
+  ])("%s a locked record is rejected", async (_caller, type) => {
     const id = await createTicket("closed");
-    await expectLocked("lock:write:ticket:rename", { id, version: 1, title: "x" }, id);
-  });
-
-  test("a nested ctx.dispatch.write into a locked record is rejected", async () => {
-    const id = await createTicket("closed");
-    await expectLocked("lock:write:ticket:rename-nested", { id, version: 1, title: "x" }, id);
+    await expectLocked(type, { id, version: 1, title: "x" }, id);
   });
 
   test("a custom handler that returns something else than the lifecycle result is rejected too", async () => {
@@ -262,13 +241,13 @@ describe("lockedWhen", () => {
     const id = await createTicket("closed");
     await expectLocked(
       "lock:write:ticket:update",
-      { id, version: 1, changes: { title: "x" }, unsafeSkipLockGuard: true },
+      { ...update(id, 1, { title: "x" }), unsafeSkipLockGuard: true },
       id,
     );
     const before = await eventCount(id);
     const err = await stack.http.writeErr(
       "lock:write:ticket:update",
-      { id, version: 1, changes: { title: "x", unsafeSkipLockGuard: true } },
+      update(id, 1, { title: "x", unsafeSkipLockGuard: true }),
       admin,
     );
     expect(err.httpStatus).toBeGreaterThanOrEqual(400);
@@ -277,25 +256,14 @@ describe("lockedWhen", () => {
 
   test("permission is checked before the lock, so a locked record leaks nothing", async () => {
     const id = await createTicket("closed");
-    const update = (target: string) => ({ id: target, version: 1, changes: { title: "x" } });
+    const rejectedRename = (target: string, user: SessionUser) =>
+      stack.http.writeErr("lock:write:ticket:update", update(target, 1, { title: "x" }), user);
 
-    const noRole = await stack.http.writeErr(
-      "lock:write:ticket:update",
-      update(id),
-      TestUsers.user,
-    );
+    const noRole = await rejectedRename(id, TestUsers.user);
     expect(noRole.httpStatus).toBe(403);
 
-    const missing = await stack.http.writeErr(
-      "lock:write:ticket:update",
-      update(crypto.randomUUID()),
-      TestUsers.otherTenant,
-    );
-    const foreign = await stack.http.writeErr(
-      "lock:write:ticket:update",
-      update(id),
-      TestUsers.otherTenant,
-    );
+    const missing = await rejectedRename(crypto.randomUUID(), TestUsers.otherTenant);
+    const foreign = await rejectedRename(id, TestUsers.otherTenant);
     expect(foreign.code).not.toBe("record_locked");
     expect({ status: foreign.httpStatus, code: foreign.code }).toEqual({
       status: missing.httpStatus,
@@ -326,12 +294,7 @@ describe("lockedWhen", () => {
       { id, title: "anonymised", purpose: "erasure" },
       admin,
     );
-    const detail = await stack.http.queryOk<{ title: string }>(
-      "lock:query:ticket:detail",
-      { id },
-      admin,
-    );
-    expect(detail.title).toBe("anonymised");
+    expect(await titleOf(id)).toBe("anonymised");
   });
 
   test("a regular user cannot use a writePurpose to pass the lock", async () => {
@@ -342,10 +305,6 @@ describe("lockedWhen", () => {
   test("an executor call with unsafeSkipLockGuard may unlock", async () => {
     const id = await createTicket("closed");
     await stack.http.writeOk("lock:write:ticket:reopen", { id, version: 1 }, admin);
-    await stack.http.writeOk(
-      "lock:write:ticket:update",
-      { id, version: 2, changes: { title: "after reopen" } },
-      admin,
-    );
+    await writeUpdate(id, 2, { title: "after reopen" });
   });
 });

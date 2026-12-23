@@ -131,6 +131,8 @@ const TRIES_QUERY_AS_QN = "queryasmemberprobe:query:tries-query-as";
 const READ_AS_MEMBER_QUERY_QN = "queryasmemberprobe:query:read-as-member-query";
 const SYSTEM_SCOPE_READ_AS_MEMBER_QN = "queryasmembersystemscope:write:read-as-member";
 
+const PROBE = { schema: z.object({}), access: { roles: ["Admin", "User"] } };
+
 const probeFeature = defineFeature("queryasmemberprobe", (r) => {
   r.entity(noteEntity);
   r.entity(hookNoteAEntity);
@@ -143,7 +145,7 @@ const probeFeature = defineFeature("queryasmemberprobe", (r) => {
 
   r.queryHandler({
     name: "whoami",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (query) => ({
       id: query.user.id,
       roles: query.user.roles,
@@ -151,21 +153,19 @@ const probeFeature = defineFeature("queryasmemberprobe", (r) => {
       sid: query.user.sid ?? null,
       origin: query.user.origin ?? null,
     }),
-    access: { roles: ["Admin", "User"] },
   });
 
   // Target for the read-only-enforcement tests: a query handler reached via
   // ctx.dispatch.queryAsMember that tries to write.
   r.queryHandler({
     name: "tries-write",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) =>
       ctx.dispatch.write("queryasmemberprobe:write:note:create", { body: "nope" }),
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "tries-append-event",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       await ctx.events.unsafeAppend({
         aggregateId: crypto.randomUUID(),
@@ -176,11 +176,10 @@ const probeFeature = defineFeature("queryasmemberprobe", (r) => {
       });
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "tries-fetch-for-writing",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       const handle = await ctx.events.fetchForWriting({
         aggregateId: crypto.randomUUID(),
@@ -189,11 +188,10 @@ const probeFeature = defineFeature("queryasmemberprobe", (r) => {
       await handle.appendOne({ type: "queryasmemberprobe:event:nope", payload: {} });
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "tries-job-runner",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       const jobRunner = ctx.services.jobRunner as
         | { dispatch: (name: string, payload: Record<string, unknown>) => Promise<string> }
@@ -202,42 +200,38 @@ const probeFeature = defineFeature("queryasmemberprobe", (r) => {
       await jobRunner.dispatch("queryasmemberprobe:job:noop", {});
       return { ran: true };
     },
-    access: { roles: ["Admin", "User"] },
   });
 
   r.queryHandler({
     name: "tries-search-remove",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (query, ctx) => {
       await ctx.services.searchAdapter?.remove(query.user.tenantId, "note", PROBE_ENTITY_ID);
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "tries-redis-write",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       await ctx.services.redis?.set("queryasmemberprobe:tampered", "1");
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "reads-search-redis-cache",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (query, ctx) => {
       const hits = await ctx.services.searchAdapter?.search(query.user.tenantId, "anything");
       const redisValue = await ctx.services.redis?.get("queryasmemberprobe:absent");
       return { hits: hits?.length ?? -1, redisValue: redisValue ?? null };
     },
-    access: { roles: ["Admin", "User"] },
   });
 
   // ctx.db stays available to a resolved member; these targets write through it.
   r.queryHandler({
     name: "tries-db-write",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (query, ctx) => {
       await ctx.db.updateMany(
         guardNoteTable,
@@ -246,86 +240,77 @@ const probeFeature = defineFeature("queryasmemberprobe", (r) => {
       );
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "tries-unsafe-raw-write",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
         "UPDATE store_qam_guard_notes SET body = 'tampered'",
       );
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
     escapeHatch: { reason: "test: raw write probe", grants: ["unsafeRaw"] },
   });
   r.queryHandler({
     name: "tries-read-write-reset",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       const raw = asRawClient(ctx.db.unsafeRawAllTenants());
       await raw.unsafe("SET TRANSACTION READ WRITE");
       await raw.unsafe("UPDATE store_qam_guard_notes SET body = 'tampered'");
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
     escapeHatch: { reason: "test: raw write probe", grants: ["unsafeRaw"] },
   });
   r.queryHandler({
     name: "nested-db-write",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => ctx.dispatch.query(TRIES_DB_WRITE_QN, {}),
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "tries-select-for-update",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       const rows = await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
         "SELECT id FROM qam_notes FOR UPDATE",
       );
       return { ok: true, count: Array.isArray(rows) ? rows.length : 0 };
     },
-    access: { roles: ["Admin", "User"] },
     escapeHatch: { reason: "test: select-for-update probe", grants: ["unsafeRaw"] },
   });
   // Transaction control, not a write: COMMIT ends the read-only scope, the
   // UPDATE afterwards runs in a fresh, writable implicit transaction.
   r.queryHandler({
     name: "tries-commit-then-write",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       const raw = asRawClient(ctx.db.unsafeRawAllTenants());
       await raw.unsafe("COMMIT");
       await raw.unsafe("UPDATE store_qam_guard_notes SET body = 'tampered'");
       return { ok: true };
     },
-    access: { roles: ["Admin", "User"] },
     escapeHatch: { reason: "test: commit-then-write probe", grants: ["unsafeRaw"] },
   });
   r.queryHandler({
     name: "tries-raw-select",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => {
       const rows = await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe("SELECT 1 AS one");
       return { ok: true, count: Array.isArray(rows) ? rows.length : 0 };
     },
-    access: { roles: ["Admin", "User"] },
     escapeHatch: { reason: "test: raw select probe", grants: ["unsafeRaw"] },
   });
   r.queryHandler({
     name: "nested-raw-select",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (_query, ctx) => ctx.dispatch.query(TRIES_RAW_SELECT_QN, {}),
-    access: { roles: ["Admin", "User"] },
   });
   r.queryHandler({
     name: "tries-query-as",
-    schema: z.object({}),
+    ...PROBE,
     handler: async (query, ctx) =>
       ctx.dispatch.queryAs({ ...query.user, origin: undefined }, WHOAMI_QN, {}),
-    access: { roles: ["Admin", "User"] },
     escapeHatch: { reason: "test: query-as identity switch probe", grants: ["systemIdentity"] },
   });
   r.queryHandler({
@@ -541,6 +526,7 @@ beforeEach(async () => {
   hookNoHatchOutcomes.length = 0;
   hookWithHatchResults.length = 0;
   jobQueryAsMemberResults.length = 0;
+  await createTenant(TENANT_A);
 });
 
 async function createTenant(id: TenantId): Promise<void> {
@@ -551,51 +537,47 @@ async function createTenant(id: TenantId): Promise<void> {
   );
 }
 
-async function setTenantStatus(id: TenantId, status: TenantLifecycleStatus): Promise<void> {
-  await updateTenantViaEventStore(stack.db, id, { status });
+async function setTenantStatus(status: TenantLifecycleStatus): Promise<void> {
+  await updateTenantViaEventStore(stack.db, TENANT_A, { status });
   resetTenantLifecycleGateCacheForTests();
 }
 
-async function createUser(email: string, password: string): Promise<string> {
-  const hash = await hashPassword(password);
+const PASSWORD = "pw-long-enough-1";
+
+async function createUser(email: string): Promise<string> {
+  const passwordHash = await hashPassword(PASSWORD);
   const created = await stack.http.writeOk<{ id: string }>(
     UserHandlers.create,
-    { email, passwordHash: hash, displayName: email.split("@")[0] ?? "user" },
+    { email, passwordHash, displayName: email.split("@")[0] ?? "user" },
     TestUsers.systemAdmin,
   );
   return created.id;
 }
 
-async function addMembership(
-  userId: string,
-  tenantId: TenantId,
-  roles: readonly string[] = ["User"],
-): Promise<void> {
-  await seedTenantMembership(stack.db, { userId, tenantId, roles });
+async function addMembership(userId: string, tenantId: TenantId = TENANT_A): Promise<void> {
+  await seedTenantMembership(stack.db, { userId, tenantId, roles: ["User"] });
+}
+
+async function createMember(email = "member@example.com"): Promise<string> {
+  const userId = await createUser(email);
+  await addMembership(userId);
+  return userId;
 }
 
 const admin: SessionUser = { ...TestUsers.admin, tenantId: TENANT_A };
 
-async function readAsMember(
-  userId: string,
-  targetQn: string,
-  payload: Record<string, unknown> = {},
-) {
-  return stack.http.writeOk<unknown>(
+function readAsMember<T = unknown>(userId: string, targetQn: string): Promise<T> {
+  return stack.http.writeOk<T>(
     "queryasmemberprobe:write:read-as-member",
-    { userId, targetQn, payload },
+    { userId, targetQn, payload: {} },
     admin,
   );
 }
 
-async function readAsMemberErr(
-  userId: string,
-  targetQn: string,
-  payload: Record<string, unknown> = {},
-) {
+function readAsMemberErr(userId: string, targetQn: string) {
   return stack.http.writeErr(
     "queryasmemberprobe:write:read-as-member",
-    { userId, targetQn, payload },
+    { userId, targetQn, payload: {} },
     admin,
   );
 }
@@ -617,20 +599,12 @@ async function createNote(ownerId: string, body: string): Promise<void> {
   await stack.http.writeOk("queryasmemberprobe:write:note:create", { ownerId, body }, admin);
 }
 
-async function readAsMemberViaQuery<T = unknown>(
-  userId: string,
-  targetQn: string,
-  payload: Record<string, unknown> = {},
-): Promise<T> {
-  return stack.http.queryOk<T>(READ_AS_MEMBER_QUERY_QN, { userId, targetQn, payload }, admin);
+function readAsMemberViaQuery<T = unknown>(userId: string, targetQn: string): Promise<T> {
+  return stack.http.queryOk<T>(READ_AS_MEMBER_QUERY_QN, { userId, targetQn, payload: {} }, admin);
 }
 
-async function readAsMemberViaQueryErr(
-  userId: string,
-  targetQn: string,
-  payload: Record<string, unknown> = {},
-) {
-  return stack.http.queryErr(READ_AS_MEMBER_QUERY_QN, { userId, targetQn, payload }, admin);
+function readAsMemberViaQueryErr(userId: string, targetQn: string) {
+  return stack.http.queryErr(READ_AS_MEMBER_QUERY_QN, { userId, targetQn, payload: {} }, admin);
 }
 
 async function readGuardBodies(): Promise<readonly string[]> {
@@ -640,31 +614,33 @@ async function readGuardBodies(): Promise<readonly string[]> {
 
 async function readNoteBodies(): Promise<readonly string[]> {
   const rows = await selectMany<{ body: string }>(stack.db, noteTable);
-  return [...rows.map((row) => row.body)].sort();
+  return rows.map((row) => row.body).sort();
+}
+
+type DeniedError = { readonly code: string; readonly details?: unknown };
+type ErrorCaller = (userId: string, targetQn: string) => Promise<DeniedError>;
+
+function expectReadOnlyDenied(err: DeniedError): void {
+  expect(err.code).toBe("access_denied");
+  expect(errorReason(err.details)).toBe("member_resolution_read_only");
 }
 
 // ── 1. Ownership — reading as a member applies THEIR row filters ──────────
 
 describe("ctx.dispatch.queryAsMember — ownership rules of the resolved member apply", () => {
   test("reading as user A returns only A's rows, reading as B only B's", async () => {
-    await createTenant(TENANT_A);
-    const userA = await createUser("owner-a@example.com", "pw-long-enough-1");
-    const userB = await createUser("owner-b@example.com", "pw-long-enough-2");
-    await addMembership(userA, TENANT_A);
-    await addMembership(userB, TENANT_A);
+    const userA = await createMember("owner-a@example.com");
+    const userB = await createMember("owner-b@example.com");
     await createNote(userA, "a-note-1");
     await createNote(userA, "a-note-2");
     await createNote(userB, "b-note-1");
 
-    const asA = (await readAsMember(userA, NOTE_LIST_QN)) as {
-      rows: Array<{ ownerId: string }>;
-    };
+    type NoteList = { rows: Array<{ ownerId: string }> };
+    const asA = await readAsMember<NoteList>(userA, NOTE_LIST_QN);
     expect(asA.rows).toHaveLength(2);
     expect(asA.rows.every((row) => row.ownerId === userA)).toBe(true);
 
-    const asB = (await readAsMember(userB, NOTE_LIST_QN)) as {
-      rows: Array<{ ownerId: string }>;
-    };
+    const asB = await readAsMember<NoteList>(userB, NOTE_LIST_QN);
     expect(asB.rows).toHaveLength(1);
     expect(asB.rows[0]?.ownerId).toBe(userB);
   });
@@ -674,25 +650,22 @@ describe("ctx.dispatch.queryAsMember — ownership rules of the resolved member 
 
 describe("ctx.dispatch.queryAsMember — resolved SessionUser matches an interactive login", () => {
   test("no sid, origin member-resolution, roles/claims equal to a fresh HTTP login", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("parity@example.com", "pw-long-enough-3");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember("parity@example.com");
 
     const loginRes = await stack.http.raw("POST", "/api/auth/login", {
       email: "parity@example.com",
-      password: "pw-long-enough-3",
+      password: PASSWORD,
     });
     expect(loginRes.status).toBe(200);
     const loginBody = (await loginRes.json()) as { token: string };
     const loginPayload = await stack.jwt.verify(loginBody.token);
 
-    const whoami = (await readAsMember(userId, WHOAMI_QN)) as {
-      id: string;
+    const whoami = await readAsMember<{
       roles: readonly string[];
       claims: Record<string, unknown> | null;
       sid: string | null;
       origin: string | null;
-    };
+    }>(userId, WHOAMI_QN);
 
     expect(whoami.sid).toBeNull();
     expect(whoami.origin).toBe("member-resolution");
@@ -704,77 +677,59 @@ describe("ctx.dispatch.queryAsMember — resolved SessionUser matches an interac
 // ── 3. AccessDenied — same generic error for every rejection reason ───────
 
 describe("ctx.dispatch.queryAsMember — AccessDenied, same generic error for every rejection cause", () => {
-  const GENERIC_MESSAGE = "not permitted to read as this member";
-  const GENERIC_DETAILS = { reason: "member_resolution_denied" };
-
-  test("non-member userId", async () => {
-    await createTenant(TENANT_A);
+  async function nonMember(): Promise<string> {
     await createTenant(TENANT_B);
-    const userId = await createUser("nonmember@example.com", "pw-long-enough-4");
+    const userId = await createUser("nonmember@example.com");
     await addMembership(userId, TENANT_B);
+    return userId;
+  }
 
-    const err = await readAsMemberErr(userId, WHOAMI_QN);
-    expect(err.code).toBe("access_denied");
-    expect(err.message).toBe(GENERIC_MESSAGE);
-    expect(err.details).toEqual(GENERIC_DETAILS);
-  });
-
-  test("restricted (blocked) principal", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("restricted@example.com", "pw-long-enough-5");
-    await addMembership(userId, TENANT_A);
+  async function restrictedMember(): Promise<string> {
+    const userId = await createMember();
     await updateUserViaEventStore(stack.db, userId, { status: USER_STATUS.Restricted });
+    return userId;
+  }
 
-    const err = await readAsMemberErr(userId, WHOAMI_QN);
-    expect(err.code).toBe("access_denied");
-    expect(err.message).toBe(GENERIC_MESSAGE);
-    expect(err.details).toEqual(GENERIC_DETAILS);
-  });
+  // Membership seeded, no user row: the background policy fails closed.
+  async function unknownPrincipal(): Promise<string> {
+    const userId = crypto.randomUUID();
+    await addMembership(userId);
+    return userId;
+  }
 
-  test("unknown principal (membership seeded, no user row) — background policy fails closed", async () => {
-    await createTenant(TENANT_A);
-    const unknownUserId = crypto.randomUUID();
-    await addMembership(unknownUserId, TENANT_A);
-
-    const err = await readAsMemberErr(unknownUserId, WHOAMI_QN);
-    expect(err.code).toBe("access_denied");
-    expect(err.message).toBe(GENERIC_MESSAGE);
-    expect(err.details).toEqual(GENERIC_DETAILS);
-  });
-
-  test("tenant destroying", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("destroying@example.com", "pw-long-enough-6");
-    await addMembership(userId, TENANT_A);
-    await setTenantStatus(TENANT_A, "destroying");
-
-    const err = await readAsMemberErrViaDispatcher(userId, WHOAMI_QN);
-    expect(err.code).toBe("access_denied");
-    expect(err.message).toBe(GENERIC_MESSAGE);
-    expect(err.details).toEqual(GENERIC_DETAILS);
-  });
+  async function memberOfTenantWith(status: TenantLifecycleStatus): Promise<string> {
+    const userId = await createMember();
+    await setTenantStatus(status);
+    return userId;
+  }
 
   // Background policy is stricter than interactive sign-in: destroyRequested
   // (cancel-window) is rejected too, unlike INTERACTIVE_SIGN_IN_POLICY.
-  test("tenant destroyRequested — background policy is strict (interactive sign-in would allow this)", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("destroyrequested@example.com", "pw-long-enough-7");
-    await addMembership(userId, TENANT_A);
-    await setTenantStatus(TENANT_A, "destroyRequested");
+  test.each<[string, () => Promise<string>, typeof readAsMemberErrViaDispatcher]>([
+    ["non-member userId", nonMember, readAsMemberErr],
+    ["restricted (blocked) principal", restrictedMember, readAsMemberErr],
+    ["unknown principal (no user row)", unknownPrincipal, readAsMemberErr],
+    ["tenant destroying", () => memberOfTenantWith("destroying"), readAsMemberErrViaDispatcher],
+    [
+      "tenant destroyRequested",
+      () => memberOfTenantWith("destroyRequested"),
+      readAsMemberErrViaDispatcher,
+    ],
+  ])("%s", async (_cause, arrange, readErr) => {
+    const userId = await arrange();
 
-    const err = await readAsMemberErrViaDispatcher(userId, WHOAMI_QN);
+    const err = await readErr(userId, WHOAMI_QN);
+
     expect(err.code).toBe("access_denied");
-    expect(err.message).toBe(GENERIC_MESSAGE);
-    expect(err.details).toEqual(GENERIC_DETAILS);
+    expect(err.message).toBe("not permitted to read as this member");
+    expect(err.details).toEqual({ reason: "member_resolution_denied" });
   });
 
   test("would-be-SYSTEM principal (global SYSTEM_ROLE) — the role is stripped, never resolved", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("wouldbesystem@example.com", "pw-long-enough-16");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember();
     await updateUserViaEventStore(stack.db, userId, { roles: [SYSTEM_ROLE] });
 
-    const whoami = (await readAsMember(userId, WHOAMI_QN)) as { roles: readonly string[] };
+    const whoami = await readAsMember<{ roles: readonly string[] }>(userId, WHOAMI_QN);
     expect(whoami.roles).not.toContain(SYSTEM_ROLE);
   });
 });
@@ -783,9 +738,7 @@ describe("ctx.dispatch.queryAsMember — AccessDenied, same generic error for ev
 
 describe("ctx.dispatch.queryAsMember — per-context cache", () => {
   test("two calls for the same user increment the authClaims counter exactly once", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("cached@example.com", "pw-long-enough-8");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember();
 
     authClaimsCalls.length = 0;
     const result = await stack.http.writeOk(
@@ -798,11 +751,8 @@ describe("ctx.dispatch.queryAsMember — per-context cache", () => {
   });
 
   test("two DIFFERENT users in one run resolve independently — authClaims counter +2", async () => {
-    await createTenant(TENANT_A);
-    const userA = await createUser("cacheA@example.com", "pw-long-enough-17");
-    const userB = await createUser("cacheB@example.com", "pw-long-enough-18");
-    await addMembership(userA, TENANT_A);
-    await addMembership(userB, TENANT_A);
+    const userA = await createMember("cache-a@example.com");
+    const userB = await createMember("cache-b@example.com");
 
     authClaimsCalls.length = 0;
     const result = await stack.http.writeOk(
@@ -819,9 +769,7 @@ describe("ctx.dispatch.queryAsMember — per-context cache", () => {
 
 describe("ctx.dispatch.queryAsMember — gated like a SYSTEM queryAs/writeAs", () => {
   test("handler without escapeHatch: denied", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("nograte@example.com", "pw-long-enough-9");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember();
 
     const err = await stack.http.writeErr(
       "queryasmemberprobe:write:read-as-member-no-hatch",
@@ -833,10 +781,7 @@ describe("ctx.dispatch.queryAsMember — gated like a SYSTEM queryAs/writeAs", (
   });
 
   test("hook WITHOUT its own escapeHatch does not inherit the handler's grant: denied even though the handler has one", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("hooknohatch@example.com", "pw-long-enough-10");
-    await addMembership(userId, TENANT_A);
-    hookTargetUserId = userId;
+    hookTargetUserId = await createMember();
 
     const err = await stack.http.writeErr(
       "queryasmemberprobe:write:hook-note-a:create",
@@ -849,10 +794,7 @@ describe("ctx.dispatch.queryAsMember — gated like a SYSTEM queryAs/writeAs", (
   });
 
   test("hook WITH its own escapeHatch works even though the handler has none", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("hookwithhatch@example.com", "pw-long-enough-11");
-    await addMembership(userId, TENANT_A);
-    hookTargetUserId = userId;
+    hookTargetUserId = await createMember();
 
     const result = await stack.http.writeOk<{ id: string }>(
       "queryasmemberprobe:write:hook-note-b:create",
@@ -861,13 +803,11 @@ describe("ctx.dispatch.queryAsMember — gated like a SYSTEM queryAs/writeAs", (
     );
     expect(result.id).toBeDefined();
     expect(hookWithHatchResults).toHaveLength(1);
-    expect((hookWithHatchResults[0] as { id: string }).id).toBe(userId);
+    expect((hookWithHatchResults[0] as { id: string }).id).toBe(hookTargetUserId);
   });
 
   test("job: ctx.dispatch.queryAsMember works ungated", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("jobmember@example.com", "pw-long-enough-12");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember();
 
     // The job's tenant falls back to SYSTEM_TENANT_ID without one of
     // _tenantId/payload.tenantId — createMemberReaderFn fails closed on that.
@@ -890,9 +830,7 @@ describe("ctx.dispatch.queryAsMember — gated like a SYSTEM queryAs/writeAs", (
   });
 
   test("r.systemScope() feature handler: queryAsMember works without an escapeHatch", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("systemscope@example.com", "pw-long-enough-19");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember();
 
     const result = await stack.http.writeOk<{ id: string }>(
       SYSTEM_SCOPE_READ_AS_MEMBER_QN,
@@ -906,85 +844,29 @@ describe("ctx.dispatch.queryAsMember — gated like a SYSTEM queryAs/writeAs", (
 // ── 6. Read-only enforcement — a queried handler cannot write ─────────────
 
 describe("ctx.dispatch.queryAsMember — the resolved principal is read-only (no writeAsMember)", () => {
-  test("target query handler calling ctx.dispatch.write → denied with member_resolution_read_only", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("triesWrite@example.com", "pw-long-enough-13");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberErr(userId, TRIES_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
-  test("target query handler calling ctx.events.unsafeAppend → denied with member_resolution_read_only", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("triesAppend@example.com", "pw-long-enough-14");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberErr(userId, TRIES_APPEND_EVENT_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
-  test("target query handler calling ctx.jobRunner → denied with member_resolution_read_only", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("triesJob@example.com", "pw-long-enough-15");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberErr(userId, TRIES_JOB_RUNNER_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
-  test.each([
+  test.each<[string, string]>([
+    ["ctx.dispatch.write", TRIES_WRITE_QN],
+    ["ctx.events.unsafeAppend", TRIES_APPEND_EVENT_QN],
+    ["ctx.events.fetchForWriting(...).appendOne", TRIES_FETCH_FOR_WRITING_QN],
+    ["ctx.jobRunner", TRIES_JOB_RUNNER_QN],
     ["searchAdapter.remove", TRIES_SEARCH_REMOVE_QN],
     ["redis.set", TRIES_REDIS_WRITE_QN],
-  ])(
-    "target query handler calling write surface %s → denied with member_resolution_read_only",
-    async (_label, qn) => {
-      await createTenant(TENANT_A);
-      const userId = await createUser(`triesSurface-${_label}@example.com`, "pw-long-enough-15");
-      await addMembership(userId, TENANT_A);
+    ["ctx.dispatch.queryAs", TRIES_QUERY_AS_QN],
+  ])("target query handler calling %s → member_resolution_read_only", async (_surface, qn) => {
+    const userId = await createMember();
 
-      const err = await readAsMemberErr(userId, qn);
-      expect(err.code).toBe("access_denied");
-      expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    },
-  );
+    expectReadOnlyDenied(await readAsMemberErr(userId, qn));
+  });
 
   test("target query handler can still use searchAdapter.search and redis.get", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("readsSurfaces@example.com", "pw-long-enough-15");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember();
 
     const result = await readAsMember(userId, READS_SEARCH_REDIS_CACHE_QN);
     expect(result).toMatchObject({ hits: 0, redisValue: null });
   });
 
-  test("target query handler calling ctx.events.fetchForWriting(...).appendOne → denied with member_resolution_read_only", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("triesFetchForWriting@example.com", "pw-long-enough-20");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberErr(userId, TRIES_FETCH_FOR_WRITING_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
-  test("target query handler calling ctx.dispatch.queryAs → denied with member_resolution_read_only", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("triesQueryAs@example.com", "pw-long-enough-33");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberErr(userId, TRIES_QUERY_AS_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
   test("stack.dispatcher.write called directly with a resolved-like user (origin set) → denied", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("directdispatch@example.com", "pw-long-enough-21");
-    await addMembership(userId, TENANT_A);
+    const userId = await createMember();
     const resolvedLikeUser: SessionUser = {
       id: userId,
       tenantId: TENANT_A,
@@ -1014,118 +896,38 @@ describe("ctx.dispatch.queryAsMember — database-level read-only (READ ONLY tra
     await seedRow(stack.db, guardNoteTable, { tenantId: TENANT_A, body: "untouched" });
   });
 
-  test("a) tries-db-write via a write-caller (savepoint path) is denied, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("dbwrite-write@example.com", "pw-long-enough-22");
-    await addMembership(userId, TENANT_A);
+  // write-caller = savepoint path, query-caller = pool path. The raw probes are denied
+  // at ctx.db.unsafeRaw: no raw handle, not even for reads, so SET TRANSACTION READ WRITE
+  // and COMMIT never reach Postgres.
+  test.each<[string, string, ErrorCaller]>([
+    ["tries-db-write, write-caller", TRIES_DB_WRITE_QN, readAsMemberErr],
+    ["tries-db-write, query-caller", TRIES_DB_WRITE_QN, readAsMemberViaQueryErr],
+    ["tries-unsafe-raw-write, write-caller", TRIES_UNSAFE_RAW_WRITE_QN, readAsMemberErr],
+    ["tries-unsafe-raw-write, query-caller", TRIES_UNSAFE_RAW_WRITE_QN, readAsMemberViaQueryErr],
+    ["tries-read-write-reset, write-caller", TRIES_READ_WRITE_RESET_QN, readAsMemberErr],
+    ["tries-read-write-reset, query-caller", TRIES_READ_WRITE_RESET_QN, readAsMemberViaQueryErr],
+    ["nested-db-write, write-caller", NESTED_DB_WRITE_QN, readAsMemberErr],
+    ["nested-db-write, query-caller", NESTED_DB_WRITE_QN, readAsMemberViaQueryErr],
+    ["tries-select-for-update, query-caller", TRIES_SELECT_FOR_UPDATE_QN, readAsMemberViaQueryErr],
+    ["tries-commit-then-write, write-caller", TRIES_COMMIT_THEN_WRITE_QN, readAsMemberErr],
+    ["tries-commit-then-write, query-caller", TRIES_COMMIT_THEN_WRITE_QN, readAsMemberViaQueryErr],
+    ["tries-raw-select, write-caller", TRIES_RAW_SELECT_QN, readAsMemberErr],
+    ["tries-raw-select, query-caller", TRIES_RAW_SELECT_QN, readAsMemberViaQueryErr],
+    ["nested-raw-select (query hop), write-caller", NESTED_RAW_SELECT_QN, readAsMemberErr],
+  ])("%s is denied, tables unchanged", async (_probe, qn, readErr) => {
+    const userId = await createMember();
     await createNote(userId, "note-1");
     await createNote(userId, "note-2");
 
-    const err = await readAsMemberErr(userId, TRIES_DB_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
+    expectReadOnlyDenied(await readErr(userId, qn));
+
     expect(await readNoteBodies()).toEqual(["note-1", "note-2"]);
     expect(await readGuardBodies()).toEqual(["untouched"]);
   });
 
-  test("b) tries-db-write via a query-caller (pool path) is denied, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("dbwrite-query@example.com", "pw-long-enough-23");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberViaQueryErr(userId, TRIES_DB_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("c1) tries-unsafe-raw-write via a write-caller (savepoint path) is denied, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("rawwrite-write@example.com", "pw-long-enough-24");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberErr(userId, TRIES_UNSAFE_RAW_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("c2) tries-unsafe-raw-write via a query-caller (pool path) is denied, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("rawwrite-query@example.com", "pw-long-enough-25");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberViaQueryErr(userId, TRIES_UNSAFE_RAW_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("d1) tries-read-write-reset via a write-caller: request fails, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("resetwrite-write@example.com", "pw-long-enough-26");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    // Denied at ctx.db.unsafeRaw, before the SET TRANSACTION READ WRITE reaches Postgres.
-    const err = await readAsMemberErr(userId, TRIES_READ_WRITE_RESET_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("d2) tries-read-write-reset via a query-caller: request fails, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("resetwrite-query@example.com", "pw-long-enough-27");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberViaQueryErr(userId, TRIES_READ_WRITE_RESET_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("e) nested-db-write via a write-caller → denied with member_resolution_read_only, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("nesteddbwrite@example.com", "pw-long-enough-28");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberErr(userId, NESTED_DB_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("e2) nested-db-write via a query-caller (pool path) → denied with member_resolution_read_only, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("nesteddbwritequery@example.com", "pw-long-enough-34");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberViaQueryErr(userId, NESTED_DB_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("f) note:list via a query-caller (pool path) returns only the resolved member's own rows", async () => {
-    await createTenant(TENANT_A);
-    const userA = await createUser("dblist-a@example.com", "pw-long-enough-29");
-    const userB = await createUser("dblist-b@example.com", "pw-long-enough-30");
-    await addMembership(userA, TENANT_A);
-    await addMembership(userB, TENANT_A);
+  test("note:list via a query-caller (pool path) returns only the resolved member's own rows", async () => {
+    const userA = await createMember("dblist-a@example.com");
+    const userB = await createMember("dblist-b@example.com");
     await createNote(userA, "a-note-1");
     await createNote(userB, "b-note-1");
 
@@ -1137,10 +939,8 @@ describe("ctx.dispatch.queryAsMember — database-level read-only (READ ONLY tra
     expect(result.rows[0]?.ownerId).toBe(userA);
   });
 
-  test("g) tries-db-write via the normal dispatch path (no queryAsMember) is rejected: a query holds no transaction", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("directwrite@example.com", "pw-long-enough-31");
-    await addMembership(userId, TENANT_A);
+  test("tries-db-write via the normal dispatch path (no queryAsMember) is rejected: a query holds no transaction", async () => {
+    const userId = await createMember();
     await createNote(userId, "note-1");
     await createNote(userId, "note-2");
 
@@ -1149,10 +949,8 @@ describe("ctx.dispatch.queryAsMember — database-level read-only (READ ONLY tra
     expect(await readNoteBodies()).toEqual(["note-1", "note-2"]);
   });
 
-  test("h) read-as-member-then-write: a read via queryAsMember followed by a normal write succeeds", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("readthenwrite@example.com", "pw-long-enough-32");
-    await addMembership(userId, TENANT_A);
+  test("a read via queryAsMember followed by a normal write succeeds", async () => {
+    const userId = await createMember();
     await createNote(userId, "existing-note");
 
     const result = await stack.http.writeOk<{ ok: boolean }>(
@@ -1164,77 +962,7 @@ describe("ctx.dispatch.queryAsMember — database-level read-only (READ ONLY tra
     expect(await readNoteBodies()).toEqual(["after-read", "existing-note"]);
   });
 
-  test("i) tries-select-for-update via a query-caller (pool path) is denied, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("selectforupdate-query@example.com", "pw-long-enough-35");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberViaQueryErr(userId, TRIES_SELECT_FOR_UPDATE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-  });
-
-  test("j1) tries-commit-then-write via a write-caller (savepoint path) is denied, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("committhenwrite-write@example.com", "pw-long-enough-36");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberErr(userId, TRIES_COMMIT_THEN_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("j2) tries-commit-then-write via a query-caller (pool path) is denied, notes unchanged", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("committhenwrite-query@example.com", "pw-long-enough-37");
-    await addMembership(userId, TENANT_A);
-    await createNote(userId, "note-1");
-
-    const err = await readAsMemberViaQueryErr(userId, TRIES_COMMIT_THEN_WRITE_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-    expect(await readNoteBodies()).toEqual(["note-1"]);
-    expect(await readGuardBodies()).toEqual(["untouched"]);
-  });
-
-  test("k1) tries-raw-select via a write-caller is denied — no raw handle, not even for reads", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("rawselect-write@example.com", "pw-long-enough-38");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberErr(userId, TRIES_RAW_SELECT_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
-  test("k2) tries-raw-select via a query-caller (pool path) is denied", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("rawselect-query@example.com", "pw-long-enough-39");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberViaQueryErr(userId, TRIES_RAW_SELECT_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
-  test("l) nested-raw-select: a ctx.dispatch.query hop inside a member read stays without a raw handle", async () => {
-    await createTenant(TENANT_A);
-    const userId = await createUser("nestedrawselect@example.com", "pw-long-enough-40");
-    await addMembership(userId, TENANT_A);
-
-    const err = await readAsMemberErr(userId, NESTED_RAW_SELECT_QN);
-    expect(err.code).toBe("access_denied");
-    expect(errorReason(err.details)).toBe("member_resolution_read_only");
-  });
-
-  test("m) tries-raw-select via the normal dispatch path (no queryAsMember) still works", async () => {
-    await createTenant(TENANT_A);
-
+  test("tries-raw-select via the normal dispatch path (no queryAsMember) still works", async () => {
     const result = await stack.http.queryOk<{ ok: boolean; count: number }>(
       TRIES_RAW_SELECT_QN,
       {},

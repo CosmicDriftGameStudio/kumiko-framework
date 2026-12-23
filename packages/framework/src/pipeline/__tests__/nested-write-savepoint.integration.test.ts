@@ -24,33 +24,24 @@ import { TestUsers } from "../../seeding/seed-users.ts";
 // error), the outer handler may swallow the failure result and commit — the
 // inner write must still be undone, and the outer tx must stay usable.
 
-const outerEntity = createEntity({
-  name: "outer",
-  table: "nws_outers",
-  fields: {
-    label: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-});
+function labelEntity(name: string, table: string) {
+  return createEntity({
+    name,
+    table,
+    fields: {
+      label: createTextField({ personal: false, reason: "test_fixture", required: true }),
+    },
+  });
+}
+
+const outerEntity = labelEntity("outer", "nws_outers");
 const outerTable = buildEntityTable(outerEntity);
 
-const innerEntity = createEntity({
-  name: "inner",
-  table: "nws_inners",
-  fields: {
-    label: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-});
+const innerEntity = labelEntity("inner", "nws_inners");
 const innerTable = buildEntityTable(innerEntity);
-
 const innerCrud = createEventStoreExecutor(innerTable, innerEntity, { entityName: "inner" });
 
-const midEntity = createEntity({
-  name: "mid",
-  table: "nws_mids",
-  fields: {
-    label: createTextField({ personal: false, reason: "test_fixture", required: true }),
-  },
-});
+const midEntity = labelEntity("mid", "nws_mids");
 const midTable = buildEntityTable(midEntity);
 const midCrud = createEventStoreExecutor(midTable, midEntity, { entityName: "mid" });
 
@@ -241,67 +232,57 @@ beforeEach(async () => {
   await stack.redis.flushNamespace();
 });
 
+async function isSuccessOf(handler: string, payload: Record<string, unknown>): Promise<unknown> {
+  const res = await stack.http.write(`nws:write:${handler}`, payload, admin);
+  return (await res.json()).isSuccess;
+}
+
+const createOuter = (label: string, innerHandler: string, innerLabel: string) =>
+  isSuccessOf("outer:create", { label, innerHandler, innerLabel });
+
+async function expectNoInnerWrite(prefix: string, marker: string): Promise<void> {
+  expect(await labelsOf(innerTable, prefix)).toEqual([]);
+  expect(await eventsMentioning(marker)).toHaveLength(0);
+}
+
+async function expectOneInnerWrite(label: string, prefix: string): Promise<void> {
+  expect(await labelsOf(innerTable, prefix)).toEqual([label]);
+  expect(await eventsMentioning(label)).toHaveLength(1);
+}
+
 describe("nested ctx.dispatch.write failure is confined to a savepoint", () => {
-  test("a throwing inTransaction hook undoes the inner event and projection, outer commits", async () => {
-    const res = await stack.http.write(
-      "nws:write:outer:create",
-      { label: "t1-outer", innerHandler: "inner:create", innerLabel: "t1-rejected" },
-      admin,
-    );
-    expect((await res.json()).isSuccess).toBe(true);
+  test.each([
+    ["a throwing inTransaction hook", "t1", "inner:create", "t1-rejected"],
+    ["a SQL error", "t2", "inner:create-then-sql-error", "t2-sql-victim"],
+  ])(
+    "%s in the inner write undoes its event and projection, the outer tx stays usable and commits",
+    async (_failure, id, innerHandler, innerLabel) => {
+      expect(await createOuter(`${id}-outer`, innerHandler, innerLabel)).toBe(true);
 
-    expect(lastInnerResult?.isSuccess).toBe(false);
-    expect(await labelsOf(innerTable, "t1-")).toEqual([]);
-    expect(await eventsMentioning("t1-rejected")).toHaveLength(0);
-    expect(await labelsOf(outerTable, "t1-outer")).toEqual(["t1-outer", "t1-outer-after"]);
-    expect(afterCommitLog).toEqual([]);
-  });
-
-  test("a SQL error in the inner write does not poison the outer transaction", async () => {
-    const res = await stack.http.write(
-      "nws:write:outer:create",
-      {
-        label: "t2-outer",
-        innerHandler: "inner:create-then-sql-error",
-        innerLabel: "t2-sql-victim",
-      },
-      admin,
-    );
-    expect((await res.json()).isSuccess).toBe(true);
-
-    expect(lastInnerResult?.isSuccess).toBe(false);
-    expect(await labelsOf(innerTable, "t2-")).toEqual([]);
-    expect(await eventsMentioning("t2-sql-victim")).toHaveLength(0);
-    expect(await labelsOf(outerTable, "t2-outer")).toEqual(["t2-outer", "t2-outer-after"]);
-    expect(afterCommitLog).toEqual([]);
-  });
+      expect(lastInnerResult?.isSuccess).toBe(false);
+      await expectNoInnerWrite(`${id}-`, innerLabel);
+      expect(await labelsOf(outerTable, `${id}-outer`)).toEqual([
+        `${id}-outer`,
+        `${id}-outer-after`,
+      ]);
+      expect(afterCommitLog).toEqual([]);
+    },
+  );
 
   test("a successful inner write is committed and its afterCommit hook runs exactly once", async () => {
-    const res = await stack.http.write(
-      "nws:write:outer:create",
-      { label: "t3-outer", innerHandler: "inner:create", innerLabel: "t3-kept" },
-      admin,
-    );
-    expect((await res.json()).isSuccess).toBe(true);
+    expect(await createOuter("t3-outer", "inner:create", "t3-kept")).toBe(true);
 
     expect(lastInnerResult?.isSuccess).toBe(true);
-    expect(await labelsOf(innerTable, "t3-")).toEqual(["t3-kept"]);
-    expect(await eventsMentioning("t3-kept")).toHaveLength(1);
+    await expectOneInnerWrite("t3-kept", "t3-");
     expect(afterCommitLog).toEqual(["inner:t3-kept"]);
   });
 
   test("a failed write nested two levels deep is undone while the middle write and outer commit", async () => {
-    const res = await stack.http.write(
-      "nws:write:outer:create",
-      { label: "t4-outer", innerHandler: "mid:create", innerLabel: "t4-mid" },
-      admin,
-    );
-    expect((await res.json()).isSuccess).toBe(true);
+    expect(await createOuter("t4-outer", "mid:create", "t4-mid")).toBe(true);
 
     expect(lastInnerResult?.isSuccess).toBe(true);
     expect(lastHookWriteResult?.isSuccess).toBe(false);
-    expect(await labelsOf(innerTable, "t4-")).toEqual([]);
-    expect(await eventsMentioning("t4-mid-rejected")).toHaveLength(0);
+    await expectNoInnerWrite("t4-", "t4-mid-rejected");
     expect(await labelsOf(midTable, "t4-")).toEqual(["t4-mid"]);
     expect(await eventsMentioning("t4-mid")).toHaveLength(1);
     expect(await labelsOf(outerTable, "t4-outer")).toEqual(["t4-outer", "t4-outer-after"]);
@@ -309,55 +290,36 @@ describe("nested ctx.dispatch.write failure is confined to a savepoint", () => {
   });
 
   test("parallel nested writes are serialized: the failing one cannot discard the other's rows", async () => {
-    const res = await stack.http.write("nws:write:outer:parallel", { label: "t5" }, admin);
-    expect((await res.json()).isSuccess).toBe(true);
+    expect(await isSuccessOf("outer:parallel", { label: "t5" })).toBe(true);
 
     expect(lastParallelResults?.rejected.isSuccess).toBe(false);
     expect(lastParallelResults?.kept.isSuccess).toBe(true);
-    expect(await labelsOf(innerTable, "t5-")).toEqual(["t5-kept"]);
-    expect(await eventsMentioning("t5-kept")).toHaveLength(1);
+    await expectOneInnerWrite("t5-kept", "t5-");
     expect(await eventsMentioning("t5-rejected")).toHaveLength(0);
     expect(afterCommitLog).toEqual(["inner:t5-kept"]);
   });
 
   test("ctx.dispatch.writeAs nests in a savepoint: a rejected inner write leaves no row, event or afterCommit", async () => {
-    const res = await stack.http.write(
-      "nws:write:outer:write-as",
-      { label: "t6-outer", innerLabel: "t6-rejected" },
-      admin,
-    );
-    expect((await res.json()).isSuccess).toBe(true);
+    const payload = { label: "t6-outer", innerLabel: "t6-rejected" };
+    expect(await isSuccessOf("outer:write-as", payload)).toBe(true);
 
     expect(lastInnerResult?.isSuccess).toBe(false);
-    expect(await labelsOf(innerTable, "t6-")).toEqual([]);
-    expect(await eventsMentioning("t6-rejected")).toHaveLength(0);
+    await expectNoInnerWrite("t6-", "t6-rejected");
     expect(await labelsOf(outerTable, "t6-outer")).toEqual(["t6-outer"]);
     expect(afterCommitLog).toEqual([]);
   });
 
   test("the callFeature step leaves no inner row, event or afterCommit when the inner write is rejected", async () => {
-    const res = await stack.http.write(
-      "nws:write:outer:call-feature",
-      { innerLabel: "t7-rejected" },
-      admin,
-    );
-    expect((await res.json()).isSuccess).toBe(false);
+    expect(await isSuccessOf("outer:call-feature", { innerLabel: "t7-rejected" })).toBe(false);
 
-    expect(await labelsOf(innerTable, "t7-")).toEqual([]);
-    expect(await eventsMentioning("t7-rejected")).toHaveLength(0);
+    await expectNoInnerWrite("t7-", "t7-rejected");
     expect(afterCommitLog).toEqual([]);
   });
 
   test("the callFeature step commits an accepted inner write exactly once", async () => {
-    const res = await stack.http.write(
-      "nws:write:outer:call-feature",
-      { innerLabel: "t8-kept" },
-      admin,
-    );
-    expect((await res.json()).isSuccess).toBe(true);
+    expect(await isSuccessOf("outer:call-feature", { innerLabel: "t8-kept" })).toBe(true);
 
-    expect(await labelsOf(innerTable, "t8-")).toEqual(["t8-kept"]);
-    expect(await eventsMentioning("t8-kept")).toHaveLength(1);
+    await expectOneInnerWrite("t8-kept", "t8-");
     expect(afterCommitLog).toEqual(["inner:t8-kept"]);
   });
 });

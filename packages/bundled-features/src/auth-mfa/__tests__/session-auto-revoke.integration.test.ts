@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testUserId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
@@ -66,138 +67,73 @@ beforeEach(async () => {
   await asRawClient(stack.db).unsafe(`DELETE FROM "${userSessionTable.tableName}"`);
 });
 
+async function enableMfa(user: SessionUser): Promise<Buffer> {
+  const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
+    AuthMfaHandlers.enableStart,
+    { accountLabel: `${user.id}@example.com` },
+    user,
+  );
+  const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
+  const secret = base32Decode(secretParam);
+  await stack.http.writeOk(
+    AuthMfaHandlers.enableConfirm,
+    { setupToken: start.setupToken, code: currentTotpCode(secret) },
+    user,
+  );
+  return secret;
+}
+
+// The caller's session plus one more live session of the same user.
+async function twoSessions(userId: string) {
+  const meta = { ip: "127.0.0.1", userAgent: "test" };
+  const user = createTestUser({ id: userId });
+  const currentSid = await sessionCallbacks.sessionCreator(user, meta);
+  const otherSid = await sessionCallbacks.sessionCreator(user, meta);
+  const caller = createTestUser({ id: userId, sid: currentSid });
+  return { currentSid, otherSid, caller };
+}
+
+async function enrolledWithTwoSessions(userId: string) {
+  const secret = await enableMfa(createTestUser({ id: userId }));
+  return { secret, ...(await twoSessions(userId)) };
+}
+
+async function expectStatus(sid: string, userId: string, status: "live" | "revoked") {
+  expect(await checkerStatus(sessionCallbacks, sid, userId)).toBe(status);
+}
+
 describe("session auto-revoke on MFA state changes", () => {
   test("enable-confirm revokes every OTHER session but keeps the caller's", async () => {
     const userId = testUserId(901);
-    const currentSid = await sessionCallbacks.sessionCreator(createTestUser({ id: userId }), {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(createTestUser({ id: userId }), {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
+    const { currentSid, otherSid, caller } = await twoSessions(userId);
 
-    const user = createTestUser({ id: userId, sid: currentSid });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      user,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      user,
-    );
+    await enableMfa(caller);
 
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("revoked");
+    await expectStatus(currentSid, userId, "live");
+    await expectStatus(otherSid, userId, "revoked");
   });
 
-  test("disable revokes every OTHER session but keeps the caller's", async () => {
-    const userId = testUserId(902);
-    const setupUser = createTestUser({ id: userId });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      setupUser,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      setupUser,
-    );
+  test.each<[string, number, string]>([
+    ["disable", 902, AuthMfaHandlers.disable],
+    ["regenerate-recovery", 903, AuthMfaHandlers.regenerateRecovery],
+  ])("%s revokes every OTHER session but keeps the caller's", async (_name, seed, handler) => {
+    const userId = testUserId(seed);
+    const { secret, currentSid, otherSid, caller } = await enrolledWithTwoSessions(userId);
 
-    const currentSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
+    await stack.http.writeOk(handler, { code: currentTotpCode(secret) }, caller);
 
-    const caller = createTestUser({ id: userId, sid: currentSid });
-    await stack.http.writeOk<{ disabled: boolean }>(
-      AuthMfaHandlers.disable,
-      { code: currentTotpCode(secret) },
-      caller,
-    );
-
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("revoked");
-  });
-
-  test("regenerate-recovery revokes every OTHER session but keeps the caller's", async () => {
-    const userId = testUserId(903);
-    const setupUser = createTestUser({ id: userId });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      setupUser,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      setupUser,
-    );
-
-    const currentSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-
-    const caller = createTestUser({ id: userId, sid: currentSid });
-    await stack.http.writeOk<{ recoveryCodes: string[] }>(
-      AuthMfaHandlers.regenerateRecovery,
-      { code: currentTotpCode(secret) },
-      caller,
-    );
-
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("revoked");
+    await expectStatus(currentSid, userId, "live");
+    await expectStatus(otherSid, userId, "revoked");
   });
 
   test("a failed disable attempt does NOT revoke any session", async () => {
     const userId = testUserId(904);
-    const setupUser = createTestUser({ id: userId });
-    const start = await stack.http.writeOk<{ setupToken: string; otpauthUri: string }>(
-      AuthMfaHandlers.enableStart,
-      { accountLabel: `${userId}@example.com` },
-      setupUser,
-    );
-    const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
-    const secret = base32Decode(secretParam);
-    await stack.http.writeOk(
-      AuthMfaHandlers.enableConfirm,
-      { setupToken: start.setupToken, code: currentTotpCode(secret) },
-      setupUser,
-    );
+    const { currentSid, otherSid, caller } = await enrolledWithTwoSessions(userId);
 
-    const currentSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-    const otherSid = await sessionCallbacks.sessionCreator(setupUser, {
-      ip: "127.0.0.1",
-      userAgent: "test",
-    });
-
-    const caller = createTestUser({ id: userId, sid: currentSid });
     const err = await stack.http.writeErr(AuthMfaHandlers.disable, { code: "000000" }, caller);
     expectErrorIncludes(err, "invalid_totp_code");
 
-    expect(await checkerStatus(sessionCallbacks, currentSid, userId)).toBe("live");
-    expect(await checkerStatus(sessionCallbacks, otherSid, userId)).toBe("live");
+    await expectStatus(currentSid, userId, "live");
+    await expectStatus(otherSid, userId, "live");
   });
 });

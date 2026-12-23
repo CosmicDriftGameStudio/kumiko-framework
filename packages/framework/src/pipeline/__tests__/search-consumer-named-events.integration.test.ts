@@ -4,6 +4,7 @@
 // field slice, so the consumer reads the live projection row instead.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  expectSuccess,
   resetPiiSubjectKmsForTests,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
@@ -16,18 +17,12 @@ import { createEntity, createTextField, defineFeature } from "../../engine/index
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { SEARCH_CONSUMER_NAME } from "../system-hooks.ts";
 
+const text = { personal: false, reason: "test_fixture", required: true } as const;
+
 const noteEntity = createEntity({
   name: "note",
   table: "read_named_search_notes",
-  fields: {
-    label: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      maxLength: 100,
-      searchable: true,
-    }),
-  },
+  fields: { label: createTextField({ ...text, maxLength: 100, searchable: true }) },
   softDelete: true,
 });
 const noteTable = buildEntityTable(noteEntity);
@@ -42,34 +37,18 @@ const secretEntity = createEntity({
 });
 const secretTable = buildEntityTable(secretEntity);
 
-// No DDL table for this one — proves the searchable-fields gate runs
-// before any query, not after a failed one.
+// No DDL table — proves the searchable-fields gate runs before any query, not after a failed one.
 const ghostEntity = createEntity({
   name: "ghost",
   table: "read_named_search_ghosts",
-  fields: {
-    note: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      maxLength: 50,
-    }),
-  },
+  fields: { note: createTextField({ ...text, maxLength: 50 }) },
 });
 
-// No searchable stem field at all — only a searchPayloadExtension feeds the
-// index (the customFields-only case). The extension indexes the row's `marker`.
+// No searchable stem field: only a searchPayloadExtension feeds the index (customFields-only case).
 const extOnlyEntity = createEntity({
   name: "ext-only",
   table: "read_named_search_ext_only",
-  fields: {
-    marker: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      maxLength: 100,
-    }),
-  },
+  fields: { marker: createTextField({ ...text, maxLength: 100 }) },
 });
 const extOnlyTable = buildEntityTable(extOnlyEntity);
 const EXT_ROW_MARKER = "ext-row-projection-marker";
@@ -79,12 +58,7 @@ const vaultEntity = createEntity({
   name: "vault",
   table: "read_named_search_vaults",
   fields: {
-    title: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      maxLength: 100,
-    }),
+    title: createTextField({ ...text, maxLength: 100 }),
     apiToken: createTextField({
       personal: "self",
       find: "secret",
@@ -97,6 +71,20 @@ const vaultEntity = createEntity({
 const vaultTable = buildEntityTable(vaultEntity);
 
 const ROW_LABEL = "row-projection-value";
+
+const independentFact = (aggregateType: string, aggregateId: string, type: string) => ({
+  aggregateId,
+  blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
+  aggregateType,
+  type,
+});
+const byAdmin = { access: { roles: ["Admin"] } };
+const rawUpdate = {
+  ...byAdmin,
+  escapeHatch: { reason: "test: raw row update bypassing the executor", grants: ["unsafeRaw"] },
+} as const;
+const idPayload = z.object({ id: z.uuid() });
+const okId = (id: string) => ({ isSuccess: true as const, data: { id } });
 
 const namedSearchFeature = defineFeature("named-search", (r) => {
   r.entity(noteEntity);
@@ -113,132 +101,96 @@ const namedSearchFeature = defineFeature("named-search", (r) => {
 
   const poked = r.defineEvent("poked", z.object({}), { piiFields: "none" });
 
-  r.writeHandler({
-    name: "vault:poke",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "vault",
-        type: poked.name,
-        payload: {},
-      });
-      return { isSuccess: true as const, data: { id: event.payload.id } };
-    },
-    access: { roles: ["Admin"] },
-  });
+  for (const aggregate of ["vault", "secret", "ghost"]) {
+    r.writeHandler({
+      name: `${aggregate}:poke`,
+      schema: idPayload,
+      handler: async (event, ctx) => {
+        const fact = independentFact(aggregate, event.payload.id, poked.name);
+        await ctx.events.unsafeAppend({ ...fact, payload: {} });
+        return okId(event.payload.id);
+      },
+      ...byAdmin,
+    });
+  }
 
   r.writeHandler({
     name: "note:relabel",
     schema: z.object({ id: z.uuid(), label: z.string() }),
     handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "note",
-        type: relabeled.name,
-        payload: { label: event.payload.label },
-      });
-      // Bypasses the executor on purpose (raw SQL, not updateMany — the
-      // executor-built table is write-locked to the executor) so the row
-      // ends up with a value distinct from the event payload above. Proves
-      // the search consumer reads the row, not the payload.
+      const { id, label } = event.payload;
+      const fact = independentFact("note", id, relabeled.name);
+      await ctx.events.unsafeAppend({ ...fact, payload: { label } });
+      // The row gets a value distinct from the event payload (the table is write-locked to the
+      // executor, hence raw SQL), proving the search consumer reads the row, not the payload.
       await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
         `UPDATE read_named_search_notes SET label = $1 WHERE id = $2`,
-        [ROW_LABEL, event.payload.id],
+        [ROW_LABEL, id],
       );
-      return { isSuccess: true as const, data: { id: event.payload.id } };
+      return okId(id);
     },
-    access: { roles: ["Admin"] },
-    escapeHatch: { reason: "test: raw row update bypassing the executor", grants: ["unsafeRaw"] },
+    ...rawUpdate,
   });
 
   r.writeHandler({
     name: "ext-only:poke",
-    schema: z.object({ id: z.uuid() }),
+    schema: idPayload,
     handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "ext-only",
-        type: poked.name,
-        payload: {},
-      });
+      const fact = independentFact("ext-only", event.payload.id, poked.name);
+      await ctx.events.unsafeAppend({ ...fact, payload: {} });
       // Raw update (not the executor) so only the named-event path can see this value.
       await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
         `UPDATE read_named_search_ext_only SET marker = $1 WHERE id = $2`,
         [EXT_ROW_MARKER, event.payload.id],
       );
-      return { isSuccess: true as const, data: { id: event.payload.id } };
+      return okId(event.payload.id);
     },
-    access: { roles: ["Admin"] },
-    escapeHatch: { reason: "test: raw row update bypassing the executor", grants: ["unsafeRaw"] },
-  });
-
-  r.writeHandler({
-    name: "secret:poke",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "secret",
-        type: poked.name,
-        payload: {},
-      });
-      return { isSuccess: true as const, data: { id: event.payload.id } };
-    },
-    access: { roles: ["Admin"] },
-  });
-
-  r.writeHandler({
-    name: "ghost:poke",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "ghost",
-        type: poked.name,
-        payload: {},
-      });
-      return { isSuccess: true as const, data: { id: event.payload.id } };
-    },
-    access: { roles: ["Admin"] },
+    ...rawUpdate,
   });
 });
 
 const admin = TestUsers.admin;
 
-function noteExecutor() {
-  return createEventStoreExecutor(noteTable, noteEntity, {
+const noteExecutor = () =>
+  createEventStoreExecutor(noteTable, noteEntity, {
     entityName: "note",
     searchAdapter: stack.search,
   });
-}
 
-function tenantDb() {
-  return createTenantDb({
+const tenantDb = () =>
+  createTenantDb({
     db: stack.db,
     tenantId: admin.tenantId,
     mode: "system",
     reason: "test reads search rows across tenants",
   });
-}
 
 const stack = setupTestStackForSuite(() => {
-  // The in-memory adapter only searches configured fields; the extension's
-  // `extIndexed` key is not a stem field, so it has to be listed explicitly.
+  // The in-memory adapter only searches configured fields; `extIndexed` is not a stem field.
+  const fields = ["label", "extIndexed", "stateKeys"];
   return {
     features: [namedSearchFeature],
-    searchConfig: {
-      tenantId: admin.tenantId,
-      searchableFields: ["label", "extIndexed", "stateKeys"],
-      rankingFields: ["label", "extIndexed", "stateKeys"],
-    },
+    searchConfig: { tenantId: admin.tenantId, searchableFields: fields, rankingFields: fields },
   };
 });
+
+const index = () => stack.eventDispatcher?.runOnce();
+
+async function hitIds(term: string, filterType: string): Promise<string[]> {
+  const hits = await stack.search.search(admin.tenantId, term, { filterType });
+  return hits.map((hit) => String(hit.entityId));
+}
+
+const poke = (name: string, id: string) =>
+  stack.http.writeOk(`named-search:write:${name}:poke`, { id }, admin);
+const relabel = (id: string, label: string) =>
+  stack.http.writeOk("named-search:write:note:relabel", { id, label }, admin);
+
+async function createNote(label: string): Promise<string> {
+  const created = await noteExecutor().create({ label }, admin, tenantDb());
+  expectSuccess(created);
+  return String(created.data.id);
+}
 
 beforeEach(() => {
   configurePiiSubjectKms(new InMemoryKmsAdapter());
@@ -256,52 +208,31 @@ afterEach(async () => {
 
 describe("search consumer: named domain events", () => {
   test("named event on a searchable entity indexes from the projection row, not the payload", async () => {
-    const created = await noteExecutor().create({ label: "original-label" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
-    await stack.eventDispatcher?.runOnce();
+    const id = await createNote("original-label");
+    await index();
+    expect(await hitIds("original-label", "note")).toContain(id);
 
-    const beforeHits = await stack.search.search(admin.tenantId, "original-label", {
-      filterType: "note",
-    });
-    expect(beforeHits.some((h) => String(h.entityId) === id)).toBe(true);
+    await relabel(id, "payload-label-should-not-be-indexed");
+    await index();
 
-    await stack.http.writeOk(
-      "named-search:write:note:relabel",
-      { id, label: "payload-label-should-not-be-indexed" },
-      admin,
-    );
-    await stack.eventDispatcher?.runOnce();
-
-    const payloadHits = await stack.search.search(
-      admin.tenantId,
-      "payload-label-should-not-be-indexed",
-      { filterType: "note" },
-    );
-    expect(payloadHits).toHaveLength(0);
-
-    const rowHits = await stack.search.search(admin.tenantId, ROW_LABEL, { filterType: "note" });
-    expect(rowHits.some((h) => String(h.entityId) === id)).toBe(true);
+    expect(await hitIds("payload-label-should-not-be-indexed", "note")).toEqual([]);
+    expect(await hitIds(ROW_LABEL, "note")).toContain(id);
   });
 
   test("named event on an entity without searchable fields triggers no query and no index", async () => {
-    const id = crypto.randomUUID();
-    // Ghost has no DDL table — if the consumer queried it anyway, runOnce()
-    // would reject instead of completing (relation does not exist).
-    await stack.http.writeOk("named-search:write:ghost:poke", { id }, admin);
-    const result = await stack.eventDispatcher?.runOnce();
+    // Ghost has no DDL table: a consumer querying it anyway would fail in runOnce().
+    await poke("ghost", crypto.randomUUID());
+    const result = await index();
     expect(result?.byConsumer[SEARCH_CONSUMER_NAME]?.failed).toBe(0);
 
-    const hits = await stack.search.search(admin.tenantId, "poked", { filterType: "ghost" });
-    expect(hits).toHaveLength(0);
+    expect(await hitIds("poked", "ghost")).toEqual([]);
   });
 
   test("named event on a subject-encrypted searchable field indexes the decrypted value, never ciphertext", async () => {
     const plain = "NamedEventSecretLabel";
-    const created = await createEventStoreExecutor(secretTable, secretEntity, {
-      entityName: "secret",
-    }).create({ label: plain }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
+    const secrets = createEventStoreExecutor(secretTable, secretEntity, { entityName: "secret" });
+    const created = await secrets.create({ label: plain }, admin, tenantDb());
+    expectSuccess(created);
     const id = String(created.data.id);
 
     const rows = await asRawClient(stack.db).unsafe<{ label: unknown }>(
@@ -310,179 +241,109 @@ describe("search consumer: named domain events", () => {
     );
     expect(isPiiCiphertext(rows[0]?.label)).toBe(true);
 
-    await stack.http.writeOk("named-search:write:secret:poke", { id }, admin);
-    await stack.eventDispatcher?.runOnce();
+    await poke("secret", id);
+    await index();
 
-    const hits = await stack.search.search(admin.tenantId, plain, { filterType: "secret" });
-    expect(hits.some((h) => String(h.entityId) === id)).toBe(true);
+    expect(await hitIds(plain, "secret")).toContain(id);
   });
 
   test("named event on an extension-only entity (no searchable stem fields) indexes the extension field from the row", async () => {
-    const created = await createEventStoreExecutor(extOnlyTable, extOnlyEntity, {
+    const extOnly = createEventStoreExecutor(extOnlyTable, extOnlyEntity, {
       entityName: "ext-only",
-    }).create({ marker: "ext-created-marker" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
-    await stack.eventDispatcher?.runOnce();
-
-    await stack.http.writeOk("named-search:write:ext-only:poke", { id }, admin);
-    await stack.eventDispatcher?.runOnce();
-
-    const hits = await stack.search.search(admin.tenantId, EXT_ROW_MARKER, {
-      filterType: "ext-only",
     });
-    expect(hits.some((h) => String(h.entityId) === id)).toBe(true);
+    const created = await extOnly.create({ marker: "ext-created-marker" }, admin, tenantDb());
+    expectSuccess(created);
+    const id = String(created.data.id);
+    await index();
+
+    await poke("ext-only", id);
+    await index();
+
+    expect(await hitIds(EXT_ROW_MARKER, "ext-only")).toContain(id);
   });
 
   test("named event never hands sensitive row fields to a search payload extension", async () => {
-    const created = await createEventStoreExecutor(vaultTable, vaultEntity, {
-      entityName: "vault",
-    }).create({ title: "vault-title", apiToken: "tok-123" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
+    const vaults = createEventStoreExecutor(vaultTable, vaultEntity, { entityName: "vault" });
+    const row = { title: "vault-title", apiToken: "tok-123" };
+    const created = await vaults.create(row, admin, tenantDb());
+    expectSuccess(created);
     const id = String(created.data.id);
 
-    await stack.http.writeOk("named-search:write:vault:poke", { id }, admin);
-    await stack.eventDispatcher?.runOnce();
+    await poke("vault", id);
+    await index();
 
-    const titleKeyHits = await stack.search.search(admin.tenantId, "title", {
-      filterType: "vault",
-    });
-    expect(titleKeyHits.some((h) => String(h.entityId) === id)).toBe(true);
-    const sensitiveKeyHits = await stack.search.search(admin.tenantId, "apiToken", {
-      filterType: "vault",
-    });
-    expect(sensitiveKeyHits).toHaveLength(0);
+    expect(await hitIds("title", "vault")).toContain(id);
+    expect(await hitIds("apiToken", "vault")).toEqual([]);
   });
 
   test("named event with no live projection row removes the index entry", async () => {
-    const created = await noteExecutor().create({ label: "vanishing-label" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
-    await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, "vanishing-label", { filterType: "note" })).some(
-        (h) => String(h.entityId) === id,
-      ),
-    ).toBe(true);
+    const id = await createNote("vanishing-label");
+    await index();
+    expect(await hitIds("vanishing-label", "note")).toContain(id);
 
-    // Hard-delete the row directly, bypassing executor.forget — simulates a
-    // projection row that's simply gone, distinct from the deleted/forgotten
-    // verb path covered by the regression test below.
+    // A row that is simply gone, unlike the deleted/forgotten verbs in the regression test below.
     await asRawClient(stack.db).unsafe(`DELETE FROM read_named_search_notes WHERE id = $1`, [id]);
 
-    await stack.http.writeOk("named-search:write:note:relabel", { id, label: "irrelevant" }, admin);
-    await stack.eventDispatcher?.runOnce();
+    await relabel(id, "irrelevant");
+    await index();
 
-    const after = await stack.search.search(admin.tenantId, "vanishing-label", {
-      filterType: "note",
-    });
-    expect(after.some((h) => String(h.entityId) === id)).toBe(false);
+    expect(await hitIds("vanishing-label", "note")).not.toContain(id);
   });
 
   test("named event on a soft-deleted entity does not resurrect the index entry", async () => {
-    const created = await noteExecutor().create({ label: "soft-deleted-label" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = created.data.id;
-    await stack.eventDispatcher?.runOnce();
-    expect(
-      (
-        await stack.search.search(admin.tenantId, "soft-deleted-label", { filterType: "note" })
-      ).some((h) => String(h.entityId) === String(id)),
-    ).toBe(true);
+    const id = await createNote("soft-deleted-label");
+    await index();
+    expect(await hitIds("soft-deleted-label", "note")).toContain(id);
 
-    const deleted = await noteExecutor().delete({ id }, admin, tenantDb());
-    if (!deleted.isSuccess) throw new Error("delete failed");
-    await stack.eventDispatcher?.runOnce();
+    expectSuccess(await noteExecutor().delete({ id }, admin, tenantDb()));
+    await index();
 
-    // The row still physically exists (isDeleted: true) — a plain fetchOne
-    // without the soft-delete filter would find it and re-index it.
-    await stack.http.writeOk(
-      "named-search:write:note:relabel",
-      { id: String(id), label: "irrelevant" },
-      admin,
-    );
-    await stack.eventDispatcher?.runOnce();
+    // The row still exists (isDeleted: true); a fetch without that filter would re-index it.
+    await relabel(id, "irrelevant");
+    await index();
 
-    const after = await stack.search.search(admin.tenantId, ROW_LABEL, { filterType: "note" });
-    expect(after.some((h) => String(h.entityId) === String(id))).toBe(false);
+    expect(await hitIds(ROW_LABEL, "note")).not.toContain(id);
   });
 
   test("created/updated/restored/deleted/forgotten still index/remove as before (regression)", async () => {
-    const created = await noteExecutor().create({ label: "crud-created" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = created.data.id;
-    await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, "crud-created", { filterType: "note" })).some(
-        (h) => String(h.entityId) === String(id),
-      ),
-    ).toBe(true);
+    const id = await createNote("crud-created");
+    await index();
+    expect(await hitIds("crud-created", "note")).toContain(id);
 
-    const updated = await noteExecutor().update(
-      { id, changes: { label: "crud-updated" } },
-      admin,
-      tenantDb(),
-      { skipOptimisticLock: true },
-    );
-    if (!updated.isSuccess) throw new Error("update failed");
-    await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, "crud-updated", { filterType: "note" })).some(
-        (h) => String(h.entityId) === String(id),
-      ),
-    ).toBe(true);
+    const change = { id, changes: { label: "crud-updated" } };
+    const skipLock = { skipOptimisticLock: true };
+    const updated = await noteExecutor().update(change, admin, tenantDb(), skipLock);
+    expectSuccess(updated);
+    await index();
+    expect(await hitIds("crud-updated", "note")).toContain(id);
 
-    const deleted = await noteExecutor().delete({ id }, admin, tenantDb());
-    if (!deleted.isSuccess) throw new Error("delete failed");
-    await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, "crud-updated", { filterType: "note" })).some(
-        (h) => String(h.entityId) === String(id),
-      ),
-    ).toBe(false);
+    expectSuccess(await noteExecutor().delete({ id }, admin, tenantDb()));
+    await index();
+    expect(await hitIds("crud-updated", "note")).not.toContain(id);
 
-    const restored = await noteExecutor().restore({ id }, admin, tenantDb());
-    if (!restored.isSuccess) throw new Error("restore failed");
-    await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, "crud-updated", { filterType: "note" })).some(
-        (h) => String(h.entityId) === String(id),
-      ),
-    ).toBe(true);
+    expectSuccess(await noteExecutor().restore({ id }, admin, tenantDb()));
+    await index();
+    expect(await hitIds("crud-updated", "note")).toContain(id);
 
-    const forgotten = await noteExecutor().forget({ id }, admin, tenantDb());
-    if (!forgotten.isSuccess) throw new Error("forget failed");
-    await stack.eventDispatcher?.runOnce();
-    expect(
-      (await stack.search.search(admin.tenantId, "crud-updated", { filterType: "note" })).some(
-        (h) => String(h.entityId) === String(id),
-      ),
-    ).toBe(false);
+    expectSuccess(await noteExecutor().forget({ id }, admin, tenantDb()));
+    await index();
+    expect(await hitIds("crud-updated", "note")).not.toContain(id);
   });
 });
 
 describe("search consumer: update on a soft-deleted row", () => {
   test("an includeDeleted update does not put the deleted row back into the index", async () => {
     const executor = noteExecutor();
-    const created = await executor.create({ label: "before-delete" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("create failed");
-    const id = String(created.data.id);
-    const deleted = await executor.delete({ id }, admin, tenantDb());
-    if (!deleted.isSuccess) throw new Error("delete failed");
-    await stack.eventDispatcher?.runOnce();
+    const id = await createNote("before-delete");
+    expectSuccess(await executor.delete({ id }, admin, tenantDb()));
+    await index();
 
-    const moved = await executor.update(
-      { id, version: 2, changes: { label: "moved-while-deleted" } },
-      admin,
-      tenantDb(),
-      { includeDeleted: true },
-    );
-    if (!moved.isSuccess) throw new Error("update failed");
-    await stack.eventDispatcher?.runOnce();
+    const change = { id, version: 2, changes: { label: "moved-while-deleted" } };
+    const includeDeleted = { includeDeleted: true };
+    const moved = await executor.update(change, admin, tenantDb(), includeDeleted);
+    expectSuccess(moved);
+    await index();
 
-    const hits = await stack.search.search(admin.tenantId, "moved-while-deleted", {
-      filterType: "note",
-    });
-    expect(hits).toHaveLength(0);
+    expect(await hitIds("moved-while-deleted", "note")).toEqual([]);
   });
 });

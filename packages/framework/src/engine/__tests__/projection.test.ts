@@ -29,74 +29,53 @@ function exampleProjection(overrides: Partial<ProjectionDefinition> = {}): Proje
   };
 }
 
+function unitFeature(...projections: ProjectionDefinition[]) {
+  return defineFeature("test", (r) => {
+    r.entity(exampleEntity());
+    for (const projection of projections) r.projection(projection);
+  });
+}
+
+// r.entity registers an implicit projection per entity; these tests are about explicit ones.
+const explicitFor = (registry: ReturnType<typeof createRegistry>, source: string) =>
+  registry.getProjectionsForSource(source).filter((p) => !p.isImplicit);
+
 describe("r.projection() — registration", () => {
   test("stores the projection on the FeatureDefinition", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.projection(exampleProjection());
-    });
+    const feature = unitFeature(exampleProjection());
     expect(feature.projections["units-per-property"]).toBeDefined();
     expect(feature.projections["units-per-property"]?.source).toBe("unit");
   });
 
   test("rejects duplicate projection names within the same feature", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.entity(exampleEntity());
-        r.projection(exampleProjection());
-        r.projection(exampleProjection());
-      }),
-    ).toThrow(/already registered/);
+    expect(() => unitFeature(exampleProjection(), exampleProjection())).toThrow(
+      /already registered/,
+    );
   });
 
-  test("rejects non-kebab-case projection names", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.entity(exampleEntity());
-        r.projection(exampleProjection({ name: "units_per_property" }));
-      }),
-    ).toThrow(/kebab-case/);
-
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.entity(exampleEntity());
-        r.projection(exampleProjection({ name: "UnitsPerProperty" }));
-      }),
-    ).toThrow(/kebab-case/);
-  });
+  test.each(["units_per_property", "UnitsPerProperty"])(
+    "rejects the non-kebab-case projection name %s",
+    (name) => {
+      expect(() => unitFeature(exampleProjection({ name }))).toThrow(/kebab-case/);
+    },
+  );
 
   test("accepts kebab-case projection names", () => {
-    expect(() =>
-      defineFeature("test", (r) => {
-        r.entity(exampleEntity());
-        r.projection(exampleProjection({ name: "units-per-property" }));
-      }),
-    ).not.toThrow();
+    expect(() => unitFeature(exampleProjection({ name: "units-per-property" }))).not.toThrow();
   });
 });
 
 describe("createRegistry — projection indexing", () => {
   test("indexes projections by source entity for O(1) lookup", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.projection(exampleProjection());
-    });
-    const registry = createRegistry([feature]);
-    // Filter implicit projections (one is auto-registered per r.entity).
-    // This test checks explicit projection indexing.
-    const byUnit = registry.getProjectionsForSource("unit").filter((p) => !p.isImplicit);
+    const registry = createRegistry([unitFeature(exampleProjection())]);
+    const byUnit = explicitFor(registry, "unit");
     expect(byUnit).toHaveLength(1);
     expect(byUnit[0]?.source).toBe("unit");
   });
 
   test("returns empty list for entities with no explicit projections", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-    });
-    const registry = createRegistry([feature]);
-    // r.entity registers an implicit projection, which is filtered out here
-    // because this test verifies the absence of explicit projections.
-    expect(registry.getProjectionsForSource("unit").filter((p) => !p.isImplicit)).toHaveLength(0);
+    const registry = createRegistry([unitFeature()]);
+    expect(explicitFor(registry, "unit")).toHaveLength(0);
   });
 
   test("fans out a multi-source projection to each entity's index", () => {
@@ -106,71 +85,42 @@ describe("createRegistry — projection indexing", () => {
       r.projection(exampleProjection({ name: "combined", source: ["unit", "lease"] }));
     });
     const registry = createRegistry([feature]);
-    expect(registry.getProjectionsForSource("unit").filter((p) => !p.isImplicit)).toHaveLength(1);
-    expect(registry.getProjectionsForSource("lease").filter((p) => !p.isImplicit)).toHaveLength(1);
+    expect(explicitFor(registry, "unit")).toHaveLength(1);
+    expect(explicitFor(registry, "lease")).toHaveLength(1);
   });
 
   test("boot-validates source entity — typos must fail loudly", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      // Typo: "unti" instead of "unit". Without the source-validation guard
-      // this would silently be a no-op at runtime. Post "events-only-source"
-      // framework change the error message shifted: registry now accepts
-      // unregistered sources IF the apply-keys are domain-events — so a
-      // typo hits the "not registered AND no domain-event apply-keys"
-      // branch, which is what this test actually guards against.
-      r.projection(exampleProjection({ source: "unti" }));
-    });
+    // Unregistered sources are allowed for domain-event apply-keys, so this typo has to hit
+    // the "not registered and no domain-event apply-keys" branch.
+    const feature = unitFeature(exampleProjection({ source: "unti" }));
     expect(() => createRegistry([feature])).toThrow(/unti/);
     expect(() => createRegistry([feature])).toThrow(/no domain-event apply-keys/);
   });
 
   test("boot-validates apply-keys against the source's event types", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.projection(
-        exampleProjection({
-          // Typo: "creatd" instead of "created". Same motivation as source-
-          // validation — catch silent no-ops at boot.
-          apply: {
-            "unit.creatd": async () => {},
-          },
-        }),
-      );
-    });
+    const feature = unitFeature(exampleProjection({ apply: { "unit.creatd": async () => {} } }));
     expect(() => createRegistry([feature])).toThrow(/apply handler for "unit\.creatd"/);
   });
 
   test("accepts all four auto-generated event-type apply-keys", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.projection(
-        exampleProjection({
-          apply: {
-            "unit.created": async () => {},
-            "unit.updated": async () => {},
-            "unit.deleted": async () => {},
-            "unit.restored": async () => {},
-          },
-        }),
-      );
-    });
+    const apply = {
+      "unit.created": async () => {},
+      "unit.updated": async () => {},
+      "unit.deleted": async () => {},
+      "unit.restored": async () => {},
+    };
+    const feature = unitFeature(exampleProjection({ apply }));
     expect(() => createRegistry([feature])).not.toThrow();
   });
 
   test("exposes all projections via getAllProjections", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(exampleEntity());
-      r.projection(exampleProjection());
-      r.projection(exampleProjection({ name: "other" }));
-    });
+    const feature = unitFeature(exampleProjection(), exampleProjection({ name: "other" }));
     const registry = createRegistry([feature]);
-    // 2 explicit projections + 1 implicit (for r.entity "unit")
     const explicit = [...registry.getAllProjections().values()].filter((p) => !p.isImplicit);
     expect(explicit).toHaveLength(2);
   });
 
-  test("rejects the same projection name registered by two features", () => {
+  test("accepts the same short projection name from two features", () => {
     const a = defineFeature("a", (r) => {
       r.entity(exampleEntity());
       r.projection(exampleProjection({ name: "shared" }));
@@ -179,10 +129,7 @@ describe("createRegistry — projection indexing", () => {
       r.entity({ ...exampleEntity("unit2"), name: "unit2" });
       r.projection(exampleProjection({ name: "shared", source: "unit2" }));
     });
-    // Names get qualified with the feature-prefix so same short name from
-    // different features doesn't actually collide. Using the same name from
-    // the same qualified-name (only possible with the same feature) is the
-    // duplicate case — already covered by the r.projection() duplicate test.
+    // Feature-prefix qualification keeps the two apart.
     expect(() => createRegistry([a, b])).not.toThrow();
   });
 });

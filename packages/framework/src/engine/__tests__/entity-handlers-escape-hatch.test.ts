@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { AccessRule } from "@cosmicdrift/kumiko-types/handlers";
 import { defineFeature } from "../define-feature.ts";
 import {
   defineEntityCreateHandler,
@@ -20,157 +21,96 @@ const thingEntity = createEntity({
 });
 
 const sysadminAccess = { access: { roles: ["SystemAdmin"] } } as const;
+const adminOnly: AccessRule = { roles: ["Admin"] };
+
+const hatch = (reason: string, access: AccessRule = sysadminAccess.access) => ({
+  access,
+  escapeHatch: { reason },
+});
+
+const update = (options: ReturnType<typeof hatch>) => () =>
+  defineEntityUpdateHandler("thing", thingEntity, options);
+const list = (options: ReturnType<typeof hatch>) => () =>
+  defineEntityListHandler("thing", thingEntity, options);
 
 describe("entity convention handlers: escapeHatch option", () => {
   test("throws when escapeHatch.reason is empty", () => {
-    expect(() =>
-      defineEntityUpdateHandler("thing", thingEntity, {
-        ...sysadminAccess,
-        escapeHatch: { reason: "" },
-      }),
-    ).toThrow(/non-empty/);
+    expect(update(hatch(""))).toThrow(/non-empty/);
   });
 
   test("throws when escapeHatch.reason is whitespace-only", () => {
-    expect(() =>
-      defineEntityListHandler("thing", thingEntity, {
-        ...sysadminAccess,
-        escapeHatch: { reason: "   " },
-      }),
-    ).toThrow(/non-empty/);
+    expect(list(hatch("   "))).toThrow(/non-empty/);
   });
 
   test("WriteHandlerDef from an escapeHatch update handler carries no escapeHatch field", () => {
-    const def = defineEntityUpdateHandler("thing", thingEntity, {
-      ...sysadminAccess,
-      escapeHatch: { reason: "operator cross-tenant write" },
-    });
+    const def = update(hatch("operator cross-tenant write"))();
     expect("escapeHatch" in def).toBe(false);
   });
 
   test("QueryHandlerDef from an escapeHatch list handler carries no escapeHatch field", () => {
-    const def = defineEntityListHandler("thing", thingEntity, {
-      ...sysadminAccess,
-      escapeHatch: { reason: "operator cross-tenant list" },
-    });
+    const def = list(hatch("operator cross-tenant list"))();
     expect("escapeHatch" in def).toBe(false);
   });
 
-  test("a write handler with escapeHatch and non-SystemAdmin roles throws at definition", () => {
-    expect(() =>
-      defineEntityUpdateHandler("thing", thingEntity, {
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "operator cross-tenant write" },
-      }),
-    ).toThrow(/SystemAdmin-only/);
-    expect(() =>
-      defineEntityUpdateHandler("thing", thingEntity, {
-        access: { roles: ["SystemAdmin", "Admin"] },
-        escapeHatch: { reason: "operator cross-tenant write" },
-      }),
-    ).toThrow(/SystemAdmin-only/);
+  test.each<[string, AccessRule]>([
+    ["non-SystemAdmin roles", adminOnly],
+    ["SystemAdmin plus another role", { roles: ["SystemAdmin", "Admin"] }],
+    ["openToAll access", { openToAll: { reason: "any signed-in user" } }],
+  ])("a write handler with escapeHatch and %s throws at definition", (_name, access) => {
+    expect(update(hatch("operator cross-tenant write", access))).toThrow(/SystemAdmin-only/);
   });
 
-  test("a write handler with escapeHatch and openToAll access throws at definition", () => {
-    expect(() =>
-      defineEntityUpdateHandler("thing", thingEntity, {
-        access: { openToAll: { reason: "any signed-in user" } },
-        escapeHatch: { reason: "operator cross-tenant write" },
-      }),
-    ).toThrow(/SystemAdmin-only/);
-  });
-
-  test("the SystemAdmin-only rule covers every write verb factory", () => {
-    const options = {
-      access: { roles: ["Admin"] },
-      escapeHatch: { reason: "operator cross-tenant write" },
-    } as const;
-    for (const define of [
-      defineEntityCreateHandler,
-      defineEntityUpdateHandler,
-      defineEntityDeleteHandler,
-    ]) {
+  test.each([defineEntityCreateHandler, defineEntityUpdateHandler, defineEntityDeleteHandler])(
+    "the SystemAdmin-only rule covers write verb factory %p",
+    (define) => {
+      const options = hatch("operator cross-tenant write", adminOnly);
       expect(() => define("thing", thingEntity, options)).toThrow(/SystemAdmin-only/);
-    }
-  });
+    },
+  );
 
   test("a write handler with escapeHatch and SystemAdmin-only roles is accepted", () => {
-    expect(() =>
-      defineEntityUpdateHandler("thing", thingEntity, {
-        access: { roles: ["SystemAdmin"] },
-        escapeHatch: { reason: "operator cross-tenant write" },
-      }),
-    ).not.toThrow();
+    expect(update(hatch("operator cross-tenant write"))).not.toThrow();
   });
 
   test("a query handler with escapeHatch and non-SystemAdmin access throws at definition", () => {
-    expect(() =>
-      defineEntityListHandler("thing", thingEntity, {
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "tenant admin cross-tenant list" },
-      }),
-    ).toThrow(/query handler with escapeHatch.*SystemAdmin-only/);
-    expect(() =>
-      defineEntityDetailHandler("thing", thingEntity, {
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "tenant admin cross-tenant detail" },
-      }),
-    ).toThrow(/SystemAdmin-only/);
+    expect(list(hatch("tenant admin cross-tenant list", adminOnly))).toThrow(
+      /query handler with escapeHatch.*SystemAdmin-only/,
+    );
+    const options = hatch("tenant admin cross-tenant detail", adminOnly);
+    expect(() => defineEntityDetailHandler("thing", thingEntity, options)).toThrow(
+      /SystemAdmin-only/,
+    );
   });
 
   test("a query handler with escapeHatch and SystemAdmin-only roles is accepted", () => {
-    expect(() =>
-      defineEntityListHandler("thing", thingEntity, {
-        ...sysadminAccess,
-        escapeHatch: { reason: "operator cross-tenant list" },
-      }),
-    ).not.toThrow();
+    expect(list(hatch("operator cross-tenant list"))).not.toThrow();
   });
 
   test("an escapeHatch reason still carrying the codemod placeholder is rejected", () => {
     const unedited = `thing:update writes thing rows across every tenant (migrated from crossTenant: true; ${CODEMOD_PLACEHOLDER_REASON_MARKER})`;
-    expect(() =>
-      defineEntityUpdateHandler("thing", thingEntity, {
-        ...sysadminAccess,
-        escapeHatch: { reason: unedited },
-      }),
-    ).toThrow(/replace the codemod placeholder/);
-    expect(() =>
-      defineEntityListHandler("thing", thingEntity, {
-        ...sysadminAccess,
-        escapeHatch: { reason: unedited },
-      }),
-    ).toThrow(/replace the codemod placeholder/);
+    expect(update(hatch(unedited))).toThrow(/replace the codemod placeholder/);
+    expect(list(hatch(unedited))).toThrow(/replace the codemod placeholder/);
   });
 });
 
 describe("entity convention query handlers: escapeHatch added by a spread", () => {
-  test("registering the spread with non-SystemAdmin access throws", () => {
-    const generated = defineEntityListHandler("thing", thingEntity, {
-      access: { openToAll: { reason: "list callable by any signed-in user" } },
+  const registerSpread = (access: AccessRule, reason: string) => () => {
+    const generated = defineEntityListHandler("thing", thingEntity, { access });
+    return defineFeature("spread-hatch", (r) => {
+      r.entity(thingEntity);
+      r.queryHandler({ ...generated, escapeHatch: { reason, grants: ["crossTenantReads"] } });
     });
-    expect(() =>
-      defineFeature("spread-hatch", (r) => {
-        r.entity(thingEntity);
-        r.queryHandler({
-          ...generated,
-          escapeHatch: { reason: "tier lookup on the list", grants: ["crossTenantReads"] },
-        });
-      }),
-    ).toThrow(/escapeHatch reaches across every tenant, so its access must be SystemAdmin-only/);
+  };
+
+  test("registering the spread with non-SystemAdmin access throws", () => {
+    const access: AccessRule = { openToAll: { reason: "list callable by any signed-in user" } };
+    expect(registerSpread(access, "tier lookup on the list")).toThrow(
+      /escapeHatch reaches across every tenant, so its access must be SystemAdmin-only/,
+    );
   });
 
   test("registering the spread with SystemAdmin-only access is allowed", () => {
-    const generated = defineEntityListHandler("thing", thingEntity, sysadminAccess);
-    expect(() =>
-      defineFeature("spread-hatch-admin", (r) => {
-        r.entity(thingEntity);
-        r.queryHandler({
-          ...generated,
-          escapeHatch: { reason: "operator cross-tenant list", grants: ["crossTenantReads"] },
-        });
-      }),
-    ).not.toThrow();
+    expect(registerSpread(sysadminAccess.access, "operator cross-tenant list")).not.toThrow();
   });
 });
 

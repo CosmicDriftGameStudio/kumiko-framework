@@ -36,36 +36,47 @@ function mergeWithAllFieldsUrlPrefillable(
   });
 }
 
+const silenceWarnings = () => spyOn(console, "warn").mockImplementation(() => {});
+
+function withSilencedWarnings(run: (warnSpy: ReturnType<typeof silenceWarnings>) => void): void {
+  const warnSpy = silenceWarnings();
+  try {
+    run(warnSpy);
+  } finally {
+    warnSpy.mockRestore();
+  }
+}
+
+// `raw === undefined` means the URL carries no param for the field.
+function prefill(field: FieldDef, raw: string | undefined, defaultCurrency?: string): unknown {
+  const searchParams: Record<string, string> = raw === undefined ? {} : { value: raw };
+  return mergeWithAllFieldsUrlPrefillable(
+    { value: field },
+    searchParams,
+    undefined,
+    defaultCurrency,
+  )["value"];
+}
+
 describe("mergeSearchParamsIntoInitial — urlPrefillFields allowlist", () => {
   const fields: Record<string, FieldDef> = {
     leaseId: { type: "text" },
     iban: { type: "text", default: "DE00" },
   };
+  const fromUrl = (searchParams: Record<string, string>, urlPrefillFields?: string[]) =>
+    mergeSearchParamsIntoInitial(fields, { searchParams, urlPrefillFields });
+  const crafted = { leaseId: "l-1", iban: "attacker-iban" };
 
   test("a URL param for a declared field prefills it", () => {
-    const result = mergeSearchParamsIntoInitial(fields, {
-      searchParams: { leaseId: "l-1" },
-      urlPrefillFields: ["leaseId"],
-    });
-    expect(result["leaseId"]).toBe("l-1");
+    expect(fromUrl({ leaseId: "l-1" }, ["leaseId"])["leaseId"]).toBe("l-1");
   });
 
   test("a crafted link cannot prefill a field no navigate params declares", () => {
-    const result = mergeSearchParamsIntoInitial(fields, {
-      searchParams: { leaseId: "l-1", iban: "attacker-iban" },
-      urlPrefillFields: ["leaseId"],
-    });
-    expect(result["leaseId"]).toBe("l-1");
-    expect(result["iban"]).toBe("DE00");
+    expect(fromUrl(crafted, ["leaseId"])).toMatchObject({ leaseId: "l-1", iban: "DE00" });
   });
 
   test("no urlPrefillFields (screen not from buildAppSchema) prefills nothing from the URL", () => {
-    const result = mergeSearchParamsIntoInitial(fields, {
-      searchParams: { leaseId: "l-1", iban: "attacker-iban" },
-      urlPrefillFields: undefined,
-    });
-    expect(result["leaseId"]).toBe("");
-    expect(result["iban"]).toBe("DE00");
+    expect(fromUrl(crafted, undefined)).toMatchObject({ leaseId: "", iban: "DE00" });
   });
 
   test("sensitive and password fields stay blocked even when allowlisted", () => {
@@ -77,8 +88,7 @@ describe("mergeSearchParamsIntoInitial — urlPrefillFields allowlist", () => {
       searchParams: { secret: "s", apiToken: "kpat_leak" },
       urlPrefillFields: ["secret", "apiToken"],
     });
-    expect(result["secret"]).toBe("");
-    expect(result["apiToken"]).toBe("unset");
+    expect(result).toMatchObject({ secret: "", apiToken: "unset" });
   });
 });
 
@@ -89,34 +99,28 @@ describe("mergeSearchParamsIntoInitial — handoffValues", () => {
     secret: { type: "text", sensitive: true },
     apiToken: { type: "text", format: "password" },
   };
-
-  test("handed-off values prefill fields outside urlPrefillFields, strings coerced by field type", () => {
-    const result = mergeSearchParamsIntoInitial(fields, {
+  const handedOff = (
+    handoffValues: Record<string, string>,
+    drawerOverrides?: Record<string, unknown>,
+  ) =>
+    mergeSearchParamsIntoInitial(fields, {
       searchParams: {},
       urlPrefillFields: [],
-      handoffValues: { iban: "DE12", amount: "42" },
+      handoffValues,
+      ...(drawerOverrides !== undefined && { drawerOverrides }),
     });
-    expect(result["iban"]).toBe("DE12");
-    expect(result["amount"]).toBe(42);
+
+  test("handed-off values prefill fields outside urlPrefillFields, strings coerced by field type", () => {
+    expect(handedOff({ iban: "DE12", amount: "42" })).toMatchObject({ iban: "DE12", amount: 42 });
   });
 
   test("handed-off values never reach sensitive or password fields", () => {
-    const result = mergeSearchParamsIntoInitial(fields, {
-      searchParams: {},
-      urlPrefillFields: [],
-      handoffValues: { secret: "s", apiToken: "kpat_leak" },
-    });
-    expect(result["secret"]).toBe("");
-    expect(result["apiToken"]).toBe("");
+    const result = handedOff({ secret: "s", apiToken: "kpat_leak" });
+    expect(result).toMatchObject({ secret: "", apiToken: "" });
   });
 
   test("drawer overrides win over a handoff for the same field", () => {
-    const result = mergeSearchParamsIntoInitial(fields, {
-      searchParams: {},
-      urlPrefillFields: [],
-      drawerOverrides: { iban: "from-row" },
-      handoffValues: { iban: "from-handoff" },
-    });
+    const result = handedOff({ iban: "from-handoff" }, { iban: "from-row" });
     expect(result["iban"]).toBe("from-row");
   });
 
@@ -130,66 +134,77 @@ describe("mergeSearchParamsIntoInitial — handoffValues", () => {
 });
 
 describe("mergeSearchParamsIntoInitial — coercion (every field URL-prefillable)", () => {
-  test("raw string param merges in as-is for a text field", () => {
-    const fields: Record<string, FieldDef> = { name: { type: "text" } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { name: "Alice" });
-    expect(result["name"]).toBe("Alice");
+  const text: FieldDef = { type: "text" };
+  const flag: FieldDef = { type: "boolean" };
+  const sensitive: FieldDef = { type: "text", sensitive: true };
+  const password: FieldDef = { type: "text", format: "password", default: "unset" };
+  const countOr7: FieldDef = { type: "number", default: 7 };
+  const qtyOr5: FieldDef = { type: "number", default: 5 };
+  const money: FieldDef = { type: "money" };
+  const roles: FieldDef = { type: "multiSelect" };
+  const knownRoles: FieldDef = { type: "multiSelect", options: ["Admin", "User"] };
+  const chf = (amount: number) => ({ amount, currency: "CHF" });
+  const json = (value: unknown) => JSON.stringify(value);
+
+  test.each<[string, FieldDef, string | undefined, unknown]>([
+    ["a text field takes the raw string", text, "Alice", "Alice"],
+    ["a number field coerces a numeric string", { type: "number" }, "42", 42],
+    ["an invalid number string keeps the default", countOr7, "not-a-number", 7],
+    ["a boolean field coerces 'true'", flag, "true", true],
+    ["a boolean field coerces 'false'", flag, "false", false],
+    ["a sensitive field ignores its param", sensitive, "secret", ""],
+    ["a password-format field ignores its param", password, "kpat_leak", "unset"],
+    ["no matching param keeps the default", { type: "number", default: 100 }, undefined, 100],
+    ["money without a defaultCurrency takes a bare number (legacy)", money, "1999", 1999],
+    ["money parses a JSON param without a defaultCurrency", money, json(chf(1999)), chf(1999)],
+    ["money keeps a JSON 0 as 0", money, json(chf(0)), chf(0)],
+    ["an empty number param does not become 0", countOr7, "", 7],
+    ["a whitespace number param does not become 0", countOr7, "  ", 7],
+    ["an overflowing number param keeps the default", qtyOr5, "1e999", 5],
+    ["an 'Infinity' number param keeps the default", qtyOr5, "Infinity", 5],
+    ["multiSelect wraps a single value", roles, "TenantAdmin", ["TenantAdmin"]],
+    ["multiSelect splits a comma list", roles, "Admin,User", ["Admin", "User"]],
+    ["multiSelect parses a JSON array", roles, json(["Admin", "Editor"]), ["Admin", "Editor"]],
+    ["multiSelect defaults to [] when unset", roles, undefined, []],
+    [
+      "multiSelect JSON-parses a quoted string",
+      roles,
+      json("Berlin, Germany"),
+      ["Berlin, Germany"],
+    ],
+    ["multiSelect drops unknown options", knownRoles, json(["Admin", "Hacker"]), ["Admin"]],
+  ])("%s", (_label, field, raw, expected) => {
+    expect(prefill(field, raw)).toEqual(expected);
   });
 
-  test("number-type field coerces a numeric string", () => {
-    const fields: Record<string, FieldDef> = { age: { type: "number" } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { age: "42" });
-    expect(result["age"]).toBe(42);
-  });
+  const eurOr0: FieldDef = { type: "money", default: { amount: 0, currency: "EUR" } };
+  const gbpOr500: FieldDef = { type: "money", default: { amount: 500, currency: "GBP" } };
+  const zeroEur = { amount: 0, currency: "EUR" };
+  const gbp500 = { amount: 500, currency: "GBP" };
 
-  test("invalid number string falls back to field default", () => {
-    const fields: Record<string, FieldDef> = { count: { type: "number", default: 7 } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { count: "not-a-number" });
-    expect(result["count"]).toBe(7);
-  });
-
-  test("boolean field coerces 'true' and 'false'", () => {
-    const fields: Record<string, FieldDef> = { active: { type: "boolean" } };
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { active: "true" })["active"]).toBe(true);
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { active: "false" })["active"]).toBe(false);
-  });
-
-  test("sensitive field is skipped even when a matching searchParam exists", () => {
-    const fields: Record<string, FieldDef> = { password: { type: "text", sensitive: true } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { password: "secret" });
-    expect(result["password"]).toBe("");
-  });
-
-  test("password-format field is skipped even when a matching searchParam exists", () => {
-    const fields: Record<string, FieldDef> = {
-      apiToken: { type: "text", format: "password", default: "unset" },
-    };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { apiToken: "kpat_leak" });
-    expect(result["apiToken"]).toBe("unset");
-  });
-
-  test("field with no matching searchParam keeps its buildInitialValues default", () => {
-    const fields: Record<string, FieldDef> = { total: { type: "number", default: 100 } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, {});
-    expect(result["total"]).toBe(100);
-  });
-
-  test("money-type field without a defaultCurrency coerces a bare numeric string (legacy callers, e.g. config-edit/action-form)", () => {
-    const fields: Record<string, FieldDef> = { price: { type: "money" } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { price: "1999" });
-    expect(result["price"]).toBe(1999);
-  });
-
-  test("money-type field WITH a defaultCurrency merges the entityEdit payload shape", () => {
-    const fields: Record<string, FieldDef> = { price: { type: "money" } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { price: "1999" }, undefined, "USD");
-    expect(result["price"]).toEqual({ amount: 1999, currency: "USD" });
-  });
-
-  test("optional money-type field WITH a defaultCurrency but no matching searchParam seeds only its currency, so a typed 0 stays distinguishable", () => {
-    const fields: Record<string, FieldDef> = { price: { type: "money" } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, {}, undefined, "USD");
-    expect(result["price"]).toEqual({ currency: "USD" });
+  test.each<[string, FieldDef, string | undefined, string, unknown]>([
+    [
+      "a bare number gets the entityEdit shape",
+      money,
+      "1999",
+      "USD",
+      { amount: 1999, currency: "USD" },
+    ],
+    // Only the currency is seeded, so a typed 0 stays distinguishable.
+    [
+      "an optional field without a param seeds only currency",
+      money,
+      undefined,
+      "USD",
+      { currency: "USD" },
+    ],
+    ["a bare 0 stays 0", money, "0", "CHF", chf(0)],
+    ["an explicit JSON currency wins", money, json(chf(1999)), "USD", chf(1999)],
+    ["a non-finite number never becomes Infinity", eurOr0, "1e999", "EUR", zeroEur],
+    ["an empty param does not become amount 0", gbpOr500, "", "EUR", gbp500],
+    ["a whitespace param does not become amount 0", gbpOr500, "  ", "EUR", gbp500],
+  ])("money with a defaultCurrency: %s", (_label, field, raw, currency, expected) => {
+    expect(prefill(field, raw, currency)).toEqual(expected);
   });
 
   test("renderableFields set given: searchParam for a non-rendered field is ignored", () => {
@@ -202,8 +217,7 @@ describe("mergeSearchParamsIntoInitial — coercion (every field URL-prefillable
       { status: "approved", ownerId: "user-123" },
       new Set(["status"]),
     );
-    expect(result["status"]).toBe("approved");
-    expect(result["ownerId"]).toBe("");
+    expect(result).toMatchObject({ status: "approved", ownerId: "" });
   });
 
   test("renderableFields from a groups-only layout: searchParam on a group field is kept", () => {
@@ -228,344 +242,117 @@ describe("mergeSearchParamsIntoInitial — coercion (every field URL-prefillable
     expect(result["ownerId"]).toBe("user-123");
   });
 
-  test("multiSelect coerces comma-separated searchParam to string[]", () => {
-    const fields: Record<string, FieldDef> = { roles: { type: "multiSelect" } };
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { roles: "TenantAdmin" })["roles"]).toEqual([
-      "TenantAdmin",
-    ]);
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { roles: "Admin,User" })["roles"]).toEqual([
-      "Admin",
-      "User",
-    ]);
-  });
-
-  test("multiSelect coerces JSON-array searchParam to string[]", () => {
-    const fields: Record<string, FieldDef> = { roles: { type: "multiSelect" } };
-    expect(
-      mergeWithAllFieldsUrlPrefillable(fields, { roles: JSON.stringify(["Admin", "Editor"]) })[
-        "roles"
-      ],
-    ).toEqual(["Admin", "Editor"]);
-  });
-
-  test("multiSelect defaults to [] when unset", () => {
-    const fields: Record<string, FieldDef> = { roles: { type: "multiSelect" } };
-    expect(mergeWithAllFieldsUrlPrefillable(fields, {})["roles"]).toEqual([]);
-  });
-
-  test("multiSelect prefers JSON parse even without '[' prefix for quoted strings", () => {
-    const fields: Record<string, FieldDef> = { tags: { type: "multiSelect" } };
-    expect(
-      mergeWithAllFieldsUrlPrefillable(fields, { tags: JSON.stringify("Berlin, Germany") })["tags"],
-    ).toEqual(["Berlin, Germany"]);
-  });
-
-  test("multiSelect filters unknown option values when options are set", () => {
-    const fields: Record<string, FieldDef> = {
-      roles: { type: "multiSelect", options: ["Admin", "User"] },
-    };
-    expect(
-      mergeWithAllFieldsUrlPrefillable(fields, { roles: JSON.stringify(["Admin", "Hacker"]) })[
-        "roles"
-      ],
-    ).toEqual(["Admin"]);
-  });
-
-  test("money-type field parses a JSON {amount, currency} param without a defaultCurrency", () => {
-    const fields: Record<string, FieldDef> = { price: { type: "money" } };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, {
-      price: JSON.stringify({ amount: 1999, currency: "CHF" }),
-    });
-    expect(result["price"]).toEqual({ amount: 1999, currency: "CHF" });
-  });
-
-  test("money-type field keeps a prefilled 0 as 0, JSON and bare", () => {
-    const fields: Record<string, FieldDef> = { price: { type: "money" } };
-    expect(
-      mergeWithAllFieldsUrlPrefillable(fields, {
-        price: JSON.stringify({ amount: 0, currency: "CHF" }),
-      })["price"],
-    ).toEqual({ amount: 0, currency: "CHF" });
-    expect(
-      mergeWithAllFieldsUrlPrefillable(fields, { price: "0" }, undefined, "CHF")["price"],
-    ).toEqual({ amount: 0, currency: "CHF" });
-  });
-
-  test("money-type field: explicit JSON currency wins over defaultCurrency", () => {
-    const fields: Record<string, FieldDef> = { price: { type: "money" } };
-    const result = mergeWithAllFieldsUrlPrefillable(
-      fields,
-      { price: JSON.stringify({ amount: 1999, currency: "CHF" }) },
-      undefined,
-      "USD",
-    );
-    expect(result["price"]).toEqual({ amount: 1999, currency: "CHF" });
-  });
-
   test("money-type field: bare number without a defaultCurrency keeps the number and warns", () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const fields: Record<string, FieldDef> = { price: { type: "money" } };
-      const result = mergeWithAllFieldsUrlPrefillable(fields, { price: "1999" });
+    withSilencedWarnings((warnSpy) => {
+      const result = mergeWithAllFieldsUrlPrefillable({ price: money }, { price: "1999" });
       expect(result["price"]).toBe(1999);
       expect(consoleCallsMentioning(warnSpy, 'money field "price"')).toHaveLength(1);
-    } finally {
-      warnSpy.mockRestore();
-    }
+    });
   });
 
-  test("money-type field: JSON object with a broken shape falls back to the default and warns", () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const fields: Record<string, FieldDef> = {
-        price: { type: "money", default: { amount: 0, currency: "EUR" } },
-      };
-      const result = mergeWithAllFieldsUrlPrefillable(fields, {
-        price: JSON.stringify({ amount: 5 }),
-      });
-      expect(result["price"]).toEqual({ amount: 0, currency: "EUR" });
+  test.each([
+    ["a broken shape", { amount: 5 }],
+    ["a malformed currency code", { amount: 5, currency: "<script>" }],
+  ])("money JSON with %s falls back to the default and warns", (_label, value) => {
+    withSilencedWarnings((warnSpy) => {
+      expect(prefill(eurOr0, json(value))).toEqual(zeroEur);
       expect(warnSpy).toHaveBeenCalled();
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  test("money-type field: JSON object with a malformed currency code falls back to the default and warns", () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const fields: Record<string, FieldDef> = {
-        price: { type: "money", default: { amount: 0, currency: "EUR" } },
-      };
-      const result = mergeWithAllFieldsUrlPrefillable(fields, {
-        price: JSON.stringify({ amount: 5, currency: "<script>" }),
-      });
-      expect(result["price"]).toEqual({ amount: 0, currency: "EUR" });
-      expect(warnSpy).toHaveBeenCalled();
-    } finally {
-      warnSpy.mockRestore();
-    }
+    });
   });
 
   test("money-type field: a non-finite bare number falls back to the default", () => {
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const fields: Record<string, FieldDef> = {
-        price: { type: "money", default: { amount: 0, currency: "EUR" } },
-      };
-      const result = mergeWithAllFieldsUrlPrefillable(fields, { price: "1e999" });
-      expect(result["price"]).toEqual({ amount: 0, currency: "EUR" });
+    withSilencedWarnings((warnSpy) => {
+      expect(prefill(eurOr0, "1e999")).toEqual(zeroEur);
       expect(consoleCallsFromNamespace(warnSpy, "kumiko")).toHaveLength(0);
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  test("money-type field WITH a defaultCurrency: a non-finite bare number falls back to the field default, never { amount: Infinity, currency }", () => {
-    const fields: Record<string, FieldDef> = {
-      price: { type: "money", default: { amount: 0, currency: "EUR" } },
-    };
-    const result = mergeWithAllFieldsUrlPrefillable(fields, { price: "1e999" }, undefined, "EUR");
-    expect(result["price"]).toEqual({ amount: 0, currency: "EUR" });
-  });
-
-  test("an empty money param keeps the field default instead of becoming amount 0", () => {
-    const fields: Record<string, FieldDef> = {
-      price: { type: "money", default: { amount: 500, currency: "GBP" } },
-    };
-    for (const raw of ["", "  "]) {
-      const result = mergeWithAllFieldsUrlPrefillable(fields, { price: raw }, undefined, "EUR");
-      expect(result["price"]).toEqual({ amount: 500, currency: "GBP" });
-    }
-  });
-
-  test("an empty or whitespace number param keeps the field default instead of becoming 0", () => {
-    const fields: Record<string, FieldDef> = { count: { type: "number", default: 7 } };
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { count: "" })["count"]).toBe(7);
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { count: "  " })["count"]).toBe(7);
-  });
-
-  test("a non-finite number param keeps the field default", () => {
-    const fields: Record<string, FieldDef> = { qty: { type: "number", default: 5 } };
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { qty: "1e999" })["qty"]).toBe(5);
-    expect(mergeWithAllFieldsUrlPrefillable(fields, { qty: "Infinity" })["qty"]).toBe(5);
+    });
   });
 
   describe("embeddedList prefill", () => {
-    const linesField = (extra: Partial<FieldDef> = {}): Record<string, FieldDef> => ({
-      lines: {
-        type: "embedded",
-        multiple: true,
-        schema: {
-          accountId: { type: "text" },
-          amount: { type: "money" },
-          qty: { type: "number" },
-          posted: { type: "boolean" },
-          kind: { type: "select", options: ["debit", "credit"] },
-        },
-        ...extra,
+    const linesField = (extra: Partial<FieldDef> = {}): FieldDef => ({
+      type: "embedded",
+      multiple: true,
+      schema: {
+        accountId: { type: "text" },
+        amount: { type: "money" },
+        qty: { type: "number" },
+        posted: { type: "boolean" },
+        kind: { type: "select", options: ["debit", "credit"] },
       },
+      ...extra,
     });
+    const typedLines: FieldDef = {
+      type: "embedded",
+      multiple: true,
+      schema: {
+        rate: { type: "decimal", scale: 2 },
+        due: { type: "date" },
+        seen: { type: "timestamp" },
+      },
+    };
+    const fullRows = [
+      { accountId: "bank", amount: 1299, qty: 2, posted: true, kind: "debit" },
+      { accountId: "cash", amount: -1299, qty: 1, posted: false, kind: "credit" },
+    ];
+    const typedRows = [{ rate: 1.25, due: "2020-06-01", seen: "2020-06-01T10:00:00Z" }];
+    const signed = [{ accountId: "bank", amount: -4200 }];
+    const bankOnly = [{ accountId: "bank" }];
 
-    test("a JSON row list from params.map arrives complete in the field", () => {
-      const rows = [
-        { accountId: "bank", amount: 1299, qty: 2, posted: true, kind: "debit" },
-        { accountId: "cash", amount: -1299, qty: 1, posted: false, kind: "credit" },
-      ];
-      const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-        lines: JSON.stringify(rows),
-      });
-      expect(result["lines"]).toEqual(rows);
-    });
-
-    test("money cells stay signed minor-unit integers", () => {
-      const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-        lines: JSON.stringify([{ accountId: "bank", amount: -4200 }]),
-      });
-      expect(result["lines"]).toEqual([{ accountId: "bank", amount: -4200 }]);
+    test.each<[string, FieldDef, string | undefined, unknown]>([
+      ["a JSON row list from params.map arrives complete", linesField(), json(fullRows), fullRows],
+      ["money cells stay signed minor-unit integers", linesField(), json(signed), signed],
+      ["decimal, date and timestamp cells arrive complete", typedLines, json(typedRows), typedRows],
+      [
+        "undeclared row keys are dropped",
+        linesField(),
+        json([{ accountId: "bank", secretFlag: "yes" }]),
+        bankOnly,
+      ],
+      ["no matching param defaults to an empty array", linesField(), undefined, []],
+      ["a sensitive list ignores the param", linesField({ sensitive: true }), json(bankOnly), []],
+    ])("%s", (_label, field, raw, expected) => {
+      expect(prefill(field, raw)).toEqual(expected);
     });
 
     test("a fractional money cell rejects the whole prefill and warns", () => {
-      const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-          lines: JSON.stringify([{ accountId: "bank", amount: 12.99 }]),
-        });
+      withSilencedWarnings((warnSpy) => {
+        const lines = json([{ accountId: "bank", amount: 12.99 }]);
+        const result = mergeWithAllFieldsUrlPrefillable({ lines: linesField() }, { lines });
         expect(result["lines"]).toEqual([]);
         expect(consoleCallsMentioning(warnSpy, 'field "lines"')).toHaveLength(1);
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    const typedLines = (): Record<string, FieldDef> => ({
-      lines: {
-        type: "embedded",
-        multiple: true,
-        schema: {
-          rate: { type: "decimal", scale: 2 },
-          due: { type: "date" },
-          seen: { type: "timestamp" },
-        },
-      },
-    });
-
-    test("well-formed decimal, date and timestamp cells arrive complete", () => {
-      const rows = [{ rate: 1.25, due: "2020-06-01", seen: "2020-06-01T10:00:00Z" }];
-      const result = mergeWithAllFieldsUrlPrefillable(typedLines(), {
-        lines: JSON.stringify(rows),
       });
-      expect(result["lines"]).toEqual(rows);
     });
 
-    test.each([
-      ["a decimal with more places than its scale", { rate: 1.23456 }],
-      ["a date that is not an ISO date", { due: "foo" }],
-      ["a timestamp that is not an ISO instant", { seen: "yesterday" }],
-      ["a calendar-invalid date", { due: "2020-02-31" }],
-      ["a timestamp with a numeric offset instead of Z", { seen: "2020-06-01T10:00:00+02:00" }],
-      ["a decimal beyond the safe-integer range at its scale", { rate: 1e15 }],
-    ])("%s rejects the whole prefill and warns", (_label, badRow) => {
-      const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const result = mergeWithAllFieldsUrlPrefillable(typedLines(), {
-          lines: JSON.stringify([{ rate: 1.25 }, badRow]),
-        });
-        expect(result["lines"]).toEqual([]);
+    const afterGoodRow = (badRow: object) => json([{ rate: 1.25 }, badRow]);
+    const threeRows = json([{ accountId: "a" }, { accountId: "b" }, { accountId: "c" }]);
+
+    test.each<[string, FieldDef, string]>([
+      ["a decimal with more places than its scale", typedLines, afterGoodRow({ rate: 1.23456 })],
+      ["a date that is not an ISO date", typedLines, afterGoodRow({ due: "foo" })],
+      ["a timestamp that is not an ISO instant", typedLines, afterGoodRow({ seen: "yesterday" })],
+      ["a calendar-invalid date", typedLines, afterGoodRow({ due: "2020-02-31" })],
+      ["an offset instead of Z", typedLines, afterGoodRow({ seen: "2020-06-01T10:00:00+02:00" })],
+      ["a decimal beyond the safe-integer range", typedLines, afterGoodRow({ rate: 1e15 })],
+      ["a non-JSON param", linesField(), "not-json-at-all"],
+      ["a JSON object instead of an array", linesField(), json({ accountId: "bank" })],
+      ["a row that is not an object", linesField(), json([1, 2])],
+      [
+        "a select cell outside the options",
+        linesField(),
+        json([{ accountId: "bank", kind: "sudo" }]),
+      ],
+      ["more rows than maxItems", linesField({ maxItems: 2 }), threeRows],
+    ])("%s leaves the field empty and warns", (_label, field, raw) => {
+      withSilencedWarnings((warnSpy) => {
+        expect(prefill(field, raw)).toEqual([]);
         expect(warnSpy).toHaveBeenCalled();
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    test("a non-JSON param leaves the field empty and warns", () => {
-      const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const result = mergeWithAllFieldsUrlPrefillable(linesField(), { lines: "not-json-at-all" });
-        expect(result["lines"]).toEqual([]);
-        expect(warnSpy).toHaveBeenCalled();
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    test("a JSON object instead of an array leaves the field empty and warns", () => {
-      const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-          lines: JSON.stringify({ accountId: "bank" }),
-        });
-        expect(result["lines"]).toEqual([]);
-        expect(warnSpy).toHaveBeenCalled();
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    test("a row that is not an object leaves the field empty and warns", () => {
-      const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-          lines: JSON.stringify([1, 2]),
-        });
-        expect(result["lines"]).toEqual([]);
-        expect(warnSpy).toHaveBeenCalled();
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    test("a select cell outside the declared options rejects the prefill and warns", () => {
-      const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-          lines: JSON.stringify([{ accountId: "bank", kind: "sudo" }]),
-        });
-        expect(result["lines"]).toEqual([]);
-        expect(warnSpy).toHaveBeenCalled();
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    test("undeclared row keys are dropped instead of reaching the form", () => {
-      const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-        lines: JSON.stringify([{ accountId: "bank", secretFlag: "yes" }]),
       });
-      expect(result["lines"]).toEqual([{ accountId: "bank" }]);
     });
 
     test("a __proto__ key in a row pollutes nothing", () => {
-      const result = mergeWithAllFieldsUrlPrefillable(linesField(), {
-        lines: '[{"accountId":"bank","__proto__":{"polluted":true}}]',
-      });
-      expect(result["lines"]).toEqual([{ accountId: "bank" }]);
+      const result = prefill(linesField(), '[{"accountId":"bank","__proto__":{"polluted":true}}]');
+      expect(result).toEqual(bankOnly);
       expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
-      expect(Object.getPrototypeOf((result["lines"] as unknown[])[0])).toBe(Object.prototype);
-    });
-
-    test("more rows than maxItems leaves the field empty and warns", () => {
-      const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const result = mergeWithAllFieldsUrlPrefillable(linesField({ maxItems: 2 }), {
-          lines: JSON.stringify([{ accountId: "a" }, { accountId: "b" }, { accountId: "c" }]),
-        });
-        expect(result["lines"]).toEqual([]);
-        expect(warnSpy).toHaveBeenCalled();
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    test("an embedded list without a matching param defaults to an empty array", () => {
-      const result = mergeWithAllFieldsUrlPrefillable(linesField(), {});
-      expect(result["lines"]).toEqual([]);
-    });
-
-    test("a sensitive embedded list ignores the param", () => {
-      const result = mergeWithAllFieldsUrlPrefillable(linesField({ sensitive: true }), {
-        lines: JSON.stringify([{ accountId: "bank" }]),
-      });
-      expect(result["lines"]).toEqual([]);
+      expect(Object.getPrototypeOf((result as unknown[])[0])).toBe(Object.prototype);
     });
   });
 });
@@ -579,14 +366,14 @@ describe("money currency sources on an entity-less form", () => {
     amount: { type: "money", ...(currency !== undefined && { currency }) } as FieldDef,
   });
 
+  const requiredChf = {
+    type: "money",
+    required: true,
+    currency: { kind: "literal", code: "CHF" },
+  } as FieldDef;
+
   test("a required money field seeds only the literal currency, never an amount, without any defaultCurrency", () => {
-    const fields: Record<string, FieldDef> = {
-      amount: {
-        type: "money",
-        required: true,
-        currency: { kind: "literal", code: "CHF" },
-      } as FieldDef,
-    };
+    const fields = { amount: requiredChf };
     const result = mergeSearchParamsIntoInitial(fields, {
       searchParams: {},
       urlPrefillFields: [],
@@ -611,14 +398,7 @@ describe("money currency sources on an entity-less form", () => {
   });
 
   test("configEdit stays on the plain-number contract: no overrides, no currency wrapper", () => {
-    const fields: Record<string, FieldDef> = {
-      amount: {
-        type: "money",
-        required: true,
-        currency: { kind: "literal", code: "CHF" },
-      } as FieldDef,
-    };
-    expect(buildInitialValues(fields)["amount"]).toBe(0);
+    expect(buildInitialValues({ amount: requiredChf })["amount"]).toBe(0);
   });
 
   test("entityEdit: defaultCurrency seeds only the currency, for required and optional fields alike", () => {

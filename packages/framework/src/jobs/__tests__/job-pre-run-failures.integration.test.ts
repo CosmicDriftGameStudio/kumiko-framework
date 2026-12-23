@@ -9,18 +9,16 @@ import {
   testRunQueueNamePrefix,
 } from "@cosmicdrift/kumiko-testing/stack";
 import { Queue } from "bullmq";
-import { createRegistry, defineFeature } from "../../engine/index.ts";
-import type { AppContext, TenantId } from "../../engine/types/index.ts";
+import { createRegistry, defineFeature, type JobDefinition } from "../../engine/index.ts";
+import type { TenantId } from "../../engine/types/index.ts";
 import type { Logger } from "../../logging/types.ts";
-import { createJobRunner } from "../job-runner.ts";
+import { createJobRunner, type JobRunner, type JobRunnerOptions } from "../job-runner.ts";
 import { purgeRawRedisKeys } from "./purge-raw-redis-keys.ts";
 
 let testRedis: TestRedis;
-let redisUrl: string;
 
 beforeAll(async () => {
   testRedis = await createTestRedis();
-  redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
 });
 
 afterAll(async () => {
@@ -29,8 +27,24 @@ afterAll(async () => {
 
 type LogEntry = { readonly msg: string; readonly data: Record<string, unknown> | undefined };
 type Failure = { readonly jobName: string; readonly error: string };
+type Run = {
+  runner: JobRunner;
+  queue: Queue;
+  failures: Failure[];
+  errors: LogEntry[];
+  failedLines: () => LogEntry[];
+};
 
-function captureContext(): { readonly context: AppContext; readonly errors: LogEntry[] } {
+const manual = { manual: true } as const;
+const noop = async () => {};
+
+// Records onJobFailed calls and error log lines. Does not start the runner.
+async function withRunner(
+  featureName: string,
+  job: JobDefinition,
+  run: (ctx: Run) => Promise<void>,
+  options: Partial<JobRunnerOptions> = {},
+): Promise<void> {
   const errors: LogEntry[] = [];
   const log: Logger = {
     error: (msg: string, data?: Record<string, unknown>) => {
@@ -41,270 +55,150 @@ function captureContext(): { readonly context: AppContext; readonly errors: LogE
     debug: () => {},
     child: () => log,
   };
-  return { context: { log }, errors };
-}
-
-function uniquePrefix(tag: string): string {
-  return testRunQueueNamePrefix(`kumiko-test-prerun-${tag}`);
-}
-
-async function purgeWorkerKeys(queueNamePrefix: string): Promise<void> {
-  await purgeRawRedisKeys(testRedis.redisUrl, `bull:${queueNamePrefix}-worker:*`);
-}
-
-function failedLines(errors: readonly LogEntry[]): LogEntry[] {
-  return errors.filter((entry) => entry.msg === "job failed");
-}
-
-function openRawQueue(queueNamePrefix: string): Queue {
-  const rawQueue = new Queue(`${queueNamePrefix}-worker`, {
-    connection: {
-      host: testRedis.redis.options.host,
-      port: testRedis.redis.options.port,
-      db: testRedis.redis.options.db,
-    },
+  const failures: Failure[] = [];
+  const feature = defineFeature(featureName, (r) => {
+    r.job(job);
   });
-  // A post-close 'error' here is otherwise unhandled and bun:test
-  // attributes it to whichever test runs next.
-  rawQueue.on("error", () => {});
-  return rawQueue;
+  const queueNamePrefix = testRunQueueNamePrefix(`kumiko-test-prerun-${featureName}`);
+  const runner = createJobRunner({
+    registry: createRegistry([feature]),
+    context: { log },
+    redisUrl: testRedis.redisUrl,
+    consumerLane: "worker",
+    queueNamePrefix,
+    onJobFailed: (jobName, _id, error) => {
+      failures.push({ jobName, error });
+    },
+    ...options,
+  });
+  const { host, port, db } = testRedis.redis.options;
+  const queue = new Queue(`${queueNamePrefix}-worker`, { connection: { host, port, db } });
+  // A post-close 'error' is otherwise unhandled and bun:test attributes it to the next test.
+  queue.on("error", () => {});
+  const failedLines = () => errors.filter((entry) => entry.msg === "job failed");
+
+  try {
+    await run({ runner, queue, failures, errors, failedLines });
+  } finally {
+    await runner.stop();
+    await queue.close();
+    await purgeRawRedisKeys(testRedis.redisUrl, `bull:${queueNamePrefix}-worker:*`);
+  }
 }
 
 describe("pre-run job failures", () => {
-  test("a queued job with an unknown name fails once, final, with Unknown job", async () => {
-    const feature = defineFeature("prerununknown", (r) => {
-      r.job({ name: "known", trigger: { manual: true }, handler: async () => {} });
-    });
-    const { context, errors } = captureContext();
-    const failures: Failure[] = [];
-    const queueNamePrefix = uniquePrefix("unknown");
-    const runner = createJobRunner({
-      registry: createRegistry([feature]),
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      onJobFailed: (jobName, _id, error) => {
-        failures.push({ jobName, error });
+  test.each([
+    ["a queued job with an unknown name", "prerununknown", "", undefined],
+    [
+      "a perTenant wrapper for an unknown job",
+      "prerunwrap",
+      "_perTenant:",
+      async () => ["t1" as TenantId],
+    ],
+  ])("%s fails once, final, with Unknown job", async (_title, feature, wrapper, tenants) => {
+    const missingName = `${feature}:job:missing`;
+    const queuedName = `${wrapper}${missingName}`;
+    await withRunner(
+      feature,
+      { name: "known", trigger: manual, handler: noop },
+      async ({ runner, queue, failures, failedLines }) => {
+        await runner.start();
+        await queue.add(queuedName, {});
+        await waitFor(() => expect(failures).toHaveLength(1));
+        expect(failures[0]).toEqual({ jobName: queuedName, error: `Unknown job: ${missingName}` });
+        await waitFor(() => expect(failedLines()).toHaveLength(1));
+        expect(failedLines()[0]?.data).toMatchObject({ job: queuedName, attempt: 1, final: true });
       },
-    });
-    const rawQueue = openRawQueue(queueNamePrefix);
-    const missingName = "prerununknown:job:missing";
-    try {
-      await runner.start();
-      await rawQueue.add(missingName, {});
-      await waitFor(() => expect(failures).toHaveLength(1));
-      expect(failures[0]).toEqual({ jobName: missingName, error: `Unknown job: ${missingName}` });
-      await waitFor(() => expect(failedLines(errors)).toHaveLength(1));
-      expect(failedLines(errors)[0]?.data).toMatchObject({
-        job: missingName,
-        attempt: 1,
-        final: true,
-      });
-    } finally {
-      await runner.stop();
-      await rawQueue.close();
-      await purgeWorkerKeys(queueNamePrefix);
-    }
-  });
-
-  test("a perTenant wrapper for an unknown job fails final with Unknown job", async () => {
-    const feature = defineFeature("prerunwrap", (r) => {
-      r.job({ name: "known", trigger: { manual: true }, handler: async () => {} });
-    });
-    const { context, errors } = captureContext();
-    const failures: Failure[] = [];
-    const queueNamePrefix = uniquePrefix("wrapunknown");
-    const runner = createJobRunner({
-      registry: createRegistry([feature]),
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      getActiveTenantIds: async () => ["t1" as TenantId],
-      onJobFailed: (jobName, _id, error) => {
-        failures.push({ jobName, error });
-      },
-    });
-    const rawQueue = openRawQueue(queueNamePrefix);
-    const missingName = "prerunwrap:job:missing";
-    try {
-      await runner.start();
-      await rawQueue.add(`_perTenant:${missingName}`, {});
-      await waitFor(() => expect(failures).toHaveLength(1));
-      expect(failures[0]).toEqual({
-        jobName: `_perTenant:${missingName}`,
-        error: `Unknown job: ${missingName}`,
-      });
-      await waitFor(() => expect(failedLines(errors)).toHaveLength(1));
-      expect(failedLines(errors)[0]?.data).toMatchObject({
-        job: `_perTenant:${missingName}`,
-        attempt: 1,
-        final: true,
-      });
-    } finally {
-      await runner.stop();
-      await rawQueue.close();
-      await purgeWorkerKeys(queueNamePrefix);
-    }
+      { getActiveTenantIds: tenants },
+    );
   });
 
   test("a perTenant job without a tenant resolver fails with the resolver hint", async () => {
-    const feature = defineFeature("prerunnoresolver", (r) => {
-      r.job({
-        name: "fanout",
-        trigger: { manual: true },
-        perTenant: true,
-        handler: async () => {},
-      });
-    });
-    const { context } = captureContext();
-    const failures: Failure[] = [];
-    const queueNamePrefix = uniquePrefix("noresolver");
-    const runner = createJobRunner({
-      registry: createRegistry([feature]),
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      onJobFailed: (jobName, _id, error) => {
-        failures.push({ jobName, error });
+    await withRunner(
+      "prerunnoresolver",
+      { name: "fanout", trigger: manual, perTenant: true, handler: noop },
+      async ({ runner, failures }) => {
+        await runner.start();
+        await runner.dispatch("prerunnoresolver:job:fanout", {});
+        await waitFor(() => expect(failures).toHaveLength(1));
+        expect(failures[0]?.error).toContain("requires either options.getActiveTenantIds");
       },
-    });
-    try {
-      await runner.start();
-      await runner.dispatch("prerunnoresolver:job:fanout", {});
-      await waitFor(() => expect(failures).toHaveLength(1));
-      expect(failures[0]?.error).toContain("requires either options.getActiveTenantIds");
-    } finally {
-      await runner.stop();
-      await purgeWorkerKeys(queueNamePrefix);
-    }
+    );
   });
 
   test("a throwing onJobStart does not leave the sequential lock behind", async () => {
     let starts = 0;
     let handlerRuns = 0;
-    const feature = defineFeature("prerunlock", (r) => {
-      r.job({
+    await withRunner(
+      "prerunlock",
+      {
         name: "seq",
-        trigger: { manual: true },
+        trigger: manual,
         runOnBoot: true,
         retries: 0,
         concurrency: "sequential",
         handler: async () => {
           handlerRuns += 1;
         },
-      });
-    });
-    const { context, errors } = captureContext();
-    const failures: Failure[] = [];
-    const queueNamePrefix = uniquePrefix("lock");
-    const runner = createJobRunner({
-      registry: createRegistry([feature]),
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      onJobStart: () => {
-        starts += 1;
-        if (starts === 1) throw new Error("run log unreachable");
       },
-      onJobFailed: (jobName, _id, error) => {
-        failures.push({ jobName, error });
+      async ({ runner, failures, failedLines }) => {
+        await runner.start();
+        await waitFor(() => expect(starts).toBe(1));
+        expect(handlerRuns).toBe(0);
+        await waitFor(() => expect(failures).toHaveLength(1));
+        expect(failures[0]).toEqual({
+          jobName: "prerunlock:job:seq",
+          error: "run log unreachable",
+        });
+        await waitFor(() => expect(failedLines()).toHaveLength(1));
+        await runner.dispatch("prerunlock:job:seq", {});
+        await waitFor(() => expect(handlerRuns).toBe(1));
       },
-    });
-    try {
-      await runner.start();
-      await waitFor(() => expect(starts).toBe(1));
-      expect(handlerRuns).toBe(0);
-      await waitFor(() => expect(failures).toHaveLength(1));
-      expect(failures[0]).toEqual({ jobName: "prerunlock:job:seq", error: "run log unreachable" });
-      await waitFor(() => expect(failedLines(errors)).toHaveLength(1));
-      await runner.dispatch("prerunlock:job:seq", {});
-      await waitFor(() => expect(handlerRuns).toBe(1));
-    } finally {
-      await runner.stop();
-      await purgeWorkerKeys(queueNamePrefix);
-    }
+      {
+        onJobStart: () => {
+          starts += 1;
+          if (starts === 1) throw new Error("run log unreachable");
+        },
+      },
+    );
   });
 
   test("a throwing onJobFailed hook does not replace the original pre-run error", async () => {
-    const feature = defineFeature("prerunhook", (r) => {
-      r.job({
-        name: "boot",
-        trigger: { manual: true },
-        runOnBoot: true,
-        retries: 0,
-        handler: async () => {},
-      });
-    });
-    const { context, errors } = captureContext();
-    const queueNamePrefix = uniquePrefix("hook");
     let hookCalls = 0;
-    const runner = createJobRunner({
-      registry: createRegistry([feature]),
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      onJobStart: () => {
-        throw new Error("run log unreachable");
+    await withRunner(
+      "prerunhook",
+      { name: "boot", trigger: manual, runOnBoot: true, retries: 0, handler: noop },
+      async ({ runner, queue, errors }) => {
+        await runner.start();
+        await waitFor(() => expect(hookCalls).toBe(1));
+        await waitFor(async () => expect(await queue.getFailedCount()).toBe(1));
+        const [failed] = await queue.getFailed();
+        expect(failed?.failedReason).toBe("run log unreachable");
+        expect(errors.some((entry) => entry.msg === "job failed")).toBe(true);
       },
-      onJobFailed: () => {
-        hookCalls += 1;
-        throw new Error("failure sink unreachable");
+      {
+        onJobStart: () => {
+          throw new Error("run log unreachable");
+        },
+        onJobFailed: () => {
+          hookCalls += 1;
+          throw new Error("failure sink unreachable");
+        },
       },
-    });
-    const rawQueue = openRawQueue(queueNamePrefix);
-    try {
-      await runner.start();
-      await waitFor(() => expect(hookCalls).toBe(1));
-      await waitFor(async () => expect(await rawQueue.getFailedCount()).toBe(1));
-      const [failed] = await rawQueue.getFailed();
-      expect(failed?.failedReason).toBe("run log unreachable");
-      expect(errors.some((entry) => entry.msg === "job failed")).toBe(true);
-    } finally {
-      await runner.stop();
-      await rawQueue.close();
-      await purgeWorkerKeys(queueNamePrefix);
-    }
+    );
   });
 
-  test("a perTenant wrapper that spent its budget through _priorAttempts is reported as final", async () => {
-    const feature = defineFeature("prerunprior", (r) => {
-      r.job({
-        name: "fanout",
-        trigger: { manual: true },
-        perTenant: true,
-        retries: 1,
-        handler: async () => {},
-      });
-    });
-    const { context, errors } = captureContext();
-    const failures: Failure[] = [];
-    const queueNamePrefix = uniquePrefix("prior");
-    const runner = createJobRunner({
-      registry: createRegistry([feature]),
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      onJobFailed: (jobName, _id, error) => {
-        failures.push({ jobName, error });
+  test("a perTenant wrapper that spent its budget via _priorAttempts is reported final", async () => {
+    await withRunner(
+      "prerunprior",
+      { name: "fanout", trigger: manual, perTenant: true, retries: 1, handler: noop },
+      async ({ runner, queue, failures, failedLines }) => {
+        await runner.start();
+        await queue.add("_perTenant:prerunprior:job:fanout", { _priorAttempts: 1 });
+        await waitFor(() => expect(failures).toHaveLength(1));
+        await waitFor(() => expect(failedLines()).toHaveLength(1));
+        expect(failedLines()[0]?.data).toMatchObject({ attempt: 2, final: true });
       },
-    });
-    const rawQueue = openRawQueue(queueNamePrefix);
-    try {
-      await runner.start();
-      await rawQueue.add("_perTenant:prerunprior:job:fanout", { _priorAttempts: 1 });
-      await waitFor(() => expect(failures).toHaveLength(1));
-      await waitFor(() => expect(failedLines(errors)).toHaveLength(1));
-      expect(failedLines(errors)[0]?.data).toMatchObject({ attempt: 2, final: true });
-    } finally {
-      await runner.stop();
-      await rawQueue.close();
-      await purgeWorkerKeys(queueNamePrefix);
-    }
+    );
   });
 });

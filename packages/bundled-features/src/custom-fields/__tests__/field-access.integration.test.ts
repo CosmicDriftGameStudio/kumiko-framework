@@ -86,30 +86,27 @@ async function defineField(fieldKey: string, serializedField: Record<string, unk
   );
 }
 
+const SET = "custom-fields:write:set-custom-field";
+const CLEAR = "custom-fields:write:clear-custom-field";
+const adminOnly = { write: ["TenantAdmin"] };
+
+const createProperty = (id: string, name: string) =>
+  stack.http.writeOk("property-t15b:write:property:create", { id, name }, tenantAdmin);
+
+const target = (entityId: string, fieldKey: string) => ({
+  entityName: "property",
+  entityId,
+  fieldKey,
+});
+
 describe("T1.5b: per-field fieldAccess.write rejects users without required roles", () => {
   test("set: TenantMember cannot set a field guarded by fieldAccess.write=['TenantAdmin']", async () => {
     const propertyId = "11111111-1111-4000-8000-000000000001";
+    await defineField("adminOnly", { type: "text", fieldAccess: adminOnly });
+    await createProperty(propertyId, "BookStore");
 
-    await defineField("adminOnly", {
-      type: "text",
-      fieldAccess: { write: ["TenantAdmin"] },
-    });
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "BookStore" },
-      tenantAdmin,
-    );
-
-    const err = await stack.http.writeErr(
-      "custom-fields:write:set-custom-field",
-      {
-        entityName: "property",
-        entityId: propertyId,
-        fieldKey: "adminOnly",
-        value: "X-42",
-      },
-      tenantMember,
-    );
+    const payload = { ...target(propertyId, "adminOnly"), value: "X-42" };
+    const err = await stack.http.writeErr(SET, payload, tenantMember);
 
     expect(err.code).toBe("unprocessable");
     expect(err.details).toMatchObject({
@@ -119,141 +116,68 @@ describe("T1.5b: per-field fieldAccess.write rejects users without required role
     });
   });
 
-  test("set: TenantAdmin passes the same fieldAccess gate", async () => {
-    const propertyId = "22222222-2222-4000-8000-000000000002";
-
-    await defineField("adminOnly", {
-      type: "text",
-      fieldAccess: { write: ["TenantAdmin"] },
-    });
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "AdminAllowed" },
-      tenantAdmin,
-    );
-
-    const res = await stack.http.writeOk(
-      "custom-fields:write:set-custom-field",
-      {
-        entityName: "property",
-        entityId: propertyId,
-        fieldKey: "adminOnly",
-        value: "X-42",
-      },
-      tenantAdmin,
-    );
-
-    expect(res).toMatchObject({ entityName: "property", entityId: propertyId });
-  });
-
   test("clear: same gate applies to clear-custom-field", async () => {
     const propertyId = "33333333-3333-4000-8000-000000000003";
+    await defineField("adminOnly", { type: "boolean", fieldAccess: adminOnly });
+    await createProperty(propertyId, "ClearGated");
+    const field = target(propertyId, "adminOnly");
+    await stack.http.writeOk(SET, { ...field, value: true }, tenantAdmin);
 
-    await defineField("adminOnly", {
-      type: "boolean",
-      fieldAccess: { write: ["TenantAdmin"] },
-    });
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "ClearGated" },
-      tenantAdmin,
-    );
-    await stack.http.writeOk(
-      "custom-fields:write:set-custom-field",
-      { entityName: "property", entityId: propertyId, fieldKey: "adminOnly", value: true },
-      tenantAdmin,
-    );
+    const err = await stack.http.writeErr(CLEAR, field, tenantMember);
 
-    const err = await stack.http.writeErr(
-      "custom-fields:write:clear-custom-field",
-      { entityName: "property", entityId: propertyId, fieldKey: "adminOnly" },
-      tenantMember,
-    );
-
-    expect(err.details).toMatchObject({
-      reason: "field_access_denied",
-      fieldKey: "adminOnly",
-    });
+    expect(err.details).toMatchObject({ reason: "field_access_denied", fieldKey: "adminOnly" });
   });
 
-  test("no-op: fields without fieldAccess.write let TenantMember through (back-compat)", async () => {
-    const propertyId = "44444444-4444-4000-8000-000000000004";
-
-    await defineField("openField", { type: "text" });
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "OpenAccess" },
+  test.each<[string, string, string, string, Record<string, unknown>, typeof tenantAdmin, string]>([
+    [
+      "set: TenantAdmin passes the same fieldAccess gate",
+      "22222222-2222-4000-8000-000000000002",
+      "AdminAllowed",
+      "adminOnly",
+      { type: "text", fieldAccess: adminOnly },
       tenantAdmin,
-    );
-
-    const res = await stack.http.writeOk(
-      "custom-fields:write:set-custom-field",
-      {
-        entityName: "property",
-        entityId: propertyId,
-        fieldKey: "openField",
-        value: "anyone-can-write-this",
-      },
+      "X-42",
+    ],
+    [
+      "no-op: fields without fieldAccess.write let TenantMember through (back-compat)",
+      "44444444-4444-4000-8000-000000000004",
+      "OpenAccess",
+      "openField",
+      { type: "text" },
       tenantMember,
-    );
-
-    expect(res).toMatchObject({ entityName: "property", entityId: propertyId });
-  });
-
-  test("any role in the list grants access — intersection, not subset", async () => {
-    const propertyId = "55555555-5555-4000-8000-000000000005";
-
-    await defineField("adminOrMember", {
-      type: "text",
-      fieldAccess: { write: ["TenantAdmin", "TenantMember"] },
-    });
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "BothAllowed" },
-      tenantAdmin,
-    );
-
-    const res = await stack.http.writeOk(
-      "custom-fields:write:set-custom-field",
-      {
-        entityName: "property",
-        entityId: propertyId,
-        fieldKey: "adminOrMember",
-        value: "ok-from-member",
-      },
+      "anyone-can-write-this",
+    ],
+    [
+      "any role in the list grants access — intersection, not subset",
+      "55555555-5555-4000-8000-000000000005",
+      "BothAllowed",
+      "adminOrMember",
+      { type: "text", fieldAccess: { write: ["TenantAdmin", "TenantMember"] } },
       tenantMember,
-    );
+      "ok-from-member",
+    ],
+  ])("%s", async (_title, propertyId, name, fieldKey, serializedField, user, value) => {
+    await defineField(fieldKey, serializedField);
+    await createProperty(propertyId, name);
+
+    const res = await stack.http.writeOk(SET, { ...target(propertyId, fieldKey), value }, user);
 
     expect(res).toMatchObject({ entityName: "property", entityId: propertyId });
   });
 
   test("missing fieldDefinition surfaces as not_found (different from access_denied)", async () => {
     const propertyId = "66666666-6666-4000-8000-000000000006";
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "NoSuchField" },
-      tenantAdmin,
-    );
+    await createProperty(propertyId, "NoSuchField");
 
-    const err = await stack.http.writeErr(
-      "custom-fields:write:set-custom-field",
-      {
-        entityName: "property",
-        entityId: propertyId,
-        fieldKey: "neverDefined",
-        value: "doesnt-matter",
-      },
-      tenantAdmin,
-    );
+    const payload = { ...target(propertyId, "neverDefined"), value: "doesnt-matter" };
+    const err = await stack.http.writeErr(SET, payload, tenantAdmin);
 
     expect(err.code).toBe("not_found");
   });
 });
 
-// A row whose serialized_field is corrupt (DB corruption / partial write)
-// must NOT silently drop the per-field write gate. Before the fix the access
-// check fell open ({ ok: true }) and the write went through unvalidated; now
-// it fails closed with a distinct reason.
+// A corrupt serialized_field (DB corruption / partial write) must not silently drop the
+// per-field write gate: the access check fails closed with a distinct reason.
 describe("fail-closed on corrupt serialized_field", () => {
   async function corruptStoredDefinition(fieldKey: string) {
     await asRawClient(stack.db).unsafe(
@@ -262,50 +186,32 @@ describe("fail-closed on corrupt serialized_field", () => {
     );
   }
 
-  test("set: corrupt definition row → unprocessable field_definition_corrupt (not silent allow)", async () => {
-    const propertyId = "77777777-7777-4000-8000-000000000007";
-    await defineField("corruptField", { type: "text", fieldAccess: { write: ["TenantAdmin"] } });
-    await corruptStoredDefinition("corruptField");
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "Corrupt" },
-      tenantAdmin,
-    );
-
-    const err = await stack.http.writeErr(
-      "custom-fields:write:set-custom-field",
-      { entityName: "property", entityId: propertyId, fieldKey: "corruptField", value: "X-42" },
-      tenantAdmin,
-    );
+  async function expectCorrupt(command: string, payload: Record<string, unknown>) {
+    const err = await stack.http.writeErr(command, payload, tenantAdmin);
 
     expect(err.code).toBe("unprocessable");
     expect(err.details).toMatchObject({
       reason: "field_definition_corrupt",
-      fieldKey: "corruptField",
+      fieldKey: payload["fieldKey"],
     });
+  }
+
+  test("set: corrupt definition row → unprocessable field_definition_corrupt (not silent allow)", async () => {
+    const propertyId = "77777777-7777-4000-8000-000000000007";
+    await defineField("corruptField", { type: "text", fieldAccess: adminOnly });
+    await corruptStoredDefinition("corruptField");
+    await createProperty(propertyId, "Corrupt");
+
+    await expectCorrupt(SET, { ...target(propertyId, "corruptField"), value: "X-42" });
   });
 
   test("clear: corrupt definition row → unprocessable field_definition_corrupt", async () => {
     const propertyId = "88888888-8888-4000-8000-000000000008";
     await defineField("corruptField", { type: "boolean" });
     await corruptStoredDefinition("corruptField");
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "Corrupt2" },
-      tenantAdmin,
-    );
+    await createProperty(propertyId, "Corrupt2");
 
-    const err = await stack.http.writeErr(
-      "custom-fields:write:clear-custom-field",
-      { entityName: "property", entityId: propertyId, fieldKey: "corruptField" },
-      tenantAdmin,
-    );
-
-    expect(err.code).toBe("unprocessable");
-    expect(err.details).toMatchObject({
-      reason: "field_definition_corrupt",
-      fieldKey: "corruptField",
-    });
+    await expectCorrupt(CLEAR, target(propertyId, "corruptField"));
   });
 
   test("set: legacy `sensitive`-key definition → unprocessable field_definition_corrupt, not a 500", async () => {
@@ -314,22 +220,8 @@ describe("fail-closed on corrupt serialized_field", () => {
     await asRawClient(stack.db).unsafe(
       `UPDATE read_custom_field_definitions SET serialized_field = '{"type":"text","sensitive":true}' WHERE field_key = 'legacyPii'`,
     );
-    await stack.http.writeOk(
-      "property-t15b:write:property:create",
-      { id: propertyId, name: "LegacySensitive" },
-      tenantAdmin,
-    );
+    await createProperty(propertyId, "LegacySensitive");
 
-    const err = await stack.http.writeErr(
-      "custom-fields:write:set-custom-field",
-      { entityName: "property", entityId: propertyId, fieldKey: "legacyPii", value: "X-42" },
-      tenantAdmin,
-    );
-
-    expect(err.code).toBe("unprocessable");
-    expect(err.details).toMatchObject({
-      reason: "field_definition_corrupt",
-      fieldKey: "legacyPii",
-    });
+    await expectCorrupt(SET, { ...target(propertyId, "legacyPii"), value: "X-42" });
   });
 });

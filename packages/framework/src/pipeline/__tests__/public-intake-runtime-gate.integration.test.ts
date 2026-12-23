@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  expectSuccess,
   resetTestTables,
   seedRows,
   setupTestStackForSuite,
@@ -19,7 +20,11 @@ import {
   createSystemUser,
   createTextField,
   defineFeature,
+  type EscapeHatchDeclaration,
+  type HandlerContext,
+  type SessionUser,
   SYSTEM_TENANT_ID,
+  type WriteResult,
 } from "../../engine/index.ts";
 import { SYSTEM_ROLE } from "../../engine/system-user.ts";
 import type { TenantId } from "../../engine/types/index.ts";
@@ -103,119 +108,201 @@ const probeEntity = createEntity({
 });
 const probeTable = buildEntityTable(probeEntity);
 
+const SUFFIXES = ["no-declare", "declare"] as const;
+const ACCESS = {
+  "no-declare": { roles: ["anonymous"] },
+  declare: { roles: ["anonymous"], personalData: "public-intake" },
+} as const;
+const DONE = { isSuccess: true, data: { ok: true } } as const;
+
+const systemDb = (db: Parameters<typeof createTenantDb>[0]["db"], tenantId: TenantId) =>
+  createTenantDb({
+    db,
+    tenantId,
+    mode: "system",
+    reason: "test builds system-mode handles to seed and inspect public-intake rows",
+  });
+
+const createContact = (email: string, note: string, user: SessionUser, db: TenantDb) =>
+  createEventStoreExecutor(contactTable, contactEntity, { entityName: "contact" }).create(
+    { email, note },
+    user,
+    db,
+  );
+const createProbe = (note: string, user: SessionUser, db: TenantDb) =>
+  createEventStoreExecutor(probeTable, probeEntity, { entityName: "probe" }).create(
+    { note },
+    user,
+    db,
+  );
+const insertContact = (db: TenantDb, email: string, note: string) =>
+  db.insertOne(contactDirectTable, { email, note });
+
+const detour = (route: string): EscapeHatchDeclaration => ({
+  reason: `test: ${route} detour to prove the gate survives it`,
+  grants: ["systemIdentity"],
+});
+const rawHatch: EscapeHatchDeclaration = {
+  reason: "test: createTenantDb() built from ctx.db.unsafeRaw() inherits the personal-data gate",
+  grants: ["unsafeRaw"],
+};
+const globalHatch: EscapeHatchDeclaration = {
+  reason: "test: db.global() write to prove executor-managed tables stay closed to it",
+  grants: ["globalWrites"],
+};
+
+type NoteWrite = (
+  note: string,
+  user: SessionUser,
+  ctx: HandlerContext,
+) => Promise<WriteResult<unknown>>;
+
+const writeContactAsSystem: NoteWrite = (note, user, ctx) =>
+  ctx.dispatch.writeAs(createSystemUser(user.tenantId), "intakeb:write:create", {
+    email: "leak-writeas@example.com",
+    note,
+  });
+// The origin travels with the root call, not the identity-switched SYSTEM user.
+const writeViaQueryAs: NoteWrite = (note, user, ctx) =>
+  ctx.dispatch.queryAs(createSystemUser(user.tenantId), "intakea:query:detour-query", {
+    note,
+  }) as ReturnType<typeof ctx.dispatch.write>;
+const writeThroughRawDb: NoteWrite = async (note, user, ctx) => {
+  const db = systemDb(ctx.db.unsafeRawAllTenants(), user.tenantId);
+  await insertContact(db, "leak-unsafe-raw@example.com", note);
+  return DONE;
+};
+// The savepoint tx must inherit the gate too, or a handler could dodge it by nesting the write.
+const writeInSavepoint: NoteWrite = async (note, user, ctx) => {
+  await runInSavepoint(ctx.db.unsafeRawAllTenants(), async (sp) => {
+    await insertContact(systemDb(sp, user.tenantId), "leak-unsafe-raw-tx@example.com", note);
+  });
+  return DONE;
+};
+// Raw SQL through the gated proxy stays ungated by decision; the proxy must stay transparent.
+const writeAfterTaggedQuery: NoteWrite = async (note, user, ctx) => {
+  const raw = ctx.db.unsafeRawAllTenants();
+  // @cast-boundary test-fixture — DbRunner's RawClient arm has no tagged-template call
+  // signature; the underlying driver instance (postgres-js/Bun.SQL) does.
+  const tagged = raw as unknown as (
+    strings: TemplateStringsArray,
+    ...values: unknown[]
+  ) => Promise<readonly Record<string, unknown>[]>;
+  const rows = await tagged`SELECT 1 AS one`;
+  if (rows[0]?.["one"] !== 1) throw new Error("tagged query through the proxy failed");
+  await insertContact(systemDb(raw, user.tenantId), "leak-unsafe-raw-tagged@example.com", note);
+  return DONE;
+};
+
 const featureA = defineFeature("intakea", (r) => {
   r.entity(probeEntity);
 
-  r.writeHandler({
-    name: "direct-insert-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      // brandWritable on a managed table is deliberate: the compile-time lock would
-      // reject this write, and the test proves the RUNTIME gate stops it.
-      await ctx.db.insertOne(contactDirectTable, {
-        email: "leak-direct@example.com",
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
+  const noteWrite = (
+    name: string,
+    access: (typeof ACCESS)[keyof typeof ACCESS] | { readonly roles: readonly string[] },
+    write: NoteWrite,
+    escapeHatch?: EscapeHatchDeclaration,
+  ) =>
+    r.writeHandler({
+      name,
+      schema: z.object({ note: z.string() }),
+      handler: async (event, ctx) => write(event.payload.note, event.user, ctx),
+      access,
+      rateLimit: RATE_LIMIT,
+      ...(escapeHatch && { escapeHatch }),
+    });
 
-  r.writeHandler({
-    name: "direct-insert-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.db.insertOne(contactDirectTable, {
-        email: "leak-direct-declared@example.com",
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
+  for (const suffix of SUFFIXES) {
+    const access = ACCESS[suffix];
 
-  r.writeHandler({
-    name: "writeas-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(createSystemUser(event.user.tenantId), "intakeb:write:create", {
-        email: "leak-writeas@example.com",
-        note: event.payload.note,
-      }),
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: {
-      reason: "test: cross-identity detour to prove the gate survives writeAs",
-      grants: ["systemIdentity"],
-    },
-  });
+    noteWrite(`direct-insert-${suffix}`, access, async (note, _user, ctx) => {
+      // The unmanaged meta of a managed table sidesteps the compile-time lock on purpose: the test
+      // proves the RUNTIME gate stops the write.
+      await insertContact(ctx.db, "leak-direct@example.com", note);
+      return DONE;
+    });
+    noteWrite(`writeas-${suffix}`, access, writeContactAsSystem, detour("writeAs"));
+    // postSave only fires for a genuine SaveContext: write a harmless non-PII probe to trigger it.
+    noteWrite(`hook-${suffix}`, access, (note, user, ctx) => createProbe(note, user, ctx.db));
+    r.hook({
+      type: "postSave",
+      target: `hook-${suffix}`,
+      handler: async (_result, ctx) => {
+        // @cast-boundary test-fixture — postSave hooks receive HandlerContext as
+        // AppContext, whose `db` is typed as the DbConnection|TenantDb union
+        // (fail-closed at the outer boundary); at runtime it's always the
+        // TenantDb built for this write.
+        const db = ctx.db as TenantDb;
+        await insertContact(db, "leak-hook@example.com", "from-afterCommit-hook");
+      },
+    });
+    noteWrite(`queryas-${suffix}`, access, writeViaQueryAs, detour("queryAs"));
+    noteWrite(`unsafe-raw-tenant-db-${suffix}`, access, writeThroughRawDb, rawHatch);
+    noteWrite(`unsafe-raw-savepoint-tenant-db-${suffix}`, access, writeInSavepoint, rawHatch);
 
-  r.writeHandler({
-    name: "writeas-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(createSystemUser(event.user.tenantId), "intakeb:write:create", {
-        email: "leak-writeas-declared@example.com",
-        note: event.payload.note,
-      }),
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: {
-      reason: "test: cross-identity detour to prove the gate survives writeAs",
-      grants: ["systemIdentity"],
-    },
-  });
+    for (const [path, mutate] of [
+      [
+        "update-many",
+        async (id: string, _user: SessionUser, db: TenantDb) => {
+          await db.updateMany(contactDirectTable, { email: "overwritten@example.com" }, { id });
+          return DONE;
+        },
+      ],
+      [
+        "executor-update",
+        (id: string, user: SessionUser, db: TenantDb) =>
+          createEventStoreExecutor(contactTable, contactEntity, { entityName: "contact" }).update(
+            { id, changes: { email: "overwritten@example.com" } },
+            user,
+            db,
+            { skipOptimisticLock: true },
+          ),
+      ],
+    ] as const) {
+      r.writeHandler({
+        name: `${path}-${suffix}`,
+        schema: z.object({ id: z.uuid() }),
+        handler: async (event, ctx) => mutate(event.payload.id, event.user, ctx.db),
+        access,
+        rateLimit: RATE_LIMIT,
+      });
+    }
 
-  // The postSave hook only fires for handlers whose result is a genuine
-  // SaveContext (createEventStoreExecutor's crud.create), so these write to
-  // a harmless non-PII probe entity purely to trigger the hook.
-  r.writeHandler({
-    name: "hook-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const crud = createEventStoreExecutor(probeTable, probeEntity, { entityName: "probe" });
-      return crud.create({ note: event.payload.note }, event.user, ctx.db);
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-  r.writeHandler({
-    name: "hook-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const crud = createEventStoreExecutor(probeTable, probeEntity, { entityName: "probe" });
-      return crud.create({ note: event.payload.note }, event.user, ctx.db);
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-  });
-  r.hook({
-    type: "postSave",
-    target: "hook-no-declare",
-    handler: async (_result, ctx) => {
-      // @cast-boundary test-fixture — postSave hooks receive HandlerContext as
-      // AppContext, whose `db` is typed as the DbConnection|TenantDb union
-      // (fail-closed at the outer boundary); at runtime it's always the
-      // TenantDb built for this write. See direct-insert-no-declare above.
-      await (ctx.db as TenantDb).insertOne(contactDirectTable, {
-        email: "leak-hook@example.com",
-        note: "from-afterCommit-hook",
-      });
-    },
-  });
-  r.hook({
-    type: "postSave",
-    target: "hook-declare",
-    handler: async (_result, ctx) => {
-      // @cast-boundary test-fixture — see hook-no-declare above.
-      await (ctx.db as TenantDb).insertOne(contactDirectTable, {
-        email: "leak-hook-declared@example.com",
-        note: "from-afterCommit-hook",
-      });
-    },
-  });
+    r.writeHandler({
+      name: `global-insert-${suffix}`,
+      schema: z.object({ note: z.string() }),
+      handler: async (_event, ctx) => {
+        await ctx.db
+          .global(brandWritable(globalContactTable))
+          .insertOne({ tenantId: SYSTEM_TENANT_ID, email: "leak-global@example.com" });
+        return DONE;
+      },
+      access,
+      rateLimit: RATE_LIMIT,
+      escapeHatch: globalHatch,
+    });
+    r.writeHandler({
+      name: `global-update-many-${suffix}`,
+      schema: z.object({ id: z.uuid() }),
+      handler: async (event, ctx) => {
+        await ctx.db
+          .global(brandWritable(globalContactTable))
+          .updateMany({ email: "overwritten-global@example.com" }, { id: event.payload.id });
+        return DONE;
+      },
+      access,
+      rateLimit: RATE_LIMIT,
+      escapeHatch: globalHatch,
+    });
+    r.queryHandler({
+      name: `anonymous-query-writeas-${suffix}`,
+      schema: z.object({ note: z.string() }),
+      handler: async (event, ctx) => writeContactAsSystem(event.payload.note, event.user, ctx),
+      access,
+      rateLimit: RATE_LIMIT,
+      escapeHatch: detour("anonymous query root"),
+    });
+  }
 
   r.queryHandler({
     name: "detour-query",
@@ -227,413 +314,65 @@ const featureA = defineFeature("intakea", (r) => {
       }),
     access: { roles: [SYSTEM_ROLE] },
   });
-
-  r.writeHandler({
-    name: "queryas-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) =>
-      // Detour: anonymous root -> ctx.dispatch.queryAs(SYSTEM) -> that query handler's
-      // own ctx.dispatch.write. The origin travels with the root call, not the
-      // identity-switched SYSTEM user, so this must still be blocked.
-      ctx.dispatch.queryAs(createSystemUser(event.user.tenantId), "intakea:query:detour-query", {
-        note: event.payload.note,
-      }) as ReturnType<typeof ctx.dispatch.write>,
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: {
-      reason: "test: queryAs detour to prove the gate survives nested query->write",
-      grants: ["systemIdentity"],
-    },
+  noteWrite("default-table-insert-no-declare", ACCESS["no-declare"], async (_note, _user, ctx) => {
+    await ctx.db.insertOne(brandWritable(leadTable), { phone: "+49 30 1234" });
+    return DONE;
   });
-  r.writeHandler({
-    name: "queryas-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) =>
-      ctx.dispatch.queryAs(createSystemUser(event.user.tenantId), "intakea:query:detour-query", {
-        note: event.payload.note,
-      }) as ReturnType<typeof ctx.dispatch.write>,
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: {
-      reason: "test: queryAs detour to prove the gate survives nested query->write",
-      grants: ["systemIdentity"],
-    },
-  });
-
-  r.writeHandler({
-    name: "default-table-insert-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (_event, ctx) => {
-      await ctx.db.insertOne(brandWritable(leadTable), { phone: "+49 30 1234" });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-  });
-
-  r.writeHandler({
-    name: "default-table-writeas-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) =>
-      ctx.dispatch.writeAs(createSystemUser(event.user.tenantId), "intakeb:write:create-lead", {
+  noteWrite(
+    "default-table-writeas-no-declare",
+    ACCESS["no-declare"],
+    (_note, user, ctx) =>
+      ctx.dispatch.writeAs(createSystemUser(user.tenantId), "intakeb:write:create-lead", {
         phone: "+49 30 5678",
       }),
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: {
-      reason: "test: cross-identity detour to prove the gate survives writeAs",
-      grants: ["systemIdentity"],
-    },
-  });
-
-  for (const declared of [false, true]) {
-    const suffix = declared ? "declare" : "no-declare";
-    const access = declared
-      ? ({ roles: ["anonymous"], personalData: "public-intake" } as const)
-      : ({ roles: ["anonymous"] } as const);
-
-    r.writeHandler({
-      name: `update-many-${suffix}`,
-      schema: z.object({ id: z.uuid() }),
-      handler: async (event, ctx) => {
-        await ctx.db.updateMany(
-          contactDirectTable,
-          { email: "overwritten@example.com" },
-          { id: event.payload.id },
-        );
-        return { isSuccess: true as const, data: { ok: true as const } };
-      },
-      access,
-      rateLimit: RATE_LIMIT,
-    });
-
-    r.writeHandler({
-      name: `executor-update-${suffix}`,
-      schema: z.object({ id: z.uuid() }),
-      handler: async (event, ctx) => {
-        const crud = createEventStoreExecutor(contactTable, contactEntity, {
-          entityName: "contact",
-        });
-        return crud.update(
-          { id: event.payload.id, changes: { email: "overwritten@example.com" } },
-          event.user,
-          ctx.db,
-          { skipOptimisticLock: true },
-        );
-      },
-      access,
-      rateLimit: RATE_LIMIT,
-    });
-  }
-
-  const GLOBAL_WRITE_REASON =
-    "test: db.global() write to prove executor-managed tables stay closed to it";
-  for (const declared of [false, true]) {
-    const suffix = declared ? "declare" : "no-declare";
-    const access = declared
-      ? ({ roles: ["anonymous"], personalData: "public-intake" } as const)
-      : ({ roles: ["anonymous"] } as const);
-
-    r.writeHandler({
-      name: `global-insert-${suffix}`,
-      schema: z.object({ note: z.string() }),
-      handler: async (_event, ctx) => {
-        await ctx.db
-          .global(brandWritable(globalContactTable))
-          .insertOne({ tenantId: SYSTEM_TENANT_ID, email: "leak-global@example.com" });
-        return { isSuccess: true as const, data: { ok: true as const } };
-      },
-      access,
-      rateLimit: RATE_LIMIT,
-      escapeHatch: { reason: GLOBAL_WRITE_REASON, grants: ["globalWrites"] },
-    });
-
-    r.writeHandler({
-      name: `global-update-many-${suffix}`,
-      schema: z.object({ id: z.uuid() }),
-      handler: async (event, ctx) => {
-        await ctx.db
-          .global(brandWritable(globalContactTable))
-          .updateMany({ email: "overwritten-global@example.com" }, { id: event.payload.id });
-        return { isSuccess: true as const, data: { ok: true as const } };
-      },
-      access,
-      rateLimit: RATE_LIMIT,
-      escapeHatch: { reason: GLOBAL_WRITE_REASON, grants: ["globalWrites"] },
-    });
-  }
-
-  // A stream can never declare public-intake (only write and query handlers can), so an
-  // anonymous stream root is always gated.
+    detour("writeAs"),
+  );
+  // A stream can never declare public-intake, so an anonymous stream root is always gated.
   r.streamHandler({
     name: "writeas-detour",
     schema: z.object({ note: z.string() }),
     handler: async function* (query, ctx) {
-      const result = await ctx.dispatch.writeAs(
-        createSystemUser(query.user.tenantId),
-        "intakeb:write:create",
-        {
-          email: "leak-stream@example.com",
-          note: query.payload.note,
-        },
-      );
+      const result = await writeContactAsSystem(query.payload.note, query.user, ctx);
       yield result.isSuccess ? "written" : (result.error.details as { reason?: string })?.reason;
     },
     access: { roles: ["anonymous", "Admin"] },
     rateLimit: RATE_LIMIT,
-    escapeHatch: {
-      reason: "test: stream detour to prove the gate applies to stream roots",
-      grants: ["systemIdentity"],
-    },
+    escapeHatch: detour("stream root"),
   });
-
-  for (const declared of [false, true]) {
-    const suffix = declared ? "declare" : "no-declare";
-    const access = declared
-      ? ({ roles: ["anonymous"], personalData: "public-intake" } as const)
-      : ({ roles: ["anonymous"] } as const);
-
-    r.queryHandler({
-      name: `anonymous-query-writeas-${suffix}`,
-      schema: z.object({ note: z.string() }),
-      handler: async (event, ctx) =>
-        ctx.dispatch.writeAs(createSystemUser(event.user.tenantId), "intakeb:write:create", {
-          email: "leak-query-root@example.com",
-          note: event.payload.note,
-        }),
-      access,
-      rateLimit: RATE_LIMIT,
-      escapeHatch: {
-        reason: "test: anonymous query root writing through a SYSTEM detour",
-        grants: ["systemIdentity"],
-      },
-    });
-  }
-
-  r.writeHandler({
-    name: "non-pii-insert",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.db.insertOne(contactDirectTable, {
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
+  noteWrite("non-pii-insert", ACCESS["no-declare"], async (note, _user, ctx) => {
+    await ctx.db.insertOne(contactDirectTable, { note });
+    return DONE;
   });
-
-  r.writeHandler({
-    name: "mixed-role-insert",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      await ctx.db.insertOne(contactDirectTable, {
-        email: "leak-mixed-role@example.com",
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous", "Admin"] },
-    rateLimit: RATE_LIMIT,
+  noteWrite("mixed-role-insert", { roles: ["anonymous", "Admin"] }, async (note, _user, ctx) => {
+    await insertContact(ctx.db, "leak-mixed-role@example.com", note);
+    return DONE;
   });
-
-  // (g) createTenantDb() built by the HANDLER ITSELF from ctx.db.unsafeRaw() — the
-  // returned runner carries no TenantDb of its own, so without gate inheritance on the
-  // runner (tenant-db.ts's runnerPersonalDataGates) this fresh TenantDb would have no gate.
-  const UNSAFE_RAW_REASON =
-    "test: proves createTenantDb() built from ctx.db.unsafeRaw() inherits the caller's personal-data gate";
-
-  r.writeHandler({
-    name: "unsafe-raw-tenant-db-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const raw = ctx.db.unsafeRawAllTenants();
-      await createTenantDb({
-        db: raw,
-        tenantId: event.user.tenantId,
-        mode: "system",
-        reason: "test builds system-mode handles to seed and inspect public-intake rows",
-      }).insertOne(contactDirectTable, {
-        email: "leak-unsafe-raw@example.com",
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
+  noteWrite("unsafe-raw-tagged-query-declare", ACCESS.declare, writeAfterTaggedQuery, rawHatch);
+  // Authenticated root: ctx.db carries no personal-data gate to inherit.
+  noteWrite(
+    "unsafe-raw-tenant-db-authenticated",
+    { roles: ["Admin"] },
+    writeThroughRawDb,
+    rawHatch,
+  );
+  // The CRUD executor writes through assertPersonalDataWrite, not insertOne: a gate inherited only
+  // from the runner must cover that path too, and must let non-PII events and projections through.
+  noteWrite(
+    "unsafe-raw-executor-no-declare",
+    ACCESS["no-declare"],
+    (note, user, ctx) => {
+      const db = systemDb(ctx.db.unsafeRawAllTenants(), user.tenantId);
+      return createContact("leak-unsafe-raw-executor@example.com", note, user, db);
     },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
-
-  r.writeHandler({
-    name: "unsafe-raw-tenant-db-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const raw = ctx.db.unsafeRawAllTenants();
-      await createTenantDb({
-        db: raw,
-        tenantId: event.user.tenantId,
-        mode: "system",
-        reason: "test builds system-mode handles to seed and inspect public-intake rows",
-      }).insertOne(contactDirectTable, {
-        email: "leak-unsafe-raw-declared@example.com",
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
-
-  // Nested tx: the handler already runs inside the request's own transaction, so its
-  // unsafeRaw runner is a tx handle (.savepoint, not .begin — see asRawClient's own
-  // comment). The savepoint-scoped tx a callback receives must inherit the same gate,
-  // otherwise a handler could dodge the gate by moving the write inside a savepoint.
-  r.writeHandler({
-    name: "unsafe-raw-savepoint-tenant-db-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const raw = ctx.db.unsafeRawAllTenants();
-      await runInSavepoint(raw, async (sp) => {
-        await createTenantDb({
-          db: sp,
-          tenantId: event.user.tenantId,
-          mode: "system",
-          reason: "test builds system-mode handles to seed and inspect public-intake rows",
-        }).insertOne(contactDirectTable, {
-          email: "leak-unsafe-raw-tx@example.com",
-          note: event.payload.note,
-        });
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
-
-  r.writeHandler({
-    name: "unsafe-raw-savepoint-tenant-db-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const raw = ctx.db.unsafeRawAllTenants();
-      await runInSavepoint(raw, async (sp) => {
-        await createTenantDb({
-          db: sp,
-          tenantId: event.user.tenantId,
-          mode: "system",
-          reason: "test builds system-mode handles to seed and inspect public-intake rows",
-        }).insertOne(contactDirectTable, {
-          email: "leak-unsafe-raw-tx-declared@example.com",
-          note: event.payload.note,
-        });
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
-
-  // Raw SQL through the gated proxy itself must stay ungated (decision: unsafeRaw's raw SQL
-  // is an escape hatch + audit trail, not something the personal-data gate blocks) — this
-  // just proves the proxy stays transparent for a direct tagged-template call.
-  r.writeHandler({
-    name: "unsafe-raw-tagged-query-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const raw = ctx.db.unsafeRawAllTenants();
-      // @cast-boundary test-fixture — DbRunner's RawClient arm has no tagged-template call
-      // signature; the underlying driver instance (postgres-js/Bun.SQL) does.
-      const tagged = raw as unknown as (
-        strings: TemplateStringsArray,
-        ...values: unknown[]
-      ) => Promise<readonly Record<string, unknown>[]>;
-      const rows = await tagged`SELECT 1 AS one`;
-      if (rows[0]?.["one"] !== 1) throw new Error("tagged query through the proxy failed");
-      await createTenantDb({
-        db: raw,
-        tenantId: event.user.tenantId,
-        mode: "system",
-        reason: "test builds system-mode handles to seed and inspect public-intake rows",
-      }).insertOne(contactDirectTable, {
-        email: "leak-unsafe-raw-tagged@example.com",
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["anonymous"], personalData: "public-intake" },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
-
-  // Authenticated session: same ctx.db.unsafeRaw() -> createTenantDb() path, but the root
-  // isn't anonymous, so ctx.db carries no personal-data gate to inherit — unaffected.
-  r.writeHandler({
-    name: "unsafe-raw-tenant-db-authenticated",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const raw = ctx.db.unsafeRawAllTenants();
-      await createTenantDb({
-        db: raw,
-        tenantId: event.user.tenantId,
-        mode: "system",
-        reason: "test builds system-mode handles to seed and inspect public-intake rows",
-      }).insertOne(contactDirectTable, {
-        email: "leak-unsafe-raw-authenticated@example.com",
-        note: event.payload.note,
-      });
-      return { isSuccess: true as const, data: { ok: true as const } };
-    },
-    access: { roles: ["Admin"] },
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
-
-  // The CRUD executor writes through tenantDbRunner + assertPersonalDataWrite, not
-  // insertOne — a TenantDb inheriting its gate only from the runner (not from an explicit
-  // grants.personalDataGate) must gate the executor path too, not just direct insertOne.
-  r.writeHandler({
-    name: "unsafe-raw-executor-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const scopedDb = createTenantDb({
-        db: ctx.db.unsafeRawAllTenants(),
-        tenantId: event.user.tenantId,
-        mode: "system",
-        reason: "test builds system-mode handles to seed and inspect public-intake rows",
-      });
-      const crud = createEventStoreExecutor(contactTable, contactEntity, { entityName: "contact" });
-      return crud.create(
-        { email: "leak-unsafe-raw-executor@example.com", note: event.payload.note },
-        event.user,
-        scopedDb,
-      );
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
-
-  // Same inherited-gate TenantDb, but only a non-PII field — proves the proxy/executor
-  // combination still appends events and lets the projection run when there is nothing
-  // for the gate to block, not merely that it throws.
-  r.writeHandler({
-    name: "unsafe-raw-executor-non-pii-no-declare",
-    schema: z.object({ note: z.string() }),
-    handler: async (event, ctx) => {
-      const scopedDb = createTenantDb({
-        db: ctx.db.unsafeRawAllTenants(),
-        tenantId: event.user.tenantId,
-        mode: "system",
-        reason: "test builds system-mode handles to seed and inspect public-intake rows",
-      });
-      const crud = createEventStoreExecutor(probeTable, probeEntity, { entityName: "probe" });
-      return crud.create({ note: event.payload.note }, event.user, scopedDb);
-    },
-    access: { roles: ["anonymous"] },
-    rateLimit: RATE_LIMIT,
-    escapeHatch: { reason: UNSAFE_RAW_REASON, grants: ["unsafeRaw"] },
-  });
+    rawHatch,
+  );
+  noteWrite(
+    "unsafe-raw-executor-non-pii-no-declare",
+    ACCESS["no-declare"],
+    (note, user, ctx) =>
+      createProbe(note, user, systemDb(ctx.db.unsafeRawAllTenants(), user.tenantId)),
+    rawHatch,
+  );
 });
 
 describe("public-intake runtime gate", () => {
@@ -652,135 +391,96 @@ describe("public-intake runtime gate", () => {
     ]);
   });
 
-  async function rowCount(): Promise<number> {
-    const rows = await selectMany(stack.db, contactTable);
-    return rows.length;
-  }
+  const contacts = () => selectMany(stack.db, contactTable);
+  const probes = () => selectMany(stack.db, probeTable);
+  const send = (type: string, payload: object = { note: "x" }, route = "write") =>
+    stack.http.raw("POST", `/api/${route}`, { type, payload });
 
-  async function probeRowCount(): Promise<number> {
-    const rows = await selectMany(stack.db, probeTable);
-    return rows.length;
+  async function expectBlocked(res: Response): Promise<unknown> {
+    expect(res.status).toBe(403);
+    const body: unknown = await res.json();
+    expect(body).toMatchObject({ error: { details: { reason: "public_intake_required" } } });
+    return body;
   }
 
   test("(a) direct ctx.db.insertOne on a foreign PII table — blocked without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:direct-insert-no-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { details: { reason: string } } };
-    expect(body.error.details.reason).toBe("public_intake_required");
+    const body = await expectBlocked(await send("intakea:write:direct-insert-no-declare"));
     // The 403 reaches anonymous callers: it must not map the schema.
-    expect(body.error.details).not.toHaveProperty("target");
-    expect(body.error.details).not.toHaveProperty("fields");
+    expect(body).not.toHaveProperty("error.details.target");
+    expect(body).not.toHaveProperty("error.details.fields");
     expect(JSON.stringify(body)).not.toContain(contactTable.tableName);
-    expect(await rowCount()).toBe(0);
+    expect(await contacts()).toHaveLength(0);
   });
 
-  test("(a) direct ctx.db.insertOne on a foreign PII table — allowed once declared", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:direct-insert-declare",
-      payload: { note: "x" },
-    });
+  test.each([
+    ["(b) ctx.dispatch.writeAs(SYSTEM, ...) detour", "writeas"],
+    ["(d) write -> queryAs(SYSTEM) -> the query handler's ctx.dispatch.write", "queryas"],
+    ["(g) createTenantDb(ctx.db.unsafeRaw(), ...)", "unsafe-raw-tenant-db"],
+    ["(g) createTenantDb(tx, ...) inside savepoint()", "unsafe-raw-savepoint-tenant-db"],
+    ["(g) executor.create through an inherited-gate TenantDb", "unsafe-raw-executor"],
+  ])("%s — blocked without declaration", async (_name, handler) => {
+    await expectBlocked(await send(`intakea:write:${handler}-no-declare`));
+    expect(await contacts()).toHaveLength(0);
+  });
+
+  test.each([
+    ["(a) direct ctx.db.insertOne — allowed once declared", "direct-insert-declare"],
+    ["(b) writeAs(SYSTEM) detour — allowed once declared", "writeas-declare"],
+    ["(d) queryAs(SYSTEM) detour — allowed once declared", "queryas-declare"],
+    ["(e) anonymous write of a non-PII field only — no declaration needed", "non-pii-insert"],
+    ["(g) createTenantDb(unsafeRaw) — allowed once declared", "unsafe-raw-tenant-db-declare"],
+    ["(g) inside savepoint() — allowed once declared", "unsafe-raw-savepoint-tenant-db-declare"],
+    ["(g) tagged-template query through the gated proxy", "unsafe-raw-tagged-query-declare"],
+  ])("%s", async (_name, handler) => {
+    const res = await send(`intakea:write:${handler}`);
     expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
+    expect(await contacts()).toHaveLength(1);
   });
 
-  test("(b) ctx.dispatch.writeAs(SYSTEM, ...) detour — blocked without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:writeas-no-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { details: { reason: string } } };
-    expect(body.error.details.reason).toBe("public_intake_required");
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("(b) ctx.dispatch.writeAs(SYSTEM, ...) detour — allowed once declared", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:writeas-declare",
-      payload: { note: "x" },
-    });
+  test.each([
+    ["(f) authenticated user on a mixed-role handler (anonymous + Admin)", "mixed-role-insert"],
+    [
+      "(g) authenticated session on unsafeRaw->createTenantDb",
+      "unsafe-raw-tenant-db-authenticated",
+    ],
+  ])("%s — allowed without declaration", async (_name, handler) => {
+    const res = await stack.http.write(`intakea:write:${handler}`, { note: "x" }, TestUsers.admin);
     expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
+    expect(await contacts()).toHaveLength(1);
   });
 
-  test("(c) afterCommit postSave hook writing foreign PII — blocked without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:hook-no-declare",
-      payload: { note: "x" },
-    });
-    // The outer write itself already succeeded before the hook ran —
-    // afterCommit errors are logged, never surfaced on the HTTP response
-    // (flushAfterCommit is awaited inside runBatch before it returns, so
-    // there is no race to sleep past). The probe-row assertion proves the
-    // hook actually ran (and was gated), not merely that it never fired.
+  test("(g) executor.create of a non-PII field through an inherited-gate TenantDb — allowed", async () => {
+    const res = await send("intakea:write:unsafe-raw-executor-non-pii-no-declare");
     expect(res.status).toBe(200);
-    expect(await probeRowCount()).toBe(1);
-    expect(await rowCount()).toBe(0);
+    expect(await probes()).toHaveLength(1);
   });
 
-  test("(c) afterCommit postSave hook writing foreign PII — allowed once declared", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:hook-declare",
-      payload: { note: "x" },
-    });
+  // afterCommit errors are only logged and flushed before the response, so the outer write is 200;
+  // the probe row proves the hook ran and was gated.
+  test.each([
+    ["blocked without declaration", "no-declare", 0],
+    ["allowed once declared", "declare", 1],
+  ])("(c) afterCommit postSave hook writing foreign PII — %s", async (_name, suffix, written) => {
+    const res = await send(`intakea:write:hook-${suffix}`);
     expect(res.status).toBe(200);
-    expect(await probeRowCount()).toBe(1);
-    expect(await rowCount()).toBe(1);
-  });
-
-  test("(d) anonymous write -> queryAs(SYSTEM) -> query handler's own ctx.dispatch.write — blocked without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:queryas-no-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { details: { reason: string } } };
-    expect(body.error.details.reason).toBe("public_intake_required");
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("(d) anonymous write -> queryAs(SYSTEM) -> query handler's own ctx.dispatch.write — allowed once declared", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:queryas-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
+    expect(await probes()).toHaveLength(1);
+    expect(await contacts()).toHaveLength(written);
   });
 
   test("default entity table name — insertOne and executor create both blocked", async () => {
-    for (const type of [
-      "intakea:write:default-table-insert-no-declare",
-      "intakea:write:default-table-writeas-no-declare",
-    ]) {
-      const res = await stack.http.raw("POST", "/api/write", { type, payload: { note: "x" } });
-      expect(res.status).toBe(403);
-      const body = (await res.json()) as { error: { details: { reason: string } } };
-      expect(body.error.details.reason).toBe("public_intake_required");
-    }
+    await expectBlocked(await send("intakea:write:default-table-insert-no-declare"));
+    await expectBlocked(await send("intakea:write:default-table-writeas-no-declare"));
     expect(await selectMany(stack.db, leadTable)).toHaveLength(0);
   });
 
   describe("update paths on a foreign PII table", () => {
+    const paths = ["update-many", "executor-update"];
     const SEED_EMAIL = "seed@example.com";
 
     async function seedContact(): Promise<string> {
-      const created = await createEventStoreExecutor(contactTable, contactEntity, {
-        entityName: "contact",
-      }).create(
-        { email: SEED_EMAIL, note: "seed" },
-        TestUsers.admin,
-        createTenantDb({
-          db: stack.db,
-          tenantId: TENANT_ID,
-          mode: "system",
-          reason: "test builds system-mode handles to seed and inspect public-intake rows",
-        }),
-      );
-      if (!created.isSuccess) throw new Error("seed create failed");
+      const db = systemDb(stack.db, TENANT_ID);
+      const created = await createContact(SEED_EMAIL, "seed", TestUsers.admin, db);
+      expectSuccess(created);
       return String(created.data.id);
     }
 
@@ -789,236 +489,98 @@ describe("public-intake runtime gate", () => {
       return rows[0]?.["email"];
     }
 
-    for (const path of ["update-many", "executor-update"]) {
-      test(`${path} — blocked without declaration, row untouched`, async () => {
-        const id = await seedContact();
-        const res = await stack.http.raw("POST", "/api/write", {
-          type: `intakea:write:${path}-no-declare`,
-          payload: { id },
-        });
-        expect(res.status).toBe(403);
-        const body = (await res.json()) as { error: { details: { reason: string } } };
-        expect(body.error.details.reason).toBe("public_intake_required");
-        expect(await storedEmail(id)).toBe(SEED_EMAIL);
-      });
+    test.each(paths)("%s — blocked without declaration, row untouched", async (path) => {
+      const id = await seedContact();
+      await expectBlocked(await send(`intakea:write:${path}-no-declare`, { id }));
+      expect(await storedEmail(id)).toBe(SEED_EMAIL);
+    });
 
-      test(`${path} — allowed once declared`, async () => {
-        const id = await seedContact();
-        const res = await stack.http.raw("POST", "/api/write", {
-          type: `intakea:write:${path}-declare`,
-          payload: { id },
-        });
-        expect(res.status).toBe(200);
-        expect(await storedEmail(id)).toBe("overwritten@example.com");
-      });
-    }
+    test.each(paths)("%s — allowed once declared", async (path) => {
+      const id = await seedContact();
+      const res = await send(`intakea:write:${path}-declare`, { id });
+      expect(res.status).toBe(200);
+      expect(await storedEmail(id)).toBe("overwritten@example.com");
+    });
   });
 
-  // db.global() refuses executor-managed entity tables outright, so the personal-data
-  // gate is never the deciding check there; a public-intake declaration must not reopen it.
+  // db.global() refuses executor-managed tables outright: a declaration must not reopen it.
   describe("db.global() writes on an executor-managed table", () => {
-    async function globalRows(): Promise<readonly Record<string, unknown>[]> {
-      return selectMany<Record<string, unknown>>(stack.db, globalContactTable);
-    }
+    const globalRows = () => selectMany<Record<string, unknown>>(stack.db, globalContactTable);
 
-    for (const declared of [false, true]) {
-      const suffix = declared ? "declare" : "no-declare";
+    test.each(SUFFIXES)("global insertOne — rejected (%s), nothing stored", async (suffix) => {
+      const res = await send(`intakea:write:global-insert-${suffix}`);
+      expect(res.status).toBe(403);
+      expect(await globalRows()).toHaveLength(0);
+    });
 
-      test(`global insertOne — rejected (${suffix}), nothing stored`, async () => {
-        const res = await stack.http.raw("POST", "/api/write", {
-          type: `intakea:write:global-insert-${suffix}`,
-          payload: { note: "x" },
-        });
-        expect(res.status).toBe(403);
-        expect(await globalRows()).toHaveLength(0);
-      });
-
-      test(`global updateMany — rejected (${suffix}), row untouched`, async () => {
-        const id = crypto.randomUUID();
-        await seedRows(
-          stack.db,
-          globalContactTable,
-          [{ id, tenantId: SYSTEM_TENANT_ID, email: "seed-global@example.com" }],
-          { projectionOnly: "fixture plants a projection row without its event" },
-        );
-        const res = await stack.http.raw("POST", "/api/write", {
-          type: `intakea:write:global-update-many-${suffix}`,
-          payload: { id },
-        });
-        expect(res.status).toBe(403);
-        expect((await globalRows())[0]?.["email"]).toBe("seed-global@example.com");
-      });
-    }
+    test.each(SUFFIXES)("global updateMany — rejected (%s), row untouched", async (suffix) => {
+      const id = crypto.randomUUID();
+      await seedRows(
+        stack.db,
+        globalContactTable,
+        [{ id, tenantId: SYSTEM_TENANT_ID, email: "seed-global@example.com" }],
+        { projectionOnly: "fixture plants a projection row without its event" },
+      );
+      const res = await send(`intakea:write:global-update-many-${suffix}`, { id });
+      expect(res.status).toBe(403);
+      expect((await globalRows())[0]?.["email"]).toBe("seed-global@example.com");
+    });
   });
 
   describe("dispatcher.batch with mixed declarations", () => {
-    function insertCommand(declared: boolean): { type: string; payload: { note: string } } {
-      return {
-        type: `intakea:write:direct-insert-${declared ? "declare" : "no-declare"}`,
-        payload: { note: "x" },
-      };
-    }
+    const insert = (suffix: (typeof SUFFIXES)[number]) => ({
+      type: `intakea:write:direct-insert-${suffix}`,
+      payload: { note: "x" },
+    });
+    const batch = (...commands: ReturnType<typeof insert>[]) =>
+      stack.http.raw("POST", "/api/batch", { commands });
 
-    test("one undeclared command in an anonymous batch fails the batch and rolls the declared one back", async () => {
-      const res = await stack.http.raw("POST", "/api/batch", {
-        commands: [insertCommand(true), insertCommand(false)],
-      });
+    test("one undeclared command in an anonymous batch fails it and rolls the declared one back", async () => {
+      const res = await batch(insert("declare"), insert("no-declare"));
       expect(res.status).toBe(403);
-      expect(await rowCount()).toBe(0);
+      expect(await contacts()).toHaveLength(0);
     });
 
     test("an anonymous batch whose commands all declare public-intake commits both", async () => {
-      const res = await stack.http.raw("POST", "/api/batch", {
-        commands: [insertCommand(true), insertCommand(true)],
-      });
+      const res = await batch(insert("declare"), insert("declare"));
       expect(res.status).toBe(200);
-      expect(await rowCount()).toBe(2);
+      expect(await contacts()).toHaveLength(2);
     });
   });
 
   describe("anonymous query root", () => {
+    const queryWriteAs = (suffix: string) =>
+      send(`intakea:query:anonymous-query-writeas-${suffix}`, { note: "x" }, "query");
+
     test("nested write of foreign PII is blocked without a public-intake declaration", async () => {
-      const res = await stack.http.raw("POST", "/api/query", {
-        type: "intakea:query:anonymous-query-writeas-no-declare",
-        payload: { note: "x" },
-      });
       // A returned query failure answers with its own status.
-      expect(res.status).toBe(403);
-      const body = (await res.json()) as { error: { details: { reason: string } } };
-      expect(body.error.details.reason).toBe("public_intake_required");
-      expect(await rowCount()).toBe(0);
+      await expectBlocked(await queryWriteAs("no-declare"));
+      expect(await contacts()).toHaveLength(0);
     });
 
-    test("nested write of foreign PII is allowed once the query handler declares public-intake", async () => {
-      const res = await stack.http.raw("POST", "/api/query", {
-        type: "intakea:query:anonymous-query-writeas-declare",
-        payload: { note: "x" },
-      });
+    test("nested write of foreign PII is allowed once the query handler declares it", async () => {
+      const res = await queryWriteAs("declare");
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { data: { isSuccess: boolean } };
-      expect(body.data.isSuccess).toBe(true);
-      expect(await rowCount()).toBe(1);
+      expect(await res.json()).toMatchObject({ data: { isSuccess: true } });
+      expect(await contacts()).toHaveLength(1);
     });
   });
 
   describe("anonymous stream root", () => {
+    const type = "intakea:stream:writeas-detour";
+
     test("a stream handler's ctx.dispatch.writeAs detour onto foreign PII is blocked", async () => {
-      const res = await stack.http.raw("POST", "/api/stream", {
-        type: "intakea:stream:writeas-detour",
-        payload: { note: "x" },
-      });
+      const res = await send(type, { note: "x" }, "stream");
       expect(await res.text()).toContain("public_intake_required");
-      expect(await rowCount()).toBe(0);
+      expect(await contacts()).toHaveLength(0);
     });
 
     test("the same stream handler for an authenticated caller writes normally", async () => {
       const headers = { Authorization: `Bearer ${await stack.jwt.sign(TestUsers.admin)}` };
-      const res = await stack.http.raw(
-        "POST",
-        "/api/stream",
-        { type: "intakea:stream:writeas-detour", payload: { note: "x" } },
-        headers,
-      );
+      const payload = { note: "x" };
+      const res = await stack.http.raw("POST", "/api/stream", { type, payload }, headers);
       expect(await res.text()).toContain("written");
-      expect(await rowCount()).toBe(1);
+      expect(await contacts()).toHaveLength(1);
     });
-  });
-
-  test("(e) anonymous write of a non-PII field only — allowed without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:non-pii-insert",
-      payload: { note: "hello" },
-    });
-    expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
-  });
-
-  test("(f) authenticated user on a mixed-role handler (anonymous + Admin) — allowed without declaration", async () => {
-    const res = await stack.http.write(
-      "intakea:write:mixed-role-insert",
-      { note: "hi" },
-      TestUsers.admin,
-    );
-    expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
-  });
-
-  test("(g) createTenantDb(ctx.db.unsafeRaw(), ...) — blocked without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:unsafe-raw-tenant-db-no-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { details: { reason: string } } };
-    expect(body.error.details.reason).toBe("public_intake_required");
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("(g) createTenantDb(ctx.db.unsafeRaw(), ...) — allowed once declared", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:unsafe-raw-tenant-db-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
-  });
-
-  test("(g) createTenantDb(tx, ...) inside savepoint() — blocked without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:unsafe-raw-savepoint-tenant-db-no-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { details: { reason: string } } };
-    expect(body.error.details.reason).toBe("public_intake_required");
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("(g) createTenantDb(tx, ...) inside savepoint() — allowed once declared", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:unsafe-raw-savepoint-tenant-db-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
-  });
-
-  test("(g) a tagged-template query through the gated unsafeRaw proxy still works", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:unsafe-raw-tagged-query-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
-  });
-
-  test("(g) authenticated session on the same unsafeRaw->createTenantDb path — unaffected", async () => {
-    const res = await stack.http.write(
-      "intakea:write:unsafe-raw-tenant-db-authenticated",
-      { note: "x" },
-      TestUsers.admin,
-    );
-    expect(res.status).toBe(200);
-    expect(await rowCount()).toBe(1);
-  });
-
-  test("(g) createEventStoreExecutor.create through an inherited-gate TenantDb — blocked without declaration", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:unsafe-raw-executor-no-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { error: { details: { reason: string } } };
-    expect(body.error.details.reason).toBe("public_intake_required");
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("(g) createEventStoreExecutor.create of a non-PII field through the same inherited-gate TenantDb — allowed", async () => {
-    const res = await stack.http.raw("POST", "/api/write", {
-      type: "intakea:write:unsafe-raw-executor-non-pii-no-declare",
-      payload: { note: "x" },
-    });
-    expect(res.status).toBe(200);
-    expect(await probeRowCount()).toBe(1);
   });
 });

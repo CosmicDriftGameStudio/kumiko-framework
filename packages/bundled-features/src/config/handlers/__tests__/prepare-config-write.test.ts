@@ -32,118 +32,86 @@ function userStub(
 }
 
 // Built via the public factory (same path a feature-dev takes in r.config).
-// Kept const so a test that asserts `result.keyDef === TENANT_KEY_DEF`
-// actually compares to the stable reference.
 const TENANT_KEY_DEF = createTenantConfig("text", { write: access.roles("Admin") });
+const SYSTEM_ONLY_KEY = createTenantConfig("text", { write: access.system });
+// "system" in the write-set means machine-OR-operator, not machine-only.
+const PRIVILEGED_KEY = createSystemConfig("boolean", { write: access.privileged });
+const ADMIN_TENANT_KEY = createTenantConfig("text", { write: access.admin });
+// A tenant self-service key that provisioning must ALSO set via ctx.systemWriteAs.
+const PROVISIONABLE_KEY = createTenantConfig("text", { write: access.withSystem(access.admin) });
+const KEY = "ns:config:foo";
+
+function prepare(keyDef: unknown, user: SessionUser, scope?: "system" | "user") {
+  return prepareConfigWrite({
+    registry: registryStub({ [KEY]: keyDef }),
+    user,
+    key: KEY,
+    ...(scope && { scope }),
+  });
+}
+
+function failureOf(result: ReturnType<typeof prepareConfigWrite>) {
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error("unreachable");
+  return result.failure;
+}
+
+function acceptedOf(result: ReturnType<typeof prepareConfigWrite>) {
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("unreachable");
+  return result;
+}
 
 describe("prepareConfigWrite", () => {
   test("returns NotFound failure when the key is not registered", () => {
-    const result = prepareConfigWrite({
-      registry: registryStub({}),
-      user: userStub(["Admin"]),
-      key: "unknown:key",
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
-    expect(result.failure.isSuccess).toBe(false);
-    expect(result.failure.error.code).toBe("not_found");
-    expect(result.failure.error.i18nKey).toBe("config.errors.unknownKey");
+    const failure = failureOf(
+      prepareConfigWrite({
+        registry: registryStub({}),
+        user: userStub(["Admin"]),
+        key: "unknown:key",
+      }),
+    );
+    expect(failure.isSuccess).toBe(false);
+    expect(failure.error.code).toBe("not_found");
+    expect(failure.error.i18nKey).toBe("config.errors.unknownKey");
   });
 
   test("returns AccessDenied when the user's roles do not include the key's write roles", () => {
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:foo": TENANT_KEY_DEF }),
-      user: userStub(["ReadOnly"]),
-      key: "ns:config:foo",
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
-    expect(result.failure.error.code).toBe("access_denied");
+    const failure = failureOf(prepare(TENANT_KEY_DEF, userStub(["ReadOnly"])));
+    expect(failure.error.code).toBe("access_denied");
   });
 
-  test("returns AccessDenied (system-only) when the key's write access is SYSTEM_ROLE", () => {
-    const systemKey = createTenantConfig("text", { write: access.system });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:secret": systemKey }),
-      user: userStub(["SystemAdmin"]),
-      key: "ns:config:secret",
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
-    expect(result.failure.error.i18nKey).toBe("config.errors.systemOnly");
-  });
+  // "Admin + Billing": role aggregation must not loosen the system-only gate.
+  test.each([[["SystemAdmin"]], [["Admin", "Billing"]]])(
+    "system-only key stays blocked (system-only) for roles %p",
+    (roles) => {
+      const failure = failureOf(prepare(SYSTEM_ONLY_KEY, userStub(roles)));
+      expect(failure.error.i18nKey).toBe("config.errors.systemOnly");
+    },
+  );
 
+  // The handler is the only write path, so jobs and seeds need SYSTEM_ROLE to flow through.
   test("system-only key is writable by a caller that actually carries SYSTEM_ROLE", () => {
-    // Post-ES escape hatch: out-of-band writes (jobs, seeds, framework-
-    // internal flows) used to bypass checkWriteAccess via resolver.set.
-    // The handler is the only write path now, so SYSTEM_ROLE must flow
-    // through — otherwise billing/quota/session-cleanup jobs can't touch
-    // system-only config anymore. Non-system roles stay blocked by the
-    // test above.
-    const systemKey = createTenantConfig("text", { write: access.system });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:secret": systemKey }),
-      user: userStub([SYSTEM_ROLE]),
-      key: "ns:config:secret",
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
-    expect(result.keyDef).toBe(systemKey);
-  });
-
-  test("system-only key stays blocked for Admin even when they also carry other roles", () => {
-    // Regression guard: don't let "Admin + Billing" accidentally pass the
-    // system-only gate because role aggregation loosens the check.
-    const systemKey = createTenantConfig("text", { write: access.system });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:secret": systemKey }),
-      user: userStub(["Admin", "Billing"]),
-      key: "ns:config:secret",
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
-    expect(result.failure.error.i18nKey).toBe("config.errors.systemOnly");
+    const result = acceptedOf(prepare(SYSTEM_ONLY_KEY, userStub([SYSTEM_ROLE])));
+    expect<unknown>(result.keyDef).toBe(SYSTEM_ONLY_KEY);
   });
 
   test("privileged key (system + SystemAdmin) is writable by a human SystemAdmin", () => {
-    // "system" in the write-set means machine-OR-operator, not machine-only — a human SystemAdmin must still be able to write.
-    const privilegedKey = createSystemConfig("boolean", { write: access.privileged });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:billing-live": privilegedKey }),
-      user: userStub(["SystemAdmin"], SYSTEM_TENANT_ID, "sysadmin-1"),
-      key: "ns:config:billing-live",
-      scope: ConfigScopes.system,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
-    expect(result.keyDef).toBe(privilegedKey);
+    const user = userStub(["SystemAdmin"], SYSTEM_TENANT_ID, "sysadmin-1");
+    const result = acceptedOf(prepare(PRIVILEGED_KEY, user, ConfigScopes.system));
+    expect<unknown>(result.keyDef).toBe(PRIVILEGED_KEY);
   });
 
+  // The human half of `privileged` is SystemAdmin only, and the key has a human writer,
+  // so the error is the generic denial rather than systemOnly.
   test("privileged key stays blocked for a non-SystemAdmin human (generic denied, not system-only)", () => {
-    // Security: the human half of `privileged` is SystemAdmin only — a plain
-    // Admin must NOT inherit it. And the error is the generic access-denied,
-    // not systemOnly (the key has a human writer, it just isn't this user).
-    const privilegedKey = createSystemConfig("boolean", { write: access.privileged });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:billing-live": privilegedKey }),
-      user: userStub(["Admin"]),
-      key: "ns:config:billing-live",
-      scope: ConfigScopes.system,
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
-    expect(result.failure.error.code).toBe("access_denied");
-    expect(result.failure.error.i18nKey).not.toBe("config.errors.systemOnly");
+    const failure = failureOf(prepare(PRIVILEGED_KEY, userStub(["Admin"]), ConfigScopes.system));
+    expect(failure.error.code).toBe("access_denied");
+    expect(failure.error.i18nKey).not.toBe("config.errors.systemOnly");
   });
 
   test("ok-path falls back to the key's declared scope when no scope is passed", () => {
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:foo": TENANT_KEY_DEF }),
-      user: userStub(["Admin"]),
-      key: "ns:config:foo",
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    const result = acceptedOf(prepare(TENANT_KEY_DEF, userStub(["Admin"])));
     expect(result.scope).toBe(ConfigScopes.tenant);
     expect(result.tenantId).toBe("tenant-1");
     expect(result.userId).toBeNull();
@@ -151,168 +119,85 @@ describe("prepareConfigWrite", () => {
   });
 
   test("ok-path: scope=system maps tenantId to SYSTEM_TENANT_ID, userId to null", () => {
-    // Default system-scope write role is "system" (programmatic-only) —
-    // override to admin so a SystemAdmin can actually trigger this path.
-    // System-scope rows carry the SYSTEM_TENANT_ID sentinel on tenant_id
-    // (the projection column is NOT NULL post-ES).
+    // Default system-scope write role is "system" (programmatic-only), so override to admin.
     const systemKey = createSystemConfig("text", { write: access.admin });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:foo": systemKey }),
-      user: userStub(["SystemAdmin"]),
-      key: "ns:config:foo",
-      scope: ConfigScopes.system,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    const result = acceptedOf(prepare(systemKey, userStub(["SystemAdmin"]), ConfigScopes.system));
     expect(result.tenantId).toBe(SYSTEM_TENANT_ID);
     expect(result.userId).toBeNull();
   });
 
   test("ok-path: scope=user maps both tenantId and userId from the caller", () => {
-    const userKey = createUserConfig("text");
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:foo": userKey }),
-      user: userStub(["Admin"], "t-99" as TenantId, "u-99"),
-      key: "ns:config:foo",
-      scope: ConfigScopes.user,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    const user = userStub(["Admin"], "t-99" as TenantId, "u-99");
+    const result = acceptedOf(prepare(createUserConfig("text"), user, ConfigScopes.user));
     expect(result.tenantId).toBe("t-99");
     expect(result.userId).toBe("u-99");
   });
 
   test("TenantAdmin cannot write tenant-scoped key at system scope (platform default row)", () => {
-    const tenantKey = createTenantConfig("text", { write: access.admin });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:smtp-host": tenantKey }),
-      user: userStub(["TenantAdmin"]),
-      key: "ns:config:smtp-host",
-      scope: ConfigScopes.system,
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
-    expect(result.failure.error.code).toBe("access_denied");
-    expect(result.failure.error.i18nKey).toBe("config.errors.systemScopeWriteDenied");
+    const user = userStub(["TenantAdmin"]);
+    const failure = failureOf(prepare(ADMIN_TENANT_KEY, user, ConfigScopes.system));
+    expect(failure.error.code).toBe("access_denied");
+    expect(failure.error.i18nKey).toBe("config.errors.systemScopeWriteDenied");
   });
 
   test("SystemAdmin can write tenant-scoped key at system scope", () => {
-    const tenantKey = createTenantConfig("text", { write: access.admin });
-    const result = prepareConfigWrite({
-      registry: registryStub({ "ns:config:smtp-host": tenantKey }),
-      user: userStub(["SystemAdmin"], SYSTEM_TENANT_ID, "sys-1"),
-      key: "ns:config:smtp-host",
-      scope: ConfigScopes.system,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    const user = userStub(["SystemAdmin"], SYSTEM_TENANT_ID, "sys-1");
+    const result = acceptedOf(prepare(ADMIN_TENANT_KEY, user, ConfigScopes.system));
     expect(result.scope).toBe(ConfigScopes.system);
   });
 
-  // A tenant self-service key (admin-editable) that provisioning /
-  // migration must ALSO set via ctx.systemWriteAs. access.withSystem(admin)
-  // adds SYSTEM_ROLE without collapsing the key to system-only.
+  // access.withSystem(admin) adds SYSTEM_ROLE without collapsing the key to system-only.
   describe("access.withSystem (provisionable tenant key)", () => {
-    const provisionableKey = createTenantConfig("text", {
-      write: access.withSystem(access.admin),
-    });
-    const registry = registryStub({ "ns:config:branding-title": provisionableKey });
-
     test("the system actor (systemWriteAs roles) may provision it", () => {
-      const result = prepareConfigWrite({
-        registry,
-        user: userStub([SYSTEM_ROLE]),
-        key: "ns:config:branding-title",
-      });
-      expect(result.ok).toBe(true);
-      if (!result.ok) throw new Error("unreachable");
-      expect(result.keyDef).toBe(provisionableKey);
+      const result = acceptedOf(prepare(PROVISIONABLE_KEY, userStub([SYSTEM_ROLE])));
+      expect<unknown>(result.keyDef).toBe(PROVISIONABLE_KEY);
     });
 
     test("a tenant admin still self-services it (NOT collapsed to system-only)", () => {
-      const result = prepareConfigWrite({
-        registry,
-        user: userStub(["TenantAdmin"]),
-        key: "ns:config:branding-title",
-      });
-      expect(result.ok).toBe(true);
-      if (!result.ok) throw new Error("unreachable");
+      const result = acceptedOf(prepare(PROVISIONABLE_KEY, userStub(["TenantAdmin"])));
       expect(result.scope).toBe(ConfigScopes.tenant);
     });
 
     test("an unrelated role is still denied (generic, not system-only)", () => {
-      const result = prepareConfigWrite({
-        registry,
-        user: userStub(["ReadOnly"]),
-        key: "ns:config:branding-title",
-      });
-      expect(result.ok).toBe(false);
-      if (result.ok) throw new Error("unreachable");
-      expect(result.failure.error.code).toBe("access_denied");
-      expect(result.failure.error.i18nKey).not.toBe("config.errors.systemOnly");
+      const failure = failureOf(prepare(PROVISIONABLE_KEY, userStub(["ReadOnly"])));
+      expect(failure.error.code).toBe("access_denied");
+      expect(failure.error.i18nKey).not.toBe("config.errors.systemOnly");
     });
   });
 });
 
 describe("access.withSystem", () => {
-  test("prepends SYSTEM_ROLE and preserves the composed roles", () => {
-    expect(access.withSystem(access.admin)).toEqual([
-      SYSTEM_ROLE,
-      "TenantAdmin",
-      "Admin",
-      "SystemAdmin",
-    ]);
-  });
-
-  test("composes arbitrary custom roles (studio's own role lists)", () => {
-    expect(access.withSystem(access.roles("Editor", "Owner"))).toEqual([
-      SYSTEM_ROLE,
-      "Editor",
-      "Owner",
-    ]);
+  test.each([
+    ["the admin roles", access.admin, ["TenantAdmin", "Admin", "SystemAdmin"]],
+    ["custom roles (studio's own lists)", access.roles("Editor", "Owner"), ["Editor", "Owner"]],
+  ])("prepends SYSTEM_ROLE and preserves %s", (_name, composed, preserved) => {
+    expect(access.withSystem(composed)).toEqual([SYSTEM_ROLE, ...preserved]);
   });
 });
 
 describe("validateBounds", () => {
-  const numberKey = createTenantConfig("number", {
-    default: 10,
-    bounds: { min: 1, max: 100 },
+  const numberKey = createTenantConfig("number", { default: 10, bounds: { min: 1, max: 100 } });
+
+  test.each([50, 1, 100])("returns null for %d, inside the bounds (ends included)", (value) => {
+    expect(validateBounds(value, numberKey)).toBeNull();
   });
 
-  test("returns null for value inside bounds", () => {
-    expect(validateBounds(50, numberKey)).toBeNull();
-    expect(validateBounds(1, numberKey)).toBeNull(); // boundary min
-    expect(validateBounds(100, numberKey)).toBeNull(); // boundary max
-  });
-
-  test("returns out_of_bounds error when value is below min", () => {
-    const err = validateBounds(0, numberKey);
+  test.each([0, 101])("returns out_of_bounds error for %d", (value) => {
+    const err = validateBounds(value, numberKey);
     expect(err).not.toBeNull();
     expect(err?.code).toBe("validation_error");
     const details = err?.details as { fields: Array<{ code: string; params: unknown }> };
     expect(details.fields[0]?.code).toBe("out_of_bounds");
-    expect(details.fields[0]?.params).toMatchObject({ value: 0, min: 1, max: 100 });
+    expect(details.fields[0]?.params).toMatchObject({ value, min: 1, max: 100 });
   });
 
-  test("returns out_of_bounds error when value is above max", () => {
-    const err = validateBounds(101, numberKey);
-    expect(err).not.toBeNull();
-    const details = err?.details as { fields: Array<{ params: unknown }> };
-    expect(details.fields[0]?.params).toMatchObject({ value: 101, min: 1, max: 100 });
-  });
-
-  test("returns null when bounds declared with only min (no max)", () => {
-    // Spread on a factory-produced def is the idiomatic way to tweak a
-    // single field without re-stating the whole declaration.
-    const minOnly: ConfigKeyDefinition = { ...numberKey, bounds: { min: 1 } };
-    expect(validateBounds(9999, minOnly)).toBeNull();
-    expect(validateBounds(0, minOnly)).not.toBeNull();
-  });
-
-  test("returns null when bounds declared with only max (no min)", () => {
-    const maxOnly: ConfigKeyDefinition = { ...numberKey, bounds: { max: 100 } };
-    expect(validateBounds(-9999, maxOnly)).toBeNull();
-    expect(validateBounds(101, maxOnly)).not.toBeNull();
+  test.each<[string, ConfigKeyDefinition["bounds"], number, number]>([
+    ["min (no max)", { min: 1 }, 9999, 0],
+    ["max (no min)", { max: 100 }, -9999, 101],
+  ])("honours bounds declared with only %s", (_name, bounds, allowed, rejected) => {
+    const oneSided: ConfigKeyDefinition = { ...numberKey, bounds };
+    expect(validateBounds(allowed, oneSided)).toBeNull();
+    expect(validateBounds(rejected, oneSided)).not.toBeNull();
   });
 
   test("returns null for keys without bounds declared (unrestricted)", () => {
@@ -321,10 +206,8 @@ describe("validateBounds", () => {
     expect(validateBounds(-99999, unrestricted)).toBeNull();
   });
 
+  // Non-number values are unreachable here: validateType runs first and rejects them.
   test("returns null for non-number key types (bounds only applies to number)", () => {
-    const textKey = createTenantConfig("text");
-    // Even if bounds were somehow present on a text key, non-number values
-    // are unreachable here — validateType runs first and rejects them.
-    expect(validateBounds("any", textKey)).toBeNull();
+    expect(validateBounds("any", createTenantConfig("text"))).toBeNull();
   });
 });

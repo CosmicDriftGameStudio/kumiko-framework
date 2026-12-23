@@ -62,48 +62,45 @@ async function measure<T>(op: () => Promise<T>): Promise<number> {
   return performance.now() - start;
 }
 
+// Version 0 creates the stream, every later version is an update.
+const appendTask = (aggregateId: string, title: string, expectedVersion = 0) =>
+  append(testDb.db, {
+    aggregateId,
+    aggregateType: "task",
+    tenantId,
+    expectedVersion,
+    type: expectedVersion === 0 ? "task.created" : "task.updated",
+    payload: { title },
+    metadata: { userId },
+  });
+
+// Sorts `samples` in place; `text` is the stats part of the log line.
+function latencyStats(samples: number[]) {
+  samples.sort((a, b) => a - b);
+  const p50 = percentile(samples, 0.5);
+  const p95 = percentile(samples, 0.95);
+  const p99 = percentile(samples, 0.99);
+  const text = `p50=${p50.toFixed(2)}ms, p95=${p95.toFixed(2)}ms, p99=${p99.toFixed(2)}ms`;
+  const top5 = samples.slice(-5).map((s) => s.toFixed(1));
+  return { p95, p99, text, top5 };
+}
+
 describe("event-store performance — Gate A", () => {
   test("write-latency p95 < 30ms over 200 sequential appends", async () => {
     const samples: number[] = [];
 
     // Warm-up — Connection-Pool + Drizzle-Prepare-Overhead
-    for (let i = 0; i < 10; i++) {
-      await append(testDb.db, {
-        aggregateId: uuid(),
-        aggregateType: "task",
-        tenantId,
-        expectedVersion: 0,
-        type: "task.created",
-        payload: { title: `warm ${i}` },
-        metadata: { userId },
-      });
-    }
+    for (let i = 0; i < 10; i++) await appendTask(uuid(), `warm ${i}`);
 
     for (let i = 0; i < 200; i++) {
       const aggregateId = uuid();
-      samples.push(
-        await measure(() =>
-          append(testDb.db, {
-            aggregateId,
-            aggregateType: "task",
-            tenantId,
-            expectedVersion: 0,
-            type: "task.created",
-            payload: { title: `sample ${i}` },
-            metadata: { userId },
-          }),
-        ),
-      );
+      samples.push(await measure(() => appendTask(aggregateId, `sample ${i}`)));
     }
 
-    samples.sort((a, b) => a - b);
-    const p50 = percentile(samples, 0.5);
-    const p95 = percentile(samples, 0.95);
-    const p99 = percentile(samples, 0.99);
+    const { p95, p99, text, top5 } = latencyStats(samples);
     const overBudgetCount = samples.filter((s) => s >= WRITE_P95_BUDGET_MS).length;
-    const top5 = samples.slice(-5).map((s) => s.toFixed(1));
     console.log(
-      `  Write-latency: p50=${p50.toFixed(2)}ms, p95=${p95.toFixed(2)}ms, p99=${p99.toFixed(2)}ms (n=200) over${WRITE_P95_BUDGET_MS}ms=${overBudgetCount} top5=${top5}`,
+      `  Write-latency: ${text} (n=200) over${WRITE_P95_BUDGET_MS}ms=${overBudgetCount} top5=${top5}`,
     );
 
     expect(p95).toBeLessThan(WRITE_P95_BUDGET_MS);
@@ -117,15 +114,7 @@ describe("event-store performance — Gate A", () => {
     const ids: string[] = [];
     for (let i = 0; i < 200; i++) {
       const aggregateId = uuid();
-      await append(testDb.db, {
-        aggregateId,
-        aggregateType: "task",
-        tenantId,
-        expectedVersion: 0,
-        type: "task.created",
-        payload: { title: `read ${i}` },
-        metadata: { userId },
-      });
+      await appendTask(aggregateId, `read ${i}`);
       ids.push(aggregateId);
     }
 
@@ -139,14 +128,8 @@ describe("event-store performance — Gate A", () => {
       samples.push(await measure(() => loadAggregate(testDb.db, id, tenantId)));
     }
 
-    samples.sort((a, b) => a - b);
-    const p50 = percentile(samples, 0.5);
-    const p95 = percentile(samples, 0.95);
-    const p99 = percentile(samples, 0.99);
-    const top5 = samples.slice(-5).map((s) => s.toFixed(1));
-    console.log(
-      `  Read-latency:  p50=${p50.toFixed(2)}ms, p95=${p95.toFixed(2)}ms, p99=${p99.toFixed(2)}ms (n=${ids.length}) top5=${top5}`,
-    );
+    const { p95, p99, text, top5 } = latencyStats(samples);
+    console.log(`  Read-latency:  ${text} (n=${ids.length}) top5=${top5}`);
 
     // 25ms budget kept from the original spike doc's 10ms — an
     // order-of-magnitude gate, not an idle-best-case one.
@@ -159,58 +142,24 @@ describe("event-store performance — Gate A", () => {
     // Single aggregate, repeated updates — the INSERT … SELECT … WHERE EXISTS
     // path is heavier than a simple create and adds an index lookup.
     const aggregateId = uuid();
-    await append(testDb.db, {
-      aggregateId,
-      aggregateType: "task",
-      tenantId,
-      expectedVersion: 0,
-      type: "task.created",
-      payload: { title: "target" },
-      metadata: { userId },
-    });
+    await appendTask(aggregateId, "target");
     let version = 1;
 
     // Warm-up
     for (let i = 0; i < 10; i++) {
-      await append(testDb.db, {
-        aggregateId,
-        aggregateType: "task",
-        tenantId,
-        expectedVersion: version,
-        type: "task.updated",
-        payload: { title: `warm ${i}` },
-        metadata: { userId },
-      });
+      await appendTask(aggregateId, `warm ${i}`, version);
       version++;
     }
 
     const samples: number[] = [];
     for (let i = 0; i < 200; i++) {
       const current = version;
-      samples.push(
-        await measure(() =>
-          append(testDb.db, {
-            aggregateId,
-            aggregateType: "task",
-            tenantId,
-            expectedVersion: current,
-            type: "task.updated",
-            payload: { title: `sample ${i}` },
-            metadata: { userId },
-          }),
-        ),
-      );
+      samples.push(await measure(() => appendTask(aggregateId, `sample ${i}`, current)));
       version++;
     }
 
-    samples.sort((a, b) => a - b);
-    const p50 = percentile(samples, 0.5);
-    const p95 = percentile(samples, 0.95);
-    const p99 = percentile(samples, 0.99);
-    const top5 = samples.slice(-5).map((s) => s.toFixed(1));
-    console.log(
-      `  Update-latency: p50=${p50.toFixed(2)}ms, p95=${p95.toFixed(2)}ms, p99=${p99.toFixed(2)}ms (n=200) top5=${top5}`,
-    );
+    const { p95, p99, text, top5 } = latencyStats(samples);
+    console.log(`  Update-latency: ${text} (n=200) top5=${top5}`);
 
     expect(p95).toBeLessThan(30);
     expect(p99).toBeLessThan(100);

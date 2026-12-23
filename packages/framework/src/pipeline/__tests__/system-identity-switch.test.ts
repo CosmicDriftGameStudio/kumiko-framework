@@ -68,20 +68,13 @@ function makeUngated(): {
 }
 
 describe("isSystemIdentity", () => {
-  test("SYSTEM_USER_ID alone counts as SYSTEM", () => {
-    expect(isSystemIdentity(systemUserById)).toBe(true);
-  });
-
-  test("SYSTEM_ROLE alone counts as SYSTEM", () => {
-    expect(isSystemIdentity(systemUserByRole)).toBe(true);
-  });
-
-  test("a normal user is not SYSTEM", () => {
-    expect(isSystemIdentity(normalUser)).toBe(false);
-  });
-
-  test("createSystemUser(...) is SYSTEM", () => {
-    expect(isSystemIdentity(createSystemUser(TENANT))).toBe(true);
+  test.each<[string, SessionUser, boolean]>([
+    ["SYSTEM_USER_ID alone counts as SYSTEM", systemUserById, true],
+    ["SYSTEM_ROLE alone counts as SYSTEM", systemUserByRole, true],
+    ["a normal user is not SYSTEM", normalUser, false],
+    ["createSystemUser(...) is SYSTEM", createSystemUser(TENANT), true],
+  ])("%s", (_label, user, expected) => {
+    expect(isSystemIdentity(user)).toBe(expected);
   });
 });
 
@@ -198,20 +191,34 @@ describe("isIdentitySwitchAllowed", () => {
   });
 });
 
+function gatedSwitch(hasGrant: boolean) {
+  const mocks = makeUngated();
+  const gated = createGatedIdentitySwitch('handler "x"', normalUser, hasGrant, mocks.ungated);
+  return { ...mocks, gated };
+}
+
+async function deniedErrorOf(call: () => Promise<unknown>): Promise<AccessDeniedError> {
+  let caught: unknown;
+  try {
+    await call();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught).toBeInstanceOf(AccessDeniedError);
+  return caught as AccessDeniedError;
+}
+
+const expectDenied = (promise: Promise<unknown>) =>
+  expect(promise).rejects.toBeInstanceOf(AccessDeniedError);
+
 describe("createGatedIdentitySwitch", () => {
   test("queryAs to SYSTEM throws AccessDeniedError with the reason code, no asUser/tenantId/payload leak", async () => {
-    const { ungated } = makeUngated();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, false, ungated);
+    const { gated } = gatedSwitch(false);
 
-    let caught: unknown;
-    try {
-      await gated.queryAs(systemUserById, "some:target", { secret: "payload-value" });
-    } catch (err) {
-      caught = err;
-    }
+    const error = await deniedErrorOf(() =>
+      gated.queryAs(systemUserById, "some:target", { secret: "payload-value" }),
+    );
 
-    expect(caught).toBeInstanceOf(AccessDeniedError);
-    const error = caught as AccessDeniedError;
     expect(error.details).toEqual({ reason: FrameworkReasons.systemIdentitySwitchDenied });
     expect(error.message).not.toContain(systemUserById.id);
     expect(error.message).not.toContain(TENANT);
@@ -219,17 +226,11 @@ describe("createGatedIdentitySwitch", () => {
   });
 
   test("writeAs to SYSTEM throws the same way (never falls back to a WriteResult failure)", async () => {
-    const { ungated } = makeUngated();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, false, ungated);
-
-    await expect(gated.writeAs(systemUserById, "some:target", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
+    await expectDenied(gatedSwitch(false).gated.writeAs(systemUserById, "some:target", {}));
   });
 
   test("allowSystemIdentity=true lets a SYSTEM switch pass through to the ungated pair", async () => {
-    const { ungated, queryAsMock, writeAsMock } = makeUngated();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, true, ungated);
+    const { gated, queryAsMock, writeAsMock } = gatedSwitch(true);
 
     await gated.queryAs(systemUserById, "q", { a: 1 });
     await gated.writeAs(systemUserById, "w", { b: 2 });
@@ -239,32 +240,25 @@ describe("createGatedIdentitySwitch", () => {
   });
 
   test("switching to the caller itself passes through without a grant", async () => {
-    const { ungated, queryAsMock } = makeUngated();
-    const deniedByDefault = createGatedIdentitySwitch('handler "x"', normalUser, false, ungated);
+    const { gated, queryAsMock } = gatedSwitch(false);
 
-    await deniedByDefault.queryAs(normalUser, "q", {});
+    await gated.queryAs(normalUser, "q", {});
 
     expect(queryAsMock).toHaveBeenCalledWith(normalUser, "q", {});
   });
 
   test("writeAs to a foreign tenant without a grant throws identity_switch_denied, no id/tenant leak", async () => {
-    const { ungated, writeAsMock } = makeUngated();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, false, ungated);
+    const { gated, writeAsMock } = gatedSwitch(false);
     const foreignTenantAdmin: SessionUser = {
       id: crypto.randomUUID(),
       tenantId: OTHER_TENANT,
       roles: ["TenantAdmin"],
     };
 
-    let caught: unknown;
-    try {
-      await gated.writeAs(foreignTenantAdmin, "billing:write:cancel", {});
-    } catch (err) {
-      caught = err;
-    }
+    const error = await deniedErrorOf(() =>
+      gated.writeAs(foreignTenantAdmin, "billing:write:cancel", {}),
+    );
 
-    expect(caught).toBeInstanceOf(AccessDeniedError);
-    const error = caught as AccessDeniedError;
     expect(error.details).toEqual({ reason: FrameworkReasons.identitySwitchDenied });
     expect(error.message).not.toContain(foreignTenantAdmin.id);
     expect(error.message).not.toContain(OTHER_TENANT);
@@ -272,8 +266,7 @@ describe("createGatedIdentitySwitch", () => {
   });
 
   test("a grant lets a foreign identity through", async () => {
-    const { ungated, writeAsMock } = makeUngated();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, true, ungated);
+    const { gated, writeAsMock } = gatedSwitch(true);
     const foreignUser: SessionUser = { id: crypto.randomUUID(), tenantId: OTHER_TENANT, roles: [] };
 
     await gated.writeAs(foreignUser, "w", {});
@@ -345,33 +338,46 @@ describe("createGatedProjectionReader", () => {
   });
 });
 
+type Reporting = Parameters<typeof createGatedIdentitySwitch>[4];
+
+// Mirrors the ctx dispatch-shared.ts's buildHandlerContext hands to a handler with/without a grant.
+function handlerContext(hasGrant: boolean, reporting?: Reporting) {
+  const mocks = makeUngated();
+  const gated = createGatedIdentitySwitch(
+    'handler "outer"',
+    normalUser,
+    hasGrant,
+    mocks.ungated,
+    reporting,
+  );
+  return { ...mocks, handlerCtx: { dispatch: { ...gated } } };
+}
+
+const systemHatch = (reason: string) => ({ reason, grants: ["systemIdentity"] }) as const;
+const rawHatch = (reason: string) => ({ reason, grants: ["unsafeRaw"] }) as const;
+
+const rawDb: DbRunner = {
+  unsafe: async () => [],
+  begin: async () => {
+    throw new Error("begin not used in this test");
+  },
+} as DbRunner;
+
 describe("withHookEscapeHatchGrant", () => {
   test("hook without escapeHatch does NOT inherit the handler's SYSTEM grant", async () => {
-    const { ungated } = makeUngated();
-    // Simulates dispatch-shared.ts's buildHandlerContext for a handler that
-    // itself declared escapeHatch / is systemScope (allowSystemIdentity=true).
-    const handlerCtx = {
-      dispatch: { ...createGatedIdentitySwitch('handler "outer"', normalUser, true, ungated) },
-    };
-
+    const { handlerCtx } = handlerContext(true);
     const hookCtx = withHookEscapeHatchGrant(handlerCtx, 'postSave hook of feature "f"', undefined);
 
-    await expect(hookCtx.dispatch.queryAs(systemUserById, "q", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
+    await expectDenied(hookCtx.dispatch.queryAs(systemUserById, "q", {}));
   });
 
   test("hook WITH escapeHatch is allowed even when the handler's own grant was false", async () => {
-    const { ungated, queryAsMock } = makeUngated();
-    // Handler itself has NO escapeHatch (allowSystemIdentity=false).
-    const handlerCtx = {
-      dispatch: { ...createGatedIdentitySwitch('handler "outer"', normalUser, false, ungated) },
-    };
-
-    const hookCtx = withHookEscapeHatchGrant(handlerCtx, 'postSave hook of feature "f"', {
-      reason: "test hook needs SYSTEM",
-      grants: ["systemIdentity"],
-    });
+    const { handlerCtx, queryAsMock } = handlerContext(false);
+    const hookCtx = withHookEscapeHatchGrant(
+      handlerCtx,
+      'postSave hook of feature "f"',
+      systemHatch("test hook needs SYSTEM"),
+    );
 
     await hookCtx.dispatch.queryAs(systemUserById, "q", { a: 1 });
     // Reaches the REAL ungated fn — not the handler's own (still-denying) gate.
@@ -379,10 +385,7 @@ describe("withHookEscapeHatchGrant", () => {
   });
 
   test("a hook without escapeHatch may still switch to the handler's own caller", async () => {
-    const { ungated, queryAsMock } = makeUngated();
-    const handlerCtx = {
-      dispatch: { ...createGatedIdentitySwitch('handler "outer"', normalUser, false, ungated) },
-    };
+    const { handlerCtx, queryAsMock } = handlerContext(false);
     const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", undefined);
 
     await hookCtx.dispatch.queryAs(normalUser, "q", {});
@@ -390,35 +393,25 @@ describe("withHookEscapeHatchGrant", () => {
   });
 
   test("a hook without escapeHatch does NOT inherit the handler's grant for a foreign identity", async () => {
-    const { ungated, writeAsMock } = makeUngated();
-    const handlerCtx = {
-      dispatch: { ...createGatedIdentitySwitch('handler "outer"', normalUser, true, ungated) },
-    };
+    const { handlerCtx, writeAsMock } = handlerContext(true);
     const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", undefined);
     const foreignUser: SessionUser = { ...normalUser, tenantId: OTHER_TENANT };
 
-    await expect(hookCtx.dispatch.writeAs(foreignUser, "w", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
+    await expectDenied(hookCtx.dispatch.writeAs(foreignUser, "w", {}));
     expect(writeAsMock).not.toHaveBeenCalled();
   });
 
   test("the hook gate takes the caller from the dispatcher, never from a spoofed ctx.user", async () => {
-    const { ungated, writeAsMock } = makeUngated();
+    const { handlerCtx, writeAsMock } = handlerContext(false);
     const foreignUser: SessionUser = {
       id: crypto.randomUUID(),
       tenantId: OTHER_TENANT,
       roles: ["Admin"],
     };
-    const spoofedCtx = {
-      dispatch: { ...createGatedIdentitySwitch('handler "outer"', normalUser, false, ungated) },
-      user: foreignUser,
-    };
+    const spoofedCtx = { ...handlerCtx, user: foreignUser };
     const hookCtx = withHookEscapeHatchGrant(spoofedCtx, "hook", undefined);
 
-    await expect(hookCtx.dispatch.writeAs(foreignUser, "w", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
+    await expectDenied(hookCtx.dispatch.writeAs(foreignUser, "w", {}));
     expect(writeAsMock).not.toHaveBeenCalled();
   });
 
@@ -433,24 +426,15 @@ describe("withHookEscapeHatchGrant", () => {
     };
     const hookCtx = withHookEscapeHatchGrant(mixedCtx, "hook", undefined);
 
-    await expect(hookCtx.dispatch.queryAs(normalUser, "q", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
+    await expectDenied(hookCtx.dispatch.queryAs(normalUser, "q", {}));
     expect(queryAsMock).not.toHaveBeenCalled();
   });
 
   test("spreading the context ({...ctx}) still resolves back to the ungated pair", async () => {
-    const { ungated, queryAsMock } = makeUngated();
-    const handlerCtx = {
-      dispatch: { ...createGatedIdentitySwitch('handler "outer"', normalUser, true, ungated) },
-      extra: 1,
-    };
-    const spread = { ...handlerCtx };
+    const { handlerCtx, queryAsMock } = handlerContext(true);
+    const spread = { ...handlerCtx, extra: 1 };
 
-    const hookCtx = withHookEscapeHatchGrant(spread, "hook", {
-      reason: "needs system",
-      grants: ["systemIdentity"],
-    });
+    const hookCtx = withHookEscapeHatchGrant(spread, "hook", systemHatch("needs system"));
     await hookCtx.dispatch.queryAs(systemUserById, "q", {});
 
     expect(queryAsMock).toHaveBeenCalledWith(systemUserById, "q", {});
@@ -467,31 +451,24 @@ describe("withHookEscapeHatchGrant", () => {
 
   test("a deny-stubbed writeAs is not revived through a sibling queryAs's registered ungated pair", async () => {
     // Like a member-resolution ctx: registered gated queryAs next to an unregistered deny-stub writeAs.
-    const { ungated, writeAsMock } = makeUngated();
-    const gatedIdentitySwitch = createGatedIdentitySwitch(
-      'handler "outer"',
-      normalUser,
-      true,
-      ungated,
-    );
+    const { handlerCtx, writeAsMock } = handlerContext(true);
     const denyStubWriteAs: WriteAsFn = async () => {
       throw new AccessDeniedError({
         message: "read-only",
         details: { reason: "member_resolution_read_only" },
       });
     };
-    const handlerCtx = {
-      dispatch: { queryAs: gatedIdentitySwitch.queryAs, writeAs: denyStubWriteAs },
+    const stubbedCtx = {
+      dispatch: { queryAs: handlerCtx.dispatch.queryAs, writeAs: denyStubWriteAs },
     };
 
-    const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", {
-      reason: "test hook needs SYSTEM",
-      grants: ["systemIdentity"],
-    });
-
-    await expect(hookCtx.dispatch.writeAs(systemUserById, "w", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
+    const hookCtx = withHookEscapeHatchGrant(
+      stubbedCtx,
+      "hook",
+      systemHatch("test hook needs SYSTEM"),
     );
+
+    await expectDenied(hookCtx.dispatch.writeAs(systemUserById, "w", {}));
     expect(writeAsMock).not.toHaveBeenCalled();
   });
 
@@ -500,85 +477,53 @@ describe("withHookEscapeHatchGrant", () => {
     const stubContext = { dispatch: { queryAs: stubQueryAs } };
 
     const hookCtx = withHookEscapeHatchGrant(stubContext, "hook", undefined);
-    await expect(hookCtx.dispatch.queryAs(systemUserById, "q", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
-    await expect(hookCtx.dispatch.queryAs(normalUser, "q", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
+    await expectDenied(hookCtx.dispatch.queryAs(systemUserById, "q", {}));
+    await expectDenied(hookCtx.dispatch.queryAs(normalUser, "q", {}));
     const stubWithUser = withHookEscapeHatchGrant(
       { ...stubContext, user: normalUser },
       "hook",
       undefined,
     );
-    await expect(stubWithUser.dispatch.queryAs(normalUser, "q", {})).rejects.toBeInstanceOf(
-      AccessDeniedError,
-    );
+    await expectDenied(stubWithUser.dispatch.queryAs(normalUser, "q", {}));
     expect(stubQueryAs).not.toHaveBeenCalled();
 
-    const allowedHookCtx = withHookEscapeHatchGrant(stubContext, "hook", {
-      reason: "x",
-      grants: ["systemIdentity"],
-    });
+    const allowedHookCtx = withHookEscapeHatchGrant(stubContext, "hook", systemHatch("x"));
     await allowedHookCtx.dispatch.queryAs(systemUserById, "q", {});
     expect(stubQueryAs).toHaveBeenCalledWith(systemUserById, "q", {});
   });
 
   test("hook re-gates ctx.db.unsafeRaw() independently of the handler's own grant", () => {
-    const rawDb: DbRunner = {
-      unsafe: async () => [],
-      begin: async () => {
-        throw new Error("begin not used in this test");
-      },
-    } as DbRunner;
     // Simulates buildHandlerContext granting the HANDLER its own unsafeRaw escapeHatch.
     const handlerDb = createTenantDb({
       db: rawDb,
       tenantId: TENANT,
       mode: "tenant",
-      grants: {
-        unsafeRaw: { reason: "handler's own grant", grants: ["unsafeRaw"] },
-      },
+      grants: { unsafeRaw: rawHatch("handler's own grant") },
     });
     const handlerCtx = { db: handlerDb };
 
-    const hookCtxWithoutEscapeHatch = withHookEscapeHatchGrant(handlerCtx, "hook", undefined) as {
+    const without = withHookEscapeHatchGrant(handlerCtx, "hook", undefined) as { db: TenantDb };
+    expect(() => without.db.unsafeRawAllTenants()).toThrow(AccessDeniedError);
+
+    const withHatch = withHookEscapeHatchGrant(
+      handlerCtx,
+      "hook",
+      rawHatch("hook's own grant"),
+    ) as {
       db: TenantDb;
     };
-    expect(() => hookCtxWithoutEscapeHatch.db.unsafeRawAllTenants()).toThrow(AccessDeniedError);
-
-    const hookCtxWithEscapeHatch = withHookEscapeHatchGrant(handlerCtx, "hook", {
-      reason: "hook's own grant",
-      grants: ["unsafeRaw"],
-    }) as { db: TenantDb };
-    expect(unscopedRunner(hookCtxWithEscapeHatch.db.unsafeRawAllTenants())).toBe(rawDb);
+    expect(unscopedRunner(withHatch.db.unsafeRawAllTenants())).toBe(rawDb);
   });
 
   test("hook re-gates ctx.db.outsideTransaction.unsafeRaw() together with ctx.db", () => {
-    const rawDb: DbRunner = {
-      unsafe: async () => [],
-      begin: async () => {
-        throw new Error("begin not used in this test");
-      },
-    } as DbRunner;
-    const grants: TenantDbGrants = {
-      unsafeRaw: { reason: "handler's own grant", grants: ["unsafeRaw"] },
-    };
-    const handlerDb = attachOutsideTransaction(
-      createTenantDb({ db: rawDb, tenantId: TENANT, mode: "tenant", grants }),
-      createTenantDb({ db: rawDb, tenantId: TENANT, mode: "tenant", grants }),
-    );
-    const handlerCtx = { db: handlerDb };
+    const grants: TenantDbGrants = { unsafeRaw: rawHatch("handler's own grant") };
+    const tenantDb = () => createTenantDb({ db: rawDb, tenantId: TENANT, mode: "tenant", grants });
+    const handlerCtx = { db: attachOutsideTransaction(tenantDb(), tenantDb()) };
 
-    const withoutHatch = withHookEscapeHatchGrant(handlerCtx, "hook", undefined);
-    expect(() => withoutHatch.db.outsideTransaction.unsafeRawAllTenants()).toThrow(
-      AccessDeniedError,
-    );
+    const without = withHookEscapeHatchGrant(handlerCtx, "hook", undefined);
+    expect(() => without.db.outsideTransaction.unsafeRawAllTenants()).toThrow(AccessDeniedError);
 
-    const withHatch = withHookEscapeHatchGrant(handlerCtx, "hook", {
-      reason: "hook's own grant",
-      grants: ["unsafeRaw"],
-    });
+    const withHatch = withHookEscapeHatchGrant(handlerCtx, "hook", rawHatch("hook's own grant"));
     expect(unscopedRunner(withHatch.db.outsideTransaction.unsafeRawAllTenants())).toBe(rawDb);
   });
 
@@ -592,30 +537,26 @@ describe("withHookEscapeHatchGrant", () => {
       dispatch: { queryProjection: ProjectionReader };
     };
 
-    await expect(
+    await expectDenied(
       hookCtx.dispatch.queryProjection("qp:projection:widgets", { unsafeAllTenants: true }),
-    ).rejects.toBeInstanceOf(AccessDeniedError);
+    );
     expect(mockFn).not.toHaveBeenCalled();
   });
 
   test("hook's own escapeHatch grants queryProjection's unsafeAllTenants and reports with the hook's reason", async () => {
     const { ungated, mockFn } = makeUngatedProjectionReader();
     const { report, calls } = recordingReporter();
-    const handlerCtx = {
-      dispatch: {
-        queryProjection: createGatedProjectionReader('handler "outer"', false, ungated, {
-          reason: undefined,
-          report,
-        }),
-      },
-    };
+    const queryProjection = createGatedProjectionReader('handler "outer"', false, ungated, {
+      reason: undefined,
+      report,
+    });
+    const handlerCtx = { dispatch: { queryProjection } };
 
-    const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", {
-      reason: "hook's own grant",
-      grants: ["systemIdentity"],
-    }) as {
-      dispatch: { queryProjection: ProjectionReader };
-    };
+    const hookCtx = withHookEscapeHatchGrant(
+      handlerCtx,
+      "hook",
+      systemHatch("hook's own grant"),
+    ) as { dispatch: { queryProjection: ProjectionReader } };
 
     await hookCtx.dispatch.queryProjection("qp:projection:widgets", { unsafeAllTenants: true });
 
@@ -627,32 +568,32 @@ describe("withHookEscapeHatchGrant", () => {
 });
 
 describe("createGatedIdentitySwitch — escape-hatch reporting", () => {
-  test("granted switch to SYSTEM reports identity-switch once with the target", async () => {
+  const switchReport = (reason: string) => ({
+    kind: "identity-switch",
+    reason,
+    target: { id: systemUserById.id, tenantId: systemUserById.tenantId },
+  });
+
+  function reportingSwitch(hasGrant: boolean, reason: string) {
     const { ungated } = makeUngated();
     const { report, calls } = recordingReporter();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, true, ungated, {
-      reason: 'r.systemScope() feature "widgets"',
+    const gated = createGatedIdentitySwitch('handler "x"', normalUser, hasGrant, ungated, {
+      reason,
       report,
     });
+    return { gated, calls };
+  }
+
+  test("granted switch to SYSTEM reports identity-switch once with the target", async () => {
+    const { gated, calls } = reportingSwitch(true, 'r.systemScope() feature "widgets"');
 
     await gated.queryAs(systemUserById, "q", {});
 
-    expect(calls).toEqual([
-      {
-        kind: "identity-switch",
-        reason: 'r.systemScope() feature "widgets"',
-        target: { id: systemUserById.id, tenantId: systemUserById.tenantId },
-      },
-    ]);
+    expect(calls).toEqual([switchReport('r.systemScope() feature "widgets"')]);
   });
 
   test("self-delegation with a grant reports nothing", async () => {
-    const { ungated } = makeUngated();
-    const { report, calls } = recordingReporter();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, true, ungated, {
-      reason: "escapeHatch reason",
-      report,
-    });
+    const { gated, calls } = reportingSwitch(true, "escapeHatch reason");
 
     await gated.queryAs(normalUser, "q", {});
 
@@ -660,72 +601,25 @@ describe("createGatedIdentitySwitch — escape-hatch reporting", () => {
   });
 
   test("a denied switch reports nothing", async () => {
-    const { ungated } = makeUngated();
-    const { report, calls } = recordingReporter();
-    const gated = createGatedIdentitySwitch('handler "x"', normalUser, false, ungated, {
-      reason: "escapeHatch reason",
-      report,
-    });
+    const { gated, calls } = reportingSwitch(false, "escapeHatch reason");
 
-    await expect(gated.queryAs(systemUserById, "q", {})).rejects.toBeInstanceOf(AccessDeniedError);
+    await expectDenied(gated.queryAs(systemUserById, "q", {}));
 
     expect(calls).toEqual([]);
   });
 
-  test("hook re-gating via withHookEscapeHatchGrant reports with the HOOK's reason", async () => {
-    const { ungated } = makeUngated();
+  // Without a handler grant the report fn must stay attached for a hook's own escapeHatch.
+  test.each<[string, boolean, string | undefined, string]>([
+    ["reports with the HOOK's reason", true, "handler's own grant", "hook's own grant"],
+    ["re-gates and reports without a handler grant", false, undefined, "hook reason"],
+  ])("hook re-gating via withHookEscapeHatchGrant %s", async (_label, hasGrant, own, hook) => {
     const { report, calls } = recordingReporter();
-    const handlerCtx = {
-      dispatch: {
-        ...createGatedIdentitySwitch('handler "outer"', normalUser, true, ungated, {
-          reason: "handler's own grant",
-          report,
-        }),
-      },
-    };
+    const { handlerCtx } = handlerContext(hasGrant, { reason: own, report });
 
-    const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", {
-      reason: "hook's own grant",
-      grants: ["systemIdentity"],
-    });
+    const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", systemHatch(hook));
     await hookCtx.dispatch.queryAs(systemUserById, "q", {});
 
-    expect(calls).toEqual([
-      {
-        kind: "identity-switch",
-        reason: "hook's own grant",
-        target: { id: systemUserById.id, tenantId: systemUserById.tenantId },
-      },
-    ]);
-  });
-
-  test("hook re-gates and reports even when the handler itself has no grant (reason: undefined)", async () => {
-    const { ungated } = makeUngated();
-    const { report, calls } = recordingReporter();
-    // Handler has NO grant (hasGrant=false, reason: undefined) — the report fn
-    // must still be attached so a hook's own escapeHatch can use it.
-    const handlerCtx = {
-      dispatch: {
-        ...createGatedIdentitySwitch('handler "outer"', normalUser, false, ungated, {
-          reason: undefined,
-          report,
-        }),
-      },
-    };
-
-    const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", {
-      reason: "hook reason",
-      grants: ["systemIdentity"],
-    });
-    await hookCtx.dispatch.queryAs(systemUserById, "q", {});
-
-    expect(calls).toEqual([
-      {
-        kind: "identity-switch",
-        reason: "hook reason",
-        target: { id: systemUserById.id, tenantId: systemUserById.tenantId },
-      },
-    ]);
+    expect(calls).toEqual([switchReport(hook)]);
   });
 
   test("queryAsMember hook re-gates and reports even when the handler itself has no grant", async () => {
@@ -738,10 +632,7 @@ describe("createGatedIdentitySwitch — escape-hatch reporting", () => {
     });
     const handlerCtx = { dispatch: { queryAsMember: gatedReader } };
 
-    const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", {
-      reason: "hook reason",
-      grants: ["systemIdentity"],
-    }) as {
+    const hookCtx = withHookEscapeHatchGrant(handlerCtx, "hook", systemHatch("hook reason")) as {
       dispatch: { queryAsMember: MemberReader };
     };
     await hookCtx.dispatch.queryAsMember(systemUserById.id, "q", {});

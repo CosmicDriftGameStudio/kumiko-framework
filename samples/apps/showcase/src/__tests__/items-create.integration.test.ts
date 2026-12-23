@@ -20,6 +20,32 @@ afterAll(async () => {
   await stack?.cleanup();
 });
 
+// Creates a draft item with priority 1; the overrides carry what a test is about.
+function createItem(overrides: { title: string } & Record<string, unknown>) {
+  return stack.http.writeOk<{ id: string }>(
+    "showcase:write:item:create",
+    {
+      status: "draft",
+      isDone: false,
+      priority: 1,
+      dueDate: "2026-05-01",
+      notes: "",
+      ...overrides,
+    },
+    TestUsers.admin,
+  );
+}
+
+function listItems<Row = Record<string, unknown>>(
+  payload: Record<string, unknown> = { limit: 200 },
+) {
+  return stack.http.queryOk<{ rows: Row[]; total?: number }>(
+    "showcase:query:item:list",
+    payload,
+    TestUsers.admin,
+  );
+}
+
 test("item:create accepts seed payload with dueDate=YYYY-MM-DD", async () => {
   const result = await stack.http.writeOk<{ id: string }>(
     "showcase:write:item:create",
@@ -37,11 +63,7 @@ test("item:create accepts seed payload with dueDate=YYYY-MM-DD", async () => {
 });
 
 test("item:list returns the created item", async () => {
-  const list = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    {},
-    TestUsers.admin,
-  );
+  const list = await listItems({});
   expect(list.rows.length).toBeGreaterThan(0);
 });
 
@@ -50,10 +72,7 @@ test("item:list with pagination payload (limit + totalCount) returns total", asy
   // runs an extra COUNT query and returns total. The pager in the renderer
   // depends on it — without this server side total would always be undefined
   // and the pager would never render.
-  const list = await stack.http.queryOk<{
-    rows: Array<Record<string, unknown>>;
-    total?: number;
-  }>("showcase:query:item:list", { limit: 50, totalCount: true }, TestUsers.admin);
+  const list = await listItems({ limit: 50, totalCount: true });
   expect(list.total).toBeDefined();
   expect(typeof list.total).toBe("number");
 });
@@ -68,46 +87,22 @@ test("item:list with pagination payload (limit + totalCount) returns total", asy
 // the same suite. status="active"/"draft" is enough for eq/ne,
 // priority for lt/gt/in.
 test("filter eq (HTTP): status=active returns only active items", async () => {
-  await stack.http.writeOk(
-    "showcase:write:item:create",
-    {
-      title: "filter-eq-active",
-      status: "active",
-      isDone: false,
-      priority: 100,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  await stack.http.writeOk(
-    "showcase:write:item:create",
-    {
-      title: "filter-eq-draft",
-      status: "draft",
-      isDone: false,
-      priority: 100,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
+  await createItem({ title: "filter-eq-active", status: "active", priority: 100 });
+  await createItem({ title: "filter-eq-draft", priority: 100 });
 
-  const filtered = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200, filter: { field: "status", op: "eq", value: "active" } },
-    TestUsers.admin,
-  );
+  const filtered = await listItems({
+    limit: 200,
+    filter: { field: "status", op: "eq", value: "active" },
+  });
   expect(filtered.rows.length).toBeGreaterThan(0);
   expect(filtered.rows.every((r) => r["status"] === "active")).toBe(true);
 });
 
 test("filter ne (HTTP): status!=draft excludes drafts", async () => {
-  const res = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200, filter: { field: "status", op: "ne", value: "draft" } },
-    TestUsers.admin,
-  );
+  const res = await listItems({
+    limit: 200,
+    filter: { field: "status", op: "ne", value: "draft" },
+  });
   expect(res.rows.every((r) => r["status"] !== "draft")).toBe(true);
 });
 
@@ -115,56 +110,29 @@ test("filter lt/gt (HTTP): priority Range-Compare", async () => {
   // Unique priority markers (200-204) so the tests within the suite do not
   // disturb other priority values.
   for (let i = 200; i <= 204; i++) {
-    await stack.http.writeOk(
-      "showcase:write:item:create",
-      {
-        title: `filter-prio-${i}`,
-        status: "draft",
-        isDone: false,
-        priority: i,
-        dueDate: "2026-05-01",
-        notes: "",
-      },
-      TestUsers.admin,
-    );
+    await createItem({ title: `filter-prio-${i}`, priority: i });
   }
-  const lt = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200, filter: { field: "priority", op: "lt", value: 202 } },
-    TestUsers.admin,
-  );
+  const lt = await listItems({ limit: 200, filter: { field: "priority", op: "lt", value: 202 } });
   // 200 + 201 sind drin, 202+ raus.
   const ltPriorities = lt.rows.map((r) => r["priority"]).filter((p) => typeof p === "number");
   expect(ltPriorities.every((p) => (p as number) < 202)).toBe(true);
 
-  const gt = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200, filter: { field: "priority", op: "gt", value: 202 } },
-    TestUsers.admin,
-  );
+  const gt = await listItems({ limit: 200, filter: { field: "priority", op: "gt", value: 202 } });
   const gtPriorities = gt.rows.map((r) => r["priority"]).filter((p) => typeof p === "number");
   expect(gtPriorities.every((p) => (p as number) > 202)).toBe(true);
 });
 
 test("filter in (HTTP): priority IN [...] inkl. empty-array → leeres Resultat", async () => {
-  const res = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    {
-      limit: 200,
-      filter: { field: "priority", op: "in", value: [200, 201, 204] },
-    },
-    TestUsers.admin,
-  );
+  const res = await listItems({
+    limit: 200,
+    filter: { field: "priority", op: "in", value: [200, 201, 204] },
+  });
   const found = res.rows.map((r) => r["priority"]);
   expect(found.every((p) => p === 200 || p === 201 || p === 204)).toBe(true);
 
   // Empty-array IN: by convention "no match" — pins that the server
   // does not do "match-all" (which would be Drizzle's default behavior).
-  const empty = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200, filter: { field: "priority", op: "in", value: [] } },
-    TestUsers.admin,
-  );
+  const empty = await listItems({ limit: 200, filter: { field: "priority", op: "in", value: [] } });
   expect(empty.rows).toHaveLength(0);
 });
 
@@ -173,23 +141,8 @@ test("filter undefined (HTTP): default path returns all items (no regression)", 
   // hidden "match-none" default or schema drift in the Zod pipe.
   // Uses a freshly created test marker so a result exists even with an
   // isolated DB.
-  await stack.http.writeOk(
-    "showcase:write:item:create",
-    {
-      title: "no-filter-marker",
-      status: "draft",
-      isDone: false,
-      priority: 999,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const all = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200 },
-    TestUsers.admin,
-  );
+  await createItem({ title: "no-filter-marker", priority: 999 });
+  const all = await listItems();
   expect(all.rows.find((r) => r["title"] === "no-filter-marker")).toBeDefined();
 });
 
@@ -207,11 +160,7 @@ test("actionForm (HTTP): submit with only title+priority creates item via item:c
   );
   expect(created.id).toBeDefined();
 
-  const list = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200 },
-    TestUsers.admin,
-  );
+  const list = await listItems();
   const found = list.rows.find((r) => r["id"] === created.id);
   expect(found).toBeDefined();
   expect(found?.["title"]).toBe("quick-via-action");
@@ -225,31 +174,8 @@ test("Reference field: parent + child, child stores parentId, list+detail return
   //   2) accepts the UUID via the Zod validator (schema-builder)
   //   3) comes back as a UUID on read (the renderer does a bulk lookup
   //      against item:list for display resolution).
-  const parent = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "ref-parent",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const child = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "ref-child",
-      status: "draft",
-      isDone: false,
-      priority: 2,
-      dueDate: "2026-05-01",
-      notes: "",
-      parentId: parent.id,
-    },
-    TestUsers.admin,
-  );
+  const parent = await createItem({ title: "ref-parent", status: "active" });
+  const child = await createItem({ title: "ref-child", priority: 2, parentId: parent.id });
   expect(child.id).toBeDefined();
 
   const detail = await stack.http.queryOk<Record<string, unknown>>(
@@ -267,11 +193,7 @@ test("Remote combobox: list with search parameter passes through the pipeline wi
   // executor-list.integration.test.ts) — there with a mock adapter,
   // without the test stack having to register a search
   // EventConsumer.
-  const result = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 50, search: "irgendwas" },
-    TestUsers.admin,
-  );
+  const result = await listItems({ limit: 50, search: "irgendwas" });
   expect(Array.isArray(result.rows)).toBe(true);
 });
 
@@ -279,31 +201,8 @@ test("Server eager load: detail with reference field returns _refs.parentId with
   // Pins that entity-handlers.detail runs an
   // enrichRowWithReferences stage after executor.detail and sends the referenced
   // parent row along as _refs.parentId.
-  const parent = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "eagerload-parent",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const child = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "eagerload-child",
-      status: "draft",
-      isDone: false,
-      priority: 2,
-      dueDate: "2026-05-01",
-      notes: "",
-      parentId: parent.id,
-    },
-    TestUsers.admin,
-  );
+  const parent = await createItem({ title: "eagerload-parent", status: "active" });
+  const child = await createItem({ title: "eagerload-child", priority: 2, parentId: parent.id });
 
   const detail = await stack.http.queryOk<{
     _refs?: { parentId?: { id: string; title: string } };
@@ -319,43 +218,9 @@ test("Server eager load: detail with reference field returns _refs.parentId with
 test("detail with multi-reference returns _refs.relatedIds as an array", async () => {
   // Symmetric to the list-multi test, but for detail. Multi-reference
   // in the detail path goes through enrichRowWithReferences.
-  const tag1 = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "detail-multi-tag1",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const tag2 = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "detail-multi-tag2",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const main = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "detail-multi-main",
-      status: "draft",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-      relatedIds: [tag1.id, tag2.id],
-    },
-    TestUsers.admin,
-  );
+  const tag1 = await createItem({ title: "detail-multi-tag1", status: "active" });
+  const tag2 = await createItem({ title: "detail-multi-tag2", status: "active" });
+  const main = await createItem({ title: "detail-multi-main", relatedIds: [tag1.id, tag2.id] });
 
   const detail = await stack.http.queryOk<{
     _refs?: { relatedIds?: Array<{ id: string }> };
@@ -369,41 +234,14 @@ test("detail with multi-reference returns _refs.relatedIds as an array", async (
 test("list with single-reference returns _refs.parentId resolved object", async () => {
   // Symmetric to the detail-single test, but for list. Single
   // reference in the list path goes through enrichWithReferences.
-  const parent = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "list-single-parent",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const child = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "list-single-child",
-      status: "draft",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-      parentId: parent.id,
-    },
-    TestUsers.admin,
-  );
+  const parent = await createItem({ title: "list-single-parent", status: "active" });
+  const child = await createItem({ title: "list-single-child", parentId: parent.id });
 
   type ItemRow = {
     id: string;
     _refs?: { parentId?: { id: string; title: string } };
   };
-  const list = await stack.http.queryOk<{ rows: ItemRow[] }>(
-    "showcase:query:item:list",
-    { limit: 200 },
-    TestUsers.admin,
-  );
+  const list = await listItems<ItemRow>();
   const found = list.rows.find((r) => r.id === child.id);
   expect(found).toBeDefined();
   const parentRef = found?._refs?.parentId;
@@ -415,47 +253,11 @@ test("list with single-reference returns _refs.parentId resolved object", async 
 test("Server eager load: list returns _refs for relatedIds (multi-reference)", async () => {
   // Pinst Multi-Reference-Eagerload: list-row hat _refs.relatedIds
   // als Array der resolved rows (nicht nur UUIDs).
-  const a = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "eager-multi-a",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const b = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "eager-multi-b",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const main = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "eager-multi-main",
-      status: "draft",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-      relatedIds: [a.id, b.id],
-    },
-    TestUsers.admin,
-  );
+  const a = await createItem({ title: "eager-multi-a", status: "active" });
+  const b = await createItem({ title: "eager-multi-b", status: "active" });
+  const main = await createItem({ title: "eager-multi-main", relatedIds: [a.id, b.id] });
 
-  const list = await stack.http.queryOk<{
-    rows: Array<Record<string, unknown> & { _refs?: Record<string, unknown> }>;
-  }>("showcase:query:item:list", { limit: 200 }, TestUsers.admin);
+  const list = await listItems<Record<string, unknown> & { _refs?: Record<string, unknown> }>();
   const found = list.rows.find((r) => r["id"] === main.id);
   expect(found).toBeDefined();
   const relatedRefs = found?._refs?.["relatedIds"] as Array<Record<string, unknown>> | undefined;
@@ -471,43 +273,9 @@ test("Multi-reference (relatedIds): Array of UUIDs round-trips through HTTP/Zod/
   //   1) stores a jsonb array<string> in the DB
   //   2) accepts z.array(z.uuid()) in the insert schema
   //   3) the read side returns the array
-  const a = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "multi-related-a",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const b = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "multi-related-b",
-      status: "active",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
-  const main = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "multi-main",
-      status: "draft",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-      relatedIds: [a.id, b.id],
-    },
-    TestUsers.admin,
-  );
+  const a = await createItem({ title: "multi-related-a", status: "active" });
+  const b = await createItem({ title: "multi-related-b", status: "active" });
+  const main = await createItem({ title: "multi-main", relatedIds: [a.id, b.id] });
 
   const detail = await stack.http.queryOk<Record<string, unknown>>(
     "showcase:query:item:detail",
@@ -524,26 +292,11 @@ test("item:delete via rowAction-Pfad: Default-Payload {id} reicht", async () => 
   // schema), and the server-side write handler accepts that. Without
   // this test a schema drift (e.g. the delete handler expecting a
   // version field) would only show up on the first browser click.
-  const created = await stack.http.writeOk<{ id: string }>(
-    "showcase:write:item:create",
-    {
-      title: "to-delete",
-      status: "draft",
-      isDone: false,
-      priority: 1,
-      dueDate: "2026-05-01",
-      notes: "",
-    },
-    TestUsers.admin,
-  );
+  const created = await createItem({ title: "to-delete" });
   // The default payload is exactly `{ id: row.id }` — pins the convention
   // that the delete handler does not require an additional version field.
   await stack.http.writeOk("showcase:write:item:delete", { id: created.id }, TestUsers.admin);
-  const list = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    "showcase:query:item:list",
-    { limit: 200 },
-    TestUsers.admin,
-  );
+  const list = await listItems();
   // Soft-Delete-Default in createEntity: deleted rows aus list raus,
   // also ist die id nicht mehr drin.
   expect(list.rows.find((r) => r["id"] === created.id)).toBeUndefined();

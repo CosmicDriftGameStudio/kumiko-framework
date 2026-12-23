@@ -39,78 +39,80 @@ function bunAvailable(): boolean {
   }
 }
 
-describe("buildProdBundle (vanilla pipeline)", () => {
-  let tmp = "";
+let tmp = "";
 
+function useTmpDir(prefix: string): void {
   beforeEach(async () => {
-    tmp = await mkdtemp(join(tmpdir(), "kumiko-build-it-"));
+    tmp = await mkdtemp(join(tmpdir(), prefix));
   });
-
   afterEach(async () => {
     await rm(tmp, { recursive: true, force: true });
   });
+}
+
+async function put(relativePath: string, content: string): Promise<void> {
+  await mkdir(dirname(join(tmp, relativePath)), { recursive: true });
+  await writeFile(join(tmp, relativePath), content);
+}
+
+const dist = (relativePath: string) => readFile(join(tmp, "dist", relativePath), "utf8");
+
+const readManifest = async () => JSON.parse(await dist("manifest.json")) as Record<string, string>;
+
+const htmlWithScripts = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
+const scriptTag = (entry: string) => `<script type="module" src="/${entry}.js"></script>`;
+
+describe("buildProdBundle (vanilla pipeline)", () => {
+  useTmpDir("kumiko-build-it-");
 
   test("copies public/ verbatim to dist/", async () => {
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(join(tmp, "public/favicon.txt"), "fav-content");
-    await writeFile(join(tmp, "public/robots.txt"), "User-agent: *\nDisallow:\n");
-    await writeFile(
-      join(tmp, "public/index.html"),
-      `<!doctype html><html><body>Hello</body></html>`,
-    );
+    await put("public/favicon.txt", "fav-content");
+    await put("public/robots.txt", "User-agent: *\nDisallow:\n");
+    await put("public/index.html", htmlWithScripts("Hello"));
 
     const result = await buildProdBundle({ cwd: tmp });
 
     expect(result.manifest).toEqual({});
-    expect(await readFile(join(tmp, "dist/favicon.txt"), "utf8")).toBe("fav-content");
-    expect(await readFile(join(tmp, "dist/robots.txt"), "utf8")).toContain("User-agent");
+    expect(await dist("favicon.txt")).toBe("fav-content");
+    expect(await dist("robots.txt")).toContain("User-agent");
   });
 
   test("renders public/index.html as a template (preserving content)", async () => {
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(
-      join(tmp, "public/index.html"),
+    await put(
+      "public/index.html",
       `<!doctype html><html><head><title>Custom Title</title></head><body>Custom Body</body></html>`,
     );
 
     await buildProdBundle({ cwd: tmp });
 
-    const html = await readFile(join(tmp, "dist/index.html"), "utf8");
+    const html = await dist("index.html");
     expect(html).toContain("Custom Title");
     expect(html).toContain("Custom Body");
   });
 
   test("writes manifest.json even when empty", async () => {
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(join(tmp, "public/index.html"), `<html></html>`);
+    await put("public/index.html", `<html></html>`);
 
     await buildProdBundle({ cwd: tmp });
 
-    const manifest = JSON.parse(await readFile(join(tmp, "dist/manifest.json"), "utf8"));
-    expect(manifest).toEqual({});
+    expect(await readManifest()).toEqual({});
   });
 
   test("public/index.html does NOT land as a raw file in dist/ (it is treated as a template)", async () => {
-    await mkdir(join(tmp, "public"), { recursive: true });
-    const original = `<!doctype html><html><body>SOURCE</body></html>`;
-    await writeFile(join(tmp, "public/index.html"), original);
-    await writeFile(join(tmp, "public/other.txt"), "ABC");
+    await put("public/index.html", htmlWithScripts("SOURCE"));
+    await put("public/other.txt", "ABC");
 
     await buildProdBundle({ cwd: tmp });
 
     expect(existsSync(join(tmp, "dist/index.html"))).toBe(true);
     expect(existsSync(join(tmp, "dist/other.txt"))).toBe(true);
-    // The template content reaches the output (no duplicate path where
-    // public/index.html and dist/index.html overwrite each other).
-    expect(await readFile(join(tmp, "dist/index.html"), "utf8")).toContain("SOURCE");
+    // No duplicate path where public/index.html and dist/index.html overwrite each other.
+    expect(await dist("index.html")).toContain("SOURCE");
   });
 
   test("clean wipe: removes existing dist/ junk", async () => {
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(join(tmp, "public/index.html"), `<html></html>`);
-    // Junk file left by an earlier build
-    await mkdir(join(tmp, "dist/old"), { recursive: true });
-    await writeFile(join(tmp, "dist/old/stale.js"), "old content");
+    await put("public/index.html", `<html></html>`);
+    await put("dist/old/stale.js", "old content");
 
     await buildProdBundle({ cwd: tmp });
 
@@ -120,106 +122,60 @@ describe("buildProdBundle (vanilla pipeline)", () => {
   test("throws a clear message when neither public/ nor index.html nor client exists", async () => {
     await expect(buildProdBundle({ cwd: tmp })).rejects.toThrow(/nothing to build/);
   });
-
-  test("throws with instructions when an HTML template without a /client.js placeholder is present", async () => {
-    // Simulates a user-provided manifest entry (faked through an option; in
-    // the real pipeline it comes from Bun.build). Tests renderHtml /
-    // injectAssetTags through a lower-level path: HTML without a tag,
-    // with the public folder simulating work for the build. The expected
-    // error message quotes the exact snippet.
-    //
-    // The real build reaches this path through buildClientBundle, but the
-    // vanilla test cannot trigger it directly (no Bun.build). The CLI
-    // subprocess test covers it.
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(
-      join(tmp, "public/index.html"),
-      `<!doctype html><html><body>no script tag here</body></html>`,
-    );
-    // Without client.tsx, Bun.build does not run and the manifest remains {} →
-    // injectAssetTags does NOT throw. This is intentional: nothing to
-    // inject means there is no error.
-    const result = await buildProdBundle({ cwd: tmp });
-    expect(result.manifest).toEqual({});
-  });
 });
 
-// Full-pipeline test against the actual CLI binary through a subprocess.
-// This exercises Bun.build + Tailwind — the path the other tests
-// intentionally cannot run (Vitest under Node).
+// Full pipeline (Bun.build + Tailwind) against the actual CLI binary through a subprocess.
 describe.skipIf(!bunAvailable())("kumiko-build CLI (full pipeline with bun)", () => {
-  let tmp = "";
+  useTmpDir("kumiko-build-cli-");
 
-  beforeEach(async () => {
-    tmp = await mkdtemp(join(tmpdir(), "kumiko-build-cli-"));
-  });
-
-  afterEach(async () => {
-    await rm(tmp, { recursive: true, force: true });
-  });
+  const putPackage = (name: string, kumiko?: object) =>
+    put("package.json", JSON.stringify({ name, private: true, kumiko }));
 
   test("client.ts → hashed bundle, manifest, HTML with injected script tag", async () => {
     // A client without external deps leaves Bun.build nothing to resolve.
-    await mkdir(join(tmp, "src"), { recursive: true });
-    await writeFile(
-      join(tmp, "src/client.ts"),
+    await put(
+      "src/client.ts",
       `const root = document.getElementById("root"); if (root) root.textContent = "hi";`,
     );
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(
-      join(tmp, "public/index.html"),
-      `<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="/client.js"></script></body></html>`,
+    await put(
+      "public/index.html",
+      `<!doctype html><html><head></head><body><div id="root"></div>${scriptTag("client")}</body></html>`,
     );
     // Acts like stylesheet:false: no src/styles.css and outside the monorepo,
     // so the renderer/web fallback fails and resolves to undefined.
-    await writeFile(join(tmp, "package.json"), `{"name":"build-it-fixture","private":true}`);
+    await putPackage("build-it-fixture");
 
     buildOrThrow(tmp);
 
-    const manifest = JSON.parse(await readFile(join(tmp, "dist/manifest.json"), "utf8")) as Record<
-      string,
-      string
-    >;
+    const manifest = await readManifest();
     expect(manifest["client.js"]).toMatch(/^\/assets\/client-[a-z0-9]+\.js$/);
 
-    const html = await readFile(join(tmp, "dist/index.html"), "utf8");
+    const html = await dist("index.html");
     expect(html).toContain(`src="${manifest["client.js"]}"`);
     expect(html).toContain('id="root"');
 
-    const assetPath = join(tmp, "dist", manifest["client.js"] ?? "");
-    expect(existsSync(assetPath)).toBe(true);
-
+    expect(existsSync(join(tmp, "dist", manifest["client.js"] ?? ""))).toBe(true);
     // Minification mangles identifiers, so only the "hi" literal proves the user code is in.
-    expect(await readFile(assetPath, "utf8")).toContain('"hi"');
+    expect(await dist(manifest["client.js"] ?? "")).toContain('"hi"');
   });
 
-  test("client.ts without index.html → clear error with template suggestion", async () => {
-    await mkdir(join(tmp, "src"), { recursive: true });
-    await writeFile(join(tmp, "src/client.ts"), `console.log("hi");`);
-    await writeFile(join(tmp, "package.json"), `{"name":"no-html","private":true}`);
+  test.each<[string, string | undefined, string]>([
+    ["client.ts without index.html", undefined, "kein index.html gefunden"],
+    [
+      "index.html without /client.js placeholder",
+      htmlWithScripts("no script"),
+      "keinen Entry-Tag für /client.js",
+    ],
+  ])("%s → clear error with template suggestion", async (_case, indexHtml, message) => {
+    await put("src/client.ts", `console.log("hi");`);
+    if (indexHtml !== undefined) await put("public/index.html", indexHtml);
+    await putPackage("no-html");
 
     const { status, stderr } = runKumikoBuild(tmp);
+
     expect(status).not.toBe(0);
-
-    expect(stderr).toContain("kein index.html gefunden");
-    expect(stderr).toContain(`<script type="module" src="/client.js"></script>`);
-  });
-
-  test("client.ts + index.html without /client.js placeholder → clear error", async () => {
-    await mkdir(join(tmp, "src"), { recursive: true });
-    await writeFile(join(tmp, "src/client.ts"), `console.log("hi");`);
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(
-      join(tmp, "public/index.html"),
-      `<!doctype html><html><body>no script</body></html>`,
-    );
-    await writeFile(join(tmp, "package.json"), `{"name":"no-placeholder","private":true}`);
-
-    const { status, stderr } = runKumikoBuild(tmp);
-    expect(status).not.toBe(0);
-
-    expect(stderr).toContain("keinen Entry-Tag für /client.js");
-    expect(stderr).toContain(`<script type="module" src="/client.js"></script>`);
+    expect(stderr).toContain(message);
+    expect(stderr).toContain(scriptTag("client"));
   });
 
   // A killed child (ETIMEDOUT) used to surface as a bare spawn error; naming the elapsed time and the child's output shows whether the build or the process start stalled.
@@ -249,9 +205,8 @@ describe.skipIf(!bunAvailable())("kumiko-build CLI (full pipeline with bun)", ()
   }
 
   test("src/client-admin.tsx without a kumiko.clientEntries declaration is no entry: nothing to build", async () => {
-    await mkdir(join(tmp, "src"), { recursive: true });
-    await writeFile(join(tmp, "src/client-admin.tsx"), `console.log("admin");`);
-    await writeFile(join(tmp, "package.json"), `{"name":"legacy-entry","private":true}`);
+    await put("src/client-admin.tsx", `console.log("admin");`);
+    await putPackage("legacy-entry");
 
     const result = runKumikoBuild(tmp);
 
@@ -261,19 +216,11 @@ describe.skipIf(!bunAvailable())("kumiko-build CLI (full pipeline with bun)", ()
   });
 
   test("clientEntry and clientEntries together → exit 1 through the shared error path", async () => {
-    await mkdir(join(tmp, "src"), { recursive: true });
-    await writeFile(join(tmp, "src/main.ts"), `console.log("x");`);
-    await writeFile(
-      join(tmp, "package.json"),
-      JSON.stringify({
-        name: "both-declared",
-        private: true,
-        kumiko: {
-          clientEntry: "./src/main.ts",
-          clientEntries: [{ name: "main", sourceFile: "./src/main.ts" }],
-        },
-      }),
-    );
+    await put("src/main.ts", `console.log("x");`);
+    await putPackage("both-declared", {
+      clientEntry: "./src/main.ts",
+      clientEntries: [{ name: "main", sourceFile: "./src/main.ts" }],
+    });
 
     const result = runKumikoBuild(tmp);
 
@@ -282,70 +229,36 @@ describe.skipIf(!bunAvailable())("kumiko-build CLI (full pipeline with bun)", ()
   });
 
   test("a valid kumiko.clientEntries declaration builds both bundles", async () => {
-    await mkdir(join(tmp, "src"), { recursive: true });
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(join(tmp, "src/client-admin.ts"), `console.log("admin-bundle");`);
-    await writeFile(join(tmp, "src/client-public.ts"), `console.log("public-bundle");`);
-    await writeFile(
-      join(tmp, "public/admin.html"),
-      `<!doctype html><html><body><script type="module" src="/client-admin.js"></script></body></html>`,
-    );
-    await writeFile(
-      join(tmp, "public/index.html"),
-      `<!doctype html><html><body><script type="module" src="/client-public.js"></script></body></html>`,
-    );
-    await writeFile(
-      join(tmp, "package.json"),
-      JSON.stringify({
-        name: "multi-entry",
-        private: true,
-        kumiko: {
-          clientEntries: [
-            { name: "admin", sourceFile: "./src/client-admin.ts" },
-            { name: "public", sourceFile: "./src/client-public.ts" },
-          ],
-        },
-      }),
-    );
+    await put("src/client-admin.ts", `console.log("admin-bundle");`);
+    await put("src/client-public.ts", `console.log("public-bundle");`);
+    await put("public/admin.html", htmlWithScripts(scriptTag("client-admin")));
+    await put("public/index.html", htmlWithScripts(scriptTag("client-public")));
+    await putPackage("multi-entry", {
+      clientEntries: [
+        { name: "admin", sourceFile: "./src/client-admin.ts" },
+        { name: "public", sourceFile: "./src/client-public.ts" },
+      ],
+    });
 
     const result = runKumikoBuild(tmp);
 
     expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" });
-    const manifest = JSON.parse(await readFile(join(tmp, "dist/manifest.json"), "utf8")) as Record<
-      string,
-      string
-    >;
+    const manifest = await readManifest();
     expect(manifest["client-admin.js"]).toMatch(/^\/assets\/client-admin-[a-z0-9]+\.js$/);
     expect(manifest["client-public.js"]).toMatch(/^\/assets\/client-public-[a-z0-9]+\.js$/);
-    expect(await readFile(join(tmp, "dist", manifest["client-admin.js"] ?? ""), "utf8")).toContain(
-      "admin-bundle",
-    );
-    expect(await readFile(join(tmp, "dist", manifest["client-public.js"] ?? ""), "utf8")).toContain(
-      "public-bundle",
-    );
+    expect(await dist(manifest["client-admin.js"] ?? "")).toContain("admin-bundle");
+    expect(await dist(manifest["client-public.js"] ?? "")).toContain("public-bundle");
   });
 
   test("Rebuild with unchanged source produces identical hash (reproducibility)", async () => {
-    await mkdir(join(tmp, "src"), { recursive: true });
-    await writeFile(join(tmp, "src/client.ts"), `console.log("stable");`);
-    await mkdir(join(tmp, "public"), { recursive: true });
-    await writeFile(
-      join(tmp, "public/index.html"),
-      `<!doctype html><html><body><script type="module" src="/client.js"></script></body></html>`,
-    );
-    await writeFile(join(tmp, "package.json"), `{"name":"hash-stability","private":true}`);
+    await put("src/client.ts", `console.log("stable");`);
+    await put("public/index.html", htmlWithScripts(scriptTag("client")));
+    await putPackage("hash-stability");
 
     buildOrThrow(tmp);
-    const manifest1 = JSON.parse(await readFile(join(tmp, "dist/manifest.json"), "utf8")) as Record<
-      string,
-      string
-    >;
-
+    const manifest1 = await readManifest();
     buildOrThrow(tmp);
-    const manifest2 = JSON.parse(await readFile(join(tmp, "dist/manifest.json"), "utf8")) as Record<
-      string,
-      string
-    >;
+    const manifest2 = await readManifest();
 
     expect(manifest2["client.js"]).toBe(manifest1["client.js"]);
   });

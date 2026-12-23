@@ -1,12 +1,20 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { type KekSourceEnv, resolvePlatformKeks } from "../kek-source.ts";
 import { buildPgKmsOptions, resolveKmsWiringAsync } from "../kms-wiring.ts";
 
 const PLATFORM_SLOTS = ["PLATFORM_KEK", "PLATFORM_KEK_PREVIOUS", "KUMIKO_BLIND_INDEX_KEY"] as const;
+const MASTER_SLOTS = ["KUMIKO_SECRETS_MASTER_KEY_V1", "KUMIKO_SECRETS_MASTER_KEY_V2"] as const;
 const TOKEN = "scw-secret-token";
 const CIPHERTEXT_A = Buffer.from("ciphertext-a").toString("base64");
 const CIPHERTEXT_B = Buffer.from("ciphertext-b").toString("base64");
 const PLAINTEXT_A = Buffer.alloc(32, 1).toString("base64");
+const KEY_MANAGER = { PLATFORM_KEK_KMS_KEY_ID: "key-1", PLATFORM_KEK_KMS_TOKEN: TOKEN };
+const ACTIVE = { PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A, ...KEY_MANAGER };
+const BLIND_INDEX_PLAINTEXT_WINS = {
+  KUMIKO_BLIND_INDEX_KEY: "blind-index-plaintext",
+  KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A,
+};
+const IGNORED_KEK_LINE = "PLATFORM_KEK source=plaintext-env (ciphertext present and ignored)";
 
 type FetchCall = { readonly url: string; readonly init: RequestInit };
 
@@ -17,7 +25,11 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-function trackedFetch(responses: ReadonlyArray<Response>): {
+const decrypted = (plaintext: string) => jsonResponse(200, { plaintext });
+const networkError = () => new TypeError("fetch failed");
+
+// An Error entry is thrown like a network failure, a Response entry is returned.
+function trackedFetch(responses: ReadonlyArray<Response | Error>): {
   readonly fetch: typeof globalThis.fetch;
   readonly calls: FetchCall[];
 } {
@@ -28,31 +40,50 @@ function trackedFetch(responses: ReadonlyArray<Response>): {
     const response = responses[index];
     index++;
     if (!response) throw new Error("trackedFetch: no more responses queued");
+    if (response instanceof Error) throw response;
     return response;
   }) as typeof globalThis.fetch;
   return { fetch, calls };
 }
 
-describe("resolvePlatformKeks", () => {
-  test("passes through unchanged when PLATFORM_KEK is set, without ever calling fetch", async () => {
-    const { fetch, calls } = trackedFetch([]);
-    const env: KekSourceEnv = { PLATFORM_KEK: PLAINTEXT_A };
+async function resolveWith(
+  env: KekSourceEnv,
+  responses: ReadonlyArray<Response | Error> = [],
+  slots: readonly string[] = PLATFORM_SLOTS,
+) {
+  const { fetch, calls } = trackedFetch(responses);
+  const lines: string[] = [];
+  const log = (line: string) => lines.push(line);
+  const result = await resolvePlatformKeks(env, { fetch, slots, log });
+  return { result, calls, lines };
+}
 
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
+describe("resolvePlatformKeks", () => {
+  test.each([
+    ["PLATFORM_KEK is set", { PLATFORM_KEK: PLAINTEXT_A }, PLATFORM_SLOTS],
+    ["only unrelated vars are set", { SUBJECT_KEYS_DATABASE_URL: "x://y" }, PLATFORM_SLOTS],
+    [
+      "ciphertext outside the allowlist",
+      { FOO_CIPHERTEXT: "Zm9v", ...KEY_MANAGER },
+      PLATFORM_SLOTS,
+    ],
+    ["platform slot the caller did not name", ACTIVE, []],
+  ])("returns env itself without fetch: %s", async (_case, env, slots) => {
+    const { result, calls } = await resolveWith(env, [], slots);
 
     expect(result).toBe(env);
+    expect(result["FOO"]).toBeUndefined();
     expect(calls.length).toBe(0);
   });
 
-  test("decrypts a lone ciphertext, posting the key id in the path and the token in X-Auth-Token", async () => {
-    const { fetch, calls } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
+  test("says nothing when neither slot is configured", async () => {
+    const { lines } = await resolveWith({});
 
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
+    expect(lines).toEqual([]);
+  });
+
+  test("decrypts a lone ciphertext, key id in the path, token in X-Auth-Token", async () => {
+    const { result, calls } = await resolveWith(ACTIVE, [decrypted(PLAINTEXT_A)]);
 
     expect(result.PLATFORM_KEK).toBe(PLAINTEXT_A);
     expect(calls.length).toBe(1);
@@ -61,19 +92,16 @@ describe("resolvePlatformKeks", () => {
   });
 
   test("decrypts both ciphertexts with two distinct requests", async () => {
-    const { fetch, calls } = trackedFetch([
-      jsonResponse(200, { plaintext: "active-plaintext" }),
-      jsonResponse(200, { plaintext: "previous-plaintext" }),
-    ]);
     const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
+      ...ACTIVE,
       PLATFORM_KEK_PREVIOUS_CIPHERTEXT: CIPHERTEXT_B,
       PLATFORM_KEK_PREVIOUS_VERSION: "1",
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
     };
 
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
+    const { result, calls } = await resolveWith(env, [
+      decrypted("active-plaintext"),
+      decrypted("previous-plaintext"),
+    ]);
 
     expect(result.PLATFORM_KEK).toBe("active-plaintext");
     expect(result.PLATFORM_KEK_PREVIOUS).toBe("previous-plaintext");
@@ -82,252 +110,176 @@ describe("resolvePlatformKeks", () => {
     expect(bodies).toEqual([CIPHERTEXT_A, CIPHERTEXT_B]);
   });
 
-  test("throws without the token in the message when a ciphertext has no key id", async () => {
-    const { fetch } = trackedFetch([]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
+  test.each([
+    [
+      "KUMIKO_BLIND_INDEX_KEY alone",
+      { KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A, ...KEY_MANAGER },
+      PLATFORM_SLOTS,
+      { KUMIKO_BLIND_INDEX_KEY: PLAINTEXT_A },
+    ],
+    [
+      "PLATFORM_KEK and KUMIKO_BLIND_INDEX_KEY together",
+      { ...ACTIVE, KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_B },
+      PLATFORM_SLOTS,
+      { PLATFORM_KEK: "active-plaintext", KUMIKO_BLIND_INDEX_KEY: "blind-index-plaintext" },
+    ],
+    [
+      "a versioned master-key family the framework knows nothing about",
+      {
+        KUMIKO_SECRETS_MASTER_KEY_V1_CIPHERTEXT: CIPHERTEXT_A,
+        KUMIKO_SECRETS_MASTER_KEY_V2_CIPHERTEXT: CIPHERTEXT_B,
+        ...KEY_MANAGER,
+      },
+      MASTER_SLOTS,
+      {
+        KUMIKO_SECRETS_MASTER_KEY_V1: "v1-plaintext",
+        KUMIKO_SECRETS_MASTER_KEY_V2: "v2-plaintext",
+      },
+    ],
+  ])("decrypts %s", async (_case, env, slots, expected) => {
+    const plaintexts = Object.values(expected);
 
-    try {
-      await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
-      throw new Error("unreachable");
-    } catch (error) {
-      expect(error).toBeInstanceOf(Error);
-      const message = error instanceof Error ? error.message : "";
-      expect(message).toMatch(/PLATFORM_KEK_CIPHERTEXT is set but/);
-      expect(message).not.toContain(TOKEN);
-    }
+    const { result, calls } = await resolveWith(env, plaintexts.map(decrypted), slots);
+
+    expect(result).toMatchObject(expected);
+    expect(calls.length).toBe(plaintexts.length);
   });
 
-  test("throws without the token in the message when a ciphertext has no token", async () => {
-    const { fetch } = trackedFetch([]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: undefined,
-    };
-
-    await expect(resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS })).rejects.toThrow(
+  test.each([
+    [
+      "ciphertext without key id",
+      { PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A, PLATFORM_KEK_KMS_TOKEN: TOKEN },
       /PLATFORM_KEK_CIPHERTEXT is set but/,
+    ],
+    [
+      "ciphertext without token",
+      { ...ACTIVE, PLATFORM_KEK_KMS_TOKEN: undefined },
+      /PLATFORM_KEK_CIPHERTEXT is set but/,
+    ],
+    [
+      "previous ciphertext without previous version",
+      { PLATFORM_KEK_PREVIOUS_CIPHERTEXT: CIPHERTEXT_B, ...KEY_MANAGER },
+      /PLATFORM_KEK_PREVIOUS_VERSION must be set/,
+    ],
+    [
+      "blind-index ciphertext without Key Manager credentials aborts boot",
+      { KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A },
+      /KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT is set but/,
+    ],
+  ])("rejects before any fetch, never naming the token: %s", async (_case, env, pattern) => {
+    const { fetch, calls } = trackedFetch([]);
+
+    const error = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS }).catch(
+      (caught: unknown) => caught,
     );
-    await expect(resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS })).rejects.not.toThrow(
-      new RegExp(TOKEN),
-    );
+
+    expect(error).toBeInstanceOf(Error);
+    const message = error instanceof Error ? error.message : "";
+    expect(message).toMatch(pattern);
+    expect(message).not.toContain(TOKEN);
+    expect(calls.length).toBe(0);
   });
 
-  test("retries a network failure and succeeds on the next attempt", async () => {
-    const calls: string[] = [];
-    let attempt = 0;
-    const fetch = (async (url: string | URL) => {
-      calls.push(String(url));
-      attempt++;
-      if (attempt === 1) throw new TypeError("fetch failed");
-      return jsonResponse(200, { plaintext: PLAINTEXT_A });
-    }) as typeof globalThis.fetch;
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
+  test.each([
+    ["a network failure", networkError()],
+    ["HTTP 500", jsonResponse(500, {})],
+  ])("retries once on %s and succeeds on the second attempt", async (_case, failure) => {
+    const { result, calls } = await resolveWith(ACTIVE, [failure, decrypted(PLAINTEXT_A)]);
 
     expect(result.PLATFORM_KEK).toBe(PLAINTEXT_A);
     expect(calls.length).toBe(2);
   });
 
-  test("gives up after the last attempt when every call fails at the network level", async () => {
-    const calls: string[] = [];
-    const fetch = (async (url: string | URL): Promise<Response> => {
-      calls.push(String(url));
-      throw new TypeError("fetch failed");
-    }) as typeof globalThis.fetch;
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    await expect(resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS })).rejects.toThrow(
+  test.each([
+    [
+      "every call fails at the network level (after the last attempt)",
+      [networkError(), networkError(), networkError()],
       /network error or timeout/,
-    );
-    expect(calls.length).toBe(3);
-  });
+      3,
+    ],
+    ["HTTP 403 (no retry)", [jsonResponse(403, {})], /HTTP 403/, 1],
+    [
+      "a 2xx without plaintext field",
+      [jsonResponse(200, { notPlaintext: "x" })],
+      /no plaintext field/,
+      1,
+    ],
+  ])("gives up when %s", async (_case, responses, pattern, attempts) => {
+    const { fetch, calls } = trackedFetch(responses);
 
-  test("rejects a previous ciphertext with no previous version", async () => {
-    const { fetch, calls } = trackedFetch([]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_PREVIOUS_CIPHERTEXT: CIPHERTEXT_B,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    await expect(resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS })).rejects.toThrow(
-      /PLATFORM_KEK_PREVIOUS_VERSION must be set/,
+    await expect(resolvePlatformKeks(ACTIVE, { fetch, slots: PLATFORM_SLOTS })).rejects.toThrow(
+      pattern,
     );
-    expect(calls.length).toBe(0);
+    expect(calls.length).toBe(attempts);
   });
 
   test("keeps the original fetch failure as the error cause", async () => {
     const rootCause = new TypeError("getaddrinfo ENOTFOUND api.scaleway.com");
-    const fetch = (async (_url: string | URL): Promise<Response> => {
-      throw rootCause;
-    }) as typeof globalThis.fetch;
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
+    const { fetch } = trackedFetch([rootCause, rootCause, rootCause]);
 
-    const error = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS }).catch(
+    const error = await resolvePlatformKeks(ACTIVE, { fetch, slots: PLATFORM_SLOTS }).catch(
       (caught: unknown) => caught,
     );
 
     expect(error instanceof Error ? error.cause : undefined).toBe(rootCause);
   });
 
-  test("a second pass over the resolved env does not report its own decrypt as a plaintext leftover", async () => {
-    const { fetch } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
-    const lines: string[] = [];
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
+  test("a second pass does not report its own decrypt as a plaintext leftover", async () => {
+    const slots = ["PLATFORM_KEK"];
+    const first = await resolveWith(ACTIVE, [decrypted(PLAINTEXT_A)], slots);
 
-    const first = await resolvePlatformKeks(env, { fetch, slots: ["PLATFORM_KEK"] });
-    await resolvePlatformKeks(first, {
-      fetch,
-      slots: ["PLATFORM_KEK"],
-      log: (line) => lines.push(line),
-    });
+    const second = await resolveWith(first.result, [], slots);
 
-    expect(first.PLATFORM_KEK_CIPHERTEXT).toBe(CIPHERTEXT_A);
-    expect(lines).toEqual([]);
+    expect(first.result.PLATFORM_KEK_CIPHERTEXT).toBe(CIPHERTEXT_A);
+    expect(second.lines).toEqual([]);
   });
 
-  test("a second pass still reports a real plaintext leftover beside another slot's decrypt", async () => {
-    const { fetch } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
-    const lines: string[] = [];
+  test("a second pass still reports a real leftover beside another slot's decrypt", async () => {
     const env: KekSourceEnv = {
+      ...ACTIVE,
       PLATFORM_KEK: PLAINTEXT_A,
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
       KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_B,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
     };
+    const first = await resolveWith(env, [decrypted(PLAINTEXT_A)]);
 
-    const first = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS, log: () => {} });
-    await resolvePlatformKeks(first, {
-      fetch,
-      slots: PLATFORM_SLOTS,
-      log: (line) => lines.push(line),
-    });
+    const second = await resolveWith(first.result);
 
-    expect(lines).toEqual(["PLATFORM_KEK source=plaintext-env (ciphertext present and ignored)"]);
+    expect(second.lines).toEqual([IGNORED_KEK_LINE]);
   });
 
   test("a copied env loses the origin of its slots and reports plaintext-env again", async () => {
-    const { fetch } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
-    const lines: string[] = [];
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
+    const slots = ["PLATFORM_KEK"];
+    const first = await resolveWith(ACTIVE, [decrypted(PLAINTEXT_A)], slots);
 
-    const first = await resolvePlatformKeks(env, { fetch, slots: ["PLATFORM_KEK"], log: () => {} });
-    await resolvePlatformKeks(
-      { ...first },
-      { fetch, slots: ["PLATFORM_KEK"], log: (line) => lines.push(line) },
-    );
+    const second = await resolveWith({ ...first.result }, [], slots);
 
-    expect(lines).toEqual(["PLATFORM_KEK source=plaintext-env (ciphertext present and ignored)"]);
-  });
-
-  test("returns env unchanged and calls fetch zero times when nothing is set", async () => {
-    const { fetch, calls } = trackedFetch([]);
-    const env: KekSourceEnv = { SUBJECT_KEYS_DATABASE_URL: "postgres://localhost/x" };
-
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
-
-    expect(result).toBe(env);
-    expect(calls.length).toBe(0);
-  });
-
-  test("retries once on HTTP 500 and succeeds on the second attempt", async () => {
-    const { fetch, calls } = trackedFetch([
-      jsonResponse(500, {}),
-      jsonResponse(200, { plaintext: PLAINTEXT_A }),
-    ]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
-
-    expect(result.PLATFORM_KEK).toBe(PLAINTEXT_A);
-    expect(calls.length).toBe(2);
-  });
-
-  test("gives up after exactly one attempt on HTTP 403, no retry", async () => {
-    const { fetch, calls } = trackedFetch([jsonResponse(403, {})]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    await expect(resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS })).rejects.toThrow(
-      /HTTP 403/,
-    );
-    expect(calls.length).toBe(1);
-  });
-
-  test("throws when a 2xx response carries no plaintext field", async () => {
-    const { fetch } = trackedFetch([jsonResponse(200, { notPlaintext: "x" })]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    await expect(resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS })).rejects.toThrow(
-      /no plaintext field/,
-    );
+    expect(second.lines).toEqual([IGNORED_KEK_LINE]);
   });
 
   // The slot-to-version mapping is the part that "silently corrupts data when
   // it is wrong" (kms-wiring.ts) — this is the one test that would catch a
   // swapped active/previous assignment all the way through the adapter options.
-  test("maps a decrypted active slot and a plaintext previous slot into the correct buildPgKmsOptions fields", async () => {
-    const { fetch } = trackedFetch([jsonResponse(200, { plaintext: "decrypted-active" })]);
+  test("maps decrypted active + plaintext previous into the buildPgKmsOptions fields", async () => {
     const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
+      ...ACTIVE,
       PLATFORM_KEK_VERSION: "2",
       PLATFORM_KEK_PREVIOUS: "plaintext-previous",
       PLATFORM_KEK_PREVIOUS_VERSION: "1",
       SUBJECT_KEYS_DATABASE_URL: "postgres://localhost/x",
     };
 
-    const resolved = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
+    const { result } = await resolveWith(env, [decrypted("decrypted-active")]);
     const options = buildPgKmsOptions({
-      ...resolved,
-      PLATFORM_KEK: resolved.PLATFORM_KEK ?? "",
-      SUBJECT_KEYS_DATABASE_URL: resolved["SUBJECT_KEYS_DATABASE_URL"] ?? "",
+      ...result,
+      PLATFORM_KEK: result.PLATFORM_KEK ?? "",
+      SUBJECT_KEYS_DATABASE_URL: result["SUBJECT_KEYS_DATABASE_URL"] ?? "",
     });
 
     expect(options.platformKek).toBe("decrypted-active");
     expect(options.previousKeks).toEqual({ 1: "plaintext-previous" });
   });
 
-  test("rollback state: both plaintexts win over a leftover ciphertext, no fetch, no error", async () => {
-    const { fetch, calls } = trackedFetch([]);
+  test("rollback state: both plaintexts win over a leftover ciphertext, no fetch", async () => {
     const env: KekSourceEnv = {
       PLATFORM_KEK: "current-plaintext",
       PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
@@ -336,198 +288,64 @@ describe("resolvePlatformKeks", () => {
       PLATFORM_KEK_PREVIOUS_VERSION: "1",
     };
 
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
+    const { result, calls } = await resolveWith(env);
 
     expect(result.PLATFORM_KEK).toBe("current-plaintext");
     expect(result.PLATFORM_KEK_PREVIOUS).toBe("rolled-back-plaintext");
     expect(calls.length).toBe(0);
   });
 
-  test("names the ignored ciphertext when a leftover plaintext wins", async () => {
-    const { fetch } = trackedFetch([]);
-    const lines: string[] = [];
-    const env: KekSourceEnv = {
-      PLATFORM_KEK: PLAINTEXT_A,
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    await resolvePlatformKeks(env, {
-      fetch,
-      slots: PLATFORM_SLOTS,
-      log: (line) => lines.push(line),
-      logPrefix: "[ps]",
-    });
-
-    expect(lines).toEqual([
-      "[ps] PLATFORM_KEK source=plaintext-env (ciphertext present and ignored)",
-    ]);
+  test("writes the source line to the console when the caller passes no log", async () => {
+    const info = spyOn(console, "info").mockImplementation(() => {});
+    try {
+      await resolvePlatformKeks(
+        { PLATFORM_KEK: PLAINTEXT_A, ...ACTIVE },
+        { fetch: trackedFetch([]).fetch, slots: PLATFORM_SLOTS },
+      );
+      expect(info.mock.calls.flat().join(" ")).toContain(IGNORED_KEK_LINE);
+    } finally {
+      info.mockRestore();
+    }
   });
 
-  test("names the key id and region when the ciphertext is used, without the token or the key", async () => {
-    const { fetch } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
-    const lines: string[] = [];
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    await resolvePlatformKeks(env, {
-      fetch,
-      slots: PLATFORM_SLOTS,
-      log: (line) => lines.push(line),
-    });
-
-    expect(lines).toEqual(["PLATFORM_KEK source=key-manager keyId=key-1 region=fr-par"]);
-    expect(lines.join("\n")).not.toContain(TOKEN);
-    expect(lines.join("\n")).not.toContain(PLAINTEXT_A);
-  });
-
-  test("says nothing when neither slot is configured", async () => {
+  test("names the ignored ciphertext, with prefix, when a leftover plaintext wins", async () => {
     const { fetch } = trackedFetch([]);
     const lines: string[] = [];
 
     await resolvePlatformKeks(
-      {},
-      { fetch, slots: PLATFORM_SLOTS, log: (line) => lines.push(line) },
+      { ...ACTIVE, PLATFORM_KEK: PLAINTEXT_A },
+      { fetch, slots: PLATFORM_SLOTS, log: (line) => lines.push(line), logPrefix: "[ps]" },
     );
 
-    expect(lines).toEqual([]);
+    expect(lines).toEqual([`[ps] ${IGNORED_KEK_LINE}`]);
   });
 
-  test("decrypts KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT into KUMIKO_BLIND_INDEX_KEY", async () => {
-    const { fetch, calls } = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
-    const env: KekSourceEnv = {
-      KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
+  test.each([
+    ["PLATFORM_KEK", PLATFORM_SLOTS, PLAINTEXT_A],
+    ["KUMIKO_BLIND_INDEX_KEY", PLATFORM_SLOTS, PLAINTEXT_A],
+    ["KUMIKO_SECRETS_MASTER_KEY_V1", ["KUMIKO_SECRETS_MASTER_KEY_V1"], "v1-plaintext"],
+  ])("logs the %s source once, without token or plaintext", async (slot, slots, plaintext) => {
+    const env = { [`${slot}_CIPHERTEXT`]: CIPHERTEXT_A, ...KEY_MANAGER };
 
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
+    const { lines } = await resolveWith(env, [decrypted(plaintext)], slots);
 
-    expect(result.KUMIKO_BLIND_INDEX_KEY).toBe(PLAINTEXT_A);
-    expect(calls.length).toBe(1);
+    expect(lines).toEqual([`${slot} source=key-manager keyId=key-1 region=fr-par`]);
+    expect(lines.join("\n")).not.toContain(TOKEN);
+    expect(lines.join("\n")).not.toContain(plaintext);
   });
 
-  test("a KUMIKO_BLIND_INDEX_KEY ciphertext without Key Manager credentials aborts boot, no fetch", async () => {
-    const { fetch, calls } = trackedFetch([]);
-    const env: KekSourceEnv = { KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A };
+  test("a plaintext KUMIKO_BLIND_INDEX_KEY wins over its ciphertext, no fetch", async () => {
+    const { result, calls, lines } = await resolveWith(BLIND_INDEX_PLAINTEXT_WINS);
 
-    await expect(resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS })).rejects.toThrow(
-      /KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT is set but/,
-    );
+    expect(result.KUMIKO_BLIND_INDEX_KEY).toBe("blind-index-plaintext");
     expect(calls.length).toBe(0);
-  });
-
-  test("logs the blind-index slot source once, without token or plaintext", async () => {
-    const lines: string[] = [];
-    const decrypted = trackedFetch([jsonResponse(200, { plaintext: PLAINTEXT_A })]);
-
-    await resolvePlatformKeks(
-      {
-        KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A,
-        PLATFORM_KEK_KMS_KEY_ID: "key-1",
-        PLATFORM_KEK_KMS_TOKEN: TOKEN,
-      },
-      { fetch: decrypted.fetch, slots: PLATFORM_SLOTS, log: (line) => lines.push(line) },
-    );
-
-    expect(lines).toEqual(["KUMIKO_BLIND_INDEX_KEY source=key-manager keyId=key-1 region=fr-par"]);
-    expect(lines.join("\n")).not.toContain(TOKEN);
-    expect(lines.join("\n")).not.toContain(PLAINTEXT_A);
-
-    const plaintextWins: string[] = [];
-    await resolvePlatformKeks(
-      {
-        KUMIKO_BLIND_INDEX_KEY: "blind-index-plaintext",
-        KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A,
-      },
-      {
-        fetch: trackedFetch([]).fetch,
-        slots: PLATFORM_SLOTS,
-        log: (line) => plaintextWins.push(line),
-      },
-    );
-    expect(plaintextWins).toEqual([
+    expect(lines).toEqual([
       "KUMIKO_BLIND_INDEX_KEY source=plaintext-env (ciphertext present and ignored)",
     ]);
   });
 
-  test("a plaintext KUMIKO_BLIND_INDEX_KEY wins over its ciphertext, no fetch", async () => {
-    const { fetch, calls } = trackedFetch([]);
-    const env: KekSourceEnv = {
-      KUMIKO_BLIND_INDEX_KEY: "blind-index-plaintext",
-      KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_A,
-    };
-
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
-
-    expect(result.KUMIKO_BLIND_INDEX_KEY).toBe("blind-index-plaintext");
-    expect(calls.length).toBe(0);
-  });
-
-  test("ignores a ciphertext outside the allowlist entirely", async () => {
-    const { fetch, calls } = trackedFetch([]);
-    const env: KekSourceEnv = {
-      FOO_CIPHERTEXT: CIPHERTEXT_A,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
-
-    expect(calls.length).toBe(0);
-    expect(result["FOO"]).toBeUndefined();
-    expect(result).toBe(env);
-  });
-
-  test("decrypts PLATFORM_KEK and KUMIKO_BLIND_INDEX_KEY ciphertexts together", async () => {
-    const { fetch, calls } = trackedFetch([
-      jsonResponse(200, { plaintext: "active-plaintext" }),
-      jsonResponse(200, { plaintext: "blind-index-plaintext" }),
-    ]);
-    const env: KekSourceEnv = {
-      PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A,
-      KUMIKO_BLIND_INDEX_KEY_CIPHERTEXT: CIPHERTEXT_B,
-      PLATFORM_KEK_KMS_KEY_ID: "key-1",
-      PLATFORM_KEK_KMS_TOKEN: TOKEN,
-    };
-
-    const result = await resolvePlatformKeks(env, { fetch, slots: PLATFORM_SLOTS });
-
-    expect(result.PLATFORM_KEK).toBe("active-plaintext");
-    expect(result.KUMIKO_BLIND_INDEX_KEY).toBe("blind-index-plaintext");
-    expect(calls.length).toBe(2);
-  });
-
   describe("with schema-declared slots", () => {
-    const KEY_MANAGER = { PLATFORM_KEK_KMS_KEY_ID: "key-1", PLATFORM_KEK_KMS_TOKEN: TOKEN };
-
-    test("resolves a versioned master-key family without the framework knowing the versions", async () => {
-      const { fetch, calls } = trackedFetch([
-        jsonResponse(200, { plaintext: "v1-plaintext" }),
-        jsonResponse(200, { plaintext: "v2-plaintext" }),
-      ]);
-      const env: KekSourceEnv = {
-        KUMIKO_SECRETS_MASTER_KEY_V1_CIPHERTEXT: CIPHERTEXT_A,
-        KUMIKO_SECRETS_MASTER_KEY_V2_CIPHERTEXT: CIPHERTEXT_B,
-        ...KEY_MANAGER,
-      };
-
-      const result = await resolvePlatformKeks(env, {
-        fetch,
-        slots: ["KUMIKO_SECRETS_MASTER_KEY_V1", "KUMIKO_SECRETS_MASTER_KEY_V2"],
-      });
-
-      expect(result["KUMIKO_SECRETS_MASTER_KEY_V1"]).toBe("v1-plaintext");
-      expect(result["KUMIKO_SECRETS_MASTER_KEY_V2"]).toBe("v2-plaintext");
-      expect(calls.length).toBe(2);
-    });
-
     test("a plaintext beats its ciphertext per slot, the other slot still resolves", async () => {
-      const { fetch, calls } = trackedFetch([jsonResponse(200, { plaintext: "v2-plaintext" })]);
       const env: KekSourceEnv = {
         KUMIKO_SECRETS_MASTER_KEY_V1: "v1-plaintext",
         KUMIKO_SECRETS_MASTER_KEY_V1_CIPHERTEXT: CIPHERTEXT_A,
@@ -535,46 +353,15 @@ describe("resolvePlatformKeks", () => {
         ...KEY_MANAGER,
       };
 
-      const result = await resolvePlatformKeks(env, {
-        fetch,
-        slots: ["KUMIKO_SECRETS_MASTER_KEY_V1", "KUMIKO_SECRETS_MASTER_KEY_V2"],
-      });
+      const responses = [decrypted("v2-plaintext")];
+      const { result, calls } = await resolveWith(env, responses, MASTER_SLOTS);
 
       expect(result["KUMIKO_SECRETS_MASTER_KEY_V1"]).toBe("v1-plaintext");
       expect(result["KUMIKO_SECRETS_MASTER_KEY_V2"]).toBe("v2-plaintext");
       expect(calls.length).toBe(1);
     });
 
-    test("does not touch the platform slots that the caller did not name", async () => {
-      const { fetch, calls } = trackedFetch([]);
-      const env: KekSourceEnv = { PLATFORM_KEK_CIPHERTEXT: CIPHERTEXT_A, ...KEY_MANAGER };
-
-      const result = await resolvePlatformKeks(env, { fetch, slots: [] });
-
-      expect(result).toBe(env);
-      expect(calls.length).toBe(0);
-    });
-
-    test("logs the source line for a declared slot", async () => {
-      const { fetch } = trackedFetch([jsonResponse(200, { plaintext: "v1-plaintext" })]);
-      const lines: string[] = [];
-      const env: KekSourceEnv = {
-        KUMIKO_SECRETS_MASTER_KEY_V1_CIPHERTEXT: CIPHERTEXT_A,
-        ...KEY_MANAGER,
-      };
-
-      await resolvePlatformKeks(env, {
-        fetch,
-        slots: ["KUMIKO_SECRETS_MASTER_KEY_V1"],
-        log: (line) => lines.push(line),
-      });
-
-      expect(lines).toEqual([
-        "KUMIKO_SECRETS_MASTER_KEY_V1 source=key-manager keyId=key-1 region=fr-par",
-      ]);
-    });
-
-    test("leaves a plaintext previous KEK without version to the wiring check when the slot is not declared", async () => {
+    test("leaves an undeclared previous KEK without version to the wiring check", async () => {
       const env: KekSourceEnv = {
         PLATFORM_KEK: "current-plaintext",
         SUBJECT_KEYS_DATABASE_URL: "postgresql://unused",
@@ -589,8 +376,11 @@ describe("resolvePlatformKeks", () => {
     });
 
     test("still rejects a previous KEK without its version when that slot is declared", async () => {
-      const { fetch } = trackedFetch([jsonResponse(200, { plaintext: "previous-plaintext" })]);
-      const env: KekSourceEnv = { PLATFORM_KEK_PREVIOUS_CIPHERTEXT: CIPHERTEXT_B, ...KEY_MANAGER };
+      const env: KekSourceEnv = {
+        PLATFORM_KEK_PREVIOUS_CIPHERTEXT: CIPHERTEXT_B,
+        ...KEY_MANAGER,
+      };
+      const { fetch } = trackedFetch([decrypted("previous-plaintext")]);
 
       await expect(
         resolvePlatformKeks(env, { fetch, slots: ["PLATFORM_KEK_PREVIOUS"] }),

@@ -68,20 +68,18 @@ const stack = setupTestStackForSuite(() => {
 });
 
 const DEFAULT_ATTACH = { entityType: "photo", fieldName: "avatar" };
+const JPEG = new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], "avatar.jpg", {
+  type: "image/jpeg",
+});
 
-// `null` (not the default-param-triggering `undefined`) is the explicit
-// "unattached upload" sentinel — a caller passing `undefined` here would
-// silently fall back to DEFAULT_ATTACH instead.
+// `null`, not `undefined`, means "unattached upload": undefined would fall back to the default.
 async function uploadFile(
-  asUser = user,
+  file: File = JPEG,
   attach: { entityType: string; fieldName: string } | null = DEFAULT_ATTACH,
 ): Promise<string> {
-  const token = await stack.jwt.sign(asUser);
+  const token = await stack.jwt.sign(user);
   const fd = new FormData();
-  fd.append(
-    "file",
-    new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], "avatar.jpg", { type: "image/jpeg" }),
-  );
+  fd.append("file", file);
   if (attach !== null) {
     fd.append("entityType", attach.entityType);
     fd.append("fieldName", attach.fieldName);
@@ -97,33 +95,29 @@ async function uploadFile(
   return json.id;
 }
 
+async function getAs(path: string, asUser = user): Promise<Response> {
+  const token = await stack.jwt.sign(asUser);
+  return stack.app.request(`/api/files/${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
 describe("GET /api/files/:id/variant/:name", () => {
   test("returns the rendered bytes with the spec's mimeType", async () => {
     renderCalls = 0;
-    const fileId = await uploadFile();
-    const token = await stack.jwt.sign(user);
-
-    const res = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await getAs(`${await uploadFile()}/variant/thumb`);
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/webp");
     expect(res.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(VARIANT_BYTES);
-    // Variant responses never derive from fileRef.fileName, so
-    // there is no Content-Disposition here for a field-encrypted name to leak into.
+    // No Content-Disposition, so a field-encrypted fileName has nowhere to leak into.
     expect(res.headers.get("Content-Disposition")).toBeNull();
   });
 
-  // setupTestStack doesn't wrap with the app-wide security-headers default, so a pass proves the route sets its own.
+  // setupTestStack adds no app-wide security headers, so a pass proves the route sets its own.
   test("sets X-Content-Type-Options: nosniff on the response itself", async () => {
-    const fileId = await uploadFile();
-    const token = await stack.jwt.sign(user);
-
-    const res = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await getAs(`${await uploadFile()}/variant/thumb`);
 
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
@@ -131,15 +125,10 @@ describe("GET /api/files/:id/variant/:name", () => {
 
   test("a second call hits the cache — the renderer runs only once", async () => {
     renderCalls = 0;
-    const fileId = await uploadFile();
-    const token = await stack.jwt.sign(user);
+    const path = `${await uploadFile()}/variant/thumb`;
 
-    const first = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const second = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const first = await getAs(path);
+    const second = await getAs(path);
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
@@ -147,111 +136,38 @@ describe("GET /api/files/:id/variant/:name", () => {
     expect(renderCalls).toBe(1);
   });
 
-  test("an undeclared variant name returns 404", async () => {
-    const fileId = await uploadFile();
-    const token = await stack.jwt.sign(user);
-
-    const res = await stack.app.request(`/api/files/${fileId}/variant/nope`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    expect(res.status).toBe(404);
-  });
-
-  test("__proto__ as the variant name returns 404", async () => {
-    const fileId = await uploadFile();
-    const token = await stack.jwt.sign(user);
-
-    const res = await stack.app.request(`/api/files/${fileId}/variant/__proto__`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    expect(res.status).toBe(404);
-  });
-
-  test("an unattached upload has no field to resolve a variant from — 404", async () => {
-    const fileId = await uploadFile(user, null);
-    const token = await stack.jwt.sign(user);
-
-    const res = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    expect(res.status).toBe(404);
-  });
-
-  test("a user from a different tenant gets 404 — tenant isolation", async () => {
-    const fileId = await uploadFile();
-    const token = await stack.jwt.sign(otherTenantUser);
-
-    const res = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    expect(res.status).toBe(404);
+  test.each([
+    ["an undeclared variant name", "nope", DEFAULT_ATTACH, user],
+    ["__proto__ as the variant name", "__proto__", DEFAULT_ATTACH, user],
+    ["an unattached upload (no field to resolve a variant from)", "thumb", null, user],
+    ["a user from a different tenant (isolation)", "thumb", DEFAULT_ATTACH, otherTenantUser],
+  ])("%s returns 404", async (_case, variant, attach, viewer) => {
+    const fileId = await uploadFile(JPEG, attach);
+    expect((await getAs(`${fileId}/variant/${variant}`, viewer)).status).toBe(404);
   });
 
   test("no Authorization header does not return 200", async () => {
     const fileId = await uploadFile();
-
     const res = await stack.app.request(`/api/files/${fileId}/variant/thumb`);
-
     expect(res.status).toBe(401);
   });
 
-  // `avatar` explicitly accepts pdf, so validateFile never rejects a non-image upload against
-  // this field: the source mimeType a renderer has to handle is client-controlled, not just a
-  // deployment-time mount decision.
+  // `avatar` accepts pdf, so the source mimeType a renderer meets is client-controlled.
   test("a source mimeType with no matching renderer (client uploaded a non-image) returns 415, not a 500", async () => {
-    const token = await stack.jwt.sign(user);
-    const fd = new FormData();
-    fd.append(
-      "file",
-      new File([Buffer.from(new TextEncoder().encode("%PDF-1.4 minimal"))], "doc.pdf", {
-        type: "application/pdf",
-      }),
-    );
-    fd.append("entityType", "photo");
-    fd.append("fieldName", "avatar");
-    const { body, contentType } = await buildMultipartBody(fd);
-    const uploadRes = await stack.app.request("/api/files", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
-      body,
-    });
-    expect(uploadRes.status).toBe(201);
-    const { id: fileId } = (await uploadRes.json()) as { id: string };
+    const pdfBytes = Buffer.from(new TextEncoder().encode("%PDF-1.4 minimal"));
+    const pdf = new File([pdfBytes], "doc.pdf", { type: "application/pdf" });
 
-    const res = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await getAs(`${await uploadFile(pdf)}/variant/thumb`);
 
     expect(res.status).toBe(415);
     expect(await res.json()).toEqual({ error: "unsupported_media_type" });
   });
 
-  // The "raw" variant has no `format`, so its mimeType comes from
-  // outputMimeType's fallback branch. `avatar` explicitly accepts svg, so the
-  // source mimeType is exactly the client-controlled `file.type` from the
-  // upload — this proves the route no longer echoes it verbatim.
+  // "raw" has no `format`, so its mimeType comes from outputMimeType's fallback branch.
   test("a variant with no spec.format never echoes a non-safe, client-controlled source mimeType", async () => {
-    const token = await stack.jwt.sign(user);
-    const fd = new FormData();
-    fd.append("file", new File([Buffer.from([1, 2, 3])], "avatar.svg", { type: "image/svg+xml" }));
-    fd.append("entityType", "photo");
-    fd.append("fieldName", "avatar");
-    const { body, contentType } = await buildMultipartBody(fd);
-    const uploadRes = await stack.app.request("/api/files", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
-      body,
-    });
-    expect(uploadRes.status).toBe(201);
-    const { id: fileId } = (await uploadRes.json()) as { id: string };
+    const svg = new File([Buffer.from([1, 2, 3])], "avatar.svg", { type: "image/svg+xml" });
 
-    const res = await stack.app.request(`/api/files/${fileId}/variant/raw`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await getAs(`${await uploadFile(svg)}/variant/raw`);
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).not.toBe("image/svg+xml");
@@ -259,12 +175,7 @@ describe("GET /api/files/:id/variant/:name", () => {
   });
 
   test("a variant with no spec.format keeps a known-safe source mimeType through the full route (resize without reformat)", async () => {
-    const fileId = await uploadFile();
-    const token = await stack.jwt.sign(user);
-
-    const res = await stack.app.request(`/api/files/${fileId}/variant/raw`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await getAs(`${await uploadFile()}/variant/raw`);
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/jpeg");
@@ -284,14 +195,9 @@ describe("after a tenant handover (row moved, bytes stay under the old prefix)",
   test("the new tenant downloads the original and requests a variant", async () => {
     const fileId = await uploadFile();
     await moveFileRowTo(fileId, otherTenantId);
-    const token = await stack.jwt.sign(otherTenantUser);
 
-    const download = await stack.app.request(`/api/files/${fileId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const variant = await stack.app.request(`/api/files/${fileId}/variant/thumb`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const download = await getAs(fileId, otherTenantUser);
+    const variant = await getAs(`${fileId}/variant/thumb`, otherTenantUser);
 
     expect(download.status).toBe(200);
     expect(variant.status).toBe(200);

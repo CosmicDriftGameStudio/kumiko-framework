@@ -1,10 +1,6 @@
-// RowActionNavigate can now name an ObjectTarget (`entity`) instead
-// of a ScreenTarget (`screen`). This renders the real entityList pipeline
-// (KumikoScreen → EntityListBody) and asserts a click on the entity-target
-// row action calls nav.navigate with `{ entity, id }` — resolution to an
-// actual screen is the NavApi impl's job (renderer/web's resolveTarget), not
-// this platform-neutral package's. Mirrors
-// entity-list-row-action-kumiko-actions-view.test.tsx's harness.
+// A RowActionNavigate can name an ObjectTarget (`entity`) instead of a `screen`: the three screen
+// types each resolve it on their own path and call nav.navigate with { entity, id }. Turning that
+// into a screen is the NavApi impl's job (renderer/web's resolveTarget).
 
 import { describe, expect, test } from "bun:test";
 import type {
@@ -17,7 +13,6 @@ import type {
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
 import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import {
@@ -33,21 +28,6 @@ import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import type { NavTarget } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
-
-function stubDispatcher(): Dispatcher {
-  return createMockDispatcher({
-    write: async () => ({ isSuccess: true, data: {} }),
-    query: async () => ({
-      isSuccess: true,
-      data: {
-        rows: [{ id: "invoice-42", customerId: "cust-7", status: "open" }],
-        nextCursor: null,
-        total: 1,
-      },
-    }),
-    batch: async () => ({ isSuccess: true, results: [] }),
-  });
-}
 
 let capturedRowActions: readonly DataTableRowAction[] | undefined;
 const captureDataTable: ComponentType<DataTableProps> = (props) => {
@@ -88,219 +68,13 @@ const testPrimitives = createStubPrimitives({
   Link: noop,
 });
 
-function buildSchema(rowAction: EntityListScreenDefinition["rowActions"]): FeatureSchema {
-  const entity: EntityDefinition = {
-    name: "entity",
-    fields: {
-      customerId: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        maxLength: 50,
-        required: false,
-        searchable: false,
-        sortable: false,
-      },
-      status: {
-        type: "text",
-        allowPlaintext: "test fixture value, not personal data",
-        maxLength: 50,
-        required: false,
-        searchable: false,
-        sortable: false,
-      },
-    },
-  };
-  const listScreen: EntityListScreenDefinition = {
-    id: "invoice-list",
-    type: "entityList",
-    entity: "invoice",
-    columns: ["status"],
-    rowActions: rowAction,
-  };
-  return {
-    featureName: "billing",
-    entities: { invoice: entity },
-    screens: [listScreen],
-  } as FeatureSchema;
-}
-
-function renderListScreen(schema: FeatureSchema, navigateSpy: (target: NavTarget) => void): void {
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={stubDispatcher()}>
-        <NavProvider
-          value={createStubNav({
-            route: { screenId: "billing:invoice-list" },
-            navigate: navigateSpy,
-          })}
-        >
-          <PrimitivesProvider value={testPrimitives}>
-            <KumikoScreen schema={schema} qn="billing:screen:invoice-list" />
-          </PrimitivesProvider>
-        </NavProvider>
-      </DispatcherProvider>
-    </LocaleProvider>,
-  );
-}
-
-function requireAction(id: string): DataTableRowAction {
-  const action = capturedRowActions?.find((a) => a.id === id);
-  if (!action) throw new Error(`expected the '${id}' row action to be captured`);
-  return action;
-}
-
-describe("entityList navigate row-action with an entity-target", () => {
-  test("clicking the row action calls nav.navigate with { entity, id }, not a screenId", async () => {
-    capturedRowActions = undefined;
-    const navigateCalls: NavTarget[] = [];
-
-    renderListScreen(
-      buildSchema([
-        { kind: "navigate", id: "view", label: "kumiko.actions.view", entity: "invoice" },
-      ]),
-      (target) => navigateCalls.push(target),
-    );
-
-    await waitFor(() => {
-      expect(capturedRowActions).toBeDefined();
-    });
-
-    await requireAction("view").onTrigger({
-      id: "invoice-42",
-      values: { id: "invoice-42", customerId: "cust-7", status: "open" },
-    });
-
-    expect(navigateCalls).toHaveLength(1);
-    expect(navigateCalls[0]).toEqual({ entity: "invoice", id: "invoice-42" });
-  });
-
-  test("an explicit entityId field-name still overrides the row['id'] default", async () => {
-    capturedRowActions = undefined;
-    const navigateCalls: NavTarget[] = [];
-
-    renderListScreen(
-      buildSchema([
-        {
-          kind: "navigate",
-          id: "view-customer",
-          label: "kumiko.actions.view",
-          entity: "customer",
-          entityId: "customerId",
-        },
-      ]),
-      (target) => navigateCalls.push(target),
-    );
-
-    await waitFor(() => {
-      expect(capturedRowActions).toBeDefined();
-    });
-
-    await requireAction("view-customer").onTrigger({
-      id: "invoice-42",
-      values: { id: "invoice-42", customerId: "cust-7" },
-    });
-
-    expect(navigateCalls).toEqual([{ entity: "customer", id: "cust-7" }]);
-  });
-});
-
-// projectionList.runNavigate has NO row["id"] fallback (unlike EntityListBody
-// above) — a projectionList row comes from an arbitrary query without a
-// guaranteed "id" field, so an entity-target there requires an explicit
-// entityId. This proves that path resolves { entity, id } correctly and
-// still forwards `params` via setSearchParams.
-function buildProjectionListSchema(rowAction: RowActionNavigate): FeatureSchema {
-  const listScreen: ProjectionListScreenDefinition = {
-    id: "invoice-projection-list",
-    type: "projectionList",
-    query: "billing:query:invoice:list",
-    columns: [{ field: "status", label: "Status" }],
-    rowActions: [rowAction],
-  };
-  return {
-    featureName: "billing",
-    entities: {},
-    screens: [listScreen],
-  } as FeatureSchema;
-}
-
-function renderProjectionListScreen(
-  schema: FeatureSchema,
-  navigateSpy: (target: NavTarget) => void,
-  setSearchParamsSpy: (params: Record<string, string | null>) => void,
-): void {
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en" })}
-      fallbackBundles={[kumikoDefaultTranslations]}
-    >
-      <DispatcherProvider dispatcher={stubDispatcher()}>
-        <NavProvider
-          value={createStubNav({
-            route: { screenId: "billing:invoice-projection-list" },
-            navigate: navigateSpy,
-            setSearchParams: setSearchParamsSpy,
-          })}
-        >
-          <PrimitivesProvider value={testPrimitives}>
-            <KumikoScreen schema={schema} qn="billing:screen:invoice-projection-list" />
-          </PrimitivesProvider>
-        </NavProvider>
-      </DispatcherProvider>
-    </LocaleProvider>,
-  );
-}
-
-describe("projectionList navigate row-action with an entity-target", () => {
-  test("entity-target with entityId calls nav.navigate with { entity, id } and forwards params via setSearchParams", async () => {
-    capturedRowActions = undefined;
-    const navigateCalls: NavTarget[] = [];
-    const searchParamsCalls: Record<string, string | null>[] = [];
-
-    renderProjectionListScreen(
-      buildProjectionListSchema({
-        kind: "navigate",
-        id: "view",
-        label: "kumiko.actions.view",
-        entity: "invoice",
-        entityId: "invoiceId",
-        params: { pick: ["status"] },
-      }),
-      (target) => navigateCalls.push(target),
-      (params) => searchParamsCalls.push(params),
-    );
-
-    await waitFor(() => {
-      expect(capturedRowActions).toBeDefined();
-    });
-
-    await requireAction("view").onTrigger({
-      id: "proj-1",
-      values: { id: "proj-1", invoiceId: "invoice-42", status: "open" },
-    });
-
-    expect(navigateCalls).toEqual([{ entity: "invoice", id: "invoice-42" }]);
-    expect(searchParamsCalls).toEqual([{ status: "open" }]);
-  });
-});
-
-// projectionDetail's header actions run through the same entity-target
-// resolution (ProjectionDetailBody, no record["id"] fallback either) as a
-// distinct code path from both entityList and projectionList above — this
-// renders the real KumikoScreen → ProjectionDetailBody → RenderEdit pipeline
-// and clicks the real action button.
 const TestButton: ComponentType<ButtonProps> = ({ children, onClick, testId }) => (
   <button type="button" data-testid={testId} onClick={() => void onClick?.()}>
     {children}
   </button>
 );
 
-// headerRegion carries projectionDetail's header actions — a
-// stub that only forwards children/actions/secondaryActions drops them
-// silently, as this test's own action button did until it grew this slot.
+// projectionDetail's header actions live in headerRegion: a stub without it drops them silently.
 const FormWithActions: ComponentType<FormProps> = ({
   children,
   actions,
@@ -323,82 +97,163 @@ const detailTestPrimitives = createStubPrimitives({
   Form: FormWithActions,
 });
 
-function detailStubDispatcher(record: Readonly<Record<string, unknown>>): Dispatcher {
-  return createMockDispatcher({
+const listData = {
+  rows: [{ id: "invoice-42", customerId: "cust-7", status: "open" }],
+  nextCursor: null,
+  total: 1,
+};
+
+type ScreenSetup = {
+  readonly screen: FeatureSchema["screens"][number];
+  readonly entities?: FeatureSchema["entities"];
+  readonly data?: unknown;
+  readonly primitives?: typeof testPrimitives;
+  readonly entityId?: string;
+};
+
+function renderScreen(setup: ScreenSetup) {
+  const { screen: definition, entities = {}, data = listData, entityId } = setup;
+  const navigateCalls: NavTarget[] = [];
+  const searchParamsCalls: Record<string, string | null>[] = [];
+  const schema: FeatureSchema = { featureName: "billing", entities, screens: [definition] };
+  const dispatcher = createMockDispatcher({
     write: async () => ({ isSuccess: true, data: {} }),
-    query: async () => ({ isSuccess: true, data: record }),
+    query: async () => ({ isSuccess: true, data }),
     batch: async () => ({ isSuccess: true, results: [] }),
   });
-}
-
-function buildProjectionDetailSchema(action: RowActionNavigate): FeatureSchema {
-  const detailScreen: ProjectionDetailScreenDefinition = {
-    id: "invoice-detail",
-    type: "projectionDetail",
-    query: "billing:query:invoice:detail",
-    layout: { sections: [{ title: "s", fields: ["status"] }] },
-    actions: [action],
-  };
-  return {
-    featureName: "billing",
-    entities: {},
-    screens: [detailScreen],
-  } as FeatureSchema;
-}
-
-function renderProjectionDetailScreen(
-  schema: FeatureSchema,
-  record: Readonly<Record<string, unknown>>,
-  navigateSpy: (target: NavTarget) => void,
-  setSearchParamsSpy: (params: Record<string, string | null>) => void,
-): void {
+  const nav = createStubNav({
+    route: { screenId: `billing:${definition.id}` },
+    navigate: (target: NavTarget) => navigateCalls.push(target),
+    setSearchParams: (params: Record<string, string | null>) => searchParamsCalls.push(params),
+  });
+  capturedRowActions = undefined;
   render(
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "en" })}
       fallbackBundles={[kumikoDefaultTranslations]}
     >
-      <DispatcherProvider dispatcher={detailStubDispatcher(record)}>
-        <NavProvider
-          value={createStubNav({
-            route: { screenId: "billing:invoice-detail" },
-            navigate: navigateSpy,
-            setSearchParams: setSearchParamsSpy,
-          })}
-        >
-          <PrimitivesProvider value={detailTestPrimitives}>
+      <DispatcherProvider dispatcher={dispatcher}>
+        <NavProvider value={nav}>
+          <PrimitivesProvider value={setup.primitives ?? testPrimitives}>
             <KumikoScreen
               schema={schema}
-              qn="billing:screen:invoice-detail"
-              entityId={String(record["id"])}
+              qn={`billing:screen:${definition.id}`}
+              entityId={entityId}
             />
           </PrimitivesProvider>
         </NavProvider>
       </DispatcherProvider>
     </LocaleProvider>,
   );
+  return { navigateCalls, searchParamsCalls };
 }
+
+async function triggerRowAction(actionId: string, values: { id: string; [key: string]: string }) {
+  await waitFor(() => expect(capturedRowActions).toBeDefined());
+  const action = capturedRowActions?.find((a) => a.id === actionId);
+  if (!action) throw new Error(`expected the '${actionId}' row action to be captured`);
+  await action.onTrigger({ id: values.id, values });
+}
+
+const textField = {
+  type: "text",
+  allowPlaintext: "test fixture value, not personal data",
+  maxLength: 50,
+  required: false,
+  searchable: false,
+  sortable: false,
+} as const;
+const invoiceEntity: EntityDefinition = {
+  name: "entity",
+  fields: { customerId: textField, status: textField },
+};
+
+const entityListScreen = (rowAction: RowActionNavigate): EntityListScreenDefinition => ({
+  id: "invoice-list",
+  type: "entityList",
+  entity: "invoice",
+  columns: ["status"],
+  rowActions: [rowAction],
+});
+
+const viewAction = { kind: "navigate", label: "kumiko.actions.view" } as const;
+
+describe("entityList navigate row-action with an entity-target", () => {
+  test.each<[string, RowActionNavigate, { entity: string; id: string }]>([
+    [
+      "without entityId uses row['id'], not a screenId",
+      { ...viewAction, id: "view", entity: "invoice" },
+      { entity: "invoice", id: "invoice-42" },
+    ],
+    [
+      "an explicit entityId field-name overrides the row['id'] default",
+      { ...viewAction, id: "view-customer", entity: "customer", entityId: "customerId" },
+      { entity: "customer", id: "cust-7" },
+    ],
+  ])("%s", async (_case, rowAction, target) => {
+    const { navigateCalls } = renderScreen({
+      screen: entityListScreen(rowAction),
+      entities: { invoice: invoiceEntity },
+    });
+
+    await triggerRowAction(rowAction.id, { id: "invoice-42", customerId: "cust-7" });
+
+    expect(navigateCalls).toEqual([target]);
+  });
+});
+
+// projectionList has NO row["id"] fallback: its rows come from an arbitrary query.
+describe("projectionList navigate row-action with an entity-target", () => {
+  test("entity-target with entityId calls nav.navigate with { entity, id } and forwards params via setSearchParams", async () => {
+    const screenDefinition: ProjectionListScreenDefinition = {
+      id: "invoice-projection-list",
+      type: "projectionList",
+      query: "billing:query:invoice:list",
+      columns: [{ field: "status", label: "Status" }],
+      rowActions: [
+        {
+          ...viewAction,
+          id: "view",
+          entity: "invoice",
+          entityId: "invoiceId",
+          params: { pick: ["status"] },
+        },
+      ],
+    };
+    const { navigateCalls, searchParamsCalls } = renderScreen({ screen: screenDefinition });
+
+    await triggerRowAction("view", { id: "proj-1", invoiceId: "invoice-42", status: "open" });
+
+    expect(navigateCalls).toEqual([{ entity: "invoice", id: "invoice-42" }]);
+    expect(searchParamsCalls).toEqual([{ status: "open" }]);
+  });
+});
 
 describe("projectionDetail navigate action with an entity-target", () => {
   test("entity-target with entityId calls nav.navigate with { entity, id } and forwards params via setSearchParams", async () => {
-    const navigateCalls: NavTarget[] = [];
-    const searchParamsCalls: Record<string, string | null>[] = [];
-
-    renderProjectionDetailScreen(
-      buildProjectionDetailSchema({
-        kind: "navigate",
-        id: "view-customer",
-        label: "kumiko.actions.view",
-        entity: "customer",
-        entityId: "customerId",
-        params: { pick: ["status"] },
-      }),
-      { id: "invoice-42", customerId: "cust-7", status: "open" },
-      (target) => navigateCalls.push(target),
-      (params) => searchParamsCalls.push(params),
-    );
+    const screenDefinition: ProjectionDetailScreenDefinition = {
+      id: "invoice-detail",
+      type: "projectionDetail",
+      query: "billing:query:invoice:detail",
+      layout: { sections: [{ title: "s", fields: ["status"] }] },
+      actions: [
+        {
+          ...viewAction,
+          id: "view-customer",
+          entity: "customer",
+          entityId: "customerId",
+          params: { pick: ["status"] },
+        },
+      ],
+    };
+    const { navigateCalls, searchParamsCalls } = renderScreen({
+      screen: screenDefinition,
+      data: { id: "invoice-42", customerId: "cust-7", status: "open" },
+      primitives: detailTestPrimitives,
+      entityId: "invoice-42",
+    });
 
     await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
-
     await act(async () => {
       fireEvent.click(screen.getByTestId("render-edit-action-view-customer"));
     });

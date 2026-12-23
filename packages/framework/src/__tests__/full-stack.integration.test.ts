@@ -14,6 +14,7 @@ import {
   type EntityId,
   type HandlerContext,
   type SaveContext,
+  type SessionUser,
 } from "../engine/index.ts";
 import { UnprocessableError, writeFailure } from "../errors/index.ts";
 import { eventsTable } from "../event-store/index.ts";
@@ -44,8 +45,7 @@ function userExecutor({ services }: { services: { searchAdapter?: unknown } }) {
 // below picks it up via the event-dispatcher after commit.
 let USER_CREATED_EVENT: string;
 
-// Test-level MSP capture — populated by the multiStreamProjection apply below.
-// Declared here so tests can reset + assert against it across describe blocks.
+// Declared at module level so tests can reset + assert against the MSP capture across describes.
 const domainEventSubscriberCalls: Array<{ type: string; payload: unknown }> = [];
 
 async function emitUserCreated(
@@ -62,6 +62,16 @@ async function emitUserCreated(
   });
 }
 
+const createSchema = z.object({
+  email: z.email(),
+  firstName: z.string().optional(),
+  lastName: z.string().optional(),
+});
+const emailOnly = z.object({ email: z.email() });
+const byId = z.object({ id: z.uuid() });
+const adminOnly = { roles: ["Admin"] } as const;
+const anyUser = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+
 const userFeature = defineFeature("users", (r) => {
   const user = r.entity(userEntity);
 
@@ -70,8 +80,6 @@ const userFeature = defineFeature("users", (r) => {
   });
   USER_CREATED_EVENT = userCreated.name;
 
-  // r.multiStreamProjection: capture USER_CREATED_EVENT asynchronously via
-  // the event-dispatcher. Replaces the old r.postEvent path (removed in E2).
   r.multiStreamProjection({
     name: "user-created-capture",
     apply: {
@@ -83,27 +91,16 @@ const userFeature = defineFeature("users", (r) => {
 
   const createHandler = r.writeHandler({
     name: "user:create",
-    schema: z.object({
-      email: z.email(),
-      firstName: z.string().optional(),
-      lastName: z.string().optional(),
-    }),
+    schema: createSchema,
     handler: async (event, ctx) => userExecutor(ctx).create(event.payload, event.user, ctx.db),
-    access: { roles: ["Admin"] },
+    access: adminOnly,
   });
 
-  // Variant used by the ctx.events.append test block — creates the user AND
-  // appends a domain event (`users:event:user.created`) to the user's own
-  // aggregate stream. Separate from `user:create` so the CRUD-only happy-path
-  // tests don't unnecessarily bump the stream version past what the client
-  // sees in the response.
+  // Separate from `user:create` so the CRUD-only tests don't bump the stream version past what
+  // the client sees in the response.
   r.writeHandler({
     name: "user:create-and-signal",
-    schema: z.object({
-      email: z.email(),
-      firstName: z.string().optional(),
-      lastName: z.string().optional(),
-    }),
+    schema: createSchema,
     handler: async (event, ctx) => {
       const result = await userExecutor(ctx).create(event.payload, event.user, ctx.db);
       if (result.isSuccess) {
@@ -111,16 +108,13 @@ const userFeature = defineFeature("users", (r) => {
       }
       return result;
     },
-    access: { roles: ["Admin"] },
+    access: adminOnly,
   });
 
-  // Rollback via controlled failure: writes to the user table AND appends a
-  // domain event, then deliberately returns isSuccess:false. The dispatcher
-  // raises BatchRollback, the surrounding tx rolls back — so NEITHER the user
-  // row NOR the domain event survive. Proves the controlled-failure path.
+  // Controlled failure: writes the row and appends a domain event, then returns isSuccess:false.
   r.writeHandler({
     name: "user:create-rollback",
-    schema: z.object({ email: z.email() }),
+    schema: emailOnly,
     handler: async (event, ctx) => {
       const created = await userExecutor(ctx).create(event.payload, event.user, ctx.db);
       if (created.isSuccess) {
@@ -128,17 +122,13 @@ const userFeature = defineFeature("users", (r) => {
       }
       return writeFailure(new UnprocessableError("intentional_rollback"));
     },
-    access: { roles: ["Admin"] },
+    access: adminOnly,
   });
 
-  // Rollback via uncaught throw: appends TWICE, then throws. Exercises a
-  // different dispatcher branch than isSuccess:false — the generic catch block
-  // that wraps BatchRollback. Proves that:
-  //   (a) an uncaught error rolls the tx back just like a controlled failure,
-  //   (b) multiple domain event rows from the same handler roll back together.
+  // Uncaught throw after TWO appends: a different dispatcher branch than isSuccess:false.
   r.writeHandler({
     name: "user:create-throw",
-    schema: z.object({ email: z.email() }),
+    schema: emailOnly,
     handler: async (event, ctx) => {
       const created = await userExecutor(ctx).create(event.payload, event.user, ctx.db);
       if (!created.isSuccess) return created;
@@ -146,7 +136,7 @@ const userFeature = defineFeature("users", (r) => {
       await emitUserCreated(ctx, created.data.id, `${event.payload.email}.secondary`);
       throw new Error("unexpected_handler_failure");
     },
-    access: { roles: ["Admin"] },
+    access: adminOnly,
   });
 
   r.writeHandler({
@@ -157,14 +147,14 @@ const userFeature = defineFeature("users", (r) => {
       changes: z.record(z.string(), z.unknown()),
     }),
     handler: async (event, ctx) => userExecutor(ctx).update(event.payload, event.user, ctx.db),
-    access: { roles: ["Admin"] },
+    access: adminOnly,
   });
 
   r.writeHandler({
     name: "user:delete",
-    schema: z.object({ id: z.uuid() }),
+    schema: byId,
     handler: async (event, ctx) => userExecutor(ctx).delete(event.payload, event.user, ctx.db),
-    access: { roles: ["Admin"] },
+    access: adminOnly,
   });
 
   r.queryHandler({
@@ -176,14 +166,14 @@ const userFeature = defineFeature("users", (r) => {
       sortDirection: z.enum(["asc", "desc"]).optional(),
     }),
     handler: async (query, ctx) => userExecutor(ctx).list(query.payload, query.user, ctx.db),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    access: anyUser,
   });
 
   r.queryHandler({
     name: "user:detail",
-    schema: z.object({ id: z.uuid() }),
+    schema: byId,
     handler: async (query, ctx) => userExecutor(ctx).detail(query.payload, query.user, ctx.db),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    access: anyUser,
   });
 
   r.hook({
@@ -216,178 +206,113 @@ const otherTenantAdmin = createTestUser({
 const stack = setupTestStackForSuite(() => ({ features: [userFeature] }));
 
 beforeEach(async () => {
-  // Advance the event-dispatcher cursor past all events from earlier tests
-  // FIRST, then reset the in-memory collector. This keeps per-test SSE +
-  // pubsub assertions honest — otherwise the dispatcher would replay every
-  // prior test's events and inflate counts.
+  // Drain FIRST, then reset: otherwise the dispatcher replays earlier tests' events.
   await stack.eventDispatcher?.runOnce();
   stack.events.reset();
   featurePostSaveLog.length = 0;
   domainEventSubscriberCalls.length = 0;
 });
 
-// =============================================================================
-// CRUD
-// =============================================================================
+const createUser = (payload: z.input<typeof createSchema>, requestId?: string) =>
+  stack.http.writeOk("users:write:user:create", payload, adminUser, requestId);
+const updateUser = (id: unknown, changes: Record<string, unknown>) => ({
+  id,
+  version: 1,
+  changes,
+});
+const userDetail = (id: unknown, user: SessionUser = adminUser) =>
+  stack.http.queryOk<Record<string, unknown> | null>("users:query:user:detail", { id }, user);
+const listUsers = (payload: Record<string, unknown>) =>
+  stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
+    "users:query:user:list",
+    payload,
+    adminUser,
+  );
+const drain = async () => stack.eventDispatcher?.runOnce();
+
+async function postCreate(email: string, user: SessionUser, requestId?: string) {
+  const token = await stack.jwt.sign(user);
+  return stack.app.request("/api/write", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      ...(requestId ? { "X-Request-ID": requestId } : {}),
+    },
+    body: JSON.stringify({ type: "users:write:user:create", payload: { email } }),
+  });
+}
 
 describe("full stack: CRUD", () => {
   test("create and read back", async () => {
-    const data = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "marc@test.de",
-        firstName: "Marc",
-        lastName: "Test",
-      },
-      adminUser,
-    );
+    const data = await createUser({ email: "marc@test.de", firstName: "Marc", lastName: "Test" });
     expect(data["isNew"]).toBe(true);
 
-    const detail = await stack.http.queryOk<Record<string, unknown>>(
-      "users:query:user:detail",
-      { id: data["id"] },
-      adminUser,
-    );
-    expect(detail["email"]).toBe("marc@test.de");
-    expect(detail["version"]).toBe(1);
+    expect(await userDetail(data["id"])).toMatchObject({ email: "marc@test.de", version: 1 });
   });
 
   test("soft delete removes from queries", async () => {
-    const created = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "del@test.de",
-      },
-      adminUser,
-    );
+    const created = await createUser({ email: "del@test.de" });
 
     const del = await stack.http.writeOk(
       "users:write:user:delete",
-      {
-        id: created["id"],
-      },
+      { id: created["id"] },
       adminUser,
     );
     expect(del).toBeDefined();
 
-    const detail = await stack.http.queryOk<null>(
-      "users:query:user:detail",
-      { id: created["id"] },
-      adminUser,
-    );
-    expect(detail).toBeNull();
+    expect(await userDetail(created["id"])).toBeNull();
   });
 });
 
-// =============================================================================
-// SaveContext
-// =============================================================================
-
 describe("full stack: SaveContext changes + previous", () => {
   test("update returns exact changes and previous state", async () => {
-    const created = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "ctx@test.de",
-        firstName: "Before",
-        lastName: "Keep",
-      },
-      adminUser,
-    );
+    const created = await createUser({
+      email: "ctx@test.de",
+      firstName: "Before",
+      lastName: "Keep",
+    });
 
     const updated = await stack.http.writeOk<{
       isNew: boolean;
       changes: { firstName: string };
       previous: { firstName: string; lastName: string };
       data: { firstName: string };
-    }>(
-      "users:write:user:update",
-      {
-        id: created["id"],
-        changes: { firstName: "After" },
-        version: 1,
-      },
-      adminUser,
-    );
+    }>("users:write:user:update", updateUser(created["id"], { firstName: "After" }), adminUser);
 
-    expect(updated.isNew).toBe(false);
     expect(updated.changes).toEqual({ firstName: "After" });
-    expect(updated.previous.firstName).toBe("Before");
-    expect(updated.previous.lastName).toBe("Keep");
-    expect(updated.data.firstName).toBe("After");
+    expect(updated).toMatchObject({
+      isNew: false,
+      previous: { firstName: "Before", lastName: "Keep" },
+      data: { firstName: "After" },
+    });
   });
 });
 
-// =============================================================================
-// Optimistic Locking
-// =============================================================================
-
 describe("full stack: optimistic locking", () => {
   test("stale version returns version_conflict", async () => {
-    const created = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "lock@test.de",
-      },
-      adminUser,
-    );
+    const created = await createUser({ email: "lock@test.de" });
+    const v2 = updateUser(created["id"], { firstName: "V2" });
+    await stack.http.writeOk("users:write:user:update", v2, adminUser);
 
-    await stack.http.writeOk(
-      "users:write:user:update",
-      {
-        id: created["id"],
-        version: 1,
-        changes: { firstName: "V2" },
-      },
-      adminUser,
-    );
-
-    const error = await stack.http.writeErr(
-      "users:write:user:update",
-      {
-        id: created["id"],
-        version: 1,
-        changes: { firstName: "Stale" },
-      },
-      adminUser,
-    );
+    const stale = updateUser(created["id"], { firstName: "Stale" });
+    const error = await stack.http.writeErr("users:write:user:update", stale, adminUser);
 
     expect(error.code).toBe("version_conflict");
   });
 });
 
-// =============================================================================
-// System Hooks ACTUALLY FIRE
-// =============================================================================
-
 describe("full stack: lifecycle pipeline — system hooks fire", () => {
   test("feature postSave hook receives SaveContext", async () => {
-    await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "hook@test.de",
-        firstName: "Hooked",
-      },
-      adminUser,
-    );
+    await createUser({ email: "hook@test.de", firstName: "Hooked" });
 
-    expect(featurePostSaveLog).toHaveLength(1);
-    expect(featurePostSaveLog[0]?.data["email"]).toBe("hook@test.de");
-    expect(featurePostSaveLog[0]?.isNew).toBe(true);
+    expect(featurePostSaveLog).toMatchObject([{ data: { email: "hook@test.de" }, isNew: true }]);
   });
 
   test("SSE broadcast fires on create (via async event-dispatcher)", async () => {
-    await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "sse@test.de",
-      },
-      adminUser,
-    );
-
-    // SSE runs as an async subscriber on the event-dispatcher since D.3.
-    // Drain deterministically instead of sleeping.
-    await stack.eventDispatcher?.runOnce();
+    await createUser({ email: "sse@test.de" });
+    // SSE is an async dispatcher subscriber: drain deterministically instead of sleeping.
+    await drain();
 
     // Two consumers push to the broker and their order is not fixed: the entity signal and the
     // signal of the search index that took the write in.
@@ -400,48 +325,29 @@ describe("full stack: lifecycle pipeline — system hooks fire", () => {
   });
 
   test("SSE broadcast fires on update (via async event-dispatcher)", async () => {
-    const created = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "sse-upd@test.de",
-      },
-      adminUser,
-    );
-
+    const created = await createUser({ email: "sse-upd@test.de" });
     // Drain the create event first, then reset + update.
-    await stack.eventDispatcher?.runOnce();
+    await drain();
     stack.events.reset();
 
-    await stack.http.writeOk(
-      "users:write:user:update",
-      {
-        id: created["id"],
-        changes: { firstName: "SSE" },
-        version: 1,
-      },
-      adminUser,
-    );
-    await stack.eventDispatcher?.runOnce();
+    const change = updateUser(created["id"], { firstName: "SSE" });
+    await stack.http.writeOk("users:write:user:update", change, adminUser);
+    await drain();
 
     const updateEvent = stack.events.sse.find((e) => e.type === "user.updated");
     expect(updateEvent).toBeDefined();
     // Signal only: no field values (payload) travel through the broker.
-    expect(updateEvent!.data).not.toHaveProperty("payload");
-    expect(updateEvent!.data["id"]).toBe(created["id"]);
-    expect(updateEvent!.data["aggregateType"]).toBe("user");
-    expect(updateEvent!.data["version"]).toBe(2);
+    expect(updateEvent?.data).not.toHaveProperty("payload");
+    expect(updateEvent?.data).toMatchObject({
+      id: created["id"],
+      aggregateType: "user",
+      version: 2,
+    });
   });
 
   test("search index updated via async event-dispatcher after create", async () => {
-    await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "indexed@test.de",
-        firstName: "Indexed",
-      },
-      adminUser,
-    );
-    await stack.eventDispatcher?.runOnce();
+    await createUser({ email: "indexed@test.de", firstName: "Indexed" });
+    await drain();
 
     const results = await stack.search.search("00000000-0000-4000-8000-000000000001", "indexed", {
       filterType: "user",
@@ -449,10 +355,6 @@ describe("full stack: lifecycle pipeline — system hooks fire", () => {
     expect(results.some((r) => r.entityType === "user")).toBe(true);
   });
 });
-
-// =============================================================================
-// Auth + Access + Validation + Tenant Isolation
-// =============================================================================
 
 describe("full stack: auth + access + validation", () => {
   test("unauthenticated → 401", async () => {
@@ -465,48 +367,25 @@ describe("full stack: auth + access + validation", () => {
   });
 
   test("guest → access denied", async () => {
-    const error = await stack.http.writeErr(
-      "users:write:user:create",
-      {
-        email: "guest@test.de",
-      },
-      guestUser,
-    );
+    const payload = { email: "guest@test.de" };
+    const error = await stack.http.writeErr("users:write:user:create", payload, guestUser);
     expect(error.code).toBe("access_denied");
   });
 
   test("other tenant cannot see data", async () => {
-    const created = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "secret@test.de",
-      },
-      adminUser,
-    );
+    const created = await createUser({ email: "secret@test.de" });
 
-    const detail = await stack.http.queryOk<null>(
-      "users:query:user:detail",
-      { id: created["id"] },
-      otherTenantAdmin,
-    );
-    expect(detail).toBeNull();
+    expect(await userDetail(created["id"], otherTenantAdmin)).toBeNull();
   });
 
   test("validation hook rejects banned domain", async () => {
-    const error = await stack.http.writeErr(
-      "users:write:user:create",
-      {
-        email: "banned@evil.com",
-      },
-      adminUser,
-    );
+    const payload = { email: "banned@evil.com" };
+    const error = await stack.http.writeErr("users:write:user:create", payload, adminUser);
     expectErrorIncludes(error, "banned_domain");
   });
 
   test("queryOk throws on a query error response instead of returning undefined", async () => {
-    await expect(
-      stack.http.queryOk("users:query:user:detail", { id: "not-a-uuid" }, adminUser),
-    ).rejects.toThrow(/validation_error/);
+    await expect(userDetail("not-a-uuid")).rejects.toThrow(/validation_error/);
   });
 
   test("queryErr asserts + returns the structured error for a failing query", async () => {
@@ -520,64 +399,26 @@ describe("full stack: auth + access + validation", () => {
   });
 });
 
-// =============================================================================
-// Search + Sort
-// =============================================================================
-
 describe("full stack: search + sort", () => {
   test("search finds via SearchAdapter", async () => {
-    await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "findable@test.de",
-        firstName: "Findable",
-      },
-      adminUser,
-    );
-    // Search indexing is async (D.4) — drain before querying.
-    await stack.eventDispatcher?.runOnce();
+    await createUser({ email: "findable@test.de", firstName: "Findable" });
+    // Search indexing is async: drain before querying.
+    await drain();
 
-    const res = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "users:query:user:list",
-      { search: "findable" },
-      adminUser,
-    );
+    const res = await listUsers({ search: "findable" });
     expect(res.rows.some((r) => r["email"] === "findable@test.de")).toBe(true);
   });
 
   test("sort by lastName ASC", async () => {
-    await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "sz@test.de",
-        lastName: "Zebra",
-      },
-      adminUser,
-    );
-    await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "sa@test.de",
-        lastName: "Alpha",
-      },
-      adminUser,
-    );
+    await createUser({ email: "sz@test.de", lastName: "Zebra" });
+    await createUser({ email: "sa@test.de", lastName: "Alpha" });
 
-    const res = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "users:query:user:list",
-      { sort: "lastName", sortDirection: "asc" },
-      adminUser,
-    );
+    const res = await listUsers({ sort: "lastName", sortDirection: "asc" });
 
     const names = res.rows.map((r) => r["lastName"]).filter(Boolean);
-    const sorted = [...names].sort();
-    expect(names).toEqual(sorted);
+    expect(names).toEqual([...names].sort());
   });
 });
-
-// =============================================================================
-// SSE Route + Health
-// =============================================================================
 
 describe("full stack: SSE route", () => {
   test("requires auth", async () => {
@@ -594,123 +435,41 @@ describe("full stack: SSE route", () => {
   });
 });
 
-// =============================================================================
-// Idempotency (Redis-backed, end-to-end)
-// =============================================================================
-
 describe("full stack: idempotency", () => {
   test("duplicate requestId returns cached result, no double insert", async () => {
-    const requestId = "idem-fullstack-001";
-
-    const res1 = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "idem@test.de",
-      },
-      adminUser,
-      requestId,
-    );
-    const firstId = res1["id"];
-
-    // Same requestId → should return cached result, NOT create a second user
-    const res2 = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "idem@test.de",
-      },
-      adminUser,
-      requestId,
-    );
-    expect(res2["id"]).toBe(firstId);
+    const first = await createUser({ email: "idem@test.de" }, "idem-fullstack-001");
+    // Same requestId: the cached result comes back, no second user is created.
+    const second = await createUser({ email: "idem@test.de" }, "idem-fullstack-001");
+    expect(second["id"]).toBe(first["id"]);
   });
 
   test("different requestIds create separate records", async () => {
-    const res1 = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "idem-a@test.de",
-      },
-      adminUser,
-      "idem-a",
-    );
-
-    const res2 = await stack.http.writeOk(
-      "users:write:user:create",
-      {
-        email: "idem-b@test.de",
-      },
-      adminUser,
-      "idem-b",
-    );
-
-    expect(res1["id"]).not.toBe(res2["id"]);
+    const first = await createUser({ email: "idem-a@test.de" }, "idem-a");
+    const second = await createUser({ email: "idem-b@test.de" }, "idem-b");
+    expect(first["id"]).not.toBe(second["id"]);
   });
 });
 
-// =============================================================================
-// Request Context (X-Request-ID)
-// =============================================================================
-
 describe("full stack: request context", () => {
   test("response contains X-Request-ID header", async () => {
-    const token = await stack.jwt.sign(adminUser);
-    const res = await stack.app.request("/api/write", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        type: "users:write:user:create",
-        payload: { email: "reqid@test.de" },
-      }),
-    });
+    const res = await postCreate("reqid@test.de", adminUser);
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Request-ID")).toBeDefined();
     expect(res.headers.get("X-Request-ID")?.length).toBeGreaterThan(0);
   });
 
   test("echoes back client-provided X-Request-ID", async () => {
-    const token = await stack.jwt.sign(adminUser);
-    const res = await stack.app.request("/api/write", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "X-Request-ID": "client-req-42",
-      },
-      body: JSON.stringify({
-        type: "users:write:user:create",
-        payload: { email: "echoid@test.de" },
-      }),
-    });
+    const res = await postCreate("echoid@test.de", adminUser, "client-req-42");
     expect(res.headers.get("X-Request-ID")).toBe("client-req-42");
   });
 
   test("error responses include requestId", async () => {
-    const token = await stack.jwt.sign(guestUser);
-    const res = await stack.app.request("/api/write", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "X-Request-ID": "err-req-99",
-      },
-      body: JSON.stringify({
-        type: "users:write:user:create",
-        payload: { email: "denied@test.de" },
-      }),
-    });
+    const res = await postCreate("denied@test.de", guestUser, "err-req-99");
     const body = (await res.json()) as { isSuccess: boolean; error: { requestId?: string } };
     expect(body.isSuccess).toBe(false);
-    // requestId lives inside the serialized error body under the new contract
     expect(body.error.requestId).toBe("err-req-99");
   });
 });
-
-// =============================================================================
-// Health
-// =============================================================================
 
 describe("full stack: health", () => {
   test("GET /health", async () => {
@@ -718,20 +477,10 @@ describe("full stack: health", () => {
   });
 });
 
-// =============================================================================
-// ctx.events.append — domain events on the user aggregate stream
-// =============================================================================
-//
-// ctx.events.append writes the event onto the user aggregate's own stream (same
-// aggregateId as the CRUD row). The event-dispatcher picks it up and delivers
-// to r.multiStreamProjection consumers after commit. Proves the full
-// TX-atomicity: user row + domain event + feature postSave + SSE + search —
-// all commit-or-rollback together.
-
+// The appended event lands on the user aggregate's own stream and reaches MSP consumers after
+// commit: user row, event, postSave, SSE and search commit or roll back together.
 describe("full stack: ctx.events.append via event-dispatcher", () => {
-  // Filter the appended domain-event rows by type AND payload.email — the
-  // events table is shared across tests so we pick out just the ones this
-  // test appended.
+  // The events table is shared across tests, so filter by type AND payload.email.
   async function domainEventsForEmail(email: string) {
     const rows = await selectMany(stack.db, eventsTable, {
       aggregateType: "user",
@@ -740,18 +489,16 @@ describe("full stack: ctx.events.append via event-dispatcher", () => {
     return rows.filter((r) => (r["payload"] as { email?: string }).email === email);
   }
 
-  test("commit path: user row, domain event, feature postSave, SSE, search, subscriber — all consistent", async () => {
+  test("commit path: row, event, postSave, SSE, search, subscriber are consistent", async () => {
     const data = await stack.http.writeOk(
       "users:write:user:create-and-signal",
       { email: "emit-happy@test.de", firstName: "Happy", lastName: "Path" },
       adminUser,
     );
-
-    // Business row committed
     expect(data["isNew"]).toBe(true);
     const userId = data["id"] as string;
 
-    // Domain event row committed on the SAME aggregate stream as the CRUD event
+    // Domain event committed on the SAME aggregate stream as the CRUD event.
     const domainRows = await domainEventsForEmail("emit-happy@test.de");
     expect(domainRows).toHaveLength(1);
     expect(domainRows[0]).toMatchObject({
@@ -762,16 +509,13 @@ describe("full stack: ctx.events.append via event-dispatcher", () => {
     });
     expect(domainRows[0]?.["payload"]).toMatchObject({ id: userId, email: "emit-happy@test.de" });
 
-    // Feature postSave ran inline
-    expect(featurePostSaveLog).toHaveLength(1);
-    expect(featurePostSaveLog[0]).toMatchObject({ kind: "save", id: userId, isNew: true });
-
-    // System consumers + MSP subscriber fire on the next dispatcher pass
+    // Feature postSave ran inline; subscriber and system consumers wait for the dispatcher.
+    expect(featurePostSaveLog).toMatchObject([{ kind: "save", id: userId, isNew: true }]);
     expect(domainEventSubscriberCalls).toHaveLength(0);
-    await stack.eventDispatcher?.runOnce();
+    await drain();
 
-    // One signal for the row, named after its newest event, and one once the search index holds it.
-    // Consumers run their turns concurrently (event-dispatcher.ts), so the two frames have no fixed order.
+    // One signal for the row, named after its newest event, and one once the search index holds
+    // it; consumers run concurrently, so the two frames have no fixed order.
     const userFrames = stack.events.sse.filter((e) => e.data["id"] === userId);
     expect(userFrames.map((frame) => frame.type).sort()).toEqual(
       [USER_CREATED_EVENT, SEARCH_INDEXED_EVENT_TYPE].sort(),
@@ -779,78 +523,43 @@ describe("full stack: ctx.events.append via event-dispatcher", () => {
     const searchHits = await stack.search.search(adminUser.tenantId, "emit-happy");
     expect(searchHits.map((h) => h.entityId)).toContain(userId);
 
-    // Subscriber saw the domain event
-    expect(domainEventSubscriberCalls).toHaveLength(1);
-    expect(domainEventSubscriberCalls[0]).toMatchObject({
-      type: USER_CREATED_EVENT,
-      payload: { id: userId, email: "emit-happy@test.de" },
-    });
+    expect(domainEventSubscriberCalls).toMatchObject([
+      { type: USER_CREATED_EVENT, payload: { id: userId, email: "emit-happy@test.de" } },
+    ]);
   });
 
-  test("rollback path: handler returns isSuccess:false after append+insert → no user, no event, no side-effects", async () => {
-    const res = await stack.http.write(
+  // An uncaught Error is auto-wrapped to InternalError.
+  test.each<[string, string, string, object]>([
+    [
+      "handler returns isSuccess:false after append+insert",
       "users:write:user:create-rollback",
-      { email: "emit-rollback@test.de" },
-      adminUser,
-    );
-    const body = (await res.json()) as {
-      isSuccess: boolean;
-      error: { code: string; details: { reason: string } };
-    };
-    expect(body.isSuccess).toBe(false);
-    expect(body.error.code).toBe("unprocessable");
-    expect(body.error.details.reason).toBe("intentional_rollback");
-
-    // User table: the insert rolled back
-    const users = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-      "users:query:user:list",
-      { search: "emit-rollback" },
-      adminUser,
-    );
-    expect(users.rows.some((u) => u["email"] === "emit-rollback@test.de")).toBe(false);
-
-    // Domain event rolled back too — nothing in events table for this email
-    expect(await domainEventsForEmail("emit-rollback@test.de")).toHaveLength(0);
-
-    // Side-effects: feature postSave ran inline in the tx that rolled back →
-    // no entry. Dispatcher drains nothing (no committed event). Subscriber
-    // never saw the rolled-back append.
-    expect(featurePostSaveLog).toHaveLength(0);
-    await stack.eventDispatcher?.runOnce();
-    const searchHits = await stack.search.search(adminUser.tenantId, "emit-rollback");
-    expect(searchHits).toHaveLength(0);
-    expect(domainEventSubscriberCalls).toHaveLength(0);
-  });
-
-  test("uncaught throw + multi-append: both domain events roll back, error reported, no side-effects", async () => {
-    const res = await stack.http.write(
+      "emit-rollback",
+      { code: "unprocessable", details: { reason: "intentional_rollback" } },
+    ],
+    [
+      "uncaught throw after two appends",
       "users:write:user:create-throw",
-      { email: "emit-throw@test.de" },
-      adminUser,
-    );
-    const body = (await res.json()) as { isSuccess: boolean; error: unknown };
-    expect(body.isSuccess).toBe(false);
-    // Uncaught Error → auto-wrapped to InternalError.
-    expect((body.error as { code: string }).code).toBe("internal_error");
+      "emit-throw",
+      { code: "internal_error" },
+    ],
+  ])(
+    "rollback path: %s → no user, no event, no side-effects",
+    async (_name, type, local, error) => {
+      const email = `${local}@test.de`;
+      const res = await stack.http.write(type, { email }, adminUser);
+      expect(await res.json()).toMatchObject({ isSuccess: false, error });
 
-    // User row rolled back
-    const users = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-      "users:query:user:list",
-      { search: "emit-throw" },
-      adminUser,
-    );
-    expect(users.rows.some((u) => u["email"] === "emit-throw@test.de")).toBe(false);
+      const users = await listUsers({ search: local });
+      expect(users.rows.some((u) => u["email"] === email)).toBe(false);
 
-    // BOTH domain event rows rolled back — multi-append in one tx is atomic.
-    // Primary + secondary email variants should both be absent.
-    expect(await domainEventsForEmail("emit-throw@test.de")).toHaveLength(0);
-    expect(await domainEventsForEmail("emit-throw@test.de.secondary")).toHaveLength(0);
+      // Every append of the handler rolled back with the transaction.
+      expect(await domainEventsForEmail(email)).toHaveLength(0);
+      expect(await domainEventsForEmail(`${email}.secondary`)).toHaveLength(0);
 
-    // Subscribers + system consumers stayed idle
-    expect(featurePostSaveLog).toHaveLength(0);
-    await stack.eventDispatcher?.runOnce();
-    const searchHits = await stack.search.search(adminUser.tenantId, "emit-throw");
-    expect(searchHits).toHaveLength(0);
-    expect(domainEventSubscriberCalls).toHaveLength(0);
-  });
+      expect(featurePostSaveLog).toHaveLength(0);
+      await drain();
+      expect(await stack.search.search(adminUser.tenantId, local)).toHaveLength(0);
+      expect(domainEventSubscriberCalls).toHaveLength(0);
+    },
+  );
 });

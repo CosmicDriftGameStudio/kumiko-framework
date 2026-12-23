@@ -2,6 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { buildTarget } from "../build-target.ts";
 import { createRegistry, defineFeature } from "../index.ts";
 
+const defineTextContent = () =>
+  defineFeature("text-content", (r) => {
+    const handle = r.treeActions({
+      edit: { args: { slug: "" as string } },
+      list: {},
+    });
+    return { handle };
+  });
+
+const textContentActions = { edit: { args: { slug: "" } }, list: {} };
+
 describe("r.treeActions — registrar slot", () => {
   test("feature without r.treeActions leaves the slot undefined", () => {
     const feature = defineFeature("empty", () => {});
@@ -9,31 +20,13 @@ describe("r.treeActions — registrar slot", () => {
   });
 
   test("single r.treeActions call stores the map on the FeatureDefinition", () => {
-    const feature = defineFeature("text-content", (r) => {
-      r.treeActions({
-        edit: { args: { slug: "" as string } },
-        list: {},
-      });
-    });
-    expect(feature.treeActions).toEqual({
-      edit: { args: { slug: "" } },
-      list: {},
-    });
+    expect(defineTextContent().treeActions).toEqual(textContentActions);
   });
 
   test("returns a typed handle carrying id + literal-typed treeActions", () => {
-    const feature = defineFeature("text-content", (r) => {
-      const handle = r.treeActions({
-        edit: { args: { slug: "" as string } },
-        list: {},
-      });
-      return { handle };
-    });
-    expect(feature.exports.handle.id).toBe("text-content");
-    expect(feature.exports.handle.treeActions).toEqual({
-      edit: { args: { slug: "" } },
-      list: {},
-    });
+    const { handle } = defineTextContent().exports;
+    expect(handle.id).toBe("text-content");
+    expect(handle.treeActions).toEqual(textContentActions);
   });
 
   test("second r.treeActions call throws — only-once-guard", () => {
@@ -46,94 +39,47 @@ describe("r.treeActions — registrar slot", () => {
   });
 
   test("returned handle is frozen — cannot mutate id or actions after creation", () => {
-    const feature = defineFeature("text-content", (r) => {
-      const handle = r.treeActions({ list: {} });
-      return { handle };
-    });
-    expect(Object.isFrozen(feature.exports.handle)).toBe(true);
+    expect(Object.isFrozen(defineTextContent().exports.handle)).toBe(true);
   });
 });
 
 describe("Registry.getTreeActions", () => {
   test("empty registry returns undefined actions", () => {
-    const reg = createRegistry([]);
-    expect(reg.getTreeActions("nonexistent")).toBeUndefined();
+    expect(createRegistry([]).getTreeActions("nonexistent")).toBeUndefined();
   });
 
   test("getTreeActions returns the erased map for a feature that declared r.treeActions", () => {
-    const feature = defineFeature("text-content", (r) => {
-      r.treeActions({
-        edit: { args: { slug: "" as string } },
-        list: {},
-      });
-    });
-    const reg = createRegistry([feature]);
-
-    expect(reg.getTreeActions("text-content")).toEqual({
-      edit: { args: { slug: "" } },
-      list: {},
-    });
+    const reg = createRegistry([defineTextContent()]);
+    expect(reg.getTreeActions("text-content")).toEqual(textContentActions);
   });
 
   test("getTreeActions returns undefined for a feature without r.treeActions", () => {
-    const feature = defineFeature("no-actions", () => {});
-    const reg = createRegistry([feature]);
-
+    const reg = createRegistry([defineFeature("no-actions", () => {})]);
     expect(reg.getTreeActions("no-actions")).toBeUndefined();
   });
 });
 
-// =============================================================================
-// Layer-1↔Layer-2 bridge: typed handle survives the module boundary.
-//
-// These tests verify the critical architecture: r.treeActions returns a
-// typed handle that flows through the setup export via FeatureDefinition and
-// is consumed with compile-time typing by the Layer-1 buildTarget. Without
-// these tests, type drift between the two layers would only become visible
-// later.
-// =============================================================================
-
+// The typed handle from r.treeActions must survive the module boundary (setup export on
+// FeatureDefinition) into buildTarget; otherwise type drift between the layers shows up late.
 describe("Schicht-1↔Schicht-2 Bridge — buildTarget against real defineFeature handle", () => {
   test("buildTarget compiles + runs against handle from feature.exports", () => {
-    const textContent = defineFeature("text-content", (r) => {
-      const handle = r.treeActions({
-        edit: { args: { slug: "" as string } },
-        list: {},
-      });
-      return { handle };
-    });
-
     // The proof: this call typechecks WITHOUT casts or unknowns.
     const ref = buildTarget({
-      target: textContent.exports.handle,
+      target: defineTextContent().exports.handle,
       action: "edit",
       args: { slug: "imprint" },
     });
-    expect(ref.featureId).toBe("text-content");
-    expect(ref.action).toBe("edit");
+    expect(ref).toMatchObject({ featureId: "text-content", action: "edit" });
     expect(ref.args).toEqual({ slug: "imprint" });
   });
 
   test("NoArgs action through the bridge — list without args", () => {
-    const textContent = defineFeature("text-content", (r) => {
-      const handle = r.treeActions({
-        edit: { args: { slug: "" as string } },
-        list: {},
-      });
-      return { handle };
-    });
-    const ref = buildTarget({ target: textContent.exports.handle, action: "list" });
+    const ref = buildTarget({ target: defineTextContent().exports.handle, action: "list" });
     expect(ref).toEqual({ featureId: "text-content", action: "list" });
   });
 
   test("Compile-Time-Pinning — typed handle rejects falsche Calls (@ts-expect-error)", () => {
-    const textContent = defineFeature("text-content", (r) => {
-      const handle = r.treeActions({
-        edit: { args: { slug: "" as string } },
-        list: {},
-      });
-      return { handle };
-    });
+    const textContent = defineTextContent();
 
     // @ts-expect-error — "delet" is not an action in the handle
     buildTarget({ target: textContent.exports.handle, action: "delet", args: { slug: "x" } });
@@ -147,17 +93,13 @@ describe("Schicht-1↔Schicht-2 Bridge — buildTarget against real defineFeatur
     // @ts-expect-error — edit requires args, which are missing
     buildTarget({ target: textContent.exports.handle, action: "edit" });
 
-    // Runtime coverage: the corresponding happy path through the same
-    // typed handle returns a valid TargetRef.
-    // This proves that the bridge works not only at compile time but also
-    // constructs the correct TargetRef at runtime.
+    // The corresponding happy path through the same handle builds the correct TargetRef.
     const validRef = buildTarget({
       target: textContent.exports.handle,
       action: "edit",
       args: { slug: "imprint" },
     });
-    expect(validRef.featureId).toBe("text-content");
-    expect(validRef.action).toBe("edit");
+    expect(validRef).toMatchObject({ featureId: "text-content", action: "edit" });
     expect(validRef.args).toEqual({ slug: "imprint" });
   });
 });

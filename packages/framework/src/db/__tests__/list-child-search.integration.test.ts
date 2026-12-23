@@ -18,31 +18,23 @@ import {
 import type { SessionUser } from "../../engine/types/index.ts";
 import { createTestUser, TestUsers, testTenantId } from "../../seeding/seed-users.ts";
 
+const TEXT = { personal: false, reason: "test_fixture" } as const;
+const SEARCHABLE = { ...TEXT, required: true, searchable: true } as const;
+const ticketRef = createReferenceField({ entity: "ticket", ...TEXT });
+
 const ticketEntity = createEntity({
   name: "ticket",
   table: "read_helpdesk_tickets",
-  fields: {
-    subject: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      searchable: true,
-    }),
-  },
+  fields: { subject: createTextField(SEARCHABLE) },
 });
 
 const replyEntity = createEntity({
   name: "reply",
   table: "read_helpdesk_replies",
   fields: {
-    ticketId: createReferenceField({ entity: "ticket", personal: false, reason: "test_fixture" }),
-    authorId: createTextField({ personal: false, reason: "test_fixture", required: true }),
-    body: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      searchable: true,
-    }),
+    ticketId: ticketRef,
+    authorId: createTextField({ ...TEXT, required: true }),
+    body: createTextField(SEARCHABLE),
   },
   access: {
     read: { Admin: "all", Agent: from("user:id", "authorId") },
@@ -54,100 +46,46 @@ const secretReplyEntity = createEntity({
   name: "secretReply",
   table: "read_helpdesk_secret_replies",
   fields: {
-    ticketId: createReferenceField({ entity: "ticket", personal: false, reason: "test_fixture" }),
-    body: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      searchable: true,
-      access: { read: { Admin: "all" } },
-    }),
+    ticketId: ticketRef,
+    body: createTextField({ ...SEARCHABLE, access: { read: { Admin: "all" } } }),
   },
 });
 
-const internalNoteEntity = createEntity({
-  name: "internalNote",
-  table: "read_helpdesk_internal_notes",
-  fields: {
-    ticketId: createReferenceField({ entity: "ticket", personal: false, reason: "test_fixture" }),
-    body: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      searchable: true,
-    }),
-  },
-});
-
-const draftNoteEntity = createEntity({
-  name: "draftNote",
-  table: "read_helpdesk_draft_notes",
-  fields: {
-    ticketId: createReferenceField({ entity: "ticket", personal: false, reason: "test_fixture" }),
-    body: createTextField({
-      personal: false,
-      reason: "test_fixture",
-      required: true,
-      searchable: true,
-    }),
-  },
-});
-
-const roles = ["Admin", "Agent"] as const;
+const noteEntity = (name: string, table: string) =>
+  createEntity({
+    name,
+    table,
+    fields: { ticketId: ticketRef, body: createTextField(SEARCHABLE) },
+  });
+const internalNoteEntity = noteEntity("internalNote", "read_helpdesk_internal_notes");
+const draftNoteEntity = noteEntity("draftNote", "read_helpdesk_draft_notes");
 
 const helpdeskFeature = defineFeature("helpdesk", (r) => {
   const ticket = r.entity(ticketEntity);
-  r.entity(replyEntity);
-  r.entity(secretReplyEntity);
-  r.relation({
-    entity: ticket,
-    name: "replies",
-    type: "hasMany",
-    target: "reply",
-    foreignKey: "ticketId",
-    searchable: true,
-  });
-  r.relation({
-    entity: ticket,
-    name: "secretReplies",
-    type: "hasMany",
-    target: "secretReply",
-    foreignKey: "ticketId",
-    searchable: true,
-  });
-  r.entity(internalNoteEntity);
-  r.relation({
-    entity: ticket,
-    name: "internalNotes",
-    type: "hasMany",
-    target: "internalNote",
-    foreignKey: "ticketId",
-    searchable: true,
-  });
-  r.entity(draftNoteEntity);
-  r.relation({
-    entity: ticket,
-    name: "draftNotes",
-    type: "hasMany",
-    target: "draftNote",
-    foreignKey: "ticketId",
-    searchable: true,
-  });
-  const access = { access: { roles: [...roles] } };
-  const writeAccess = { access: { roles: ["Admin"] } };
-  r.writeHandler(defineEntityWriteHandler("ticket:create", ticketEntity, writeAccess));
-  r.writeHandler(defineEntityWriteHandler("reply:create", replyEntity, writeAccess));
-  r.writeHandler(defineEntityWriteHandler("secretReply:create", secretReplyEntity, writeAccess));
-  r.writeHandler(defineEntityWriteHandler("internalNote:create", internalNoteEntity, writeAccess));
-  r.writeHandler(defineEntityWriteHandler("draftNote:create", draftNoteEntity, writeAccess));
+  const access = { access: { roles: ["Admin", "Agent"] } };
+  const adminOnly = { access: { roles: ["Admin"] } };
+  r.writeHandler(defineEntityWriteHandler("ticket:create", ticketEntity, adminOnly));
   r.queryHandler(defineEntityQueryHandler("ticket:list", ticketEntity, access));
+  for (const [relation, child] of [
+    ["replies", replyEntity],
+    ["secretReplies", secretReplyEntity],
+    ["internalNotes", internalNoteEntity],
+    ["draftNotes", draftNoteEntity],
+  ] as const) {
+    r.entity(child);
+    r.relation({
+      entity: ticket,
+      name: relation,
+      type: "hasMany",
+      target: child.name,
+      foreignKey: "ticketId",
+      searchable: true,
+    });
+    r.writeHandler(defineEntityWriteHandler(`${child.name}:create`, child, adminOnly));
+  }
   r.queryHandler(defineEntityQueryHandler("reply:detail", replyEntity, access));
   r.queryHandler(defineEntityQueryHandler("secretReply:detail", secretReplyEntity, access));
-  r.queryHandler(
-    defineEntityQueryHandler("internalNote:detail", internalNoteEntity, {
-      access: { roles: ["Admin"] },
-    }),
-  );
+  r.queryHandler(defineEntityQueryHandler("internalNote:detail", internalNoteEntity, adminOnly));
   r.queryHandler(defineEntityQueryHandler("draftNote:list", draftNoteEntity, access));
 });
 
@@ -172,8 +110,8 @@ async function createTicket(subject: string): Promise<string> {
   ).id;
 }
 
-async function createReply(ticketId: string, authorId: string, body: string): Promise<void> {
-  await stack.http.writeOk("helpdesk:write:reply:create", { ticketId, authorId, body }, admin);
+async function createChild(child: string, payload: object): Promise<void> {
+  await stack.http.writeOk(`helpdesk:write:${child}:create`, payload, admin);
 }
 
 type ListResult = { rows: Array<Record<string, unknown>>; total?: number };
@@ -187,57 +125,47 @@ async function search(user: SessionUser, term: string, extra: object = {}): Prom
   );
 }
 
+const hitIds = async (user: SessionUser, term: string) =>
+  (await search(user, term)).rows.map((row) => row["id"]);
+
 describe("list search through child rows", () => {
   test("admin finds a ticket through its reply although the subject does not match", async () => {
     const ticketId = await createTicket("Printer broken");
-    await createReply(ticketId, agentA.id, "mentions the zebra stripe");
-    const result = await search(admin, "zebra");
-    expect(result.rows.map((row) => row["id"])).toEqual([ticketId]);
+    await createChild("reply", {
+      ticketId,
+      authorId: agentA.id,
+      body: "mentions the zebra stripe",
+    });
+    expect(await hitIds(admin, "zebra")).toEqual([ticketId]);
   });
 
   test("an agent does not find a ticket through another agent's reply", async () => {
     const ticketId = await createTicket("Login problem");
-    await createReply(ticketId, agentB.id, "the walrus clue");
-    expect((await search(agentA, "walrus")).rows).toHaveLength(0);
-    expect((await search(agentB, "walrus")).rows.map((row) => row["id"])).toEqual([ticketId]);
+    await createChild("reply", { ticketId, authorId: agentB.id, body: "the walrus clue" });
+    expect(await hitIds(agentA, "walrus")).toEqual([]);
+    expect(await hitIds(agentB, "walrus")).toEqual([ticketId]);
   });
 
-  test("an agent gets no hit through a child whose searchable field it may not read", async () => {
-    const ticketId = await createTicket("Invoice question");
-    await stack.http.writeOk(
-      "helpdesk:write:secret-reply:create",
-      { ticketId, body: "confidential narwhal note" },
-      admin,
-    );
-    expect((await search(agentA, "narwhal")).rows).toHaveLength(0);
-    expect((await search(admin, "narwhal")).rows.map((row) => row["id"])).toEqual([ticketId]);
-  });
-
-  test("an agent gets no hit through a child whose detail handler does not admit its role", async () => {
-    const ticketId = await createTicket("Shipping delay");
-    await stack.http.writeOk(
-      "helpdesk:write:internal-note:create",
-      { ticketId, body: "ocelot sighting" },
-      admin,
-    );
-    expect((await search(agentA, "ocelot")).rows).toHaveLength(0);
-    expect((await search(admin, "ocelot")).rows.map((row) => row["id"])).toEqual([ticketId]);
+  test.each([
+    ["whose searchable field it may not read", "secret-reply", "narwhal", "Invoice question"],
+    ["whose detail handler does not admit its role", "internal-note", "ocelot", "Shipping delay"],
+  ])("an agent gets no hit through a child %s", async (_name, child, term, subject) => {
+    const ticketId = await createTicket(subject);
+    await createChild(child, { ticketId, body: `confidential ${term} note` });
+    expect(await hitIds(agentA, term)).toEqual([]);
+    expect(await hitIds(admin, term)).toEqual([ticketId]);
   });
 
   test("a child without a detail handler never matches, even with a list handler", async () => {
     const ticketId = await createTicket("Refund request");
-    await stack.http.writeOk(
-      "helpdesk:write:draft-note:create",
-      { ticketId, body: "axolotl draft" },
-      admin,
-    );
-    expect((await search(admin, "axolotl")).rows).toHaveLength(0);
+    await createChild("draft-note", { ticketId, body: "axolotl draft" });
+    expect(await hitIds(admin, "axolotl")).toEqual([]);
   });
 
   test("paging stays exact: limit 2 returns two rows with total 3", async () => {
     for (const subject of ["Ticket one", "Ticket two", "Ticket three"]) {
       const ticketId = await createTicket(subject);
-      await createReply(ticketId, agentA.id, "shared quokka remark");
+      await createChild("reply", { ticketId, authorId: agentA.id, body: "shared quokka remark" });
     }
     const result = await search(admin, "quokka", { limit: 2, totalCount: true });
     expect(result.rows).toHaveLength(2);

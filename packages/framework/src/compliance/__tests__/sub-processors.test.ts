@@ -1,5 +1,5 @@
-// Snapshot tests for KUMIKO_SUB_PROCESSORS detect silent drift.
-// Every list change must intentionally update the snapshot so that
+// The full expected list of KUMIKO_SUB_PROCESSORS detects silent drift.
+// Every list change must intentionally update it so that
 // accidentally adding or removing a sub-processor cannot bypass the
 // DPA/tenant-notification pipeline.
 
@@ -8,6 +8,7 @@ import {
   getActiveSubProcessors,
   getPlannedSubProcessors,
   KUMIKO_SUB_PROCESSORS,
+  type SubProcessor,
 } from "../sub-processors.ts";
 
 describe("KUMIKO_SUB_PROCESSORS", () => {
@@ -38,7 +39,19 @@ describe("KUMIKO_SUB_PROCESSORS", () => {
     }
   });
 
-  test("Snapshot — explicitly update whenever the list changes", () => {
+  // Toggles default to the common case; every entry that deviates says so itself.
+  const entry: Required<
+    Pick<SubProcessor, "region" | "appliesTo" | "status" | "sccRequired" | "optInOnly">
+  > = {
+    region: "EU (Germany)",
+    appliesTo: ["all-tiers"],
+    status: "active",
+    sccRequired: false,
+    optInOnly: false,
+  };
+  const france = { ...entry, region: "EU (France)" };
+
+  test("full list — explicitly update whenever the list changes", () => {
     const summary = KUMIKO_SUB_PROCESSORS.map((sp) => ({
       name: sp.name,
       purpose: sp.purpose,
@@ -49,109 +62,63 @@ describe("KUMIKO_SUB_PROCESSORS", () => {
       sccRequired: sp.sccRequired ?? false,
       optInOnly: sp.optInOnly ?? false,
     }));
-    expect(summary).toMatchInlineSnapshot(`
-      [
-        {
-          "addedAt": "2024-01-01",
-          "appliesTo": [
-            "all-tiers",
-          ],
-          "name": "Hetzner Online GmbH",
-          "optInOnly": false,
-          "purpose": "Cloud-Infrastructure (CNPG-Postgres-Cluster, K8s-Pods, Volumes, Object-Storage)",
-          "region": "EU (Germany)",
-          "sccRequired": false,
-          "status": "active",
-        },
-        {
-          "addedAt": "2024-03-01",
-          "appliesTo": [
-            "standard",
-            "business",
-            "enterprise",
-          ],
-          "name": "Sendinblue SAS (Brevo)",
-          "optInOnly": false,
-          "purpose": "Transactional Email Delivery",
-          "region": "EU (France)",
-          "sccRequired": false,
-          "status": "active",
-        },
-        {
-          "addedAt": "2026-06-01",
-          "appliesTo": [
-            "business",
-            "enterprise",
-          ],
-          "name": "Anthropic PBC",
-          "optInOnly": true,
-          "purpose": "AI Model Inference (L2 Composition Layer, AI-Foundation)",
-          "region": "US",
-          "sccRequired": true,
-          "status": "active",
-        },
-        {
-          "addedAt": "2026-06-01",
-          "appliesTo": [
-            "all-tiers",
-          ],
-          "name": "Stripe, Inc.",
-          "optInOnly": false,
-          "purpose": "Payment Processing (Subscription-Stripe-Plugin)",
-          "region": "Global (US-headquartered)",
-          "sccRequired": true,
-          "status": "active",
-        },
-        {
-          "addedAt": "2026-07-04",
-          "appliesTo": [
-            "all-tiers",
-          ],
-          "name": "Scaleway SAS",
-          "optInOnly": false,
-          "purpose": "Platform key custody (Key Manager)",
-          "region": "EU (France)",
-          "sccRequired": false,
-          "status": "active",
-        },
-        {
-          "addedAt": "2026-09-02",
-          "appliesTo": [
-            "all-tiers",
-          ],
-          "name": "ALL-INKL.COM – Neue Medien Münnich",
-          "optInOnly": false,
-          "purpose": "Mailbox Hosting (support and contact mailboxes)",
-          "region": "EU (Germany)",
-          "sccRequired": false,
-          "status": "active",
-        },
-        {
-          "addedAt": "2026-09-18",
-          "appliesTo": [
-            "all-tiers",
-          ],
-          "name": "Scaleway SAS",
-          "optInOnly": false,
-          "purpose": "Offsite Backup Mirror (Object Storage)",
-          "region": "EU (France)",
-          "sccRequired": false,
-          "status": "active",
-        },
-        {
-          "addedAt": "2026-11-01",
-          "appliesTo": [
-            "all-tiers",
-          ],
-          "name": "Scaleway SAS",
-          "optInOnly": false,
-          "purpose": "Transactional Email Delivery (TEM)",
-          "region": "EU (France)",
-          "sccRequired": false,
-          "status": "active",
-        },
-      ]
-    `);
+    expect(summary).toEqual([
+      {
+        ...entry,
+        name: "Hetzner Online GmbH",
+        purpose: "Cloud-Infrastructure (CNPG-Postgres-Cluster, K8s-Pods, Volumes, Object-Storage)",
+        addedAt: "2024-01-01",
+      },
+      {
+        ...france,
+        name: "Sendinblue SAS (Brevo)",
+        purpose: "Transactional Email Delivery",
+        addedAt: "2024-03-01",
+        appliesTo: ["standard", "business", "enterprise"],
+      },
+      {
+        ...entry,
+        name: "Anthropic PBC",
+        purpose: "AI Model Inference (L2 Composition Layer, AI-Foundation)",
+        addedAt: "2026-06-01",
+        region: "US",
+        appliesTo: ["business", "enterprise"],
+        sccRequired: true,
+        optInOnly: true,
+      },
+      {
+        ...entry,
+        name: "Stripe, Inc.",
+        purpose: "Payment Processing (Subscription-Stripe-Plugin)",
+        addedAt: "2026-06-01",
+        region: "Global (US-headquartered)",
+        sccRequired: true,
+      },
+      {
+        ...france,
+        name: "Scaleway SAS",
+        purpose: "Platform key custody (Key Manager)",
+        addedAt: "2026-07-04",
+      },
+      {
+        ...entry,
+        name: "ALL-INKL.COM – Neue Medien Münnich",
+        purpose: "Mailbox Hosting (support and contact mailboxes)",
+        addedAt: "2026-09-02",
+      },
+      {
+        ...france,
+        name: "Scaleway SAS",
+        purpose: "Offsite Backup Mirror (Object Storage)",
+        addedAt: "2026-09-18",
+      },
+      {
+        ...france,
+        name: "Scaleway SAS",
+        purpose: "Transactional Email Delivery (TEM)",
+        addedAt: "2026-11-01",
+      },
+    ]);
   });
 });
 

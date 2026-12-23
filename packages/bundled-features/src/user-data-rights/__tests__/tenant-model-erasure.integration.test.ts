@@ -127,10 +127,6 @@ beforeEach(async () => {
   await resetTestTables(stack.db, ["read_tenant_memberships", "read_users"]);
 });
 
-async function seedScopedRow(rowId: string): Promise<void> {
-  await seedRowViaEventStore(stack.db, scopedTable, { id: rowId, tenantId: TENANT, name: "loan" });
-}
-
 async function rowCount(): Promise<number> {
   const rows = await asRawClient(stack.db).unsafe(`SELECT id FROM ${TABLE} WHERE tenant_id = $1`, [
     TENANT,
@@ -138,35 +134,75 @@ async function rowCount(): Promise<number> {
   return (rows as ReadonlyArray<unknown>).length;
 }
 
+// One tenant-scoped row plus a user whose forget request is due.
+async function seedRowAndForgetUser(rowId: string): Promise<void> {
+  await seedRowViaEventStore(stack.db, scopedTable, { id: rowId, tenantId: TENANT, name: "loan" });
+  await seed(stack.db).seedForgetUser(FORGET_USER);
+}
+
+// Real event-store membership, unlike the eventless seedMembership() projection seed: the history
+// check reads `tenant-membership.created` events.
+const join = (userId: string, by = createSystemUser(TENANT)) =>
+  seedTenantMembership(stack.db, { userId, tenantId: TENANT, roles: ["Member"], by });
+
+// Mirrors removeMemberWrite: the projection row goes, the created-event survives.
+async function removeMember(id: string, by = createSystemUser(TENANT)): Promise<void> {
+  const tenantDb = createTenantDb({
+    db: stack.db,
+    tenantId: TENANT,
+    mode: "system",
+    reason: "test inspects rows of the erased tenant from outside its scope",
+  });
+  const deleteResult = await membershipExecutor.delete({ id }, by, tenantDb);
+  if (!deleteResult.isSuccess) {
+    throw new Error(`test setup: member removal failed: ${deleteResult.error.code}`);
+  }
+}
+
+async function createdEventCount(): Promise<number> {
+  const events = await asRawClient(stack.db).unsafe(
+    `SELECT payload->>'userId' AS user_id FROM kumiko_events
+      WHERE aggregate_type = 'tenant-membership' AND type = $1 AND payload->>'tenantId' = $2`,
+    [entityEventName("tenant-membership", "created"), TENANT],
+  );
+  return events.length;
+}
+
+const liveMembers = () => selectMany(stack.db, tenantMembershipsTable, { tenantId: TENANT });
+
+async function forget(tenantModel: "single-user" | "multi-user") {
+  const result = await runForgetCleanup({
+    db: stack.db,
+    registry: stack.registry,
+    now: nowInstant(),
+    tenantModel,
+  });
+  expect(result.errors).toHaveLength(0);
+  return result;
+}
+
+const resolveModel = (configResolver: ReturnType<typeof createConfigResolver>) =>
+  resolveAppTenantModel({
+    registry: stack.registry,
+    configResolver,
+    db: stack.db,
+    userId: SYSTEM_USER_ID,
+  });
+
 describe("tenant-model config resolution (seam)", () => {
   test("appOverride single-user resolves through the real config resolver", async () => {
-    const model = await resolveAppTenantModel({
-      registry: stack.registry,
-      configResolver: createConfigResolver({
-        appOverrides: new Map([[TENANT_MODEL_CONFIG_KEY, "single-user"]]),
-      }),
-      db: stack.db,
-      userId: SYSTEM_USER_ID,
-    });
-    expect(model).toBe("single-user");
+    const appOverrides = new Map([[TENANT_MODEL_CONFIG_KEY, "single-user"]]);
+    expect(await resolveModel(createConfigResolver({ appOverrides }))).toBe("single-user");
   });
 
   test("no override falls back to the feature default (multi-user)", async () => {
-    const model = await resolveAppTenantModel({
-      registry: stack.registry,
-      configResolver: createConfigResolver({ appOverrides: new Map() }),
-      db: stack.db,
-      userId: SYSTEM_USER_ID,
-    });
-    expect(model).toBe("multi-user");
+    const resolver = createConfigResolver({ appOverrides: new Map() });
+    expect(await resolveModel(resolver)).toBe("multi-user");
   });
 
+  // At the real tenantModel key, so a key-qualification mismatch between the feature's `env`
+  // declaration and the bridge fails here, not only on a stub registry.
   test("TENANT_MODEL env var bridges through the real registry to resolveAppTenantModel", async () => {
-    // Mirrors the cascade.integration.test.ts env seam test, but pins it at
-    // the real tenantModel key: registry → buildEnvConfigOverrides →
-    // resolveAppTenantModel, so a key-qualification mismatch between the
-    // feature's `env` declaration and the bridge would fail here, not just
-    // on a stub registry.
     const keyDef = stack.registry.getConfigKey(TENANT_MODEL_CONFIG_KEY);
     expect(keyDef).toBeDefined();
     expect(keyDef?.env).toBe("TENANT_MODEL");
@@ -174,247 +210,89 @@ describe("tenant-model config resolution (seam)", () => {
     const overrides = buildEnvConfigOverrides(stack.registry, { TENANT_MODEL: "single-user" });
     expect(overrides.get(TENANT_MODEL_CONFIG_KEY)).toBe("single-user");
 
-    const model = await resolveAppTenantModel({
-      registry: stack.registry,
-      configResolver: createConfigResolver({ appOverrides: overrides }),
-      db: stack.db,
-      userId: SYSTEM_USER_ID,
-    });
-    expect(model).toBe("single-user");
+    const resolver = createConfigResolver({ appOverrides: overrides });
+    expect(await resolveModel(resolver)).toBe("single-user");
   });
 });
 
 describe("forget pipeline honours the effective tenant model", () => {
   test("single-user + sole member → tenant-scoped rows erased", async () => {
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c1");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
+    await seedRowAndForgetUser("dddddddd-dddd-4ddd-8ddd-0000000000c1");
     await seed(stack.db).seedMembership(FORGET_USER, TENANT);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: nowInstant(),
-      tenantModel: "single-user",
-    });
+    const result = await forget("single-user");
 
-    expect(result.errors).toHaveLength(0);
     expect(result.processedUserIds).toContain(FORGET_USER);
     expect(await rowCount()).toBe(0);
   });
 
   test("single-user but a co-member exists → rows preserved (sole-member guard)", async () => {
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c2");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
+    await seedRowAndForgetUser("dddddddd-dddd-4ddd-8ddd-0000000000c2");
     await seed(stack.db).seedMembership(FORGET_USER, TENANT);
     await seed(stack.db).seedMembership(CO_MEMBER, TENANT);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: nowInstant(),
-      tenantModel: "single-user",
-    });
+    const result = await forget("single-user");
 
-    expect(result.errors).toHaveLength(0);
     expect(result.processedUserIds).toContain(FORGET_USER);
-    // A stray invite made the config's claim false at runtime — the co-member's
-    // loan book must survive even though the user was forgotten.
+    // A stray invite made the config's claim false: the co-member's loan book must survive.
     expect(await rowCount()).toBe(1);
   });
 
   test("multi-user → tenant-scoped rows preserved", async () => {
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c3");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
+    await seedRowAndForgetUser("dddddddd-dddd-4ddd-8ddd-0000000000c3");
     await seed(stack.db).seedMembership(FORGET_USER, TENANT);
 
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: nowInstant(),
-      tenantModel: "multi-user",
-    });
+    await forget("multi-user");
 
-    expect(result.errors).toHaveLength(0);
     expect(await rowCount()).toBe(1);
   });
 
-  test("single-user, sole live member, but a departed co-member's history remains → rows preserved", async () => {
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c5");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
-    // Both memberships go through the REAL event-store executor (not the
-    // eventless seedMembership() projection seed) — the historical check reads
-    // `tenant-membership.created` events, so FORGET_USER needs its own
-    // `.created` event too, or the tenant would only ever show 1 distinct
-    // historical member (CO_MEMBER) even after it truly had 2.
-    // seedTenantMembership defaults `by` to createSystemUser(tenantId), so
-    // the stream tenant matches TENANT (unlike seedTenant, which defaults
-    // to TestUsers.systemAdmin).
-    await seedTenantMembership(stack.db, {
-      userId: FORGET_USER,
-      tenantId: TENANT,
-      roles: ["Member"],
-    });
+  // Only 1 live membership remains, so a live-count-only check would call the tenant single-user
+  // and wipe the co-member's row. The latch reads the payload tenantId: a real SystemAdmin
+  // addMember bills the event to the actor's tenant.
+  test.each<[string, string, TenantId]>([
+    ["events of the tenant itself", "dddddddd-dddd-4ddd-8ddd-0000000000c5", TENANT],
+    [
+      "events of a cross-tenant SystemAdmin actor",
+      "dddddddd-dddd-4ddd-8ddd-0000000000c6",
+      "dddddddd-dddd-4ddd-8ddd-0000000000aa",
+    ],
+  ])("departed co-member's history preserves rows: %s", async (_case, rowId, actorTenant) => {
+    await seedRowAndForgetUser(rowId);
+    const by = createSystemUser(actorTenant);
+    // FORGET_USER needs a `.created` event too, or the tenant only ever shows 1 historical member.
+    await join(FORGET_USER, by);
+    const coMember = await join(CO_MEMBER, by);
+    await removeMember(coMember.id, by);
+    expect((await liveMembers()).length).toBe(1);
 
-    // CO_MEMBER joins for real (emits tenant-membership.created) and is then
-    // removed for real (emits tenant-membership.deleted, deletes the
-    // projection row) — mirrors removeMemberWrite exactly, so the created
-    // event survives in kumiko_events even though the live row is gone.
-    const created = await seedTenantMembership(stack.db, {
-      userId: CO_MEMBER,
-      tenantId: TENANT,
-      roles: ["Member"],
-    });
-    const deleteResult = await membershipExecutor.delete(
-      { id: created.id },
-      createSystemUser(TENANT),
-      createTenantDb({
-        db: stack.db,
-        tenantId: TENANT,
-        mode: "system",
-        reason: "test inspects rows of the erased tenant from outside its scope",
-      }),
-    );
-    if (!deleteResult.isSuccess) {
-      throw new Error(`test setup: co-member delete failed: ${deleteResult.error.code}`);
-    }
+    const result = await forget("single-user");
 
-    // Pins the test's premise: exactly 1 live membership row, so a live-count-
-    // only check would call this tenant single-user (and the fix must reject
-    // that call via history instead).
-    const liveMemberships = await selectMany(stack.db, tenantMembershipsTable, {
-      tenantId: TENANT,
-    });
-    expect(liveMemberships.length).toBe(1);
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: nowInstant(),
-      tenantModel: "single-user",
-    });
-
-    expect(result.errors).toHaveLength(0);
     expect(result.processedUserIds).toContain(FORGET_USER);
-    // Only 1 live membership remains (FORGET_USER) — the OLD live-only check
-    // would have called this single-user and wiped the co-member's row. The
-    // historical check must still resolve multi-user here.
     expect(await rowCount()).toBe(1);
   });
 
-  test("single-user history latch uses payload tenantId (cross-tenant SystemAdmin actor)", async () => {
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c6");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
-    const OTHER_TENANT = "dddddddd-dddd-4ddd-8ddd-0000000000aa" as TenantId;
-
-    // Membership events billed to a foreign actor tenant — mirrors real
-    // SystemAdmin addMember (event.tenant_id ≠ payload.tenantId).
-    await seedTenantMembership(stack.db, {
-      userId: FORGET_USER,
-      tenantId: TENANT,
-      roles: ["Member"],
-      by: createSystemUser(OTHER_TENANT),
-    });
-    const created = await seedTenantMembership(stack.db, {
-      userId: CO_MEMBER,
-      tenantId: TENANT,
-      roles: ["Member"],
-      by: createSystemUser(OTHER_TENANT),
-    });
-    const deleteResult = await membershipExecutor.delete(
-      { id: created.id },
-      createSystemUser(OTHER_TENANT),
-      createTenantDb({
-        db: stack.db,
-        tenantId: TENANT,
-        mode: "system",
-        reason: "test inspects rows of the erased tenant from outside its scope",
-      }),
-    );
-    if (!deleteResult.isSuccess) {
-      throw new Error(`test setup: co-member delete failed: ${deleteResult.error.code}`);
-    }
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: nowInstant(),
-      tenantModel: "single-user",
-    });
-
-    expect(result.errors).toHaveLength(0);
-    expect(result.processedUserIds).toContain(FORGET_USER);
-    // Payload-tenant latch must still see 2 historical members.
-    expect(await rowCount()).toBe(1);
-  });
-
+  // Counting created-events instead of identities latched such a tenant to multi-user forever,
+  // and every tenantScopedOnly erase hook skipped.
   test("single-user, sole member removed and re-added → rows still erased", async () => {
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c7");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
+    await seedRowAndForgetUser("dddddddd-dddd-4ddd-8ddd-0000000000c7");
+    const first = await join(FORGET_USER);
+    await removeMember(first.id);
+    await join(FORGET_USER);
+    // Premise: 2 created-events, 1 distinct userId, 1 live member.
+    expect(await createdEventCount()).toBe(2);
+    expect((await liveMembers()).length).toBe(1);
 
-    // Remove + re-add of the SAME person: removeMemberWrite only drops the
-    // projection row, so two `tenant-membership.created` events survive for a
-    // tenant that never had a co-member. Counting rows instead of identities
-    // latched such a tenant to multi-user forever, and every tenantScopedOnly
-    // erase hook skipped on the "co-members keep shared data" grounds.
-    const first = await seedTenantMembership(stack.db, {
-      userId: FORGET_USER,
-      tenantId: TENANT,
-      roles: ["Member"],
-    });
-    const deleteResult = await membershipExecutor.delete(
-      { id: first.id },
-      createSystemUser(TENANT),
-      createTenantDb({
-        db: stack.db,
-        tenantId: TENANT,
-        mode: "system",
-        reason: "test inspects rows of the erased tenant from outside its scope",
-      }),
-    );
-    if (!deleteResult.isSuccess) {
-      throw new Error(`test setup: member removal failed: ${deleteResult.error.code}`);
-    }
-    await seedTenantMembership(stack.db, {
-      userId: FORGET_USER,
-      tenantId: TENANT,
-      roles: ["Member"],
-    });
+    const result = await forget("single-user");
 
-    // Pins the premise: 2 created-events, 1 distinct userId, 1 live member.
-    const createdEvents = await asRawClient(stack.db).unsafe(
-      `SELECT payload->>'userId' AS user_id FROM kumiko_events
-        WHERE aggregate_type = 'tenant-membership' AND type = $1 AND payload->>'tenantId' = $2`,
-      [entityEventName("tenant-membership", "created"), TENANT],
-    );
-    expect(createdEvents.length).toBe(2);
-    const liveMemberships = await selectMany(stack.db, tenantMembershipsTable, {
-      tenantId: TENANT,
-    });
-    expect(liveMemberships.length).toBe(1);
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: nowInstant(),
-      tenantModel: "single-user",
-    });
-
-    expect(result.errors).toHaveLength(0);
     expect(result.processedUserIds).toContain(FORGET_USER);
     expect(await rowCount()).toBe(0);
   });
 
   test("single-user, sole member, but a created-event with unreadable userId → rows preserved", async () => {
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c8");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
-    await seedTenantMembership(stack.db, {
-      userId: FORGET_USER,
-      tenantId: TENANT,
-      roles: ["Member"],
-    });
-
-    // A created-event whose userId payload cannot be read may name a second
-    // member — the fail-safe branch must survive the fix.
+    await seedRowAndForgetUser("dddddddd-dddd-4ddd-8ddd-0000000000c8");
+    await join(FORGET_USER);
+    // A created-event without a readable userId may name a second member (fail-safe branch).
     await append(stack.db, {
       tenantId: TENANT,
       aggregateId: "eeeeeeee-eeee-4eee-8eee-0000000000c8",
@@ -424,43 +302,23 @@ describe("forget pipeline honours the effective tenant model", () => {
       payload: { tenantId: TENANT },
       metadata: { userId: "system" },
     });
+    expect(await createdEventCount()).toBe(2);
+    // Without exactly one live member the live gate would answer multi-user before the history
+    // latch runs, and this test would prove nothing.
+    expect((await liveMembers()).length).toBe(1);
 
-    const createdEvents = await asRawClient(stack.db).unsafe(
-      `SELECT payload->>'userId' AS user_id FROM kumiko_events
-        WHERE aggregate_type = 'tenant-membership' AND type = $1 AND payload->>'tenantId' = $2`,
-      [entityEventName("tenant-membership", "created"), TENANT],
-    );
-    expect(createdEvents.length).toBe(2);
+    const result = await forget("single-user");
 
-    // Without exactly one live member the live gate would answer multi-user
-    // before the history latch runs, and this test would prove nothing.
-    const liveMemberships = await selectMany(stack.db, tenantMembershipsTable, {
-      tenantId: TENANT,
-    });
-    expect(liveMemberships.length).toBe(1);
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: nowInstant(),
-      tenantModel: "single-user",
-    });
-
-    expect(result.errors).toHaveLength(0);
     expect(result.processedUserIds).toContain(FORGET_USER);
     expect(await rowCount()).toBe(1);
   });
 });
 
+// The tests above pass tenantModel literally; only this one runs the job's own glue
+// (resolveAppTenantModel → runForgetCleanup), where a key mismatch would otherwise stay green.
 describe("run-forget-cleanup job — real glue-code, not a hand-set tenantModel", () => {
   test("the registered job resolves tenantModel via resolveAppTenantModel and actually erases", async () => {
-    // Every test above passes tenantModel as a literal string straight into
-    // runForgetCleanup — none exercise the job's OWN glue (feature.ts:
-    // resolveAppTenantModel(...) → runForgetCleanup({..., tenantModel})). A
-    // key-mismatch, forgotten argument, or wrong db-handle at either call site
-    // would pass every test above and still be broken in production.
-    await seedScopedRow("dddddddd-dddd-4ddd-8ddd-0000000000c4");
-    await seed(stack.db).seedForgetUser(FORGET_USER);
+    await seedRowAndForgetUser("dddddddd-dddd-4ddd-8ddd-0000000000c4");
     await seed(stack.db).seedMembership(FORGET_USER, TENANT);
 
     const job = stack.registry.getJob(UserDataRightsJobs.runForgetCleanup);

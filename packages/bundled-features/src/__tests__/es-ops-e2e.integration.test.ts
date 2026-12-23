@@ -86,221 +86,129 @@ beforeEach(async () => {
   );
 });
 
-function makeTempSeedsDir(files: readonly { name: string; content: string }[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "es-ops-e2e-"));
-  for (const f of files) writeFileSync(join(dir, f.name), f.content);
-  return dir;
+const asDemoAdmin = { ...systemAdmin, tenantId: demoTenantId };
+
+// Tenant and membership go through the handlers, so the events live in the demo tenant stream.
+async function createDemoTenantWithAdmin(): Promise<void> {
+  const tenantRes = await dispatcher.write(
+    TenantHandlers.create,
+    { id: demoTenantId, key: "demo", name: "Demo Tenant" },
+    asDemoAdmin,
+  );
+  expect(tenantRes.isSuccess).toBe(true);
+  const addRes = await dispatcher.write(
+    TenantHandlers.addMember,
+    { userId: adminUserId, tenantId: demoTenantId, roles: ["Admin"] },
+    asDemoAdmin,
+  );
+  expect(addRes.isSuccess).toBe(true);
 }
 
+async function runSeed(id: string, description: string, runBody: string) {
+  const dir = mkdtempSync(join(tmpdir(), "es-ops-e2e-"));
+  const content = `export default {
+    description: "${description}",
+    run: async (ctx) => {${runBody}},
+  };`;
+  writeFileSync(join(dir, `${id}.ts`), content);
+  try {
+    return await runPendingSeedMigrations({
+      db: testDb.db,
+      seedsDir: dir,
+      appliedBy: "boot",
+      registry,
+      createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
+      logger: () => {},
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The third systemWriteAs argument is the tenantIdOverride: with the SYSTEM_TENANT default the
+// write hits version_conflict.
+const promoteToTenantAdmin = (loadMemberships: string) => `
+  const memberships = await ${loadMemberships};
+  for (const m of memberships) {
+    if (m.roles.includes("TenantAdmin")) continue;
+    await ctx.systemWriteAs(
+      "tenant:write:update-member-roles",
+      { userId: "${adminUserId}", tenantId: m.tenantId, roles: [...m.roles, "TenantAdmin"] },
+      m.tenantId,
+    );
+  }
+`;
+
 describe("es-ops E2E against real stack", () => {
-  test("seed-migration can call updateMemberRoles on an aggregate in Demo-Tenant (tenantIdOverride)", async () => {
-    // Setup-Stage: tenant + membership ES-konform via Handler erstellen.
-    // event lebt im demoTenant-stream.
-    const tenantRes = await dispatcher.write(
-      TenantHandlers.create,
-      { id: demoTenantId, key: "demo", name: "Demo Tenant" },
-      { ...systemAdmin, tenantId: demoTenantId },
+  test("seed-migration can call updateMemberRoles on a Demo-Tenant aggregate", async () => {
+    await createDemoTenantWithAdmin();
+
+    const result = await runSeed(
+      "2026-05-21-add-tenant-admin",
+      "ergänze TenantAdmin auf admin-membership im demo-tenant",
+      promoteToTenantAdmin(`ctx.findMembershipsOfUser("${adminUserId}")`),
     );
-    expect(tenantRes.isSuccess).toBe(true);
+    expect(result.appliedIds).toEqual(["2026-05-21-add-tenant-admin"]);
 
-    const addRes = await dispatcher.write(
-      TenantHandlers.addMember,
-      { userId: adminUserId, tenantId: demoTenantId, roles: ["Admin"] },
-      { ...systemAdmin, tenantId: demoTenantId },
-    );
-    expect(addRes.isSuccess).toBe(true);
+    const markers = await selectMany(testDb.db, esOperationsTable);
+    expect(markers).toHaveLength(1);
+    expect(markers[0]?.["id"]).toBe("2026-05-21-add-tenant-admin");
 
-    // Plan: the seed migrates the role. KEY: tenantIdOverride = demoTenantId,
-    // otherwise the SYSTEM_TENANT_ID default is used and the write causes
-    // version_conflict.
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-21-add-tenant-admin.ts",
-        content: `
-          export default {
-            description: "ergänze TenantAdmin auf admin-membership im demo-tenant",
-            run: async (ctx) => {
-              const memberships = await ctx.findMembershipsOfUser("${adminUserId}");
-              for (const m of memberships) {
-                if (m.roles.includes("TenantAdmin")) continue;
-                await ctx.systemWriteAs(
-                  "tenant:write:update-member-roles",
-                  { userId: "${adminUserId}", tenantId: m.tenantId, roles: [...m.roles, "TenantAdmin"] },
-                  m.tenantId,  // ← tenantIdOverride (Phase 1.5 API)
-                );
-              }
-            },
-          };
-        `,
-      },
-    ]);
+    const events = (await asRawClient(testDb.db).unsafe(
+      `SELECT type, tenant_id::text AS tenant_id FROM kumiko_events ORDER BY id`,
+    )) as unknown as readonly { type: string; tenant_id: string }[];
+    const updateEvents = events.filter((e) => e.type === "tenant-membership.updated");
+    expect(updateEvents).toHaveLength(1);
+    expect(updateEvents[0]?.tenant_id).toBe(demoTenantId);
 
-    try {
-      const result = await runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: () => {},
-      });
-      expect(result.appliedIds).toEqual(["2026-05-21-add-tenant-admin"]);
-
-      // Verify (a) marker
-      const markers = await selectMany(testDb.db, esOperationsTable);
-      expect(markers).toHaveLength(1);
-      expect(markers[0]?.["id"]).toBe("2026-05-21-add-tenant-admin");
-
-      // Verify (b): event in the store with tenant-membership.updated
-      const events = (await asRawClient(testDb.db).unsafe(
-        `SELECT type, tenant_id::text AS tenant_id FROM kumiko_events ORDER BY id`,
-      )) as unknown as readonly { type: string; tenant_id: string }[];
-      const updateEvents = events.filter((e) => e.type === "tenant-membership.updated");
-      expect(updateEvents).toHaveLength(1);
-      expect(updateEvents[0]?.tenant_id).toBe(demoTenantId);
-
-      // Verify (c) read-model aktualisiert
-      const memberships = (await asRawClient(testDb.db).unsafe(
-        `SELECT roles FROM read_tenant_memberships WHERE user_id = $1`,
-        [adminUserId],
-      )) as unknown as readonly { roles: string }[];
-      expect(JSON.parse(memberships[0]?.roles ?? "[]")).toEqual(["Admin", "TenantAdmin"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("seed-migration with handler-QN-typo fails in dry-run (before write)", async () => {
-    // The seed dry-run validator must catch the camelCase typo
-    // BEFORE the dispatcher attempts the write.
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-21-bad-qn.ts",
-        content: `
-          export default {
-            description: "uses camelCase typo for handler-QN",
-            run: async (ctx) => {
-              await ctx.systemWriteAs(
-                "tenant:write:updateMemberRoles", // ← camelCase typo
-                { userId: "x", tenantId: "y", roles: ["z"] },
-                "y",
-              );
-            },
-          };
-        `,
-      },
-    ]);
-    try {
-      await expect(
-        runPendingSeedMigrations({
-          db: testDb.db,
-          seedsDir: dir,
-          appliedBy: "boot",
-          registry, // ← dry-run catches the typo and throws a clear message
-          createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-          logger: () => {},
-        }),
-      ).rejects.toThrow(
-        // The dry-run validator throws with the specific
-        // phrase "dry-run found ... unknown handler-QN" and the QN in the body.
-        /dry-run found.*unknown handler-QN/,
-      );
-
-      const markers = await selectMany(testDb.db, esOperationsTable);
-      expect(markers).toHaveLength(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const memberships = (await asRawClient(testDb.db).unsafe(
+      `SELECT roles FROM read_tenant_memberships WHERE user_id = $1`,
+      [adminUserId],
+    )) as unknown as readonly { roles: string }[];
+    expect(JSON.parse(memberships[0]?.roles ?? "[]")).toEqual(["Admin", "TenantAdmin"]);
   });
 
   test("seed-migration reads through systemQueryAs and acts on the result", async () => {
-    const tenantRes = await dispatcher.write(
-      TenantHandlers.create,
-      { id: demoTenantId, key: "demo", name: "Demo Tenant" },
-      { ...systemAdmin, tenantId: demoTenantId },
+    await createDemoTenantWithAdmin();
+
+    const result = await runSeed(
+      "2026-05-22-add-tenant-admin-via-query",
+      "ergänze TenantAdmin über systemQueryAs",
+      promoteToTenantAdmin(
+        `ctx.systemQueryAs("tenant:query:memberships", { userId: "${adminUserId}" })`,
+      ),
     );
-    expect(tenantRes.isSuccess).toBe(true);
+    expect(result.appliedIds).toEqual(["2026-05-22-add-tenant-admin-via-query"]);
 
-    const addRes = await dispatcher.write(
-      TenantHandlers.addMember,
-      { userId: adminUserId, tenantId: demoTenantId, roles: ["Admin"] },
-      { ...systemAdmin, tenantId: demoTenantId },
+    const memberships = membershipRowsSchema.parse(
+      await dispatcher.query(TenantQueries.memberships, { userId: adminUserId }, systemAdmin),
     );
-    expect(addRes.isSuccess).toBe(true);
-
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-22-add-tenant-admin-via-query.ts",
-        content: `
-          export default {
-            description: "ergänze TenantAdmin über systemQueryAs",
-            run: async (ctx) => {
-              const memberships = await ctx.systemQueryAs("tenant:query:memberships", { userId: "${adminUserId}" });
-              for (const m of memberships) {
-                if (m.roles.includes("TenantAdmin")) continue;
-                await ctx.systemWriteAs(
-                  "tenant:write:update-member-roles",
-                  { userId: "${adminUserId}", tenantId: m.tenantId, roles: [...m.roles, "TenantAdmin"] },
-                  m.tenantId,
-                );
-              }
-            },
-          };
-        `,
-      },
-    ]);
-
-    try {
-      const result = await runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: () => {},
-      });
-      expect(result.appliedIds).toEqual(["2026-05-22-add-tenant-admin-via-query"]);
-
-      const memberships = membershipRowsSchema.parse(
-        await dispatcher.query(TenantQueries.memberships, { userId: adminUserId }, systemAdmin),
-      );
-      const demoMembership = memberships.find((m) => m.tenantId === demoTenantId);
-      expect(demoMembership?.roles).toEqual(["Admin", "TenantAdmin"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const demoMembership = memberships.find((m) => m.tenantId === demoTenantId);
+    expect(demoMembership?.roles).toEqual(["Admin", "TenantAdmin"]);
   });
 
-  test("seed-migration with query-QN-typo fails in dry-run", async () => {
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-22-bad-query-qn.ts",
-        content: `
-          export default {
-            description: "uses a typo for a query handler-QN",
-            run: async (ctx) => {
-              await ctx.systemQueryAs("tenant:query:membershipz", { userId: "x" });
-            },
-          };
-        `,
-      },
-    ]);
-    try {
-      await expect(
-        runPendingSeedMigrations({
-          db: testDb.db,
-          seedsDir: dir,
-          appliedBy: "boot",
-          registry,
-          createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-          logger: () => {},
-        }),
-      ).rejects.toThrow(/dry-run found 1 unknown handler-QN/);
+  // The dry-run validator must reject a mistyped handler-QN before the dispatcher sees it.
+  test.each<[string, string, string, RegExp]>([
+    [
+      "write",
+      "2026-05-21-bad-qn",
+      `await ctx.systemWriteAs(
+        "tenant:write:updateMemberRoles",
+        { userId: "x", tenantId: "y", roles: ["z"] },
+        "y",
+      );`,
+      /dry-run found.*unknown handler-QN/,
+    ],
+    [
+      "query",
+      "2026-05-22-bad-query-qn",
+      `await ctx.systemQueryAs("tenant:query:membershipz", { userId: "x" });`,
+      /dry-run found 1 unknown handler-QN/,
+    ],
+  ])("seed-migration with %s-QN-typo fails in dry-run", async (_kind, id, runBody, message) => {
+    await expect(runSeed(id, "uses a typo for a handler-QN", runBody)).rejects.toThrow(message);
 
-      const markers = await selectMany(testDb.db, esOperationsTable);
-      expect(markers).toHaveLength(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const markers = await selectMany(testDb.db, esOperationsTable);
+    expect(markers).toHaveLength(0);
   });
 });

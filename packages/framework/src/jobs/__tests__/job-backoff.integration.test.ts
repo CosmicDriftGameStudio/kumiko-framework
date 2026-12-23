@@ -12,105 +12,60 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { defineFeature, emitEvent } from "../../engine/index.ts";
+import { defineFeature, emitEvent, type JobDefinition } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
-const exponentialDefaultStarts: number[] = [];
-const exponentialCustomStarts: number[] = [];
-const fixedCustomStarts: number[] = [];
+type Case = {
+  name: string;
+  retries: number;
+  backoff: JobDefinition["backoff"];
+  // One failing attempt, and one expected gap, per entry.
+  minGaps: number[];
+};
 
-function gapsBetween(starts: readonly number[]): number[] {
-  return starts.slice(1).map((start, index) => start - (starts[index] ?? start));
-}
-
-const backoffFixtureFeature = defineFeature("backofffixture", (r) => {
-  const triggerExponentialDefault = r.defineEvent("trigger-exponential-default", z.object({}), {
-    piiFields: "none",
-  });
-  r.writeHandler({
-    name: "trigger-exponential-default",
-    schema: z.object({}),
-    handler: async (_event, ctx) => {
-      await emitEvent(ctx, triggerExponentialDefault, {
-        aggregateId: crypto.randomUUID(),
-        expectedVersion: 0,
-        aggregateType: "trigger-exponential-default-request",
-        payload: {},
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  // AC: retries: 3, backoff: "exponential" — fails once, succeeds on retry 2.
-  // Default base delay is 1000ms, so the single retry gap must be >= 1000ms.
-  r.job({
-    name: "exponential-default",
-    trigger: { on: "backofffixture:event:trigger-exponential-default" },
-    retries: 3,
-    backoff: "exponential",
-    handler: async () => {
-      exponentialDefaultStarts.push(Date.now());
-      if (exponentialDefaultStarts.length === 1) throw new Error("fails on attempt 1");
-    },
-  });
-
-  const triggerExponentialCustom = r.defineEvent("trigger-exponential-custom", z.object({}), {
-    piiFields: "none",
-  });
-  r.writeHandler({
-    name: "trigger-exponential-custom",
-    schema: z.object({}),
-    handler: async (_event, ctx) => {
-      await emitEvent(ctx, triggerExponentialCustom, {
-        aggregateId: crypto.randomUUID(),
-        expectedVersion: 0,
-        aggregateType: "trigger-exponential-custom-request",
-        payload: {},
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  // Per-job configurable + growing: delayMs 50 → gaps 50, 100, 200ms.
-  r.job({
+const cases: Case[] = [
+  // No delayMs: the default base delay of 1000ms applies.
+  { name: "exponential-default", retries: 3, backoff: "exponential", minGaps: [1000] },
+  {
     name: "exponential-custom",
-    trigger: { on: "backofffixture:event:trigger-exponential-custom" },
     retries: 3,
     backoff: { type: "exponential", delayMs: 50 },
-    handler: async () => {
-      exponentialCustomStarts.push(Date.now());
-      if (exponentialCustomStarts.length < 4)
-        throw new Error(`fails on attempt ${exponentialCustomStarts.length}`);
-    },
-  });
+    minGaps: [50, 100, 200],
+  },
+  { name: "fixed-custom", retries: 1, backoff: { type: "fixed", delayMs: 300 }, minGaps: [300] },
+];
 
-  const triggerFixedCustom = r.defineEvent("trigger-fixed-custom", z.object({}), {
-    piiFields: "none",
-  });
-  r.writeHandler({
-    name: "trigger-fixed-custom",
-    schema: z.object({}),
-    handler: async (_event, ctx) => {
-      await emitEvent(ctx, triggerFixedCustom, {
-        aggregateId: crypto.randomUUID(),
-        expectedVersion: 0,
-        aggregateType: "trigger-fixed-custom-request",
-        payload: {},
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  r.job({
-    name: "fixed-custom",
-    trigger: { on: "backofffixture:event:trigger-fixed-custom" },
-    retries: 1,
-    backoff: { type: "fixed", delayMs: 300 },
-    handler: async () => {
-      fixedCustomStarts.push(Date.now());
-      if (fixedCustomStarts.length === 1) throw new Error("fails on attempt 1");
-    },
-  });
+const startsByJob = new Map<string, number[]>(cases.map(({ name }) => [name, []]));
+
+const backoffFixtureFeature = defineFeature("backofffixture", (r) => {
+  for (const { name, retries, backoff, minGaps } of cases) {
+    const trigger = r.defineEvent(`trigger-${name}`, z.object({}), { piiFields: "none" });
+    r.writeHandler({
+      name: `trigger-${name}`,
+      schema: z.object({}),
+      handler: async (_event, ctx) => {
+        await emitEvent(ctx, trigger, {
+          aggregateId: crypto.randomUUID(),
+          expectedVersion: 0,
+          aggregateType: `trigger-${name}-request`,
+          payload: {},
+        });
+        return { isSuccess: true as const, data: {} };
+      },
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    });
+    r.job({
+      name,
+      trigger: { on: `backofffixture:event:trigger-${name}` },
+      retries,
+      backoff,
+      handler: async () => {
+        const starts = startsByJob.get(name) ?? [];
+        starts.push(Date.now());
+        if (starts.length <= minGaps.length) throw new Error(`fails on attempt ${starts.length}`);
+      },
+    });
+  }
 });
 
 const stack = setupTestStackForSuite(() => ({
@@ -119,49 +74,19 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 beforeEach(() => {
-  exponentialDefaultStarts.length = 0;
-  exponentialCustomStarts.length = 0;
-  fixedCustomStarts.length = 0;
+  for (const starts of startsByJob.values()) starts.length = 0;
 });
 
 describe("job backoff waits between retries", () => {
-  test('backoff: "exponential" without delayMs waits the default 1000ms base delay', async () => {
-    await stack.http.writeOk(
-      "backofffixture:write:trigger-exponential-default",
-      {},
-      TestUsers.admin,
-    );
+  test.each(cases)("$name waits at least $minGaps ms", async ({ name, minGaps }) => {
+    await stack.http.writeOk(`backofffixture:write:trigger-${name}`, {}, TestUsers.admin);
 
     await stack.drainJobs();
-    expect(exponentialDefaultStarts).toHaveLength(2);
+    const starts = startsByJob.get(name) ?? [];
+    expect(starts).toHaveLength(minGaps.length + 1);
 
-    const [gap = 0] = gapsBetween(exponentialDefaultStarts);
-    expect(gap).toBeGreaterThanOrEqual(1000);
-  });
-
-  test("object-form backoff.delayMs is configurable per job and grows exponentially", async () => {
-    await stack.http.writeOk(
-      "backofffixture:write:trigger-exponential-custom",
-      {},
-      TestUsers.admin,
-    );
-
-    await stack.drainJobs();
-    expect(exponentialCustomStarts).toHaveLength(4);
-
-    const [gap1 = 0, gap2 = 0, gap3 = 0] = gapsBetween(exponentialCustomStarts);
-    expect(gap1).toBeGreaterThanOrEqual(50);
-    expect(gap2).toBeGreaterThanOrEqual(100);
-    expect(gap3).toBeGreaterThanOrEqual(200);
-  });
-
-  test('backoff: { type: "fixed", delayMs } waits the configured constant delay', async () => {
-    await stack.http.writeOk("backofffixture:write:trigger-fixed-custom", {}, TestUsers.admin);
-
-    await stack.drainJobs();
-    expect(fixedCustomStarts).toHaveLength(2);
-
-    const [gap = 0] = gapsBetween(fixedCustomStarts);
-    expect(gap).toBeGreaterThanOrEqual(300);
+    for (const [index, minGap] of minGaps.entries()) {
+      expect((starts[index + 1] ?? 0) - (starts[index] ?? 0)).toBeGreaterThanOrEqual(minGap);
+    }
   });
 });

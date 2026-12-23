@@ -12,6 +12,40 @@ const stack = setupTestStackForSuite(() => ({
   features: [createConfigFeature(), createTenantFeature(), createDeliveryFeature()],
 }));
 
+type LogRow = {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly type: string;
+  readonly status: string;
+  readonly error: string | null;
+};
+
+type TestUser = ReturnType<typeof createTestUser>;
+
+function queryLog(user: TestUser, payload: Record<string, unknown> = {}) {
+  return stack.http.queryOk<{ rows: readonly LogRow[]; nextCursor: string | null }>(
+    DeliveryQueries.log,
+    payload,
+    user,
+  );
+}
+
+function attempt(tenantId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: crypto.randomUUID(),
+    tenantId,
+    notificationType: "welcome",
+    channel: "email",
+    recipientAddress: null,
+    status: "sent",
+    ...overrides,
+  };
+}
+
+async function seedAttempts(rows: ReturnType<typeof attempt>[]) {
+  await seedRows(stack.db, deliveryAttemptsTable, rows);
+}
+
 describe("delivery access matrix", () => {
   test("delivery log handler and screen share access.admin", () => {
     const registry = createRegistry([
@@ -31,23 +65,11 @@ describe("delivery access matrix", () => {
 });
 
 describe("delivery log HTTP access", () => {
-  test("TenantAdmin can query delivery log", async () => {
-    const user = createTestUser({ id: 11, roles: ["TenantAdmin"] });
-    const res = await stack.http.queryOk<{ rows: readonly unknown[] }>(
-      DeliveryQueries.log,
-      {},
-      user,
-    );
-    expect(Array.isArray(res.rows)).toBe(true);
-  });
-
-  test("historic Admin can query delivery log", async () => {
-    const user = createTestUser({ id: 12, roles: ["Admin"] });
-    const res = await stack.http.queryOk<{ rows: readonly unknown[] }>(
-      DeliveryQueries.log,
-      {},
-      user,
-    );
+  test.each([
+    ["TenantAdmin", 11, "TenantAdmin"],
+    ["historic Admin", 12, "Admin"],
+  ])("%s can query delivery log", async (_, id, role) => {
+    const res = await queryLog(createTestUser({ id, roles: [role] }));
     expect(Array.isArray(res.rows)).toBe(true);
   });
 
@@ -63,31 +85,10 @@ describe("delivery log tenant isolation", () => {
   test("TenantAdmin only sees their own tenant's delivery attempts", async () => {
     const tenantA = testTenantId(1); // createTestUser default tenant
     const tenantB = testTenantId(2);
-    await seedRows(stack.db, deliveryAttemptsTable, [
-      {
-        id: crypto.randomUUID(),
-        tenantId: tenantA,
-        notificationType: "welcome",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-      {
-        id: crypto.randomUUID(),
-        tenantId: tenantB,
-        notificationType: "welcome",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-    ]);
+    await seedAttempts([attempt(tenantA), attempt(tenantB)]);
 
     const adminA = createTestUser({ id: 21, roles: ["TenantAdmin"], tenantId: tenantA });
-    const res = await stack.http.queryOk<{ rows: readonly { tenantId: string }[] }>(
-      DeliveryQueries.log,
-      {},
-      adminA,
-    );
+    const res = await queryLog(adminA);
 
     expect(res.rows.length).toBeGreaterThan(0);
     expect(res.rows.every((r) => r.tenantId === tenantA)).toBe(true);
@@ -104,76 +105,36 @@ describe("delivery log SystemAdmin cross-tenant scope", () => {
   test("SystemAdmin sees waitlist confirmation under SYSTEM_TENANT_ID and other tenants, with tenantId on each row", async () => {
     const demoTenant = testTenantId(51);
     const otherTenant = testTenantId(52);
-    const systemConfirmationId = crypto.randomUUID();
-    const demoActivationId = crypto.randomUUID();
-    const otherTenantId = crypto.randomUUID();
-    const failedConfirmationId = crypto.randomUUID();
-
-    await seedRows(stack.db, deliveryAttemptsTable, [
-      {
-        id: systemConfirmationId,
-        tenantId: SYSTEM_TENANT_ID,
-        notificationType: WAITLIST_CONFIRMATION,
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-      {
-        id: failedConfirmationId,
-        tenantId: SYSTEM_TENANT_ID,
-        notificationType: WAITLIST_CONFIRMATION,
-        channel: "email",
-        recipientAddress: null,
-        status: "failed",
-        error: "smtp down",
-      },
-      {
-        id: demoActivationId,
-        tenantId: demoTenant,
-        notificationType: "auth-email-password:signup-activation",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-      {
-        id: otherTenantId,
-        tenantId: otherTenant,
-        notificationType: "welcome",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-    ]);
+    const confirmation = attempt(SYSTEM_TENANT_ID, { notificationType: WAITLIST_CONFIRMATION });
+    const failedConfirmation = attempt(SYSTEM_TENANT_ID, {
+      notificationType: WAITLIST_CONFIRMATION,
+      status: "failed",
+      error: "smtp down",
+    });
+    const demoActivation = attempt(demoTenant, {
+      notificationType: "auth-email-password:signup-activation",
+    });
+    const foreign = attempt(otherTenant);
+    await seedAttempts([confirmation, failedConfirmation, demoActivation, foreign]);
 
     // Session on demo tenant — mirrors SystemAdmin browsing a tenant panel.
-    const systemAdmin = createTestUser({
-      id: 51,
-      roles: ["SystemAdmin"],
-      tenantId: demoTenant,
-    });
-    const res = await stack.http.queryOk<{
-      rows: readonly {
-        id: string;
-        tenantId: string;
-        type: string;
-        status: string;
-        error: string | null;
-      }[];
-    }>(DeliveryQueries.log, { limit: 100 }, systemAdmin);
+    const systemAdmin = createTestUser({ id: 51, roles: ["SystemAdmin"], tenantId: demoTenant });
+    const res = await queryLog(systemAdmin, { limit: 100 });
 
     const byId = new Map(res.rows.map((r) => [r.id, r]));
-    expect(byId.get(systemConfirmationId)?.tenantId).toBe(SYSTEM_TENANT_ID);
-    expect(byId.get(systemConfirmationId)?.type).toBe(WAITLIST_CONFIRMATION);
-    expect(byId.get(demoActivationId)?.tenantId).toBe(demoTenant);
-    expect(byId.get(otherTenantId)?.tenantId).toBe(otherTenant);
-
-    const failed = byId.get(failedConfirmationId);
-    expect(failed?.tenantId).toBe(SYSTEM_TENANT_ID);
-    expect(failed?.type).toBe(WAITLIST_CONFIRMATION);
+    expect(byId.get(confirmation.id)).toMatchObject({
+      tenantId: SYSTEM_TENANT_ID,
+      type: WAITLIST_CONFIRMATION,
+    });
+    expect(byId.get(demoActivation.id)?.tenantId).toBe(demoTenant);
+    expect(byId.get(foreign.id)?.tenantId).toBe(otherTenant);
     // Failure path: confirmation delivery errors must surface in the log so
     // SystemAdmin can diagnose SMTP/channel outages (status=failed).
-    expect(failed?.status).toBe("failed");
-
+    expect(byId.get(failedConfirmation.id)).toMatchObject({
+      tenantId: SYSTEM_TENANT_ID,
+      type: WAITLIST_CONFIRMATION,
+      status: "failed",
+    });
     expect(res.rows.every((r) => typeof r.tenantId === "string" && r.tenantId.length > 0)).toBe(
       true,
     );
@@ -181,38 +142,26 @@ describe("delivery log SystemAdmin cross-tenant scope", () => {
 
   test("SystemAdmin cursor-paginates the unfiltered cross-tenant result set, seeing every row exactly once", async () => {
     const pagingTenant = testTenantId(53);
-    const seededRows = Array.from({ length: 7 }, (_, i) => ({
-      id: crypto.randomUUID(),
-      tenantId: i % 2 === 0 ? SYSTEM_TENANT_ID : pagingTenant,
-      // unique per row so we can sort on it — the default sort (createdAt)
-      // ties across rows inserted in the same insertMany statement, and the
-      // cursor WHERE only excludes strictly-equal sort values (see
-      // log.query.ts), so equal timestamps would silently drop rows.
-      notificationType: `paging-test:${i}`,
-      channel: "email",
-      recipientAddress: null,
-      status: "sent",
-    }));
-    await seedRows(stack.db, deliveryAttemptsTable, seededRows);
-
-    const systemAdmin = createTestUser({
-      id: 52,
-      roles: ["SystemAdmin"],
-      tenantId: pagingTenant,
-    });
+    // Unique type per row to sort on: createdAt ties within one insert, and the cursor
+    // WHERE excludes equal sort values (see log.query.ts), silently dropping rows.
+    const seededRows = Array.from({ length: 7 }, (_, i) =>
+      attempt(i % 2 === 0 ? SYSTEM_TENANT_ID : pagingTenant, {
+        notificationType: `paging-test:${i}`,
+      }),
+    );
+    await seedAttempts(seededRows);
+    const systemAdmin = createTestUser({ id: 52, roles: ["SystemAdmin"], tenantId: pagingTenant });
 
     const seenCounts = new Map<string, number>();
     let cursor: string | undefined;
     let pageCount = 0;
     do {
-      const page = await stack.http.queryOk<{
-        rows: readonly { id: string }[];
-        nextCursor: string | null;
-      }>(
-        DeliveryQueries.log,
-        { limit: 3, sort: "type", sortDirection: "asc", cursor },
-        systemAdmin,
-      );
+      const page = await queryLog(systemAdmin, {
+        limit: 3,
+        sort: "type",
+        sortDirection: "asc",
+        cursor,
+      });
       for (const row of page.rows) {
         seenCounts.set(row.id, (seenCounts.get(row.id) ?? 0) + 1);
       }
@@ -230,86 +179,36 @@ describe("delivery log SystemAdmin cross-tenant scope", () => {
 
   test("SystemAdmin with no demo-tenant session (session tenantId is SYSTEM_TENANT_ID itself) still sees cross-tenant rows", async () => {
     const otherTenant = testTenantId(54);
-    const systemScopedId = crypto.randomUUID();
-    const otherTenantRowId = crypto.randomUUID();
+    const systemScoped = attempt(SYSTEM_TENANT_ID, {
+      notificationType: "no-session-tenant-test:system",
+    });
+    const foreign = attempt(otherTenant, { notificationType: "no-session-tenant-test:other" });
+    await seedAttempts([systemScoped, foreign]);
 
-    await seedRows(stack.db, deliveryAttemptsTable, [
-      {
-        id: systemScopedId,
-        tenantId: SYSTEM_TENANT_ID,
-        notificationType: "no-session-tenant-test:system",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-      {
-        id: otherTenantRowId,
-        tenantId: otherTenant,
-        notificationType: "no-session-tenant-test:other",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-    ]);
-
-    // Mirrors a platform-level caller (e.g. an API key) that has no demo
-    // tenant on its session at all, as opposed to the other SystemAdmin
-    // tests above which browse from a demo tenant panel.
+    // A platform-level caller (e.g. an API key) has no demo tenant on its session at all.
     const systemAdmin = createTestUser({
       id: 53,
       roles: ["SystemAdmin"],
       tenantId: SYSTEM_TENANT_ID,
     });
-
-    const res = await stack.http.queryOk<{
-      rows: readonly { id: string; tenantId: string }[];
-    }>(DeliveryQueries.log, { limit: 100 }, systemAdmin);
+    const res = await queryLog(systemAdmin, { limit: 100 });
 
     const byId = new Map(res.rows.map((r) => [r.id, r]));
-    expect(byId.get(systemScopedId)?.tenantId).toBe(SYSTEM_TENANT_ID);
-    expect(byId.get(otherTenantRowId)?.tenantId).toBe(otherTenant);
+    expect(byId.get(systemScoped.id)?.tenantId).toBe(SYSTEM_TENANT_ID);
+    expect(byId.get(foreign.id)?.tenantId).toBe(otherTenant);
   });
 
   test("TenantAdmin cannot read SYSTEM_TENANT_ID or foreign-tenant delivery attempts", async () => {
     const demoTenant = testTenantId(61);
     const otherTenant = testTenantId(62);
-    await seedRows(stack.db, deliveryAttemptsTable, [
-      {
-        id: crypto.randomUUID(),
-        tenantId: SYSTEM_TENANT_ID,
-        notificationType: WAITLIST_CONFIRMATION,
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-      {
-        id: crypto.randomUUID(),
-        tenantId: otherTenant,
-        notificationType: "welcome",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
-      {
-        id: crypto.randomUUID(),
-        tenantId: demoTenant,
-        notificationType: "welcome",
-        channel: "email",
-        recipientAddress: null,
-        status: "sent",
-      },
+    await seedAttempts([
+      attempt(SYSTEM_TENANT_ID, { notificationType: WAITLIST_CONFIRMATION }),
+      attempt(otherTenant),
+      attempt(demoTenant),
     ]);
 
-    const tenantAdmin = createTestUser({
-      id: 61,
-      roles: ["TenantAdmin"],
-      tenantId: demoTenant,
-    });
-    const res = await stack.http.queryOk<{ rows: readonly { tenantId: string }[] }>(
-      DeliveryQueries.log,
-      {},
-      tenantAdmin,
-    );
+    const tenantAdmin = createTestUser({ id: 61, roles: ["TenantAdmin"], tenantId: demoTenant });
+    const res = await queryLog(tenantAdmin);
 
     expect(res.rows.length).toBeGreaterThan(0);
     expect(res.rows.every((r) => r.tenantId === demoTenant)).toBe(true);
@@ -331,38 +230,35 @@ describe("delivery preferences tenant isolation", () => {
   // filter by tenantId too — otherwise setting a preference in tenant A
   // leaks into (or gets read from) tenant B for the same userId.
   test("user only sees their own tenant's preference for a shared userId", async () => {
-    const tenantA = testTenantId(31);
-    const tenantB = testTenantId(32);
-    const sharedUser = 41;
-    const userInTenantA = createTestUser({ id: sharedUser, roles: ["User"], tenantId: tenantA });
-    const userInTenantB = createTestUser({ id: sharedUser, roles: ["User"], tenantId: tenantB });
+    const sharedMember = (tenant: number) =>
+      createTestUser({ id: 41, roles: ["User"], tenantId: testTenantId(tenant) });
+    const userInTenantA = sharedMember(31);
+    const userInTenantB = sharedMember(32);
     expect(userInTenantA.id).toBe(userInTenantB.id);
 
-    await stack.http.writeOk(
-      DeliveryHandlers.setPreference,
-      { notificationType: "welcome", channel: "email", enabled: false },
-      userInTenantA,
-    );
-    await stack.http.writeOk(
-      DeliveryHandlers.setPreference,
-      { notificationType: "welcome", channel: "push", enabled: false },
-      userInTenantB,
-    );
+    const optOut = (channel: string, user: TestUser) =>
+      stack.http.writeOk(
+        DeliveryHandlers.setPreference,
+        { notificationType: "welcome", channel, enabled: false },
+        user,
+      );
+    await optOut("email", userInTenantA);
+    await optOut("push", userInTenantB);
 
-    const resA = await stack.http.queryOk<{ rows: readonly { channel: string }[] }>(
-      DeliveryQueries.preferences,
-      {},
-      userInTenantA,
-    );
-    expect(resA.rows.length).toBeGreaterThan(0);
-    expect(resA.rows.every((r) => r.channel === "email")).toBe(true);
+    const channelsFor = async (user: TestUser) =>
+      (
+        await stack.http.queryOk<{ rows: readonly { channel: string }[] }>(
+          DeliveryQueries.preferences,
+          {},
+          user,
+        )
+      ).rows.map((r) => r.channel);
+    const channelsA = await channelsFor(userInTenantA);
+    expect(channelsA.length).toBeGreaterThan(0);
+    expect(channelsA.every((c) => c === "email")).toBe(true);
 
-    const resB = await stack.http.queryOk<{ rows: readonly { channel: string }[] }>(
-      DeliveryQueries.preferences,
-      {},
-      userInTenantB,
-    );
-    expect(resB.rows.length).toBeGreaterThan(0);
-    expect(resB.rows.every((r) => r.channel === "push")).toBe(true);
+    const channelsB = await channelsFor(userInTenantB);
+    expect(channelsB.length).toBeGreaterThan(0);
+    expect(channelsB.every((c) => c === "push")).toBe(true);
   });
 });

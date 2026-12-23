@@ -13,7 +13,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import type { TenantDb } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -262,24 +262,85 @@ async function createSubscription(
   );
 }
 
+const BILLING_PLANS = "billing-foundation:query:billing-plans";
+const CREATE_CHECKOUT = "billing-foundation:write:create-checkout-session";
+
+type PlansResult = {
+  enabled: boolean;
+  currentTier: { tier: string; benefits: Array<{ labelKey: string }> };
+  canPurchase: boolean;
+  subscription: unknown;
+  contact?: unknown;
+  priceNoteKey?: string;
+  plans: Array<{
+    tier: string;
+    action: string;
+    isCurrent: boolean;
+    price: { unitAmount: number } | null;
+  }>;
+};
+
+function billingPlans(user: SessionUser, on: TestStack = stack): Promise<PlansResult> {
+  return on.http.queryOk<PlansResult>(BILLING_PLANS, {}, user);
+}
+
+function planOf(result: PlansResult, tier: PlanTier) {
+  return result.plans.find((p) => p.tier === tier);
+}
+
+function expectAllUnavailable(result: PlansResult) {
+  for (const plan of result.plans) expect(plan.action).toBe("unavailable");
+}
+
+function startCheckout(user: SessionUser, on: TestStack = stack, tier = "pro") {
+  return on.http.writeOk<{ url: string }>(
+    SubscriptionFoundationHandlers.startPlanCheckout,
+    { tier },
+    user,
+  );
+}
+
+function startCheckoutErr(user: SessionUser, on: TestStack = stack, tier = "pro") {
+  return on.http.writeErr(SubscriptionFoundationHandlers.startPlanCheckout, { tier }, user);
+}
+
+function switchPlanErr(user: SessionUser, tier = "pro") {
+  return stack.http.writeErr(SubscriptionFoundationHandlers.switchPlan, { tier }, user);
+}
+
+function checkoutPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    providerName: "mock-plan-provider",
+    priceId: "price_pro",
+    successUrl: "https://app.example.com/success",
+    cancelUrl: "https://app.example.com/cancel",
+    ...overrides,
+  };
+}
+
+function createCheckoutErr(user: SessionUser, overrides: Record<string, unknown> = {}) {
+  return stack.http.writeErr(CREATE_CHECKOUT, checkoutPayload(overrides), user);
+}
+
+type SubscriptionOverrides = Parameters<typeof createSubscription>[1];
+
+async function subscribedAdmin(
+  tenantNumber: number,
+  overrides: SubscriptionOverrides = {},
+  on: TestStack = stack,
+) {
+  const admin = adminFor(tenantNumber);
+  await createSubscription(admin.tenantId, { tier: "starter", ...overrides }, on);
+  return admin;
+}
+
 // =============================================================================
 // 1. No subscription — enabled, priced, checkout for both, canPurchase true.
 // =============================================================================
 
 describe("billing-plans query — no subscription", () => {
   test("both plans priced with checkout action, currentTier free", async () => {
-    const admin = adminFor(7001);
-    const result = (await stack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as {
-      enabled: boolean;
-      currentTier: { tier: string; benefits: Array<{ labelKey: string }> };
-      canPurchase: boolean;
-      subscription: unknown;
-      plans: Array<{ tier: string; action: string; price: { unitAmount: number } | null }>;
-    };
+    const result = await billingPlans(adminFor(7001));
 
     expect(result.enabled).toBe(true);
     expect(result.currentTier.tier).toBe("free");
@@ -291,12 +352,10 @@ describe("billing-plans query — no subscription", () => {
     expect("contact" in result).toBe(false);
     expect("priceNoteKey" in result).toBe(false);
     expect(result.plans).toHaveLength(2);
-    const starter = result.plans.find((p) => p.tier === "starter");
-    const pro = result.plans.find((p) => p.tier === "pro");
-    expect(starter?.action).toBe("checkout");
-    expect(starter?.price?.unitAmount).toBe(900);
-    expect(pro?.action).toBe("checkout");
-    expect(pro?.price?.unitAmount).toBe(1900);
+    expect(planOf(result, "starter")?.action).toBe("checkout");
+    expect(planOf(result, "starter")?.price?.unitAmount).toBe(900);
+    expect(planOf(result, "pro")?.action).toBe("checkout");
+    expect(planOf(result, "pro")?.price?.unitAmount).toBe(1900);
   });
 });
 
@@ -306,13 +365,8 @@ describe("billing-plans query — no subscription", () => {
 // =============================================================================
 
 describe("start-plan-checkout — no existing subscription", () => {
-  test("pro tier resolves to price_pro (not the inactive legacy price), URLs use baseUrl + paths", async () => {
-    const admin = adminFor(7002);
-    const result = (await stack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    )) as { url: string };
+  test("pro tier resolves to price_pro, not the inactive legacy price; URLs use baseUrl", async () => {
+    const result = await startCheckout(adminFor(7002));
 
     expect(result.url).toBe("https://mock.example/checkout/price_pro");
     expect(checkoutCalls).toHaveLength(1);
@@ -326,14 +380,9 @@ describe("start-plan-checkout — no existing subscription", () => {
 });
 
 describe("start-plan-checkout — consumerProtection off", () => {
-  test("start-plan-checkout without consumerProtection needs no consent and records none", async () => {
-    checkoutCalls.length = 0;
+  test("start-plan-checkout without consumerProtection needs and records no consent", async () => {
     const admin = adminFor(7090);
-    await stack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    );
+    await startCheckout(admin);
     expect(checkoutCalls).toHaveLength(1);
     const events = await loadAggregate(
       stack.db,
@@ -353,24 +402,13 @@ describe("start-plan-checkout — consumerProtection off", () => {
 
 describe("start-plan-checkout / switch-plan — tier outside the catalog", () => {
   test("start-plan-checkout rejects a tier not in catalog.plans", async () => {
-    const admin = adminFor(7003);
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pilot" },
-      admin,
-    );
+    const error = await startCheckoutErr(adminFor(7003), stack, "pilot");
     // Rejected by the zod z.enum(catalog.plans) schema before the handler runs.
     expect(error.httpStatus).toBe(400);
   });
 
   test("switch-plan rejects a tier not in catalog.plans", async () => {
-    const admin = adminFor(7004);
-    await createSubscription(admin.tenantId, { tier: "starter" });
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "free" },
-      admin,
-    );
+    const error = await switchPlanErr(await subscribedAdmin(7004), "free");
     expect(error.httpStatus).toBe(400);
   });
 });
@@ -382,84 +420,39 @@ describe("start-plan-checkout / switch-plan — tier outside the catalog", () =>
 
 describe("active subscription — checkout blocked, switch offered", () => {
   test("query: starter is current, pro is switchable", async () => {
-    const admin = adminFor(7005);
-    await createSubscription(admin.tenantId, { tier: "starter" });
-
-    const result = (await stack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as {
-      plans: Array<{ tier: string; action: string; isCurrent: boolean }>;
-    };
-    const starter = result.plans.find((p) => p.tier === "starter");
-    const pro = result.plans.find((p) => p.tier === "pro");
-    expect(starter?.isCurrent).toBe(true);
-    expect(starter?.action).toBe("current");
-    expect(pro?.action).toBe("switch");
+    const result = await billingPlans(await subscribedAdmin(7005));
+    expect(planOf(result, "starter")?.isCurrent).toBe(true);
+    expect(planOf(result, "starter")?.action).toBe("current");
+    expect(planOf(result, "pro")?.action).toBe("switch");
   });
 
-  test("start-plan-checkout is rejected with a conflict while a non-terminal subscription exists", async () => {
-    const admin = adminFor(7006);
-    await createSubscription(admin.tenantId, { tier: "starter" });
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    );
+  test("start-plan-checkout is a conflict while a non-terminal subscription exists", async () => {
+    const error = await startCheckoutErr(await subscribedAdmin(7006));
     expect(error.httpStatus).toBe(409);
   });
 
   test("create-checkout-session mode:subscription is rejected the same way", async () => {
-    const admin = adminFor(7007);
-    await createSubscription(admin.tenantId, { tier: "starter" });
-    const error = await stack.http.writeErr(
-      "billing-foundation:write:create-checkout-session",
-      {
-        providerName: "mock-plan-provider",
-        priceId: "price_pro",
-        successUrl: "https://app.example.com/s",
-        cancelUrl: "https://app.example.com/c",
-      },
-      admin,
-    );
+    const error = await createCheckoutErr(await subscribedAdmin(7007));
     expect(error.httpStatus).toBe(409);
   });
 
   test("create-checkout-session mode:payment stays allowed on an active subscription", async () => {
-    checkoutCalls.length = 0;
-    const admin = adminFor(7008);
-    await createSubscription(admin.tenantId, { tier: "starter" });
-    const result = (await stack.http.writeOk(
-      "billing-foundation:write:create-checkout-session",
-      {
-        providerName: "mock-plan-provider",
-        priceId: "price_topup_credits",
-        successUrl: "https://app.example.com/s",
-        cancelUrl: "https://app.example.com/c",
-        mode: "payment",
-      },
-      admin,
-    )) as { url: string };
+    const result = await stack.http.writeOk<{ url: string }>(
+      CREATE_CHECKOUT,
+      checkoutPayload({ priceId: "price_topup_credits", mode: "payment" }),
+      await subscribedAdmin(7008),
+    );
     expect(result.url).toBe("https://mock.example/checkout/price_topup_credits");
     // The plugin receives mode:"payment", not silently defaulted
     // to "subscription" or dropped.
     expect(checkoutCalls[0]?.mode).toBe("payment");
   });
 
-  test("create-checkout-session mode:payment rejects a priceId outside the provider's oneOffPriceIds allowlist", async () => {
-    const admin = adminFor(7025);
-    const error = await stack.http.writeErr(
-      "billing-foundation:write:create-checkout-session",
-      {
-        providerName: "mock-plan-provider",
-        priceId: "price_not_on_allowlist",
-        successUrl: "https://app.example.com/s",
-        cancelUrl: "https://app.example.com/c",
-        mode: "payment",
-      },
-      admin,
-    );
+  test("mode:payment rejects a priceId outside the provider's oneOffPriceIds", async () => {
+    const error = await createCheckoutErr(adminFor(7025), {
+      priceId: "price_not_on_allowlist",
+      mode: "payment",
+    });
     expect(error.httpStatus).toBe(422);
     expect(error.i18nKey).toBe("billing-foundation.errors.unknownPrice");
   });
@@ -468,20 +461,12 @@ describe("active subscription — checkout blocked, switch offered", () => {
   // oneOffPriceIds allowlist check, same as mode:"subscription" already did.
   // Without this order, a disabled provider would leak "unknown_price" (a
   // provider-shape detail) instead of the generic "billing disabled" signal.
-  test("create-checkout-session mode:payment with billing disabled fails feature_disabled, not unknown_price", async () => {
+  test("mode:payment with billing disabled fails feature_disabled, not unknown_price", async () => {
     billingEnabled = false;
-    const admin = adminFor(7026);
-    const error = await stack.http.writeErr(
-      "billing-foundation:write:create-checkout-session",
-      {
-        providerName: "mock-plan-provider",
-        priceId: "price_not_on_allowlist",
-        successUrl: "https://app.example.com/s",
-        cancelUrl: "https://app.example.com/c",
-        mode: "payment",
-      },
-      admin,
-    );
+    const error = await createCheckoutErr(adminFor(7026), {
+      priceId: "price_not_on_allowlist",
+      mode: "payment",
+    });
     expect(error.httpStatus).toBe(403);
   });
 });
@@ -492,18 +477,14 @@ describe("active subscription — checkout blocked, switch offered", () => {
 // =============================================================================
 
 describe("switch-plan", () => {
-  test("pro switch passes providerSubscriptionId, targetPriceId, allowedPriceIds, returnUrl", async () => {
-    const admin = adminFor(7009);
-    await createSubscription(admin.tenantId, {
-      tier: "starter",
-      providerSubscriptionId: "sub_switch_7009",
-    });
+  test("pro switch passes subscription id, target price, allowed prices, returnUrl", async () => {
+    const admin = await subscribedAdmin(7009, { providerSubscriptionId: "sub_switch_7009" });
 
-    const result = (await stack.http.writeOk(
+    const result = await stack.http.writeOk<{ url: string }>(
       SubscriptionFoundationHandlers.switchPlan,
       { tier: "pro" },
       admin,
-    )) as { url: string };
+    );
 
     expect(result.url).toBe("https://mock.example/portal/switch/price_pro");
     expect(switchCalls).toHaveLength(1);
@@ -516,64 +497,34 @@ describe("switch-plan", () => {
   });
 
   test("switching to the current tier is a conflict", async () => {
-    const admin = adminFor(7010);
-    await createSubscription(admin.tenantId, { tier: "starter" });
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "starter" },
-      admin,
-    );
+    const error = await switchPlanErr(await subscribedAdmin(7010), "starter");
     expect(error.httpStatus).toBe(409);
   });
 
   test("switching without any subscription is a conflict", async () => {
-    const admin = adminFor(7011);
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await switchPlanErr(adminFor(7011));
     expect(error.httpStatus).toBe(409);
   });
 
-  test("switching a subscription that is scheduled to cancel is a conflict, and the query offers unavailable instead of switch", async () => {
-    const admin = adminFor(7034);
-    await createSubscription(admin.tenantId, {
-      tier: "starter",
+  test("a subscription scheduled to cancel cannot switch and is offered as unavailable", async () => {
+    const admin = await subscribedAdmin(7034, {
       providerSubscriptionId: "sub_switch_7034",
       cancelAtIso: "2026-07-01T00:00:00Z",
     });
 
-    const result = (await stack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as { plans: Array<{ tier: string; action: string }> };
-    expect(result.plans.find((p) => p.tier === "pro")?.action).toBe("unavailable");
+    expect(planOf(await billingPlans(admin), "pro")?.action).toBe("unavailable");
 
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await switchPlanErr(admin);
     expect(error.httpStatus).toBe(409);
     expect(error.i18nKey).toBe("billing-foundation.errors.cancellationScheduled");
     expect(switchCalls).toHaveLength(0);
   });
 
-  test("the provider rejecting the switch because two tiers share one Stripe product surfaces as a 422, not a 500", async () => {
-    const admin = adminFor(7024);
-    await createSubscription(admin.tenantId, {
-      tier: "starter",
-      providerSubscriptionId: "sub_switch_7024",
-    });
+  test("two tiers sharing one Stripe product surface as a 422, not a 500", async () => {
+    const admin = await subscribedAdmin(7024, { providerSubscriptionId: "sub_switch_7024" });
     switchPlanErrorMode = "plan_tiers_share_product";
 
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await switchPlanErr(admin);
     expect(error.httpStatus).toBe(422);
     expect(error.i18nKey).toBe("billing-foundation.errors.planTiersShareProduct");
     expect(error.details).toMatchObject({ reason: "plan_tiers_share_product" });
@@ -586,11 +537,9 @@ describe("switch-plan", () => {
 // =============================================================================
 
 describe("canceled subscription — fresh checkout, old customer-id reused", () => {
-  test("query offers checkout again; start-plan-checkout succeeds and forwards providerCustomerId", async () => {
-    const admin = adminFor(7012);
-    await createSubscription(admin.tenantId, {
+  test("query offers checkout again; start-plan-checkout forwards providerCustomerId", async () => {
+    const admin = await subscribedAdmin(7012, {
       providerEventId: "evt_7012_create",
-      tier: "starter",
       providerCustomerId: "cus_7012_old",
     });
     await createSubscription(admin.tenantId, {
@@ -600,20 +549,9 @@ describe("canceled subscription — fresh checkout, old customer-id reused", () 
       providerCustomerId: "cus_7012_old",
     });
 
-    const result = (await stack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as {
-      plans: Array<{ tier: string; action: string }>;
-    };
-    expect(result.plans.find((p) => p.tier === "starter")?.action).toBe("checkout");
+    expect(planOf(await billingPlans(admin), "starter")?.action).toBe("checkout");
 
-    const checkout = (await stack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    )) as { url: string };
+    const checkout = await startCheckout(admin);
     expect(checkout.url).toBe("https://mock.example/checkout/price_pro");
     expect(checkoutCalls[0]?.providerCustomerId).toBe("cus_7012_old");
   });
@@ -626,42 +564,22 @@ describe("canceled subscription — fresh checkout, old customer-id reused", () 
 describe("isBillingEnabled: false", () => {
   test("query reports disabled with no prices; non-current plans are unavailable", async () => {
     billingEnabled = false;
-    const admin = adminFor(7013);
-    const result = (await stack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as {
-      enabled: boolean;
-      plans: Array<{ tier: string; action: string; price: unknown }>;
-    };
+    const result = await billingPlans(adminFor(7013));
     expect(result.enabled).toBe(false);
-    for (const plan of result.plans) {
-      expect(plan.price).toBeNull();
-      expect(plan.action).toBe("unavailable");
-    }
+    for (const plan of result.plans) expect(plan.price).toBeNull();
+    expectAllUnavailable(result);
   });
 
   test("start-plan-checkout throws feature_disabled", async () => {
     billingEnabled = false;
-    const admin = adminFor(7014);
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await startCheckoutErr(adminFor(7014));
     expect(error.httpStatus).toBe(403);
   });
 
   test("switch-plan throws feature_disabled", async () => {
-    const admin = adminFor(7017);
-    await createSubscription(admin.tenantId, { tier: "starter" });
+    const admin = await subscribedAdmin(7017);
     billingEnabled = false;
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await switchPlanErr(admin);
     expect(error.httpStatus).toBe(403);
   });
 });
@@ -673,17 +591,11 @@ describe("isBillingEnabled: false", () => {
 
 describe("switch-plan — subscription on a different provider than the catalog", () => {
   test("rejected with a conflict instead of calling the wrong provider's plugin", async () => {
-    const admin = adminFor(7018);
-    await createSubscription(admin.tenantId, {
-      tier: "starter",
+    const admin = await subscribedAdmin(7018, {
       providerName: "mock-other-provider",
       providerSubscriptionId: "sub_other_7018",
     });
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.switchPlan,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await switchPlanErr(admin);
     expect(error.httpStatus).toBe(409);
     expect(error.i18nKey).toBe("billing-foundation.errors.providerMismatch");
     expect(switchCalls).toHaveLength(0);
@@ -697,28 +609,14 @@ describe("switch-plan — subscription on a different provider than the catalog"
 describe("retrievePrices throws", () => {
   test("query stays ok with null prices and unavailable actions", async () => {
     retrievePricesMode = "throw";
-    const admin = adminFor(7015);
-    const result = (await stack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as {
-      plans: Array<{ tier: string; action: string; price: unknown }>;
-    };
-    for (const plan of result.plans) {
-      expect(plan.price).toBeNull();
-      expect(plan.action).toBe("unavailable");
-    }
+    const result = await billingPlans(adminFor(7015));
+    for (const plan of result.plans) expect(plan.price).toBeNull();
+    expectAllUnavailable(result);
   });
 
   test("start-plan-checkout rejects with price_unavailable", async () => {
     retrievePricesMode = "throw";
-    const admin = adminFor(7016);
-    const error = await stack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await startCheckoutErr(adminFor(7016));
     expect(error.httpStatus).toBe(422);
   });
 });
@@ -729,53 +627,36 @@ describe("retrievePrices throws", () => {
 // =============================================================================
 
 describe("create-checkout-session — redirect + price hardening", () => {
-  test("a foreign successUrl origin is rejected", async () => {
-    const admin = adminFor(7017);
-    const error = await stack.http.writeErr(
-      "billing-foundation:write:create-checkout-session",
+  test.each<[string, number, Record<string, unknown>, Record<string, unknown>]>([
+    [
+      "a foreign successUrl origin",
+      7017,
+      { successUrl: "https://evil.example/success" },
       {
-        providerName: "mock-plan-provider",
-        priceId: "price_pro",
-        successUrl: "https://evil.example/success",
-        cancelUrl: "https://app.example.com/cancel",
+        httpStatus: 422,
+        i18nKey: "billing-foundation.errors.redirectOriginNotAllowed",
+        details: { reason: "redirect_origin_not_allowed" },
       },
-      admin,
-    );
-    expect(error.httpStatus).toBe(422);
-    expect(error.i18nKey).toBe("billing-foundation.errors.redirectOriginNotAllowed");
-    expect(error.details).toMatchObject({ reason: "redirect_origin_not_allowed" });
-  });
-
-  test("an unknown priceId is rejected", async () => {
-    const admin = adminFor(7018);
-    const error = await stack.http.writeErr(
-      "billing-foundation:write:create-checkout-session",
+    ],
+    [
+      "an unknown priceId",
+      7018,
+      { priceId: "price_does_not_exist" },
       {
-        providerName: "mock-plan-provider",
-        priceId: "price_does_not_exist",
-        successUrl: "https://app.example.com/success",
-        cancelUrl: "https://app.example.com/cancel",
+        httpStatus: 422,
+        i18nKey: "billing-foundation.errors.unknownPrice",
+        details: { reason: "unknown_price" },
       },
-      admin,
-    );
-    expect(error.httpStatus).toBe(422);
-    expect(error.i18nKey).toBe("billing-foundation.errors.unknownPrice");
-    expect(error.details).toMatchObject({ reason: "unknown_price" });
-  });
-
-  test("a priceId mapping to a tier outside catalog.plans is rejected", async () => {
-    const admin = adminFor(7019);
-    const error = await stack.http.writeErr(
-      "billing-foundation:write:create-checkout-session",
-      {
-        providerName: "mock-plan-provider",
-        priceId: "price_pilot",
-        successUrl: "https://app.example.com/success",
-        cancelUrl: "https://app.example.com/cancel",
-      },
-      admin,
-    );
-    expect(error.httpStatus).toBe(422);
+    ],
+    [
+      "a priceId mapping to a tier outside catalog.plans",
+      7019,
+      { priceId: "price_pilot" },
+      { httpStatus: 422 },
+    ],
+  ])("%s is rejected", async (_name, tenantNumber, overrides, expected) => {
+    const error = await createCheckoutErr(adminFor(tenantNumber), overrides);
+    expect(error).toMatchObject(expected);
   });
 });
 
@@ -783,6 +664,14 @@ describe("create-checkout-session — redirect + price hardening", () => {
 // 10. Roles — a view-only role sees the catalog read-only, purchase-actions
 //     are 403 for it.
 // =============================================================================
+
+function memberFor(tenantNumber: number) {
+  return createTestUser({
+    id: tenantNumber,
+    tenantId: testTenantId(tenantNumber),
+    roles: ["Member"],
+  });
+}
 
 describe("roles — view-only access without purchase rights", () => {
   const contactCard = {
@@ -808,34 +697,19 @@ describe("roles — view-only access without purchase rights", () => {
   }));
 
   test("a Member (view-only) sees canPurchase:false and unavailable actions", async () => {
-    const member = createTestUser({ id: 7020, tenantId: testTenantId(7020), roles: ["Member"] });
-    const result = (await roleStack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      member,
-    )) as { canPurchase: boolean; plans: Array<{ action: string }> };
+    const result = await billingPlans(memberFor(7020), roleStack);
     expect(result.canPurchase).toBe(false);
-    for (const plan of result.plans) expect(plan.action).toBe("unavailable");
+    expectAllUnavailable(result);
   });
 
   test("a view-only Member still receives the configured contact card unchanged", async () => {
-    const member = createTestUser({ id: 7022, tenantId: testTenantId(7022), roles: ["Member"] });
-    const result = (await roleStack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      member,
-    )) as { contact?: unknown; priceNoteKey?: string };
+    const result = await billingPlans(memberFor(7022), roleStack);
     expect(result.contact).toEqual(contactCard);
     expect(result.priceNoteKey).toBe("plan.priceNote");
   });
 
   test("a Member is rejected with 403 on start-plan-checkout", async () => {
-    const member = createTestUser({ id: 7021, tenantId: testTenantId(7021), roles: ["Member"] });
-    const error = await roleStack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      member,
-    );
+    const error = await startCheckoutErr(memberFor(7021), roleStack);
     expect(error.httpStatus).toBe(403);
   });
 });
@@ -870,50 +744,26 @@ describe("stale-incomplete subscription — injected clock", () => {
     clock = () => Temporal.Now.instant();
   });
 
-  test("(a) a fresh incomplete subscription still blocks checkout and shows paymentPending", async () => {
-    const admin = adminFor(7022);
-    await createSubscription(
-      admin.tenantId,
-      { tier: "starter", status: SubscriptionStatuses.incomplete },
-      clockStack,
-    );
+  const incomplete = { status: SubscriptionStatuses.incomplete };
 
-    const result = (await clockStack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as { plans: Array<{ tier: string; action: string }> };
-    expect(result.plans.find((p) => p.tier === "starter")?.action).toBe("paymentPending");
+  test("(a) a fresh incomplete subscription still blocks checkout as paymentPending", async () => {
+    const admin = await subscribedAdmin(7022, incomplete, clockStack);
 
-    const error = await clockStack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    );
+    const result = await billingPlans(admin, clockStack);
+    expect(planOf(result, "starter")?.action).toBe("paymentPending");
+
+    const error = await startCheckoutErr(admin, clockStack);
     expect(error.httpStatus).toBe(409);
   });
 
-  test("(b) a stale (>24h) incomplete subscription no longer blocks checkout, and offers a fresh checkout for its own tier", async () => {
-    const admin = adminFor(7023);
-    await createSubscription(
-      admin.tenantId,
-      { tier: "starter", status: SubscriptionStatuses.incomplete },
-      clockStack,
-    );
+  test("(b) a stale (>24h) incomplete subscription allows a fresh checkout again", async () => {
+    const admin = await subscribedAdmin(7023, incomplete, clockStack);
     clock = () => Temporal.Now.instant().add({ hours: 25 });
 
-    const result = (await clockStack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as { plans: Array<{ tier: string; action: string }> };
-    expect(result.plans.find((p) => p.tier === "starter")?.action).toBe("checkout");
+    const result = await billingPlans(admin, clockStack);
+    expect(planOf(result, "starter")?.action).toBe("checkout");
 
-    const checkout = (await clockStack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    )) as { url: string };
+    const checkout = await startCheckout(admin, clockStack);
     expect(checkout.url).toBe("https://mock.example/checkout/price_pro");
   });
 });
@@ -922,27 +772,30 @@ describe("stale-incomplete subscription — injected clock", () => {
 // 12. create-portal-session — returnUrl computation + strict payload
 // =============================================================================
 
+function openPortal(user: SessionUser, on: TestStack = stack) {
+  return on.http.writeOk<{ url: string }>(
+    SubscriptionFoundationHandlers.createPortalSession,
+    {},
+    user,
+  );
+}
+
 describe("create-portal-session — returnUrl computation", () => {
   test("without catalog.returnPath, returnUrl is baseUrl alone", async () => {
-    const admin = adminFor(7027);
-    await createSubscription(admin.tenantId, { tier: "starter" });
+    const admin = await subscribedAdmin(7027);
 
-    const result = (await stack.http.writeOk(
-      SubscriptionFoundationHandlers.createPortalSession,
-      {},
-      admin,
-    )) as { url: string };
+    const result = await openPortal(admin);
     expect(result.url).toBe(`https://mock.example/portal/cus_${admin.tenantId}`);
     expect(portalCalls).toHaveLength(1);
     expect(portalCalls[0]?.returnUrl).toBe("https://app.example.com");
   });
 
-  test("an unknown-key payload (e.g. a client-supplied returnUrl) is rejected — schema is z.object({}).strict()", async () => {
-    const admin = adminFor(7028);
+  // The schema is z.object({}).strict().
+  test("a client-supplied returnUrl is rejected", async () => {
     const error = await stack.http.writeErr(
       SubscriptionFoundationHandlers.createPortalSession,
       { returnUrl: "https://evil.example" },
-      admin,
+      adminFor(7028),
     );
     expect(error.httpStatus).toBe(400);
     expect(error.code).toBe("validation_error");
@@ -961,14 +814,7 @@ describe("create-portal-session — returnUrl computation", () => {
     }));
 
     test("returnUrl is baseUrl + returnPath", async () => {
-      const admin = adminFor(7029);
-      await createSubscription(admin.tenantId, { tier: "starter" }, returnPathStack);
-
-      await returnPathStack.http.writeOk(
-        SubscriptionFoundationHandlers.createPortalSession,
-        {},
-        admin,
-      );
+      await openPortal(await subscribedAdmin(7029, {}, returnPathStack), returnPathStack);
       expect(portalCalls.at(-1)?.returnUrl).toBe("https://app.example.com/billing/portal-return");
     });
   });
@@ -991,28 +837,22 @@ describe("create-portal-session — catalog.purchaseRoles", () => {
     ],
   }));
 
-  test("a user with only the configured purchase-role gets 200", async () => {
-    const tenantId = testTenantId(7030);
+  async function subscribedUser(tenantNumber: number, role: string) {
+    const tenantId = testTenantId(tenantNumber);
     await createSubscription(tenantId, { tier: "starter" }, purchaseRoleStack);
-    const adminRoleUser = createTestUser({ id: 7030, tenantId, roles: ["Admin"] });
+    return createTestUser({ id: tenantNumber, tenantId, roles: [role] });
+  }
 
-    const result = (await purchaseRoleStack.http.writeOk(
-      SubscriptionFoundationHandlers.createPortalSession,
-      {},
-      adminRoleUser,
-    )) as { url: string };
+  test("a user with only the configured purchase-role gets 200", async () => {
+    const result = await openPortal(await subscribedUser(7030, "Admin"), purchaseRoleStack);
     expect(result.url).toBeTruthy();
   });
 
   test("a user without the configured purchase-role gets 403", async () => {
-    const tenantId = testTenantId(7031);
-    await createSubscription(tenantId, { tier: "starter" }, purchaseRoleStack);
-    const nonPurchaser = createTestUser({ id: 7031, tenantId, roles: ["TenantAdmin"] });
-
     const error = await purchaseRoleStack.http.writeErr(
       SubscriptionFoundationHandlers.createPortalSession,
       {},
-      nonPurchaser,
+      await subscribedUser(7031, "TenantAdmin"),
     );
     expect(error.httpStatus).toBe(403);
   });
@@ -1039,23 +879,13 @@ describe("no subscription-provider mounted at all", () => {
   }));
 
   test("billing-plans: enabled:false, every plan unavailable", async () => {
-    const admin = adminFor(7032);
-    const result = (await noProviderStack.http.queryOk(
-      "billing-foundation:query:billing-plans",
-      {},
-      admin,
-    )) as { enabled: boolean; plans: Array<{ action: string }> };
+    const result = await billingPlans(adminFor(7032), noProviderStack);
     expect(result.enabled).toBe(false);
-    for (const plan of result.plans) expect(plan.action).toBe("unavailable");
+    expectAllUnavailable(result);
   });
 
   test("start-plan-checkout: feature_disabled", async () => {
-    const admin = adminFor(7033);
-    const error = await noProviderStack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      admin,
-    );
+    const error = await startCheckoutErr(adminFor(7033), noProviderStack);
     expect(error.httpStatus).toBe(403);
     expect(error.i18nKey).toBe("errors.feature.disabled");
   });
@@ -1073,11 +903,7 @@ describe("catalog.providerName names a provider that is not registered", () => {
   }));
 
   test("billing-plans fails unconfigured instead of rendering disabled", async () => {
-    const error = await typoStack.http.queryErr(
-      "billing-foundation:query:billing-plans",
-      {},
-      adminFor(7034),
-    );
+    const error = await typoStack.http.queryErr(BILLING_PLANS, {}, adminFor(7034));
     expect(error.i18nKey).toBe("errors.unconfigured");
   });
 });
@@ -1136,7 +962,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     capabilities: { supportsAutomaticTax?: true; supportsTrialEnd?: true },
     catalogExtras: Partial<BillingPlanCatalog<PlanTier>>,
   ): Promise<TestStack> {
-    const built = await setupTestStack({
+    return setupTestStack({
       features: [
         ...tenantLifecycleFeatures(),
         createBillingFoundationFeature({
@@ -1147,7 +973,6 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
         extrasProviderFeature(providerName, capabilities),
       ],
     });
-    return built;
   }
 
   const trialCatalog = {
@@ -1183,46 +1008,25 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     trialEnd = null;
   });
 
+  const onTerms = { priceId: "price_pro", mode: "subscription", automaticTax: true };
+
   test("a catalog with automaticTax hands automaticTax to the provider", async () => {
-    await fullStack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(7301),
-    );
-    expect(extrasCalls).toEqual([
-      { priceId: "price_pro", mode: "subscription", automaticTax: true },
-    ]);
+    await startCheckout(adminFor(7301), fullStack);
+    expect(extrasCalls).toEqual([onTerms]);
   });
 
   test("a running app trial hands its end to the provider", async () => {
     trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
-    await fullStack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(7302),
-    );
-    expect(extrasCalls).toEqual([
-      {
-        priceId: "price_pro",
-        mode: "subscription",
-        automaticTax: true,
-        trialEndsAtEpochMs: trialEnd,
-      },
-    ]);
+    await startCheckout(adminFor(7302), fullStack);
+    expect(extrasCalls).toEqual([{ ...onTerms, trialEndsAtEpochMs: trialEnd }]);
   });
 
   test("create-checkout-session sells a catalog plan on the same terms, whatever the caller sends", async () => {
     trialEnd = NOW.epochMilliseconds + 27 * DAY_MS;
     for (const [index, extra] of [{}, { automaticTax: false }].entries()) {
       await fullStack.http.writeOk(
-        "billing-foundation:write:create-checkout-session",
-        {
-          providerName: "mock-full-provider",
-          priceId: "price_pro",
-          successUrl: "https://app.example.com/ok",
-          cancelUrl: "https://app.example.com/cancel",
-          ...extra,
-        },
+        CREATE_CHECKOUT,
+        checkoutPayload({ providerName: "mock-full-provider", ...extra }),
         adminFor(7310 + index),
       );
     }
@@ -1257,13 +1061,8 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     });
     try {
       const res = await twoProviders.http.write(
-        "billing-foundation:write:create-checkout-session",
-        {
-          providerName: "mock-uncatalogued-provider",
-          priceId: "price_pro",
-          successUrl: "https://app.example.com/ok",
-          cancelUrl: "https://app.example.com/cancel",
-        },
+        CREATE_CHECKOUT,
+        checkoutPayload({ providerName: "mock-uncatalogued-provider" }),
         adminFor(7320),
       );
       expect(res.status).toBe(422);
@@ -1287,11 +1086,7 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
     );
     try {
       const admin = adminFor(7303);
-      await recording.http.writeOk(
-        SubscriptionFoundationHandlers.startPlanCheckout,
-        { tier: "pro" },
-        admin,
-      );
+      await startCheckout(admin, recording);
       expect(seen).toEqual([admin.tenantId]);
     } finally {
       await recording.cleanup();
@@ -1300,17 +1095,9 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
 
   test("a trial that already ended or none at all is a normal purchase", async () => {
     trialEnd = NOW.epochMilliseconds - DAY_MS;
-    await fullStack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(7304),
-    );
+    await startCheckout(adminFor(7304), fullStack);
     trialEnd = null;
-    await fullStack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(7305),
-    );
+    await startCheckout(adminFor(7305), fullStack);
     expect(extrasCalls).toHaveLength(2);
     for (const call of extrasCalls) expect(call).not.toHaveProperty("trialEndsAtEpochMs");
   });
@@ -1322,48 +1109,30 @@ describe("start-plan-checkout — automaticTax and trial end", () => {
       {},
     );
     try {
-      await legacy.http.writeOk(
-        SubscriptionFoundationHandlers.startPlanCheckout,
-        { tier: "pro" },
-        adminFor(7306),
-      );
+      await startCheckout(adminFor(7306), legacy);
       expect(extrasCalls).toEqual([{ priceId: "price_pro", mode: "subscription" }]);
     } finally {
       await legacy.cleanup();
     }
   });
 
-  test("a provider without automaticTax support answers 422 automatic_tax_not_supported", async () => {
-    const error = await plainStack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(7307),
-    );
+  test("a provider without automaticTax support answers 422", async () => {
+    const error = await startCheckoutErr(adminFor(7307), plainStack);
     expect(error.httpStatus).toBe(422);
     expect(error.details).toMatchObject({ reason: "automatic_tax_not_supported" });
     expect(extrasCalls).toEqual([]);
   });
 
-  test("a provider without trial-end support answers 422 trial_end_not_supported during a trial", async () => {
+  test("a provider without trial-end support answers 422 during a trial", async () => {
     trialEnd = NOW.epochMilliseconds + 20 * DAY_MS;
-    const error = await taxOnlyStack.http.writeErr(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(7308),
-    );
+    const error = await startCheckoutErr(adminFor(7308), taxOnlyStack);
     expect(error.httpStatus).toBe(422);
     expect(error.details).toMatchObject({ reason: "trial_end_not_supported" });
     expect(extrasCalls).toEqual([]);
   });
 
   test("a provider without trial-end support still sells when no trial is running", async () => {
-    await taxOnlyStack.http.writeOk(
-      SubscriptionFoundationHandlers.startPlanCheckout,
-      { tier: "pro" },
-      adminFor(7309),
-    );
-    expect(extrasCalls).toEqual([
-      { priceId: "price_pro", mode: "subscription", automaticTax: true },
-    ]);
+    await startCheckout(adminFor(7309), taxOnlyStack);
+    expect(extrasCalls).toEqual([onTerms]);
   });
 });

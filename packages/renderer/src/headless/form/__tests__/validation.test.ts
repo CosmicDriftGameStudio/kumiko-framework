@@ -6,13 +6,19 @@ import { kumikoDefaultTranslations } from "../../../i18n-defaults.ts";
 import { createFormController } from "../form-controller.ts";
 import { groupIssuesByPath, zodErrorToFieldIssues } from "../zod-bridge.ts";
 
+function issuesOf(schema: z.ZodType, value: unknown) {
+  const result = schema.safeParse(value);
+  if (result.success) throw new Error("zod did not reject");
+  return zodErrorToFieldIssues(result.error);
+}
+
+const twoMinThree = z.object({ a: z.string().min(3), b: z.string().min(3) });
+
 describe("zodErrorToFieldIssues", () => {
   test("an embedded list below its minItems maps to a row-count message, singular for 1", () => {
     const textFor = (minItems: number): string => {
       const list = createEmbeddedListField({ description: { type: "text" } }, { minItems });
-      const result = fieldToZod(list, ["EUR"]).safeParse([]);
-      if (result.success) throw new Error("zod did not reject");
-      const [issue] = zodErrorToFieldIssues(result.error);
+      const [issue] = issuesOf(fieldToZod(list, ["EUR"]), []);
       const template = kumikoDefaultTranslations["en"]?.[issue?.i18nKey ?? ""];
       if (template === undefined) throw new Error(`no default text for ${issue?.i18nKey}`);
       return resolveTranslationValue(template, "en", issue?.params);
@@ -27,11 +33,7 @@ describe("zodErrorToFieldIssues", () => {
       address: z.object({ city: z.string().min(1) }),
       tags: z.array(z.string().min(1)),
     });
-    const result = schema.safeParse({ title: "", address: { city: "" }, tags: ["ok", ""] });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    const issues = zodErrorToFieldIssues(result.error);
+    const issues = issuesOf(schema, { title: "", address: { city: "" }, tags: ["ok", ""] });
 
     const paths = issues.map((i) => i.path).sort();
     expect(paths).toContain("title");
@@ -42,22 +44,12 @@ describe("zodErrorToFieldIssues", () => {
   test("top-level issues get path='(root)' — matches server zod-bridge", () => {
     const schema = z.object({ foo: z.string() });
     // Pass a non-object → zod raises an issue with path=[].
-    const result = schema.safeParse("not-an-object");
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    const issues = zodErrorToFieldIssues(result.error);
-
-    expect(issues[0]?.path).toBe("(root)");
+    expect(issuesOf(schema, "not-an-object")[0]?.path).toBe("(root)");
   });
 
   test("surfaces zod params (minimum/maximum/expected) under issue.params", () => {
     const schema = z.object({ count: z.number().min(10).max(100) });
-    const result = schema.safeParse({ count: 3 });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    const issues = zodErrorToFieldIssues(result.error);
+    const issues = issuesOf(schema, { count: 3 });
 
     expect(issues[0]?.params).toBeDefined();
     expect(issues[0]?.params?.["minimum"]).toBe(10);
@@ -74,13 +66,7 @@ describe("zodErrorToFieldIssues", () => {
         });
       }
     });
-    const result = schema.safeParse({ name: "" });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    const issues = zodErrorToFieldIssues(result.error);
-
-    expect(issues[0]?.i18nKey).toBe("kumiko.validation.required");
+    expect(issuesOf(schema, { name: "" })[0]?.i18nKey).toBe("kumiko.validation.required");
   });
 
   test("custom issue without params.i18nKey still falls back to errors.validation.custom", () => {
@@ -89,13 +75,7 @@ describe("zodErrorToFieldIssues", () => {
         ctx.addIssue({ code: "custom", path: ["name"], message: "not allowed" });
       }
     });
-    const result = schema.safeParse({ name: "bad" });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    const issues = zodErrorToFieldIssues(result.error);
-
-    expect(issues[0]?.i18nKey).toBe("errors.validation.custom");
+    expect(issuesOf(schema, { name: "bad" })[0]?.i18nKey).toBe("errors.validation.custom");
   });
 });
 
@@ -177,11 +157,7 @@ describe("createFormController — validate()", () => {
 
 describe("createFormController — validate(scope)", () => {
   test("scoped run reports only fields inside scope, drops issues outside it", () => {
-    const schema = z.object({
-      a: z.string().min(3),
-      b: z.string().min(3),
-    });
-    const form = createFormController({ initial: { a: "x", b: "y" }, schema });
+    const form = createFormController({ initial: { a: "x", b: "y" }, schema: twoMinThree });
 
     const ok = form.validate(["a"]);
     const snap = form.getSnapshot();
@@ -273,40 +249,20 @@ describe("createFormController — validate(scope)", () => {
     });
   });
 
-  test("hidden fields stay filtered in scoped mode even when the hidden field is itself in scope", () => {
-    // Discriminating case: field `b` is both hidden AND inside `scope`, so
-    // the assertion actually exercises the hidden-field filter — not just
-    // the scope filter dropping an out-of-scope field.
-    const schema = z.object({
-      a: z.string().min(3),
-      b: z.string().min(3),
-    });
+  // Discriminating case for "scoped": field `b` is both hidden AND inside the
+  // scope, so the hidden-field filter is exercised, not just the scope filter.
+  // "unscoped" is the regression guard alongside it.
+  test.each<[string, ("a" | "b")[] | undefined]>([
+    ["scoped mode even when the hidden field is itself in scope", ["a", "b"]],
+    ["unscoped mode", undefined],
+  ])("hidden fields stay filtered in %s", (_name, scope) => {
     const form = createFormController({
       initial: { a: "x", b: "y", showB: false },
-      schema,
+      schema: twoMinThree,
       fields: { b: { visible: (values) => values.showB } },
     });
 
-    const ok = form.validate(["a", "b"]);
-    const snap = form.getSnapshot();
-
-    expect(ok).toBe(false);
-    expect(snap.errors["a"]).toBeDefined();
-    expect(snap.errors["b"]).toBeUndefined();
-  });
-
-  test("hidden fields stay filtered in unscoped mode (regression guard alongside the scoped case)", () => {
-    const schema = z.object({
-      a: z.string().min(3),
-      b: z.string().min(3),
-    });
-    const form = createFormController({
-      initial: { a: "x", b: "y", showB: false },
-      schema,
-      fields: { b: { visible: (values) => values.showB } },
-    });
-
-    const ok = form.validate();
+    const ok = form.validate(scope);
     const snap = form.getSnapshot();
 
     expect(ok).toBe(false);

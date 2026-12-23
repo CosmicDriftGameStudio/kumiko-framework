@@ -84,7 +84,7 @@ rejection, and per-role access.
 // suggestion.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { SaveContext } from "@cosmicdrift/kumiko-framework/engine";
+import type { SaveContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { prospectsFeature } from "../feature";
@@ -103,6 +103,18 @@ async function seedSuggestion(overrides: Partial<Record<string, unknown>> = {}):
   return created.id as string;
 }
 
+function accept(suggestionId: string, changes: Record<string, unknown> = {}) {
+  return stack.http.writeOk<SaveContext>(
+    "prospects:write:prospect:accept",
+    { suggestionId, changes },
+    admin,
+  );
+}
+
+function rejectedAccept(suggestionId: string, by: SessionUser = admin) {
+  return stack.http.writeErr("prospects:write:prospect:accept", { suggestionId, changes: {} }, by);
+}
+
 beforeAll(async () => {
   stack = await setupTestStack({ features: [prospectsFeature] });
 });
@@ -115,11 +127,7 @@ describe("prospect:accept", () => {
   test("creates a prospect merged from the suggestion, no client-sent changes", async () => {
     const suggestionId = await seedSuggestion();
 
-    const accepted = await stack.http.writeOk<SaveContext>(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: {} },
-      admin,
-    );
+    const accepted = await accept(suggestionId);
 
     expect(accepted.data["name"]).toBe("Max Mustermann");
     expect(accepted.data["email"]).toBe("max@test.de");
@@ -132,11 +140,7 @@ describe("prospect:accept", () => {
   test("client changes override the suggestion's field values", async () => {
     const suggestionId = await seedSuggestion({ name: "Draft Name" });
 
-    const accepted = await stack.http.writeOk<SaveContext>(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: { name: "Corrected Name" } },
-      admin,
-    );
+    const accepted = await accept(suggestionId, { name: "Corrected Name" });
 
     expect(accepted.data["name"]).toBe("Corrected Name");
   });
@@ -144,14 +148,11 @@ describe("prospect:accept", () => {
   test("client-sent provenance fields in changes are ignored, not adopted", async () => {
     const suggestionId = await seedSuggestion();
 
-    const accepted = await stack.http.writeOk<SaveContext>(
-      "prospects:write:prospect:accept",
-      {
-        suggestionId,
-        changes: { name: "X", source: "evil", acceptedBy: "user:999" },
-      },
-      admin,
-    );
+    const accepted = await accept(suggestionId, {
+      name: "X",
+      source: "evil",
+      acceptedBy: "user:999",
+    });
 
     expect(accepted.data["name"]).toBe("X");
     expect(accepted.data["source"]).toBe(`suggestion:${suggestionId}`);
@@ -161,11 +162,7 @@ describe("prospect:accept", () => {
   test("flips the suggestion to accepted", async () => {
     const suggestionId = await seedSuggestion();
 
-    await stack.http.writeOk<SaveContext>(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: {} },
-      admin,
-    );
+    await accept(suggestionId);
 
     const detail = await stack.http.queryOk<Record<string, unknown>>(
       "prospects:query:suggestion:detail",
@@ -178,17 +175,9 @@ describe("prospect:accept", () => {
   test("a second accept on the same suggestion is rejected", async () => {
     const suggestionId = await seedSuggestion();
 
-    await stack.http.writeOk<SaveContext>(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: {} },
-      admin,
-    );
+    await accept(suggestionId);
 
-    const error = await stack.http.writeErr(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: {} },
-      admin,
-    );
+    const error = await rejectedAccept(suggestionId);
     expect(error.code).toBe("unprocessable");
   });
 
@@ -204,22 +193,14 @@ describe("prospect:accept", () => {
   test("only Admin can accept", async () => {
     const suggestionId = await seedSuggestion();
 
-    const error = await stack.http.writeErr(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: {} },
-      viewer,
-    );
+    const error = await rejectedAccept(suggestionId, viewer);
     expect(error.code).toBe("access_denied");
   });
 
   test("clearing the email via changes is accepted, not rejected as an invalid address", async () => {
     const suggestionId = await seedSuggestion();
 
-    const accepted = await stack.http.writeOk<SaveContext>(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: { email: "" } },
-      admin,
-    );
+    const accepted = await accept(suggestionId, { email: "" });
 
     expect(accepted.data["email"]).toBe("");
   });
@@ -248,11 +229,7 @@ describe("suggestion:update", () => {
 describe("prospect:detail", () => {
   test("reads back the created prospect", async () => {
     const suggestionId = await seedSuggestion();
-    const accepted = await stack.http.writeOk<SaveContext>(
-      "prospects:write:prospect:accept",
-      { suggestionId, changes: {} },
-      admin,
-    );
+    const accepted = await accept(suggestionId);
 
     const detail = await stack.http.queryOk<Record<string, unknown>>(
       "prospects:query:prospect:detail",

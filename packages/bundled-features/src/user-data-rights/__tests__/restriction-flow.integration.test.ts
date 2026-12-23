@@ -91,10 +91,7 @@ async function seedAliceWithMembership(
   membershipRoles: string[] = ["Member"],
 ): Promise<{ userId: string }> {
   const hash = await hashPassword(ALICE_PW);
-  const actor = await withMintedSession(
-    (user, meta) => callbacks.get().sessionCreator(user, meta),
-    TestUsers.systemAdmin,
-  );
+  const actor = await mintActor(TestUsers.systemAdmin);
   const created = await stack.http.writeOk<{ id: string }>(
     UserHandlers.create,
     { email: ALICE_EMAIL, passwordHash: hash, displayName: "Alice" },
@@ -116,9 +113,10 @@ async function login(email: string, password: string): Promise<{ status: number;
   return { status: res.status, body: await res.json() };
 }
 
-// Any actor hitting a write handler needs a live sid once sessionChecker
-// is wired (same gate as seedAliceWithMembership's bootstrap actor above).
-function mintActor(user: { id: string; tenantId: TenantId; roles: readonly string[] }) {
+type Actor = { id: string; tenantId: TenantId; roles: readonly string[] };
+
+// Any actor hitting a write handler needs a live sid once sessionChecker is wired.
+function mintActor(user: Actor) {
   return withMintedSession((u, meta) => callbacks.get().sessionCreator(u, meta), user);
 }
 
@@ -128,157 +126,150 @@ function reasonOf(err: { details?: unknown }): string | undefined {
 
 const OTHER_TENANT: TenantId = testTenantId(2);
 
-async function seedMembershipOf(userId: string, tenantId: TenantId, roles: string[]) {
-  await seedTenantMembership(stack.db, { userId, tenantId, roles });
-}
-
 async function statusOf(userId: string): Promise<string | undefined> {
   const rows = await selectMany(stack.db, userTable, { id: userId });
   return rows[0]?.status;
 }
 
+const sessionsOf = (userId: string) =>
+  selectMany<{ id: string; revokedAt: unknown }>(stack.db, userSessionTable, { userId });
+
+const randomActor = (tenantId: TenantId, role: string): Actor => ({
+  id: crypto.randomUUID(),
+  tenantId,
+  roles: [role],
+});
+const outsiderMember = randomActor(TENANT, "Member");
+const systemAdminHere = randomActor(TENANT, "SystemAdmin");
+const systemAdminElsewhere = randomActor(OTHER_TENANT, "SystemAdmin");
+const revokeOperator: Actor = {
+  id: "00000000-0000-4000-8000-000000000000",
+  tenantId: TENANT,
+  roles: ["SystemAdmin"],
+};
+
+type Arrange = (userId: string) => Promise<unknown>;
+const asSeeded: Arrange = async () => {};
+const alsoMemberElsewhere: Arrange = (userId) =>
+  seedTenantMembership(stack.db, { userId, tenantId: OTHER_TENANT, roles: ["Member"] });
+const globalSystemAdmin: Arrange = (userId) =>
+  updateUserViaEventStore(stack.db, userId, { roles: ["SystemAdmin"] });
+
+type DeniedCase = [string, Actor, string[], Arrange, string];
+const otherTenantDenied: DeniedCase = [
+  "Admin from another tenant",
+  TestUsers.otherTenant,
+  ["Member"],
+  asSeeded,
+  "target_user_not_in_admin_tenant",
+];
+const severalTenantsDenied: DeniedCase = [
+  "TenantAdmin on a user who is also a member of another tenant",
+  TestUsers.admin,
+  ["Member"],
+  alsoMemberElsewhere,
+  "target_user_in_other_tenants",
+];
+const tenantRoleOutranksDenied: DeniedCase = [
+  "TenantAdmin on a user who outranks them",
+  TestUsers.admin,
+  ["TenantAdmin"],
+  asSeeded,
+  "target_user_outranks_actor",
+];
+
+// The user lookup is not tenant-filtered (status is global), so these guards are the only fence.
+describe("S2.U6 :: restrict/lift refused with 403, status unchanged", () => {
+  test.each<[string, string, ...DeniedCase]>([
+    [
+      RESTRICT,
+      USER_STATUS.Active,
+      "non-admin targets another user's account",
+      outsiderMember,
+      ["Member"],
+      asSeeded,
+      "admin_required_for_other_user",
+    ],
+    [RESTRICT, USER_STATUS.Active, ...otherTenantDenied],
+    [RESTRICT, USER_STATUS.Active, ...severalTenantsDenied],
+    [RESTRICT, USER_STATUS.Active, ...tenantRoleOutranksDenied],
+    [
+      RESTRICT,
+      USER_STATUS.Active,
+      "TenantAdmin on a user with a global SystemAdmin role",
+      TestUsers.admin,
+      ["Member"],
+      globalSystemAdmin,
+      "target_user_outranks_actor",
+    ],
+    [LIFT, USER_STATUS.Restricted, ...otherTenantDenied],
+    [LIFT, USER_STATUS.Restricted, ...severalTenantsDenied],
+    [LIFT, USER_STATUS.Restricted, ...tenantRoleOutranksDenied],
+  ])("%s [%s] %s", async (handler, status, _case, actor, roles, arrange, reason) => {
+    const { userId } = await seedAliceWithMembership(status, roles);
+    await arrange(userId);
+
+    const err = await stack.http.writeErr(handler, { userId }, await mintActor(actor));
+
+    expect(err.httpStatus).toBe(403);
+    expect(reasonOf(err)).toBe(reason);
+    expect(await statusOf(userId)).toBe(status);
+  });
+});
+
+describe("S2.U6 :: restrict/lift allowed operators", () => {
+  test.each<[string, string, Actor, Arrange]>([
+    ["TenantAdmin, user of own tenant only", RESTRICT, TestUsers.admin, asSeeded],
+    ["SystemAdmin, user in several tenants", RESTRICT, systemAdminHere, alsoMemberElsewhere],
+    ["SystemAdmin across tenants", RESTRICT, systemAdminElsewhere, asSeeded],
+    ["Restricted → Active by TenantAdmin", LIFT, TestUsers.admin, asSeeded],
+    ["SystemAdmin, user in several tenants", LIFT, systemAdminHere, alsoMemberElsewhere],
+    ["SystemAdmin across tenants", LIFT, systemAdminElsewhere, asSeeded],
+  ])("%s: %s succeeds", async (_case, handler, actor, arrange) => {
+    const before = handler === LIFT ? USER_STATUS.Restricted : USER_STATUS.Active;
+    const after = handler === LIFT ? USER_STATUS.Active : USER_STATUS.Restricted;
+    const { userId } = await seedAliceWithMembership(before);
+    await arrange(userId);
+
+    const result = await stack.http.writeOk<{ status: string }>(
+      handler,
+      { userId },
+      await mintActor(actor),
+    );
+
+    expect(result.status).toBe(after);
+    expect(await statusOf(userId)).toBe(after);
+  });
+});
+
 describe("S2.U6 :: restrict-account state-transitions", () => {
   test("Active → Restricted: status flippt + alle Sessions revoked", async () => {
     const { userId } = await seedAliceWithMembership();
-    // Log in to create a session.
     const loginRes = await login(ALICE_EMAIL, ALICE_PW);
     expect(loginRes.status).toBe(200);
-
-    // Session-Row vorhanden + live (revokedAt=null).
-    const sessionsBefore = (await selectMany(stack.db, userSessionTable, { userId })) as Array<{
-      id: string;
-      revokedAt: unknown;
-    }>;
+    const sessionsBefore = await sessionsOf(userId);
     expect(sessionsBefore.length).toBeGreaterThanOrEqual(1);
     expect(sessionsBefore.every((s) => s.revokedAt === null)).toBe(true);
 
-    // Restrict-Account.
-    const aliceUser = await mintActor({
-      id: userId,
-      tenantId: TENANT,
-      roles: ["Member"],
-    });
     const result = await stack.http.writeOk<{ userId: string; status: string }>(
       RESTRICT,
       {},
-      aliceUser,
+      await mintActor({ id: userId, tenantId: TENANT, roles: ["Member"] }),
     );
+
     expect(result.status).toBe(USER_STATUS.Restricted);
     expect(result.userId).toBe(userId);
-
-    // DB-State: status=Restricted.
-    const userRow = await selectMany(stack.db, userTable, { id: userId });
-    expect(userRow[0]?.status).toBe(USER_STATUS.Restricted);
-
-    // Alle Sessions revoked (revokedAt != null).
-    const sessionsAfter = (await selectMany(stack.db, userSessionTable, { userId })) as Array<{
-      revokedAt: unknown;
-    }>;
-    expect(sessionsAfter.every((s) => s.revokedAt !== null)).toBe(true);
-  });
-
-  test("non-admin targets another user's account: 403 admin_required_for_other_user", async () => {
-    const { userId: targetId } = await seedAliceWithMembership();
-    const attacker = await mintActor({
-      id: crypto.randomUUID(),
-      tenantId: TENANT,
-      roles: ["Member"],
-    });
-    const err = await stack.http.writeErr(RESTRICT, { userId: targetId }, attacker);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("admin_required_for_other_user");
-
-    const userRow = await selectMany(stack.db, userTable, { id: targetId });
-    expect(userRow[0]?.status).toBe(USER_STATUS.Active);
-  });
-
-  // Mirrors the lift-restriction cross-tenant guard
-  // below — an isAdminActor check alone lets an Admin/TenantAdmin from a
-  // DIFFERENT tenant restrict (and force-revoke the sessions of) a user
-  // who was never a member of the admin's tenant.
-  test("Admin from another tenant: 403 target_user_not_in_admin_tenant, status remains Active", async () => {
-    const { userId } = await seedAliceWithMembership();
-    const otherTenantAdmin = await mintActor(TestUsers.otherTenant);
-
-    const err = await stack.http.writeErr(RESTRICT, { userId }, otherTenantAdmin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_not_in_admin_tenant");
-
-    const userRow = await selectMany(stack.db, userTable, { id: userId });
-    expect(userRow[0]?.status).toBe(USER_STATUS.Active);
-  });
-
-  test("TenantAdmin cannot restrict a user who is also a member of another tenant: 403 target_user_in_other_tenants", async () => {
-    const { userId } = await seedAliceWithMembership();
-    await seedMembershipOf(userId, OTHER_TENANT, ["Member"]);
-    const admin = await mintActor(TestUsers.admin);
-
-    const err = await stack.http.writeErr(RESTRICT, { userId }, admin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_in_other_tenants");
-    expect(await statusOf(userId)).toBe(USER_STATUS.Active);
-  });
-
-  test("TenantAdmin cannot restrict a user who outranks them: 403 target_user_outranks_actor", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Active, ["TenantAdmin"]);
-    const admin = await mintActor(TestUsers.admin);
-
-    const err = await stack.http.writeErr(RESTRICT, { userId }, admin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_outranks_actor");
-    expect(await statusOf(userId)).toBe(USER_STATUS.Active);
-  });
-
-  test("TenantAdmin cannot restrict a user with a global SystemAdmin role: 403 target_user_outranks_actor", async () => {
-    const { userId } = await seedAliceWithMembership();
-    await updateUserViaEventStore(stack.db, userId, { roles: ["SystemAdmin"] });
-    const admin = await mintActor(TestUsers.admin);
-
-    const err = await stack.http.writeErr(RESTRICT, { userId }, admin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_outranks_actor");
-    expect(await statusOf(userId)).toBe(USER_STATUS.Active);
-  });
-
-  test("TenantAdmin can restrict a user who is a member of their tenant only", async () => {
-    const { userId } = await seedAliceWithMembership();
-    const admin = await mintActor(TestUsers.admin);
-
-    const result = await stack.http.writeOk<{ status: string }>(RESTRICT, { userId }, admin);
-    expect(result.status).toBe(USER_STATUS.Restricted);
-  });
-
-  test("SystemAdmin can restrict a user who is a member of several tenants", async () => {
-    const { userId } = await seedAliceWithMembership();
-    await seedMembershipOf(userId, OTHER_TENANT, ["Member"]);
-    const systemAdmin = await mintActor({
-      id: crypto.randomUUID(),
-      tenantId: TENANT,
-      roles: ["SystemAdmin"],
-    });
-
-    const result = await stack.http.writeOk<{ status: string }>(RESTRICT, { userId }, systemAdmin);
-    expect(result.status).toBe(USER_STATUS.Restricted);
-  });
-
-  test("SystemAdmin can restrict across tenants (platform-wide operator)", async () => {
-    const { userId } = await seedAliceWithMembership();
-    const systemAdmin = await mintActor({
-      id: crypto.randomUUID(),
-      tenantId: testTenantId(2),
-      roles: ["SystemAdmin"],
-    });
-
-    const result = await stack.http.writeOk<{ status: string }>(RESTRICT, { userId }, systemAdmin);
-    expect(result.status).toBe(USER_STATUS.Restricted);
+    expect(await statusOf(userId)).toBe(USER_STATUS.Restricted);
+    expect((await sessionsOf(userId)).every((s) => s.revokedAt !== null)).toBe(true);
   });
 
   test("Restricted → Restricted (Idempotenz-Guard): 422 already_restricted", async () => {
     const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted);
-    // Alice's own session is blocked while Restricted — an admin targets
-    // her account instead, same as production would have to.
+    // Alice's own session is blocked while Restricted, so an admin targets her account.
     const admin = await mintActor(TestUsers.admin);
+
     const err = await stack.http.writeErr(RESTRICT, { userId }, admin);
+
     expect(err.httpStatus).toBe(422);
     expect(reasonOf(err)).toBe("already_restricted");
   });
@@ -286,144 +277,42 @@ describe("S2.U6 :: restrict-account state-transitions", () => {
   test("DeletionRequested → restrict-account: 422 user_not_in_active_state", async () => {
     const { userId } = await seedAliceWithMembership(USER_STATUS.DeletionRequested);
     const aliceUser = await mintActor({ id: userId, tenantId: TENANT, roles: ["Member"] });
+
     const err = await stack.http.writeErr(RESTRICT, {}, aliceUser);
+
     expect(reasonOf(err)).toBe("user_not_in_active_state");
   });
 
-  // access.admin includes TenantAdmin/Admin, which
-  // are tenant-scoped roles, but the User-entity lookup uses ctx.db.raw
-  // (no auto-tenant-filter — User status is intentionally global). Without
-  // a membership check, an Admin from a DIFFERENT tenant than the target
-  // user could still pass the isAdminActor gate and flip the target's
-  // status.
-  test("Admin from another tenant: 403 target_user_not_in_admin_tenant, status remains Active", async () => {
-    const { userId: targetId } = await seedAliceWithMembership();
-    const otherTenantAdmin = await mintActor(TestUsers.otherTenant);
-
-    const err = await stack.http.writeErr(RESTRICT, { userId: targetId }, otherTenantAdmin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_not_in_admin_tenant");
-
-    const userRow = await selectMany(stack.db, userTable, { id: targetId });
-    expect(userRow[0]?.status).toBe(USER_STATUS.Active);
-  });
-
   test("SystemAdmin can restrict across tenants (platform-wide operator) + revoked sessions", async () => {
-    const { userId: targetId } = await seedAliceWithMembership();
+    const { userId } = await seedAliceWithMembership();
     const loginRes = await login(ALICE_EMAIL, ALICE_PW);
     expect(loginRes.status).toBe(200);
 
-    const systemAdmin = await mintActor({
-      id: crypto.randomUUID(),
-      tenantId: testTenantId(2),
-      roles: ["SystemAdmin"],
-    });
-
     const result = await stack.http.writeOk<{ userId: string; status: string }>(
       RESTRICT,
-      { userId: targetId },
-      systemAdmin,
+      { userId },
+      await mintActor(systemAdminElsewhere),
     );
-    expect(result.status).toBe(USER_STATUS.Restricted);
 
-    const sessionsAfter = (await selectMany(stack.db, userSessionTable, {
-      userId: targetId,
-    })) as Array<{ revokedAt: unknown }>;
+    expect(result.status).toBe(USER_STATUS.Restricted);
+    const sessionsAfter = await sessionsOf(userId);
     expect(sessionsAfter.length).toBeGreaterThanOrEqual(1);
     expect(sessionsAfter.every((s) => s.revokedAt !== null)).toBe(true);
   });
 });
 
 describe("S2.U6 :: lift-restriction state-transitions", () => {
-  test("Restricted → Active: status flippt zurueck", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted);
-    // lift-restriction is operator-only (access.admin) — Alice's own
-    // session is blocked while Restricted anyway.
-    const admin = await mintActor(TestUsers.admin);
+  test.each<[string]>([[USER_STATUS.Active], [USER_STATUS.DeletionRequested]])(
+    "%s → lift-restriction: not_restricted",
+    async (status) => {
+      const { userId } = await seedAliceWithMembership(status);
+      const admin = await mintActor(TestUsers.admin);
 
-    const result = await stack.http.writeOk<{ status: string }>(LIFT, { userId }, admin);
-    expect(result.status).toBe(USER_STATUS.Active);
+      const err = await stack.http.writeErr(LIFT, { userId }, admin);
 
-    const userRow = await selectMany(stack.db, userTable, { id: userId });
-    expect(userRow[0]?.status).toBe(USER_STATUS.Active);
-  });
-
-  test("Active → lift-restriction: 422 not_restricted (Idempotenz-Guard)", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Active);
-    const admin = await mintActor(TestUsers.admin);
-    const err = await stack.http.writeErr(LIFT, { userId }, admin);
-    expect(reasonOf(err)).toBe("not_restricted");
-  });
-
-  test("DeletionRequested → lift-restriction: 422 not_restricted", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.DeletionRequested);
-    const admin = await mintActor(TestUsers.admin);
-    const err = await stack.http.writeErr(LIFT, { userId }, admin);
-    expect(reasonOf(err)).toBe("not_restricted");
-  });
-
-  // access.admin includes TenantAdmin/Admin, which
-  // are tenant-scoped roles, but the User-entity lookup uses ctx.db.raw
-  // (no auto-tenant-filter — User status is intentionally global). Without
-  // a membership check, an Admin from a DIFFERENT tenant than the target
-  // user could still pass the access-gate and flip the target's status.
-  test("Admin from another tenant: 403 target_user_not_in_admin_tenant, status remains Restricted", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted);
-    const otherTenantAdmin = await mintActor(TestUsers.otherTenant);
-
-    const err = await stack.http.writeErr(LIFT, { userId }, otherTenantAdmin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_not_in_admin_tenant");
-
-    const userRow = await selectMany(stack.db, userTable, { id: userId });
-    expect(userRow[0]?.status).toBe(USER_STATUS.Restricted);
-  });
-
-  test("TenantAdmin cannot lift a restriction of a user who is also a member of another tenant: 403 target_user_in_other_tenants", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted);
-    await seedMembershipOf(userId, OTHER_TENANT, ["Member"]);
-    const admin = await mintActor(TestUsers.admin);
-
-    const err = await stack.http.writeErr(LIFT, { userId }, admin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_in_other_tenants");
-    expect(await statusOf(userId)).toBe(USER_STATUS.Restricted);
-  });
-
-  test("TenantAdmin cannot lift a restriction of a user who outranks them: 403 target_user_outranks_actor", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted, ["TenantAdmin"]);
-    const admin = await mintActor(TestUsers.admin);
-
-    const err = await stack.http.writeErr(LIFT, { userId }, admin);
-    expect(err.httpStatus).toBe(403);
-    expect(reasonOf(err)).toBe("target_user_outranks_actor");
-    expect(await statusOf(userId)).toBe(USER_STATUS.Restricted);
-  });
-
-  test("SystemAdmin can lift a restriction of a user who is a member of several tenants", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted);
-    await seedMembershipOf(userId, OTHER_TENANT, ["Member"]);
-    const systemAdmin = await mintActor({
-      id: crypto.randomUUID(),
-      tenantId: TENANT,
-      roles: ["SystemAdmin"],
-    });
-
-    const result = await stack.http.writeOk<{ status: string }>(LIFT, { userId }, systemAdmin);
-    expect(result.status).toBe(USER_STATUS.Active);
-  });
-
-  test("SystemAdmin can lift across tenants (platform-wide operator)", async () => {
-    const { userId } = await seedAliceWithMembership(USER_STATUS.Restricted);
-    const systemAdmin = await mintActor({
-      id: crypto.randomUUID(),
-      tenantId: testTenantId(2),
-      roles: ["SystemAdmin"],
-    });
-
-    const result = await stack.http.writeOk<{ status: string }>(LIFT, { userId }, systemAdmin);
-    expect(result.status).toBe(USER_STATUS.Active);
-  });
+      expect(reasonOf(err)).toBe("not_restricted");
+    },
+  );
 });
 
 describe("Login block for Restricted/DeletionRequested/Deleted", () => {
@@ -433,51 +322,33 @@ describe("Login block for Restricted/DeletionRequested/Deleted", () => {
     expect(res.status).toBe(200);
   });
 
-  test("Restricted user login: 422 account_restricted (own code, no collapse)", async () => {
-    await seedAliceWithMembership(USER_STATUS.Restricted);
-    const res = await login(ALICE_EMAIL, ALICE_PW);
-    expect(res.status).toBe(422);
-    const body = res.body as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.accountRestricted);
-  });
+  // The status is checked only after password-verify: a wrong password must never reveal
+  // account_restricted, and deletion states collapse to invalid_credentials (anti-enumeration).
+  test.each<[string, string, string, string]>([
+    ["Restricted (own code)", USER_STATUS.Restricted, ALICE_PW, AuthErrors.accountRestricted],
+    ["DeletionRequested", USER_STATUS.DeletionRequested, ALICE_PW, AuthErrors.invalidCredentials],
+    ["Deleted", USER_STATUS.Deleted, ALICE_PW, AuthErrors.invalidCredentials],
+    [
+      "Restricted with wrong password",
+      USER_STATUS.Restricted,
+      "wrong-password-here",
+      AuthErrors.invalidCredentials,
+    ],
+  ])("%s login: 422", async (_case, status, password, reason) => {
+    await seedAliceWithMembership(status);
 
-  test("DeletionRequested user login: 422 invalid_credentials (anti-enum collapse)", async () => {
-    await seedAliceWithMembership(USER_STATUS.DeletionRequested);
-    const res = await login(ALICE_EMAIL, ALICE_PW);
-    expect(res.status).toBe(422);
-    const body = res.body as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidCredentials);
-  });
+    const res = await login(ALICE_EMAIL, password);
 
-  test("Deleted user login: 422 invalid_credentials (anti-enum collapse)", async () => {
-    await seedAliceWithMembership(USER_STATUS.Deleted);
-    const res = await login(ALICE_EMAIL, ALICE_PW);
     expect(res.status).toBe(422);
     const body = res.body as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidCredentials);
-  });
-
-  test("Wrong password before status check (timing equivalence): 422 invalid_credentials, NOT account_restricted", async () => {
-    // A Restricted user with a WRONG password must NOT learn account_restricted:
-    // invalid_credentials is returned first (see login.write.ts: the status
-    // check occurs AFTER password-verify). Otherwise, an attacker without
-    // valid credentials could enumerate the Restricted status.
-    await seedAliceWithMembership(USER_STATUS.Restricted);
-    const res = await login(ALICE_EMAIL, "wrong-password-here");
-    expect(res.status).toBe(422);
-    const body = res.body as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidCredentials);
+    expect(body.error?.details?.reason).toBe(reason);
   });
 });
 
 describe("S2.U6 :: Cross-Feature sessions.revokeAllForUser direct", () => {
   test("Privileged revoke-all-for-user with no live sessions emits no event", async () => {
     const { userId } = await seedAliceWithMembership();
-    const systemUser = await mintActor({
-      id: "00000000-0000-4000-8000-000000000000",
-      tenantId: TENANT,
-      roles: ["SystemAdmin"],
-    });
+    const systemUser = await mintActor(revokeOperator);
 
     const result = await stack.http.writeOk<{ count: number; userId: string }>(
       SessionHandlers.revokeAllForUser,
@@ -493,23 +364,15 @@ describe("S2.U6 :: Cross-Feature sessions.revokeAllForUser direct", () => {
 
   test("Privileged-Caller revoked alle live sessions eines Users", async () => {
     const { userId } = await seedAliceWithMembership();
-    // 2 Sessions erzeugen via Login + zweiter Login.
     const a = await login(ALICE_EMAIL, ALICE_PW);
     const b = await login(ALICE_EMAIL, ALICE_PW);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
 
-    const liveBefore = (await selectMany(stack.db, userSessionTable, { userId })) as Array<{
-      id: string;
-    }>;
+    const liveBefore = await sessionsOf(userId);
     expect(liveBefore.length).toBe(2);
 
-    // System-Caller.
-    const systemUser = await mintActor({
-      id: "00000000-0000-4000-8000-000000000000",
-      tenantId: TENANT,
-      roles: ["SystemAdmin"],
-    });
+    const systemUser = await mintActor(revokeOperator);
     const result = await stack.http.writeOk<{ count: number; userId: string }>(
       SessionHandlers.revokeAllForUser,
       { userId },
@@ -518,10 +381,7 @@ describe("S2.U6 :: Cross-Feature sessions.revokeAllForUser direct", () => {
     expect(result.count).toBe(2);
     expect(result.userId).toBe(userId);
 
-    // Alle revoked.
-    const revoked = (await selectMany(stack.db, userSessionTable, { userId })) as Array<{
-      revokedAt: unknown;
-    }>;
+    const revoked = await sessionsOf(userId);
     expect(revoked.every((s) => s.revokedAt !== null)).toBe(true);
 
     // Cross-tenant privileged revoke uses the low-level append(),

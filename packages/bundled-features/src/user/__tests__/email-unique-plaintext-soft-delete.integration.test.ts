@@ -35,6 +35,37 @@ beforeAll(async () => {
   await unsafeCreateEntityTable(testDb.db, userEntity, "user");
 });
 
+const systemUser = createSystemUser(SYSTEM_TENANT_ID);
+
+const systemDb = () =>
+  createTenantDb({
+    db: testDb.db,
+    tenantId: SYSTEM_TENANT_ID,
+    mode: "system",
+    reason: "test reads the tenant-agnostic user rows",
+  });
+
+const create = (email: string, displayName: string) =>
+  executor.create({ email, displayName }, systemUser, systemDb());
+const softDelete = (id: number | string) => executor.delete({ id }, systemUser, systemDb());
+const restore = (id: number | string) => executor.restore({ id }, systemUser, systemDb());
+
+function succeeded<T>(result: { isSuccess: true; data: T } | { isSuccess: false }, what: string) {
+  if (!result.isSuccess) throw new Error(`expected ${what} to succeed`);
+  return result.data;
+}
+
+function failure<E>(result: { isSuccess: true } | { isSuccess: false; error: E }, why: string) {
+  if (result.isSuccess) throw new Error(why);
+  return result.error;
+}
+
+const rowsByEmail = async (email: string) =>
+  (await asRawClient(testDb.db).unsafe(
+    `SELECT "id", "is_deleted" FROM "read_users" WHERE "email" = $1 ORDER BY "is_deleted"`,
+    [email],
+  )) as ReadonlyArray<{ id: string; is_deleted: boolean }>;
+
 afterAll(async () => {
   await testDb.cleanup();
 });
@@ -58,53 +89,28 @@ afterEach(() => {
 describe("email unique constraint on the plaintext column (no blind index configured)", () => {
   test("a soft-deleted user's email is reusable when no blind index is configured", async () => {
     const email = "plaintext-soft-deleted@example.com";
-    const tdb = createTenantDb({
-      db: testDb.db,
-      tenantId: SYSTEM_TENANT_ID,
-      mode: "system",
-      reason: "test reads the tenant-agnostic user rows",
-    });
-    const systemUser = createSystemUser(SYSTEM_TENANT_ID);
-
-    const created = await executor.create(
-      { email, displayName: "Departing Plaintext User" },
-      systemUser,
-      tdb,
+    const created = succeeded(await create(email, "Departing Plaintext User"), "create");
+    succeeded(await softDelete(created.id), "soft-delete");
+    const reCreated = succeeded(
+      await create(email, "Plaintext Squatter"),
+      "re-create with the same email, once the original row is soft-deleted,",
     );
-    if (!created.isSuccess) throw new Error("expected create to succeed");
-
-    const deleted = await executor.delete({ id: created.data.id }, systemUser, tdb);
-    if (!deleted.isSuccess) throw new Error("expected soft-delete to succeed");
-
-    const reCreated = await executor.create(
-      { email, displayName: "Plaintext Squatter" },
-      systemUser,
-      tdb,
-    );
-    if (!reCreated.isSuccess) {
-      throw new Error(
-        "expected re-create with the same email to succeed once the original row is soft-deleted",
-      );
-    }
-    expect(reCreated.data.id).not.toBe(created.data.id);
+    expect(reCreated.id).not.toBe(created.id);
 
     // DB-proof: both rows survive under the plaintext email — the
     // soft-deleted original stays untouched, the new live row now also
     // carries the email, since the partial index only enforces uniqueness
     // among non-deleted rows.
-    const rows = (await asRawClient(testDb.db).unsafe(
-      `SELECT "id", "is_deleted" FROM "read_users" WHERE "email" = $1 ORDER BY "is_deleted"`,
-      [email],
-    )) as ReadonlyArray<{ id: string; is_deleted: boolean }>;
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toEqual({ id: String(reCreated.data.id), is_deleted: false });
-    expect(rows[1]).toEqual({ id: String(created.data.id), is_deleted: true });
+    expect(await rowsByEmail(email)).toEqual([
+      { id: String(reCreated.id), is_deleted: false },
+      { id: String(created.id), is_deleted: true },
+    ]);
 
     // Proves the plaintext path was actually exercised, not the bidx one:
     // no blind-index key is configured in this file, so email_bidx stays NULL.
     const plaintextRows = (await asRawClient(testDb.db).unsafe(
       `SELECT "email", "email_bidx" FROM "read_users" WHERE "id" = $1::uuid`,
-      [reCreated.data.id],
+      [reCreated.id],
     )) as ReadonlyArray<{ email: string; email_bidx: string | null }>;
     expect(plaintextRows[0]?.email).toBe(email);
     expect(plaintextRows[0]?.email_bidx).toBeNull();
@@ -112,111 +118,46 @@ describe("email unique constraint on the plaintext column (no blind index config
 
   test("a second live user with the same email is still rejected", async () => {
     const email = "plaintext-live-collision@example.com";
-    const tdb = createTenantDb({
-      db: testDb.db,
-      tenantId: SYSTEM_TENANT_ID,
-      mode: "system",
-      reason: "test reads the tenant-agnostic user rows",
-    });
-    const systemUser = createSystemUser(SYSTEM_TENANT_ID);
-
-    const first = await executor.create(
-      { email, displayName: "First Plaintext User" },
-      systemUser,
-      tdb,
+    succeeded(await create(email, "First Plaintext User"), "first create");
+    const error = failure(
+      await create(email, "Second Plaintext User"),
+      "expected second create with the same live email to fail",
     );
-    if (!first.isSuccess) throw new Error("expected first create to succeed");
 
-    const second = await executor.create(
-      { email, displayName: "Second Plaintext User" },
-      systemUser,
-      tdb,
-    );
-    if (second.isSuccess) {
-      throw new Error("expected second create with the same live email to fail");
-    }
-
-    expect(second.error.code).toBe("unique_violation");
-    expect(second.error.httpStatus).toBe(409);
-    const details = second.error.details as { constraintName?: string };
+    expect(error.code).toBe("unique_violation");
+    expect(error.httpStatus).toBe(409);
+    const details = error.details as { constraintName?: string };
     expect(details.constraintName).toBe("read_users_email_unique");
 
     // DB-proof: only the first row survives under that email.
-    const rows = (await asRawClient(testDb.db).unsafe(
-      `SELECT count(*)::int AS n FROM "read_users" WHERE "email" = $1`,
-      [email],
-    )) as ReadonlyArray<{ n: number }>;
-    expect(rows[0]?.n).toBe(1);
+    expect(await rowsByEmail(email)).toHaveLength(1);
   });
 
   test("restoring a soft-deleted user whose email was re-taken fails with unique_violation and changes nothing", async () => {
     const email = "plaintext-restore-conflict@example.com";
-    const tdb = createTenantDb({
-      db: testDb.db,
-      tenantId: SYSTEM_TENANT_ID,
-      mode: "system",
-      reason: "test reads the tenant-agnostic user rows",
-    });
-    const systemUser = createSystemUser(SYSTEM_TENANT_ID);
+    const original = succeeded(await create(email, "Original Plaintext User"), "create");
+    succeeded(await softDelete(original.id), "soft-delete");
+    const successor = succeeded(await create(email, "Plaintext Successor"), "re-create");
 
-    const original = await executor.create(
-      { email, displayName: "Original Plaintext User" },
-      systemUser,
-      tdb,
+    const error = failure(
+      await restore(original.id),
+      "expected restore to fail while a live row holds the same email",
     );
-    if (!original.isSuccess) throw new Error("expected create to succeed");
-    const deleted = await executor.delete({ id: original.data.id }, systemUser, tdb);
-    if (!deleted.isSuccess) throw new Error("expected soft-delete to succeed");
-    const successor = await executor.create(
-      { email, displayName: "Plaintext Successor" },
-      systemUser,
-      tdb,
-    );
-    if (!successor.isSuccess) throw new Error("expected re-create to succeed");
+    expect(error.code).toBe("unique_violation");
+    expect(error.httpStatus).toBe(409);
 
-    const restored = await executor.restore({ id: original.data.id }, systemUser, tdb);
-    if (restored.isSuccess) {
-      throw new Error("expected restore to fail while a live row holds the same email");
-    }
-    expect(restored.error.code).toBe("unique_violation");
-    expect(restored.error.httpStatus).toBe(409);
-
-    const rows = (await asRawClient(testDb.db).unsafe(
-      `SELECT "id", "is_deleted" FROM "read_users" WHERE "email" = $1 ORDER BY "is_deleted"`,
-      [email],
-    )) as ReadonlyArray<{ id: string; is_deleted: boolean }>;
-    expect(rows).toEqual([
-      { id: String(successor.data.id), is_deleted: false },
-      { id: String(original.data.id), is_deleted: true },
+    expect(await rowsByEmail(email)).toEqual([
+      { id: String(successor.id), is_deleted: false },
+      { id: String(original.id), is_deleted: true },
     ]);
   });
 
   test("restoring a soft-deleted user succeeds when its email was not re-taken", async () => {
     const email = "plaintext-restore-free@example.com";
-    const tdb = createTenantDb({
-      db: testDb.db,
-      tenantId: SYSTEM_TENANT_ID,
-      mode: "system",
-      reason: "test reads the tenant-agnostic user rows",
-    });
-    const systemUser = createSystemUser(SYSTEM_TENANT_ID);
+    const created = succeeded(await create(email, "Restorable Plaintext User"), "create");
+    succeeded(await softDelete(created.id), "soft-delete");
+    succeeded(await restore(created.id), "restore");
 
-    const created = await executor.create(
-      { email, displayName: "Restorable Plaintext User" },
-      systemUser,
-      tdb,
-    );
-    if (!created.isSuccess) throw new Error("expected create to succeed");
-    const deleted = await executor.delete({ id: created.data.id }, systemUser, tdb);
-    if (!deleted.isSuccess) throw new Error("expected soft-delete to succeed");
-
-    const restored = await executor.restore({ id: created.data.id }, systemUser, tdb);
-    if (!restored.isSuccess) throw new Error("expected restore to succeed");
-
-    const rows = (await asRawClient(testDb.db).unsafe(
-      `SELECT "is_deleted" FROM "read_users" WHERE "id" = $1::uuid`,
-      [created.data.id],
-    )) as ReadonlyArray<{ is_deleted: boolean }>;
-    expect(rows).toEqual([{ is_deleted: false }]);
+    expect(await rowsByEmail(email)).toEqual([{ id: String(created.id), is_deleted: false }]);
   });
 });

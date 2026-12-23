@@ -84,78 +84,63 @@ describe("enforceCap — burstable profile (mails / tokens)", () => {
     limit: 1000,
     profile: "burstable" as const,
   };
+  const ctxAt = (value: number, lastSoftWarnedAt: string | null = null) =>
+    stubCalendarCtx([{ value, lastSoftWarnedAt }]);
 
   test("value below soft-threshold → ok", async () => {
-    const ctx = stubCalendarCtx([{ value: 500, lastSoftWarnedAt: null }]);
-    const result = await enforceCap(ctx, opts);
-    expect(result.state).toBe("ok");
-    if (result.state === "ok") {
-      expect(result.value).toBe(500);
-    }
+    expect(await enforceCap(ctxAt(500), opts)).toMatchObject({ state: "ok", value: 500 });
   });
 
   test("no row exists yet → value=0, ok", async () => {
-    const ctx = stubCalendarCtx([]);
-    const result = await enforceCap(ctx, opts);
-    expect(result.state).toBe("ok");
-    if (result.state === "ok") {
-      expect(result.value).toBe(0);
-    }
+    const result = await enforceCap(stubCalendarCtx([]), opts);
+    expect(result).toMatchObject({ state: "ok", value: 0 });
   });
 
   test("value at soft-threshold (1100, soft=1.1) → soft-hit, crossed=true on first warn", async () => {
-    const ctx = stubCalendarCtx([{ value: 1100, lastSoftWarnedAt: null }]);
-    const result = await enforceCap(ctx, opts);
-    expect(result.state).toBe("soft-hit");
-    if (result.state === "soft-hit") {
-      expect(result.value).toBe(1100);
-      expect(result.crossed).toBe(true);
-    }
+    const result = await enforceCap(ctxAt(1100), opts);
+    expect(result).toMatchObject({ state: "soft-hit", value: 1100, crossed: true });
   });
 
   test("value past soft, already warned → soft-hit, crossed=false (no re-notification)", async () => {
-    const ctx = stubCalendarCtx([{ value: 1150, lastSoftWarnedAt: "2026-05-15T12:00:00Z" }]);
-    const result = await enforceCap(ctx, opts);
-    expect(result.state).toBe("soft-hit");
-    if (result.state === "soft-hit") {
-      expect(result.crossed).toBe(false);
-    }
+    const result = await enforceCap(ctxAt(1150, "2026-05-15T12:00:00Z"), opts);
+    expect(result).toMatchObject({ state: "soft-hit", crossed: false });
   });
 
   test("value at hard-threshold (1200, hard=1.2) → throws CapExceededError", async () => {
-    const ctx = stubCalendarCtx([{ value: 1200, lastSoftWarnedAt: null }]);
-    await expect(enforceCap(ctx, opts)).rejects.toThrow(CapExceededError);
+    await expect(enforceCap(ctxAt(1200), opts)).rejects.toThrow(CapExceededError);
   });
 
   test("amount checks the last of the booked units: 1190 + 10 units passes, + 11 throws", async () => {
-    const ctx = stubCalendarCtx([{ value: 1190, lastSoftWarnedAt: null }]);
+    const ctx = ctxAt(1190);
     const passing = await enforceCap(ctx, { ...opts, amount: 10 });
     expect(passing).toEqual({ state: "soft-hit", value: 1199, crossed: true });
     await expect(enforceCap(ctx, { ...opts, amount: 11 })).rejects.toThrow(CapExceededError);
   });
 
   test.each([0, -1, 1.5])("amount %p is rejected instead of bypassing the cap", async (amount) => {
-    const ctx = stubCalendarCtx([{ value: 1200, lastSoftWarnedAt: null }]);
-    await expect(enforceCap(ctx, { ...opts, amount })).rejects.toThrow(/positive integer/);
+    await expect(enforceCap(ctxAt(1200), { ...opts, amount })).rejects.toThrow(/positive integer/);
   });
 
   test("CapExceededError carries cap-name + limit + currentValue", async () => {
-    const ctx = stubCalendarCtx([{ value: 1500, lastSoftWarnedAt: null }]);
-    try {
-      await enforceCap(ctx, opts);
-      throw new Error("expected throw");
-    } catch (e) {
-      expect(e).toBeInstanceOf(CapExceededError);
-      const err = e as CapExceededError;
-      expect(err.code).toBe("cap_exceeded");
-      expect(err.capName).toBe("mails-per-month");
-      expect(err.limit).toBe(1000);
-      expect(err.currentValue).toBe(1500);
-    }
+    const error = await enforceCap(ctxAt(1500), opts).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CapExceededError);
+    expect(error).toMatchObject({
+      code: "cap_exceeded",
+      capName: "mails-per-month",
+      limit: 1000,
+      currentValue: 1500,
+    });
   });
 });
 
 describe("enforceCap — storage profile (DB / files)", () => {
+  const opts = {
+    capName: "db-storage-mb",
+    periodStartIso: PERIOD,
+    limit: 10240,
+    profile: "storage" as const,
+  };
+
   test("storage profile is stricter — soft@100% hard@105%", async () => {
     expect(CAP_TOLERANCES.storage.soft).toBe(1.0);
     expect(CAP_TOLERANCES.storage.hard).toBe(1.05);
@@ -163,25 +148,12 @@ describe("enforceCap — storage profile (DB / files)", () => {
 
   test("at exactly limit (storage soft=1.0) → soft-hit", async () => {
     const ctx = stubCalendarCtx([{ value: 10240, lastSoftWarnedAt: null }]);
-    const result = await enforceCap(ctx, {
-      capName: "db-storage-mb",
-      periodStartIso: PERIOD,
-      limit: 10240,
-      profile: "storage",
-    });
-    expect(result.state).toBe("soft-hit");
+    expect((await enforceCap(ctx, opts)).state).toBe("soft-hit");
   });
 
   test("at 1.05× limit (storage hard) → throws", async () => {
     const ctx = stubCalendarCtx([{ value: 10752, lastSoftWarnedAt: null }]);
-    await expect(
-      enforceCap(ctx, {
-        capName: "db-storage-mb",
-        periodStartIso: PERIOD,
-        limit: 10240,
-        profile: "storage",
-      }),
-    ).rejects.toThrow(CapExceededError);
+    await expect(enforceCap(ctx, opts)).rejects.toThrow(CapExceededError);
   });
 });
 
@@ -192,14 +164,13 @@ describe("enforceCap — hardSlot profile (apps-count)", () => {
 
   test("at exactly limit → throws (hardSlot is hard)", async () => {
     const ctx = stubCalendarCtx([{ value: 5, lastSoftWarnedAt: null }]);
-    await expect(
-      enforceCap(ctx, {
-        capName: "apps-count",
-        periodStartIso: PERIOD,
-        limit: 5,
-        profile: "hardSlot",
-      }),
-    ).rejects.toThrow(CapExceededError);
+    const opts = {
+      capName: "apps-count",
+      periodStartIso: PERIOD,
+      limit: 5,
+      profile: "hardSlot" as const,
+    };
+    await expect(enforceCap(ctx, opts)).rejects.toThrow(CapExceededError);
   });
 });
 
@@ -223,39 +194,24 @@ describe("enforceRollingCap — burstable profile (KI-tokens-7d)", () => {
     limit: 10000,
     profile: "burstable" as const,
   };
+  const usage = (...amounts: number[]) => stubRollingCtx(amounts.map((amount) => ({ amount })));
 
-  test("no events in window → value=0, ok", async () => {
-    const ctx = stubRollingCtx([]);
-    const result = await enforceRollingCap(ctx, opts);
-    expect(result.state).toBe("ok");
-    if (result.state === "ok") {
-      expect(result.value).toBe(0);
-    }
-  });
-
-  test("sums amounts across multiple events", async () => {
-    const ctx = stubRollingCtx([{ amount: 1000 }, { amount: 2500 }, { amount: 500 }]);
-    const result = await enforceRollingCap(ctx, opts);
-    expect(result.state).toBe("ok");
-    if (result.state === "ok") {
-      expect(result.value).toBe(4000);
-    }
+  test.each([
+    ["no events in window → value=0, ok", [], 0],
+    ["sums amounts across multiple events", [1000, 2500, 500], 4000],
+  ])("%s", async (_, amounts, value) => {
+    const result = await enforceRollingCap(usage(...amounts), opts);
+    expect(result).toMatchObject({ state: "ok", value });
   });
 
   test("sum at soft-threshold (11000, soft=1.1×10000) → soft-hit, crossed=false", async () => {
-    const ctx = stubRollingCtx([{ amount: 6000 }, { amount: 5000 }]);
-    const result = await enforceRollingCap(ctx, opts);
-    expect(result.state).toBe("soft-hit");
-    if (result.state === "soft-hit") {
-      expect(result.value).toBe(11000);
-      // The rolling counter does not track lastSoftWarnedAt, so crossed is always false.
-      expect(result.crossed).toBe(false);
-    }
+    const result = await enforceRollingCap(usage(6000, 5000), opts);
+    // The rolling counter does not track lastSoftWarnedAt, so crossed is always false.
+    expect(result).toMatchObject({ state: "soft-hit", value: 11000, crossed: false });
   });
 
   test("sum at hard-threshold (12000, hard=1.2×10000) → throws CapExceededError", async () => {
-    const ctx = stubRollingCtx([{ amount: 6000 }, { amount: 6000 }]);
-    await expect(enforceRollingCap(ctx, opts)).rejects.toThrow(CapExceededError);
+    await expect(enforceRollingCap(usage(6000, 6000), opts)).rejects.toThrow(CapExceededError);
   });
 
   test("ignores malformed payloads (no `amount` field) — defensive against schema-drift", async () => {
@@ -267,37 +223,21 @@ describe("enforceRollingCap — burstable profile (KI-tokens-7d)", () => {
       { other: 9999 },
       { amount: 2000 },
     ]);
-    const result = await enforceRollingCap(ctx, opts);
-    expect(result.state).toBe("ok");
-    if (result.state === "ok") {
-      expect(result.value).toBe(3000);
-    }
+    expect(await enforceRollingCap(ctx, opts)).toMatchObject({ state: "ok", value: 3000 });
   });
 });
 
 describe("enforceRollingCap — input validation", () => {
+  const opts = { capName: "x", windowDays: 7, limit: 1, profile: "burstable" as const };
+
   test("missing ctx.db → throws clear error", async () => {
     const ctx = { user: { tenantId: "t" } } as unknown as Parameters<typeof enforceRollingCap>[0];
-    await expect(
-      enforceRollingCap(ctx, {
-        capName: "x",
-        windowDays: 7,
-        limit: 1,
-        profile: "burstable",
-      }),
-    ).rejects.toThrow(/ctx\.db missing/);
+    await expect(enforceRollingCap(ctx, opts)).rejects.toThrow(/ctx\.db missing/);
   });
 
   test("missing ctx.user.tenantId → throws clear error", async () => {
     const ctx = stubRollingCtx([], true);
-    await expect(
-      enforceRollingCap(ctx, {
-        capName: "x",
-        windowDays: 7,
-        limit: 1,
-        profile: "burstable",
-      }),
-    ).rejects.toThrow(/tenantId missing/);
+    await expect(enforceRollingCap(ctx, opts)).rejects.toThrow(/tenantId missing/);
   });
 });
 
@@ -313,23 +253,22 @@ describe("enforceCapAndMaybeNotify — calendar", () => {
     profile: "burstable" as const,
   };
 
-  test("ok → notifier not called", async () => {
-    const ctx = stubCalendarCtx([{ value: 100, lastSoftWarnedAt: null }]);
-    const notify = mock();
-    const result = await enforceCapAndMaybeNotify(ctx, { ...baseOpts, notify });
-    expect(result.state).toBe("ok");
-    expect(notify).not.toHaveBeenCalled();
-  });
-
   // soft-hit crossed=true (notify payload + DB flag flip) needs the real
   // event-store executor, so it lives in cap-counter.integration.test.ts
   // scenario 6 instead of a mock-ctx test here.
-
-  test("soft-hit, crossed=false (already warned) → notifier not called again", async () => {
-    const ctx = stubCalendarCtx([{ value: 1150, lastSoftWarnedAt: "2026-05-15T12:00:00Z" }]);
+  test.each<[string, number, string | null, "ok" | "soft-hit"]>([
+    ["ok → notifier not called", 100, null, "ok"],
+    [
+      "soft-hit, crossed=false (already warned) → notifier not called again",
+      1150,
+      "2026-05-15T12:00:00Z",
+      "soft-hit",
+    ],
+  ])("%s", async (_, value, lastSoftWarnedAt, state) => {
+    const ctx = stubCalendarCtx([{ value, lastSoftWarnedAt }]);
     const notify = mock();
     const result = await enforceCapAndMaybeNotify(ctx, { ...baseOpts, notify });
-    expect(result.state).toBe("soft-hit");
+    expect(result.state).toBe(state);
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -378,10 +317,8 @@ describe("enforceRollingCapAndMaybeNotify — rolling", () => {
   });
 
   test("two consecutive soft-hit calls → notifier 2× (no deduplication)", async () => {
-    // The rolling counter does not track lastSoftWarnedAt; the caller must
-    // deduplicate notifications itself (for example, with a cache entry or
-    // hourly cron). This detects a refactor that adds deduplication without
-    // a projection row.
+    // The caller must deduplicate notifications itself (cache entry, hourly cron). This
+    // detects a refactor that adds deduplication without a projection row.
     const ctx = stubRollingCtx([{ amount: 11000 }]);
     const notify = mock();
     await enforceRollingCapAndMaybeNotify(ctx, { ...baseOpts, notify });
@@ -397,34 +334,32 @@ describe("enforceRollingCapAndMaybeNotify — rolling", () => {
 describe("currentCalendarMonthStartIso", () => {
   test("returns 1st of month at 00:00 UTC, ISO format", () => {
     const midMay = Temporal.Instant.from("2026-05-15T14:32:11Z");
-    const result = currentCalendarMonthStartIso(midMay);
-    expect(result).toBe("2026-05-01T00:00:00Z");
+    expect(currentCalendarMonthStartIso(midMay)).toBe("2026-05-01T00:00:00Z");
   });
 
-  const monthAt = (instant: string) => {
-    const startIso = currentCalendarMonthStartIso(Temporal.Instant.from(instant));
-    return { startIso, endIso: calendarMonthPeriodEndIso(startIso) };
-  };
-
-  test("the last millisecond of a month still belongs to that month", () => {
-    expect(monthAt("2026-11-30T23:59:59.999Z")).toEqual({
-      startIso: "2026-11-01T00:00:00Z",
-      endIso: "2026-12-01T00:00:00Z",
-    });
-  });
-
-  test("the first instant of a month opens the new period", () => {
-    expect(monthAt("2026-12-01T00:00:00Z")).toEqual({
-      startIso: "2026-12-01T00:00:00Z",
-      endIso: "2027-01-01T00:00:00Z",
-    });
-  });
-
-  test("the last millisecond of December ends the period on Jan 1 of the next year", () => {
-    expect(monthAt("2026-12-31T23:59:59.999Z")).toEqual({
-      startIso: "2026-12-01T00:00:00Z",
-      endIso: "2027-01-01T00:00:00Z",
-    });
+  test.each([
+    [
+      "the last millisecond of a month still belongs to that month",
+      "2026-11-30T23:59:59.999Z",
+      "2026-11-01T00:00:00Z",
+      "2026-12-01T00:00:00Z",
+    ],
+    [
+      "the first instant of a month opens the new period",
+      "2026-12-01T00:00:00Z",
+      "2026-12-01T00:00:00Z",
+      "2027-01-01T00:00:00Z",
+    ],
+    [
+      "the last millisecond of December ends the period on Jan 1 of the next year",
+      "2026-12-31T23:59:59.999Z",
+      "2026-12-01T00:00:00Z",
+      "2027-01-01T00:00:00Z",
+    ],
+  ])("%s", (_, instant, startIso, endIso) => {
+    const start = currentCalendarMonthStartIso(Temporal.Instant.from(instant));
+    expect(start).toBe(startIso);
+    expect(calendarMonthPeriodEndIso(start)).toBe(endIso);
   });
 });
 
@@ -443,9 +378,6 @@ describe("aggregate-id namespaces — drift-pin", () => {
 
   test("rolling rollingCapAggregateId stable for (tenant, capName)", async () => {
     const { rollingCapAggregateId } = await import("../aggregate-id.ts");
-    // Pin the exact UUID output. Changing the namespace UUID in
-    // aggregate-id.ts would invalidate the tenant's entire rolling-counter
-    // history, so this test catches the change before deployment.
     expect(rollingCapAggregateId("tenant-1", "ai-tokens-7d")).toBe(
       "7d3dc5df-561f-555f-96d7-e9542d0de679",
     );
@@ -453,9 +385,8 @@ describe("aggregate-id namespaces — drift-pin", () => {
 
   test("calendar and rolling produce DIFFERENT UUIDs for the same tuple", async () => {
     const { capCounterAggregateId, rollingCapAggregateId } = await import("../aggregate-id.ts");
-    // Even if someone passes "1970-01-01..." as periodStart to the calendar
-    // path, its UUID must not collide with the rolling aggregate; otherwise
-    // the two streams would merge and counters would be incorrect.
+    // Even with "1970-01-01..." as periodStart the calendar UUID must not collide with the
+    // rolling one; otherwise the two streams would merge and counters would be incorrect.
     const calendarId = capCounterAggregateId("tenant-1", "ai-tokens-7d", "1970-01-01T00:00:00Z");
     const rollingId = rollingCapAggregateId("tenant-1", "ai-tokens-7d");
     expect(calendarId).not.toBe(rollingId);
@@ -463,88 +394,69 @@ describe("aggregate-id namespaces — drift-pin", () => {
 });
 
 describe("calendarMonthPeriodEndIso", () => {
-  test("adds one calendar month in UTC", () => {
-    expect(calendarMonthPeriodEndIso("2026-07-01T00:00:00Z")).toBe("2026-08-01T00:00:00Z");
-  });
-
-  test("rolls December over into January of the next year", () => {
-    expect(calendarMonthPeriodEndIso("2026-12-01T00:00:00Z")).toBe("2027-01-01T00:00:00Z");
+  test.each([
+    ["adds one calendar month in UTC", "2026-07-01T00:00:00Z", "2026-08-01T00:00:00Z"],
+    ["rolls December over into January", "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z"],
+  ])("%s", (_, startIso, endIso) => {
+    expect(calendarMonthPeriodEndIso(startIso)).toBe(endIso);
   });
 });
 
 describe("CapExceededError reset info", () => {
   const now = Temporal.Instant.from("2026-07-10T00:00:00Z");
   const tolerance = CAP_TOLERANCES.hardSlot;
+  const julyCap = {
+    capName: "c",
+    limit: 1,
+    profile: "hardSlot" as const,
+    periodStartIso: "2026-07-01T00:00:00Z",
+  };
+  const errorWith = (info?: ConstructorParameters<typeof CapExceededError>[4]) =>
+    new CapExceededError("c", 1, 1, tolerance, info);
 
   test("resetAt and retryAfterSeconds are derived from the period end", () => {
-    const err = new CapExceededError("c", 1, 1, tolerance, {
-      resetAt: "2026-08-01T00:00:00Z",
-      now,
-    });
-    expect(err.resetAt).toBe("2026-08-01T00:00:00Z");
-    expect(err.retryAfterSeconds).toBe(22 * 24 * 3600);
-    expect(err.details).toMatchObject({
-      resetAt: "2026-08-01T00:00:00Z",
-      retryAfterSeconds: 22 * 24 * 3600,
-    });
+    const err = errorWith({ resetAt: "2026-08-01T00:00:00Z", now });
+    const reset = { resetAt: "2026-08-01T00:00:00Z", retryAfterSeconds: 22 * 24 * 3600 };
+    expect(err.resetAt).toBe(reset.resetAt);
+    expect(err.retryAfterSeconds).toBe(reset.retryAfterSeconds);
+    expect(err.details).toMatchObject(reset);
     expect(err.i18nParams?.["resetAt"]).toBe("2026-08-01T00:00:00Z");
     expect(err.message).toContain("Resets at 2026-08-01T00:00:00Z");
     expect(err.i18nKey).toBe("errors.cap.exceeded");
   });
 
   test("retryAfterSeconds rounds up and never goes negative", () => {
-    const soon = new CapExceededError("c", 1, 1, tolerance, {
-      resetAt: "2026-07-10T00:00:00.500Z",
-      now,
-    });
-    expect(soon.retryAfterSeconds).toBe(1);
-    const past = new CapExceededError("c", 1, 1, tolerance, {
-      resetAt: "2026-07-01T00:00:00Z",
-      now,
-    });
-    expect(past.retryAfterSeconds).toBe(0);
+    expect(errorWith({ resetAt: "2026-07-10T00:00:00.500Z", now }).retryAfterSeconds).toBe(1);
+    expect(errorWith({ resetAt: "2026-07-01T00:00:00Z", now }).retryAfterSeconds).toBe(0);
   });
 
   test("custom i18nKey replaces the default", () => {
-    const err = new CapExceededError("c", 1, 1, tolerance, { i18nKey: "x:errors.cap" });
-    expect(err.i18nKey).toBe("x:errors.cap");
+    expect(errorWith({ i18nKey: "x:errors.cap" }).i18nKey).toBe("x:errors.cap");
   });
 
   test("without resetAt (rolling cap) there is no retry info", () => {
-    const err = new CapExceededError("c", 1, 1, tolerance);
+    const err = errorWith();
     expect(err.resetAt).toBeUndefined();
     expect(err.retryAfterSeconds).toBeUndefined();
   });
 
   test("assertBelowHardCap defaults to the month end, honors periodEndIso, rejects an end before the start", () => {
-    const cap = {
-      capName: "c",
-      limit: 1,
-      profile: "hardSlot" as const,
-      periodStartIso: "2026-07-01T00:00:00Z",
-    };
-    expect(() => assertBelowHardCap(1, cap)).toThrow(
+    expect(() => assertBelowHardCap(1, julyCap)).toThrow(
       expect.objectContaining({ resetAt: "2026-08-01T00:00:00Z" }),
     );
-    expect(() => assertBelowHardCap(1, { ...cap, periodEndIso: "2026-07-15T00:00:00Z" })).toThrow(
-      expect.objectContaining({ resetAt: "2026-07-15T00:00:00Z" }),
-    );
-    expect(() => assertBelowHardCap(1, { ...cap, periodEndIso: "2026-07-01T00:00:00Z" })).toThrow(
-      /must be after periodStartIso/,
-    );
+    expect(() =>
+      assertBelowHardCap(1, { ...julyCap, periodEndIso: "2026-07-15T00:00:00Z" }),
+    ).toThrow(expect.objectContaining({ resetAt: "2026-07-15T00:00:00Z" }));
+    expect(() =>
+      assertBelowHardCap(1, { ...julyCap, periodEndIso: "2026-07-01T00:00:00Z" }),
+    ).toThrow(/must be after periodStartIso/);
   });
 
   test("a subject-scoped cap reports its scope in the error details, a tenant cap reports none", () => {
-    const cap = {
-      capName: "c",
-      limit: 1,
-      profile: "hardSlot" as const,
-      periodStartIso: "2026-07-01T00:00:00Z",
-    };
-    expect(() => assertBelowHardCap(1, { ...cap, scope: "subject" })).toThrow(
+    expect(() => assertBelowHardCap(1, { ...julyCap, scope: "subject" })).toThrow(
       expect.objectContaining({ details: expect.objectContaining({ scope: "subject" }) }),
     );
-    expect(() => assertBelowHardCap(1, cap)).toThrow(
+    expect(() => assertBelowHardCap(1, julyCap)).toThrow(
       expect.objectContaining({
         details: expect.not.objectContaining({ scope: expect.anything() }),
       }),
@@ -552,12 +464,7 @@ describe("CapExceededError reset info", () => {
   });
 
   test("assertBelowHardCap rejects a misconfigured period even below the limit", () => {
-    const cap = {
-      capName: "c",
-      limit: 10,
-      profile: "hardSlot" as const,
-      periodStartIso: "2026-07-01T00:00:00Z",
-    };
+    const cap = { ...julyCap, limit: 10 };
     expect(() => assertBelowHardCap(0, { ...cap, periodEndIso: "2026-07-01T00:00:00Z" })).toThrow(
       /must be after periodStartIso/,
     );

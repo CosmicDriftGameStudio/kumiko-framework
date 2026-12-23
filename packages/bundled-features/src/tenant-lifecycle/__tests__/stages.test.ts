@@ -29,6 +29,38 @@ function stageNamed(name: string) {
   return stage;
 }
 
+type StageContext = Parameters<ReturnType<typeof stageNamed>["run"]>[0];
+
+function runStage(
+  stage: string,
+  extensionName: string,
+  features: readonly ReturnType<typeof defineFeature>[],
+  extra: Partial<StageContext> = {},
+) {
+  return stageNamed(stage).run({
+    db: fakeDb,
+    registry: createRegistry([declares(extensionName), ...features]),
+    tenantId: fakeTenantId,
+    deadlineAt: Number.POSITIVE_INFINITY,
+    now: fixedNow,
+    ...extra,
+  });
+}
+
+function storageProvider(name: string, entity: string, progress: { pending?: boolean }) {
+  return defineFeature(name, (r) => {
+    r.applyExtension({
+      name: EXT_STORAGE_PROVIDER,
+      entity,
+      destroyTenant: async () => ({ done: false, processed: 0, ...progress }),
+    });
+  });
+}
+
+const pendingProvider = storageProvider("pending-storage-provider", "pending-entity", {
+  pending: true,
+});
+
 describe("tenant-lifecycle stages", () => {
   test("app-data stage fails loud when a tenantData registration has no destroy function", async () => {
     const broken = defineFeature("broken-tenant-data", (r) => {
@@ -38,16 +70,9 @@ describe("tenant-lifecycle stages", () => {
         destroy: "x",
       });
     });
-    const registry = createRegistry([declares(EXT_TENANT_DATA), broken]);
-    await expect(
-      stageNamed("app-data").run({
-        db: fakeDb,
-        registry,
-        tenantId: fakeTenantId,
-        deadlineAt: Number.POSITIVE_INFINITY,
-        now: fixedNow,
-      }),
-    ).rejects.toThrow(`${EXT_TENANT_DATA} registration for "bad-entity" has no destroy function`);
+    await expect(runStage("app-data", EXT_TENANT_DATA, [broken])).rejects.toThrow(
+      `${EXT_TENANT_DATA} registration for "bad-entity" has no destroy function`,
+    );
   });
 
   test("files stage fails loud when a storageProvider registration has no destroyTenant function", async () => {
@@ -55,16 +80,7 @@ describe("tenant-lifecycle stages", () => {
       // @ts-expect-error destroyTenant is required — proves the guard rejects an empty options bag instead of silently skipping it
       r.applyExtension({ name: EXT_STORAGE_PROVIDER, entity: "bad-entity" });
     });
-    const registry = createRegistry([declares(EXT_STORAGE_PROVIDER), broken]);
-    await expect(
-      stageNamed("files").run({
-        db: fakeDb,
-        registry,
-        tenantId: fakeTenantId,
-        deadlineAt: Number.POSITIVE_INFINITY,
-        now: fixedNow,
-      }),
-    ).rejects.toThrow(
+    await expect(runStage("files", EXT_STORAGE_PROVIDER, [broken])).rejects.toThrow(
       `${EXT_STORAGE_PROVIDER} registration for "bad-entity" has no destroy function`,
     );
   });
@@ -79,16 +95,9 @@ describe("tenant-lifecycle stages", () => {
         },
       });
     });
-    const registry = createRegistry([declares(EXT_TENANT_DATA), undeclared]);
-    await expect(
-      stageNamed("app-data").run({
-        db: fakeDb,
-        registry,
-        tenantId: fakeTenantId,
-        deadlineAt: Number.POSITIVE_INFINITY,
-        now: fixedNow,
-      }),
-    ).rejects.toBeInstanceOf(AccessDeniedError);
+    await expect(runStage("app-data", EXT_TENANT_DATA, [undeclared])).rejects.toBeInstanceOf(
+      AccessDeniedError,
+    );
   });
 
   test("app-data stage audits a declared escapeHatch attributed to the destruction actor", async () => {
@@ -103,14 +112,8 @@ describe("tenant-lifecycle stages", () => {
         escapeHatch: { reason },
       });
     });
-    const registry = createRegistry([declares(EXT_TENANT_DATA), declared]);
     const events: { handler: string; actor: string; reason: string }[] = [];
-    await stageNamed("app-data").run({
-      db: fakeDb,
-      registry,
-      tenantId: fakeTenantId,
-      deadlineAt: Number.POSITIVE_INFINITY,
-      now: fixedNow,
+    await runStage("app-data", EXT_TENANT_DATA, [declared], {
       actor: "operator-user-id",
       escapeHatchAuditSink: async (event) => {
         events.push({ handler: event.handler, actor: event.actor, reason: event.reason });
@@ -121,53 +124,16 @@ describe("tenant-lifecycle stages", () => {
     ]);
   });
 
-  test("files stage reports a stuck hook as no progress even when another hook is pending", async () => {
-    const pendingProvider = defineFeature("pending-storage-provider", (r) => {
-      r.applyExtension({
-        name: EXT_STORAGE_PROVIDER,
-        entity: "pending-entity",
-        destroyTenant: async () => ({ done: false, processed: 0, pending: true }),
-      });
-    });
-    const stuckProvider = defineFeature("stuck-storage-provider", (r) => {
-      r.applyExtension({
-        name: EXT_STORAGE_PROVIDER,
-        entity: "stuck-entity",
-        destroyTenant: async () => ({ done: false, processed: 0 }),
-      });
-    });
-    const registry = createRegistry([
-      declares(EXT_STORAGE_PROVIDER),
-      pendingProvider,
-      stuckProvider,
-    ]);
-    const outcome = await stageNamed("files").run({
-      db: fakeDb,
-      registry,
-      tenantId: fakeTenantId,
-      deadlineAt: Number.POSITIVE_INFINITY,
-      now: fixedNow,
-    });
-    expect(outcome).toEqual({ done: false, processed: 0, pending: false });
-  });
-
-  test("files stage stays pending when the only unfinished hook is pending", async () => {
-    const pendingProvider = defineFeature("pending-only-storage-provider", (r) => {
-      r.applyExtension({
-        name: EXT_STORAGE_PROVIDER,
-        entity: "pending-entity",
-        destroyTenant: async () => ({ done: false, processed: 0, pending: true }),
-      });
-    });
-    const registry = createRegistry([declares(EXT_STORAGE_PROVIDER), pendingProvider]);
-    const outcome = await stageNamed("files").run({
-      db: fakeDb,
-      registry,
-      tenantId: fakeTenantId,
-      deadlineAt: Number.POSITIVE_INFINITY,
-      now: fixedNow,
-    });
-    expect(outcome).toEqual({ done: false, processed: 0, pending: true });
+  test.each([
+    [
+      "reports a stuck hook as no progress even when another hook is pending",
+      [pendingProvider, storageProvider("stuck-storage-provider", "stuck-entity", {})],
+      false,
+    ],
+    ["stays pending when the only unfinished hook is pending", [pendingProvider], true],
+  ])("files stage %s", async (_name, providers, pending) => {
+    const outcome = await runStage("files", EXT_STORAGE_PROVIDER, providers);
+    expect(outcome).toEqual({ done: false, processed: 0, pending });
   });
 
   test("pickNextStage halts when any stage was abandoned", () => {

@@ -15,6 +15,9 @@ import { defaultTranslations } from "../i18n.ts";
 
 type FolderRow = { id: string; name: string; parentId: string | null; version: number };
 
+const FOLDER_A: FolderRow = { id: "f1", name: "A", parentId: null, version: 1 };
+const FOLDER_B: FolderRow = { id: "f2", name: "B", parentId: null, version: 1 };
+
 let folderRows: readonly FolderRow[] = [];
 let folderNextCursor: string | null = null;
 
@@ -49,13 +52,26 @@ function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
   );
 }
 
-const filingWith = (onReassigned: () => void): FolderFiling => ({
+const filingWith = (
+  onReassigned: () => void = () => {},
+  overrides: Partial<FolderFiling> = {},
+): FolderFiling => ({
   entityType: "credit",
   leavesByFolder: new Map([["f1", [{ id: "c-1", label: "Credit 1" }]]]),
   unfiled: [{ id: "c-2", label: "Credit 2" }],
   unfiledLabel: "Unfiled",
   onReassigned,
+  ...overrides,
 });
+
+const renderManager = (rows: readonly FolderRow[], filing?: FolderFiling) => {
+  folderRows = rows;
+  render(
+    <Wrapper>
+      <FolderManager filing={filing} />
+    </Wrapper>,
+  );
+};
 
 const dropLeaf = (targetTestId: string, entityId: string): void => {
   fireEvent.drop(screen.getByTestId(targetTestId), {
@@ -63,64 +79,49 @@ const dropLeaf = (targetTestId: string, entityId: string): void => {
   });
 };
 
+const expectWrite = (handler: string, payload: Record<string, unknown>) =>
+  waitFor(() => expect(dispatchSpy).toHaveBeenCalledWith(handler, payload));
+const expectCalled = (spy: () => void) => waitFor(() => expect(spy).toHaveBeenCalled());
+
+const submitDraft = (value: string): void => {
+  fireEvent.change(document.getElementById("folder-manager-draft") as HTMLInputElement, {
+    target: { value },
+  });
+  fireEvent.submit(screen.getByTestId("folder-manager-draft"));
+};
+
+const confirmDelete = async () => {
+  fireEvent.click(await screen.findByTestId("folder-manager-delete-dialog-confirm"));
+};
+
 describe("FolderManager filing mode", () => {
   test("renders filed leaves under their folder and the unfiled bucket", () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(() => {})} />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A], filingWith());
     screen.getByTestId("folder-leaf-c-1");
     screen.getByTestId("folder-node-unfiled");
     screen.getByTestId("folder-leaf-c-2");
   });
 
   test("dropping a leaf on another folder dispatches set-folder + refetches the host", async () => {
-    folderRows = [
-      { id: "f1", name: "A", parentId: null, version: 1 },
-      { id: "f2", name: "B", parentId: null, version: 1 },
-    ];
     const onReassigned = mock(() => {});
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(onReassigned)} />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A, FOLDER_B], filingWith(onReassigned));
     dropLeaf("folder-node-f2", "c-1");
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.setFolder, {
-        folderId: "f2",
-        entityType: "credit",
-        entityId: "c-1",
-      }),
-    );
-    await waitFor(() => expect(onReassigned).toHaveBeenCalled());
+    await expectWrite(FoldersHandlers.setFolder, {
+      folderId: "f2",
+      entityType: "credit",
+      entityId: "c-1",
+    });
+    await expectCalled(onReassigned);
   });
 
   test("dropping a leaf on the unfiled bucket dispatches clear-folder", async () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(() => {})} />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A], filingWith());
     dropLeaf("folder-node-unfiled", "c-1");
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.clearFolder, {
-        entityType: "credit",
-        entityId: "c-1",
-      }),
-    );
+    await expectWrite(FoldersHandlers.clearFolder, { entityType: "credit", entityId: "c-1" });
   });
 
   test("dropping a leaf on the folder it already lives in is a no-op (no write)", async () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(() => {})} />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A], filingWith());
     dropLeaf("folder-node-f1", "c-1");
     // give any (erroneous) async write a tick to land
     await new Promise((r) => setTimeout(r, 0));
@@ -128,165 +129,95 @@ describe("FolderManager filing mode", () => {
   });
 
   test("without filing the manager renders no leaves or bucket (backward compatible)", () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    render(
-      <Wrapper>
-        <FolderManager />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A]);
     screen.getByTestId("folder-node-f1");
     expect(screen.queryByTestId("folder-node-unfiled")).toBeNull();
     expect(screen.queryByTestId("folder-leaf-c-1")).toBeNull();
   });
 
   test("delete is confirm-gated; confirming dispatches delete-folder", async () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    render(
-      <Wrapper>
-        <FolderManager />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A]);
     fireEvent.click(screen.getByTestId("folder-delete-f1"));
     expect(dispatchSpy).not.toHaveBeenCalled(); // no write before confirm
-    fireEvent.click(await screen.findByTestId("folder-manager-delete-dialog-confirm"));
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.deleteFolder, { id: "f1" }),
-    );
+    await confirmDelete();
+    await expectWrite(FoldersHandlers.deleteFolder, { id: "f1" });
   });
 
   test("deleting a folder in filing mode refetches AND tells the host to reassign", async () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
     const onReassigned = mock(() => {});
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(onReassigned)} />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A], filingWith(onReassigned));
     fireEvent.click(screen.getByTestId("folder-delete-f1"));
-    fireEvent.click(await screen.findByTestId("folder-manager-delete-dialog-confirm"));
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.deleteFolder, { id: "f1" }),
-    );
-    await waitFor(() => expect(onReassigned).toHaveBeenCalled());
+    await confirmDelete();
+    await expectWrite(FoldersHandlers.deleteFolder, { id: "f1" });
+    await expectCalled(onReassigned);
   });
 
-  test("the in-tree new-folder row opens a draft; submitting (Enter) creates a root folder and reassigns", async () => {
-    folderRows = [];
+  test("new-folder row opens a draft; Enter creates a root folder and reassigns", async () => {
     const onReassigned = mock(() => {});
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(onReassigned)} />
-      </Wrapper>,
-    );
+    renderManager([], filingWith(onReassigned));
     fireEvent.click(screen.getByTestId("folder-manager-new-root"));
-    fireEvent.change(document.getElementById("folder-manager-draft") as HTMLInputElement, {
-      target: { value: "Inbox" },
-    });
-    fireEvent.submit(screen.getByTestId("folder-manager-draft"));
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.createFolder, { name: "Inbox" }),
-    );
-    await waitFor(() => expect(onReassigned).toHaveBeenCalled());
+    submitDraft("Inbox");
+    await expectWrite(FoldersHandlers.createFolder, { name: "Inbox" });
+    await expectCalled(onReassigned);
   });
 
   test("renaming a folder dispatches update-folder and reassigns", async () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
     const onReassigned = mock(() => {});
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(onReassigned)} />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A], filingWith(onReassigned));
     fireEvent.click(screen.getByTestId("folder-rename-f1"));
-    fireEvent.change(document.getElementById("folder-manager-draft") as HTMLInputElement, {
-      target: { value: "Renamed" },
+    submitDraft("Renamed");
+    await expectWrite(FoldersHandlers.updateFolder, {
+      id: "f1",
+      version: 1,
+      changes: { name: "Renamed" },
     });
-    fireEvent.submit(screen.getByTestId("folder-manager-draft"));
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.updateFolder, {
-        id: "f1",
-        version: 1,
-        changes: { name: "Renamed" },
-      }),
-    );
-    await waitFor(() => expect(onReassigned).toHaveBeenCalled());
+    await expectCalled(onReassigned);
   });
 
-  test("a mixed-type tree files each leaf under its own entityType (per-leaf override + fallback)", async () => {
-    folderRows = [
-      { id: "f1", name: "A", parentId: null, version: 1 },
-      { id: "f2", name: "B", parentId: null, version: 1 },
-    ];
-    const mixed: FolderFiling = {
-      entityType: "credit", // tree default
+  test("a mixed-type tree files each leaf under its own entityType (override + fallback)", async () => {
+    const mixed = filingWith(undefined, {
       leavesByFolder: new Map([["f1", [{ id: "b-1", label: "Bauspar 1", entityType: "bauspar" }]]]),
-      unfiled: [{ id: "c-1", label: "Credit 1" }], // no override → inherits "credit"
-      unfiledLabel: "Unfiled",
-      onReassigned: () => {},
-    };
-    render(
-      <Wrapper>
-        <FolderManager filing={mixed} />
-      </Wrapper>,
-    );
+      unfiled: [{ id: "c-1", label: "Credit 1" }], // no override, inherits "credit"
+    });
+    renderManager([FOLDER_A, FOLDER_B], mixed);
 
-    // The bauspar leaf carries its own entityType into the set-folder write…
+    // The bauspar leaf carries its own entityType into the set-folder write.
     dropLeaf("folder-node-f2", "b-1");
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.setFolder, {
-        folderId: "f2",
-        entityType: "bauspar",
-        entityId: "b-1",
-      }),
-    );
+    await expectWrite(FoldersHandlers.setFolder, {
+      folderId: "f2",
+      entityType: "bauspar",
+      entityId: "b-1",
+    });
 
-    // …while a leaf without an override still falls back to filing.entityType.
+    // A leaf without an override still falls back to filing.entityType.
     dropLeaf("folder-node-f1", "c-1");
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.setFolder, {
-        folderId: "f1",
-        entityType: "credit",
-        entityId: "c-1",
-      }),
-    );
+    await expectWrite(FoldersHandlers.setFolder, {
+      folderId: "f1",
+      entityType: "credit",
+      entityId: "c-1",
+    });
 
-    // Dropping the per-leaf-override entity onto the unfiled bucket clears it
-    // with ITS OWN entityType, not the tree default — same override/fallback
-    // resolution the folder-drop above proved, now exercised on clearFolder.
+    // clearFolder resolves the per-leaf override the same way.
     dropLeaf("folder-node-unfiled", "b-1");
-    await waitFor(() =>
-      expect(dispatchSpy).toHaveBeenCalledWith(FoldersHandlers.clearFolder, {
-        entityType: "bauspar",
-        entityId: "b-1",
-      }),
-    );
+    await expectWrite(FoldersHandlers.clearFolder, { entityType: "bauspar", entityId: "b-1" });
   });
 
-  test("dragLeave onto a child element keeps the highlight; leaving the row entirely clears it", () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(() => {})} />
-      </Wrapper>,
-    );
+  test("dragLeave onto a child keeps the highlight; leaving the row clears it", () => {
+    renderManager([FOLDER_A], filingWith());
     const row = screen.getByTestId("folder-node-f1");
     const childButton = screen.getByTestId("folder-delete-f1");
 
     fireEvent.dragOver(row, { dataTransfer: {} });
     expect(row.className).toContain("ring-primary/40");
 
-    // jsdom/happy-dom's DragEvent constructor ignores `relatedTarget` in the
-    // init dict (unlike real browsers), so it has to be forced on via
-    // defineProperty rather than passed through fireEvent.dragLeave(el, init).
+    // happy-dom's DragEvent ignores `relatedTarget` in the init dict, so force it.
     const leaveTo = (relatedTarget: Element): void => {
       const evt = new DragEvent("dragleave", { bubbles: true, cancelable: true });
       Object.defineProperty(evt, "relatedTarget", { value: relatedTarget, configurable: true });
       fireEvent(row, evt);
     };
 
-    // Bubbling from a child (chevron/icon/label) must NOT
-    // clear the highlight — onDragOver re-sets it a micro-task later anyway,
-    // so an unconditional clear here just flickers.
+    // Bubbling from a child (chevron/icon/label) must not clear it, that would flicker.
     leaveTo(childButton);
     expect(row.className).toContain("ring-primary/40");
 
@@ -294,11 +225,7 @@ describe("FolderManager filing mode", () => {
     expect(row.className).not.toContain("ring-primary/40");
   });
 
-  test("a second drop while a reassign is still in flight is ignored (busy guard)", async () => {
-    folderRows = [
-      { id: "f1", name: "A", parentId: null, version: 1 },
-      { id: "f2", name: "B", parentId: null, version: 1 },
-    ];
+  test("a second drop while a reassign is in flight is ignored (busy guard)", async () => {
     let resolveWrite: (v: { isSuccess: true; data: undefined }) => void = () => {};
     dispatchSpy.mockImplementationOnce(
       () =>
@@ -306,11 +233,7 @@ describe("FolderManager filing mode", () => {
           resolveWrite = resolve;
         }),
     );
-    render(
-      <Wrapper>
-        <FolderManager filing={filingWith(() => {})} />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A, FOLDER_B], filingWith());
     dropLeaf("folder-node-f2", "c-1");
     // Second drop lands WHILE the first write is still pending.
     dropLeaf("folder-node-f2", "c-1");
@@ -318,22 +241,9 @@ describe("FolderManager filing mode", () => {
     await waitFor(() => expect(dispatchSpy).toHaveBeenCalledTimes(1));
   });
 
-  test("the unfiled bucket stays a drop target even when nothing is currently unfiled", () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    const allFiled: FolderFiling = {
-      entityType: "credit",
-      leavesByFolder: new Map([["f1", [{ id: "c-1", label: "Credit 1" }]]]),
-      unfiled: [],
-      unfiledLabel: "Unfiled",
-      onReassigned: () => {},
-    };
-    render(
-      <Wrapper>
-        <FolderManager filing={allFiled} />
-      </Wrapper>,
-    );
-    // An empty `unfiled` array must not remove the bucket —
-    // it's the only drop target to un-file a leaf back out of its folder.
+  test("the unfiled bucket stays a drop target even when nothing is unfiled", () => {
+    renderManager([FOLDER_A], filingWith(undefined, { unfiled: [] }));
+    // It is the only drop target to un-file a leaf back out of its folder.
     screen.getByTestId("folder-node-unfiled");
   });
 });
@@ -341,11 +251,7 @@ describe("FolderManager filing mode", () => {
 describe("FolderManager catalog query", () => {
   test("asks for the whole catalog within the list schema limit", () => {
     useQuerySpy.mockClear();
-    render(
-      <Wrapper>
-        <FolderManager />
-      </Wrapper>,
-    );
+    renderManager([]);
     const call = useQuerySpy.mock.calls.find((c) => c[0] === FoldersQueries.folderList);
     const payload = call?.[1];
     expect(entityListSchema.safeParse(payload).success).toBe(true);
@@ -353,24 +259,13 @@ describe("FolderManager catalog query", () => {
   });
 
   test("warns when the catalog has more folders than one page", () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
     folderNextCursor = "next";
-    render(
-      <Wrapper>
-        <FolderManager />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A]);
     screen.getByTestId("folder-manager-truncated");
   });
 
   test("shows no truncation notice for a complete catalog", () => {
-    folderRows = [{ id: "f1", name: "A", parentId: null, version: 1 }];
-    folderNextCursor = null;
-    render(
-      <Wrapper>
-        <FolderManager />
-      </Wrapper>,
-    );
+    renderManager([FOLDER_A]);
     expect(screen.queryByTestId("folder-manager-truncated")).toBeNull();
   });
 });

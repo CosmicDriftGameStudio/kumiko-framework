@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { sleep, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTestRedis,
@@ -18,7 +18,7 @@ import { requestContext } from "../../api/request-context.ts";
 import { unscopedRunnerOf } from "../../db/row-level-security-scope.ts";
 import { tenantDbRunner } from "../../db/tenant-db-runner.ts";
 import { createRegistry, defineFeature } from "../../engine/index.ts";
-import type { AppContext, Registry, TenantId } from "../../engine/types/index.ts";
+import type { AppContext, TenantId } from "../../engine/types/index.ts";
 
 import { SYSTEM_TENANT_ID } from "../../engine/types/index.ts";
 import { createInMemoryFileProvider } from "../../files/in-memory-provider.ts";
@@ -44,240 +44,183 @@ let redisUrl: string;
 const ONLY_TENANT_ID: TenantId = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
 const OTHER_ACTIVE_TENANT_ID: TenantId = "0c9e8d7f-6a5b-4c3d-9e2f-1a0b9c8d7e6f";
 
-// Track which jobs ran and when
+// @cast-boundary test fixture: TenantId is a branded string.
+const tenantIds = (...ids: string[]) => ids as TenantId[];
+
 const perTenantJobs = createReleaseGate();
-const jobLog: Array<{ name: string; payload: Record<string, unknown>; timestamp: number }> = [];
+const skipJobGate = createReleaseGate();
 
-// Counts eventRetrySucceeds' own attempts — throws once on attempt 1, then
-// succeeds, so a real retry must have happened for the job to ever reach 2.
+// Track which jobs ran and when
+type Run = { name: string; payload: Record<string, unknown>; timestamp: number };
+const jobLog: Run[] = [];
+const logRun = (name: string, payload: Record<string, unknown>) => {
+  jobLog.push({ name, payload, timestamp: Date.now() });
+};
+const runsOf = (name: string) => jobLog.filter((e) => e.name === name);
+const logged = (name: string) => async (payload: Record<string, unknown>) => {
+  logRun(name, payload);
+};
+const loggedWithTenant =
+  (name: string): JobDefinition["handler"] =>
+  async (payload, ctx) => {
+    logRun(name, { ...payload, ranFor: String(ctx.systemUser.tenantId) });
+  };
+
+const waitForRuns = (name: string, count: number, options?: Parameters<typeof waitFor>[1]) =>
+  waitFor(() => {
+    expect(runsOf(name)).toHaveLength(count);
+  }, options);
+const waitForSomeRun = (name: string, options?: Parameters<typeof waitFor>[1]) =>
+  waitFor(() => {
+    expect(runsOf(name).length).toBeGreaterThanOrEqual(1);
+  }, options);
+
+// Counts eventRetrySucceeds' own attempts: it throws once, so a real retry must
+// have happened for the count to ever reach 2.
 let eventRetryAttemptCount = 0;
-
-function clearLog() {
-  jobLog.length = 0;
-}
 
 // --- Feature with test jobs ---
 
-const skipJobGate = createReleaseGate();
+const manual = { manual: true } as const;
+const everySecond = { cron: "* * * * * *" } as const;
 
 const testFeature = defineFeature("test", (r) => {
-  // Scenario 1: Boot job
-  r.job({
-    name: "bootSync",
-    trigger: { manual: true },
-    runOnBoot: true,
-    handler: async (payload) => {
-      jobLog.push({ name: "test:job:boot-sync", payload, timestamp: Date.now() });
-    },
-  });
-
-  // Scenario 2: Scheduled job (cron every second for testing)
-  r.job({
-    name: "scheduled",
-    trigger: { cron: "* * * * * *" },
-    handler: async (payload) => {
-      jobLog.push({ name: "test:job:scheduled", payload, timestamp: Date.now() });
-    },
-  });
-
-  // Scenario 3: Manual trigger
-  r.job({
-    name: "manualReport",
-    trigger: { manual: true },
-    handler: async (payload) => {
-      jobLog.push({ name: "test:job:manual-report", payload, timestamp: Date.now() });
-    },
-  });
-
-  // Concurrency: skip — if running, skip new
+  r.job({ name: "bootSync", trigger: manual, runOnBoot: true, handler: logged("boot-sync") });
+  r.job({ name: "scheduled", trigger: everySecond, handler: logged("scheduled") });
+  r.job({ name: "manualReport", trigger: manual, handler: logged("manual-report") });
   r.job({
     name: "skipJob",
-    trigger: { manual: true },
+    trigger: manual,
     concurrency: "skip",
     handler: async (payload) => {
-      jobLog.push({ name: "test:job:skip-job", payload, timestamp: Date.now() });
+      logRun("skip-job", payload);
       await skipJobGate.wait();
     },
   });
-
-  // Concurrency: parallel — multiple can run
   r.job({
     name: "parallelJob",
-    trigger: { manual: true },
+    trigger: manual,
     concurrency: "parallel",
-    handler: async (payload) => {
-      jobLog.push({ name: "test:job:parallel-job", payload, timestamp: Date.now() });
-    },
+    handler: logged("parallel-job"),
   });
-
-  // Concurrency: replace — cancel old, start new
   r.job({
     name: "replaceJob",
-    trigger: { manual: true },
+    trigger: manual,
     concurrency: "replace",
-    handler: async (payload) => {
-      jobLog.push({ name: "test:job:replace-job", payload, timestamp: Date.now() });
-    },
+    handler: logged("replace-job"),
   });
-
-  // Concurrency: debounce — wait until quiet, then run once
   r.job({
     name: "debounceJob",
-    trigger: { manual: true },
+    trigger: manual,
     concurrency: "debounce",
     debounceMs: 300,
-    handler: async (payload) => {
-      jobLog.push({ name: "test:job:debounce-job", payload, timestamp: Date.now() });
-    },
+    handler: logged("debounce-job"),
   });
-
-  // Concurrency: sequential — same-name dispatches must serialise via the
-  // per-name Redis SETNX-lock. Sleep duration sets the gap the assertions
-  // measure: parallel mode lands all entries within ~50ms; sequential
-  // spaces them by ≥sleep-duration each. If you tweak the sleep here,
-  // bump the timestamp deltas in the assertion to match.
+  // The sleep sets the gap the sequential assertions measure; if you tweak it,
+  // bump the timestamp deltas there to match.
   r.job({
     name: "sequentialJob",
-    trigger: { manual: true },
+    trigger: manual,
     concurrency: "sequential",
     handler: async (payload) => {
-      jobLog.push({ name: "test:job:sequential-job", payload, timestamp: Date.now() });
+      logRun("sequential-job", payload);
       await sleep(300);
     },
   });
-
-  // Sequential variant that throws. Used to assert the lock is released in
-  // the finally-path (next dispatch must still acquire it). retries=0 so
+  // Throws, to assert the lock is released in the finally-path. retries=0 so
   // the failure doesn't replay and pollute the log.
   r.job({
     name: "sequentialFailJob",
-    trigger: { manual: true },
+    trigger: manual,
     concurrency: "sequential",
     retries: 0,
     handler: async (payload) => {
-      jobLog.push({ name: "test:job:sequential-fail-job", payload, timestamp: Date.now() });
+      logRun("sequential-fail-job", payload);
       throw new Error("sequential boom");
     },
   });
-
-  // maxPerTenant: cap concurrent + waiting jobs per tenant. The handler blocks on the
-  // gate so the dispatcher counts active and waiting jobs regardless of CI speed.
+  // The handlers block on the gate so the dispatcher counts active and waiting
+  // jobs regardless of CI speed.
   r.job({
     name: "perTenantLimited",
-    trigger: { manual: true },
+    trigger: manual,
     concurrency: "parallel",
     maxPerTenant: 2,
     handler: async (payload) => {
-      jobLog.push({ name: "test:job:per-tenant-limited", payload, timestamp: Date.now() });
+      logRun("per-tenant-limited", payload);
       await perTenantJobs.wait();
     },
   });
   r.defineEvent("capped-event", z.object({ n: z.number() }), { piiFields: "none" });
-  // Event-triggered twin — exercises handleEvent's maxPerTenant guard
-  // (dispatch and handleEvent share isOverPerTenantLimit).
+  // Event-triggered twin: exercises handleEvent's maxPerTenant guard.
   r.job({
     name: "perTenantLimitedEvent",
     trigger: { on: "test:event:capped-event" },
     concurrency: "parallel",
     maxPerTenant: 2,
     handler: async (payload) => {
-      jobLog.push({
-        name: "test:job:per-tenant-limited-event",
-        payload,
-        timestamp: Date.now(),
-      });
+      logRun("per-tenant-limited-event", payload);
       await perTenantJobs.wait();
     },
   });
-
   r.defineEvent("retry-event-trigger", z.object({ n: z.number() }), { piiFields: "none" });
-  // Event-triggered job with retries — proves handleEvent passes
-  // retries/backoff to the queue the same way dispatch() does (fw
-  // job-runner retries regression, solon).
+  // handleEvent has to pass retries/backoff to the queue the same way dispatch() does.
   r.job({
     name: "eventRetrySucceeds",
     trigger: { on: "test:event:retry-event-trigger" },
     retries: 2,
     handler: async (payload) => {
       eventRetryAttemptCount += 1;
-      jobLog.push({ name: "test:job:event-retry-succeeds", payload, timestamp: Date.now() });
+      logRun("event-retry-succeeds", payload);
       if (eventRetryAttemptCount === 1) throw new Error("fails on first attempt");
     },
   });
-
-  // Job that fails
   r.job({
     name: "failingJob",
-    trigger: { manual: true },
+    trigger: manual,
     retries: 1,
     handler: async () => {
       throw new Error("intentional failure");
     },
   });
-
-  // perTenant fan-out — used to assert missing getActiveTenantIds fails
-  // the wrapper job without killing the worker.
   r.job({
     name: "perTenantFanout",
-    trigger: { manual: true },
+    trigger: manual,
     perTenant: true,
-    handler: async (payload) => {
-      jobLog.push({ name: "test:job:per-tenant-fanout", payload, timestamp: Date.now() });
-    },
+    handler: loggedWithTenant("per-tenant-fanout"),
   });
-
   r.job({
     name: "perTenantWithSystem",
-    trigger: { manual: true },
+    trigger: manual,
     perTenant: true,
     includeSystemTenant: true,
-    handler: async (payload, ctx) => {
-      jobLog.push({
-        name: "test:job:per-tenant-with-system",
-        payload: { ...payload, ranFor: String(ctx.systemUser.tenantId) },
-        timestamp: Date.now(),
-      });
-    },
+    handler: loggedWithTenant("per-tenant-with-system"),
   });
-
   r.job({
     name: "perTenantOnlyOne",
-    trigger: { manual: true },
+    trigger: manual,
     perTenant: true,
     onlyTenants: [ONLY_TENANT_ID],
-    handler: async (payload, ctx) => {
-      jobLog.push({
-        name: "test:job:per-tenant-only-one",
-        payload: { ...payload, ranFor: String(ctx.systemUser.tenantId) },
-        timestamp: Date.now(),
-      });
-    },
+    handler: loggedWithTenant("per-tenant-only-one"),
   });
-
-  // Correlation propagation probe — records the requestContext it sees at
-  // handler-time so tests can assert the scheduling request's correlationId
-  // made it through BullMQ into the worker process.
+  // Records the requestContext it sees, so tests can assert the correlationId
+  // made it through BullMQ into the worker.
   r.job({
     name: "correlationProbe",
-    trigger: { manual: true },
+    trigger: manual,
     handler: async (payload) => {
       const seen = requestContext.get();
-      jobLog.push({
-        name: "test:job:correlation-probe",
-        payload: {
-          ...payload,
-          observedCorrelationId: seen?.correlationId ?? null,
-          observedRequestId: seen?.requestId ?? null,
-        },
-        timestamp: Date.now(),
+      logRun("correlation-probe", {
+        ...payload,
+        observedCorrelationId: seen?.correlationId ?? null,
+        observedRequestId: seen?.requestId ?? null,
       });
     },
   });
-  // Exercises createJobLogger (info/warn/error/debug/child) — otherwise those
-  // one-liners stay uncovered even though every job builds a logger.
+  // Covers createJobLogger's info/warn/error/debug/child one-liners.
   r.job({
     name: "logProbe",
-    trigger: { manual: true },
+    trigger: manual,
     handler: async (payload, ctx) => {
       expect(ctx.obs.log).toBeDefined();
       const log = ctx.obs.log!;
@@ -286,52 +229,39 @@ const testFeature = defineFeature("test", (r) => {
       log.error("log-probe-error", { ok: false });
       log.debug("log-probe-debug");
       log.child({ probe: true }).info("log-probe-child");
-      jobLog.push({ name: "test:job:log-probe", payload, timestamp: Date.now() });
+      logRun("log-probe", payload);
     },
   });
-  // job-runner must build ctx.services.files the same way dispatch-shared.ts does for
-  // write-handlers/MSPs — regression guard (ctx.services.files was never
-  // materialized for jobs, so ctx.services.files.ref(...).read() threw for every job).
+  // Regression guard: ctx.services.files was never materialized for jobs.
   r.job({
     name: "filesProbe",
-    trigger: { manual: true },
+    trigger: manual,
     handler: async (payload, ctx) => {
       const content = await ctx.services.files!.ref(payload["key"] as string).read();
-      jobLog.push({
-        name: "test:job:files-probe",
-        payload: { text: new TextDecoder().decode(content) },
-        timestamp: Date.now(),
-      });
+      logRun("files-probe", { text: new TextDecoder().decode(content) });
     },
   });
-
-  // job-runner must build ctx.notify/ctx.config the same way dispatch-shared.ts
-  // does for write-handlers — regression guard (only ctx.services.files got
-  // the same fix; ctx.notify/ctx.config stayed undefined for every job).
+  // Regression guard: ctx.notify/ctx.config stayed undefined for every job.
   r.job({
     name: "notifyProbe",
-    trigger: { manual: true },
+    trigger: manual,
     handler: async (payload, ctx) => {
       await ctx.notify!("test-notification", { to: payload["toUserId"] as string });
-      jobLog.push({ name: "test:job:notify-probe", payload, timestamp: Date.now() });
+      logRun("notify-probe", payload);
     },
   });
-
   r.job({
     name: "configProbe",
-    trigger: { manual: true },
+    trigger: manual,
     handler: async (_payload, ctx) => {
       const value = await ctx.config!("test:config:probe-key");
-      jobLog.push({ name: "test:job:config-probe", payload: { value }, timestamp: Date.now() });
+      logRun("config-probe", { value });
     },
   });
-
-  // ctx.dispatch.write/queryAs throw until JobRunner.attachDispatcher() has run —
-  // regression guard. No test runner here ever calls
-  // attachDispatcher(), so this always hits the stub.
+  // ctx.dispatch.write throws until attachDispatcher() has run; no runner here calls it.
   r.job({
     name: "writeProbe",
-    trigger: { manual: true },
+    trigger: manual,
     retries: 0,
     handler: async (_payload, ctx) => {
       await ctx.dispatch.write("test:write:probe", {});
@@ -348,95 +278,86 @@ afterAll(async () => {
   await testRedis.cleanup();
 });
 
-// Helper to create a runner, run tests, then stop
-async function withRunner(
-  fn: (runner: JobRunner, registry: Registry) => Promise<void>,
-  opts?: Partial<JobRunnerOptions>,
-): Promise<void> {
-  const registry = createRegistry([testFeature]);
+beforeEach(() => {
+  jobLog.length = 0;
+});
+
+function makeRunner(
+  feature: ReturnType<typeof defineFeature>,
+  options: Partial<JobRunnerOptions> = {},
+): JobRunner {
   const context: AppContext = {};
-  // Date.now() alone collided when two tests ran in the same millisecond;
-  // adding a random suffix keeps queue names unique across the whole run.
-  const queueNamePrefix = testRunQueueNamePrefix("kumiko-test");
-  const runner = createJobRunner({
-    registry,
+  return createJobRunner({
+    registry: createRegistry([feature]),
     context,
     redisUrl,
     consumerLane: "worker",
-    queueNamePrefix,
-    ...opts,
+    // Date.now() alone collided for two tests in the same millisecond.
+    queueNamePrefix: testRunQueueNamePrefix("kumiko-test"),
+    ...options,
   });
+}
 
+// BullMQ keeps scheduler/repeat keys under <queueName>:*; orphaned ones would fire into a
+// stopped worker. Jobs here use the default runIn, so only the worker lane is purged.
+const purge = (queueNamePrefix: string) =>
+  purgeRawRedisKeys(redisUrl, `bull:${queueNamePrefix}-worker:*`);
+
+function openQueue(queueNamePrefix: string): Queue {
+  const { host, port } = testRedis.redis.options;
+  const queue = new Queue(`${queueNamePrefix}-worker`, { connection: { host, port } });
+  // A post-close 'error' is otherwise unhandled and bun:test attributes it to the next test.
+  queue.on("error", () => {});
+  return queue;
+}
+
+async function withRunner(
+  fn: (runner: JobRunner) => Promise<void>,
+  options: Partial<JobRunnerOptions> = {},
+): Promise<void> {
+  const queueNamePrefix = options.queueNamePrefix ?? testRunQueueNamePrefix("kumiko-test");
+  const runner = makeRunner(testFeature, { ...options, queueNamePrefix });
   try {
     await runner.start();
-    await fn(runner, registry);
+    await fn(runner);
   } finally {
     await runner.stop();
-    // Purge any lingering scheduler/repeat keys the worker-lane queue left
-    // behind. BullMQ stores them under <queueName>:* — orphaned schedulers
-    // from a previous test run would otherwise fire into a now-stopped
-    // worker. Only the worker lane is queried because these tests run jobs
-    // with the default runIn, which resolves to "worker".
-    await purgeRawRedisKeys(redisUrl, `bull:${queueNamePrefix}-worker:*`);
+    await purge(queueNamePrefix);
   }
 }
 
-// --- Scenario 1: Boot job runs on startup ---
+// --- Boot and cron ---
 
 describe("scenario 1: boot job", () => {
   test("runOnBoot job executes when runner starts", async () => {
-    clearLog();
     await withRunner(async () => {
-      await waitFor(() => {
-        const bootEntries = jobLog.filter((e) => e.name === "test:job:boot-sync");
-        expect(bootEntries.length).toBeGreaterThanOrEqual(1);
-      });
+      await waitForSomeRun("boot-sync");
     });
   });
 });
-
-// --- Scenario 2: Scheduled (cron) job ---
 
 describe("scenario 2: scheduled job", () => {
   test("cron job is registered in registry", () => {
-    const registry = createRegistry([testFeature]);
-    const job = registry.getJob("test:job:scheduled");
-    expect(job).toBeDefined();
-    if (job && "cron" in job.trigger) {
-      expect(job.trigger.cron).toBe("* * * * * *");
-    } else {
-      expect.unreachable("Expected cron trigger");
-    }
+    const job = createRegistry([testFeature]).getJob("test:job:scheduled");
+    expect(job?.trigger).toMatchObject({ cron: "* * * * * *" });
   });
 
-  // BullMQ's repeatable scheduler needs a second or two to register its
-  // first tick — a generous delay schedule covers the startup window.
   test("cron job fires via BullMQ scheduler", async () => {
-    clearLog();
     await withRunner(async () => {
-      await waitFor(
-        () => {
-          const entries = jobLog.filter((e) => e.name === "test:job:scheduled");
-          expect(entries.length).toBeGreaterThanOrEqual(1);
-        },
-        { delays: [2000, 3000, 5000] },
-      );
+      // The repeatable scheduler needs a second or two to register its first tick.
+      await waitForSomeRun("scheduled", { delays: [2000, 3000, 5000] });
     });
   });
 });
 
-// --- Scenario 3: Manual trigger ---
+// --- Manual trigger and ctx facets ---
 
 describe("scenario 3: manual trigger", () => {
   test("dispatch runs the job with payload", async () => {
-    clearLog();
     await withRunner(async (runner) => {
       await runner.dispatch("test:job:manual-report", { reportId: 42 });
-      await waitFor(() => {
-        const entries = jobLog.filter((e) => e.name === "test:job:manual-report");
-        expect(entries.length).toBe(1);
-        expect(entries[0]?.payload).toEqual({ reportId: 42 });
-      });
+      await waitForRuns("manual-report", 1);
+      expect(runsOf("manual-report")[0]?.payload).toEqual({ reportId: 42 });
     });
   });
 
@@ -449,7 +370,6 @@ describe("scenario 3: manual trigger", () => {
 
 describe("scenario 3b: ctx.files resolves through the file provider", () => {
   test("job handler can read back a file via ctx.files.ref(key)", async () => {
-    clearLog();
     const provider = createInMemoryFileProvider();
     // A tenant-less manual dispatch runs as the system tenant, whose ctx.services.files
     // only accepts keys under its own prefix.
@@ -459,11 +379,8 @@ describe("scenario 3b: ctx.files resolves through the file provider", () => {
     await withRunner(
       async (runner) => {
         await runner.dispatch("test:job:files-probe", { key });
-        await waitFor(() => {
-          const entries = jobLog.filter((e) => e.name === "test:job:files-probe");
-          expect(entries.length).toBe(1);
-          expect(entries[0]?.payload["text"]).toBe("hello from files probe");
-        });
+        await waitForRuns("files-probe", 1);
+        expect(runsOf("files-probe")[0]?.payload["text"]).toBe("hello from files probe");
       },
       { context: { _fileProviderResolver: () => Promise.resolve(provider) } },
     );
@@ -471,10 +388,8 @@ describe("scenario 3b: ctx.files resolves through the file provider", () => {
 });
 
 describe("scenario 3c: ctx.notify resolves through the notify factory", () => {
-  test("job handler can call ctx.notify and the factory is bound to the job's system user + tenant", async () => {
-    clearLog();
-    const calls: Array<{ readonly notifierTenantId: string; readonly notificationType: string }> =
-      [];
+  test("job handler can call ctx.notify, bound to the job's system user + tenant", async () => {
+    const calls: Array<{ notifierTenantId: string; notificationType: string }> = [];
     const notifyFactory: NotifyFactory = (_user, tenantId) => async (notificationType) => {
       calls.push({ notifierTenantId: tenantId, notificationType });
       return { kind: "dispatched", deliveries: [] };
@@ -483,10 +398,7 @@ describe("scenario 3c: ctx.notify resolves through the notify factory", () => {
     await withRunner(
       async (runner) => {
         await runner.dispatch("test:job:notify-probe", { toUserId: "u1" });
-        await waitFor(() => {
-          const entries = jobLog.filter((e) => e.name === "test:job:notify-probe");
-          expect(entries.length).toBe(1);
-        });
+        await waitForRuns("notify-probe", 1);
         expect(calls).toHaveLength(1);
         expect(calls[0]?.notificationType).toBe("test-notification");
       },
@@ -497,7 +409,6 @@ describe("scenario 3c: ctx.notify resolves through the notify factory", () => {
 
 describe("scenario 3d: ctx.config resolves through the config accessor factory", () => {
   test("job handler can call ctx.config and the factory receives a tenant-scoped db", async () => {
-    clearLog();
     let receivedDb: unknown;
     const configAccessorFactory: ConfigAccessorFactory = (deps) => {
       receivedDb = deps.db;
@@ -508,11 +419,8 @@ describe("scenario 3d: ctx.config resolves through the config accessor factory",
     await withRunner(
       async (runner) => {
         await runner.dispatch("test:job:config-probe", {});
-        await waitFor(() => {
-          const entries = jobLog.filter((e) => e.name === "test:job:config-probe");
-          expect(entries.length).toBe(1);
-          expect(entries[0]?.payload["value"]).toBe("probe-value");
-        });
+        await waitForRuns("config-probe", 1);
+        expect(runsOf("config-probe")[0]?.payload["value"]).toBe("probe-value");
         expect(receivedDb).toBeDefined();
       },
       { context: { configAccessorFactory, db: {} as AppContext["db"] } },
@@ -524,35 +432,26 @@ describe("scenario 3d: ctx.config resolves through the config accessor factory",
 
 describe("concurrency: parallel", () => {
   test("multiple parallel jobs all run", async () => {
-    clearLog();
     await withRunner(async (runner) => {
-      await runner.dispatch("test:job:parallel-job", { n: 1 });
-      await runner.dispatch("test:job:parallel-job", { n: 2 });
-      await runner.dispatch("test:job:parallel-job", { n: 3 });
-      await waitFor(() => {
-        const entries = jobLog.filter((e) => e.name === "test:job:parallel-job");
-        expect(entries.length).toBe(3);
-      });
+      for (const n of [1, 2, 3]) await runner.dispatch("test:job:parallel-job", { n });
+      await waitForRuns("parallel-job", 3);
     });
   });
 });
 
 describe("concurrency: skip", () => {
   test("skip mode prevents duplicate execution", async () => {
-    clearLog();
     skipJobGate.hold();
     try {
       await withRunner(async (runner) => {
         await runner.dispatch("test:job:skip-job", { n: 1 });
-        await waitFor(() => {
-          expect(jobLog.filter((e) => e.name === "test:job:skip-job")).toHaveLength(1);
-        });
+        await waitForRuns("skip-job", 1);
         for (let i = 0; i < 5; i++) {
           expect(await runner.dispatch("test:job:skip-job", { n: i + 2 })).toBe("skipped");
         }
         skipJobGate.release();
         await waitForNoPendingJobs(runner);
-        expect(jobLog.filter((e) => e.name === "test:job:skip-job")).toHaveLength(1);
+        expect(runsOf("skip-job")).toHaveLength(1);
       });
     } finally {
       skipJobGate.release();
@@ -561,45 +460,20 @@ describe("concurrency: skip", () => {
 });
 
 describe("concurrency: sequential", () => {
+  const retryDelays = { delays: [400, 800, 1500, 3000] };
+
   test("same-name dispatches run strictly one after the other", async () => {
-    clearLog();
     await withRunner(async (runner) => {
-      // Three rapid dispatches. Parallel mode would land all entries
-      // within a single poll cycle (~50ms apart). The SETNX lock in the
-      // job-runner forces them to wait — each picks up only after the
-      // previous releases its lock at the end of its 300ms sleep.
-      await runner.dispatch("test:job:sequential-job", { n: 1 });
-      await runner.dispatch("test:job:sequential-job", { n: 2 });
-      await runner.dispatch("test:job:sequential-job", { n: 3 });
+      for (const n of [1, 2, 3]) await runner.dispatch("test:job:sequential-job", { n });
+      await waitForRuns("sequential-job", 3, retryDelays);
 
-      // Generous polling — re-enqueue with delay 200ms means the third
-      // job needs at least ~600ms total to land. Worst case allows for
-      // some BullMQ poll overhead.
-      await waitFor(
-        () => {
-          const entries = jobLog.filter((e) => e.name === "test:job:sequential-job");
-          expect(entries.length).toBe(3);
-        },
-        { delays: [400, 800, 1500, 3000] },
-      );
-
-      const entries = jobLog
-        .filter((e) => e.name === "test:job:sequential-job")
-        .sort((a, b) => a.timestamp - b.timestamp);
-      // Each entry must start at least ~250ms after the previous —
-      // sleep is 300ms, with slack for poll overhead. If sequential
-      // breaks (lock never acquired, group ignored), the deltas
-      // collapse to single-digit milliseconds.
+      const entries = runsOf("sequential-job").sort((a, b) => a.timestamp - b.timestamp);
+      // Sleep is 300ms; without the lock the deltas collapse to single-digit milliseconds.
       const delta12 = (entries[1]?.timestamp ?? 0) - (entries[0]?.timestamp ?? 0);
       const delta23 = (entries[2]?.timestamp ?? 0) - (entries[1]?.timestamp ?? 0);
       expect(delta12).toBeGreaterThanOrEqual(250);
       expect(delta23).toBeGreaterThanOrEqual(250);
-
-      // NOT dispatch order: "sequential" is mutual exclusion, not a FIFO
-      // queue. A re-enqueued lock loser goes to the back of its
-      // queue, so it can still win the next race. What's guaranteed, and
-      // already asserted above via delta12/delta23, is that runs never
-      // overlap. Assert the complete set instead of a specific order.
+      // Not dispatch order: "sequential" is mutual exclusion, not a FIFO queue.
       expect(entries.map((e) => e.payload)).toEqual(
         expect.arrayContaining([{ n: 1 }, { n: 2 }, { n: 3 }]),
       );
@@ -607,189 +481,107 @@ describe("concurrency: sequential", () => {
   });
 
   test("runners with distinct queueNamePrefix do not share the sequential lock", async () => {
-    clearLog();
-    // Regression guard: the lock key used to omit queueNamePrefix, so two
-    // isolated runners sharing a Redis collided on the same lock.
+    // Regression guard: the lock key used to omit queueNamePrefix.
     const prefixA = testRunQueueNamePrefix("kumiko-test-lockscope-a");
     const prefixB = testRunQueueNamePrefix("kumiko-test-lockscope-b");
-    const runnerA = createJobRunner({
-      registry: createRegistry([testFeature]),
-      context: {},
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix: prefixA,
-    });
-    const runnerB = createJobRunner({
-      registry: createRegistry([testFeature]),
-      context: {},
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix: prefixB,
-    });
-    // Own client, no keyPrefix — testRedis.redis auto-prefixes SET/DEL and
-    // would write a different key than the runner's own lock connection.
+    const runnerA = makeRunner(testFeature, { queueNamePrefix: prefixA });
+    const runnerB = makeRunner(testFeature, { queueNamePrefix: prefixB });
+    // Own client, no keyPrefix: testRedis.redis auto-prefixes SET/DEL and would
+    // write a different key than the runner's own lock connection.
     const lockKeyA = `${RedisKeys.lock}seq:${prefixA}:worker:test:job:sequential-job`;
     const rawRedis = new Redis(redisUrl);
     rawRedis.on("error", () => {});
-    const queueA = new Queue(`${prefixA}-worker`, {
-      connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-    });
-    // A post-close 'error' here is otherwise unhandled and bun:test
-    // attributes it to whichever test runs next.
-    queueA.on("error", () => {});
+    const queueA = openQueue(prefixA);
+    const ranN = (n: number) => runsOf("sequential-job").filter((e) => e.payload["n"] === n);
+    const waitForN = (n: number) =>
+      waitFor(() => {
+        expect(ranN(n).length).toBeGreaterThanOrEqual(1);
+      }, retryDelays);
 
     try {
       await rawRedis.set(lockKeyA, "held-by-test", "EX", 30, "NX");
-
       await runnerA.start();
       await runnerB.start();
-
       await runnerA.dispatch("test:job:sequential-job", { n: 100 });
 
-      // A's job is moved to delayed on every lock loss, so it has been picked
-      // up more than once while its body never ran. Filtered by name+payload so
-      // unrelated boot/cron jobs on the same worker queue don't false-positive this.
-      await waitFor(
-        async () => {
-          const delayed = await queueA.getDelayed();
-          const blocked = delayed.filter(
-            (job) => job.name === "test:job:sequential-job" && job.data.n === 100,
-          );
-          expect(blocked[0]?.attemptsStarted ?? 0).toBeGreaterThanOrEqual(2);
-        },
-        { delays: [400, 800, 1500, 3000] },
-      );
-      expect(
-        jobLog.some((e) => e.name === "test:job:sequential-job" && e.payload["n"] === 100),
-      ).toBe(false);
+      // A's job is delayed on every lock loss: picked up repeatedly, body never ran.
+      await waitFor(async () => {
+        const blocked = (await queueA.getDelayed()).filter(
+          (job) => job.name === "test:job:sequential-job" && job.data.n === 100,
+        );
+        expect(blocked[0]?.attemptsStarted ?? 0).toBeGreaterThanOrEqual(2);
+      }, retryDelays);
+      expect(ranN(100)).toHaveLength(0);
 
-      // B shares no lock scope with the externally held A-key, so it must
-      // run despite A being blocked.
+      // B shares no lock scope with the held A-key, so it must run.
       await runnerB.dispatch("test:job:sequential-job", { n: 200 });
-      await waitFor(
-        () => {
-          const entries = jobLog.filter(
-            (e) => e.name === "test:job:sequential-job" && e.payload["n"] === 200,
-          );
-          expect(entries.length).toBeGreaterThanOrEqual(1);
-        },
-        { delays: [400, 800, 1500, 3000] },
-      );
-
-      // Releasing the externally held key unblocks A's own dispatch.
+      await waitForN(200);
+      // Releasing the held key unblocks A's own dispatch.
       await rawRedis.del(lockKeyA);
-      await waitFor(
-        () => {
-          const entries = jobLog.filter(
-            (e) => e.name === "test:job:sequential-job" && e.payload["n"] === 100,
-          );
-          expect(entries.length).toBeGreaterThanOrEqual(1);
-        },
-        { delays: [400, 800, 1500, 3000] },
-      );
+      await waitForN(100);
     } finally {
       await runnerA.stop();
       await runnerB.stop();
       await queueA.close();
       await rawRedis.del(lockKeyA);
       rawRedis.disconnect();
-      await purgeRawRedisKeys(redisUrl, `bull:${prefixA}-worker:*`);
-      await purgeRawRedisKeys(redisUrl, `bull:${prefixB}-worker:*`);
+      await purge(prefixA);
+      await purge(prefixB);
     }
   });
 
   test("lock is released even when the handler throws", async () => {
-    clearLog();
     await withRunner(async (runner) => {
-      // First dispatch fails. If the finally-path didn't release the lock,
-      // the second dispatch couldn't acquire it and would loop forever in
-      // the re-enqueue path until BullMQ gave up.
+      const delays = { delays: [200, 400, 800] };
+      const waitForFailedRuns = (min: number) =>
+        waitFor(() => {
+          expect(runsOf("sequential-fail-job").length).toBeGreaterThanOrEqual(min);
+        }, delays);
+
       await runner.dispatch("test:job:sequential-fail-job", { n: 1 });
-      await waitFor(
-        () => {
-          const entries = jobLog.filter((e) => e.name === "test:job:sequential-fail-job");
-          expect(entries.length).toBeGreaterThanOrEqual(1);
-        },
-        { delays: [200, 400, 800] },
-      );
-      // No surviving lock for this job-name in Redis — the value-matched
-      // DEL ran in finally.
+      await waitForFailedRuns(1);
+      // No surviving lock: the value-matched DEL ran in finally.
       await waitFor(async () => {
         expect(await testRedis.redis.keys("kumiko:lock:seq:*sequential-fail-job")).toHaveLength(0);
       });
-
-      // Fresh dispatch must run — proves the lock isn't blocking new
-      // arrivals after the throw.
       await runner.dispatch("test:job:sequential-fail-job", { n: 2 });
-      await waitFor(
-        () => {
-          const entries = jobLog.filter((e) => e.name === "test:job:sequential-fail-job");
-          expect(entries.length).toBeGreaterThanOrEqual(2);
-        },
-        { delays: [200, 400, 800] },
-      );
+      await waitForFailedRuns(2);
     });
   });
 
+  // A worker whose token expired and was reclaimed must not delete the new owner's lock.
+  // Tested at the lock layer; racing a TTL inside the job-runner isn't reliable.
   test("lock release is value-matched: foreign tokens survive expiration races", async () => {
-    // Pin the contract that distributed-lock's release script enforces:
-    // a release call from a worker whose token has already expired and
-    // been claimed by someone else must NOT delete the new owner's lock.
-    // Tested at the lock layer because we can't reliably race a TTL
-    // expiration inside the job-runner inside a 5s test budget.
     const { createDistributedLock } = await import("../../pipeline/distributed-lock.ts");
     const prefix = "kumiko:lock:seq:test-vmd:";
     const lock = createDistributedLock(testRedis.redis, prefix);
 
     const tokenA = await lock.acquire("contract-key", { ttlSeconds: 10 });
     expect(tokenA).not.toBeNull();
-    // Forcibly take it away — simulates the TTL-expired-and-reclaimed
-    // sequence without waiting 10s.
+    // Simulates TTL-expired-and-reclaimed without waiting 10s.
     await testRedis.redis.set(`${prefix}contract-key`, "different-token");
 
-    // Worker A (now stale) tries to release: must be a no-op.
-    const releasedByStale = await lock.release("contract-key", tokenA as string);
-    expect(releasedByStale).toBe(false);
-    const stillHeld = await testRedis.redis.get(`${prefix}contract-key`);
-    expect(stillHeld).toBe("different-token");
-
+    expect(await lock.release("contract-key", tokenA as string)).toBe(false);
+    expect(await testRedis.redis.get(`${prefix}contract-key`)).toBe("different-token");
     await testRedis.redis.del(`${prefix}contract-key`);
   });
 });
 
 describe("concurrency: debounce", () => {
   test("rapid dispatches result in fewer executions than dispatches", async () => {
-    clearLog();
     await withRunner(async (runner) => {
-      // Rapid fire 5 times — debounce should collapse some
-      await runner.dispatch("test:job:debounce-job", { n: 1 });
-      await runner.dispatch("test:job:debounce-job", { n: 2 });
-      await runner.dispatch("test:job:debounce-job", { n: 3 });
-      await runner.dispatch("test:job:debounce-job", { n: 4 });
-      await runner.dispatch("test:job:debounce-job", { n: 5 });
+      for (const n of [1, 2, 3, 4, 5]) await runner.dispatch("test:job:debounce-job", { n });
+      await waitForSomeRun("debounce-job", { delays: [500, 1000, 2000] });
 
-      // Debounce (300ms) fires after the last rapid dispatch, then BullMQ
-      // picks the job up — first successful poll usually lands around 500ms.
-      await waitFor(
-        () => {
-          const entries = jobLog.filter((e) => e.name === "test:job:debounce-job");
-          expect(entries.length).toBeGreaterThanOrEqual(1);
-        },
-        { delays: [500, 1000, 2000] },
-      );
-
-      const entries = jobLog.filter((e) => e.name === "test:job:debounce-job");
-      // Debounce should result in fewer executions than dispatches
-      expect(entries.length).toBeLessThan(5);
-      expect(entries.length).toBeGreaterThanOrEqual(1);
+      expect(runsOf("debounce-job").length).toBeLessThan(5);
+      expect(runsOf("debounce-job").length).toBeGreaterThanOrEqual(1);
     });
   });
 });
 
 describe("concurrency: replace", () => {
   test("enqueuer-only: each dispatch removes prior waiting peers", async () => {
-    // No consumer → jobs stay waiting. The replace branch walks getWaiting()
-    // and removes same-name peers before add — so three dispatches leave one.
+    // No consumer, so jobs stay waiting and three dispatches must leave one.
     const queueNamePrefix = testRunQueueNamePrefix("kumiko-test");
     await withRunner(
       async (runner) => {
@@ -802,12 +594,7 @@ describe("concurrency: replace", () => {
         expect(id1).not.toBe("skipped");
         expect(id3).not.toBe(id1);
 
-        const queue = new Queue(`${queueNamePrefix}-worker`, {
-          connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-        });
-        // A post-close 'error' here is otherwise unhandled and bun:test
-        // attributes it to whichever test runs next.
-        queue.on("error", () => {});
+        const queue = openQueue(queueNamePrefix);
         try {
           const waiting = (await queue.getWaiting()).filter(
             (job) => job.name === "test:job:replace-job",
@@ -824,49 +611,23 @@ describe("concurrency: replace", () => {
 });
 
 describe("concurrency: maxPerTenant", () => {
-  test("max=2: third dispatch for same tenant returns skipped, other tenant unaffected", async () => {
-    clearLog();
+  const SKIPPED = "skipped:max-per-tenant";
+
+  test("max=2: third dispatch for same tenant is skipped, other tenant unaffected", async () => {
     await withRunner(async (runner) => {
       perTenantJobs.hold();
       try {
-        const tenantA = "tenant-a";
-        const tenantB = "tenant-b";
-
-        // First two for tenantA fill the bucket — both should accept.
-        const idA1 = await runner.dispatch("test:job:per-tenant-limited", {
-          n: 1,
-          _tenantId: tenantA,
-        });
-        const idA2 = await runner.dispatch("test:job:per-tenant-limited", {
-          n: 2,
-          _tenantId: tenantA,
-        });
-        expect(idA1).not.toBe("skipped:max-per-tenant");
-        expect(idA2).not.toBe("skipped:max-per-tenant");
-
+        const dispatchFor = (tenant: string, n: number) =>
+          runner.dispatch("test:job:per-tenant-limited", { n, _tenantId: tenant });
+        expect(await dispatchFor("tenant-a", 1)).not.toBe(SKIPPED);
+        expect(await dispatchFor("tenant-a", 2)).not.toBe(SKIPPED);
         // The first two are held active, so the third always meets the cap.
-        const idA3 = await runner.dispatch("test:job:per-tenant-limited", {
-          n: 3,
-          _tenantId: tenantA,
-        });
-        expect(idA3).toBe("skipped:max-per-tenant");
-
-        // tenantB has its own bucket — accepted.
-        const idB1 = await runner.dispatch("test:job:per-tenant-limited", {
-          n: 4,
-          _tenantId: tenantB,
-        });
-        expect(idB1).not.toBe("skipped:max-per-tenant");
+        expect(await dispatchFor("tenant-a", 3)).toBe(SKIPPED);
+        expect(await dispatchFor("tenant-b", 4)).not.toBe(SKIPPED);
 
         perTenantJobs.release();
-        // Jobs are released above; poll until BullMQ has drained them and the bucket accepts again.
-        await waitFor(async () => {
-          const idA4 = await runner.dispatch("test:job:per-tenant-limited", {
-            n: 5,
-            _tenantId: tenantA,
-          });
-          return idA4 !== "skipped:max-per-tenant";
-        });
+        // Poll until BullMQ has drained the jobs and the bucket accepts again.
+        await waitFor(async () => (await dispatchFor("tenant-a", 5)) !== SKIPPED);
       } finally {
         perTenantJobs.release();
       }
@@ -874,35 +635,27 @@ describe("concurrency: maxPerTenant", () => {
   });
 
   test("missing _tenantId disables the guard (backwards-compatible)", async () => {
-    clearLog();
     await withRunner(async (runner) => {
-      // No _tenantId in payload — guard inactive, all 4 accepted regardless of cap.
-      for (let i = 0; i < 4; i++) {
-        const id = await runner.dispatch("test:job:per-tenant-limited", { n: i });
-        expect(id).not.toBe("skipped:max-per-tenant");
+      for (let n = 0; n < 4; n++) {
+        expect(await runner.dispatch("test:job:per-tenant-limited", { n })).not.toBe(SKIPPED);
       }
     });
   });
 });
 
-// --- Correlation propagation ---
+// --- Logger and correlation propagation ---
 
 describe("job logger", () => {
   test("handler can call info/warn/error/debug/child without throw", async () => {
-    clearLog();
     await withRunner(async (runner) => {
       await runner.dispatch("test:job:log-probe", { n: 1 });
-      await waitFor(() => {
-        expect(jobLog.some((e) => e.name === "test:job:log-probe")).toBe(true);
-      });
+      await waitForSomeRun("log-probe");
     });
   });
 
-  // Inspects the actual createJobLogger output instead of only asserting the
-  // handler ran — a child() that drops its context or a warn() mapped to
-  // debug would previously stay green.
-  test("info/warn/error land with the right level; debug is dropped; child merges its context", async () => {
-    clearLog();
+  // Inspects createJobLogger's output: a child() dropping its context or a warn()
+  // mapped to debug would otherwise stay green.
+  test("info/warn/error keep their level; debug is dropped; child merges context", async () => {
     let capturedLogs: JobLogEntry[] = [];
     await withRunner(
       async (runner) => {
@@ -918,8 +671,7 @@ describe("job logger", () => {
       },
     );
 
-    // debug() is a no-op by design (JobLogEntry.level has no "debug" slot) —
-    // info/warn/error from the handler body, plus one from child().info(...).
+    // debug() is a no-op by design; the fourth entry comes from child().info(...).
     expect(capturedLogs).toHaveLength(4);
     expect(capturedLogs.map((l) => l.level)).toEqual(["info", "warn", "error", "info"]);
     expect(capturedLogs[0]?.message).toContain("log-probe-info");
@@ -930,413 +682,300 @@ describe("job logger", () => {
 });
 
 describe("correlation propagation", () => {
+  async function probedPayload(dispatch: () => Promise<unknown>) {
+    await dispatch();
+    await waitForRuns("correlation-probe", 1);
+    return runsOf("correlation-probe")[0]?.payload;
+  }
+
   test("dispatch inside requestContext.run passes correlationId into the job", async () => {
-    clearLog();
     await withRunner(async (runner) => {
-      // Enter a synthetic request-context, dispatch → the scheduler should
-      // pack the correlationId into the job data; the worker reads it back
-      // and re-enters requestContext.run.
-      await requestContext.run(
-        { requestId: "req-outer", correlationId: "carry-me-across-bullmq" },
-        async () => {
+      const outer = { requestId: "req-outer", correlationId: "carry-me-across-bullmq" };
+      const seen = await probedPayload(() =>
+        requestContext.run(outer, async () => {
           await runner.dispatch("test:job:correlation-probe", { n: 1 });
-        },
+        }),
       );
-      await waitFor(() => {
-        const entries = jobLog.filter((e) => e.name === "test:job:correlation-probe");
-        expect(entries.length).toBe(1);
-      });
-      const entry = jobLog.find((e) => e.name === "test:job:correlation-probe");
-      expect(entry?.payload["observedCorrelationId"]).toBe("carry-me-across-bullmq");
+      expect(seen?.["observedCorrelationId"]).toBe("carry-me-across-bullmq");
       // requestId is fresh per job run, NOT the scheduler's requestId.
-      expect(entry?.payload["observedRequestId"]).not.toBe("req-outer");
-      expect(typeof entry?.payload["observedRequestId"]).toBe("string");
+      expect(seen?.["observedRequestId"]).not.toBe("req-outer");
+      expect(typeof seen?.["observedRequestId"]).toBe("string");
     });
   });
 
-  test("dispatch outside any request-context: job gets a fresh correlationId (not null)", async () => {
-    clearLog();
+  test("dispatch outside any request-context: job gets a fresh correlationId", async () => {
     await withRunner(async (runner) => {
-      await runner.dispatch("test:job:correlation-probe", { n: 2 });
-      await waitFor(() => {
-        const entries = jobLog.filter((e) => e.name === "test:job:correlation-probe");
-        expect(entries.length).toBe(1);
-      });
-      const entry = jobLog.find((e) => e.name === "test:job:correlation-probe");
-      // Fresh correlationId — new requestId mirrored onto correlationId
-      // when no parent-context provided one.
-      expect(typeof entry?.payload["observedCorrelationId"]).toBe("string");
-      expect(entry?.payload["observedCorrelationId"]).toBe(entry?.payload["observedRequestId"]);
+      const seen = await probedPayload(() =>
+        runner.dispatch("test:job:correlation-probe", { n: 2 }),
+      );
+      expect(typeof seen?.["observedCorrelationId"]).toBe("string");
+      // Without a parent context the new requestId is mirrored onto correlationId.
+      expect(seen?.["observedCorrelationId"]).toBe(seen?.["observedRequestId"]);
     });
   });
 });
 
-// --- Error handling ---
+// --- Error handling and perTenant fan-out ---
 
 describe("error handling", () => {
-  test("failing job is caught, does not crash worker", async () => {
-    clearLog();
-    await withRunner(async (runner) => {
-      const id = await runner.dispatch("test:job:failing-job");
-      expect(id).toBeDefined();
+  const failuresOf = (jobName: string) => {
+    const errors: string[] = [];
+    const onJobFailed: JobRunnerOptions["onJobFailed"] = (failed, _id, error) => {
+      if (failed === jobName) errors.push(error);
+    };
+    return { errors, onJobFailed };
+  };
 
-      // No fixed sleep needed — the follow-up dispatch + waitFor below prove
-      // the worker is still alive. If the failing job had crashed the worker,
-      // the manual-report would never land and waitFor would time out.
+  test("failing job is caught, does not crash worker", async () => {
+    await withRunner(async (runner) => {
+      expect(await runner.dispatch("test:job:failing-job")).toBeDefined();
+      // A crashed worker would never run this one.
       await runner.dispatch("test:job:manual-report", { after: "failure" });
-      await waitFor(() => {
-        const entries = jobLog.filter((e) => e.name === "test:job:manual-report");
-        expect(entries.length).toBeGreaterThanOrEqual(1);
-      });
+      await waitForSomeRun("manual-report");
     });
   });
 
   test("onJobFailed receives the handler error on each attempt", async () => {
-    clearLog();
-    const failures: Array<{ jobName: string; error: string }> = [];
+    const { errors, onJobFailed } = failuresOf("test:job:failing-job");
     const starts: JobMeta[] = [];
     await withRunner(
       async (runner) => {
         await runner.dispatch("test:job:failing-job");
-        // retries: 1 → attempts = 2 (initial + one retry)
+        // retries: 1, so two attempts
         await waitFor(() => {
-          expect(failures.length).toBeGreaterThanOrEqual(2);
+          expect(errors.length).toBeGreaterThanOrEqual(2);
         });
-        expect(failures.every((f) => f.jobName === "test:job:failing-job")).toBe(true);
-        expect(failures.every((f) => f.error === "intentional failure")).toBe(true);
+        expect(errors.every((error) => error === "intentional failure")).toBe(true);
         expect(starts.map((s) => s.attempt)).toEqual([1, 2]);
 
         // Worker still alive after exhausted retries
         await runner.dispatch("test:job:manual-report", { after: "retries" });
         await waitFor(() => {
-          expect(
-            jobLog.some(
-              (e) => e.name === "test:job:manual-report" && e.payload["after"] === "retries",
-            ),
-          ).toBe(true);
+          expect(runsOf("manual-report").some((e) => e.payload["after"] === "retries")).toBe(true);
         });
       },
       {
         onJobStart: (name, _id, meta) => {
           if (name === "test:job:failing-job") starts.push(meta);
         },
-        onJobFailed: (jobName, _id, error) => {
-          if (jobName === "test:job:failing-job") failures.push({ jobName, error });
-        },
+        onJobFailed,
       },
     );
   });
 
   test("ctx.dispatch.write throws before attachDispatcher() has run", async () => {
-    clearLog();
-    const failures: string[] = [];
+    const { errors, onJobFailed } = failuresOf("test:job:write-probe");
     await withRunner(
       async (runner) => {
         await runner.dispatch("test:job:write-probe");
         await waitFor(() => {
-          expect(failures.length).toBeGreaterThanOrEqual(1);
+          expect(errors.length).toBeGreaterThanOrEqual(1);
         });
-        expect(failures[0]).toContain(
+        expect(errors[0]).toContain(
           "JobContext.write called before dispatcher attached — call attachDispatcher() first",
         );
       },
-      {
-        onJobFailed: (jobName, _id, error) => {
-          if (jobName === "test:job:write-probe") failures.push(error);
-        },
-      },
+      { onJobFailed },
     );
   });
 
-  test("perTenant without getActiveTenantIds fails wrapper; worker stays alive", async () => {
-    clearLog();
-    await withRunner(async (runner) => {
-      await runner.dispatch("test:job:per-tenant-fanout", { n: 1 });
-      // Wrapper throws before fan-out (and before onJobFailed) — settle, then
-      // prove the worker still consumes.
-      await waitForNoPendingJobs(runner);
-      expect(jobLog.filter((e) => e.name === "test:job:per-tenant-fanout")).toHaveLength(0);
+  // The wrapper of the first row throws before fan-out (and before onJobFailed).
+  test.each([
+    ["without getActiveTenantIds fails the wrapper", "per-tenant-fanout", undefined],
+    [
+      "with onlyTenants skips a listed tenant that is not active",
+      "per-tenant-only-one",
+      async () => [OTHER_ACTIVE_TENANT_ID],
+    ],
+  ])("perTenant %s; worker stays alive", async (_name, job, getActiveTenantIds) => {
+    await withRunner(
+      async (runner) => {
+        await runner.dispatch(`test:job:${job}`, { n: 1 });
+        await waitForNoPendingJobs(runner);
+        expect(runsOf(job)).toHaveLength(0);
 
-      await runner.dispatch("test:job:manual-report", { after: "perTenant-miss" });
-      await waitFor(() => {
-        expect(jobLog.some((e) => e.name === "test:job:manual-report")).toBe(true);
-      });
-    });
+        await runner.dispatch("test:job:manual-report", { after: "miss" });
+        await waitForSomeRun("manual-report");
+      },
+      { getActiveTenantIds },
+    );
   });
 
   test("perTenant with getActiveTenantIds fans out one run per tenant", async () => {
-    clearLog();
-    // @cast-boundary test fixture: TenantId is a branded string.
-    const tenants = ["per-tenant-fanout-a", "per-tenant-fanout-b"] as TenantId[];
+    const tenants = tenantIds("per-tenant-fanout-a", "per-tenant-fanout-b");
     await withRunner(
       async (runner) => {
         await runner.dispatch("test:job:per-tenant-fanout", { n: 7 });
-        await waitFor(() => {
-          const runs = jobLog.filter((e) => e.name === "test:job:per-tenant-fanout");
-          expect(runs.length).toBe(2);
-          expect(runs.every((e) => e.payload["n"] === 7)).toBe(true);
-        });
+        await waitForRuns("per-tenant-fanout", 2);
+        expect(runsOf("per-tenant-fanout").every((e) => e.payload["n"] === 7)).toBe(true);
       },
       { getActiveTenantIds: async () => tenants },
     );
   });
 
-  test("includeSystemTenant adds one run for the system tenant after the active tenants", async () => {
-    clearLog();
-    // @cast-boundary test fixture: TenantId is a branded string.
-    const tenants = ["with-system-a", "with-system-b"] as TenantId[];
+  test.each([
+    [
+      "includeSystemTenant adds a run for the system tenant",
+      "per-tenant-with-system",
+      tenantIds("with-system-a", "with-system-b"),
+      ["with-system-a", "with-system-b", SYSTEM_TENANT_ID],
+    ],
+    [
+      "includeSystemTenant does not duplicate a supplied system tenant",
+      "per-tenant-with-system",
+      tenantIds("with-system-c", SYSTEM_TENANT_ID),
+      ["with-system-c", SYSTEM_TENANT_ID],
+    ],
+    [
+      "without includeSystemTenant an active system-tenant row gets no run",
+      "per-tenant-fanout",
+      tenantIds("no-system-a", SYSTEM_TENANT_ID),
+      ["no-system-a"],
+    ],
+    [
+      "onlyTenants runs only for the listed active tenant",
+      "per-tenant-only-one",
+      [ONLY_TENANT_ID, OTHER_ACTIVE_TENANT_ID],
+      [ONLY_TENANT_ID],
+    ],
+  ])("%s", async (_name, job, activeTenants, expected) => {
     await withRunner(
       async (runner) => {
-        await runner.dispatch("test:job:per-tenant-with-system", {});
-        await waitFor(() => {
-          const runs = jobLog.filter((e) => e.name === "test:job:per-tenant-with-system");
-          expect(runs.map((e) => e.payload["ranFor"]).sort()).toEqual(
-            ["with-system-a", "with-system-b", SYSTEM_TENANT_ID].sort(),
-          );
-        });
-      },
-      { getActiveTenantIds: async () => tenants },
-    );
-  });
-
-  test("includeSystemTenant does not duplicate a system tenant the app already supplies", async () => {
-    clearLog();
-    // @cast-boundary test fixture: TenantId is a branded string.
-    const tenants = ["with-system-c", SYSTEM_TENANT_ID] as TenantId[];
-    await withRunner(
-      async (runner) => {
-        await runner.dispatch("test:job:per-tenant-with-system", {});
-        await waitFor(() => {
-          const runs = jobLog.filter((e) => e.name === "test:job:per-tenant-with-system");
-          expect(runs).toHaveLength(2);
-        });
+        await runner.dispatch(`test:job:${job}`, {});
+        await waitForRuns(job, expected.length);
         await waitForNoPendingJobs(runner);
-        const runs = jobLog.filter((e) => e.name === "test:job:per-tenant-with-system");
-        expect(runs.map((e) => e.payload["ranFor"]).sort()).toEqual(
-          ["with-system-c", SYSTEM_TENANT_ID].sort(),
-        );
+        expect(
+          runsOf(job)
+            .map((e) => e.payload["ranFor"])
+            .sort(),
+        ).toEqual([...expected].sort());
       },
-      { getActiveTenantIds: async () => tenants },
-    );
-  });
-
-  test("a perTenant job without includeSystemTenant gets no system-tenant run, even when the system tenant has an active row", async () => {
-    clearLog();
-    // @cast-boundary test fixture: TenantId is a branded string.
-    const tenants = ["no-system-a", SYSTEM_TENANT_ID] as TenantId[];
-    await withRunner(
-      async (runner) => {
-        await runner.dispatch("test:job:per-tenant-fanout", {});
-        await waitFor(() => {
-          expect(jobLog.filter((e) => e.name === "test:job:per-tenant-fanout")).toHaveLength(1);
-        });
-        await waitForNoPendingJobs(runner);
-        expect(jobLog.filter((e) => e.name === "test:job:per-tenant-fanout")).toHaveLength(1);
-      },
-      { getActiveTenantIds: async () => tenants },
-    );
-  });
-
-  test("onlyTenants runs the fan-out only for the listed active tenant", async () => {
-    clearLog();
-    await withRunner(
-      async (runner) => {
-        await runner.dispatch("test:job:per-tenant-only-one", {});
-        await waitFor(() => {
-          expect(jobLog.filter((e) => e.name === "test:job:per-tenant-only-one")).toHaveLength(1);
-        });
-        await waitForNoPendingJobs(runner);
-        const runs = jobLog.filter((e) => e.name === "test:job:per-tenant-only-one");
-        expect(runs.map((e) => e.payload["ranFor"])).toEqual([ONLY_TENANT_ID]);
-      },
-      { getActiveTenantIds: async () => [ONLY_TENANT_ID, OTHER_ACTIVE_TENANT_ID] },
-    );
-  });
-
-  test("onlyTenants skips a listed tenant that is not active", async () => {
-    clearLog();
-    await withRunner(
-      async (runner) => {
-        await runner.dispatch("test:job:per-tenant-only-one", {});
-        await waitForNoPendingJobs(runner);
-        expect(jobLog.filter((e) => e.name === "test:job:per-tenant-only-one")).toHaveLength(0);
-
-        await runner.dispatch("test:job:manual-report", { after: "only-tenants-miss" });
-        await waitFor(() => {
-          expect(jobLog.some((e) => e.name === "test:job:manual-report")).toBe(true);
-        });
-      },
-      { getActiveTenantIds: async () => [OTHER_ACTIVE_TENANT_ID] },
+      { getActiveTenantIds: async () => activeTenants },
     );
   });
 });
 
-// --- Multiple runner instances against the same Redis (prod runs N replicas
-// of the worker process) — proves the scheduler dedups across instances and
-// that per-tenant children distribute across whichever worker picks them up,
-// not just the instance that ran the fan-out. Own registries/log per test,
-// not the shared testFeature/jobLog — a per-second cron must not tick
-// during every other test in this file, and the two scenarios below must
-// not observe each other's fan-outs. Job handlers tag their entry with
-// `ctx.db`, which each runner instance sets to a literal string instead of
-// a real DbConnection — a cheap already-typed, already-threaded channel for
-// "which runner instance ran this" (mirrors the `ctx["systemUser"] as
-// SessionUser` cast the multi-tenant.integration.test.ts billing job uses).
-describe("perTenant across multiple runner instances", () => {
-  test("a cron tick fires the perTenant wrapper exactly once, not once per runner instance", async () => {
-    const log: Array<{ tenantId: string; runnerTag: string }> = [];
-    const cronFeature = defineFeature("multicron", (r) => {
-      r.job({
-        name: "fanout",
-        trigger: { cron: "* * * * * *" },
-        perTenant: true,
-        handler: async (_payload, ctx) => {
-          log.push({
-            tenantId: String(ctx.systemUser.tenantId),
-            runnerTag: (
-              unscopedRunnerOf(tenantDbRunner(ctx.db)) as unknown as { runnerTag: string }
-            ).runnerTag, // @cast-boundary test fixture: stub runner carries a tag
-          });
-        },
-      });
-    });
+// --- perTenant across multiple runner instances (prod runs N worker replicas) ---
+// Own features and logs: a per-second cron must not tick during the other tests.
 
-    const tenants = ["multi-cron-a", "multi-cron-b"] as TenantId[];
-    let wrapperCalls = 0;
-    const getActiveTenantIds = async () => {
-      wrapperCalls++;
+type TenantRun = { tenantId: string; runnerTag: string };
+
+function fanoutFeature(
+  featureName: string,
+  trigger: JobDefinition["trigger"],
+  handler: JobDefinition["handler"],
+) {
+  return defineFeature(featureName, (r) => {
+    r.job({ name: "fanout", trigger, perTenant: true, handler });
+  });
+}
+
+// Each runner gets a stub db carrying its tag: a cheap, already-threaded channel
+// for "which runner instance ran this".
+const taggedContext = (runnerTag: string): AppContext => ({
+  db: { runnerTag } as unknown as AppContext["db"],
+});
+
+const taggedRun =
+  (log: TenantRun[], delayMs = 0): JobDefinition["handler"] =>
+  async (_payload, ctx) => {
+    if (delayMs > 0) await sleep(delayMs);
+    const db = unscopedRunnerOf(tenantDbRunner(ctx.db)) as unknown as { runnerTag: string }; // @cast-boundary test fixture: stub runner carries a tag
+    log.push({ tenantId: String(ctx.systemUser.tenantId), runnerTag: db.runnerTag });
+  };
+
+const tenantRun =
+  (log: Array<{ tenantId: string }>): JobDefinition["handler"] =>
+  async (_payload, ctx) => {
+    log.push({ tenantId: String(ctx.systemUser.tenantId) });
+  };
+
+function countedTenants(tenants: TenantId[]) {
+  const counter = {
+    calls: 0,
+    getActiveTenantIds: async () => {
+      counter.calls++;
       return tenants;
-    };
-    const registry = createRegistry([cronFeature]);
+    },
+  };
+  return counter;
+}
+
+// Slices to the drained prefix, so a late tick landing during stop() cannot break the
+// multiset check. wrapperCalls is bumped before each child dispatch, so the ceiling is safe.
+function expectEveryRunFannedOut(
+  log: Array<{ tenantId: string }>,
+  tenants: TenantId[],
+  drainedCalls: number,
+  wrapperCalls: number,
+): void {
+  expect(log.length).toBeLessThanOrEqual(wrapperCalls * tenants.length);
+  const seen = log.slice(0, drainedCalls * tenants.length).map((e) => e.tenantId);
+  const expected = Array.from({ length: drainedCalls }, () => tenants).flat();
+  expect(seen.sort()).toEqual(expected.sort());
+}
+
+describe("perTenant across multiple runner instances", () => {
+  test("a cron tick fires the perTenant wrapper once, not once per runner instance", async () => {
+    const log: TenantRun[] = [];
+    const feature = fanoutFeature("multicron", everySecond, taggedRun(log));
+    const tenants = tenantIds("multi-cron-a", "multi-cron-b");
+    const counter = countedTenants(tenants);
     const queueNamePrefix = testRunQueueNamePrefix("kumiko-test-multi-cron");
-    const runnerA = createJobRunner({
-      registry,
-      context: { db: { runnerTag: "runner-a" } as unknown as AppContext["db"] },
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      getActiveTenantIds,
-    });
-    const runnerB = createJobRunner({
-      registry,
-      context: { db: { runnerTag: "runner-b" } as unknown as AppContext["db"] },
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      getActiveTenantIds,
-    });
-    // Query BullMQ directly rather than inferring dedup from log ratios —
-    // wrapperCalls is incremented by every wrapper run, so a ratio against
-    // it stays constant whether the wrapper fired once or twice per tick.
-    const rawQueue = new Queue(`${queueNamePrefix}-worker`, {
-      connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-    });
-    // A post-close 'error' here is otherwise unhandled and bun:test
-    // attributes it to whichever test runs next.
-    rawQueue.on("error", () => {});
-    // Snapshot of completed wrapper runs — declared outside try so the
-    // post-finally fan-out check can read it.
+    const [runnerA, runnerB] = ["runner-a", "runner-b"].map((tag) =>
+      makeRunner(feature, {
+        queueNamePrefix,
+        context: taggedContext(tag),
+        getActiveTenantIds: counter.getActiveTenantIds,
+      }),
+    );
+    // Query BullMQ directly: a log-to-wrapperCalls ratio stays constant whether
+    // the wrapper fired once or twice per tick.
+    const rawQueue = openQueue(queueNamePrefix);
     let drainedCalls = 0;
     try {
-      // Both instances call start() → both call upsertJobScheduler() with
-      // the SAME schedulerId against the SAME Redis. If that didn't dedup,
-      // there would be two scheduler entries and two independent repeat
-      // timers driving the tick below.
-      await runnerA.start();
-      await runnerB.start();
-      // The actual once-per-tick proof: exactly one scheduler entry exists
-      // for this job in Redis, regardless of how many runner instances
-      // called upsertJobScheduler() against it. Two entries here means two
-      // independent repeat timers, which would double-fire every tick.
+      await runnerA?.start();
+      await runnerB?.start();
+      // The once-per-tick proof: both start() calls upsert the same schedulerId; two
+      // entries would mean two independent repeat timers.
       expect(await rawQueue.getJobSchedulersCount()).toBe(1);
-      // Wait for the asserted drain state while workers are still up —
-      // stop() tears down consumers, so a post-finally sleep/assert races
-      // on unprocessed children. Snapshot
-      // drainedCalls inside the predicate; do not assert a post-stop
-      // log-length ceiling against drainedCalls — in-flight children can
-      // still append after the snapshot. A ceiling against the live
-      // wrapperCalls is race-free: it is bumped before each child dispatch.
+      // Assert the drain state while workers are still up; stop() tears down consumers.
       await waitFor(
         () => {
-          expect(wrapperCalls).toBeGreaterThanOrEqual(1);
-          expect(log.length).toBe(wrapperCalls * tenants.length);
-          drainedCalls = wrapperCalls;
+          expect(counter.calls).toBeGreaterThanOrEqual(1);
+          expect(log.length).toBe(counter.calls * tenants.length);
+          drainedCalls = counter.calls;
         },
         { delays: [2000, 3000, 5000] },
       );
     } finally {
-      await runnerA.stop();
-      await runnerB.stop();
+      await runnerA?.stop();
+      await runnerB?.stop();
       await rawQueue.close();
     }
-
-    // Secondary sanity check only — this ratio holds whether the wrapper
-    // fired once or twice per tick (wrapperCalls scales with it either
-    // way), so it does not by itself prove the once-per-tick invariant.
-    // It only confirms each wrapper run that did happen fanned out to
-    // every tenant exactly once. Slice to the drained prefix so a late
-    // tick that lands during stop() cannot break the multiset check.
-    expect(log.length).toBeLessThanOrEqual(wrapperCalls * tenants.length);
-    const seenTenants = log
-      .slice(0, drainedCalls * tenants.length)
-      .map((e) => e.tenantId)
-      .sort();
-    const expectedTenants = Array.from({ length: drainedCalls }, () => tenants)
-      .flat()
-      .sort();
-    expect(seenTenants).toEqual(expectedTenants);
+    // Secondary: each wrapper run that did happen fanned out to every tenant once.
+    expectEveryRunFannedOut(log, tenants, drainedCalls, counter.calls);
   });
 
   test("manual per-tenant fan-out distributes children across both worker instances", async () => {
-    const log: Array<{ tenantId: string; runnerTag: string }> = [];
-    const manualFeature = defineFeature("multiworker", (r) => {
-      r.job({
-        name: "fanout",
-        trigger: { manual: true },
-        perTenant: true,
-        handler: async (_payload, ctx) => {
-          // Widen the window both worker instances are actively racing for
-          // children in — without it, a fast single worker could drain a
-          // small batch before the other instance's blocking queue-pop even
-          // wakes up, which would prove nothing either way.
-          await sleep(80);
-          log.push({
-            tenantId: String(ctx.systemUser.tenantId),
-            runnerTag: (
-              unscopedRunnerOf(tenantDbRunner(ctx.db)) as unknown as { runnerTag: string }
-            ).runnerTag, // @cast-boundary test fixture: stub runner carries a tag
-          });
-        },
-      });
-    });
-
-    // 12 > a single worker's hardcoded concurrency (5) — with both
-    // instances already polling before dispatch, the overflow past one
-    // worker's cap can only be served by the other.
-    const tenants = Array.from({ length: 12 }, (_, i) => `multi-worker-${i}`) as TenantId[];
-    const getActiveTenantIds = async () => tenants;
-    const registry = createRegistry([manualFeature]);
+    const log: TenantRun[] = [];
+    // The delay keeps both instances racing for children; a fast single worker could
+    // otherwise drain the batch before the other one's queue-pop wakes up.
+    const feature = fanoutFeature("multiworker", manual, taggedRun(log, 80));
+    // 12 exceeds one worker's hardcoded concurrency (5).
+    const tenants = tenantIds(...Array.from({ length: 12 }, (_, i) => `multi-worker-${i}`));
     const queueNamePrefix = testRunQueueNamePrefix("kumiko-test-multi-worker");
-    const runnerA = createJobRunner({
-      registry,
-      context: { db: { runnerTag: "runner-a" } as unknown as AppContext["db"] },
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      getActiveTenantIds,
-    });
-    const runnerB = createJobRunner({
-      registry,
-      context: { db: { runnerTag: "runner-b" } as unknown as AppContext["db"] },
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      getActiveTenantIds,
-    });
+    const [runnerA, runnerB] = ["runner-a", "runner-b"].map((tag) =>
+      makeRunner(feature, {
+        queueNamePrefix,
+        context: taggedContext(tag),
+        getActiveTenantIds: async () => tenants,
+      }),
+    );
     try {
-      await runnerA.start();
-      await runnerB.start();
-      await runnerA.dispatch("multiworker:job:fanout");
+      await runnerA?.start();
+      await runnerB?.start();
+      await runnerA?.dispatch("multiworker:job:fanout");
       await waitFor(
         () => {
           expect(log.length).toBe(tenants.length);
@@ -1344,80 +983,44 @@ describe("perTenant across multiple runner instances", () => {
         { delays: [200, 300, 500, 1000] },
       );
     } finally {
-      await runnerA.stop();
-      await runnerB.stop();
+      await runnerA?.stop();
+      await runnerB?.stop();
     }
 
-    // Every tenant ran exactly once — no duplicate fan-out.
     expect(log.map((e) => e.tenantId).sort()).toEqual([...tenants].sort());
-    // Both worker instances actually processed children, not just the one
-    // that happened to run the fan-out.
     const tagsUsed = new Set(log.map((e) => e.runnerTag));
     expect(tagsUsed.has("runner-a")).toBe(true);
     expect(tagsUsed.has("runner-b")).toBe(true);
   });
 });
 
-// A perTenant wrapper's own BullMQ job id is reused to derive each child's
-// job id (see perTenantChildJobId in job-runner.ts) — a wrapper that runs
-// twice for the SAME trigger (retry after failure, a Redis drop, an
-// instance restarting mid-run) must not double the fan-out, while two
-// DIFFERENT triggers (e.g. two cron ticks) must each still fan out fully.
-// These are the two failure modes on either side of that invariant.
+// The wrapper's job id derives each child's job id (perTenantChildJobId): a second run for
+// the SAME trigger must not double the fan-out, two DIFFERENT triggers must both fan out.
 describe("perTenant wrapper re-run for the same trigger", () => {
-  test("a wrapper that fires twice for the same trigger still enqueues exactly one child per tenant", async () => {
+  test("a wrapper fired twice for one trigger enqueues exactly one child per tenant", async () => {
     const log: Array<{ tenantId: string }> = [];
-    const dedupFeature = defineFeature("multidedup", (r) => {
-      r.job({
-        name: "fanout",
-        trigger: { manual: true },
-        perTenant: true,
-        handler: async (_payload, ctx) => {
-          log.push({ tenantId: String(ctx.systemUser.tenantId) });
-        },
-      });
-    });
-
-    const tenants = ["dedup-a", "dedup-b", "dedup-c"] as TenantId[];
-    const getActiveTenantIds = async () => tenants;
-    const registry = createRegistry([dedupFeature]);
+    const feature = fanoutFeature("multidedup", manual, tenantRun(log));
+    const tenants = tenantIds("dedup-a", "dedup-b", "dedup-c");
     const queueNamePrefix = testRunQueueNamePrefix("kumiko-test-dedup");
-    const runner = createJobRunner({
-      registry,
-      context: {},
-      redisUrl,
-      consumerLane: "worker",
+    const runner = makeRunner(feature, {
       queueNamePrefix,
-      getActiveTenantIds,
+      getActiveTenantIds: async () => tenants,
     });
-    const rawQueue = new Queue(`${queueNamePrefix}-worker`, {
-      connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-    });
-    // A post-close 'error' here is otherwise unhandled and bun:test
-    // attributes it to whichever test runs next.
-    rawQueue.on("error", () => {});
-
+    const rawQueue = openQueue(queueNamePrefix);
     const wrapperJobId = "fixed-wrapper-run";
+    const addWrapper = () =>
+      rawQueue.add("_perTenant:multidedup:job:fanout", {}, { jobId: wrapperJobId });
     try {
       await runner.start();
-
-      // First run of the wrapper for this trigger — the real Worker picks
-      // it up and fans out one child per tenant.
-      await rawQueue.add("_perTenant:multidedup:job:fanout", {}, { jobId: wrapperJobId });
+      await addWrapper();
       await waitFor(() => expect(log.length).toBe(tenants.length), {
         delays: [200, 300, 500, 1000],
       });
 
-      // Simulate the SAME trigger firing the wrapper a second time. Remove
-      // the now-completed wrapper's bookkeeping and re-add a genuinely
-      // separate Job with the SAME id, so handleJob() runs again with the
-      // identical bullJob.id — the actual "wrapper ran twice" scenario the
-      // deterministic child id is meant to cover.
-      const completedWrapper = await rawQueue.getJob(wrapperJobId);
-      await completedWrapper?.remove();
-      await rawQueue.add("_perTenant:multidedup:job:fanout", {}, { jobId: wrapperJobId });
-
-      // Wait for the second wrapper run and any fan-out it re-derived to settle.
+      // Same trigger again: remove the completed wrapper and re-add a separate Job with
+      // the SAME id, so handleJob() sees the identical bullJob.id.
+      await (await rawQueue.getJob(wrapperJobId))?.remove();
+      await addWrapper();
       await waitFor(async () => {
         expect(await rawQueue.getJobState(wrapperJobId)).toBe("completed");
       });
@@ -1433,86 +1036,49 @@ describe("perTenant wrapper re-run for the same trigger", () => {
 
   test("two consecutive cron ticks each still enqueue one child per tenant", async () => {
     const log: Array<{ tenantId: string }> = [];
-    const cronFeature = defineFeature("multidedupcron", (r) => {
-      r.job({
-        name: "fanout",
-        trigger: { cron: "* * * * * *" },
-        perTenant: true,
-        handler: async (_payload, ctx) => {
-          log.push({ tenantId: String(ctx.systemUser.tenantId) });
-        },
-      });
-    });
-
-    const tenants = ["dedup-cron-a", "dedup-cron-b"] as TenantId[];
-    let wrapperCalls = 0;
-    const getActiveTenantIds = async () => {
-      wrapperCalls++;
-      return tenants;
-    };
-    const registry = createRegistry([cronFeature]);
-    const queueNamePrefix = testRunQueueNamePrefix("kumiko-test-dedup-cron");
-    const runner = createJobRunner({
-      registry,
-      context: {},
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-      getActiveTenantIds,
+    const feature = fanoutFeature("multidedupcron", everySecond, tenantRun(log));
+    const tenants = tenantIds("dedup-cron-a", "dedup-cron-b");
+    const counter = countedTenants(tenants);
+    const runner = makeRunner(feature, {
+      queueNamePrefix: testRunQueueNamePrefix("kumiko-test-dedup-cron"),
+      getActiveTenantIds: counter.getActiveTenantIds,
     });
     let drainedCalls = 0;
     try {
       await runner.start();
-      // Two distinct ticks get two distinct repeat-job ids (different
-      // millis) — each must still produce its own full batch of children;
-      // a wrongly cross-tick dedup would collapse the second tick's log
-      // entries into the first.
+      // Two ticks get two distinct repeat-job ids; a wrongly cross-tick dedup would
+      // collapse the second tick's entries into the first.
       await waitFor(
         () => {
-          expect(wrapperCalls).toBeGreaterThanOrEqual(2);
-          expect(log.length).toBe(wrapperCalls * tenants.length);
-          drainedCalls = wrapperCalls;
+          expect(counter.calls).toBeGreaterThanOrEqual(2);
+          expect(log.length).toBe(counter.calls * tenants.length);
+          drainedCalls = counter.calls;
         },
         { delays: [1500, 2000, 3000] },
       );
     } finally {
       await runner.stop();
     }
-
-    expect(log.length).toBeLessThanOrEqual(wrapperCalls * tenants.length);
-    const seenTenants = log
-      .slice(0, drainedCalls * tenants.length)
-      .map((e) => e.tenantId)
-      .sort();
-    const expectedTenants = Array.from({ length: drainedCalls }, () => tenants)
-      .flat()
-      .sort();
-    expect(seenTenants).toEqual(expectedTenants);
+    expectEveryRunFannedOut(log, tenants, drainedCalls, counter.calls);
   });
 });
 
 describe("handleEvent maxPerTenant", () => {
   test("skips enqueue when tenant is already at the cap", async () => {
-    clearLog();
     await withRunner(async (runner) => {
       perTenantJobs.hold();
       try {
         const user = { ...TestUsers.admin, tenantId: "cap-tenant-evt" };
         await runner.handleEvent("test:event:capped-event", { n: 1 }, user);
         await runner.handleEvent("test:event:capped-event", { n: 2 }, user);
-        await waitFor(() => {
-          const started = jobLog.filter((e) => e.name === "test:job:per-tenant-limited-event");
-          expect(started.length).toBe(2);
-        });
-        // Third must be skipped by the maxPerTenant guard. The two started jobs stay
-        // active until the release, and a wrongly enqueued third would start at once
-        // (worker concurrency 5) and log, so polling the log catches it.
+        await waitForRuns("per-tenant-limited-event", 2);
+        // The two started jobs stay active, so a wrongly enqueued third would start at
+        // once (worker concurrency 5) and log, which polling the log catches.
         await runner.handleEvent("test:event:capped-event", { n: 3 }, user);
         // kumiko-lint-ignore test-timeouts #3118 asserts a negative (stays capped) at each checkpoint
         for (const delayMs of [50, 100, 200, 400]) {
           await sleep(delayMs);
-          const startedNow = jobLog.filter((e) => e.name === "test:job:per-tenant-limited-event");
-          expect(startedNow.length).toBe(2);
+          expect(runsOf("per-tenant-limited-event").length).toBe(2);
         }
       } finally {
         perTenantJobs.release();
@@ -1522,18 +1088,12 @@ describe("handleEvent maxPerTenant", () => {
 });
 
 describe("handleEvent retries", () => {
-  test("an event-triggered job with retries retries on failure and eventually succeeds", async () => {
-    clearLog();
+  test("an event-triggered job with retries retries on failure and succeeds", async () => {
     eventRetryAttemptCount = 0;
     await withRunner(async (runner) => {
       const user = { ...TestUsers.admin, tenantId: "retry-tenant-evt" };
       await runner.handleEvent("test:event:retry-event-trigger", { n: 1 }, user);
-      // Without retries/backoff reaching the queue, the job fails on
-      // attempt 1 and BullMQ never retries — this would time out.
-      await waitFor(() => {
-        const entries = jobLog.filter((e) => e.name === "test:job:event-retry-succeeds");
-        expect(entries.length).toBe(2);
-      });
+      await waitForRuns("event-retry-succeeds", 2);
     });
     expect(eventRetryAttemptCount).toBe(2);
   });
@@ -1543,100 +1103,80 @@ describe("handleEvent retries", () => {
 
 describe("job registry", () => {
   test("getAllJobs returns all registered jobs with feature prefix", () => {
-    const registry = createRegistry([testFeature]);
-    const jobs = registry.getAllJobs();
-    expect(jobs.has("test:job:boot-sync")).toBe(true);
-    expect(jobs.has("test:job:scheduled")).toBe(true);
-    expect(jobs.has("test:job:manual-report")).toBe(true);
-    expect(jobs.has("test:job:skip-job")).toBe(true);
+    const jobs = createRegistry([testFeature]).getAllJobs();
+    for (const name of ["boot-sync", "scheduled", "manual-report", "skip-job"]) {
+      expect(jobs.has(`test:job:${name}`)).toBe(true);
+    }
   });
 
   test("getJob returns job definition", () => {
-    const registry = createRegistry([testFeature]);
-    const job = registry.getJob("test:job:skip-job");
+    const job = createRegistry([testFeature]).getJob("test:job:skip-job");
     expect(job).toBeDefined();
     expect(job?.concurrency).toBe("skip");
   });
 
   test("boot job has runOnBoot flag", () => {
-    const registry = createRegistry([testFeature]);
-    const job = registry.getJob("test:job:boot-sync");
+    const job = createRegistry([testFeature]).getJob("test:job:boot-sync");
     expect(job).toBeDefined();
     expect(job?.runOnBoot).toBe(true);
   });
 });
+
+// A feature with one manual job named "check", overridden per case.
+function jobFeature(featureName: string, definition: Partial<JobDefinition> = {}) {
+  return defineFeature(featureName, (r) => {
+    r.job({ name: "check", trigger: manual, handler: async () => {}, ...definition });
+  });
+}
 
 // --- Boot gates: only an inline gate can abort a boot ---
 
 describe("boot gates", () => {
   const gateLog: string[] = [];
   const GATE_FAILURE = "required legal blocks are not seeded";
+  const gatePrefix = () => testRunQueueNamePrefix("kumiko-gate");
+  const failingGate: JobDefinition["handler"] = async () => {
+    throw new Error(GATE_FAILURE);
+  };
 
-  function uniquePrefix(): string {
-    return testRunQueueNamePrefix("kumiko-gate");
-  }
-
-  function createGateRunner(
+  async function withGate(
     feature: ReturnType<typeof defineFeature>,
-    queueNamePrefix: string,
-  ): JobRunner {
-    const context: AppContext = {};
-    return createJobRunner({
-      registry: createRegistry([feature]),
-      context,
-      redisUrl,
-      consumerLane: "worker",
-      queueNamePrefix,
-    });
-  }
-
-  async function purge(queueNamePrefix: string): Promise<void> {
-    await purgeRawRedisKeys(redisUrl, `bull:${queueNamePrefix}-worker:*`);
+    fn: (runner: JobRunner) => Promise<void>,
+  ): Promise<void> {
+    const queueNamePrefix = gatePrefix();
+    const runner = makeRunner(feature, { queueNamePrefix });
+    try {
+      await fn(runner);
+    } finally {
+      await runner.stop();
+      await purge(queueNamePrefix);
+    }
   }
 
   test("a throwing gate rejects start() and stops the remaining boot wiring", async () => {
     const feature = defineFeature("failgate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        handler: async () => {
-          throw new Error(GATE_FAILURE);
-        },
-      });
+      r.job({ name: "check", trigger: manual, bootGate: true, handler: failingGate });
       r.job({
         name: "afterGate",
-        trigger: { manual: true },
+        trigger: manual,
         runOnBoot: true,
         handler: async () => {
           gateLog.push("after-gate");
         },
       });
     });
-    const prefix = uniquePrefix();
-    const runner = createGateRunner(feature, prefix);
+    const prefix = gatePrefix();
+    const runner = makeRunner(feature, { queueNamePrefix: prefix });
     gateLog.length = 0;
-
-    // Pin the qualified name the boot-job-id assertion below is built on —
-    // a typo there would make that assertion pass vacuously.
+    // A typo in the name would make the boot-job-id assertion pass vacuously.
     const afterGateName = "failgate:job:after-gate";
     expect(createRegistry([feature]).getJob(afterGateName)).toBeDefined();
-
-    const queue = new Queue(`${prefix}-worker`, {
-      connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-    });
-    // A post-close 'error' here is otherwise unhandled and bun:test
-    // attributes it to whichever test runs next.
-    queue.on("error", () => {});
+    const queue = openQueue(prefix);
 
     try {
-      // The gate's own message must survive — which blocks are missing is the
-      // entire operational value, and onJobFailed runs before the re-throw.
+      // The gate's own message must survive: which blocks are missing is the whole value.
       await expect(runner.start()).rejects.toThrow(GATE_FAILURE);
-      // The gate aborted start() before any further boot wiring ran: the
-      // runOnBoot job was never even enqueued, and never executed.
-      const bootJob = await queue.getJob(bootJobIdForJobName(afterGateName));
-      expect(bootJob).toBeUndefined();
+      expect(await queue.getJob(bootJobIdForJobName(afterGateName))).toBeUndefined();
       expect(gateLog).toEqual([]);
     } finally {
       await queue.close();
@@ -1650,7 +1190,7 @@ describe("boot gates", () => {
     const feature = defineFeature("queuedgate", (r) => {
       r.job({
         name: "check",
-        trigger: { manual: true },
+        trigger: manual,
         bootGate: true,
         handler: async () => {
           await sleep(300);
@@ -1659,18 +1199,15 @@ describe("boot gates", () => {
       });
       r.job({
         name: "pending",
-        trigger: { manual: true },
+        trigger: manual,
         handler: async () => {
           executed.push("pending");
         },
       });
     });
-    const prefix = uniquePrefix();
-    const runner = createGateRunner(feature, prefix);
-    const queue = new Queue(`${prefix}-worker`, {
-      connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-    });
-    queue.on("error", () => {});
+    const prefix = gatePrefix();
+    const runner = makeRunner(feature, { queueNamePrefix: prefix });
+    const queue = openQueue(prefix);
     try {
       const pendingJob = await queue.add("queuedgate:job:pending", {});
       await expect(runner.start()).rejects.toThrow(GATE_FAILURE);
@@ -1688,111 +1225,76 @@ describe("boot gates", () => {
     const gateHang = new Promise<void>((resolve) => {
       releaseGate = resolve;
     });
-    const feature = defineFeature("hunggate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        timeout: 150,
-        handler: async () => {
-          await gateHang;
-        },
-      });
+    const feature = jobFeature("hunggate", {
+      bootGate: true,
+      timeout: 150,
+      handler: async () => {
+        await gateHang;
+      },
     });
-    const prefix = uniquePrefix();
-    const runner = createGateRunner(feature, prefix);
-    try {
-      await expect(runner.start()).rejects.toThrow(
-        /boot gate "hunggate:job:check" did not finish within 150ms/,
-      );
-    } finally {
-      releaseGate();
-      await runner.stop();
-      await purge(prefix);
-    }
+    await withGate(feature, async (runner) => {
+      try {
+        await expect(runner.start()).rejects.toThrow(
+          /boot gate "hunggate:job:check" did not finish within 150ms/,
+        );
+      } finally {
+        releaseGate();
+      }
+    });
   });
 
-  test("stop() waits for a timed-out gate so it cannot write after shutdown", async () => {
-    const gateLifecycle: string[] = [];
-    const feature = defineFeature("abandonedgate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        timeout: 100,
-        handler: async () => {
-          await sleep(400);
-          gateLifecycle.push("gate-finished");
-        },
-      });
+  const slowGate = (featureName: string, lifecycle: string[]) =>
+    jobFeature(featureName, {
+      bootGate: true,
+      timeout: 100,
+      handler: async () => {
+        await sleep(400);
+        lifecycle.push("gate-finished");
+      },
     });
-    const prefix = uniquePrefix();
-    const runner = createGateRunner(feature, prefix);
+
+  test("stop() waits for a timed-out gate so it cannot write after shutdown", async () => {
+    const lifecycle: string[] = [];
+    const prefix = gatePrefix();
+    const runner = makeRunner(slowGate("abandonedgate", lifecycle), { queueNamePrefix: prefix });
     try {
       await expect(runner.start()).rejects.toThrow(/did not finish within 100ms/);
       await runner.stop();
-
-      expect(gateLifecycle).toEqual(["gate-finished"]);
+      expect(lifecycle).toEqual(["gate-finished"]);
     } finally {
       await purge(prefix);
     }
   });
 
   test("a failed start() settles the timed-out gate without a stop() call", async () => {
-    const gateLifecycle: string[] = [];
-    const feature = defineFeature("settledgate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        timeout: 100,
-        handler: async () => {
-          await sleep(400);
-          gateLifecycle.push("gate-finished");
-        },
-      });
-    });
-    const prefix = uniquePrefix();
-    const runner = createGateRunner(feature, prefix);
-    try {
+    const lifecycle: string[] = [];
+    await withGate(slowGate("settledgate", lifecycle), async (runner) => {
       await expect(runner.start()).rejects.toThrow(/did not finish within 100ms/);
-      expect(gateLifecycle).toEqual(["gate-finished"]);
-    } finally {
-      await runner.stop();
-      await purge(prefix);
-    }
+      expect(lifecycle).toEqual(["gate-finished"]);
+    });
   });
 
   test("a gate with retries still sees finalAttempt on its only run", async () => {
     const seen: boolean[] = [];
-    const feature = defineFeature("retrygate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        retries: 2,
-        handler: async (_payload, ctx) => {
-          seen.push(ctx.finalAttempt);
-          throw new Error(GATE_FAILURE);
-        },
-      });
+    const feature = jobFeature("retrygate", {
+      bootGate: true,
+      retries: 2,
+      handler: async (_payload, ctx) => {
+        seen.push(ctx.finalAttempt);
+        throw new Error(GATE_FAILURE);
+      },
     });
-    const prefix = uniquePrefix();
-    const runner = createGateRunner(feature, prefix);
-    try {
+    await withGate(feature, async (runner) => {
       await expect(runner.start()).rejects.toThrow(GATE_FAILURE);
       expect(seen).toEqual([true]);
-    } finally {
-      await runner.stop();
-      await purge(prefix);
-    }
+    });
   });
 
   test("a gate runs on every start, unlike a deduped runOnBoot job", async () => {
     const feature = defineFeature("everygate", (r) => {
       r.job({
         name: "check",
-        trigger: { manual: true },
+        trigger: manual,
         bootGate: true,
         handler: async () => {
           gateLog.push("gate");
@@ -1800,35 +1302,33 @@ describe("boot gates", () => {
       });
       r.job({
         name: "once",
-        trigger: { manual: true },
+        trigger: manual,
         runOnBoot: true,
         handler: async () => {
           gateLog.push("boot");
         },
       });
     });
-    const prefix = uniquePrefix();
+    const prefix = gatePrefix();
+    const logCount = (entry: string) => gateLog.filter((e) => e === entry).length;
     gateLog.length = 0;
 
-    const first = createGateRunner(feature, prefix);
+    const first = makeRunner(feature, { queueNamePrefix: prefix });
     await first.start();
     await waitFor(() => {
-      expect(gateLog.filter((e) => e === "boot").length).toBe(1);
+      expect(logCount("boot")).toBe(1);
     });
     await first.stop();
 
-    const second = createGateRunner(feature, prefix);
+    const second = makeRunner(feature, { queueNamePrefix: prefix });
     try {
       await second.start();
       await waitFor(() => {
-        expect(gateLog.filter((e) => e === "gate").length).toBe(2);
+        expect(logCount("gate")).toBe(2);
       });
-      // A wrongly re-enqueued boot job would sit in the queue or run; assert absence only once
-      // the queue has drained.
-      const queue = new Queue(`${prefix}-worker`, {
-        connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-      });
-      queue.on("error", () => {});
+      // A wrongly re-enqueued boot job would sit in the queue or run; assert absence
+      // only once the queue has drained.
+      const queue = openQueue(prefix);
       try {
         await waitFor(async () => {
           const counts = await queue.getJobCounts("waiting", "active", "delayed", "prioritized");
@@ -1837,47 +1337,31 @@ describe("boot gates", () => {
       } finally {
         await queue.close();
       }
-      // The persistent boot-enqueued marker set from the first start is
-      // still present in Redis, so the second start skips re-enqueueing —
-      // that dedup is why runOnBoot cannot gate a deploy.
-      expect(gateLog.filter((e) => e === "boot").length).toBe(1);
+      // The persistent boot marker from the first start skips re-enqueueing,
+      // which is why runOnBoot cannot gate a deploy.
+      expect(logCount("boot")).toBe(1);
     } finally {
       await second.stop();
       await purge(prefix);
     }
   });
 
-  test("includeSystemTenant without perTenant is rejected at boot", () => {
-    const flagOnly = defineFeature("sysflag", (r) => {
-      r.job({
-        name: "sweep",
-        trigger: { manual: true },
-        includeSystemTenant: true,
-        handler: async () => {},
-      });
-    });
-    expect(() => createRegistry([flagOnly])).toThrow(
+  const onlyTenants = (featureName: string, definition: Partial<JobDefinition>) =>
+    jobFeature(featureName, { name: "sweep", onlyTenants: [ONLY_TENANT_ID], ...definition });
+
+  test.each([
+    [
+      "includeSystemTenant without perTenant",
+      jobFeature("sysflag", { name: "sweep", includeSystemTenant: true }),
       'Job "sysflag:job:sweep" sets includeSystemTenant without perTenant',
-    );
-  });
-
-  test("onlyTenants is rejected at boot when it cannot narrow a fan-out", () => {
-    const rejects = (feature: ReturnType<typeof defineFeature>, message: string): void => {
-      expect(() => createRegistry([feature])).toThrow(message);
-    };
-
-    rejects(
-      defineFeature("onlyten1", (r) => {
-        r.job({
-          name: "sweep",
-          trigger: { manual: true },
-          onlyTenants: [ONLY_TENANT_ID],
-          handler: async () => {},
-        });
-      }),
+    ],
+    [
+      "onlyTenants without perTenant",
+      onlyTenants("onlyten1", {}),
       'Job "onlyten1:job:sweep" sets onlyTenants without perTenant',
-    );
-    rejects(
+    ],
+    [
+      "onlyTenants on an event trigger",
       defineFeature("onlyten2", (r) => {
         r.defineEvent("ping", z.object({}), { piiFields: "none" });
         r.job({
@@ -1889,123 +1373,56 @@ describe("boot gates", () => {
         });
       }),
       'Job "onlyten2:job:sweep" sets onlyTenants on an event trigger; event-triggered runs take the event\'s tenant',
-    );
-    rejects(
-      defineFeature("onlyten3", (r) => {
-        r.job({
-          name: "sweep",
-          trigger: { manual: true },
-          perTenant: true,
-          onlyTenants: [],
-          handler: async () => {},
-        });
-      }),
+    ],
+    [
+      "an empty onlyTenants list",
+      onlyTenants("onlyten3", { perTenant: true, onlyTenants: [] }),
       'Job "onlyten3:job:sweep" sets an empty onlyTenants list',
-    );
-    rejects(
-      defineFeature("onlyten4", (r) => {
-        r.job({
-          name: "sweep",
-          trigger: { manual: true },
-          perTenant: true,
-          includeSystemTenant: true,
-          onlyTenants: [ONLY_TENANT_ID],
-          handler: async () => {},
-        });
-      }),
+    ],
+    [
+      "onlyTenants with includeSystemTenant",
+      onlyTenants("onlyten4", { perTenant: true, includeSystemTenant: true }),
       'Job "onlyten4:job:sweep" cannot combine onlyTenants with includeSystemTenant',
-    );
-    rejects(
-      defineFeature("onlyten5", (r) => {
-        r.job({
-          name: "sweep",
-          trigger: { manual: true },
-          perTenant: true,
-          onlyTenants: ["not-a-uuid"],
-          handler: async () => {},
-        });
-      }),
+    ],
+    [
+      "a non-tenant-id in onlyTenants",
+      onlyTenants("onlyten5", { perTenant: true, onlyTenants: ["not-a-uuid"] }),
       'Job "onlyten5:job:sweep" lists "not-a-uuid" in onlyTenants, which is not a tenant id',
-    );
-    rejects(
-      defineFeature("onlyten6", (r) => {
-        r.job({
-          name: "sweep",
-          trigger: { manual: true },
-          perTenant: true,
-          onlyTenants: [SYSTEM_TENANT_ID],
-          handler: async () => {},
-        });
-      }),
+    ],
+    [
+      "the system tenant in onlyTenants",
+      onlyTenants("onlyten6", { perTenant: true, onlyTenants: [SYSTEM_TENANT_ID] }),
       'Job "onlyten6:job:sweep" lists the system tenant in onlyTenants; a job without perTenant already runs for it',
-    );
+    ],
+    [
+      "bootGate with perTenant",
+      jobFeature("pergate", { bootGate: true, perTenant: true }),
+      /bootGate with perTenant/,
+    ],
+    [
+      "bootGate with sequential concurrency",
+      jobFeature("seqgate", { bootGate: true, concurrency: "sequential" }),
+      /bootGate with concurrency/,
+    ],
+    [
+      "bootGate with runOnBoot",
+      jobFeature("bootgate", { bootGate: true, runOnBoot: true }),
+      /bootGate with runOnBoot/,
+    ],
+  ])("boot rejects %s", (_name, feature, message) => {
+    expect(() => createRegistry([feature])).toThrow(message);
   });
 
-  test("bootGate is rejected for perTenant and sequential jobs", () => {
-    const perTenantGate = defineFeature("pergate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        perTenant: true,
-        handler: async () => {
-          gateLog.push("never");
-        },
-      });
-    });
-    expect(() => createRegistry([perTenantGate])).toThrow(/bootGate with perTenant/);
-
-    const sequentialGate = defineFeature("seqgate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        concurrency: "sequential",
-        handler: async () => {
-          gateLog.push("never");
-        },
-      });
-    });
-    expect(() => createRegistry([sequentialGate])).toThrow(/bootGate with concurrency/);
-
-    const runOnBootGate = defineFeature("bootgate", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        bootGate: true,
-        runOnBoot: true,
-        handler: async () => {
-          gateLog.push("never");
-        },
-      });
-    });
-    expect(() => createRegistry([runOnBootGate])).toThrow(/bootGate with runOnBoot/);
-  });
-
-  test("maxPerTenant rejects a non-positive limit, a bad deferMs and defer combined with bootGate", () => {
+  test("maxPerTenant rejects a non-positive limit, a bad deferMs and defer with bootGate", () => {
     const registryFor = (
       maxPerTenant: JobDefinition["maxPerTenant"],
       extra: { readonly bootGate?: boolean } = {},
-    ) =>
-      createRegistry([
-        defineFeature("badcap", (r) => {
-          r.job({
-            name: "check",
-            trigger: { manual: true },
-            maxPerTenant,
-            ...extra,
-            handler: async () => {
-              gateLog.push("never");
-            },
-          });
-        }),
-      ]);
+    ) => createRegistry([jobFeature("badcap", { maxPerTenant, ...extra })]);
+    const badLimitError = /maxPerTenant limit must be a positive integer/;
 
     for (const badLimit of [0, -1, 1.5]) {
-      expect(() => registryFor(badLimit)).toThrow(/maxPerTenant limit must be a positive integer/);
-      expect(() => registryFor({ limit: badLimit, onLimit: "defer" })).toThrow(
-        /maxPerTenant limit must be a positive integer/,
-      );
+      expect(() => registryFor(badLimit)).toThrow(badLimitError);
+      expect(() => registryFor({ limit: badLimit, onLimit: "defer" })).toThrow(badLimitError);
     }
     for (const badDeferMs of [0, -5, 1.5]) {
       expect(() => registryFor({ limit: 1, onLimit: "defer", deferMs: badDeferMs })).toThrow(
@@ -2020,45 +1437,18 @@ describe("boot gates", () => {
   });
 
   test("object-form backoff.delayMs must be a positive integer", () => {
-    for (const badDelayMs of [0, -5, 1.5]) {
-      const feature = defineFeature("badbackoff", (r) => {
-        r.job({
-          name: "check",
-          trigger: { manual: true },
-          backoff: { type: "fixed", delayMs: badDelayMs },
-          handler: async () => {
-            gateLog.push("never");
-          },
-        });
-      });
+    for (const delayMs of [0, -5, 1.5]) {
+      const feature = jobFeature("badbackoff", { backoff: { type: "fixed", delayMs } });
       expect(() => createRegistry([feature])).toThrow(
         /backoff\.delayMs must be a positive integer/,
       );
     }
-
-    const validObjectForm = defineFeature("goodbackoffobject", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        backoff: { type: "exponential", delayMs: 100 },
-        handler: async () => {
-          gateLog.push("never");
-        },
-      });
+    const objectForm = jobFeature("goodbackoffobject", {
+      backoff: { type: "exponential", delayMs: 100 },
     });
-    expect(() => createRegistry([validObjectForm])).not.toThrow();
-
-    const validStringForm = defineFeature("goodbackoffstring", (r) => {
-      r.job({
-        name: "check",
-        trigger: { manual: true },
-        backoff: "fixed",
-        handler: async () => {
-          gateLog.push("never");
-        },
-      });
-    });
-    expect(() => createRegistry([validStringForm])).not.toThrow();
+    expect(() => createRegistry([objectForm])).not.toThrow();
+    const stringForm = jobFeature("goodbackoffstring", { backoff: "fixed" });
+    expect(() => createRegistry([stringForm])).not.toThrow();
   });
 });
 
@@ -2071,19 +1461,12 @@ describe("runner lifecycle: immediate stop", () => {
     process.on("unhandledRejection", onUnhandled);
     try {
       for (let i = 0; i < 20; i++) {
-        const runner = createJobRunner({
-          registry: createRegistry([testFeature]),
-          context: {},
-          redisUrl,
-          consumerLane: "worker",
-          queueNamePrefix: testRunQueueNamePrefix(`kumiko-test-stop-${i}`),
-        });
+        const queueNamePrefix = testRunQueueNamePrefix(`kumiko-test-stop-${i}`);
         // No await between construction and stop(): the Queue connection is
         // guaranteed to still be 'initializing' here.
-        await runner.stop();
+        await makeRunner(testFeature, { queueNamePrefix }).stop();
       }
-      // Rejections surface on later event-loop turns; yield a bounded number
-      // of them instead of sleeping wall-clock time.
+      // Rejections surface on later event-loop turns; yield a bounded number of them.
       for (let turn = 0; turn < 100; turn++) {
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
@@ -2099,7 +1482,7 @@ describe("maxPerTenant defer", () => {
   const TENANT_OTHER = "defer-tenant-other";
   const LIMIT = 2;
 
-  test("defers excess jobs without dropping them, consuming attempts or reporting failures", async () => {
+  test("defers excess jobs without dropping them, using attempts or reporting failures", async () => {
     const running = new Map<string, number>();
     const peakRunning = new Map<string, number>();
     const startedTenants: string[] = [];
@@ -2109,33 +1492,26 @@ describe("maxPerTenant defer", () => {
       releaseGate = resolve;
     });
 
-    const deferFeature = defineFeature("deferfx", (r) => {
-      r.job({
-        name: "capped",
-        trigger: { manual: true },
-        maxPerTenant: { limit: LIMIT, onLimit: "defer", deferMs: 50 },
-        retries: 0,
-        handler: async (_payload, ctx) => {
-          const tenant = String(ctx.systemUser.tenantId);
-          const now = (running.get(tenant) ?? 0) + 1;
-          running.set(tenant, now);
-          peakRunning.set(tenant, Math.max(peakRunning.get(tenant) ?? 0, now));
-          startedTenants.push(tenant);
-          await gate;
-          running.set(tenant, (running.get(tenant) ?? 1) - 1);
-          completedTenants.push(tenant);
-        },
-      });
+    const deferFeature = jobFeature("deferfx", {
+      name: "capped",
+      maxPerTenant: { limit: LIMIT, onLimit: "defer", deferMs: 50 },
+      retries: 0,
+      handler: async (_payload, ctx) => {
+        const tenant = String(ctx.systemUser.tenantId);
+        const now = (running.get(tenant) ?? 0) + 1;
+        running.set(tenant, now);
+        peakRunning.set(tenant, Math.max(peakRunning.get(tenant) ?? 0, now));
+        startedTenants.push(tenant);
+        await gate;
+        running.set(tenant, (running.get(tenant) ?? 1) - 1);
+        completedTenants.push(tenant);
+      },
     });
 
     const runStarts: string[] = [];
     const runFailures: string[] = [];
     const queueNamePrefix = testRunQueueNamePrefix("kumiko-test-defer");
-    const runner = createJobRunner({
-      registry: createRegistry([deferFeature]),
-      context: {},
-      redisUrl,
-      consumerLane: "worker",
+    const runner = makeRunner(deferFeature, {
       queueNamePrefix,
       onJobStart: (_jobName, jobId) => {
         runStarts.push(jobId);
@@ -2144,11 +1520,7 @@ describe("maxPerTenant defer", () => {
         runFailures.push(jobId);
       },
     });
-    const rawQueue = new Queue(`${queueNamePrefix}-worker`, {
-      connection: { host: testRedis.redis.options.host, port: testRedis.redis.options.port },
-    });
-    rawQueue.on("error", () => {});
-
+    const rawQueue = openQueue(queueNamePrefix);
     const countStarted = (tenant: string) => startedTenants.filter((t) => t === tenant).length;
 
     try {
@@ -2177,8 +1549,7 @@ describe("maxPerTenant defer", () => {
       // One run record per job: a deferred pickup leaves no run behind.
       expect(runStarts).toHaveLength(5);
       expect(new Set(runStarts).size).toBe(5);
-      // BullMQ moves a job to "completed" only after the handler returned, so the last
-      // handler's push into completedTenants can precede its queue state change.
+      // BullMQ marks a job "completed" only after the handler returned.
       await waitFor(async () => {
         const completedJobs = await rawQueue.getJobs(["completed"]);
         expect(completedJobs).toHaveLength(5);
@@ -2188,7 +1559,7 @@ describe("maxPerTenant defer", () => {
       releaseGate();
       await runner.stop();
       await rawQueue.close();
-      await purgeRawRedisKeys(redisUrl, `bull:${queueNamePrefix}-worker:*`);
+      await purge(queueNamePrefix);
     }
   });
 });

@@ -13,6 +13,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { DbTx } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import {
   append,
   loadAggregate as loadAggregateRaw,
@@ -59,19 +60,83 @@ beforeEach(async () => {
   await stack.eventDispatcher?.ensureRegistered();
 });
 
+type FastState = {
+  state: { status: string; amountCents: number };
+  version: number;
+  snapshotHit: boolean;
+};
+
+function createInvoice(customer: string, by: SessionUser = admin) {
+  return stack.http.writeOk<{ id: string }>("showcase:write:invoice:create", { customer }, by);
+}
+
+function approve(id: string, amountCents: number, by: SessionUser = admin) {
+  return stack.http.writeOk(
+    "showcase:write:invoice:approve",
+    { id, amountCents, approvedBy: "cfo" },
+    by,
+  );
+}
+
+function pay(id: string, amountCents: number, by: SessionUser = admin) {
+  return stack.http.writeOk("showcase:write:invoice:pay", { id, amountCents }, by);
+}
+
+function queryInvoice<Result>(query: string, id: string, extra: Record<string, unknown> = {}) {
+  return stack.http.queryOk<Result>(`showcase:query:invoice:${query}`, { id, ...extra }, admin);
+}
+
+function listRevenue(by: SessionUser) {
+  return stack.http.queryOk<Array<{ customer: string; paidInvoices: number; totalCents: number }>>(
+    "showcase:query:revenue:list",
+    {},
+    by,
+  );
+}
+
+// Writes the history of a legacy invoice with the raw event store: ctx.events.append
+// always writes the current version, so older shapes can only be put on disk this way.
+async function seedDraftInvoice(invoiceId: string, customer: string) {
+  await stack.db.begin(async (tx: DbTx) => {
+    await seedRow(tx, invoiceDetailTable, {
+      invoiceId,
+      tenantId: admin.tenantId,
+      customer,
+      status: "draft",
+      amountCents: 0,
+    });
+    await append(tx, {
+      aggregateId: invoiceId,
+      aggregateType: "showcase-invoice",
+      tenantId: admin.tenantId,
+      expectedVersion: 0,
+      type: "showcase-invoice.created",
+      payload: { id: invoiceId, customer, status: "draft" },
+      metadata: { userId: admin.id },
+    });
+  });
+}
+
+async function appendV1Event(invoiceId: string, type: string, payload: Record<string, unknown>) {
+  await stack.db.begin(async (tx: DbTx) => {
+    await append(tx, {
+      aggregateId: invoiceId,
+      aggregateType: "showcase-invoice",
+      tenantId: admin.tenantId,
+      expectedVersion: 1,
+      type,
+      eventVersion: 1,
+      payload,
+      metadata: { userId: admin.id },
+    });
+  });
+}
+
 describe("Event Sourcing Showcase", () => {
   test("create → approve → pay: inline projection reflects each step", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Acme" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id, amountCents: 2500, approvedBy: "cfo" },
-      admin,
-    );
-    await stack.http.writeOk("showcase:write:invoice:pay", { id, amountCents: 2500 }, admin);
+    const { id } = await createInvoice("Acme");
+    await approve(id, 2500);
+    await pay(id, 2500);
 
     const [row] = await selectMany(stack.db, invoiceDetailTable, { invoiceId: id });
     expect(row).toMatchObject({
@@ -94,57 +159,19 @@ describe("Event Sourcing Showcase", () => {
   });
 
   test("async MSP: customer-revenue accumulates across paid invoices", async () => {
-    const inv1 = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Acme" },
-      admin,
-    );
-    const inv2 = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Acme" },
-      admin,
-    );
-    const inv3 = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Globex" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id: inv1.id, amountCents: 1000, approvedBy: "a" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:pay",
-      { id: inv1.id, amountCents: 1000 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id: inv2.id, amountCents: 500, approvedBy: "a" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:pay",
-      { id: inv2.id, amountCents: 500 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id: inv3.id, amountCents: 300, approvedBy: "a" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:pay",
-      { id: inv3.id, amountCents: 300 },
-      admin,
-    );
+    const inv1 = await createInvoice("Acme");
+    const inv2 = await createInvoice("Acme");
+    const inv3 = await createInvoice("Globex");
+    await approve(inv1.id, 1000);
+    await pay(inv1.id, 1000);
+    await approve(inv2.id, 500);
+    await pay(inv2.id, 500);
+    await approve(inv3.id, 300);
+    await pay(inv3.id, 300);
 
     await stack.eventDispatcher?.runOnce();
 
-    const revenue = await stack.http.queryOk<
-      Array<{ customer: string; paidInvoices: number; totalCents: number }>
-    >("showcase:query:revenue:list", {}, admin);
+    const revenue = await listRevenue(admin);
 
     const byCustomer = new Map(revenue.map((r) => [r.customer, r]));
     expect(byCustomer.get("Acme")).toMatchObject({ paidInvoices: 2, totalCents: 1500 });
@@ -152,38 +179,14 @@ describe("Event Sourcing Showcase", () => {
   });
 
   test("loadByTypes: statuses of the requested invoices from approved/paid events only", async () => {
-    const requestedPaid = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Acme" },
-      admin,
-    );
-    const requestedApproved = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Acme" },
-      admin,
-    );
-    const notRequested = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Globex" },
-      admin,
-    );
+    const requestedPaid = await createInvoice("Acme");
+    const requestedApproved = await createInvoice("Acme");
+    const notRequested = await createInvoice("Globex");
     for (const invoice of [requestedPaid, requestedApproved, notRequested]) {
-      await stack.http.writeOk(
-        "showcase:write:invoice:approve",
-        { id: invoice.id, amountCents: 100, approvedBy: "cfo" },
-        admin,
-      );
+      await approve(invoice.id, 100);
     }
-    await stack.http.writeOk(
-      "showcase:write:invoice:pay",
-      { id: requestedPaid.id, amountCents: 100 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:pay",
-      { id: notRequested.id, amountCents: 100 },
-      admin,
-    );
+    await pay(requestedPaid.id, 100);
+    await pay(notRequested.id, 100);
     await stack.http.writeOk(
       "showcase:write:invoice:acknowledge",
       { id: requestedApproved.id, approverId: "cfo" },
@@ -205,37 +208,23 @@ describe("Event Sourcing Showcase", () => {
   });
 
   test("asOf point-in-time read: invoice state before the pay event", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "TimeTraveler" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id, amountCents: 900, approvedBy: "cfo" },
-      admin,
-    );
+    const { id } = await createInvoice("TimeTraveler");
+    await approve(id, 900);
     // Cutoff from DB event timestamp — host Date() drifts vs Postgres now()
     // under Docker and excluded the approve event (fw#2425).
     const beforePay = await loadAggregateRaw(stack.db, id, admin.tenantId);
     expect(beforePay).toHaveLength(2);
     const cutoff = beforePay.at(-1)!.createdAt;
     await new Promise((r) => setTimeout(r, 10));
-    await stack.http.writeOk("showcase:write:invoice:pay", { id, amountCents: 900 }, admin);
+    await pay(id, 900);
 
-    const now = await stack.http.queryOk<{ status: string; paid: boolean }>(
-      "showcase:query:invoice:state",
-      { id },
-      admin,
-    );
+    const now = await queryInvoice<{ status: string; paid: boolean }>("state", id);
     expect(now.status).toBe("paid");
     expect(now.paid).toBe(true);
 
-    const past = await stack.http.queryOk<{ status: string; paid: boolean }>(
-      "showcase:query:invoice:state",
-      { id, asOf: cutoff.toString() },
-      admin,
-    );
+    const past = await queryInvoice<{ status: string; paid: boolean }>("state", id, {
+      asOf: cutoff.toString(),
+    });
     expect(past.status).toBe("approved");
     expect(past.paid).toBe(false);
   });
@@ -245,40 +234,17 @@ describe("Event Sourcing Showcase", () => {
     // eventVersion=1. This is what stored v1 approval events look like
     // on disk today — the upcaster walks them to v2 on read.
     const invoiceId = "00000000-0000-4000-8000-00000000f001";
-    await stack.db.begin(async (tx: DbTx) => {
-      await seedRow(tx, invoiceDetailTable, {
-        invoiceId,
-        tenantId: admin.tenantId,
-        customer: "Legacy Co",
-        status: "draft",
-        amountCents: 0,
-      });
-      await append(tx, {
-        aggregateId: invoiceId,
-        aggregateType: "showcase-invoice",
-        tenantId: admin.tenantId,
-        expectedVersion: 0,
-        type: "showcase-invoice.created",
-        payload: { id: invoiceId, customer: "Legacy Co", status: "draft" },
-        metadata: { userId: admin.id },
-      });
-      await append(tx, {
-        aggregateId: invoiceId,
-        aggregateType: "showcase-invoice",
-        tenantId: admin.tenantId,
-        expectedVersion: 1,
-        type: "showcase:event:invoice-approved",
-        eventVersion: 1,
-        payload: { amount: "15.50", approvedBy: "legacy-cfo" },
-        metadata: { userId: admin.id },
-      });
+    await seedDraftInvoice(invoiceId, "Legacy Co");
+    await appendV1Event(invoiceId, "showcase:event:invoice-approved", {
+      amount: "15.50",
+      approvedBy: "legacy-cfo",
     });
 
-    const state = await stack.http.queryOk<{
+    const state = await queryInvoice<{
       status: string;
       amountCents: number;
       approvedBy: string | null;
-    }>("showcase:query:invoice:state", { id: invoiceId }, admin);
+    }>("state", invoiceId);
 
     // v1 payload { amount: "15.50" } upcasts to v2 { amountCents: 1550 }
     expect(state.status).toBe("approved");
@@ -293,18 +259,10 @@ describe("Event Sourcing Showcase", () => {
   });
 
   test("archiveStream: loadAggregate returns empty after archive, ops bypass surfaces events", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "ArchivePal" },
-      admin,
-    );
+    const { id } = await createInvoice("ArchivePal");
     await stack.http.writeOk("showcase:write:invoice:archive", { id }, admin);
 
-    const state = await stack.http.queryOk<{ status: string }>(
-      "showcase:query:invoice:state",
-      { id },
-      admin,
-    );
+    const state = await queryInvoice<{ status: string }>("state", id);
     expect(state.status).toBe("missing"); // loadAggregate returned [] → reducer starts clean
 
     const raw = await loadAggregateRaw(stack.db, id, admin.tenantId, {
@@ -323,25 +281,13 @@ describe("Event Sourcing Showcase", () => {
 
     expect((await versionOf(crypto.randomUUID(), admin)).version).toBe(0);
 
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "VersionPal" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id, amountCents: 1000, approvedBy: "cfo" },
-      admin,
-    );
+    const { id } = await createInvoice("VersionPal");
+    await approve(id, 1000);
     expect((await versionOf(id, admin)).version).toBe(2);
 
     await stack.http.writeOk("showcase:write:invoice:archive", { id }, admin);
     expect((await versionOf(id, admin)).version).toBe(2);
-    const state = await stack.http.queryOk<{ status: string }>(
-      "showcase:query:invoice:state",
-      { id },
-      admin,
-    );
+    const state = await queryInvoice<{ status: string }>("state", id);
     expect(state.status).toBe("missing");
 
     const otherTenantAdmin = createTestUser({
@@ -355,25 +301,13 @@ describe("Event Sourcing Showcase", () => {
   test("snapshot: fast-state uses the snapshot + upcaster-wrapped delta replay", async () => {
     // Seed a full invoice lifecycle so there are three events on the
     // stream (created, approved, paid).
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Snapco" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id, amountCents: 3300, approvedBy: "cfo" },
-      admin,
-    );
-    await stack.http.writeOk("showcase:write:invoice:pay", { id, amountCents: 3300 }, admin);
+    const { id } = await createInvoice("Snapco");
+    await approve(id, 3300);
+    await pay(id, 3300);
 
     // Without a snapshot: fast-state still returns the correct state
     // (falls back to full replay, snapshotHit=false).
-    const beforeSnapshot = await stack.http.queryOk<{
-      state: { status: string; amountCents: number };
-      version: number;
-      snapshotHit: boolean;
-    }>("showcase:query:invoice:fast-state", { id }, admin);
+    const beforeSnapshot = await queryInvoice<FastState>("fast-state", id);
     expect(beforeSnapshot.snapshotHit).toBe(false);
     expect(beforeSnapshot.state.status).toBe("paid");
     expect(beforeSnapshot.state.amountCents).toBe(3300);
@@ -389,11 +323,7 @@ describe("Event Sourcing Showcase", () => {
 
     // After the snapshot: fast-state sees the cache (snapshotHit=true) and
     // no delta events beyond it. Same final state.
-    const afterSnapshot = await stack.http.queryOk<{
-      state: { status: string; amountCents: number };
-      version: number;
-      snapshotHit: boolean;
-    }>("showcase:query:invoice:fast-state", { id }, admin);
+    const afterSnapshot = await queryInvoice<FastState>("fast-state", id);
     expect(afterSnapshot.snapshotHit).toBe(true);
     expect(afterSnapshot.state.status).toBe("paid");
     expect(afterSnapshot.state.amountCents).toBe(3300);
@@ -402,24 +332,7 @@ describe("Event Sourcing Showcase", () => {
   test("snapshot: upcaster runs on delta events past the snapshot", async () => {
     // Seed only v1-shaped events directly to prove upcasting walks delta.
     const invoiceId = "00000000-0000-4000-8000-00000000f002";
-    await stack.db.begin(async (tx: DbTx) => {
-      await seedRow(tx, invoiceDetailTable, {
-        invoiceId,
-        tenantId: admin.tenantId,
-        customer: "Upcast Co",
-        status: "draft",
-        amountCents: 0,
-      });
-      await append(tx, {
-        aggregateId: invoiceId,
-        aggregateType: "showcase-invoice",
-        tenantId: admin.tenantId,
-        expectedVersion: 0,
-        type: "showcase-invoice.created",
-        payload: { id: invoiceId, customer: "Upcast Co", status: "draft" },
-        metadata: { userId: admin.id },
-      });
-    });
+    await seedDraftInvoice(invoiceId, "Upcast Co");
 
     // Snapshot the "just-created" state at v1 — before any v1-shaped
     // approval event lands on the stream.
@@ -427,17 +340,9 @@ describe("Event Sourcing Showcase", () => {
 
     // Now append a v1-shape approval event (raw) — this becomes a delta
     // past the snapshot. fast-state must upcast it before the reducer.
-    await stack.db.begin(async (tx: DbTx) => {
-      await append(tx, {
-        aggregateId: invoiceId,
-        aggregateType: "showcase-invoice",
-        tenantId: admin.tenantId,
-        expectedVersion: 1,
-        type: "showcase:event:invoice-approved",
-        eventVersion: 1,
-        payload: { amount: "27.50", approvedBy: "legacy-cfo" },
-        metadata: { userId: admin.id },
-      });
+    await appendV1Event(invoiceId, "showcase:event:invoice-approved", {
+      amount: "27.50",
+      approvedBy: "legacy-cfo",
     });
 
     const state = await stack.http.queryOk<{
@@ -459,61 +364,25 @@ describe("Event Sourcing Showcase", () => {
       tenantId: "00000000-0000-4000-8000-000000000042",
     });
 
-    const mine = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Mine" },
-      admin,
-    );
-    const theirs = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Theirs" },
-      otherAdmin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id: mine.id, amountCents: 100, approvedBy: "a" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:pay",
-      { id: mine.id, amountCents: 100 },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id: theirs.id, amountCents: 200, approvedBy: "b" },
-      otherAdmin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:pay",
-      { id: theirs.id, amountCents: 200 },
-      otherAdmin,
-    );
+    const mine = await createInvoice("Mine");
+    const theirs = await createInvoice("Theirs", otherAdmin);
+    await approve(mine.id, 100);
+    await pay(mine.id, 100);
+    await approve(theirs.id, 200, otherAdmin);
+    await pay(theirs.id, 200, otherAdmin);
     await stack.eventDispatcher?.runOnce();
 
-    const adminView = await stack.http.queryOk<Array<{ customer: string; totalCents: number }>>(
-      "showcase:query:revenue:list",
-      {},
-      admin,
-    );
+    const adminView = await listRevenue(admin);
     expect(adminView.map((r) => r.customer)).toEqual(["Mine"]);
     expect(adminView[0]?.totalCents).toBe(100);
 
-    const otherView = await stack.http.queryOk<Array<{ customer: string; totalCents: number }>>(
-      "showcase:query:revenue:list",
-      {},
-      otherAdmin,
-    );
+    const otherView = await listRevenue(otherAdmin);
     expect(otherView.map((r) => r.customer)).toEqual(["Theirs"]);
     expect(otherView[0]?.totalCents).toBe(200);
   });
 
   test("ctx.events.append with headers: Marten free key/value metadata lands in stored event", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "MetaCo" },
-      admin,
-    );
+    const { id } = await createInvoice("MetaCo");
     await stack.http.writeOk(
       "showcase:write:invoice:approve",
       { id, amountCents: 700, approvedBy: "cfo", geoRegion: "EU", abTestBucket: "B" },
@@ -526,16 +395,8 @@ describe("Event Sourcing Showcase", () => {
 
     // Headers stay opt-in: omitting them keeps the field absent (no empty
     // object surface). Verifies we don't pollute every event with a {}.
-    const { id: bareId } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "BareCo" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id: bareId, amountCents: 100, approvedBy: "cfo" },
-      admin,
-    );
+    const { id: bareId } = await createInvoice("BareCo");
+    await approve(bareId, 100);
     const bareEvents = await loadAggregateRaw(stack.db, bareId, admin.tenantId);
     const bareApproved = bareEvents.find((e) => e.type === "showcase:event:invoice-approved");
     expect(bareApproved?.metadata.headers).toBeUndefined();
@@ -553,34 +414,8 @@ describe("Event Sourcing Showcase", () => {
     // so the only way to test the read-time upcaster is to write the older
     // shape via the raw event-store.
     const invoiceId = "00000000-0000-4000-8000-00000000ac01";
-    await stack.db.begin(async (tx: DbTx) => {
-      await seedRow(tx, invoiceDetailTable, {
-        invoiceId,
-        tenantId: admin.tenantId,
-        customer: "AckCo",
-        status: "draft",
-        amountCents: 0,
-      });
-      await append(tx, {
-        aggregateId: invoiceId,
-        aggregateType: "showcase-invoice",
-        tenantId: admin.tenantId,
-        expectedVersion: 0,
-        type: "showcase-invoice.created",
-        payload: { id: invoiceId, customer: "AckCo", status: "draft" },
-        metadata: { userId: admin.id },
-      });
-      await append(tx, {
-        aggregateId: invoiceId,
-        aggregateType: "showcase-invoice",
-        tenantId: admin.tenantId,
-        expectedVersion: 1,
-        type: "showcase:event:invoice-acknowledged",
-        eventVersion: 1,
-        payload: { approverId: "u-42" },
-        metadata: { userId: admin.id },
-      });
-    });
+    await seedDraftInvoice(invoiceId, "AckCo");
+    await appendV1Event(invoiceId, "showcase:event:invoice-acknowledged", { approverId: "u-42" });
 
     // Raw on-disk row keeps the v1 shape — upcasters never rewrite history.
     const rawEvents = await loadAggregateRaw(stack.db, invoiceId, admin.tenantId);
@@ -608,11 +443,7 @@ describe("Event Sourcing Showcase", () => {
     // Sanity check the ctx.events.append path too: it writes the current
     // shape directly (handler resolved displayName synchronously), so
     // the upcaster is a no-op on these events.
-    const { id: liveId } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "AckCo2" },
-      admin,
-    );
+    const { id: liveId } = await createInvoice("AckCo2");
     await stack.http.writeOk(
       "showcase:write:invoice:acknowledge",
       { id: liveId, approverId: "u-42" },
@@ -631,16 +462,8 @@ describe("Event Sourcing Showcase", () => {
     // Seed 25 invoices with create + approve = 50 events across the
     // showcaseInvoice aggregate type.
     for (let i = 0; i < 25; i++) {
-      const { id } = await stack.http.writeOk<{ id: string }>(
-        "showcase:write:invoice:create",
-        { customer: `C${i}` },
-        admin,
-      );
-      await stack.http.writeOk(
-        "showcase:write:invoice:approve",
-        { id, amountCents: 100 + i, approvedBy: "cfo" },
-        admin,
-      );
+      const { id } = await createInvoice(`C${i}`);
+      await approve(id, 100 + i);
     }
 
     // batchSize=10 forces 5 batches (10+10+10+10+10) — proves cursor
@@ -669,17 +492,9 @@ describe("Event Sourcing Showcase", () => {
     // plus the inline projection writes = 3 events on the stream.
     // The MSP only reacts to invoice-paid, but its cursor still has
     // to catch up to the latest events.id to be "current".
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "ConsumerLag" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id, amountCents: 400, approvedBy: "cfo" },
-      admin,
-    );
-    await stack.http.writeOk("showcase:write:invoice:pay", { id, amountCents: 400 }, admin);
+    const { id } = await createInvoice("ConsumerLag");
+    await approve(id, 400);
+    await pay(id, 400);
 
     // Before runOnce: events on the log, MSP cursor untouched → lag > 0.
     const lagged = await getAllConsumerProgress(stack.db, [consumerName]);
@@ -743,19 +558,11 @@ describe("Event Sourcing Showcase", () => {
     // Five calls within the window go through; the sixth surfaces a
     // 429-shaped error response without running the handler body
     // (and therefore without touching the event store).
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "RateLimited" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "showcase:write:invoice:approve",
-      { id, amountCents: 100, approvedBy: "cfo" },
-      admin,
-    );
+    const { id } = await createInvoice("RateLimited");
+    await approve(id, 100);
 
     for (let i = 0; i < 5; i++) {
-      await stack.http.writeOk("showcase:write:invoice:pay", { id, amountCents: 100 }, admin);
+      await pay(id, 100);
     }
     expect(await selectMany(stack.db, receiptTable, { invoiceId: id })).toHaveLength(1);
 
@@ -781,11 +588,7 @@ describe("role-restricted write handlers", () => {
   const viewer = createTestUser({ id: 2, roles: ["Viewer"] });
 
   test("a caller without the Admin role is rejected on acknowledge and take-snapshot", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "showcase:write:invoice:create",
-      { customer: "Acme" },
-      admin,
-    );
+    const { id } = await createInvoice("Acme");
 
     const acknowledgeError = await stack.http.writeErr(
       "showcase:write:invoice:acknowledge",

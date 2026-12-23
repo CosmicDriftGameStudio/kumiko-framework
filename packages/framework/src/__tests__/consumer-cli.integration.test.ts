@@ -4,7 +4,7 @@
 // event-dispatcher-recovery — this only exercises the CLI layer: argv
 // parsing, DB-connection handling, exit codes, output formatting.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { runConsumerCli } from "../consumer-cli.ts";
 import type { ConsumerCliOut } from "../consumer-cli-internals.ts";
 
@@ -33,142 +33,118 @@ afterAll(async () => {
   await testDb.cleanup();
 });
 
+beforeEach(() => {
+  prevDbUrl = process.env["DATABASE_URL"];
+});
+
 afterEach(async () => {
   await asRawClient(testDb.db).unsafe(`TRUNCATE TABLE "kumiko_event_consumers"`);
   if (prevDbUrl === undefined) delete process.env["DATABASE_URL"];
   else process.env["DATABASE_URL"] = prevDbUrl;
 });
 
-function captureOut(): { out: ConsumerCliOut; lines: string[] } {
+async function run(argv: string[]) {
   const lines: string[] = [];
-  return {
-    out: { log: (l: string) => lines.push(l), err: (l: string) => lines.push(`ERR ${l}`) },
-    lines,
+  const out: ConsumerCliOut = {
+    log: (l: string) => lines.push(l),
+    err: (l: string) => lines.push(`ERR ${l}`),
   };
+  const code = await runConsumerCli(argv, out);
+  return { code, output: lines.join("\n") };
 }
 
+const useTestDb = () => {
+  process.env["DATABASE_URL"] = testUrl;
+};
+
 describe("runConsumerCli status", () => {
-  test("unknown consumer → exit 1, not-found message", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["status", "no-such-consumer"], out);
-    expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("not found");
-  });
+  beforeEach(useTestDb);
 
   test("known consumer → exit 0, reports status/cursor/attempts", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
     await insertConsumerIfAbsent(testDb.db, "test:consumer:foo", SHARED);
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["status", "test:consumer:foo"], out);
+    const { code, output } = await run(["status", "test:consumer:foo"]);
     expect(code).toBe(0);
-    const joined = lines.join("\n");
-    expect(joined).toContain("test:consumer:foo");
-    expect(joined).toContain("status:      idle");
+    expect(output).toContain("test:consumer:foo");
+    expect(output).toContain("status:      idle");
   });
 
-  test("missing <name> → exit 1, usage message", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["status"], out);
+  // A missing --instance-id value must error instead of silently falling back to shared.
+  test.each<[string, string[], string]>([
+    ["unknown consumer", ["status", "no-such-consumer"], "not found"],
+    ["missing <name>", ["status"], "Usage:"],
+    [
+      "--instance-id with a missing value",
+      ["status", "test:consumer:foo", "--instance-id"],
+      "--instance-id braucht einen Wert",
+    ],
+  ])("%s → exit 1", async (_name, argv, message) => {
+    const { code, output } = await run(argv);
     expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("Usage:");
+    expect(output).toContain(message);
   });
 
   test("missing DATABASE_URL → exit 1", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
     delete process.env["DATABASE_URL"];
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["status", "whatever"], out);
+    const { code, output } = await run(["status", "whatever"]);
     expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("DATABASE_URL not set");
+    expect(output).toContain("DATABASE_URL not set");
   });
 
-  test("--instance-id flag → status looks up the per-instance consumer, not shared", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
-    await insertConsumerIfAbsent(testDb.db, "test:consumer:inst", "inst-1");
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(
+  // The per-instance consumer is looked up, not the shared one.
+  test.each<[string, string, string, string[]]>([
+    [
+      "--instance-id <id>",
+      "test:consumer:inst",
+      "inst-1",
       ["status", "test:consumer:inst", "--instance-id", "inst-1"],
-      out,
-    );
-    expect(code).toBe(0);
-    const joined = lines.join("\n");
-    expect(joined).toContain('instance_id="inst-1"');
-  });
-
-  test("--instance-id=<id> form is recognised", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
-    await insertConsumerIfAbsent(testDb.db, "test:consumer:eq", "inst-2");
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["status", "test:consumer:eq", "--instance-id=inst-2"], out);
-    expect(code).toBe(0);
-    expect(lines.join("\n")).toContain('instance_id="inst-2"');
-  });
-
-  test("--instance-id before the name still parses the name correctly", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
-    await insertConsumerIfAbsent(testDb.db, "test:consumer:order", "inst-3");
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(
+    ],
+    [
+      "--instance-id=<id>",
+      "test:consumer:eq",
+      "inst-2",
+      ["status", "test:consumer:eq", "--instance-id=inst-2"],
+    ],
+    [
+      "--instance-id before the name",
+      "test:consumer:order",
+      "inst-3",
       ["status", "--instance-id", "inst-3", "test:consumer:order"],
-      out,
-    );
+    ],
+  ])("%s is recognised", async (_name, consumer, instanceId, argv) => {
+    await insertConsumerIfAbsent(testDb.db, consumer, instanceId);
+    const { code, output } = await run(argv);
     expect(code).toBe(0);
-    expect(lines.join("\n")).toContain('instance_id="inst-3"');
-  });
-
-  test("--instance-id with a missing value errors instead of silently falling back to shared", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["status", "test:consumer:foo", "--instance-id"], out);
-    expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("--instance-id braucht einen Wert");
+    expect(output).toContain(`instance_id="${instanceId}"`);
   });
 });
 
 describe("runConsumerCli — unknown/empty subcommand exit codes", () => {
-  test("no subcommand at all → exit 0 (usage, not an error)", async () => {
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli([], out);
-    expect(code).toBe(0);
-    expect(lines.join("\n")).toContain("Subcommands:");
-  });
-
-  test("an unrecognized subcommand → exit 1", async () => {
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["bogus"], out);
-    expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("Subcommands:");
+  // No subcommand is usage, not an error.
+  test.each<[string, string[], number]>([
+    ["no subcommand at all", [], 0],
+    ["an unrecognized subcommand", ["bogus"], 1],
+  ])("%s → exit code and usage", async (_name, argv, exitCode) => {
+    const { code, output } = await run(argv);
+    expect(code).toBe(exitCode);
+    expect(output).toContain("Subcommands:");
   });
 });
 
 describe("runConsumerCli restart", () => {
+  beforeEach(useTestDb);
+
   test("dead consumer → idle, exit 0", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
     await insertConsumerIfAbsent(testDb.db, "test:consumer:bar", SHARED);
     await markConsumerRebuildFailed(testDb.db, "test:consumer:bar", SHARED, "boom");
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["restart", "test:consumer:bar"], out);
+    const { code, output } = await run(["restart", "test:consumer:bar"]);
     expect(code).toBe(0);
-    expect(lines.join("\n")).toContain("→ idle");
+    expect(output).toContain("→ idle");
   });
 
   test("non-dead consumer → propagated error, exit 1", async () => {
-    prevDbUrl = process.env["DATABASE_URL"];
-    process.env["DATABASE_URL"] = testUrl;
     await insertConsumerIfAbsent(testDb.db, "test:consumer:baz", SHARED);
-    const { out, lines } = captureOut();
-    const code = await runConsumerCli(["restart", "test:consumer:baz"], out);
+    const { code, output } = await run(["restart", "test:consumer:baz"]);
     expect(code).toBe(1);
-    expect(lines.join("\n")).toContain("not dead");
+    expect(output).toContain("not dead");
   });
 });

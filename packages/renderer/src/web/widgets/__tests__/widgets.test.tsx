@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "../../__tests__/test-utils.tsx";
 import { StackedAreaChart, StatusBarChart, smoothPath, TimeseriesChart } from "../charts.tsx";
 import { CollapsibleSection } from "../collapsible-section.tsx";
@@ -100,111 +101,78 @@ describe("ProgressBar", () => {
 });
 
 describe("StepBar", () => {
-  test("renders one step entry per label with a visible title", () => {
+  const renderSteps = (props: Partial<ComponentProps<typeof StepBar>> = {}) =>
     render(
       <StepBar
         steps={["Basics", "Industry", "Review"]}
         currentIndex={0}
-        compactLabel="Step 1 of 3 · Basics"
+        compactLabel="Compact label"
         testId="steps"
+        {...props}
       />,
     );
-    expect(screen.getByTestId("steps-step-0").textContent).toContain("Basics");
-    expect(screen.getByTestId("steps-step-1").textContent).toContain("Industry");
-    expect(screen.getByTestId("steps-step-2").textContent).toContain("Review");
+  const step = (index: number) => screen.getByTestId(`steps-step-${index}`);
+  const twoSteps = ["Basics", "Industry"];
+
+  test("renders one step entry per label with a visible title", () => {
+    renderSteps();
+    expect(step(0).textContent).toContain("Basics");
+    expect(step(1).textContent).toContain("Industry");
+    expect(step(2).textContent).toContain("Review");
   });
 
   test("marks only the active step via aria-current", () => {
-    render(
-      <StepBar
-        steps={["Basics", "Industry", "Review"]}
-        currentIndex={1}
-        compactLabel="Step 2 of 3 · Industry"
-        testId="steps"
-      />,
-    );
-    expect(screen.getByTestId("steps-step-0").getAttribute("aria-current")).toBeNull();
-    expect(screen.getByTestId("steps-step-1").getAttribute("aria-current")).toBe("step");
-    expect(screen.getByTestId("steps-step-2").getAttribute("aria-current")).toBeNull();
+    renderSteps({ currentIndex: 1 });
+    expect(step(0).getAttribute("aria-current")).toBeNull();
+    expect(step(1).getAttribute("aria-current")).toBe("step");
+    expect(step(2).getAttribute("aria-current")).toBeNull();
   });
 
   test("completed steps show a checkmark instead of the number, upcoming steps show their number", () => {
-    render(
-      <StepBar
-        steps={["Basics", "Industry", "Review"]}
-        currentIndex={1}
-        compactLabel="Step 2 of 3 · Industry"
-        testId="steps"
-      />,
-    );
-    const done = screen.getByTestId("steps-step-0");
+    renderSteps({ currentIndex: 1 });
+    const done = step(0);
     expect(done.querySelector("svg")).not.toBeNull();
     expect(done.textContent).not.toContain("1");
 
-    const current = screen.getByTestId("steps-step-1");
+    const current = step(1);
     expect(current.querySelector("svg")).toBeNull();
     expect(current.textContent).toContain("2");
 
-    const upcoming = screen.getByTestId("steps-step-2");
+    const upcoming = step(2);
     expect(upcoming.querySelector("svg")).toBeNull();
     expect(upcoming.textContent).toContain("3");
   });
 
   test("completed steps remain identifiable as completed to screen readers", () => {
-    render(
-      <StepBar
-        steps={["Basics", "Industry"]}
-        currentIndex={1}
-        compactLabel="Step 2 of 2 · Industry"
-        testId="steps"
-      />,
-    );
-    expect(screen.getByTestId("steps-step-0").textContent).toContain("Done");
+    renderSteps({ steps: twoSteps, currentIndex: 1 });
+    expect(step(0).textContent).toContain("Done");
   });
 
   test("with onStepSelect, completed steps can be navigated back to, while the current and upcoming steps are not buttons", () => {
     const onStepSelect = mock((_index: number) => {});
-    render(
-      <StepBar
-        steps={["Basics", "Industry", "Review"]}
-        currentIndex={1}
-        compactLabel="Step 2 of 3 · Industry"
-        onStepSelect={onStepSelect}
-        testId="steps"
-      />,
-    );
-    const done = screen.getByTestId("steps-step-0");
+    renderSteps({ currentIndex: 1, onStepSelect });
+    const done = step(0);
     expect(done.tagName).toBe("BUTTON");
     fireEvent.click(done);
     expect(onStepSelect).toHaveBeenCalledWith(0);
 
-    expect(screen.getByTestId("steps-step-1").tagName).toBe("SPAN");
-    expect(screen.getByTestId("steps-step-2").tagName).toBe("SPAN");
+    expect(step(1).tagName).toBe("SPAN");
+    expect(step(2).tagName).toBe("SPAN");
   });
 
   test("without onStepSelect, completed steps remain display-only", () => {
-    render(
-      <StepBar
-        steps={["Basics", "Industry"]}
-        currentIndex={1}
-        compactLabel="Step 2 of 2 · Industry"
-        testId="steps"
-      />,
-    );
-    expect(screen.getByTestId("steps-step-0").tagName).toBe("SPAN");
+    renderSteps({ steps: twoSteps, currentIndex: 1 });
+    expect(step(0).tagName).toBe("SPAN");
   });
 
   test("narrowLayout steps keeps the step row visible even when narrow, with the label completely hidden (no duplicate announcement)", () => {
-    render(
-      <StepBar
-        steps={["Auto", "Preis", "Fotos", "Kontakt"]}
-        currentIndex={1}
-        compactLabel="Schritt 2 von 4 · Preis"
-        narrowLayout="steps"
-        testId="steps"
-        compactTestId="steps-compact"
-      />,
-    );
+    renderSteps({
+      steps: ["Auto", "Preis", "Fotos", "Kontakt"],
+      currentIndex: 1,
+      compactLabel: "Schritt 2 von 4 · Preis",
+      narrowLayout: "steps",
+      compactTestId: "steps-compact",
+    });
     const row = screen.getByTestId("steps");
     expect(row.className.split(" ")).not.toContain("hidden");
     expect(row.className).toContain("flex");
@@ -213,15 +181,7 @@ describe("StepBar", () => {
   });
 
   test("without narrowLayout, the step row remains hidden below sm", () => {
-    render(
-      <StepBar
-        steps={["Basics", "Industry"]}
-        currentIndex={0}
-        compactLabel="Step 1 of 2 · Basics"
-        testId="steps"
-        compactTestId="steps-compact"
-      />,
-    );
+    renderSteps({ steps: twoSteps, compactTestId: "steps-compact" });
     expect(screen.getByTestId("steps").className.split(" ")).toContain("hidden");
     expect(screen.getByTestId("steps-compact").className).toContain("sm:hidden");
   });
@@ -229,18 +189,8 @@ describe("StepBar", () => {
   for (const orientation of ["horizontal", "vertical"] as const) {
     test(`selectableSteps="all" (${orientation}): upcoming chips are buttons with a number and without a Done label, the current one never is`, () => {
       const onStepSelect = mock((_index: number) => {});
-      render(
-        <StepBar
-          steps={["Basics", "Industry", "Review"]}
-          currentIndex={0}
-          compactLabel="Step 1 of 3 · Basics"
-          onStepSelect={onStepSelect}
-          selectableSteps="all"
-          orientation={orientation}
-          testId="steps"
-        />,
-      );
-      const upcoming = screen.getByTestId("steps-step-2");
+      renderSteps({ onStepSelect, selectableSteps: "all", orientation });
+      const upcoming = step(2);
       expect(upcoming.tagName).toBe("BUTTON");
       expect(upcoming.textContent).toContain("3");
       expect(upcoming.textContent).not.toContain("Done");
@@ -248,29 +198,24 @@ describe("StepBar", () => {
       fireEvent.click(upcoming);
       expect(onStepSelect).toHaveBeenCalledWith(2);
 
-      const current = screen.getByTestId("steps-step-0");
+      const current = step(0);
       expect(current.tagName).toBe("SPAN");
       expect(current.getAttribute("aria-current")).toBe("step");
     });
 
     test(`doneSteps (${orientation}) overrides the position: a later step is completed, an earlier one is not`, () => {
-      render(
-        <StepBar
-          steps={["Basics", "Industry", "Review"]}
-          currentIndex={1}
-          compactLabel="Step 2 of 3 · Industry"
-          onStepSelect={() => {}}
-          doneSteps={[false, false, true]}
-          selectableSteps="all"
-          orientation={orientation}
-          testId="steps"
-        />,
-      );
-      const earlier = screen.getByTestId("steps-step-0");
+      renderSteps({
+        currentIndex: 1,
+        onStepSelect: () => {},
+        doneSteps: [false, false, true],
+        selectableSteps: "all",
+        orientation,
+      });
+      const earlier = step(0);
       expect(earlier.textContent).not.toContain("Done");
       expect(earlier.textContent).toContain("1");
 
-      const later = screen.getByTestId("steps-step-2");
+      const later = step(2);
       expect(later.textContent).toContain("Done");
       expect(later.querySelector("svg")).not.toBeNull();
       expect(later.tagName).toBe("BUTTON");
@@ -278,18 +223,9 @@ describe("StepBar", () => {
   }
 
   test("doneSteps without selectableSteps: only completed chips are buttons", () => {
-    render(
-      <StepBar
-        steps={["Basics", "Industry", "Review"]}
-        currentIndex={0}
-        compactLabel="Step 1 of 3 · Basics"
-        onStepSelect={() => {}}
-        doneSteps={[false, false, true]}
-        testId="steps"
-      />,
-    );
-    expect(screen.getByTestId("steps-step-1").tagName).toBe("SPAN");
-    expect(screen.getByTestId("steps-step-2").tagName).toBe("BUTTON");
+    renderSteps({ onStepSelect: () => {}, doneSteps: [false, false, true] });
+    expect(step(1).tagName).toBe("SPAN");
+    expect(step(2).tagName).toBe("BUTTON");
   });
 
   test("renders the compactLabel fallback for narrow viewports", () => {
@@ -368,17 +304,17 @@ describe("StepBar", () => {
   });
 });
 
-describe("ModeSwitch variants", () => {
-  const options = [
-    { value: "a", label: "Modus A" },
-    { value: "b", label: "Modus B" },
-  ];
+const modeOptions = [
+  { value: "a", label: "Modus A" },
+  { value: "b", label: "Modus B" },
+];
 
+describe("ModeSwitch variants", () => {
   test("pill variant uses a grey track and a raised active segment, plus className", () => {
     render(
       <ModeSwitch
         value="a"
-        options={options}
+        options={modeOptions}
         onChange={() => {}}
         variant="pill"
         className="w-40"
@@ -393,7 +329,7 @@ describe("ModeSwitch variants", () => {
   });
 
   test("default variant stays the bordered control", () => {
-    render(<ModeSwitch value="a" options={options} onChange={() => {}} testId="sw" />);
+    render(<ModeSwitch value="a" options={modeOptions} onChange={() => {}} testId="sw" />);
     expect(screen.getByTestId("sw").className).toContain("border-input");
     expect(screen.getByRole("button", { name: "Modus A" }).className).toContain("bg-primary/10");
   });
@@ -402,16 +338,7 @@ describe("ModeSwitch variants", () => {
 describe("ModeSwitch", () => {
   test("marks the active option and fires onChange", () => {
     const onChange = mock((_v: string) => {});
-    render(
-      <ModeSwitch
-        value="a"
-        options={[
-          { value: "a", label: "Modus A" },
-          { value: "b", label: "Modus B" },
-        ]}
-        onChange={onChange}
-      />,
-    );
+    render(<ModeSwitch value="a" options={modeOptions} onChange={onChange} />);
     const active = screen.getByRole("button", { name: "Modus A" });
     expect(active.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Modus B" }));
@@ -433,70 +360,45 @@ describe("ModeSwitch", () => {
   });
 
   test("buttons are marked as a group", () => {
-    render(
-      <ModeSwitch
-        value="a"
-        options={[
-          { value: "a", label: "Modus A" },
-          { value: "b", label: "Modus B" },
-        ]}
-        onChange={() => {}}
-      />,
-    );
+    render(<ModeSwitch value="a" options={modeOptions} onChange={() => {}} />);
     screen.getByRole("group");
   });
 });
 
 describe("CollapsibleSection", () => {
+  const section = (
+    props: Omit<ComponentProps<typeof CollapsibleSection>, "title" | "children"> = {},
+  ) => (
+    <CollapsibleSection title="Erweitert" {...props}>
+      <span>Inhalt</span>
+    </CollapsibleSection>
+  );
+
   test("async flipped defaultOpen opens afterward", () => {
-    const { rerender, container } = render(
-      <CollapsibleSection title="Erweitert" defaultOpen={false}>
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    const { rerender, container } = render(section({ defaultOpen: false }));
     const details = container.querySelector("details");
     expect(details?.open).toBe(false);
-    rerender(
-      <CollapsibleSection title="Erweitert" defaultOpen={true}>
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    rerender(section({ defaultOpen: true }));
     expect(container.querySelector("details")?.open).toBe(true);
   });
 
   test("a late defaultOpen flip reports the opening once through onOpenChange", async () => {
     const onOpenChange = mock((_open: boolean) => {});
-    const { rerender, container } = render(
-      <CollapsibleSection title="Erweitert" defaultOpen={false} onOpenChange={onOpenChange}>
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    const { rerender, container } = render(section({ defaultOpen: false, onOpenChange }));
     expect(onOpenChange.mock.calls).toEqual([]);
-    rerender(
-      <CollapsibleSection title="Erweitert" defaultOpen={true} onOpenChange={onOpenChange}>
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    rerender(section({ defaultOpen: true, onOpenChange }));
     await waitFor(() => expect(container.querySelector("details")?.open).toBe(true));
     expect(onOpenChange.mock.calls).toEqual([[true]]);
   });
 
   test("header has the same height as input fields", () => {
-    const { container } = render(
-      <CollapsibleSection title="Erweitert">
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    const { container } = render(section());
     expect(container.querySelector("summary")?.className.split(" ")).toContain("min-h-9");
   });
 
   test("onOpenChange reports opening and closing by the user", async () => {
     const onOpenChange = mock((_open: boolean) => {});
-    const { container } = render(
-      <CollapsibleSection title="Erweitert" onOpenChange={onOpenChange}>
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    const { container } = render(section({ onOpenChange }));
     screen.getByText("Inhalt");
     fireEvent.click(screen.getByText("Erweitert"));
     await waitFor(() => expect(onOpenChange.mock.calls).toEqual([[true]]));
@@ -507,22 +409,14 @@ describe("CollapsibleSection", () => {
   });
 
   test("toggling without onOpenChange works", async () => {
-    const { container } = render(
-      <CollapsibleSection title="Erweitert">
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    const { container } = render(section());
     fireEvent.click(screen.getByText("Erweitert"));
     await waitFor(() => expect(container.querySelector("details")?.open).toBe(true));
   });
 
   test("defaultOpen does not call onOpenChange on the first render", () => {
     const onOpenChange = mock((_open: boolean) => {});
-    const { container } = render(
-      <CollapsibleSection title="Erweitert" defaultOpen onOpenChange={onOpenChange}>
-        <span>Inhalt</span>
-      </CollapsibleSection>,
-    );
+    const { container } = render(section({ defaultOpen: true, onOpenChange }));
     const details = container.querySelector("details");
     if (!details) throw new Error("details not rendered");
     expect(details.open).toBe(true);
@@ -728,6 +622,9 @@ describe("StatusBarChart", () => {
 });
 
 describe("TimeseriesChart axes and height", () => {
+  const textsOf = (container: HTMLElement, selector: string) =>
+    [...container.querySelectorAll(selector)].map((n) => n.textContent);
+
   const base = {
     points: [
       { atMs: 0, value: 120 },
@@ -744,8 +641,7 @@ describe("TimeseriesChart axes and height", () => {
       <TimeseriesChart {...base} yAxis={{ ticks: 4, format: (v) => `${v} ms` }} />,
     );
     expect(container.querySelectorAll("[data-grid-line]").length).toBe(4);
-    const labels = [...container.querySelectorAll("[data-y-label]")].map((n) => n.textContent);
-    expect(labels).toEqual(["0 ms", "200 ms", "400 ms", "600 ms"]);
+    expect(textsOf(container, "[data-y-label]")).toEqual(["0 ms", "200 ms", "400 ms", "600 ms"]);
   });
 
   test("fractional y ticks carry no float noise in their labels", () => {
@@ -761,22 +657,19 @@ describe("TimeseriesChart axes and height", () => {
         yAxis={{ ticks: 6 }}
       />,
     );
-    const labels = [...container.querySelectorAll("[data-y-label]")].map((n) => n.textContent);
-    expect(labels).toEqual(["0", "0.2", "0.4", "0.6", "0.8", "1"]);
+    expect(textsOf(container, "[data-y-label]")).toEqual(["0", "0.2", "0.4", "0.6", "0.8", "1"]);
   });
 
   test("yMax is the top tick and the ticks are evenly spaced up to it", () => {
     const { container } = render(<TimeseriesChart {...base} yMax={7} yAxis={{ ticks: 3 }} />);
-    const labels = [...container.querySelectorAll("[data-y-label]")].map((n) => n.textContent);
-    expect(labels).toEqual(["0", "3.5", "7"]);
+    expect(textsOf(container, "[data-y-label]")).toEqual(["0", "3.5", "7"]);
   });
 
   test("xAxis renders n date labels across the window", () => {
     const { container } = render(
       <TimeseriesChart {...base} xAxis={{ ticks: 5, format: (ms) => `t${ms}` }} />,
     );
-    const labels = [...container.querySelectorAll("[data-x-label]")].map((n) => n.textContent);
-    expect(labels).toEqual(["t0", "t500", "t1000", "t1500", "t2000"]);
+    expect(textsOf(container, "[data-x-label]")).toEqual(["t0", "t500", "t1000", "t1500", "t2000"]);
   });
 
   test("height prop replaces the default h-16 class", () => {
@@ -793,8 +686,7 @@ describe("TimeseriesChart axes and height", () => {
     const units = container.querySelectorAll("[data-y-unit]");
     expect(units.length).toBe(1);
     expect(screen.getByTestId("rt-y-unit").textContent).toBe("ms");
-    const labels = [...container.querySelectorAll("[data-y-label]")].map((n) => n.textContent);
-    expect(labels).toEqual(["0", "200", "400", "600"]);
+    expect(textsOf(container, "[data-y-label]")).toEqual(["0", "200", "400", "600"]);
   });
 
   test("no unit element without yAxis.unit", () => {
@@ -872,17 +764,22 @@ describe("TimeseriesChart axes and height", () => {
 });
 
 describe("TimeseriesChart", () => {
+  const renderSeries = (
+    props: Pick<ComponentProps<typeof TimeseriesChart>, "points"> &
+      Partial<ComponentProps<typeof TimeseriesChart>>,
+  ) =>
+    render(
+      <TimeseriesChart windowStartMs={0} windowEndMs={2000} ariaLabel="Antwortzeit" {...props} />,
+    ).container;
+  const singlePoint = [{ atMs: 1000, value: 42 }];
+  const noMeasurements = <span>Noch keine Messdaten</span>;
+
   test("a single data point renders a dot instead of emptyContent", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={[{ atMs: 1000, value: 42 }]}
-        windowStartMs={0}
-        windowEndMs={2000}
-        ariaLabel="Antwortzeit"
-        referenceLines={[{ value: 100, label: "p95" }]}
-        emptyContent={<span>Noch keine Messdaten</span>}
-      />,
-    );
+    const container = renderSeries({
+      points: singlePoint,
+      referenceLines: [{ value: 100, label: "p95" }],
+      emptyContent: noMeasurements,
+    });
     expect(screen.queryByText("Noch keine Messdaten")).toBeNull();
     const circles = container.querySelectorAll("circle");
     expect(circles.length).toBe(1);
@@ -896,47 +793,30 @@ describe("TimeseriesChart", () => {
   });
 
   test("a single value without a reference line is not at the edge", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={[{ atMs: 1000, value: 42 }]}
-        windowStartMs={0}
-        windowEndMs={2000}
-        ariaLabel="Antwortzeit"
-      />,
-    );
+    const container = renderSeries({ points: singlePoint });
     const cy = Number(container.querySelector("circle")?.getAttribute("cy"));
     expect(cy).toBeGreaterThan(10);
     expect(cy).toBeLessThan(54);
   });
 
   test("without a data value, renders emptyContent instead of the chart", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={[{ atMs: 1000, value: null }]}
-        windowStartMs={0}
-        windowEndMs={2000}
-        ariaLabel="Antwortzeit"
-        emptyContent={<span>Noch keine Messdaten</span>}
-      />,
-    );
+    const container = renderSeries({
+      points: [{ atMs: 1000, value: null }],
+      emptyContent: noMeasurements,
+    });
     screen.getByText("Noch keine Messdaten");
     expect(container.querySelector("svg")).toBeNull();
   });
 
   test("renders line + area + axis labels", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={[
-          { atMs: 0, value: 100 },
-          { atMs: 1000, value: 200 },
-          { atMs: 2000, value: null },
-        ]}
-        windowStartMs={0}
-        windowEndMs={2000}
-        ariaLabel="Antwortzeit"
-        axisLabels={{ start: "vor 24h", end: "jetzt" }}
-      />,
-    );
+    const container = renderSeries({
+      points: [
+        { atMs: 0, value: 100 },
+        { atMs: 1000, value: 200 },
+        { atMs: 2000, value: null },
+      ],
+      axisLabels: { start: "vor 24h", end: "jetzt" },
+    });
     screen.getByRole("img", { name: "Antwortzeit" });
     expect(container.querySelectorAll("path").length).toBe(2);
     screen.getByText("jetzt");
@@ -946,32 +826,18 @@ describe("TimeseriesChart", () => {
     { atMs: 0, value: max / 2 },
     { atMs: 1000, value: max },
   ];
+  const renderFlat = (max: number, props: Partial<ComponentProps<typeof TimeseriesChart>> = {}) =>
+    renderSeries({ points: flatSeries(max), windowEndMs: 1000, ...props });
 
   test("reference line lies on the data series y scale", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={flatSeries(200)}
-        windowStartMs={0}
-        windowEndMs={1000}
-        ariaLabel="Antwortzeit"
-        referenceLines={[{ value: 100, label: "p95" }]}
-      />,
-    );
+    const container = renderFlat(200, { referenceLines: [{ value: 100, label: "p95" }] });
     const line = container.querySelector("line[data-reference-line]");
     expect(line?.getAttribute("y1")).toBe("32");
     expect(line?.getAttribute("y2")).toBe("32");
   });
 
   test("reference line above the data maximum extends the scale", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={flatSeries(100)}
-        windowStartMs={0}
-        windowEndMs={1000}
-        ariaLabel="Antwortzeit"
-        referenceLines={[{ value: 200, label: "SLO" }]}
-      />,
-    );
+    const container = renderFlat(100, { referenceLines: [{ value: 200, label: "SLO" }] });
     expect(container.querySelector("line[data-reference-line]")?.getAttribute("y1")).toBe("0");
     expect(container.querySelector("path[fill='none']")?.getAttribute("d")).toContain(
       "L 300.0 32.0",
@@ -979,33 +845,22 @@ describe("TimeseriesChart", () => {
   });
 
   test("yMax fixes the top of the scale: a line at yMax sits on the top edge despite headroom", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={flatSeries(40)}
-        windowStartMs={0}
-        windowEndMs={1000}
-        ariaLabel="Auslastung"
-        referenceLines={[{ value: 100, label: "limit" }]}
-        yHeadroom={0.15}
-        yMax={100}
-      />,
-    );
+    const container = renderFlat(40, {
+      ariaLabel: "Auslastung",
+      referenceLines: [{ value: 100, label: "limit" }],
+      yHeadroom: 0.15,
+      yMax: 100,
+    });
     expect(container.querySelector("line[data-reference-line]")?.getAttribute("y1")).toBe("0");
   });
 
   test("aria-describedby points to desc with the line labels", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={flatSeries(200)}
-        windowStartMs={0}
-        windowEndMs={1000}
-        ariaLabel="Antwortzeit"
-        referenceLines={[
-          { value: 100, label: "p95: 100 ms" },
-          { value: 150, label: "SLO" },
-        ]}
-      />,
-    );
+    const container = renderFlat(200, {
+      referenceLines: [
+        { value: 100, label: "p95: 100 ms" },
+        { value: 150, label: "SLO" },
+      ],
+    });
     const describedBy = screen
       .getByRole("img", { name: "Antwortzeit" })
       .getAttribute("aria-describedby");
@@ -1016,19 +871,13 @@ describe("TimeseriesChart", () => {
   });
 
   test("invalid reference values are not rendered", () => {
-    const { container } = render(
-      <TimeseriesChart
-        points={flatSeries(200)}
-        windowStartMs={0}
-        windowEndMs={1000}
-        ariaLabel="Antwortzeit"
-        referenceLines={[
-          { value: Number.NaN, label: "a" },
-          { value: Number.POSITIVE_INFINITY, label: "b" },
-          { value: -5, label: "c" },
-        ]}
-      />,
-    );
+    const container = renderFlat(200, {
+      referenceLines: [
+        { value: Number.NaN, label: "a" },
+        { value: Number.POSITIVE_INFINITY, label: "b" },
+        { value: -5, label: "c" },
+      ],
+    });
     expect(container.querySelector("line")).toBeNull();
     expect(container.querySelector("desc")).toBeNull();
   });
@@ -1059,27 +908,25 @@ describe("StackedAreaChart", () => {
     formatBucketLabel: String,
   };
   const point = (atMs: number, value: number) => ({ atMs, value });
+  const renderStacked = (
+    props: Omit<ComponentProps<typeof StackedAreaChart>, keyof typeof baseProps>,
+  ) => render(<StackedAreaChart {...baseProps} {...props} />);
+  const singleSeries = (...points: ReturnType<typeof point>[]) => [
+    { key: "a", label: "A", points },
+  ];
+  const noData = <span>Keine Daten</span>;
 
   test("without a data point, renders emptyContent", () => {
-    const { container } = render(
-      <StackedAreaChart
-        {...baseProps}
-        series={[{ key: "a", label: "A", points: [] }]}
-        emptyContent={<span>Keine Daten</span>}
-      />,
-    );
+    const { container } = renderStacked({ series: singleSeries(), emptyContent: noData });
     screen.getByText("Keine Daten");
     expect(container.querySelector("svg")).toBeNull();
   });
 
   test("a single bucket renders a dot instead of emptyContent", () => {
-    const { container } = render(
-      <StackedAreaChart
-        {...baseProps}
-        series={[{ key: "a", label: "A", points: [point(1000, 10)] }]}
-        emptyContent={<span>Keine Daten</span>}
-      />,
-    );
+    const { container } = renderStacked({
+      series: singleSeries(point(1000, 10)),
+      emptyContent: noData,
+    });
     expect(screen.queryByText("Keine Daten")).toBeNull();
     const circles = container.querySelectorAll("circle");
     expect(circles.length).toBe(1);
@@ -1088,25 +935,17 @@ describe("StackedAreaChart", () => {
   });
 
   test("two buckets continue to render areas without points", () => {
-    const { container } = render(
-      <StackedAreaChart
-        {...baseProps}
-        series={[{ key: "a", label: "A", points: [point(0, 10), point(2000, 20)] }]}
-      />,
-    );
+    const { container } = renderStacked({ series: singleSeries(point(0, 10), point(2000, 20)) });
     expect(container.querySelectorAll("circle").length).toBe(0);
     expect(container.querySelectorAll('path[fill^="url("]').length).toBe(1);
     expect(container.querySelectorAll('[data-testid="chart-band-edge-a"]').length).toBe(1);
   });
 
   test("a single bucket with sum 0 renders emptyContent", () => {
-    const { container } = render(
-      <StackedAreaChart
-        {...baseProps}
-        series={[{ key: "a", label: "A", points: [point(1000, 0)] }]}
-        emptyContent={<span>Keine Daten</span>}
-      />,
-    );
+    const { container } = renderStacked({
+      series: singleSeries(point(1000, 0)),
+      emptyContent: noData,
+    });
     screen.getByText("Keine Daten");
     expect(container.querySelector("svg")).toBeNull();
   });
@@ -1145,15 +984,12 @@ describe("StackedAreaChart", () => {
   });
 
   test("showLegendTotals=false drops the series sums; colors win over tones", () => {
-    render(
-      <StackedAreaChart
-        {...baseProps}
-        series={areaSeries}
-        tones={{ debt: "negative" }}
-        colors={{ debt: "var(--color-debt)" }}
-        showLegendTotals={false}
-      />,
-    );
+    renderStacked({
+      series: areaSeries,
+      tones: { debt: "negative" },
+      colors: { debt: "var(--color-debt)" },
+      showLegendTotals: false,
+    });
     const legend = screen.getByTestId("chart-legend-debt");
     expect(legend.textContent).toBe("Restschuld");
     expect(legend.querySelector("span")?.getAttribute("style")).toContain("var(--color-debt)");
