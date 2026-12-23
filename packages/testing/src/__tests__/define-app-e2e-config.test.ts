@@ -32,6 +32,7 @@ import {
 import { screenshotSpecsIgnore } from "../e2e/screenshot-dir";
 import { E2E_TIMEOUT_MS } from "../e2e-timeouts";
 import { REAL_PROVIDERS_ENV } from "../helpers/real-providers.ts";
+import { withEnv } from "../helpers/with-env.ts";
 import { SERVICE_ENV_DEFAULTS } from "../preload/service-env-defaults-values";
 
 const TOUCHED_ENV = [
@@ -117,10 +118,8 @@ describe("defineAppE2eConfig remote target", () => {
     expect(config.use).not.toHaveProperty("storageState");
   });
 
-  test("in CI a local run records no trace but still screenshots failures", () => {
-    process.env["CI"] = "true";
-
-    const config = defineAppE2eConfig({ port: 4321 });
+  test("in CI a local run records no trace but still screenshots failures", async () => {
+    const config = await withEnv({ CI: "true" }, () => defineAppE2eConfig({ port: 4321 }));
 
     expect(config.use?.trace).toBe("off");
     expect(config.use?.screenshot).toBe("only-on-failure");
