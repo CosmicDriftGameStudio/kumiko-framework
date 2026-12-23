@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { applyFeatureLayout, main as runFeatureLayout } from "../scripts/codemod/feature-layout.ts";
 
 const SCRIPT = join(import.meta.dir, "../scripts/codemod/feature-layout.ts");
@@ -28,78 +28,72 @@ describe("feature-layout codemod: moves", () => {
     expect(result.removals).toEqual([`${ROOT}/consumer-protection/locale.ts`]);
   });
 
-  it("rewrites import, re-export, import(), import type and mock.module in server files and tests", () => {
-    const result = run({
-      [`${ROOT}/constants.ts`]: `// @runtime client\nexport const C = 1;\n`,
-      [`${ROOT}/feature.ts`]: [
-        `import { C } from "./constants.ts";`,
-        `export { C as again } from "./constants.ts";`,
-        `export type T = typeof import("./constants.ts");`,
-        `export const lazy = () => import("./constants.ts");`,
-        ``,
-      ].join("\n"),
-      [`${ROOT}/__tests__/c.test.ts`]: [
-        `import { C } from "../constants.ts";`,
-        `mock.module("../constants.ts", () => ({ C }));`,
-        ``,
-      ].join("\n"),
-    });
-    expect(result.writes.get(`${ROOT}/feature.ts`)).toBe(
-      [
-        `import { C } from "./web/constants.ts";`,
-        `export { C as again } from "./web/constants.ts";`,
-        `export type T = typeof import("./web/constants.ts");`,
-        `export const lazy = () => import("./web/constants.ts");`,
-        ``,
-      ].join("\n"),
-    );
-    expect(result.writes.get(`${ROOT}/__tests__/c.test.ts`)).toBe(
-      [
-        `import { C } from "../web/constants.ts";`,
-        `mock.module("../web/constants.ts", () => ({ C }));`,
-        ``,
-      ].join("\n"),
-    );
-  });
-
-  it("rewrites a directory import of a moved index file", () => {
-    const result = run({
-      [`${ROOT}/components/index.ts`]: `// @runtime client\nexport const C = 1;\n`,
-      [`${ROOT}/feature.ts`]: `import { C } from "./components";\n`,
-    });
-    expect(result.writes.get(`${ROOT}/web/components/index.ts`)).toBe(`export const C = 1;\n`);
-    expect(result.writes.get(`${ROOT}/feature.ts`)).toBe(`import { C } from "./web/components";\n`);
-  });
-
-  it("keeps the extension style of each specifier", () => {
-    const result = run({
-      [`${ROOT}/constants.ts`]: `// @runtime client\nexport const C = 1;\n`,
-      [`${ROOT}/a.ts`]: `import "./constants";\nimport "./constants.js";\n`,
-    });
-    expect(result.writes.get(`${ROOT}/a.ts`)).toBe(
-      `import "./web/constants";\nimport "./web/constants.js";\n`,
-    );
-  });
-
-  it("rewrites the imports of the moved file itself", () => {
-    const result = run({
-      [`${ROOT}/i18n.ts`]: `// @runtime client\nimport { x } from "./sibling.ts";\nimport { y } from "../other/y.ts";\nexport const z = x + y;\n`,
-      [`${ROOT}/sibling.ts`]: `export const x = 1;\n`,
-      [`/repo/src/features/other/y.ts`]: `export const y = 1;\n`,
-    });
-    expect(result.writes.get(`${ROOT}/web/i18n.ts`)).toBe(
-      `import { x } from "../sibling.ts";\nimport { y } from "../../other/y.ts";\nexport const z = x + y;\n`,
-    );
-  });
-
-  it("leaves two moved files that import each other consistent", () => {
-    const result = run({
-      [`${ROOT}/a.ts`]: `// @runtime client\nimport { b } from "./b.ts";\nexport const a = b;\n`,
-      [`${ROOT}/b.ts`]: `// @runtime client\nexport const b = 1;\n`,
-    });
-    expect(result.writes.get(`${ROOT}/web/a.ts`)).toBe(
-      `import { b } from "./b.ts";\nexport const a = b;\n`,
-    );
+  // [title, input files, expected content of the written files]
+  it.each<[string, Record<string, string>, Record<string, string>]>([
+    [
+      "import, re-export, import(), import type and mock.module in server files and tests",
+      {
+        [`${ROOT}/constants.ts`]: `// @runtime client\nexport const C = 1;\n`,
+        [`${ROOT}/feature.ts`]: `import { C } from "./constants.ts";
+export { C as again } from "./constants.ts";
+export type T = typeof import("./constants.ts");
+export const lazy = () => import("./constants.ts");
+`,
+        [`${ROOT}/__tests__/c.test.ts`]: `import { C } from "../constants.ts";
+mock.module("../constants.ts", () => ({ C }));
+`,
+      },
+      {
+        [`${ROOT}/feature.ts`]: `import { C } from "./web/constants.ts";
+export { C as again } from "./web/constants.ts";
+export type T = typeof import("./web/constants.ts");
+export const lazy = () => import("./web/constants.ts");
+`,
+        [`${ROOT}/__tests__/c.test.ts`]: `import { C } from "../web/constants.ts";
+mock.module("../web/constants.ts", () => ({ C }));
+`,
+      },
+    ],
+    [
+      "a directory import of a moved index file",
+      {
+        [`${ROOT}/components/index.ts`]: `// @runtime client\nexport const C = 1;\n`,
+        [`${ROOT}/feature.ts`]: `import { C } from "./components";\n`,
+      },
+      {
+        [`${ROOT}/web/components/index.ts`]: `export const C = 1;\n`,
+        [`${ROOT}/feature.ts`]: `import { C } from "./web/components";\n`,
+      },
+    ],
+    [
+      "specifiers in their own extension style",
+      {
+        [`${ROOT}/constants.ts`]: `// @runtime client\nexport const C = 1;\n`,
+        [`${ROOT}/a.ts`]: `import "./constants";\nimport "./constants.js";\n`,
+      },
+      { [`${ROOT}/a.ts`]: `import "./web/constants";\nimport "./web/constants.js";\n` },
+    ],
+    [
+      "the imports of the moved file itself",
+      {
+        [`${ROOT}/i18n.ts`]: `// @runtime client\nimport { x } from "./sibling.ts";\nimport { y } from "../other/y.ts";\nexport const z = x + y;\n`,
+        [`${ROOT}/sibling.ts`]: `export const x = 1;\n`,
+        [`/repo/src/features/other/y.ts`]: `export const y = 1;\n`,
+      },
+      {
+        [`${ROOT}/web/i18n.ts`]: `import { x } from "../sibling.ts";\nimport { y } from "../../other/y.ts";\nexport const z = x + y;\n`,
+      },
+    ],
+    [
+      "two moved files that import each other consistently",
+      {
+        [`${ROOT}/a.ts`]: `// @runtime client\nimport { b } from "./b.ts";\nexport const a = b;\n`,
+        [`${ROOT}/b.ts`]: `// @runtime client\nexport const b = 1;\n`,
+      },
+      { [`${ROOT}/web/a.ts`]: `import { b } from "./b.ts";\nexport const a = b;\n` },
+    ],
+  ])("rewrites %s", (_title, files, written) => {
+    expect(Object.fromEntries(run(files).writes)).toMatchObject(written);
   });
 
   it("treats a root web.tsx as client by path and only strips its marker", () => {
@@ -141,23 +135,36 @@ describe("feature-layout codemod: moves", () => {
   });
 });
 
-describe("feature-layout codemod: root handler files", () => {
-  it("moves <name>.write.ts into handlers/ and rewrites the importer", () => {
+describe("feature-layout codemod: root handler, job and entity files", () => {
+  it.each<[string, string, string]>([
+    ["<name>.write.ts", "archive.write.ts", "handlers/archive.write.ts"],
+    ["a root job file", "cleanup.job.ts", "handlers/cleanup.job.ts"],
+  ])("moves %s into handlers/ and rewrites the importer", (_title, file, target) => {
     const result = run({
-      [`${ROOT}/archive.write.ts`]: `export const archive = 1;\n`,
-      [`${ROOT}/feature.ts`]: `import { archive } from "./archive.write.ts";\nexport const f = archive;\n`,
+      [`${ROOT}/${file}`]: `export const value = 1;\n`,
+      [`${ROOT}/feature.ts`]: `import { value } from "./${file}";\nexport const f = value;\n`,
     });
-    expect(result.moves).toEqual([
-      { from: `${ROOT}/archive.write.ts`, to: `${ROOT}/handlers/archive.write.ts` },
-    ]);
-    expect(result.writes.get(`${ROOT}/feature.ts`)).toContain("./handlers/archive.write.ts");
+    expect(result.moves).toEqual([{ from: `${ROOT}/${file}`, to: `${ROOT}/${target}` }]);
+    expect(result.writes.get(`${ROOT}/feature.ts`)).toContain(`"./${target}"`);
   });
 
-  it("reports manual when the handlers/ target exists", () => {
-    const result = run({
-      [`${ROOT}/x.write.ts`]: `export const x = 1;\n`,
-      [`${ROOT}/handlers/x.write.ts`]: `export const y = 1;\n`,
-    });
+  it.each<[string, Record<string, string>]>([
+    [
+      "the handlers/ target exists",
+      {
+        [`${ROOT}/x.write.ts`]: `export const x = 1;\n`,
+        [`${ROOT}/handlers/x.write.ts`]: `export const y = 1;\n`,
+      },
+    ],
+    [
+      "web/index.ts already exists",
+      {
+        [`${ROOT}/client.ts`]: `import type { ClientFeatureDefinition } from "x";\nexport const c: ClientFeatureDefinition = { name: "d" };\n`,
+        [`${ROOT}/web/index.ts`]: `export const w = 1;\n`,
+      },
+    ],
+  ])("reports manual when %s", (_title, files) => {
+    const result = run(files);
     expect(result.moves).toEqual([]);
     expect(result.manual).toHaveLength(1);
     expect(result.manual[0]?.description).toContain("target exists");
@@ -171,19 +178,6 @@ describe("feature-layout codemod: root handler files", () => {
     expect(result.moves).toEqual([]);
     expect(result.manual.map((site) => site.file)).toEqual([`${ROOT}/write.ts`]);
     expect(result.manual[0]?.description).toContain("split");
-  });
-});
-
-describe("feature-layout codemod: root jobs, entities and client entry", () => {
-  it("moves a root job file to handlers/ and rewrites the import", () => {
-    const result = run({
-      [`${ROOT}/cleanup.job.ts`]: `export const cleanup = 1;\n`,
-      [`${ROOT}/feature.ts`]: `import { cleanup } from "./cleanup.job.ts";\nexport const f = cleanup;\n`,
-    });
-    expect(result.moves).toEqual([
-      { from: `${ROOT}/cleanup.job.ts`, to: `${ROOT}/handlers/cleanup.job.ts` },
-    ]);
-    expect(result.writes.get(`${ROOT}/feature.ts`)).toContain('"./handlers/cleanup.job.ts"');
   });
 
   it("moves entity.ts and <name>.entity.ts to schema/ and rewrites the imports", () => {
@@ -213,16 +207,6 @@ describe("feature-layout codemod: root jobs, entities and client entry", () => {
   it("leaves a client.ts without a ClientFeatureDefinition alone", () => {
     const result = run({ [`${ROOT}/client.ts`]: `export const http = 1;\n` });
     expect(result.moves).toEqual([]);
-  });
-
-  it("reports manual when web/index.ts already exists", () => {
-    const result = run({
-      [`${ROOT}/client.ts`]: `import type { ClientFeatureDefinition } from "x";\nexport const c: ClientFeatureDefinition = { name: "d" };\n`,
-      [`${ROOT}/web/index.ts`]: `export const w = 1;\n`,
-    });
-    expect(result.moves).toEqual([]);
-    expect(result.manual).toHaveLength(1);
-    expect(result.manual[0]?.description).toContain("target exists");
   });
 });
 
@@ -280,17 +264,14 @@ describe("feature-layout codemod: markers the path already implies", () => {
 
 describe("feature-layout codemod: CLI", () => {
   let dir = "";
+  const at = (name: string) => join(dir, "src/features/demo", name);
+  const content = (name: string) => readFileSync(at(name), "utf8");
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "feature-layout-"));
-    const files: Record<string, string> = {
-      "src/features/demo/constants.ts": `// @runtime client\nexport const C = 1;\n`,
-      "src/features/demo/feature.ts": `import { C } from "./constants.ts";\nexport const f = C;\n`,
-    };
-    for (const [name, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(dir, name)), { recursive: true });
-      writeFileSync(join(dir, name), content);
-    }
+    mkdirSync(at("."), { recursive: true });
+    writeFileSync(at("constants.ts"), `// @runtime client\nexport const C = 1;\n`);
+    writeFileSync(at("feature.ts"), `import { C } from "./constants.ts";\nexport const f = C;\n`);
   });
 
   afterEach(() => {
@@ -321,34 +302,30 @@ describe("feature-layout codemod: CLI", () => {
 
   it("--check exits 1 while a client file is outside web/ and touches nothing", async () => {
     expect(await spawnCli("--check")).toBe(1);
-    expect(existsSync(join(dir, "src/features/demo/constants.ts"))).toBe(true);
+    expect(existsSync(at("constants.ts"))).toBe(true);
   });
 
   it("--dry-run reports and exits 0 without writing", async () => {
     expect(await cli("--dry-run")).toBe(0);
-    expect(existsSync(join(dir, "src/features/demo/web/constants.ts"))).toBe(false);
+    expect(existsSync(at("web/constants.ts"))).toBe(false);
   });
 
   it("writes by default, is idempotent, and --check is clean afterwards", async () => {
     expect(await cli()).toBe(0);
-    expect(existsSync(join(dir, "src/features/demo/constants.ts"))).toBe(false);
-    expect(readFileSync(join(dir, "src/features/demo/web/constants.ts"), "utf8")).toBe(
-      `export const C = 1;\n`,
-    );
-    const featureAfterFirstRun = readFileSync(join(dir, "src/features/demo/feature.ts"), "utf8");
+    expect(existsSync(at("constants.ts"))).toBe(false);
+    expect(content("web/constants.ts")).toBe(`export const C = 1;\n`);
+    const featureAfterFirstRun = content("feature.ts");
     expect(featureAfterFirstRun).toBe(
       `import { C } from "./web/constants.ts";\nexport const f = C;\n`,
     );
     expect(await cli()).toBe(0);
-    expect(readFileSync(join(dir, "src/features/demo/feature.ts"), "utf8")).toBe(
-      featureAfterFirstRun,
-    );
+    expect(content("feature.ts")).toBe(featureAfterFirstRun);
     expect(await cli("--check")).toBe(0);
   });
 
   it("--check exits 1 for an unmarked root job file", async () => {
     expect(await cli()).toBe(0);
-    writeFileSync(join(dir, "src/features/demo/cleanup.job.ts"), `export const cleanup = 1;\n`);
+    writeFileSync(at("cleanup.job.ts"), `export const cleanup = 1;\n`);
     expect(await cli("--check")).toBe(1);
   });
 });

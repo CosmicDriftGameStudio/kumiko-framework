@@ -12,208 +12,181 @@
 
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { Project } from "ts-morph";
 import { isRawRefSentinel, readDataLiteralNode } from "../extractors/shared.ts";
 import { parseFeatureFile, parseSourceFile } from "../parse.ts";
 import { renderFeatureFile } from "../render.ts";
+import { memoryProject, parseSource, sourceFile } from "./source-fixtures.ts";
 
-function createProject() {
-  return new Project({
-    skipAddingFilesFromTsConfig: true,
-    skipFileDependencyResolution: true,
-    useInMemoryFileSystem: true,
+function feature(body: string, preamble = ""): string {
+  return `${preamble}\ndefineFeature("f", (r) => {\n  ${body}\n});\n`;
+}
+
+function parseBody(body: string, preamble = "") {
+  return parseSource(feature(body, preamble));
+}
+
+function prop(pattern: unknown, key: string): Record<string, unknown> {
+  return (pattern as Record<string, Record<string, unknown> | undefined> | undefined)?.[key] ?? {};
+}
+
+// [title, source, expected first pattern]
+function itParses(cases: ReadonlyArray<[string, string, object]>): void {
+  test.each(cases)("%s", (_title, source, expected) => {
+    const result = parseSource(source);
+    expect(result.errors).toEqual([]);
+    expect(result.patterns[0]).toMatchObject(expected);
   });
 }
 
-// Helper: parse an inline source snippet without writing a file.
-// Centralised here per the test-setup-centralize feedback rule —
-// otherwise every test would repeat the project + sourceFile boilerplate.
-function parseInline(source: string) {
-  const project = createProject();
-  const sourceFile = project.createSourceFile("inline.ts", source);
-  return parseSourceFile(sourceFile);
+function itRejects(methodName: string, cases: ReadonlyArray<[string, string]>): void {
+  test.each(cases)("emits a ParseError: %s", (_title, source) => {
+    const result = parseSource(source);
+    expect(result.patterns).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.methodName).toBe(methodName);
+  });
+}
+
+// [title, source, substring of the reason]
+function itRejectsBecause(methodName: string, cases: ReadonlyArray<[string, string, string]>) {
+  test.each(cases)("emits a ParseError with a reason: %s", (_title, source, reason) => {
+    const result = parseSource(source);
+    expect(result.patterns).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.methodName).toBe(methodName);
+    expect(result.errors[0]?.reason).toContain(reason);
+  });
 }
 
 describe("parseSourceFile", () => {
   test("extracts featureName from defineFeature(name, setup)", () => {
-    const project = createProject();
-    const sourceFile = project.createSourceFile(
-      "inline.ts",
-      `
+    const result = parseSource(`
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 defineFeature("myFeature", (r) => {
   r.entity({ name: "task", fields: { name: { type: "text" } } });
 });
-`,
-    );
-
-    const result = parseSourceFile(sourceFile);
-
+`);
     expect(result.featureName).toBe("myFeature");
   });
 
   test("returns one pattern per r.* call, in source order", () => {
-    const result = parseInline(`
-defineFeature("foo", (r) => {
-  r.entity({ name: "task", fields: {} });
-  r.requires("auth");
-  r.systemScope();
-});
-`);
-
+    const result = parseBody(
+      'r.entity({ name: "task", fields: {} });\n  r.requires("auth");\n  r.systemScope();',
+    );
     expect(result.patterns).toHaveLength(3);
-    expect(result.patterns[0]?.kind).toBe("entity");
-    expect(result.patterns[1]?.kind).toBe("requires");
-    expect(result.patterns[2]?.kind).toBe("systemScope");
+    expect(result.patterns.map((p) => p.kind)).toEqual(["entity", "requires", "systemScope"]);
   });
 
   test("follows the setup callback's parameter name (NOT hardcoded 'r')", () => {
-    const result = parseInline(`
+    const result = parseSource(`
 defineFeature("alt", (registrar) => {
   registrar.entity({ name: "task", fields: {} });
   registrar.requires("auth");
 });
 `);
-
-    expect(result.patterns).toHaveLength(2);
-    expect(result.patterns[0]?.kind).toBe("entity");
-    expect(result.patterns[1]?.kind).toBe("requires");
+    expect(result.patterns.map((p) => p.kind)).toEqual(["entity", "requires"]);
   });
 
   test("ignores method calls on receivers that aren't the registrar", () => {
-    const result = parseInline(`
-defineFeature("isolated", (r) => {
-  const helper = { entity: () => {} };
+    const result = parseBody(`const helper = { entity: () => {} };
   helper.entity(); // must not be reported
   console.log("noise"); // must not be reported
-  r.entity({ name: "task", fields: {} });
-});
-`);
-
-    // Only the actual r.entity call shows up — helper.entity and
-    // console.log are filtered out by extractRegistrarMethodName.
+  r.entity({ name: "task", fields: {} });`);
     expect(result.patterns).toHaveLength(1);
     expect(result.patterns[0]).toMatchObject({ kind: "entity", entityName: "task" });
   });
 
   test("returns empty result when no defineFeature is present", () => {
-    const result = parseInline("export const x = 1;");
-
+    const result = parseSource("export const x = 1;");
     expect(result.featureName).toBeUndefined();
     expect(result.patterns).toEqual([]);
     expect(result.errors).toEqual([]);
   });
 
   test("attaches a 1-based SourceLocation pointing at the call", () => {
-    const result = parseInline(`defineFeature("loc", (r) => {
+    const result = parseSource(`defineFeature("loc", (r) => {
   r.entity({ name: "task", fields: {} });
 });
 `);
-
     expect(result.patterns).toHaveLength(1);
     const source = result.patterns[0]?.source;
     expect(source).toBeDefined();
-    // The r.entity call sits on line 2 of the snippet (1-based).
     expect(source?.start.line).toBe(2);
-    // Raw text round-trips the original call.
     expect(source?.raw).toContain("r.entity");
   });
 
   test("falls back to UnknownPattern when defineFeature is missing the setup callback", () => {
-    const result = parseInline(`defineFeature("nameOnly");`);
-
+    const result = parseSource(`defineFeature("nameOnly");`);
     expect(result.featureName).toBe("nameOnly");
     expect(result.patterns).toEqual([]);
   });
 
-  test("recurses into a locally declared registrar-wrapper function", () => {
-    const result = parseInline(`
-function registerTaskScreens(registrar) {
+  const WRAPPERS: ReadonlyArray<[string, string, object[]]> = [
+    [
+      "recurses into a locally declared registrar-wrapper function",
+      feature(
+        "r.systemScope();\n  registerTaskScreens(r);",
+        `function registerTaskScreens(registrar) {
   registrar.entity({ name: "task", fields: {} });
   registrar.requires("auth");
-}
-defineFeature("wrapped", (r) => {
-  r.systemScope();
-  registerTaskScreens(r);
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns.map((p) => p.kind)).toEqual(["entity", "requires", "systemScope"]);
-  });
-
-  test("recurses into a registrar-wrapper declared as a const arrow function", () => {
-    const result = parseInline(`
-const registerTaskScreens = (registrar) => {
+}`,
+      ),
+      [{ kind: "entity" }, { kind: "requires" }, { kind: "systemScope" }],
+    ],
+    [
+      "recurses into a registrar-wrapper declared as a const arrow function",
+      feature(
+        "registerTaskScreens(r);",
+        `const registerTaskScreens = (registrar) => {
   registrar.entity({ name: "task", fields: {} });
-};
-defineFeature("wrapped", (r) => {
-  registerTaskScreens(r);
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns).toMatchObject([{ kind: "entity", entityName: "task" }]);
-  });
-
-  test("ignores a bare call that does not receive the registrar as an argument", () => {
-    const result = parseInline(`
-function unrelated() {
-  return 1;
-}
-defineFeature("f", (r) => {
-  unrelated();
-  r.systemScope();
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns).toMatchObject([{ kind: "systemScope" }]);
-  });
-
-  test("does not infinite-loop on a registrar-wrapper cycle", () => {
-    const result = parseInline(`
-function a(registrar) {
+};`,
+      ),
+      [{ kind: "entity", entityName: "task" }],
+    ],
+    [
+      "ignores a bare call that does not receive the registrar as an argument",
+      feature("unrelated();\n  r.systemScope();", "function unrelated() {\n  return 1;\n}"),
+      [{ kind: "systemScope" }],
+    ],
+    [
+      "does not infinite-loop on a registrar-wrapper cycle",
+      feature(
+        "a(r);",
+        `function a(registrar) {
   registrar.systemScope();
   b(registrar);
 }
 function b(registrar) {
   a(registrar);
-}
-defineFeature("f", (r) => {
-  a(r);
-});
-`);
+}`,
+      ),
+      [{ kind: "systemScope" }],
+    ],
+  ];
 
+  test.each(WRAPPERS)("%s", (_title, source, patterns) => {
+    const result = parseSource(source);
     expect(result.errors).toEqual([]);
-    expect(result.patterns).toMatchObject([{ kind: "systemScope" }]);
+    expect(result.patterns).toMatchObject(patterns);
   });
 });
 
 describe("readDataLiteralNode — raw-ref sentinel", () => {
   function readExpression(source: string) {
-    const project = createProject();
-    const sourceFile = project.createSourceFile("inline.ts", `const __probe__ = (${source});`);
-    const decl = sourceFile.getVariableDeclarationOrThrow("__probe__");
+    const decl = sourceFile(`const __probe__ = (${source});`).getVariableDeclarationOrThrow(
+      "__probe__",
+    );
     return readDataLiteralNode(decl.getInitializerOrThrow());
   }
 
-  test("Identifier reference resolves to a raw-ref sentinel with the exact source text", () => {
-    const value = readExpression("eventEntity");
+  test.each<[string, string]>([
+    ["Identifier reference", "eventEntity"],
+    ["zero-arg call expression", "createInviteBrandingQuery()"],
+    ["member access", "config.timeout"],
+  ])("%s resolves to a raw-ref sentinel with the exact source text", (_title, source) => {
+    const value = readExpression(source);
     expect(isRawRefSentinel(value)).toBe(true);
-    expect(value).toEqual({ __raw: "eventEntity" });
-  });
-
-  test("zero-arg call expression resolves to a raw-ref sentinel with the exact source text", () => {
-    const value = readExpression("createInviteBrandingQuery()");
-    expect(isRawRefSentinel(value)).toBe(true);
-    expect(value).toEqual({ __raw: "createInviteBrandingQuery()" });
-  });
-
-  test("member access resolves to a raw-ref sentinel", () => {
-    const value = readExpression("config.timeout");
-    expect(isRawRefSentinel(value)).toBe(true);
-    expect(value).toEqual({ __raw: "config.timeout" });
+    expect(value).toEqual({ __raw: source });
   });
 
   test("a single unresolvable property no longer bubbles the whole object to undefined", () => {
@@ -223,2277 +196,1012 @@ describe("readDataLiteralNode — raw-ref sentinel", () => {
   });
 });
 
-// =============================================================================
-// Round 1 extractors — concrete patterns for the simplest static APIs.
-// =============================================================================
+describe("extractRequires / extractOptionalRequires", () => {
+  itParses([
+    [
+      "captures every string-literal argument as featureNames",
+      feature('r.requires("auth", "tenant");'),
+      { kind: "requires", featureNames: ["auth", "tenant"] },
+    ],
+    [
+      "resolves a local const identifier arg via the raw-ref sentinel",
+      feature("r.requires(dep);", 'const dep = "auth";'),
+      { kind: "requires", featureNames: [{ __raw: "dep" }] },
+    ],
+    [
+      "optionalRequires captures featureNames analogous to requires",
+      feature('r.optionalRequires("billing");'),
+      { kind: "optionalRequires", featureNames: ["billing"] },
+    ],
+    [
+      "optionalRequires keeps a computed feature-name arg as a raw-ref sentinel",
+      feature("r.optionalRequires(someFeature.name);", 'const someFeature = { name: "billing" };'),
+      { kind: "optionalRequires", featureNames: [{ __raw: "someFeature.name" }] },
+    ],
+  ]);
 
-describe("extractRequires", () => {
-  test("captures every string-literal argument as featureNames", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.requires("auth", "tenant");
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "requires",
-      featureNames: ["auth", "tenant"],
-    });
-    expect(result.errors).toEqual([]);
-  });
-
-  test("resolves a local const identifier arg via the raw-ref sentinel", () => {
-    const result = parseInline(`
-const dep = "auth";
-defineFeature("f", (r) => {
-  r.requires(dep);
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "requires",
-      featureNames: [{ __raw: "dep" }],
-    });
-    expect(result.errors).toEqual([]);
-  });
-
-  test("emits a ParseError when an argument cannot be resolved at all", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.requires(5);
-});
-`);
-
-    expect(result.patterns).toEqual([]);
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]?.methodName).toBe("requires");
-  });
+  itRejects("requires", [["an argument cannot be resolved at all", feature("r.requires(5);")]]);
 });
 
-describe("extractOptionalRequires", () => {
-  test("captures featureNames analogous to requires", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.optionalRequires("billing");
+describe("extractReadsConfig / extractSystemScope / extractToggleable", () => {
+  itParses([
+    [
+      "readsConfig captures qualifiedKeys",
+      feature('r.readsConfig("auth:config:jwt-ttl", "tenant:config:locale");'),
+      { kind: "readsConfig", qualifiedKeys: ["auth:config:jwt-ttl", "tenant:config:locale"] },
+    ],
+    [
+      "readsConfig keeps a computed key arg as a raw-ref sentinel",
+      feature(
+        'r.readsConfig(cfg.key, "tenant:config:locale");',
+        'const cfg = { key: "auth:config:jwt-ttl" };',
+      ),
+      { kind: "readsConfig", qualifiedKeys: [{ __raw: "cfg.key" }, "tenant:config:locale"] },
+    ],
+    ["systemScope has no payload", feature("r.systemScope();"), { kind: "systemScope" }],
+    [
+      "toggleable reads the default flag from a literal object",
+      feature("r.toggleable({ default: true });"),
+      { kind: "toggleable", default: true },
+    ],
+  ]);
+
+  itRejects("toggleable", [
+    ["the argument is missing", feature("r.toggleable();")],
+    [
+      "default is not a literal boolean",
+      feature("r.toggleable({ default: flag });", "const flag = true;"),
+    ],
+  ]);
 });
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "optionalRequires",
-      featureNames: ["billing"],
-    });
-  });
-
-  test("keeps a computed feature-name arg as a raw-ref sentinel instead of failing", () => {
-    const result = parseInline(`
-const someFeature = { name: "billing" };
-defineFeature("f", (r) => {
-  r.optionalRequires(someFeature.name);
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "optionalRequires",
-      featureNames: [{ __raw: "someFeature.name" }],
-    });
-    expect(result.errors).toEqual([]);
-  });
-});
-
-describe("extractReadsConfig", () => {
-  test("captures qualifiedKeys", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.readsConfig("auth:config:jwt-ttl", "tenant:config:locale");
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "readsConfig",
-      qualifiedKeys: ["auth:config:jwt-ttl", "tenant:config:locale"],
-    });
-  });
-
-  test("keeps a computed key arg as a raw-ref sentinel instead of failing", () => {
-    const result = parseInline(`
-const cfg = { key: "auth:config:jwt-ttl" };
-defineFeature("f", (r) => {
-  r.readsConfig(cfg.key, "tenant:config:locale");
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "readsConfig",
-      qualifiedKeys: [{ __raw: "cfg.key" }, "tenant:config:locale"],
-    });
-    expect(result.errors).toEqual([]);
-  });
-});
-
-describe("extractSystemScope", () => {
-  test("produces a SystemScopePattern with no payload", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.systemScope();
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({ kind: "systemScope" });
-  });
-});
-
-describe("extractToggleable", () => {
-  test("reads the default flag from a literal object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.toggleable({ default: true });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "toggleable",
-      default: true,
-    });
-  });
-
-  test("emits a ParseError when the argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.toggleable();
-});
-`);
-
-    expect(result.patterns).toEqual([]);
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]?.methodName).toBe("toggleable");
-  });
-
-  test("emits a ParseError when default is not a literal boolean", () => {
-    const result = parseInline(`
-const flag = true;
-defineFeature("f", (r) => {
-  r.toggleable({ default: flag });
-});
-`);
-
-    expect(result.patterns).toEqual([]);
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]?.methodName).toBe("toggleable");
-  });
-});
-
-// =============================================================================
-// Round 2 extractors — object-literal-based statics
-// =============================================================================
 
 describe("extractEntity", () => {
-  test("captures entityName + plain-data definition", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity({
+  const TEXT_TITLE = { fields: { title: { type: "text" } } };
+
+  itParses([
+    [
+      "captures entityName + plain-data definition",
+      feature(`r.entity({
     name: "task",
     fields: {
       title: { type: "text", required: true },
       done: { type: "boolean", default: false },
     },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "entity",
-      entityName: "task",
-      definition: {
-        fields: {
-          title: { type: "text", required: true },
-          done: { type: "boolean", default: false },
+  });`),
+      {
+        kind: "entity",
+        entityName: "task",
+        definition: {
+          fields: {
+            title: { type: "text", required: true },
+            done: { type: "boolean", default: false },
+          },
         },
       },
-    });
-    expect(result.errors).toEqual([]);
-  });
+    ],
+    [
+      "keeps an unresolved const reference as a raw-ref sentinel",
+      feature(
+        "r.entity(eventEntity);",
+        'const eventEntity = createEntity({ name: "event", fields: { name: { type: "text" } } });',
+      ),
+      { kind: "entity", entityName: "event", definition: { __raw: "eventEntity" } },
+    ],
+    [
+      "reads `{ name, ...ref, backingTable }` as a raw-ref definition and keeps the table wiring",
+      feature(
+        'r.entity({ name: "event", ...eventEntity, backingTable: eventsTable });',
+        'const eventEntity = { fields: { name: { type: "text" } } };',
+      ),
+      {
+        kind: "entity",
+        entityName: "event",
+        definition: { __raw: "eventEntity" },
+        backingTable: { __raw: "eventsTable" },
+      },
+    ],
+    [
+      "reads `{ ...ref, name }` as a raw-ref definition that overrides the referenced name",
+      feature(
+        'r.entity({ ...helpEntity, name: "helpdesk-request" });',
+        'const helpEntity = createEntity({ name: "help", fields: {} });',
+      ),
+      {
+        kind: "entity",
+        entityName: "helpdesk-request",
+        definition: { __raw: "helpEntity" },
+        overridesName: true,
+      },
+    ],
+    [
+      "reads the name of an inline createEntity call when it is a const",
+      feature("r.entity(createEntity({ name: NOTE, fields: {} }));", 'const NOTE = "note";'),
+      { kind: "entity", entityName: "note" },
+    ],
+    [
+      "keeps a factory call reference inside a nested property as a raw-ref sentinel",
+      feature(
+        'r.entity({ name: "task", fields: buildFields() });',
+        'function buildFields() {\n  return { name: { type: "text" } };\n}',
+      ),
+      { kind: "entity", entityName: "task", definition: { fields: { __raw: "buildFields()" } } },
+    ],
+    [
+      "walks through `as const` and `satisfies` wrappers",
+      feature('r.entity({ name: "task", fields: { name: { type: "text" as const } } });'),
+      { kind: "entity", definition: { fields: { name: { type: "text" } } } },
+    ],
+    [
+      "object form captures name + definition",
+      feature('r.entity({ name: "task", fields: { title: { type: "text" } } });'),
+      { kind: "entity", entityName: "task", definition: TEXT_TITLE },
+    ],
+  ]);
 
-  test("keeps an unresolved const reference as a raw-ref sentinel instead of erroring", () => {
-    const result = parseInline(`
-const eventEntity = createEntity({ name: "event", fields: { name: { type: "text" } } });
-defineFeature("f", (r) => {
-  r.entity(eventEntity);
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "entity",
-      entityName: "event",
-      definition: { __raw: "eventEntity" },
-    });
-  });
-
-  test("reads `{ name, ...ref, backingTable }` as a raw-ref definition and keeps the table wiring", () => {
-    const result = parseInline(`
-const eventEntity = { fields: { name: { type: "text" } } };
-defineFeature("f", (r) => {
-  r.entity({ name: "event", ...eventEntity, backingTable: eventsTable });
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "entity",
-      entityName: "event",
-      definition: { __raw: "eventEntity" },
-      backingTable: { __raw: "eventsTable" },
-    });
-  });
-
-  test("reads `{ ...ref, name }` as a raw-ref definition that overrides the referenced name", () => {
-    const result = parseInline(`
-const helpEntity = createEntity({ name: "help", fields: {} });
-defineFeature("f", (r) => {
-  r.entity({ ...helpEntity, name: "helpdesk-request" });
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "entity",
-      entityName: "helpdesk-request",
-      definition: { __raw: "helpEntity" },
-      overridesName: true,
-    });
-  });
-
-  test("reads the name of an inline createEntity call when it is a const", () => {
-    const result = parseInline(`
-const NOTE = "note";
-defineFeature("f", (r) => {
-  r.entity(createEntity({ name: NOTE, fields: {} }));
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({ kind: "entity", entityName: "note" });
-  });
-
-  test("keeps a factory call reference inside a nested property as a raw-ref sentinel", () => {
-    const result = parseInline(`
-function buildFields() {
-  return { name: { type: "text" } };
-}
-defineFeature("f", (r) => {
-  r.entity({ name: "task", fields: buildFields() });
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "entity",
-      entityName: "task",
-      definition: { fields: { __raw: "buildFields()" } },
-    });
-  });
-
-  test("walks through `as const` and `satisfies` wrappers", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity({ name: "task", fields: { name: { type: "text" as const } } });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "entity",
-      definition: { fields: { name: { type: "text" } } },
-    });
-  });
-
-  test("emits a ParseError when the definition contains a function value", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity({
+  itRejects("entity", [
+    [
+      "the definition contains a function value",
+      feature(`r.entity({
     name: "task",
     fields: {
       title: { type: "text", default: () => "untitled" },
     },
-  });
-});
-`);
-
-    expect(result.patterns).toEqual([]);
-    expect(result.errors[0]?.methodName).toBe("entity");
-  });
-
-  test("object form captures name + definition", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity({ name: "task", fields: { title: { type: "text" } } });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "entity",
-      entityName: "task",
-      definition: { fields: { title: { type: "text" } } },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("entity");
-  });
-
-  test("emits ParseError when object form is missing the name property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity({ fields: {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("entity");
-  });
-
-  test("emits ParseError when object form definition contains a function value", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity({ name: "task", fields: { title: { type: "text", default: () => "x" } } });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("entity");
-  });
-
-  test("emits ParseError when the positional definition argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.entity("task");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("entity");
-  });
+  });`),
+    ],
+    ["called with no arguments", feature("r.entity();")],
+    ["object form is missing the name property", feature("r.entity({ fields: {} });")],
+    [
+      "object form definition contains a function value",
+      feature(
+        'r.entity({ name: "task", fields: { title: { type: "text", default: () => "x" } } });',
+      ),
+    ],
+    ["the positional definition argument is missing", feature('r.entity("task");')],
+  ]);
 });
 
 describe("extractRelation", () => {
-  test("reads entity ref + relation name + plain-data definition", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation("task", "owner", { kind: "belongsTo", to: "user" });
-});
-`);
+  const OWNER = { kind: "belongsTo", to: "user" };
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "relation",
-      entityName: "task",
-      relationName: "owner",
-      definition: { kind: "belongsTo", to: "user" },
-    });
-  });
+  itParses([
+    [
+      "reads entity ref + relation name + plain-data definition",
+      feature('r.relation("task", "owner", { kind: "belongsTo", to: "user" });'),
+      { kind: "relation", entityName: "task", relationName: "owner", definition: OWNER },
+    ],
+    [
+      "accepts inline { name: '...' } literal as entity ref",
+      feature('r.relation({ name: "task" }, "owner", { kind: "belongsTo", to: "user" });'),
+      { kind: "relation", entityName: "task", relationName: "owner" },
+    ],
+    [
+      "object form captures entity, name and definition",
+      feature('r.relation({ entity: "task", name: "owner", kind: "belongsTo", to: "user" });'),
+      { kind: "relation", entityName: "task", relationName: "owner", definition: OWNER },
+    ],
+  ]);
 
-  test("accepts inline { name: '...' } literal as entity ref", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation({ name: "task" }, "owner", { kind: "belongsTo", to: "user" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "relation",
-      entityName: "task",
-      relationName: "owner",
-    });
-  });
-
-  test("emits a ParseError when entity ref is an unresolvable identifier", () => {
-    const result = parseInline(`
-const taskRef = { name: "task" };
-defineFeature("f", (r) => {
-  r.relation(taskRef, "owner", { kind: "belongsTo", to: "user" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("relation");
-  });
-
-  test("object form captures entity, name and definition", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation({ entity: "task", name: "owner", kind: "belongsTo", to: "user" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "relation",
-      entityName: "task",
-      relationName: "owner",
-      definition: { kind: "belongsTo", to: "user" },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("relation");
-  });
-
-  test("emits ParseError when object form is missing the entity property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation({ name: "owner", kind: "belongsTo" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("relation");
-  });
-
-  test("emits ParseError when object form is missing the name property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation({ entity: "task", kind: "belongsTo" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("relation");
-  });
-
-  test("emits ParseError when the relation name is not a string literal", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation("task", REL, { kind: "belongsTo" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("relation");
-  });
-
-  test("emits ParseError when the positional definition argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.relation("task", "owner");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("relation");
-  });
+  itRejects("relation", [
+    [
+      "entity ref is an unresolvable identifier",
+      feature(
+        'r.relation(taskRef, "owner", { kind: "belongsTo", to: "user" });',
+        'const taskRef = { name: "task" };',
+      ),
+    ],
+    ["called with no arguments", feature("r.relation();")],
+    [
+      "object form is missing the entity property",
+      feature('r.relation({ name: "owner", kind: "belongsTo" });'),
+    ],
+    [
+      "object form is missing the name property",
+      feature('r.relation({ entity: "task", kind: "belongsTo" });'),
+    ],
+    [
+      "the relation name is not a string literal",
+      feature('r.relation("task", REL, { kind: "belongsTo" });'),
+    ],
+    ["the positional definition argument is missing", feature('r.relation("task", "owner");')],
+  ]);
 });
 
-describe("extractNav", () => {
-  test("captures the NavDefinition", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.nav({ id: "tasks", label: "Tasks", screen: "tasks:screen:list" });
-});
-`);
+describe("extractNav / extractWorkspace", () => {
+  itParses([
+    [
+      "captures the NavDefinition",
+      feature('r.nav({ id: "tasks", label: "Tasks", screen: "tasks:screen:list" });'),
+      { kind: "nav", definition: { id: "tasks", label: "Tasks", screen: "tasks:screen:list" } },
+    ],
+    [
+      "captures the WorkspaceDefinition",
+      feature('r.workspace({ id: "admin", label: "Admin" });'),
+      { kind: "workspace", definition: { id: "admin", label: "Admin" } },
+    ],
+  ]);
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "nav",
-      definition: { id: "tasks", label: "Tasks", screen: "tasks:screen:list" },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.nav();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("nav");
-  });
-
-  test("emits ParseError when the definition is not a plain object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.nav(() => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("nav");
-  });
+  itRejects("nav", [
+    ["called with no arguments", feature("r.nav();")],
+    ["the definition is not a plain object", feature("r.nav(() => {});")],
+  ]);
+  itRejects("workspace", [["called with no arguments", feature("r.workspace();")]]);
 });
 
-describe("extractWorkspace", () => {
-  test("captures the WorkspaceDefinition", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.workspace({ id: "admin", label: "Admin" });
-});
-`);
+describe("extractConfig / extractTranslations", () => {
+  const CONFIG_KEYS = {
+    jwtTtl: { type: "number", default: 3600 },
+    locale: { type: "string", default: "en" },
+  };
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "workspace",
-      definition: { id: "admin", label: "Admin" },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.workspace();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("workspace");
-  });
-});
-
-// =============================================================================
-// Round 3 extractors — complex static patterns
-// =============================================================================
-
-describe("extractConfig", () => {
-  test("captures keys map", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.config({
+  itParses([
+    [
+      "config captures keys map",
+      feature(`r.config({
     keys: {
       jwtTtl: { type: "number", default: 3600 },
       locale: { type: "string", default: "en" },
     },
-  });
-});
-`);
+  });`),
+      { kind: "config", keys: CONFIG_KEYS },
+    ],
+    [
+      "translations captures the locale tree",
+      feature(
+        'r.translations({ keys: { en: { greeting: "hello" }, de: { greeting: "hallo" } } });',
+      ),
+      { kind: "translations", keys: { en: { greeting: "hello" }, de: { greeting: "hallo" } } },
+    ],
+  ]);
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "config",
-      keys: {
-        jwtTtl: { type: "number", default: 3600 },
-        locale: { type: "string", default: "en" },
+  itRejects("config", [
+    ["keys property is missing", feature("r.config({});")],
+    ["called with no arguments", feature("r.config();")],
+    ["the argument is not a plain object", feature("r.config(() => {});")],
+  ]);
+  itRejects("translations", [
+    ["called with no arguments", feature("r.translations();")],
+    ["keys property is missing", feature("r.translations({});")],
+  ]);
+});
+
+describe("extractMetric / extractSecret / extractClaimKey", () => {
+  itParses([
+    [
+      "metric object form captures shortName + options",
+      feature('r.metric({ name: "requests", type: "counter", description: "API requests" });'),
+      {
+        kind: "metric",
+        shortName: "requests",
+        options: { type: "counter", description: "API requests" },
       },
-    });
-  });
+    ],
+    [
+      "secret object form captures shortName + options",
+      feature('r.secret({ name: "apiKey", description: "Stripe API key" });'),
+      { kind: "secret", shortName: "apiKey", options: { description: "Stripe API key" } },
+    ],
+    [
+      "claimKey object form captures shortName + claim type",
+      feature('r.claimKey({ name: "teamId", type: "string" });'),
+      { kind: "claimKey", shortName: "teamId", claimType: "string" },
+    ],
+  ]);
 
-  test("emits ParseError when keys property is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.config({});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("config");
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.config();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("config");
-  });
-
-  test("emits ParseError when the argument is not a plain object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.config(() => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("config");
-  });
-});
-
-describe("extractTranslations", () => {
-  test("captures the locale tree", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.translations({
-    keys: {
-      en: { greeting: "hello" },
-      de: { greeting: "hallo" },
-    },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "translations",
-      keys: {
-        en: { greeting: "hello" },
-        de: { greeting: "hallo" },
-      },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.translations();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("translations");
-  });
-
-  test("emits ParseError when keys property is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.translations({});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("translations");
-  });
-});
-
-describe("extractMetric", () => {
-  test("captures shortName + options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.metric({ name: "requests", type: "counter", description: "API requests" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "metric",
-      shortName: "requests",
-      options: { type: "counter", description: "API requests" },
-    });
-  });
-
-  test("object form captures name + options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.metric({ name: "requests", type: "counter", description: "API requests" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "metric",
-      shortName: "requests",
-      options: { type: "counter", description: "API requests" },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.metric();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("metric");
-  });
-
-  test("emits ParseError when object form is missing the name property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.metric({ type: "counter" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("metric");
-  });
-
-  test("emits ParseError when the name is not a string literal", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.metric(NAME, { type: "counter" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("metric");
-  });
-
-  test("emits ParseError when the options argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.metric("requests");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("metric");
-  });
-
-  test("emits ParseError when options is not a plain object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.metric("requests", () => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("metric");
-  });
-});
-
-describe("extractSecret", () => {
-  test("captures shortName + options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.secret({ name: "apiKey", description: "Stripe API key" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "secret",
-      shortName: "apiKey",
-      options: { description: "Stripe API key" },
-    });
-  });
-
-  test("object form captures name + options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.secret({ name: "apiKey", description: "Stripe API key" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "secret",
-      shortName: "apiKey",
-      options: { description: "Stripe API key" },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.secret();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("secret");
-  });
-});
-
-describe("extractClaimKey", () => {
-  test("captures shortName + claim type", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.claimKey({ name: "teamId", type: "string" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "claimKey",
-      shortName: "teamId",
-      claimType: "string",
-    });
-  });
-
-  test("emits ParseError on invalid claim type", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.claimKey({ name: "teamId", type: "bigint" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("claimKey");
-  });
-
-  test("object form captures name + type", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.claimKey({ name: "teamId", type: "string" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "claimKey",
-      shortName: "teamId",
-      claimType: "string",
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.claimKey();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("claimKey");
-  });
+  itRejects("metric", [
+    ["called with no arguments", feature("r.metric();")],
+    ["object form is missing the name property", feature('r.metric({ type: "counter" });')],
+    ["the name is not a string literal", feature('r.metric(NAME, { type: "counter" });')],
+    ["the options argument is missing", feature('r.metric("requests");')],
+    ["options is not a plain object", feature('r.metric("requests", () => {});')],
+  ]);
+  itRejects("secret", [["called with no arguments", feature("r.secret();")]]);
+  itRejects("claimKey", [
+    ["invalid claim type", feature('r.claimKey({ name: "teamId", type: "bigint" });')],
+    ["called with no arguments", feature("r.claimKey();")],
+  ]);
 });
 
 describe("extractReferenceData", () => {
-  test("captures entity name + data array", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData({
+  const STATUSES = [
+    { id: "open", label: "Open" },
+    { id: "closed", label: "Closed" },
+  ];
+
+  itParses([
+    [
+      "captures entity name + data array",
+      feature(`r.referenceData({
     entity: "status",
     data: [
       { id: "open", label: "Open" },
       { id: "closed", label: "Closed" },
     ],
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "referenceData",
-      entityName: "status",
-      data: [
-        { id: "open", label: "Open" },
-        { id: "closed", label: "Closed" },
-      ],
-    });
-  });
-
-  test("captures the optional upsertKey", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData({ entity: "status", data: [{ id: "open" }], upsertKey: "id" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "referenceData",
-      entityName: "status",
-      upsertKey: "id",
-    });
-  });
-
-  test("object form captures entity, data and upsertKey", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData({
+  });`),
+      { kind: "referenceData", entityName: "status", data: STATUSES },
+    ],
+    [
+      "captures the optional upsertKey",
+      feature('r.referenceData({ entity: "status", data: [{ id: "open" }], upsertKey: "id" });'),
+      { kind: "referenceData", entityName: "status", upsertKey: "id" },
+    ],
+    [
+      "object form captures entity, data and upsertKey",
+      feature(`r.referenceData({
     entity: "status",
     data: [{ id: "open" }, { id: "closed" }],
     upsertKey: "id",
-  });
-});
-`);
+  });`),
+      {
+        kind: "referenceData",
+        entityName: "status",
+        data: [{ id: "open" }, { id: "closed" }],
+        upsertKey: "id",
+      },
+    ],
+    [
+      "accepts an inline { name: '...' } entity ref",
+      feature('r.referenceData({ entity: { name: "status" }, data: [{ id: "open" }] });'),
+      { kind: "referenceData", entityName: "status" },
+    ],
+  ]);
 
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "referenceData",
-      entityName: "status",
-      data: [{ id: "open" }, { id: "closed" }],
-      upsertKey: "id",
-    });
-  });
-
-  test("accepts an inline { name: '...' } entity ref", () => {
-    const objectForm = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData({ entity: { name: "status" }, data: [{ id: "open" }] });
-});
-`);
-    expect(objectForm.patterns[0]).toMatchObject({ kind: "referenceData", entityName: "status" });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData();
-});
-`);
-
-    expect(result.patterns).toEqual([]);
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when object form is missing the data property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData({ entity: "status" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when object form is missing the entity property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData({ data: [{ id: "open" }] });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when object form's data is not an array of plain objects", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData({ entity: "status", data: "not-an-array" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when the positional data argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData("status");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when positional upsertKey option is not a string", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData("status", [{ id: "open" }], { upsertKey: 123 });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when object form entity ref is unresolvable", () => {
-    const result = parseInline(`
-const ent = { name: "status" };
-defineFeature("f", (r) => {
-  r.referenceData({ entity: ent, data: [{ id: "open" }] });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when positional data is not an array of plain objects", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData("status", "not-an-array");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
-
-  test("emits ParseError when positional options is not a plain object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.referenceData("status", [{ id: "open" }], () => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("referenceData");
-  });
+  itRejects("referenceData", [
+    ["called with no arguments", feature("r.referenceData();")],
+    ["object form is missing the data property", feature('r.referenceData({ entity: "status" });')],
+    [
+      "object form is missing the entity property",
+      feature('r.referenceData({ data: [{ id: "open" }] });'),
+    ],
+    [
+      "object form's data is not an array of plain objects",
+      feature('r.referenceData({ entity: "status", data: "not-an-array" });'),
+    ],
+    ["the positional data argument is missing", feature('r.referenceData("status");')],
+    [
+      "positional upsertKey option is not a string",
+      feature('r.referenceData("status", [{ id: "open" }], { upsertKey: 123 });'),
+    ],
+    [
+      "object form entity ref is unresolvable",
+      feature(
+        'r.referenceData({ entity: ent, data: [{ id: "open" }] });',
+        'const ent = { name: "status" };',
+      ),
+    ],
+    [
+      "positional data is not an array of plain objects",
+      feature('r.referenceData("status", "not-an-array");'),
+    ],
+    [
+      "positional options is not a plain object",
+      feature('r.referenceData("status", [{ id: "open" }], () => {});'),
+    ],
+  ]);
 });
 
 describe("extractUseExtension", () => {
-  test("captures extension name + entity ref", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension({ name: "audit", entity: "task" });
-});
-`);
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "useExtension",
-      extensionName: "audit",
-      entityName: "task",
-    });
-  });
+  itParses([
+    [
+      "captures extension name + entity ref",
+      feature('r.applyExtension({ name: "audit", entity: "task" });'),
+      { kind: "useExtension", extensionName: "audit", entityName: "task" },
+    ],
+    [
+      "captures the inline options",
+      feature('r.applyExtension({ name: "audit", entity: "task", mode: "verbose" });'),
+      {
+        kind: "useExtension",
+        extensionName: "audit",
+        entityName: "task",
+        options: { mode: "verbose" },
+      },
+    ],
+    [
+      "keeps a single spread as a raw reference",
+      feature('r.applyExtension({ name: "audit", entity: "task", ...auditOptions });'),
+      { kind: "useExtension", options: { __raw: "auditOptions" } },
+    ],
+    [
+      "accepts an inline { name: '...' } entity ref",
+      feature('r.applyExtension({ name: "audit", entity: { name: "task" } });'),
+      { kind: "useExtension", entityName: "task" },
+    ],
+  ]);
 
-  test("captures the inline options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension({ name: "audit", entity: "task", mode: "verbose" });
+  itRejects("useExtension", [
+    ["called with no arguments", feature("r.applyExtension();")],
+    ["the entity property is missing", feature('r.applyExtension({ name: "audit" });')],
+    ["the name property is missing", feature('r.applyExtension({ entity: "task" });')],
+    [
+      "the extension name is unresolvable",
+      feature('r.applyExtension({ name: EXT, entity: "task" });'),
+    ],
+    [
+      "the entity ref is unresolvable",
+      feature('r.applyExtension({ name: "audit", entity: ent });', 'const ent = { name: "task" };'),
+    ],
+    ["called positionally", feature('r.applyExtension("audit", "task");')],
+  ]);
 });
-`);
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "useExtension",
-      extensionName: "audit",
-      entityName: "task",
-      options: { mode: "verbose" },
-    });
-  });
-
-  test("keeps a single spread as a raw reference", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension({ name: "audit", entity: "task", ...auditOptions });
-});
-`);
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "useExtension",
-      options: { __raw: "auditOptions" },
-    });
-  });
-
-  test("accepts an inline { name: '...' } entity ref", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension({ name: "audit", entity: { name: "task" } });
-});
-`);
-    expect(result.patterns[0]).toMatchObject({ kind: "useExtension", entityName: "task" });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension();
-});
-`);
-    expect(result.patterns).toEqual([]);
-    expect(result.errors[0]?.methodName).toBe("useExtension");
-  });
-
-  test("emits ParseError when the entity property is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension({ name: "audit" });
-});
-`);
-    expect(result.errors[0]?.methodName).toBe("useExtension");
-  });
-
-  test("emits ParseError when the name property is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension({ entity: "task" });
-});
-`);
-    expect(result.errors[0]?.methodName).toBe("useExtension");
-  });
-
-  test("emits ParseError when the extension name is unresolvable", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension({ name: EXT, entity: "task" });
-});
-`);
-    expect(result.errors[0]?.methodName).toBe("useExtension");
-  });
-
-  test("emits ParseError when the entity ref is unresolvable", () => {
-    const result = parseInline(`
-const ent = { name: "task" };
-defineFeature("f", (r) => {
-  r.applyExtension({ name: "audit", entity: ent });
-});
-`);
-    expect(result.errors[0]?.methodName).toBe("useExtension");
-  });
-
-  test("emits ParseError when called positionally", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.applyExtension("audit", "task");
-});
-`);
-    expect(result.errors[0]?.methodName).toBe("useExtension");
-  });
-});
-
-// =============================================================================
-// Round 4 extractors — mixed patterns (header data + opaque body source)
-// =============================================================================
 
 describe("extractHook", () => {
-  test("captures hookType, target and the function body", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", "task", (event, ctx) => { console.log(event); });
-});
-`);
+  const ESCAPE = { reason: "reindexes via SYSTEM", grants: ["systemIdentity"] };
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      hookType: "postSave",
-      target: "task",
-    });
-    const fnBody = (result.patterns[0] as { fnBody?: { raw: string } } | undefined)?.fnBody;
-    expect(fnBody?.raw).toContain("(event, ctx)");
-  });
-
-  test("extracts a postQuery hook", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postQuery", "task:list", async ({ rows }) => ({ rows }));
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      hookType: "postQuery",
-      target: "task:list",
-    });
-  });
-
-  test("captures the optional phase from the options object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", "task", (event, ctx) => {}, { phase: "afterCommit" });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({ kind: "hook", phase: "afterCommit" });
-  });
-
-  test("captures the optional escapeHatch from the options object (positional form)", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", "task", (event, ctx) => {}, { escapeHatch: { reason: "reindexes via SYSTEM", grants: ["systemIdentity"] } });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      escapeHatch: { reason: "reindexes via SYSTEM", grants: ["systemIdentity"] },
-    });
-  });
-
-  test("captures the optional escapeHatch from the object form", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({
+  itParses([
+    [
+      "extracts a postQuery hook",
+      feature('r.hook("postQuery", "task:list", async ({ rows }) => ({ rows }));'),
+      { kind: "hook", hookType: "postQuery", target: "task:list" },
+    ],
+    [
+      "captures the optional phase from the options object",
+      feature('r.hook("postSave", "task", (event, ctx) => {}, { phase: "afterCommit" });'),
+      { kind: "hook", phase: "afterCommit" },
+    ],
+    [
+      "captures the optional escapeHatch from the options object (positional form)",
+      feature(
+        'r.hook("postSave", "task", (event, ctx) => {}, { escapeHatch: { reason: "reindexes via SYSTEM", grants: ["systemIdentity"] } });',
+      ),
+      { kind: "hook", escapeHatch: ESCAPE },
+    ],
+    [
+      "captures the optional escapeHatch from the object form",
+      feature(`r.hook({
     type: "postSave",
     target: "task",
     handler: (event, ctx) => {},
     escapeHatch: { reason: "reindexes via SYSTEM", grants: ["systemIdentity"] },
-  });
-});
-`);
+  });`),
+      { kind: "hook", escapeHatch: ESCAPE },
+    ],
+    [
+      "object form captures type, target and handler",
+      feature('r.hook({ type: "preSave", target: "task", handler: (event, ctx) => {} });'),
+      { kind: "hook", hookType: "preSave", target: "task" },
+    ],
+    [
+      "captures a multi-entity target array",
+      feature('r.hook("postSave", ["task", "note"], () => {});'),
+      { kind: "hook", target: ["task", "note"] },
+    ],
+    [
+      "captures hookType and the allOf entity from positional form",
+      feature('r.hook("postSave", { allOf: "task" }, (event, ctx) => {});'),
+      { kind: "hook", hookType: "postSave", target: { allOf: "task" } },
+    ],
+    [
+      "captures hookType and the allOf entity from object form",
+      feature('r.hook({ type: "postDelete", target: { allOf: "task" }, handler: () => {} });'),
+      { kind: "hook", hookType: "postDelete", target: { allOf: "task" } },
+    ],
+  ]);
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      escapeHatch: { reason: "reindexes via SYSTEM", grants: ["systemIdentity"] },
-    });
-  });
-
-  test("rejects an unknown hook type", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postCommit", "task", () => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("object form captures type, target and handler", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ type: "preSave", target: "task", handler: (event, ctx) => {} });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      hookType: "preSave",
-      target: "task",
-    });
-  });
-
-  test("emits ParseError when object form has an unknown hook type", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ type: "postCommit", target: "task", handler: () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
+  test("captures hookType, target and the function body", () => {
+    const result = parseBody(
+      'r.hook("postSave", "task", (event, ctx) => { console.log(event); });',
+    );
+    expect(result.patterns[0]).toMatchObject({ kind: "hook", hookType: "postSave" });
+    expect(result.patterns[0]).toMatchObject({ target: "task" });
+    expect(prop(result.patterns[0], "fnBody")["raw"]).toContain("(event, ctx)");
   });
 
-  test("emits ParseError when object form is missing the handler property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ type: "postSave", target: "task" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when object form handler is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ type: "postSave", target: "task", handler: handlerRef });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("captures a multi-entity target array", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", ["task", "note"], () => {});
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      target: ["task", "note"],
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when object form is missing the type property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ target: "task", handler: () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when object form is missing the target property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ type: "postSave", handler: () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when the handler is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", "task", handlerRef);
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when the hook type is not a string literal", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook(TYPE, "task", () => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when the target argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when object form target is not a valid ref", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ type: "postSave", target: 123, handler: () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-
-  test("emits ParseError when the hook function argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", "task");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
-});
-
-describe("extractHook — entity-wide { allOf } target", () => {
-  test("captures hookType and the allOf entity from positional form", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", { allOf: "task" }, (event, ctx) => {});
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      hookType: "postSave",
-      target: { allOf: "task" },
-    });
-  });
-
-  test("captures hookType and the allOf entity from object form", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook({ type: "postDelete", target: { allOf: "task" }, handler: () => {} });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "hook",
-      hookType: "postDelete",
-      target: { allOf: "task" },
-    });
-  });
-
-  test("rejects a malformed allOf value (not a string/ref)", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.hook("postSave", { allOf: 123 }, () => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("hook");
-  });
+  itRejects("hook", [
+    ["unknown hook type", feature('r.hook("postCommit", "task", () => {});')],
+    [
+      "object form has an unknown hook type",
+      feature('r.hook({ type: "postCommit", target: "task", handler: () => {} });'),
+    ],
+    [
+      "object form is missing the handler property",
+      feature('r.hook({ type: "postSave", target: "task" });'),
+    ],
+    [
+      "object form handler is not an inline function",
+      feature('r.hook({ type: "postSave", target: "task", handler: handlerRef });'),
+    ],
+    ["called with no arguments", feature("r.hook();")],
+    [
+      "object form is missing the type property",
+      feature('r.hook({ target: "task", handler: () => {} });'),
+    ],
+    [
+      "object form is missing the target property",
+      feature('r.hook({ type: "postSave", handler: () => {} });'),
+    ],
+    ["the handler is not an inline function", feature('r.hook("postSave", "task", handlerRef);')],
+    ["the hook type is not a string literal", feature('r.hook(TYPE, "task", () => {});')],
+    ["the target argument is missing", feature('r.hook("postSave");')],
+    [
+      "object form target is not a valid ref",
+      feature('r.hook({ type: "postSave", target: 123, handler: () => {} });'),
+    ],
+    ["the hook function argument is missing", feature('r.hook("postSave", "task");')],
+    [
+      "a malformed allOf value (not a string/ref)",
+      feature('r.hook("postSave", { allOf: 123 }, () => {});'),
+    ],
+  ]);
 });
 
 describe("extractAuthClaims", () => {
-  test("captures the function body as a SourceLocation", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.authClaims(async (user, ctx) => ({ teamId: "t1" }));
+  itParses([
+    [
+      "captures the function body as a SourceLocation",
+      feature('r.authClaims(async (user, ctx) => ({ teamId: "t1" }));'),
+      { kind: "authClaims" },
+    ],
+  ]);
+
+  itRejects("authClaims", [
+    ["called with no arguments", feature("r.authClaims();")],
+    ["the argument is not an inline function", feature("r.authClaims(handlerRef);")],
+  ]);
 });
-`);
 
-    expect(result.patterns[0]).toMatchObject({ kind: "authClaims" });
-  });
+const SIGNED_IN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const REINDEX = {
+  reason: "bulk reindex writes via db.global()",
+  grants: ["systemIdentity"],
+};
+const OK_HANDLER = "async (event, ctx) => ({ isSuccess: true, data: {} })";
+const INLINE_WRITE = `z.object({ title: z.string() }), async (event, ctx) => {
+    return { isSuccess: true, data: {} };
+  }`;
 
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.authClaims();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("authClaims");
-  });
-
-  test("emits ParseError when the argument is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.authClaims(handlerRef);
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("authClaims");
-  });
-});
+function approve(extra: string): string {
+  return feature(`r.writeHandler({
+    name: "task:approve",
+    schema: z.object({ id: z.string() }),
+    handler: ${OK_HANDLER},
+    ${extra}
+  });`);
+}
 
 describe("extractWriteHandler", () => {
-  test("inline form: name, schema, handler, options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler("task:create", z.object({ title: z.string() }), async (event, ctx) => {
-    return { isSuccess: true, data: {} };
-  }, { access: { roles: ["admin"] } });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: "task:create",
-      access: { roles: ["admin"] },
-    });
-  });
-
-  test("object form: defineWriteHandler shape", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "task:approve",
-    schema: z.object({ id: z.string() }),
-    handler: async (event, ctx) => ({ isSuccess: true, data: {} }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: "task:approve",
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-  });
-
-  test("object form: description + agent hints are extracted", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "task:approve",
-    schema: z.object({ id: z.string() }),
-    handler: async (event, ctx) => ({ isSuccess: true, data: {} }),
-    description: "Approves a pending task.",
-    agent: { expose: true, risk: "high" },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: "task:approve",
-      description: "Approves a pending task.",
-      agent: { expose: true, risk: "high" },
-    });
-  });
-
-  test("object form: an unknown agent.risk value is dropped, not passed through", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "task:approve",
-    schema: z.object({ id: z.string() }),
-    handler: async (event, ctx) => ({ isSuccess: true, data: {} }),
-    agent: { expose: true, risk: "bogus" },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      agent: { expose: true },
-    });
-    expect((result.patterns[0] as { agent?: { risk?: unknown } }).agent?.risk).toBeUndefined();
-  });
-
-  test("4-argument form: description + agent hints are read from the options object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler("task:create", z.object({ title: z.string() }), async (event, ctx) => {
-    return { isSuccess: true, data: {} };
-  }, { description: "Creates a task.", agent: { risk: "mid" } });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: "task:create",
-      description: "Creates a task.",
-      agent: { risk: "mid" },
-    });
-  });
-
-  test("resolves a same-file identifier arg to its object-literal form", () => {
-    const result = parseInline(`
-const h = {
+  itParses([
+    [
+      "inline form: name, schema, handler, options",
+      feature(`r.writeHandler("task:create", ${INLINE_WRITE}, { access: { roles: ["admin"] } });`),
+      { kind: "writeHandler", handlerName: "task:create", access: { roles: ["admin"] } },
+    ],
+    [
+      "object form: defineWriteHandler shape",
+      approve(
+        'access: { openToAll: { reason: "test handler callable by any signed-in test user" } },',
+      ),
+      { kind: "writeHandler", handlerName: "task:approve", access: SIGNED_IN },
+    ],
+    [
+      "object form: description + agent hints are extracted",
+      approve(
+        'description: "Approves a pending task.",\n    agent: { expose: true, risk: "high" },',
+      ),
+      {
+        kind: "writeHandler",
+        handlerName: "task:approve",
+        description: "Approves a pending task.",
+        agent: { expose: true, risk: "high" },
+      },
+    ],
+    [
+      "4-argument form: description + agent hints are read from the options object",
+      feature(
+        `r.writeHandler("task:create", ${INLINE_WRITE}, { description: "Creates a task.", agent: { risk: "mid" } });`,
+      ),
+      {
+        kind: "writeHandler",
+        handlerName: "task:create",
+        description: "Creates a task.",
+        agent: { risk: "mid" },
+      },
+    ],
+    [
+      "resolves a same-file identifier arg to its object-literal form",
+      feature(
+        "r.writeHandler(h);",
+        `const h = {
   name: "task:archive",
   schema: z.object({ id: z.string() }),
-  handler: async (event, ctx) => ({ isSuccess: true, data: {} }),
-};
-defineFeature("f", (r) => {
-  r.writeHandler(h);
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: "task:archive",
-    });
-    expect(result.errors).toEqual([]);
-  });
-
-  test("keeps an unresolvable ref (import, factory call) as an opaque pattern instead of failing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler(eventCreateHandler);
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: undefined,
-      source: { raw: "r.writeHandler(eventCreateHandler)" },
-    });
-    expect(result.errors).toEqual([]);
-  });
-
-  test("object form: escapeHatch is extracted", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler({
+  handler: ${OK_HANDLER},
+};`,
+      ),
+      { kind: "writeHandler", handlerName: "task:archive" },
+    ],
+    [
+      "keeps an unresolvable ref (import, factory call) as an opaque pattern",
+      feature("r.writeHandler(eventCreateHandler);"),
+      {
+        kind: "writeHandler",
+        handlerName: undefined,
+        source: { raw: "r.writeHandler(eventCreateHandler)" },
+      },
+    ],
+    [
+      "object form: escapeHatch is extracted",
+      feature(`r.writeHandler({
     name: "task:reindex",
     schema: z.object({}),
-    handler: async (event, ctx) => ({ isSuccess: true, data: {} }),
+    handler: ${OK_HANDLER},
     access: { roles: ["Admin"] },
     escapeHatch: { reason: "bulk reindex writes via db.global()", grants: ["systemIdentity"] },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: "task:reindex",
-      escapeHatch: { reason: "bulk reindex writes via db.global()", grants: ["systemIdentity"] },
-    });
-  });
-
-  test("4-argument form: escapeHatch is read from the options object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.writeHandler("task:reindex", z.object({}), async (event, ctx) => {
+  });`),
+      { kind: "writeHandler", handlerName: "task:reindex", escapeHatch: REINDEX },
+    ],
+    [
+      "4-argument form: escapeHatch is read from the options object",
+      feature(`r.writeHandler("task:reindex", z.object({}), async (event, ctx) => {
     return { isSuccess: true, data: {} };
-  }, { access: { roles: ["Admin"] }, escapeHatch: { reason: "bulk reindex writes via db.global()", grants: ["systemIdentity"] } });
-});
-`);
+  }, { access: { roles: ["Admin"] }, escapeHatch: { reason: "bulk reindex writes via db.global()", grants: ["systemIdentity"] } });`),
+      { kind: "writeHandler", handlerName: "task:reindex", escapeHatch: REINDEX },
+    ],
+  ]);
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "writeHandler",
-      handlerName: "task:reindex",
-      escapeHatch: { reason: "bulk reindex writes via db.global()", grants: ["systemIdentity"] },
-    });
+  test("object form: an unknown agent.risk value is dropped, not passed through", () => {
+    const result = parseSource(approve('agent: { expose: true, risk: "bogus" },'));
+    expect(result.patterns[0]).toMatchObject({ kind: "writeHandler", agent: { expose: true } });
+    expect(prop(result.patterns[0], "agent")["risk"]).toBeUndefined();
   });
 });
 
 describe("extractQueryHandler", () => {
-  test("inline form returns kind=queryHandler", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.queryHandler("task:list", z.object({}), async (q, ctx) => []);
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "queryHandler",
-      handlerName: "task:list",
-    });
-  });
-
-  test("object form: description + agent hints are extracted", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.queryHandler({
+  itParses([
+    [
+      "inline form returns kind=queryHandler",
+      feature('r.queryHandler("task:list", z.object({}), async (q, ctx) => []);'),
+      { kind: "queryHandler", handlerName: "task:list" },
+    ],
+    [
+      "object form: description + agent hints are extracted",
+      feature(`r.queryHandler({
     name: "task:list",
     schema: z.object({}),
     handler: async (q, ctx) => [],
     description: "Lists tasks.",
     agent: { risk: "low" },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "queryHandler",
-      handlerName: "task:list",
-      description: "Lists tasks.",
-      agent: { risk: "low" },
-    });
-  });
-
-  test("object form: escapeHatch is extracted (query handlers may switch to SYSTEM via ctx.queryAs)", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.queryHandler({
+  });`),
+      {
+        kind: "queryHandler",
+        handlerName: "task:list",
+        description: "Lists tasks.",
+        agent: { risk: "low" },
+      },
+    ],
+    [
+      "object form: escapeHatch is extracted (query handlers may switch to SYSTEM via ctx.queryAs)",
+      feature(`r.queryHandler({
     name: "task:audit-list",
     schema: z.object({}),
     handler: async (q, ctx) => [],
     access: { roles: ["Admin"] },
     escapeHatch: { reason: "reads across tenants via ctx.queryAs(SYSTEM, ...)", grants: ["systemIdentity"] },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "queryHandler",
-      handlerName: "task:audit-list",
-      escapeHatch: {
-        reason: "reads across tenants via ctx.queryAs(SYSTEM, ...)",
-        grants: ["systemIdentity"],
+  });`),
+      {
+        kind: "queryHandler",
+        handlerName: "task:audit-list",
+        escapeHatch: {
+          reason: "reads across tenants via ctx.queryAs(SYSTEM, ...)",
+          grants: ["systemIdentity"],
+        },
       },
-    });
-  });
+    ],
+  ]);
 });
 
 describe("extractStreamHandler", () => {
-  test("inline form: name, schema, handler, options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.streamHandler("chat:complete", z.object({ prompt: z.string() }), async function* (input, ctx) {
-    yield "token";
-  }, { access: { roles: ["User"] } });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "streamHandler",
-      handlerName: "chat:complete",
-      access: { roles: ["User"] },
-    });
-  });
-
-  test("object form: name, schema, handler", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.streamHandler({
+  function chat(extra: string): string {
+    return feature(`r.streamHandler({
     name: "chat:complete",
     schema: z.object({ prompt: z.string() }),
     handler: async function* (input, ctx) { yield "token"; },
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-});
-`);
+    ${extra}
+  });`);
+  }
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "streamHandler",
-      handlerName: "chat:complete",
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-  });
-
-  test("keeps an unresolvable ref as an opaque pattern instead of failing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.streamHandler(chatCompleteHandler);
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "streamHandler",
-      handlerName: undefined,
-      source: { raw: "r.streamHandler(chatCompleteHandler)" },
-    });
-    expect(result.errors).toEqual([]);
-  });
+  itParses([
+    [
+      "inline form: name, schema, handler, options",
+      feature(`r.streamHandler("chat:complete", z.object({ prompt: z.string() }), async function* (input, ctx) {
+    yield "token";
+  }, { access: { roles: ["User"] } });`),
+      { kind: "streamHandler", handlerName: "chat:complete", access: { roles: ["User"] } },
+    ],
+    [
+      "object form: name, schema, handler",
+      chat(
+        'access: { openToAll: { reason: "test handler callable by any signed-in test user" } },',
+      ),
+      { kind: "streamHandler", handlerName: "chat:complete", access: SIGNED_IN },
+    ],
+    [
+      "keeps an unresolvable ref as an opaque pattern",
+      feature("r.streamHandler(chatCompleteHandler);"),
+      {
+        kind: "streamHandler",
+        handlerName: undefined,
+        source: { raw: "r.streamHandler(chatCompleteHandler)" },
+      },
+    ],
+    [
+      "escapeHatch is kept on StreamHandlerPattern (StreamHandlerDef carries it)",
+      chat('escapeHatch: { reason: "Kept for streamHandler.", grants: ["systemIdentity"] },'),
+      { escapeHatch: { reason: "Kept for streamHandler.", grants: ["systemIdentity"] } },
+    ],
+  ]);
 
   test("description/agent are NOT part of StreamHandlerPattern's runtime shape", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.streamHandler({
-    name: "chat:complete",
-    schema: z.object({ prompt: z.string() }),
-    handler: async function* (input, ctx) { yield "token"; },
-    description: "Should be ignored for streamHandler.",
-    agent: { risk: "high" },
-  });
-});
-`);
-
+    const result = parseSource(
+      chat('description: "Should be ignored for streamHandler.",\n    agent: { risk: "high" },'),
+    );
     expect(result.patterns[0]).not.toHaveProperty("description");
     expect(result.patterns[0]).not.toHaveProperty("agent");
-  });
-
-  test("escapeHatch is kept on StreamHandlerPattern (StreamHandlerDef carries it)", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.streamHandler({
-    name: "chat:complete",
-    schema: z.object({ prompt: z.string() }),
-    handler: async function* (input, ctx) { yield "token"; },
-    escapeHatch: { reason: "Kept for streamHandler.", grants: ["systemIdentity"] },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      escapeHatch: { reason: "Kept for streamHandler.", grants: ["systemIdentity"] },
-    });
   });
 });
 
 describe("extractJob", () => {
-  test("captures jobName, options and handler body", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job("daily-cleanup", { trigger: { cron: "0 3 * * *" } }, async (ctx) => {});
-});
-`);
+  const CRON = '{ trigger: { cron: "0 3 * * *" } }';
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "job",
-      jobName: "daily-cleanup",
-    });
-  });
-
-  test("captures the maintenance trigger as a literal option", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job("sweep", { trigger: { maintenance: true } }, async (ctx) => {});
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({
-      kind: "job",
-      jobName: "sweep",
-      options: { trigger: { maintenance: true } },
-    });
-  });
-
-  test("object form captures name, handler and extra options", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job({
+  itParses([
+    [
+      "captures jobName, options and handler body",
+      feature(`r.job("daily-cleanup", ${CRON}, async (ctx) => {});`),
+      { kind: "job", jobName: "daily-cleanup" },
+    ],
+    [
+      "captures the maintenance trigger as a literal option",
+      feature('r.job("sweep", { trigger: { maintenance: true } }, async (ctx) => {});'),
+      { kind: "job", jobName: "sweep", options: { trigger: { maintenance: true } } },
+    ],
+    [
+      "object form captures name, handler and extra options",
+      feature(`r.job({
     name: "daily-cleanup",
     trigger: { cron: "0 3 * * *" },
     handler: async (ctx) => {},
-  });
-});
-`);
+  });`),
+      { kind: "job", jobName: "daily-cleanup", options: { trigger: { cron: "0 3 * * *" } } },
+    ],
+  ]);
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "job",
-      jobName: "daily-cleanup",
-      options: { trigger: { cron: "0 3 * * *" } },
-    });
-  });
-
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when object form is missing the name property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job({ handler: async () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when object form is missing the handler property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job({ name: "daily-cleanup", trigger: { cron: "0 3 * * *" } });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when object form option value is not readable", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job({ name: "daily-cleanup", handler: async () => {}, onComplete: () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when object form handler is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job({ name: "daily-cleanup", handler: handlerRef });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when the job name is not a string literal", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job(NAME, {}, async () => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when the options argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job("daily-cleanup");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when the handler argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job("daily-cleanup", { trigger: { cron: "0 3 * * *" } });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when options is not a plain object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job("daily-cleanup", () => {}, async () => {});
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
-
-  test("emits ParseError when the positional handler is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.job("daily-cleanup", { trigger: { cron: "0 3 * * *" } }, handlerRef);
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("job");
-  });
+  itRejects("job", [
+    ["called with no arguments", feature("r.job();")],
+    ["object form is missing the name property", feature("r.job({ handler: async () => {} });")],
+    [
+      "object form is missing the handler property",
+      feature('r.job({ name: "daily-cleanup", trigger: { cron: "0 3 * * *" } });'),
+    ],
+    [
+      "object form option value is not readable",
+      feature('r.job({ name: "daily-cleanup", handler: async () => {}, onComplete: () => {} });'),
+    ],
+    [
+      "object form handler is not an inline function",
+      feature('r.job({ name: "daily-cleanup", handler: handlerRef });'),
+    ],
+    ["the job name is not a string literal", feature("r.job(NAME, {}, async () => {});")],
+    ["the options argument is missing", feature('r.job("daily-cleanup");')],
+    ["the handler argument is missing", feature(`r.job("daily-cleanup", ${CRON});`)],
+    ["options is not a plain object", feature('r.job("daily-cleanup", () => {}, async () => {});')],
+    [
+      "the positional handler is not an inline function",
+      feature(`r.job("daily-cleanup", ${CRON}, handlerRef);`),
+    ],
+  ]);
 });
 
 describe("extractHttpRoute", () => {
-  test("captures method, path, anonymous, handler", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute({
-    method: "GET",
-    path: "/feed.xml",
-    anonymous: true,
-    handler: async (c) => new Response("ok"),
-  });
+  function route(props: string, preamble = ""): string {
+    return feature(`r.httpRoute({ ${props} });`, preamble);
+  }
+  const GET_FEED = 'method: "GET", path: "/feed.xml"';
+  const HANDLER = "handler: async () => {}";
+
+  itParses([
+    [
+      "captures method, path, anonymous, handler",
+      route(`${GET_FEED}, anonymous: true, handler: async (c) => new Response("ok")`),
+      { kind: "httpRoute", method: "GET", path: "/feed.xml", anonymous: true },
+    ],
+    [
+      "a legacy httpRoute without anonymous still parses as anonymous: false",
+      route(`${GET_FEED}, ${HANDLER}`),
+      { kind: "httpRoute", anonymous: false },
+    ],
+  ]);
+
+  itRejectsBecause("httpRoute", [
+    [
+      "anonymous is a non-literal expression (no silent rewrite to false)",
+      route(`${GET_FEED}, anonymous: isPublic, ${HANDLER}`, "const isPublic = true;"),
+      "anonymous must be a boolean literal",
+    ],
+  ]);
+
+  itRejects("httpRoute", [
+    ["the argument is not an inline object", feature('r.httpRoute("GET", "/feed.xml");')],
+    ["method is missing", route(`path: "/feed.xml", ${HANDLER}`)],
+    ["method is not a valid HTTP verb", route(`method: "FETCH", path: "/feed.xml", ${HANDLER}`)],
+    ["path is missing", route(`method: "GET", ${HANDLER}`)],
+    ["handler is missing", route(GET_FEED)],
+    ["handler is not an inline function", route(`${GET_FEED}, handler: handlerRef`)],
+  ]);
 });
-`);
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "httpRoute",
-      method: "GET",
-      path: "/feed.xml",
-      anonymous: true,
-    });
-  });
-
-  test("emits ParseError when anonymous is a non-literal expression (no silent rewrite to false)", () => {
-    const result = parseInline(`
-const isPublic = true;
-defineFeature("f", (r) => {
-  r.httpRoute({ method: "GET", path: "/feed.xml", anonymous: isPublic, handler: async () => {} });
-});
-`);
-
-    expect(result.patterns).toEqual([]);
-    expect(result.errors[0]?.methodName).toBe("httpRoute");
-    expect(result.errors[0]?.reason).toMatch(/anonymous must be a boolean literal/);
-  });
-
-  test("a legacy httpRoute without anonymous still parses as anonymous: false", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute({ method: "GET", path: "/feed.xml", handler: async () => {} });
-});
-`);
-
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({ kind: "httpRoute", anonymous: false });
-  });
-
-  test("emits ParseError when the argument is not an inline object", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute("GET", "/feed.xml");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("httpRoute");
-  });
-
-  test("emits ParseError when method is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute({ path: "/feed.xml", handler: async () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("httpRoute");
-  });
-
-  test("emits ParseError when method is not a valid HTTP verb", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute({ method: "FETCH", path: "/feed.xml", handler: async () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("httpRoute");
-  });
-
-  test("emits ParseError when path is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute({ method: "GET", handler: async () => {} });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("httpRoute");
-  });
-
-  test("emits ParseError when handler is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute({ method: "GET", path: "/feed.xml" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("httpRoute");
-  });
-
-  test("emits ParseError when handler is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.httpRoute({ method: "GET", path: "/feed.xml", handler: handlerRef });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("httpRoute");
-  });
-});
+const EVENT = '"incidentOpened", z.object({ id: z.string() })';
 
 describe("extractDefineEvent", () => {
-  test("captures eventName + version", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent("incidentOpened", z.object({ id: z.string() }), { piiFields: "none", version: 2 });
-});
-`);
+  const OPENED_V2 = {
+    kind: "defineEvent",
+    eventName: "incidentOpened",
+    version: 2,
+  };
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "defineEvent",
-      eventName: "incidentOpened",
-      version: 2,
-    });
-  });
-
-  test("accepts a shorthand piiFields stance", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  const piiFields = "none" as const;
-  r.defineEvent("incidentOpened", z.object({ id: z.string() }), { piiFields });
-});
-`);
-    expect(result.errors).toEqual([]);
-    expect(result.patterns[0]).toMatchObject({ kind: "defineEvent", eventName: "incidentOpened" });
-  });
-
-  test("a non-literal options argument gets its own error", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  const opts = { piiFields: "none" as const };
-  r.defineEvent("incidentOpened", z.object({ id: z.string() }), opts);
-});
-`);
-    expect(result.errors[0]?.reason).toContain("options must be an object literal");
-  });
-
-  test("object form captures name, schema, version and migrations", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent({
+  function eventObject(migrations: string): string {
+    return feature(`r.defineEvent({
     name: "incidentOpened",
     schema: z.object({ id: z.string() }),
     piiFields: "none",
     version: 2,
-    migrations: { "1": (payload) => payload },
-  });
-});
-`);
+    migrations: ${migrations},
+  });`);
+  }
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "defineEvent",
-      eventName: "incidentOpened",
-      version: 2,
-      migrations: { "1": expect.anything() },
-    });
-  });
+  itParses([
+    [
+      "captures eventName + version",
+      feature(`r.defineEvent(${EVENT}, { piiFields: "none", version: 2 });`),
+      OPENED_V2,
+    ],
+    [
+      "accepts a shorthand piiFields stance",
+      feature(`const piiFields = "none" as const;\n  r.defineEvent(${EVENT}, { piiFields });`),
+      { kind: "defineEvent", eventName: "incidentOpened" },
+    ],
+  ]);
 
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("defineEvent");
-  });
-
-  test("emits ParseError when object form is missing the name property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent({ schema: z.object({ id: z.string() }) });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("defineEvent");
-  });
-
-  test("emits ParseError when object form is missing the schema property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent({ name: "incidentOpened" });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("defineEvent");
-  });
-
-  test("emits ParseError when object form is missing the piiFields property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent({ name: "incidentOpened", schema: z.object({ id: z.string() }) });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("defineEvent");
-    expect(result.errors[0]?.reason).toContain("piiFields");
-  });
-
-  test("emits ParseError when the event name is not a string literal", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent(EVENT, z.object({ id: z.string() }));
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("defineEvent");
-  });
-
-  test("emits ParseError when the schema argument is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent("incidentOpened");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("defineEvent");
-  });
-
-  test("emits ParseError when the positional form is missing the piiFields option", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent("incidentOpened", z.object({ id: z.string() }), { version: 2 });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("defineEvent");
-    expect(result.errors[0]?.reason).toContain("piiFields");
-  });
-});
-
-describe("extractDefineEvent — migrations (formerly extractEventMigration)", () => {
-  test("positional-form migrations array captures the fromVersion→transform step", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent("incidentOpened", z.object({ id: z.string() }), {
+  // expect.anything() is rebuilt per case: Bun's toMatchObject writes into the matched object.
+  const MIGRATED: ReadonlyArray<[string, string]> = [
+    [
+      "object form captures name, schema, version and migrations",
+      eventObject('{ "1": (payload) => payload }'),
+    ],
+    [
+      "positional-form migrations array captures the fromVersion→transform step",
+      feature(`r.defineEvent(${EVENT}, {
     piiFields: "none",
     version: 2,
     migrations: [
       { fromVersion: 1, toVersion: 2, transform: (payload) => ({ ...payload, severity: "low" }) },
     ],
-  });
-});
-`);
+  });`),
+    ],
+    [
+      "object-form migrations map captures the fromVersion→transform step",
+      eventObject('{\n      "1": (payload) => ({ ...payload, severity: "low" }),\n    }'),
+    ],
+  ];
 
+  test.each(MIGRATED)("%s", (_title, source) => {
+    const result = parseSource(source);
+    expect(result.errors).toEqual([]);
     expect(result.patterns[0]).toMatchObject({
-      kind: "defineEvent",
-      eventName: "incidentOpened",
-      version: 2,
-      migrations: { "1": expect.anything() },
-    });
-  });
-
-  test("object-form migrations map captures the fromVersion→transform step", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent({
-    name: "incidentOpened",
-    schema: z.object({ id: z.string() }),
-    piiFields: "none",
-    version: 2,
-    migrations: {
-      "1": (payload) => ({ ...payload, severity: "low" }),
-    },
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "defineEvent",
-      eventName: "incidentOpened",
-      version: 2,
+      ...OPENED_V2,
       migrations: { "1": expect.anything() },
     });
   });
 
   test("skips malformed migration array entries instead of failing the whole extract", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.defineEvent("incidentOpened", z.object({ id: z.string() }), {
+    const result = parseBody(`r.defineEvent(${EVENT}, {
     piiFields: "none",
     migrations: [
       "skip-me",
       { fromVersion: "bad", transform: (payload) => payload },
       { fromVersion: 1, transform: (payload) => ({ ...payload, ok: true }) },
     ],
-  });
-});
-`);
-
+  });`);
     expect(result.errors).toEqual([]);
     expect(result.patterns[0]).toMatchObject({
       kind: "defineEvent",
       migrations: { "1": expect.anything() },
     });
   });
+
+  itRejectsBecause("defineEvent", [
+    [
+      "a non-literal options argument gets its own error",
+      feature(`const opts = { piiFields: "none" as const };\n  r.defineEvent(${EVENT}, opts);`),
+      "options must be an object literal",
+    ],
+    [
+      "object form is missing the piiFields property",
+      feature(`r.defineEvent({ name: "incidentOpened", schema: z.object({ id: z.string() }) });`),
+      "piiFields",
+    ],
+    [
+      "positional form is missing the piiFields option",
+      feature(`r.defineEvent(${EVENT}, { version: 2 });`),
+      "piiFields",
+    ],
+  ]);
+
+  itRejects("defineEvent", [
+    ["called with no arguments", feature("r.defineEvent();")],
+    [
+      "object form is missing the name property",
+      feature("r.defineEvent({ schema: z.object({ id: z.string() }) });"),
+    ],
+    [
+      "object form is missing the schema property",
+      feature('r.defineEvent({ name: "incidentOpened" });'),
+    ],
+    ["the event name is not a string literal", feature("r.defineEvent(EVENT, z.object({}));")],
+    ["the schema argument is missing", feature('r.defineEvent("incidentOpened");')],
+  ]);
 });
 
 describe("extractNotification", () => {
-  test("captures trigger + recipient + data bodies", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification("incidentOpened", {
-    trigger: { on: "incident:create" },
-    recipient: (event) => ({ tenant: event.tenantId }),
-    data: (event) => ({ id: event.id }),
-  });
-});
-`);
+  const BODIES = "recipient: () => ({}), data: () => ({})";
+  const CREATE = 'trigger: { on: "incident:create" }';
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "notification",
-      notificationName: "incidentOpened",
-      trigger: { on: "incident:create" },
-    });
-  });
+  function notify(definition: string): string {
+    return feature(`r.notification("incidentOpened", { ${definition} });`);
+  }
 
-  test("object form captures name + trigger/recipient/data", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification({
+  itParses([
+    [
+      "captures trigger + recipient + data bodies",
+      notify(
+        `${CREATE}, recipient: (event) => ({ tenant: event.tenantId }), data: (event) => ({})`,
+      ),
+      {
+        kind: "notification",
+        notificationName: "incidentOpened",
+        trigger: { on: "incident:create" },
+      },
+    ],
+    [
+      "object form captures name + trigger/recipient/data",
+      feature(`r.notification({
     name: "incidentOpened",
     trigger: { on: "incident:create" },
     recipient: (event) => ({ tenant: event.tenantId }),
     data: (event) => ({ id: event.id }),
-  });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "notification",
-      notificationName: "incidentOpened",
-    });
-  });
+  });`),
+      { kind: "notification", notificationName: "incidentOpened" },
+    ],
+  ]);
 
   test("captures optional template bodies", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification("incidentOpened", {
-    trigger: { on: "incident:create" },
-    recipient: (event) => ({}),
-    data: (event) => ({}),
-    templates: {
-      email: (payload) => payload.subject,
-      inApp: (payload) => payload.title,
-    },
-  });
-});
-`);
-
-    const templates = (result.patterns[0] as { templates?: Record<string, unknown> } | undefined)
-      ?.templates;
-    expect(Object.keys(templates ?? {})).toEqual(["email", "inApp"]);
+    const templates =
+      "templates: { email: (payload) => payload.subject, inApp: (payload) => payload.title }";
+    const result = parseSource(notify(`${CREATE}, ${BODIES}, ${templates}`));
+    expect(Object.keys(prop(result.patterns[0], "templates"))).toEqual(["email", "inApp"]);
   });
 
-  test("emits ParseError when called with no arguments", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification();
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
-
-  test("emits ParseError when object form is missing the name property", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification({ trigger: { on: "x" }, recipient: () => ({}), data: () => ({}) });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
-
-  test("emits ParseError when the notification name is not a string literal", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification(NAME, { trigger: { on: "x" }, recipient: () => ({}), data: () => ({}) });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
-
-  test("emits ParseError when the definition object is missing", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification("incidentOpened");
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
-
-  test("emits ParseError when recipient/data are declared without a trigger", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification("incidentOpened", { recipient: () => ({}), data: () => ({}) });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
-
-  test("emits ParseError when trigger.on is not a string/ref", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification("incidentOpened", {
-    trigger: { on: 123 },
-    recipient: () => ({}),
-    data: () => ({}),
-  });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
-
-  test("emits ParseError when recipient is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification("incidentOpened", {
-    trigger: { on: "incident:create" },
-    recipient: recipientRef,
-    data: () => ({}),
-  });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
-
-  test("emits ParseError when data is not an inline function", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.notification("incidentOpened", {
-    trigger: { on: "incident:create" },
-    recipient: () => ({}),
-    data: dataRef,
-  });
-});
-`);
-
-    expect(result.errors[0]?.methodName).toBe("notification");
-  });
+  itRejects("notification", [
+    ["called with no arguments", feature("r.notification();")],
+    [
+      "object form is missing the name property",
+      feature(`r.notification({ trigger: { on: "x" }, ${BODIES} });`),
+    ],
+    [
+      "the notification name is not a string literal",
+      feature(`r.notification(NAME, { trigger: { on: "x" }, ${BODIES} });`),
+    ],
+    ["the definition object is missing", feature('r.notification("incidentOpened");')],
+    ["recipient/data are declared without a trigger", notify(BODIES)],
+    ["trigger.on is not a string/ref", notify(`trigger: { on: 123 }, ${BODIES}`)],
+    [
+      "recipient is not an inline function",
+      notify(`${CREATE}, recipient: recipientRef, data: () => ({})`),
+    ],
+    ["data is not an inline function", notify(`${CREATE}, recipient: () => ({}), data: dataRef`)],
+  ]);
 });
 
 describe("extractProjection", () => {
   test("captures name, sourceEntity, applyBodies map", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.projection({
+    const result = parseBody(`r.projection({
     name: "task-counter",
     source: "task",
     table: taskCounter,
@@ -2501,37 +1209,29 @@ defineFeature("f", (r) => {
       "task.created": async (event, tx) => {},
       "task.updated": async (event, tx) => {},
     },
-  });
-});
-`);
-
+  });`);
     expect(result.patterns[0]).toMatchObject({
       kind: "projection",
       name: "task-counter",
       sourceEntity: "task",
     });
-    const applyBodies = (
-      result.patterns[0] as { applyBodies?: Record<string, unknown> } | undefined
-    )?.applyBodies;
-    expect(Object.keys(applyBodies ?? {})).toEqual(["task.created", "task.updated"]);
+    expect(Object.keys(prop(result.patterns[0], "applyBodies"))).toEqual([
+      "task.created",
+      "task.updated",
+    ]);
   });
 });
 
 describe("extractMultiStreamProjection", () => {
   test("captures name + applyBodies + delivery", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.multiStreamProjection({
+    const result = parseBody(`r.multiStreamProjection({
     name: "audit-log",
     apply: {
       "task.created": async (event, tx, ctx) => {},
     },
     delivery: "shared",
     irreversibleWithoutEntryHandler: "rebuildable-derived-data",
-  });
-});
-`);
-
+  });`);
     expect(result.errors).toEqual([]);
     expect(result.patterns[0]).toMatchObject({
       kind: "multiStreamProjection",
@@ -2539,37 +1239,32 @@ defineFeature("f", (r) => {
       delivery: "shared",
       irreversibleWithoutEntryHandler: "rebuildable-derived-data",
     });
-    const rendered = renderFeatureFile(result);
-    expect(rendered).toContain('  irreversibleWithoutEntryHandler: "rebuildable-derived-data",');
+    expect(renderFeatureFile(result)).toContain(
+      '  irreversibleWithoutEntryHandler: "rebuildable-derived-data",',
+    );
   });
 
-  test.each([
-    ["unknown case", `"not-a-case"`],
-    ["constant reference", "CASE"],
-  ])("irreversibleWithoutEntryHandler with %s is an error, not dropped", (_label, value) => {
-    const result = parseInline(`
-const CASE = "rebuildable-derived-data";
-defineFeature("f", (r) => {
-  r.multiStreamProjection({
+  function irreversible(value: string): string {
+    return feature(
+      `r.multiStreamProjection({
     name: "audit-log",
     apply: { "task.created": async (event, tx, ctx) => {} },
     irreversibleWithoutEntryHandler: ${value},
-  });
-});
-`);
+  });`,
+      'const CASE = "rebuildable-derived-data";',
+    );
+  }
+  const MUST_BE = "irreversibleWithoutEntryHandler must be one of";
 
-    expect(result.patterns).toEqual([]);
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]?.methodName).toBe("multiStreamProjection");
-    expect(result.errors[0]?.reason).toContain("irreversibleWithoutEntryHandler must be one of");
-  });
+  itRejectsBecause("multiStreamProjection", [
+    ["irreversibleWithoutEntryHandler with unknown case", irreversible(`"not-a-case"`), MUST_BE],
+    ["irreversibleWithoutEntryHandler with constant reference", irreversible("CASE"), MUST_BE],
+  ]);
 });
 
-describe("extractScreen", () => {
+describe("extractScreen / extractExtendsRegistrar", () => {
   test("captures static layout and reports closure props as opaque", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.screen({
+    const result = parseBody(`r.screen({
     id: "task-list",
     type: "entityList",
     entity: "task",
@@ -2582,47 +1277,24 @@ defineFeature("f", (r) => {
         visible: (row) => row.status !== "done",
       },
     ],
+  });`);
+    expect(result.patterns[0]).toMatchObject({ kind: "screen" });
+    expect(Object.keys(prop(result.patterns[0], "opaqueProps"))).toContain("rowActions.0.visible");
   });
-});
-`);
 
-    expect(result.patterns[0]).toMatchObject({
-      kind: "screen",
-    });
-    const opaque = (result.patterns[0] as { opaqueProps?: Record<string, unknown> } | undefined)
-      ?.opaqueProps;
-    expect(Object.keys(opaque ?? {})).toContain("rowActions.0.visible");
-  });
+  itParses([
+    [
+      "captures extension name + opaque def body",
+      feature('r.extendsRegistrar("audit", { hooks: { postSave: () => {} } });'),
+      { kind: "extendsRegistrar", extensionName: "audit" },
+    ],
+  ]);
 });
 
-// =============================================================================
-// Round 5 extractors — opaque patterns
-// =============================================================================
-
-describe("extractExtendsRegistrar", () => {
-  test("captures extension name + opaque def body", () => {
-    const result = parseInline(`
-defineFeature("f", (r) => {
-  r.extendsRegistrar("audit", { hooks: { postSave: () => {} } });
-});
-`);
-
-    expect(result.patterns[0]).toMatchObject({
-      kind: "extendsRegistrar",
-      extensionName: "audit",
-    });
-  });
-});
-
-// =============================================================================
-// Regression — show-pony-shaped feature
-// =============================================================================
-// Mirrors the real-world idioms from show-pony/src/features/show-pony/feature.ts
-// that motivated this regression — inline here (not the live external repo path) so this
-// test doesn't depend on the show-pony checkout being present in this repo's CI.
-
+// Mirrors the real-world idioms from show-pony/src/features/show-pony/feature.ts, inline so
+// the test doesn't depend on the show-pony checkout being present in this repo's CI.
 describe("show-pony-shaped feature", () => {
-  const result = parseInline(`
+  const result = parseSource(`
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { eventCreateHandler } from "./handlers/event-create.write";
 import { createInviteBrandingQuery } from "./handlers/invite-branding.query";
@@ -2662,12 +1334,9 @@ defineFeature("showpony", (r) => {
     expect(result.errors).toEqual([]);
   });
 
-  test("an imported registrar-wrapper stays invisible when its file can't be resolved (in-memory project)", () => {
-    // parseInline uses an in-memory ts-morph Project — "./register/screens"
-    // isn't a real file, so resolveModuleFile() returns undefined and the
-    // wrapper is skipped like any other unresolvable call. Real cross-file
-    // resolution against on-disk files is covered by the parseFeatureFile
-    // fixture tests below.
+  test("an imported registrar-wrapper stays invisible when its file can't be resolved", () => {
+    // In-memory project: "./register/screens" isn't a real file, so the wrapper is skipped like
+    // any other unresolvable call. On-disk resolution is covered by the fixture tests below.
     expect(result.patterns.some((p) => p.kind === "screen" || p.kind === "nav")).toBe(false);
   });
 });
@@ -2703,14 +1372,10 @@ describe("r.entity(importedEntity) reads the entity name from the imported file"
   });
 });
 
-// Registrar-call name args authored as an imported constant
-// (`r.applyExtension({ name: EXT_TENANT_DATA, ... })`) instead of a string literal.
-// This is the dominant real-world style across the framework's own
-// bundled-features (see extension-names.ts), and previously ParseErrored
-// on every such call.
+// `r.applyExtension({ name: EXT_TENANT_DATA, ... })` is the dominant style across the
+// framework's own bundled-features and previously ParseErrored on every such call.
 describe("cross-file imported-constant name resolution against a real filesystem Project", () => {
-  const fixture = resolve(__dirname, "fixtures/cross-file-name-const/feature.ts");
-  const result = parseFeatureFile(fixture);
+  const result = parseFeatureFile(resolve(__dirname, "fixtures/cross-file-name-const/feature.ts"));
 
   test("resolves the identifier to the imported const's string value", () => {
     expect(result.errors).toEqual([]);
@@ -2720,7 +1385,7 @@ describe("cross-file imported-constant name resolution against a real filesystem
 
 describe("cross-file pattern order does not depend on the checkout location", () => {
   function kindsFor(root: string): string[] {
-    const project = createProject();
+    const project = memoryProject();
     project.createSourceFile(
       `${root}/lib/wrap.ts`,
       'export function registerFooScreens(r: any) { r.nav({ id: "foo", label: "Foo" }); }',

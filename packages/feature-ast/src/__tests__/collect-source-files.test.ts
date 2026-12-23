@@ -1,25 +1,32 @@
 import { describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   collectSourceFiles,
   envWithoutGitRepositoryOverrides,
 } from "../scripts/codemod/collect-source-files.ts";
 
 const isTsFile = (name: string): boolean => /\.tsx?$/.test(name);
+const TS = "export {};\n";
 
-function withTree(build: (root: string) => void, run: (root: string) => void): void {
+function withTree(run: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "collect-source-files-"));
   try {
-    build(root);
     run(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
 
-function runGit(cwd: string, args: readonly string[]): ReturnType<typeof Bun.spawnSync> {
+function write(root: string, files: Record<string, string>): void {
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), content);
+  }
+}
+
+function runGit(cwd: string, ...args: string[]): string {
   const result = Bun.spawnSync({
     cmd: ["git", ...args],
     cwd,
@@ -28,126 +35,71 @@ function runGit(cwd: string, args: readonly string[]): ReturnType<typeof Bun.spa
     stderr: "pipe",
   });
   expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return result;
+  return result.stdout.toString().trim();
 }
+
+const collect = (dir: string) => collectSourceFiles([dir], { isMigratableFile: isTsFile }).sort();
 
 describe("collectSourceFiles", () => {
   it("terminates on a symlink cycle and skips build/vendor directories", () => {
-    withTree(
-      (root) => {
-        mkdirSync(join(root, "src"));
-        mkdirSync(join(root, "dist"));
-        mkdirSync(join(root, "node_modules"));
-        writeFileSync(join(root, "src", "a.ts"), "export {};\n");
-        writeFileSync(join(root, "dist", "b.ts"), "export {};\n");
-        writeFileSync(join(root, "node_modules", "c.ts"), "export {};\n");
-        symlinkSync(root, join(root, "src", "loop"));
-      },
-      (root) => {
-        expect(collectSourceFiles([root], { isMigratableFile: isTsFile })).toEqual([
-          join(root, "src", "a.ts"),
-        ]);
-      },
-    );
+    withTree((root) => {
+      write(root, { "src/a.ts": TS, "dist/b.ts": TS, "node_modules/c.ts": TS });
+      symlinkSync(root, join(root, "src", "loop"));
+      expect(collect(root)).toEqual([join(root, "src", "a.ts")]);
+    });
   });
 
   it("leaves out files the repository's .gitignore excludes", () => {
-    withTree(
-      (root) => {
-        expect(
-          Bun.spawnSync({
-            cmd: ["git", "init", "-q"],
-            cwd: root,
-            env: envWithoutGitRepositoryOverrides(),
-          }).exitCode,
-        ).toBe(0);
-        writeFileSync(join(root, ".gitignore"), "generated/\n*.local.ts\n");
-        mkdirSync(join(root, "generated"));
-        mkdirSync(join(root, "src"));
-        writeFileSync(join(root, "generated", "client.ts"), "export {};\n");
-        writeFileSync(join(root, "src", "scratch.local.ts"), "export {};\n");
-        writeFileSync(join(root, "src", "a.ts"), "export {};\n");
-      },
-      (root) => {
-        expect(collectSourceFiles([root], { isMigratableFile: isTsFile })).toEqual([
-          join(root, "src", "a.ts"),
-        ]);
-        expect(collectSourceFiles([join(root, "src")], { isMigratableFile: isTsFile })).toEqual([
-          join(root, "src", "a.ts"),
-        ]);
-      },
-    );
+    withTree((root) => {
+      runGit(root, "init", "-q");
+      write(root, {
+        ".gitignore": "generated/\n*.local.ts\n",
+        "generated/client.ts": TS,
+        "src/scratch.local.ts": TS,
+        "src/a.ts": TS,
+      });
+      expect(collect(root)).toEqual([join(root, "src", "a.ts")]);
+      expect(collect(join(root, "src"))).toEqual([join(root, "src", "a.ts")]);
+    });
   });
 
   it("keeps filtering when one path in a submodule makes the batch check fail", () => {
-    withTree(
-      (root) => {
-        const sub = join(root, "sub");
-        mkdirSync(sub);
-        runGit(sub, ["init", "-q"]);
-        writeFileSync(join(sub, ".gitignore"), "gen/\n");
-        mkdirSync(join(sub, "gen"));
-        writeFileSync(join(sub, "gen", "g.ts"), "export {};\n");
-        writeFileSync(join(sub, "s.ts"), "export {};\n");
-        runGit(sub, ["add", "-A"]);
-        runGit(sub, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "i"]);
-        const head = runGit(sub, ["rev-parse", "HEAD"]).stdout.toString().trim();
-        runGit(root, ["init", "-q"]);
-        runGit(root, ["update-index", "--add", "--cacheinfo", `160000,${head},sub`]);
-        writeFileSync(join(root, ".gitignore"), "*.local.ts\n");
-        writeFileSync(join(root, "scratch.local.ts"), "export {};\n");
-        writeFileSync(join(root, "a.ts"), "export {};\n");
-      },
-      (root) => {
-        expect(collectSourceFiles([root], { isMigratableFile: isTsFile }).sort()).toEqual([
-          join(root, "a.ts"),
-          join(root, "sub", "s.ts"),
-        ]);
-      },
-    );
+    withTree((root) => {
+      const sub = join(root, "sub");
+      write(sub, { ".gitignore": "gen/\n", "gen/g.ts": TS, "s.ts": TS });
+      runGit(sub, "init", "-q");
+      runGit(sub, "add", "-A");
+      runGit(sub, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "i");
+      const head = runGit(sub, "rev-parse", "HEAD");
+      runGit(root, "init", "-q");
+      runGit(root, "update-index", "--add", "--cacheinfo", `160000,${head},sub`);
+      write(root, { ".gitignore": "*.local.ts\n", "scratch.local.ts": TS, "a.ts": TS });
+      expect(collect(root)).toEqual([join(root, "a.ts"), join(root, "sub", "s.ts")]);
+    });
   });
 
   it("collects unfiltered files when git is not installed", () => {
-    withTree(
-      (root) => {
-        mkdirSync(join(root, "empty-bin"));
-        runGit(root, ["init", "-q"]);
-        writeFileSync(join(root, ".gitignore"), "generated/\n");
-        mkdirSync(join(root, "generated"));
-        writeFileSync(join(root, "generated", "client.ts"), "export {};\n");
-        writeFileSync(join(root, "a.ts"), "export {};\n");
-      },
-      (root) => {
-        const originalPath = process.env["PATH"];
-        process.env["PATH"] = join(root, "empty-bin");
-        try {
-          expect(Bun.which("git", { PATH: join(root, "empty-bin") })).toBeNull();
-          expect(collectSourceFiles([root], { isMigratableFile: isTsFile }).sort()).toEqual([
-            join(root, "a.ts"),
-            join(root, "generated", "client.ts"),
-          ]);
-        } finally {
-          process.env["PATH"] = originalPath;
-        }
-      },
-    );
+    withTree((root) => {
+      const emptyBin = join(root, "empty-bin");
+      mkdirSync(emptyBin);
+      runGit(root, "init", "-q");
+      write(root, { ".gitignore": "generated/\n", "generated/client.ts": TS, "a.ts": TS });
+      const originalPath = process.env["PATH"];
+      process.env["PATH"] = emptyBin;
+      try {
+        expect(Bun.which("git", { PATH: emptyBin })).toBeNull();
+        expect(collect(root)).toEqual([join(root, "a.ts"), join(root, "generated", "client.ts")]);
+      } finally {
+        process.env["PATH"] = originalPath;
+      }
+    });
   });
 
   it("honours extra skipped directory names", () => {
-    withTree(
-      (root) => {
-        mkdirSync(join(root, "__tests__"));
-        writeFileSync(join(root, "__tests__", "t.ts"), "export {};\n");
-        writeFileSync(join(root, "keep.ts"), "export {};\n");
-      },
-      (root) => {
-        expect(
-          collectSourceFiles([root], {
-            isMigratableFile: isTsFile,
-            extraSkippedDirNames: ["__tests__"],
-          }),
-        ).toEqual([join(root, "keep.ts")]);
-      },
-    );
+    withTree((root) => {
+      write(root, { "__tests__/t.ts": TS, "keep.ts": TS });
+      const options = { isMigratableFile: isTsFile, extraSkippedDirNames: ["__tests__"] };
+      expect(collectSourceFiles([root], options)).toEqual([join(root, "keep.ts")]);
+    });
   });
 });
