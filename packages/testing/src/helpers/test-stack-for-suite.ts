@@ -11,7 +11,7 @@ export function setupTestStackForSuite(
     running = await setupTestStack(await options());
   });
   afterAll(() => running?.cleanup());
-  // @cast-boundary test-seam — an empty proxy target, every read goes to the started stack
+  // The proxy target stays empty: every read goes to the started stack.
   return new Proxy({} as TestStack, {
     get(_target, key) {
       if (running === undefined) {
