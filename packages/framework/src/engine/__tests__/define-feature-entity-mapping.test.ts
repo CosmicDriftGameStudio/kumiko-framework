@@ -53,3 +53,34 @@ describe("defineFeature — bare CRUD verb → entity mapping", () => {
     expect(f.handlerEntityMappings?.["create"]).toBeUndefined();
   });
 });
+
+describe("defineFeature — a handler registered before its entity", () => {
+  test("maps like one registered after it", () => {
+    const f = defineFeature("mynotes", (r) => {
+      r.writeHandler(bareCreate);
+      r.writeHandler({ ...bareCreate, name: "note:archive" });
+      r.queryHandler({
+        name: "note:get",
+        schema: z.object({}),
+        access: { roles: ["User"] },
+        handler: async () => null,
+      });
+      r.writeHandler({ ...bareCreate, name: "ghost:create" });
+      r.entity(noteEntity);
+    });
+    expect(f.handlerEntityMappings).toEqual({
+      create: "note",
+      "note:archive": "note",
+      "note:get": "note",
+    });
+  });
+
+  test("keeps the entity a bare verb had when a second entity follows", () => {
+    const f = defineFeature("mixed", (r) => {
+      r.entity(noteEntity);
+      r.writeHandler(bareCreate);
+      r.entity(tagEntity);
+    });
+    expect(f.handlerEntityMappings).toEqual({ create: "note" });
+  });
+});
