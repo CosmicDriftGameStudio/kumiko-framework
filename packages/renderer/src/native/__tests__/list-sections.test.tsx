@@ -14,7 +14,7 @@ import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Platform } = await import("react-native");
+const { onPlatform, setPlatform, StandInSwipeRow } = await import("./native-test-utils.tsx");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
@@ -88,6 +88,18 @@ function groupedProps(serverGroups: DataTableServerGroups): DataTableProps {
   return { ...baseProps, serverGroups };
 }
 
+type GroupExtra = Partial<DataTableServerGroup>;
+
+/** "active" owns l1-l2, "rest" the other four rows. */
+const twoGroups = (active: GroupExtra = {}) =>
+  owner([
+    group("active", 2, { label: "Laufend", ...active }),
+    group("rest", 4, { label: "Übrige" }),
+  ]);
+const gone = (testId: string) => expect(screen.queryByTestId(testId)).toBeNull();
+const tap = (testId: string) => userEvent.setup().click(screen.getByTestId(testId));
+const inSection = (key: string) => within(screen.getByTestId(`list-section-${key}`));
+
 describe("a grouped native list", () => {
   test("each heading stands above exactly the rows its group owns", () => {
     render(
@@ -115,23 +127,17 @@ describe("a grouped native list", () => {
   });
 
   test("a collapsed group shows its heading but none of its rows, and a tap on the heading asks to toggle it", async () => {
-    const groups = owner([
-      group("active", 2, { label: "Laufend", collapsed: true }),
-      group("rest", 4, { label: "Übrige" }),
-    ]);
+    const groups = twoGroups({ collapsed: true });
     render(<NativeDataTable {...groupedProps(groups)} />);
-    expect(screen.queryByTestId("row-l1")).toBeNull();
-    expect(screen.queryByTestId("row-l2")).toBeNull();
+    gone("row-l1");
+    gone("row-l2");
     screen.getByTestId("row-l3");
-    await userEvent.setup().click(screen.getByTestId("list-section-active"));
+    await tap("list-section-active");
     expect(groups.onToggle).toHaveBeenCalledWith("active");
   });
 
   test("the heading shows whether its group is folded", () => {
-    const groups = owner([
-      group("active", 2, { label: "Laufend", collapsed: true }),
-      group("rest", 4, { label: "Übrige" }),
-    ]);
+    const groups = twoGroups({ collapsed: true });
     render(
       <SystemControlsContext value={{ Symbol: SymbolName }}>
         <NativeDataTable {...groupedProps(groups)} />
@@ -161,28 +167,17 @@ describe("a grouped native list", () => {
   });
 
   test("a group with more rows on the server offers to load them", async () => {
-    const groups = owner([
-      group("active", 2, { label: "Laufend", count: 9, hasMore: true }),
-      group("rest", 4, { label: "Übrige" }),
-    ]);
+    const groups = twoGroups({ count: 9, hasMore: true });
     render(<NativeDataTable {...groupedProps(groups)} />);
-    expect(screen.queryByTestId("list-section-rest-more")).toBeNull();
-    await userEvent.setup().click(screen.getByTestId("list-section-active-more"));
+    gone("list-section-rest-more");
+    await tap("list-section-active-more");
     expect(groups.onLoadMore).toHaveBeenCalledWith("active");
   });
 
   test("a collapsed group offers no load-more under its heading", () => {
-    render(
-      <NativeDataTable
-        {...groupedProps(
-          owner([
-            group("active", 2, { label: "Laufend", count: 9, hasMore: true, collapsed: true }),
-            group("rest", 4, { label: "Übrige" }),
-          ]),
-        )}
-      />,
-    );
-    expect(screen.queryByTestId("list-section-active-more")).toBeNull();
+    const groups = twoGroups({ count: 9, hasMore: true, collapsed: true });
+    render(<NativeDataTable {...groupedProps(groups)} />);
+    gone("list-section-active-more");
   });
 
   test("a group without a label is named through its column, an empty one says it is empty", () => {
@@ -193,8 +188,8 @@ describe("a grouped native list", () => {
         )}
       />,
     );
-    within(screen.getByTestId("list-section-a")).getByText("Laufend");
-    within(screen.getByTestId("list-section-b")).getByText("(empty)");
+    inSection("a").getByText("Laufend");
+    inSection("b").getByText("(empty)");
   });
 
   test("a boolean group value reads as the column shows it, not as true or false", () => {
@@ -209,13 +204,9 @@ describe("a grouped native list", () => {
       field: "paid",
     };
     render(<NativeDataTable {...baseProps} columns={[flagColumn]} serverGroups={groups} />);
-    expect(within(screen.getByTestId("list-section-yes")).queryByText("true")).toBeNull();
-    expect(within(screen.getByTestId("list-section-yes")).getByText(/Yes/).textContent).toBe(
-      "Bezahlt: Yes",
-    );
-    expect(within(screen.getByTestId("list-section-no")).getByText(/No/).textContent).toBe(
-      "Bezahlt: No",
-    );
+    expect(inSection("yes").queryByText("true")).toBeNull();
+    expect(inSection("yes").getByText(/Yes/).textContent).toBe("Bezahlt: Yes");
+    expect(inSection("no").getByText(/No/).textContent).toBe("Bezahlt: No");
   });
 
   test("a group value its column cannot name falls back to the raw value", () => {
@@ -224,162 +215,77 @@ describe("a grouped native list", () => {
       field: "unknown-field",
     };
     render(<NativeDataTable {...baseProps} serverGroups={groups} />);
-    within(screen.getByTestId("list-section-x")).getByText("zzz");
+    inSection("x").getByText("zzz");
   });
 
-  test("on Android each section is its own card and the headings stay on the page", async () => {
-    const original = Platform.OS;
-    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
-    try {
+  describe("sections as cards", () => {
+    onPlatform("ios");
+
+    test.each<[string, "android" | "ios"]>([
+      ["on Android each section is its own card and the headings stay on the page", "android"],
+      ["on iOS a section's rows sit on a card and its heading does not", "ios"],
+    ])("%s", async (_name, os) => {
+      setPlatform(os);
       const { InsetListContext } = await import("../detail-section-context.ts");
       render(
         <InsetListContext value>
-          <NativeDataTable
-            {...groupedProps(
-              owner([
-                group("active", 2, { label: "Laufend" }),
-                group("rest", 4, { label: "Übrige" }),
-              ]),
-            )}
-          />
+          <NativeDataTable {...groupedProps(twoGroups())} />
         </InsetListContext>,
       );
       expect(sitsOnCard(screen.getByTestId("row-l1"))).toBe(true);
       expect(sitsOnCard(screen.getByTestId("row-l3"))).toBe(true);
       expect(sitsOnCard(screen.getByTestId("list-section-rest"))).toBe(false);
-    } finally {
-      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
-    }
-  });
-
-  test("on iOS a section's rows sit on a card and its heading does not", async () => {
-    const original = Platform.OS;
-    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
-    try {
-      const { InsetListContext } = await import("../detail-section-context.ts");
-      render(
-        <InsetListContext value>
-          <NativeDataTable
-            {...groupedProps(
-              owner([
-                group("active", 2, { label: "Laufend" }),
-                group("rest", 4, { label: "Übrige" }),
-              ]),
-            )}
-          />
-        </InsetListContext>,
-      );
-      expect(sitsOnCard(screen.getByTestId("row-l1"))).toBe(true);
-      expect(sitsOnCard(screen.getByTestId("row-l3"))).toBe(true);
-      expect(sitsOnCard(screen.getByTestId("list-section-rest"))).toBe(false);
-    } finally {
-      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
-    }
+    });
   });
 });
 
-// Stands in for the gesture: a button that runs what a full swipe would run.
-function StandInSwipeRow({
-  actions,
-  children,
-}: {
-  readonly actions: readonly { readonly id: string; readonly run: () => void }[];
-  readonly children: ReactNode;
-}): ReactNode {
-  return (
-    <>
-      {actions.map((action) => (
-        <button
-          key={action.id}
-          type="button"
-          data-testid={`swipe-${action.id}-${action.id}`}
-          onClick={action.run}
-        >
-          swipe
-        </button>
-      ))}
-      {children}
-    </>
-  );
-}
-
 describe("a grouped native list with row actions", () => {
-  async function withAndroid(run: () => Promise<void> | void): Promise<void> {
-    const original = Platform.OS;
-    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
-    try {
-      await run();
-    } finally {
-      Object.defineProperty(Platform, "OS", { value: original, configurable: true });
-    }
-  }
+  onPlatform("android");
 
   const rowActions: DataTableProps["rowActions"] = [
     { id: "delete", label: "Löschen", style: "danger", onTrigger: () => {} },
   ];
+  const renderSwipeable = () =>
+    render(
+      <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
+        <NativeToastHost schedule={() => () => {}}>
+          <NativeDataTable {...groupedProps(twoGroups())} rowActions={rowActions} />
+        </NativeToastHost>
+      </SystemControlsContext>,
+    );
 
-  test("a swiped-away row leaves its section and the other sections keep theirs", async () => {
-    await withAndroid(() => {
-      render(
-        <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
-          <NativeToastHost schedule={() => () => {}}>
-            <NativeDataTable
-              {...groupedProps(
-                owner([
-                  group("active", 2, { label: "Laufend" }),
-                  group("rest", 4, { label: "Übrige" }),
-                ]),
-              )}
-              rowActions={rowActions}
-            />
-          </NativeToastHost>
-        </SystemControlsContext>,
-      );
-      fireEvent.click(screen.getAllByTestId("swipe-delete-delete")[0] as HTMLElement);
-      expect(renderedOrder()).toEqual([
-        "list-section-active",
-        "row-l2",
-        "list-section-rest",
-        "row-l3",
-        "row-l4",
-        "row-l5",
-        "row-l6",
-      ]);
-    });
+  test("a swiped-away row leaves its section and the other sections keep theirs", () => {
+    renderSwipeable();
+    const firstSwipe = screen.getAllByTestId("swipe-delete")[0];
+    if (firstSwipe === undefined) throw new Error("no row offers a swipe");
+    fireEvent.click(firstSwipe);
+    expect(renderedOrder()).toEqual([
+      "list-section-active",
+      "row-l2",
+      "list-section-rest",
+      "row-l3",
+      "row-l4",
+      "row-l5",
+      "row-l6",
+    ]);
   });
 
-  test("a long press on a row of a grouped list starts the selection", async () => {
-    await withAndroid(async () => {
-      render(
-        <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
-          <NativeToastHost schedule={() => () => {}}>
-            <NativeDataTable
-              {...groupedProps(
-                owner([
-                  group("active", 2, { label: "Laufend" }),
-                  group("rest", 4, { label: "Übrige" }),
-                ]),
-              )}
-              rowActions={rowActions}
-            />
-          </NativeToastHost>
-        </SystemControlsContext>,
-      );
-      expect(screen.queryByTestId("selection-bar")).toBeNull();
-      const target = screen.getByTestId("row-l1-open");
-      jest.useFakeTimers();
-      try {
-        fireEvent.mouseDown(target);
-        // Pressable's own hold delay is 500 ms.
-        act(() => {
-          jest.advanceTimersByTime(550);
-        });
-      } finally {
-        jest.useRealTimers();
-      }
-      fireEvent.mouseUp(target);
-      expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
-    });
+  test("a long press on a row of a grouped list starts the selection", () => {
+    renderSwipeable();
+    gone("selection-bar");
+    const target = screen.getByTestId("row-l1-open");
+    jest.useFakeTimers();
+    try {
+      fireEvent.mouseDown(target);
+      // Pressable's own hold delay is 500 ms.
+      act(() => {
+        jest.advanceTimersByTime(550);
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+    fireEvent.mouseUp(target);
+    expect(screen.getByTestId("selection-count").textContent).toBe("1 selected");
   });
 });
 

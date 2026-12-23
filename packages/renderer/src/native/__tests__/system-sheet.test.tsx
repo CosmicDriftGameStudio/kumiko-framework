@@ -170,6 +170,7 @@ const { NativeForm } = await import("../form.tsx");
 const { NativeButton } = await import("../button.tsx");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
 const { Platform } = await import("react-native");
+const { onPlatform } = await import("./native-test-utils.tsx");
 
 afterEach(async () => {
   cleanup();
@@ -190,6 +191,32 @@ function sharedStack(children: ReactNode): ReactElement {
     </SheetChromeContext>
   );
 }
+
+async function showInStack(children: ReactNode) {
+  const view = render(sharedStack(children));
+  await settle();
+  return { rerender: (next: ReactNode) => view.rerender(sharedStack(next)) };
+}
+
+type SheetProps = Partial<ComponentProps<typeof SystemHeaderSheet>>;
+
+function headerSheet({ children = <span />, ...props }: SheetProps = {}): ReactElement {
+  return (
+    <SystemHeaderSheet visible title="T" onClose={noop} {...props}>
+      {children}
+    </SystemHeaderSheet>
+  );
+}
+
+const tap = (role: string, name: string) =>
+  userEvent.setup().click(screen.getByRole(role, { name }));
+
+/** setOptions merges, so the newest options that carry `key` are what the bar shows. */
+function latestOption<Key extends keyof HeaderOptions>(key: Key): HeaderOptions[Key] {
+  return fake.headerOptions.findLast((options) => options[key] !== undefined)?.[key];
+}
+const rightItems = () => latestOption("unstable_headerRightItems")?.() ?? [];
+const crossItem = () => latestOption("unstable_headerLeftItems")?.()[0];
 
 function Flow({ windowFirst = false }: { readonly windowFirst?: boolean }): ReactNode {
   const [step, setStep] = useState<"picker" | "window">("picker");
@@ -265,46 +292,28 @@ describe("sheetPresentationOf", () => {
 
 describe("SystemHeaderSheet", () => {
   test("the bar of a sheet draws no rule under itself", async () => {
-    render(
-      sharedStack(
-        <SystemHeaderSheet visible title="T" onClose={noop}>
-          <span />
-        </SystemHeaderSheet>,
-      ),
-    );
-    await settle();
+    await showInStack(headerSheet());
     expect(fake.headerOptions.some((options) => options.headerShadowVisible === false)).toBe(true);
   });
 
   test("shows nothing while closed and its content once visible", async () => {
-    const closedSheet = (visible: boolean): ReactElement =>
-      sharedStack(
-        <SystemHeaderSheet visible={visible} title="T" onClose={noop}>
-          <span data-testid="content" />
-        </SystemHeaderSheet>,
-      );
-    const closed = render(closedSheet(false));
-    await settle();
+    const content = <span data-testid="content" />;
+    const { rerender } = await showInStack(headerSheet({ visible: false, children: content }));
     expect(screen.queryByTestId("content")).toBeNull();
     expect(fake.dispatches).toHaveLength(0);
-    closed.rerender(closedSheet(true));
+    rerender(headerSheet({ children: content }));
     await settle();
     screen.getByTestId("content");
   });
 
   test("a pull-down by the user reports onClose; closing by the caller does not", async () => {
     const onClose = mock(() => {});
-    const sheet = (visible: boolean): ReactElement =>
-      sharedStack(
-        <SystemHeaderSheet visible={visible} title="T" onClose={onClose}>
-          <span data-testid="content" />
-        </SystemHeaderSheet>,
-      );
-    const view = render(sheet(true));
-    await settle();
+    const sheet = (visible: boolean) =>
+      headerSheet({ visible, onClose, children: <span data-testid="content" /> });
+    const { rerender } = await showInStack(sheet(true));
     act(() => fake.setRoutes([{ key: "anchor", name: "anchor" }]));
     expect(onClose).toHaveBeenCalledTimes(1);
-    view.rerender(sheet(false));
+    rerender(sheet(false));
     await settle();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("content")).toBeNull();
@@ -312,56 +321,36 @@ describe("SystemHeaderSheet", () => {
 
   test("a row in the sheet takes a tap", async () => {
     const onPick = mock((_value: string) => {});
-    render(
-      sharedStack(
-        <SystemHeaderSheet visible title="Person" onClose={noop}>
-          <ChoiceList
-            options={[{ value: "a", label: "Anna" }]}
-            isSelected={() => false}
-            onPick={(o) => onPick(o.value)}
-          />
-        </SystemHeaderSheet>,
-      ),
+    const choices = (
+      <ChoiceList
+        options={[{ value: "a", label: "Anna" }]}
+        isSelected={() => false}
+        onPick={(o) => onPick(o.value)}
+      />
     );
-    await settle();
-    await userEvent.setup().click(screen.getByRole("option", { name: "Anna" }));
+    await showInStack(headerSheet({ title: "Person", children: choices }));
+    await tap("option", "Anna");
     expect(onPick).toHaveBeenCalledWith("a");
   });
 
   test("the content still reaches the form submit of the screen that opened the sheet", async () => {
     const submit = mock(() => {});
-    render(
-      sharedStack(
-        <FormSubmitContext value={submit}>
-          <SystemHeaderSheet visible title="Neu" onClose={noop}>
-            <ReturnKey />
-          </SystemHeaderSheet>
-        </FormSubmitContext>,
-      ),
+    await showInStack(
+      <FormSubmitContext value={submit}>
+        {headerSheet({ title: "Neu", children: <ReturnKey /> })}
+      </FormSubmitContext>,
     );
-    await settle();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Return" }));
+    await tap("button", "Return");
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
-  test("closing the picker and opening a window from one handler is one step", async () => {
-    render(sharedStack(<Flow />));
-    await settle();
+  test.each<[string, boolean]>([
+    ["closing the picker and opening a window from one handler is one step", false],
+    ["the order of the sheets in the tree does not change the step", true],
+  ])("%s", async (_name, windowFirst) => {
+    await showInStack(<Flow windowFirst={windowFirst} />);
     expect(fake.dispatches.map(routeNames)).toEqual([["anchor", "sheet"]]);
-    await userEvent.setup().click(screen.getByRole("button", { name: "New" }));
-    await settle();
-    expect(fake.dispatches.map(routeNames)).toEqual([
-      ["anchor", "sheet"],
-      ["anchor", "sheet"],
-    ]);
-    expect(screen.queryByRole("button", { name: "New" })).toBeNull();
-    screen.getByTestId("window");
-  });
-
-  test("the order of the sheets in the tree does not change the step", async () => {
-    render(sharedStack(<Flow windowFirst />));
-    await settle();
-    await userEvent.setup().click(screen.getByRole("button", { name: "New" }));
+    await tap("button", "New");
     await settle();
     expect(fake.dispatches.map(routeNames)).toEqual([
       ["anchor", "sheet"],
@@ -372,9 +361,8 @@ describe("SystemHeaderSheet", () => {
   });
 
   test("a sheet opened inside another one rises over it in the same stack", async () => {
-    render(sharedStack(<Outer />));
-    await settle();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Pick" }));
+    await showInStack(<Outer />);
+    await tap("button", "Pick");
     await settle();
     expect(fake.dispatches.map(routeNames)).toEqual([
       ["anchor", "sheet"],
@@ -384,15 +372,10 @@ describe("SystemHeaderSheet", () => {
   });
 
   test("rendering the caller again changes nothing in the navigation", async () => {
-    const sheet = (title: string): ReactElement =>
-      sharedStack(
-        <SystemHeaderSheet visible title={title} onClose={noop}>
-          <span data-testid="content">{title}</span>
-        </SystemHeaderSheet>,
-      );
-    const view = render(sheet("One"));
-    await settle();
-    view.rerender(sheet("Two"));
+    const sheet = (title: string) =>
+      headerSheet({ title, children: <span data-testid="content">{title}</span> });
+    const { rerender } = await showInStack(sheet("One"));
+    rerender(sheet("Two"));
     await settle();
     expect(fake.dispatches).toHaveLength(1);
     expect(screen.getByTestId("content").textContent).toBe("Two");
@@ -416,42 +399,17 @@ function OwnMainButton(): ReactNode {
   return null;
 }
 
-function shownHeaderLabels(): readonly string[] {
-  // setOptions merges, so the newest options that carry the right items are the bar.
-  const latest = fake.headerOptions.findLast(
-    (options) => options.unstable_headerRightItems !== undefined,
-  );
-  return (latest?.unstable_headerRightItems?.() ?? []).map((item) => item.label);
-}
-
 describe("SystemHeaderSheet header buttons", () => {
   test("the sheet's own buttons and the plus of addAction are both in the bar", async () => {
-    render(
-      sharedStack(
-        <SystemHeaderSheet
-          visible
-          title="Person"
-          onClose={noop}
-          addAction={{ label: "New", onPress: noop }}
-        >
-          <OwnMainButton />
-        </SystemHeaderSheet>,
-      ),
-    );
-    await settle();
-    expect(shownHeaderLabels()).toEqual(["Save", "New"]);
+    const addAction = { label: "New", onPress: noop };
+    await showInStack(headerSheet({ title: "Person", addAction, children: <OwnMainButton /> }));
+    expect(rightItems().map((item) => item.label)).toEqual(["Save", "New"]);
   });
 
   test("a sheet outside a stack host fails loudly instead of building its own", () => {
     const quiet = spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(() =>
-        render(
-          <SystemHeaderSheet visible title="T" onClose={noop}>
-            <span />
-          </SystemHeaderSheet>,
-        ),
-      ).toThrow("outside its stack host");
+      expect(() => render(headerSheet())).toThrow("outside its stack host");
     } finally {
       quiet.mockRestore();
     }
@@ -459,42 +417,36 @@ describe("SystemHeaderSheet header buttons", () => {
 });
 
 describe("a form in a system sheet with unsaved edits", () => {
-  const originalOs = Platform.OS;
-  afterEach(() => {
-    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-  });
+  onPlatform("ios");
 
-  function renderFormSheet(
+  async function renderFormSheet(
     unsavedCount: number,
     onClose: () => void,
     dirtyBy: "count" | "flag" = "count",
   ) {
-    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
     const present = mock((_options: unknown, _onSelect: (index: number) => void) => {});
-    const form = (count: number): ReactElement => (
+    const dirty = dirtyBy === "count" ? { unsavedCount } : { hasUnsavedChanges: unsavedCount > 0 };
+    const inSheet = (sheet: ReactNode): ReactElement => (
       <ActionSheetPresenterContext value={present}>
-        {sharedStack(
-          <SystemHeaderSheet visible title="Neu" onClose={onClose}>
-            <NativeForm
-              onSubmit={noop}
-              {...(dirtyBy === "count"
-                ? { unsavedCount: count }
-                : { hasUnsavedChanges: count > 0 })}
-              actions={<NativeButton type="submit">Anlegen</NativeButton>}
-            >
-              <span>Inhalt</span>
-            </NativeForm>
-          </SystemHeaderSheet>,
-        )}
+        {sharedStack(sheet)}
       </ActionSheetPresenterContext>
     );
-    return { present, view: render(form(unsavedCount)) };
-  }
-
-  function crossItem() {
-    return fake.headerOptions
-      .findLast((options) => options.unstable_headerLeftItems !== undefined)
-      ?.unstable_headerLeftItems?.()[0];
+    const form = (
+      <NativeForm
+        onSubmit={noop}
+        {...dirty}
+        actions={<NativeButton type="submit">Anlegen</NativeButton>}
+      >
+        <span>Inhalt</span>
+      </NativeForm>
+    );
+    const view = render(inSheet(headerSheet({ title: "Neu", onClose, children: form })));
+    await settle();
+    const closeByCaller = async () => {
+      view.rerender(inSheet(headerSheet({ visible: false, title: "Neu", onClose })));
+      await settle();
+    };
+    return { present, closeByCaller };
   }
 
   function pressCross(): void {
@@ -511,15 +463,11 @@ describe("a form in a system sheet with unsaved edits", () => {
     return entry;
   }
 
-  function swipeAllowed(): boolean | undefined {
-    return fake.headerOptions.findLast((options) => options.gestureEnabled !== undefined)
-      ?.gestureEnabled;
-  }
+  const swipeAllowed = () => latestOption("gestureEnabled");
 
   test("the cross opens a menu with one discard entry; leaving it closes nothing, discarding closes", async () => {
     const onClose = mock(() => {});
-    const { present } = renderFormSheet(2, onClose);
-    await settle();
+    const { present } = await renderFormSheet(2, onClose);
     const entry = discardEntry();
     expect(entry).toMatchObject({ destructive: true });
     expect(present).not.toHaveBeenCalled();
@@ -530,8 +478,7 @@ describe("a form in a system sheet with unsaved edits", () => {
 
   test("an action form, which has no unsaved count, gets the menu too once it reports unsaved input", async () => {
     const onClose = mock(() => {});
-    const { present } = renderFormSheet(1, onClose, "flag");
-    await settle();
+    const { present } = await renderFormSheet(1, onClose, "flag");
     discardEntry();
     expect(present).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -539,15 +486,13 @@ describe("a form in a system sheet with unsaved edits", () => {
   });
 
   test("the pull-down is switched off while edits are open", async () => {
-    renderFormSheet(1, noop);
-    await settle();
+    await renderFormSheet(1, noop);
     expect(swipeAllowed()).toBe(false);
   });
 
   test("without edits the cross closes at once and the pull-down stays on", async () => {
     const onClose = mock(() => {});
-    const { present } = renderFormSheet(0, onClose);
-    await settle();
+    const { present } = await renderFormSheet(0, onClose);
     pressCross();
     expect(present).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -556,47 +501,36 @@ describe("a form in a system sheet with unsaved edits", () => {
 
   test("after the form is sent the caller closes the sheet without a question", async () => {
     const onClose = mock(() => {});
-    const { present, view } = renderFormSheet(1, onClose);
-    await settle();
-    view.rerender(
-      <ActionSheetPresenterContext value={present}>
-        {sharedStack(
-          <SystemHeaderSheet visible={false} title="Neu" onClose={onClose}>
-            <span />
-          </SystemHeaderSheet>,
-        )}
-      </ActionSheetPresenterContext>,
-    );
-    await settle();
+    const { present, closeByCaller } = await renderFormSheet(1, onClose);
+    await closeByCaller();
     expect(present).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 });
 
 describe("NativeFormSheet in the system header", () => {
-  function rightItems() {
+  type FormSheetProps = Partial<ComponentProps<typeof NativeFormSheet>>;
+  function formSheet({ children = <span />, ...props }: FormSheetProps): ReactElement {
     return (
-      fake.headerOptions
-        .findLast((options) => options.unstable_headerRightItems !== undefined)
-        ?.unstable_headerRightItems?.() ?? []
+      <NativeFormSheet
+        open
+        title="Antwort"
+        onCancel={noop}
+        onDone={noop}
+        doneLabel="Fertig"
+        {...props}
+      >
+        {children}
+      </NativeFormSheet>
     );
   }
 
   test("shows the cross on the left and the done check on the right", async () => {
     const onCancel = mock(() => {});
-    render(
-      sharedStack(
-        <NativeFormSheet open title="Antwort" onCancel={onCancel} onDone={noop} doneLabel="Fertig">
-          <span data-testid="content" />
-        </NativeFormSheet>,
-      ),
-    );
-    await settle();
+    await showInStack(formSheet({ onCancel, children: <span data-testid="content" /> }));
     screen.getByTestId("content");
     expect(rightItems().map((item) => item.label)).toEqual(["Fertig"]);
-    const cross = fake.headerOptions
-      .findLast((options) => options.unstable_headerLeftItems !== undefined)
-      ?.unstable_headerLeftItems?.()[0];
+    const cross = crossItem();
     if (cross?.type !== "button") throw new Error("no cross");
     act(() => cross.onPress());
     expect(onCancel).toHaveBeenCalledTimes(1);
@@ -604,23 +538,9 @@ describe("NativeFormSheet in the system header", () => {
 
   test("doneDisabled locks the check, and it runs onDone once enabled", async () => {
     const onDone = mock(() => {});
-    const sheet = (disabled: boolean): ReactElement =>
-      sharedStack(
-        <NativeFormSheet
-          open
-          title="Antwort"
-          onCancel={noop}
-          onDone={onDone}
-          doneDisabled={disabled}
-          doneLabel="Fertig"
-        >
-          <span />
-        </NativeFormSheet>,
-      );
-    const view = render(sheet(true));
-    await settle();
+    const { rerender } = await showInStack(formSheet({ onDone, doneDisabled: true }));
     expect(rightItems()[0]?.disabled).toBe(true);
-    view.rerender(sheet(false));
+    rerender(formSheet({ onDone, doneDisabled: false }));
     await settle();
     expect(rightItems()[0]?.disabled).toBeUndefined();
     const item = rightItems()[0];
@@ -632,25 +552,10 @@ describe("NativeFormSheet in the system header", () => {
 
   test("without the system header the done button sits in the footer and honours doneDisabled", async () => {
     const onDone = mock(() => {});
-    const view = render(
-      <NativeFormSheet open title="Antwort" onCancel={noop} onDone={onDone} doneLabel="Fertig">
-        <span />
-      </NativeFormSheet>,
-    );
-    await userEvent.setup().click(screen.getByRole("button", { name: "Fertig" }));
+    const view = render(formSheet({ onDone }));
+    await tap("button", "Fertig");
     expect(onDone).toHaveBeenCalledTimes(1);
-    view.rerender(
-      <NativeFormSheet
-        open
-        title="Antwort"
-        onCancel={noop}
-        onDone={onDone}
-        doneDisabled
-        doneLabel="Fertig"
-      >
-        <span />
-      </NativeFormSheet>,
-    );
+    view.rerender(formSheet({ onDone, doneDisabled: true }));
     expect(screen.getByTestId("sheet-done").getAttribute("aria-disabled")).toBe("true");
   });
 });

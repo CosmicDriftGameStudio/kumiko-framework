@@ -1,90 +1,43 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import type { ContextType, ReactElement, ReactNode } from "react";
 import type { DataTableProps } from "../../primitives.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { manualSchedule } from "../outbox/__tests__/fake-file-store.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Alert, BackHandler, Platform } = await import("react-native");
+const { Alert, BackHandler } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { NativeToastHost, toastClearanceOf, useNativeToast } = await import("../toast.tsx");
-const { SystemControlsContext } = await import("../system-controls.ts");
 const { ScreenHeaderContext } = await import("../screen-header.ts");
 const { ScreenTitleContext } = await import("../screen-title-context.ts");
 const { NativeButton } = await import("../button.tsx");
 const { headerOptionsOf } = await import("../header-bridge.ts");
 const { NativeFab } = await import("../fab.tsx");
 const { LEASE_COLUMNS, LEASE_ROWS } = await import("../test-setup/lease-fixture.ts");
+const { onPlatform, StandInSwipeRow, withNative } = await import("./native-test-utils.tsx");
 
 afterEach(cleanup);
-
-const originalOs = Platform.OS;
-beforeEach(() => {
-  Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
-});
-afterEach(() => {
-  Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-});
+onPlatform("android");
 
 function manualScheduler() {
-  const timers = new Map<number, () => void>();
-  const delays: number[] = [];
-  let next = 0;
-  return {
-    delays,
-    schedule: (run: () => void, delayMs: number) => {
-      delays.push(delayMs);
-      next += 1;
-      const id = next;
-      timers.set(id, run);
-      return () => {
-        timers.delete(id);
-      };
-    },
-    elapse: () => {
-      const due = [...timers.values()];
-      timers.clear();
-      act(() => {
-        for (const run of due) run();
-      });
-    },
-  };
+  const timers = manualSchedule();
+  return { ...timers, elapse: () => act(() => timers.fire()) };
 }
 
-type SwipeProps = {
-  readonly actions: readonly { readonly id: string; readonly run: () => void }[];
-  readonly children: ReactNode;
-};
-
-// Stands in for the gesture: a button that runs what a full swipe would run.
-function StandInSwipeRow({ actions, children }: SwipeProps): ReactNode {
-  return (
-    <>
-      {actions.map((action) => (
-        <button
-          key={action.id}
-          type="button"
-          data-testid={`swipe-${action.id}`}
-          onClick={action.run}
-        >
-          swipe
-        </button>
-      ))}
-      {children}
-    </>
-  );
-}
+const inSwipeList = (ui: ReactNode): ReactElement =>
+  withNative(ui, { controls: { SwipeRow: StandInSwipeRow } });
 
 function renderList(
   table: DataTableProps,
   scheduler = manualScheduler(),
 ): ReturnType<typeof manualScheduler> {
   render(
-    <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
+    inSwipeList(
       <NativeToastHost schedule={scheduler.schedule}>
         <NativeDataTable {...table} />
-      </NativeToastHost>
-    </SystemControlsContext>,
+      </NativeToastHost>,
+    ),
   );
   return scheduler;
 }
@@ -135,13 +88,12 @@ describe("multi-select by long press on Android", () => {
   test("a selected row that disappears leaves no row in selecting mode", async () => {
     const table = tableWith(() => {});
     const scheduler = manualScheduler();
-    const tree = (rows: DataTableProps["rows"]): ReactElement => (
-      <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
+    const tree = (rows: DataTableProps["rows"]): ReactElement =>
+      inSwipeList(
         <NativeToastHost schedule={scheduler.schedule}>
           <NativeDataTable {...table} rows={rows} />
-        </NativeToastHost>
-      </SystemControlsContext>
-    );
+        </NativeToastHost>,
+      );
     const view = render(tree(ROWS));
     await longPress("row-l1-open");
     view.rerender(tree(ROWS.slice(1)));
@@ -227,6 +179,9 @@ describe("multi-select by long press on Android", () => {
   });
 });
 
+const swipeFirstRow = () =>
+  fireEvent.click(screen.getAllByTestId("swipe-delete")[0] as HTMLElement);
+
 describe("swipe to delete on Android", () => {
   test("only the delete action is offered; the row leaves and the delete waits for the snackbar", () => {
     const deleted: string[] = [];
@@ -236,7 +191,7 @@ describe("swipe to delete on Android", () => {
       "swipe-delete",
       "swipe-delete",
     ]);
-    fireEvent.click(screen.getAllByTestId("swipe-delete")[0] as HTMLElement);
+    swipeFirstRow();
     expect(screen.queryByTestId("row-l1")).toBeNull();
     expect(screen.getByTestId("snackbar").textContent).toContain("“Anna Becker” deleted");
     expect(deleted).toEqual([]);
@@ -247,7 +202,7 @@ describe("swipe to delete on Android", () => {
   test("undo brings the row back and the delete never runs", () => {
     const deleted: string[] = [];
     const scheduler = renderList(tableWith((id) => deleted.push(id)));
-    fireEvent.click(screen.getAllByTestId("swipe-delete")[0] as HTMLElement);
+    swipeFirstRow();
     fireEvent.click(screen.getByTestId("snackbar-action"));
     expect(screen.queryByTestId("row-l1")).not.toBeNull();
     expect(screen.queryByTestId("snackbar")).toBeNull();
@@ -271,53 +226,37 @@ describe("swipe to delete on Android", () => {
   test("a second swipe commits the first delete at once", () => {
     const deleted: string[] = [];
     renderList(tableWith((id) => deleted.push(id)));
-    fireEvent.click(screen.getAllByTestId("swipe-delete")[0] as HTMLElement);
-    fireEvent.click(screen.getAllByTestId("swipe-delete")[0] as HTMLElement);
+    swipeFirstRow();
+    swipeFirstRow();
     expect(deleted).toEqual(["l1"]);
   });
 });
 
-function SnackbarTrigger({ onAction }: { readonly onAction: () => void }): ReactNode {
+function NotifyButton({
+  testId,
+  ...toast
+}: Omit<Parameters<ReturnType<typeof useNativeToast>>[0], "intent"> & {
+  readonly testId: string;
+}): ReactNode {
   const notify = useNativeToast();
   return (
-    <button
-      type="button"
-      data-testid="notify"
-      onClick={() =>
-        notify({
-          intent: "info",
-          title: "Gelöscht",
-          action: { label: "Rückgängig", onPress: onAction },
-        })
-      }
-    >
-      notify
+    <button type="button" data-testid={testId} onClick={() => notify({ intent: "info", ...toast })}>
+      {testId}
     </button>
   );
 }
 
-function PlainTrigger(): ReactNode {
-  const notify = useNativeToast();
-  return (
-    <button
-      type="button"
-      data-testid="plain"
-      onClick={() => notify({ intent: "info", title: "Hinweis" })}
-    >
-      plain
-    </button>
-  );
+function renderInToastHost(ui: ReactNode) {
+  const scheduler = manualScheduler();
+  render(<NativeToastHost schedule={scheduler.schedule}>{ui}</NativeToastHost>);
+  return scheduler;
 }
 
 describe("snackbar on Android", () => {
   test("a toast with an action calls it and goes away", () => {
     const onAction = mock(() => {});
-    const scheduler = manualScheduler();
-    render(
-      <NativeToastHost schedule={scheduler.schedule}>
-        <SnackbarTrigger onAction={onAction} />
-      </NativeToastHost>,
-    );
+    const action = { label: "Rückgängig", onPress: onAction };
+    renderInToastHost(<NotifyButton testId="notify" title="Gelöscht" action={action} />);
     fireEvent.click(screen.getByTestId("notify"));
     expect(screen.getByTestId("snackbar").textContent).toContain("Gelöscht");
     fireEvent.click(screen.getByTestId("snackbar-action"));
@@ -326,11 +265,7 @@ describe("snackbar on Android", () => {
   });
 
   test("a toast without an action stays a capsule", () => {
-    render(
-      <NativeToastHost schedule={manualScheduler().schedule}>
-        <PlainTrigger />
-      </NativeToastHost>,
-    );
+    renderInToastHost(<NotifyButton testId="plain" title="Hinweis" />);
     fireEvent.click(screen.getByTestId("plain"));
     expect(screen.getByTestId("toast").textContent).toContain("Hinweis");
     expect(screen.queryByTestId("snackbar")).toBeNull();
@@ -340,21 +275,16 @@ describe("snackbar on Android", () => {
 type HeaderSpec = Parameters<NonNullable<ContextType<typeof ScreenHeaderContext>>["setSpec"]>[0];
 
 function renderScreenList(table: DataTableProps, specs: HeaderSpec[]): void {
-  render(
-    <SystemControlsContext value={{ SwipeRow: StandInSwipeRow }}>
-      <NativeToastHost schedule={manualScheduler().schedule}>
-        <ScreenTitleContext value="Mieter">
-          <ScreenHeaderContext
-            value={{
-              setSpec: (spec) => specs.push(spec),
-              enableLargeTitle: () => {},
-            }}
-          >
-            <NativeDataTable {...table} toolbarTitle="Mieter" />
-          </ScreenHeaderContext>
-        </ScreenTitleContext>
-      </NativeToastHost>
-    </SystemControlsContext>,
+  renderInToastHost(
+    inSwipeList(
+      <ScreenTitleContext value="Mieter">
+        <ScreenHeaderContext
+          value={{ setSpec: (spec) => specs.push(spec), enableLargeTitle: () => {} }}
+        >
+          <NativeDataTable {...table} toolbarTitle="Mieter" />
+        </ScreenHeaderContext>
+      </ScreenTitleContext>,
+    ),
   );
 }
 
@@ -438,31 +368,17 @@ describe("the search in the header during a selection", () => {
   });
 });
 
-function NotifyButton(): ReactNode {
-  const notify = useNativeToast();
-  return (
-    <button
-      type="button"
-      data-testid="say"
-      onClick={() => notify({ intent: "info", title: "Hinweis" })}
-    >
-      say
-    </button>
-  );
-}
-
 describe("the floating button next to a snackbar", () => {
   test("the clearance is the lane's offset, the measured toast height and an 8 point gap", () => {
     expect(toastClearanceOf(20, 48)).toBe(136);
   });
 
   test("it steps up while a toast is shown and drops back when it ends", () => {
-    const scheduler = manualScheduler();
-    render(
-      <NativeToastHost schedule={scheduler.schedule}>
-        <NotifyButton />
+    const scheduler = renderInToastHost(
+      <>
+        <NotifyButton testId="say" title="Hinweis" />
         <NativeFab label="Neu" targets={[{ key: "create", label: "Neu", onPress: () => {} }]} />
-      </NativeToastHost>,
+      </>,
     );
     const bottomOfFab = (): string => screen.getByTestId("fab").style.bottom;
     expect(bottomOfFab()).toBe("32px");
@@ -475,13 +391,11 @@ describe("the floating button next to a snackbar", () => {
 });
 
 describe("the floating create button on Android", () => {
-  function createButton(onCreate: () => void): ReactNode {
-    return (
-      <NativeButton testId="render-list-create" onClick={onCreate}>
-        Neu
-      </NativeButton>
-    );
-  }
+  const createButton = (onCreate: () => void, disabled?: true): ReactNode => (
+    <NativeButton testId="render-list-create" disabled={disabled} onClick={onCreate}>
+      Neu
+    </NativeButton>
+  );
 
   test("a list with a create action opens it from the button; a selection hides the button", async () => {
     const onCreate = mock(() => {});
@@ -503,13 +417,7 @@ describe("the floating create button on Android", () => {
   test("a disabled create action greys the button out and does not open it", async () => {
     const onCreate = mock(() => {});
     renderScreenList(
-      tableWith(() => {}, {
-        toolbarEnd: (
-          <NativeButton testId="render-list-create" disabled onClick={onCreate}>
-            Neu
-          </NativeButton>
-        ),
-      }),
+      tableWith(() => {}, { toolbarEnd: createButton(onCreate, true) }),
       [],
     );
     const fab = screen.getByTestId("fab");
@@ -558,37 +466,14 @@ describe("the floating create button on Android", () => {
   });
 });
 
-function Both(): ReactNode {
-  const notify = useNativeToast();
-  return (
-    <>
-      <button
-        type="button"
-        data-testid="with-action"
-        onClick={() =>
-          notify({ intent: "info", title: "A", action: { label: "Undo", onPress: () => {} } })
-        }
-      >
-        a
-      </button>
-      <button
-        type="button"
-        data-testid="without-action"
-        onClick={() => notify({ intent: "info", title: "B" })}
-      >
-        b
-      </button>
-    </>
-  );
-}
-
 describe("the snackbar's lifetime", () => {
   test("an action keeps the snackbar for 8 s, a plain notice for 4 s", () => {
-    const scheduler = manualScheduler();
-    render(
-      <NativeToastHost schedule={scheduler.schedule}>
-        <Both />
-      </NativeToastHost>,
+    const undo = { label: "Undo", onPress: () => {} };
+    const scheduler = renderInToastHost(
+      <>
+        <NotifyButton testId="with-action" title="A" action={undo} />
+        <NotifyButton testId="without-action" title="B" />
+      </>,
     );
     fireEvent.click(screen.getByTestId("with-action"));
     fireEvent.click(screen.getByTestId("without-action"));
