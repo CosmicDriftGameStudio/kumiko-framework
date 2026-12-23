@@ -123,16 +123,6 @@ function synthesizeRelatedListEntity(
   };
 }
 
-// Mirrors row-actions.ts's own warnDrawerActionDropped (module-private
-// there, so not reusable directly) — a drawer-kind emptyState.action with no
-// onOpenDrawer wired is dropped (not rendered) with a dev warning, same as a
-// drawer-kind rowAction/toolbarAction without one.
-function warnRelatedListEmptyStateDrawerDropped(actionId: string): void {
-  rendererWarn(
-    `[kumiko] relatedList emptyState.action "${actionId}" is kind: "drawer" but no onOpenDrawer was supplied — dropped.`,
-  );
-}
-
 type RowToneRules = RelatedListRowTone | readonly RelatedListRowTone[];
 
 function matchingRowToneRule(
@@ -251,77 +241,6 @@ function renderEmptyState(input: {
   return text === undefined ? undefined : <RelatedListEmptyState text={text} {...action} />;
 }
 
-function EmbeddedRelatedListCard({
-  title,
-  actions,
-  testId,
-  children,
-}: {
-  readonly title: string;
-  readonly actions: ReactNode;
-  readonly testId: string;
-  readonly children: ReactNode;
-}): ReactNode {
-  const { Card } = usePrimitives();
-  return (
-    <Card
-      options={{ framed: false, padded: false, headerPadding: "flush" }}
-      slots={{ title, ...(actions !== undefined && { headerActions: actions }) }}
-      testId={testId}
-    >
-      {children}
-    </Card>
-  );
-}
-
-function chromelessProp(
-  embedded: boolean | undefined,
-  framedCard: boolean | undefined,
-): { readonly chromeless?: true } {
-  return embedded === true || framedCard === true ? { chromeless: true } : {};
-}
-
-// A framed card shows the description as its subtitle, so the table must not repeat it.
-function tableDescriptionProp(
-  description: string | undefined,
-  framedCard: boolean | undefined,
-): { readonly description?: string } {
-  return description !== undefined && framedCard !== true ? { description } : {};
-}
-
-function FramedRelatedListCard({
-  title,
-  subtitle,
-  actions,
-  padded,
-  titleOptions,
-  testId,
-  children,
-}: {
-  readonly title: string | undefined;
-  readonly subtitle: string | undefined;
-  readonly actions: ReactNode;
-  readonly padded: boolean;
-  readonly titleOptions: ReturnType<typeof cardTitleOptions>;
-  readonly testId: string;
-  readonly children: ReactNode;
-}): ReactNode {
-  const { Card } = usePrimitives();
-  return (
-    <Card
-      options={{ padded, ...titleOptions }}
-      slots={{
-        ...(title !== undefined && { title }),
-        ...(subtitle !== undefined && { subtitle }),
-        ...(actions !== undefined && { headerActions: actions }),
-      }}
-      testId={testId}
-    >
-      {children}
-    </Card>
-  );
-}
-
 // A row-body click target comes from EITHER the legacy `rowClick` field OR
 // a `rowActions` entry marked rowClick:true — the boot-validator rejects
 // both being set, so this order is just a fallback, not a precedence rule.
@@ -355,72 +274,14 @@ function buildRelatedListRowClick(
   };
 }
 
-function useEmptyStateActionButton({
-  section,
-  record,
-  translate,
-  nav,
-  host,
-  dispatcher,
-  clientActions,
-  onOpenDrawer,
-  refetch,
-}: {
-  readonly section: EditRelatedListSectionViewModel;
-  readonly record: Readonly<Record<string, unknown>>;
-  readonly translate: Translate;
-  readonly nav: ReturnType<typeof useNav>;
-  readonly host: ReturnType<typeof useReturnHost>;
-  readonly dispatcher: ReturnType<typeof useOptionalDispatcher>;
-  readonly clientActions: ReturnType<typeof useClientActionRuntime>;
-  readonly onOpenDrawer: Parameters<typeof runDrawerRowAction>[1] | undefined;
-  readonly refetch: () => void | Promise<void>;
-}) {
-  // emptyState.action is a RowAction — the same record-bound action shape
-  // (and evalRowExtractor payload/params evaluation) screen-level and
-  // section-level actions already use via buildRecordActions, NOT the
-  // toolbar-action builder (whose `payload` is a literal Record, not a
-  // RowFieldExtractor — casting a RowAction into it would silently skip the
-  // declared `pick`/`map` evaluation). "Row" here is the parent record: a
-  // relatedList's emptyState has no row of its own.
-  return useMemo(() => {
-    const action = section.emptyState?.action;
-    if (action === undefined) return undefined;
-    if (action.kind === "drawer" && onOpenDrawer === undefined) {
-      warnRelatedListEmptyStateDrawerDropped(action.id);
-      return undefined;
-    }
-    return buildRecordActions({
-      actions: [action],
-      record,
-      translate,
-      nav,
-      host,
-      dispatcher,
-      openDrawer: onOpenDrawer ?? (() => {}),
-      onWriteSuccess: refetch,
-      clientActions,
-    })?.[0];
-  }, [
-    section.emptyState,
-    record,
-    translate,
-    nav,
-    host,
-    dispatcher,
-    clientActions,
-    onOpenDrawer,
-    refetch,
-  ]);
-}
-
-function useRelatedListFacets(
+function useRelatedListSearchAndFacets(
   section: EditRelatedListSectionViewModel,
-  filters: Parameters<typeof buildFilterPayload>[0],
+  list: ReturnType<typeof useRelatedListState>,
   translate: Translate,
   featureName: string,
   record: Readonly<Record<string, unknown>>,
 ) {
+  const { search, setSearch, filters, defaultFilters, setFilters } = list;
   const facetSpecs = useMemo(
     () => resolveProjectionFacetSpecs(section.facets, translate, featureName),
     [section.facets, translate, featureName],
@@ -449,50 +310,28 @@ function useRelatedListFacets(
     () => buildFilterFacets(resolvedFacetSpecs, record),
     [resolvedFacetSpecs, record],
   );
-  return { facetSpecs, filterFacets, filterPayload, handleFacetOptions };
-}
-
-function useRelatedListPayload({
-  section,
-  parentId,
-  search,
-  filterPayload,
-  serverSort,
-}: {
-  readonly section: EditRelatedListSectionViewModel;
-  readonly parentId: string;
-  readonly search: string;
-  readonly filterPayload: ReturnType<typeof buildFilterPayload>;
-  readonly serverSort: ReturnType<typeof relatedListServerSort>;
-}) {
-  return useMemo(
-    () => ({
-      // Kept separate from `filterPayload` (user facets) below so a facet selection can never
-      // clear or overwrite the parent pin.
-      ...buildRelatedListParentPayload(
-        { parentFilter: section.parentFilter, parentParam: section.parentParam },
-        parentId,
-      ),
-      ...(section.pageSize !== undefined && { limit: section.pageSize }),
-      // Gated on the declared capability, not just on state carrying a value —
-      // same rule as ProjectionListBody: a param the bound query's Zod schema
-      // doesn't accept would 422 the whole section.
-      ...(section.searchable === true && search !== "" && { search }),
-      ...(section.facets !== undefined && filterPayload.length > 0 && { filters: filterPayload }),
-      ...(serverSort !== undefined && { sort: serverSort.field, sortDirection: serverSort.dir }),
-    }),
-    [
-      section.parentFilter,
-      section.parentParam,
-      section.pageSize,
-      section.searchable,
-      section.facets,
-      parentId,
-      search,
-      filterPayload,
-      serverSort,
-    ],
+  const onFilterChange = useCallback(
+    (field: string, values: readonly string[]) =>
+      setFilters((prev) => ({ ...prev, [field]: values })),
+    [setFilters],
   );
+  // Back to the opening selection: with no "All" chip an empty one would leave nothing chosen.
+  const onFilterReset = useCallback(() => setFilters(defaultFilters), [setFilters, defaultFilters]);
+  const searchFilterProps = {
+    ...(section.searchable === true && {
+      searchable: true as const,
+      searchValue: search,
+      onSearchChange: setSearch,
+    }),
+    ...(filterFacets.length > 0 && {
+      filterFacets,
+      filterValues: filters,
+      defaultFilterValues: defaultFilters,
+      onFilterChange,
+      onFilterReset,
+    }),
+  };
+  return { facetSpecs, filterFacets, filterPayload, handleFacetOptions, searchFilterProps };
 }
 
 type RelatedListSectionProps = {
@@ -559,59 +398,27 @@ type RelatedListFrameProps = Pick<
   readonly padsFramedBody: boolean;
 };
 
-// Stacked (non-tabs) sections keep their own Section card and document-flow height since they
-// render a visible title and are not confined to a tab panel.
-function StackedRelatedListSection({
-  section,
-  bridges,
-  content,
-  omitTitle,
-  labelTitle,
-  anchorId,
-  actions,
-}: Pick<
-  RelatedListFrameProps,
-  "section" | "bridges" | "content" | "omitTitle" | "labelTitle" | "anchorId" | "actions"
->): ReactNode {
-  const { Section } = usePrimitives();
-  return (
-    <>
-      {bridges}
-      <Section
-        {...(omitTitle !== true && { title: section.title })}
-        {...(section.titleOnNarrow === false && { titleOnNarrow: false as const })}
-        {...(labelTitle === true && { titleStyle: "label" as const })}
-        {...(anchorId !== undefined && { id: anchorId })}
-        {...(actions !== undefined && { actions })}
-        testId={section.testId ?? `related-list-${section.title}`}
-      >
-        {content}
-      </Section>
-    </>
-  );
-}
-
-// hideTitle (tabs mode): the caller (render-edit.tsx) already wraps this component's own return
-// value in the same Card frame every other tab kind gets, so no card here or the two would nest.
-// `scrollBody` caps the table to the panel height; `FillContainer` is this section's link in the
-// fillHeight flex chain that Card's `options.fillHeight` continues. A platform primitive (not a
-// raw `<div>`) because `renderer` stays DOM-free.
 function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
-  const { section, parentId, bridges, content, shownCount, padsFramedBody } = props;
-  const { FillContainer } = usePrimitives();
+  const { section, bridges, content, actions, shownCount } = props;
+  const { Card, FillContainer, Section } = usePrimitives();
+  const testId = section.testId ?? `related-list-${section.title}`;
 
   if (props.embedded === true) {
     const countSuffix = shownCount === undefined ? "" : ` · ${shownCount}`;
     return (
       <>
         {bridges}
-        <EmbeddedRelatedListCard
-          title={`${section.title}${countSuffix}`}
-          actions={props.actions}
-          testId={section.testId ?? `related-list-${section.title}-${parentId}`}
+        <Card
+          key="embedded"
+          options={{ framed: false, padded: false, headerPadding: "flush" }}
+          slots={{
+            title: `${section.title}${countSuffix}`,
+            ...(actions !== undefined && { headerActions: actions }),
+          }}
+          testId={section.testId ?? `related-list-${section.title}-${props.parentId}`}
         >
           {content}
-        </EmbeddedRelatedListCard>
+        </Card>
       </>
     );
   }
@@ -620,20 +427,27 @@ function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
     return (
       <>
         {bridges}
-        <FramedRelatedListCard
-          title={props.omitTitle === true ? undefined : section.title}
-          subtitle={section.description}
-          actions={props.actions}
-          padded={padsFramedBody}
-          titleOptions={cardTitleOptions(section)}
-          testId={section.testId ?? `related-list-${section.title}`}
+        <Card
+          key="framed"
+          options={{ padded: props.padsFramedBody, ...cardTitleOptions(section) }}
+          slots={{
+            ...(props.omitTitle !== true && { title: section.title }),
+            ...(section.description !== undefined && { subtitle: section.description }),
+            ...(actions !== undefined && { headerActions: actions }),
+          }}
+          testId={testId}
         >
           {content}
-        </FramedRelatedListCard>
+        </Card>
       </>
     );
   }
 
+  // hideTitle (tabs mode): the caller (render-edit.tsx) already wraps this component's own return
+  // value in the same Card frame every other tab kind gets, so no card here or the two would nest.
+  // `scrollBody` caps the table to the panel height; `FillContainer` is this section's link in the
+  // fillHeight flex chain that Card's `options.fillHeight` continues. A platform primitive (not a
+  // raw `<div>`) because `renderer` stays DOM-free.
   if (props.hideTitle) {
     return (
       <>
@@ -648,47 +462,23 @@ function RelatedListFrame(props: RelatedListFrameProps): ReactNode {
     );
   }
 
-  return <StackedRelatedListSection {...props} />;
-}
-
-type RowToneFn = ReturnType<typeof buildRowTone>;
-type RowStruckFn = ReturnType<typeof buildRowStruck>;
-type RowFillFn = ReturnType<typeof buildRowFill>;
-type RelatedListAggregates = ReturnType<typeof useRelatedListRows>["aggregates"];
-
-function relatedListSearchFilterProps({
-  section,
-  search,
-  setSearch,
-  filterFacets,
-  filters,
-  defaultFilters,
-  onFilterChange,
-  onFilterReset,
-}: {
-  readonly section: EditRelatedListSectionViewModel;
-  readonly search: string;
-  readonly setSearch: (value: string) => void;
-  readonly filterFacets: readonly DataTableFacet[];
-  readonly filters: Readonly<Record<string, readonly string[]>>;
-  readonly defaultFilters: Readonly<Record<string, readonly string[]>>;
-  readonly onFilterChange: (field: string, values: readonly string[]) => void;
-  readonly onFilterReset: () => void;
-}) {
-  return {
-    ...(section.searchable === true && {
-      searchable: true as const,
-      searchValue: search,
-      onSearchChange: setSearch,
-    }),
-    ...(filterFacets.length > 0 && {
-      filterFacets,
-      filterValues: filters,
-      defaultFilterValues: defaultFilters,
-      onFilterChange,
-      onFilterReset,
-    }),
-  };
+  // Stacked (non-tabs) sections keep their own Section card and document-flow height since they
+  // render a visible title and are not confined to a tab panel.
+  return (
+    <>
+      {bridges}
+      <Section
+        {...(props.omitTitle !== true && { title: section.title })}
+        {...(section.titleOnNarrow === false && { titleOnNarrow: false as const })}
+        {...(props.labelTitle === true && { titleStyle: "label" as const })}
+        {...(props.anchorId !== undefined && { id: props.anchorId })}
+        {...(actions !== undefined && { actions })}
+        testId={testId}
+      >
+        {content}
+      </Section>
+    </>
+  );
 }
 
 function relatedListInteractionProps({
@@ -726,10 +516,10 @@ function relatedListLookProps({
   aggregates,
   hideTitle,
 }: {
-  readonly rowTone: RowToneFn;
-  readonly rowStruck: RowStruckFn;
-  readonly rowFill: RowFillFn;
-  readonly aggregates: RelatedListAggregates;
+  readonly rowTone: DataTableProps["rowTone"];
+  readonly rowStruck: DataTableProps["rowStruck"];
+  readonly rowFill: DataTableProps["rowFill"];
+  readonly aggregates: ReturnType<typeof useRelatedListRows>["aggregates"];
   readonly hideTitle: boolean | undefined;
 }) {
   return {
@@ -803,11 +593,9 @@ function renderTilesOrBlocks({
   };
 }
 
-type TilesOrBlocks = ReturnType<typeof renderTilesOrBlocks>;
-
 // Without facets the blocks stand alone; with facets they go under the list's toolbar.
 function relatedListBody(
-  tilesOrBlocks: TilesOrBlocks,
+  tilesOrBlocks: ReturnType<typeof renderTilesOrBlocks>,
   filterFacets: readonly DataTableFacet[],
 ): {
   readonly standalone: ReactNode | undefined;
@@ -817,10 +605,6 @@ function relatedListBody(
   return filterFacets.length === 0
     ? { standalone: tilesOrBlocks.node, bodyProps: {} }
     : { standalone: undefined, bodyProps: { bodyOverride: tilesOrBlocks.node } };
-}
-
-function relatedListHeaderProps(section: EditRelatedListSectionViewModel) {
-  return section.showHeader === false ? { showHeader: false as const } : {};
 }
 
 // "{done} of {total}" leads the section's header actions.
@@ -916,28 +700,41 @@ export function RelatedListSection({
   // stable URL key to namespace against — the section's sort is local for the
   // same reason. With `table.rememberState` the state is seeded from and written back to
   // the list-state store instead, so it survives a reload.
-  const {
-    search,
-    filters,
-    defaultFilters,
-    sort,
-    setSearch,
-    setFilters,
-    setSort,
-    listTable,
-    groupField,
-  } = useRelatedListState(section, nav.route?.screenId);
+  const list = useRelatedListState(section, nav.route?.screenId);
+  const { search, filters, sort, setSort, listTable, groupField } = list;
 
-  const { facetSpecs, filterFacets, filterPayload, handleFacetOptions } = useRelatedListFacets(
-    section,
-    filters,
-    effectiveTranslate,
-    featureName,
-    record,
-  );
+  const { facetSpecs, filterFacets, filterPayload, handleFacetOptions, searchFilterProps } =
+    useRelatedListSearchAndFacets(section, list, effectiveTranslate, featureName, record);
 
   const serverSort = relatedListServerSort(section, sort);
-  const payload = useRelatedListPayload({ section, parentId, search, filterPayload, serverSort });
+  const payload = useMemo(
+    () => ({
+      // Kept separate from `filterPayload` (user facets) below so a facet selection can never
+      // clear or overwrite the parent pin.
+      ...buildRelatedListParentPayload(
+        { parentFilter: section.parentFilter, parentParam: section.parentParam },
+        parentId,
+      ),
+      ...(section.pageSize !== undefined && { limit: section.pageSize }),
+      // Gated on the declared capability, not just on state carrying a value —
+      // same rule as ProjectionListBody: a param the bound query's Zod schema
+      // doesn't accept would 422 the whole section.
+      ...(section.searchable === true && search !== "" && { search }),
+      ...(section.facets !== undefined && filterPayload.length > 0 && { filters: filterPayload }),
+      ...(serverSort !== undefined && { sort: serverSort.field, sortDirection: serverSort.dir }),
+    }),
+    [
+      section.parentFilter,
+      section.parentParam,
+      section.pageSize,
+      section.searchable,
+      section.facets,
+      parentId,
+      search,
+      filterPayload,
+      serverSort,
+    ],
+  );
   const downloadUrl = useUrlDownloader();
   useReportDroppedToolbarActions(
     section.toolbarActions?.filter((action) => action.kind !== "exportCsv"),
@@ -956,14 +753,6 @@ export function RelatedListSection({
     translate: effectiveTranslate,
   });
   const { refetchSelfAndHost, aggregates } = listRows;
-
-  const onFilterChange = useCallback(
-    (field: string, values: readonly string[]) =>
-      setFilters((prev) => ({ ...prev, [field]: values })),
-    [setFilters],
-  );
-  // Back to the opening selection: with no "All" chip an empty one would leave nothing chosen.
-  const onFilterReset = useCallback(() => setFilters(defaultFilters), [setFilters, defaultFilters]);
 
   // Same execution path as projectionList's rowActions (kumiko-screen.tsx) —
   // a relatedList row has the identical "no guaranteed id field" shape a
@@ -1059,17 +848,45 @@ export function RelatedListSection({
     ],
   );
 
-  const emptyStateActionButton = useEmptyStateActionButton({
-    section,
+  // emptyState.action is a RowAction — the same record-bound action shape
+  // (and evalRowExtractor payload/params evaluation) screen-level and
+  // section-level actions already use via buildRecordActions, NOT the
+  // toolbar-action builder (whose `payload` is a literal Record, not a
+  // RowFieldExtractor — casting a RowAction into it would silently skip the
+  // declared `pick`/`map` evaluation). "Row" here is the parent record: a
+  // relatedList's emptyState has no row of its own.
+  const emptyStateActionButton = useMemo(() => {
+    const action = section.emptyState?.action;
+    if (action === undefined) return undefined;
+    // Dropped with a dev warning, like a drawer-kind rowAction without onOpenDrawer.
+    if (action.kind === "drawer" && onOpenDrawer === undefined) {
+      rendererWarn(
+        `[kumiko] relatedList emptyState.action "${action.id}" is kind: "drawer" but no onOpenDrawer was supplied — dropped.`,
+      );
+      return undefined;
+    }
+    return buildRecordActions({
+      actions: [action],
+      record,
+      translate: effectiveTranslate,
+      nav,
+      host,
+      dispatcher,
+      openDrawer: onOpenDrawer ?? (() => {}),
+      onWriteSuccess: refetchSelfAndHost,
+      clientActions,
+    })?.[0];
+  }, [
+    section.emptyState,
     record,
-    translate: effectiveTranslate,
+    effectiveTranslate,
     nav,
     host,
     dispatcher,
     clientActions,
     onOpenDrawer,
-    refetch: refetchSelfAndHost,
-  });
+    refetchSelfAndHost,
+  ]);
   const emptyStateContent = renderEmptyState({
     text: pickEmptyStateText(section.emptyState, record),
     actionButton: emptyStateActionButton,
@@ -1122,20 +939,13 @@ export function RelatedListSection({
             rows={listRows.rows}
             featureName={listFeatureName ?? featureName}
             translate={effectiveTranslate}
-            {...tableDescriptionProp(section.description, framedCard)}
+            // A framed card shows the description as its subtitle, so the table must not repeat it.
+            {...(section.description !== undefined &&
+              framedCard !== true && { description: section.description })}
             {...(section.itemNoun !== undefined && { itemNounKey: section.itemNoun })}
             sort={sort}
             onSortChange={setSort}
-            {...relatedListSearchFilterProps({
-              section,
-              search,
-              setSearch,
-              filterFacets,
-              filters,
-              defaultFilters,
-              onFilterChange,
-              onFilterReset,
-            })}
+            {...searchFilterProps}
             {...relatedListInteractionProps({
               section,
               onRowClick,
@@ -1146,11 +956,11 @@ export function RelatedListSection({
               emptyStateContent,
             })}
             {...listTable}
-            {...relatedListHeaderProps(section)}
+            {...(section.showHeader === false && { showHeader: false as const })}
             {...body.bodyProps}
             screenPadding={false}
             {...relatedListLookProps({ rowTone, rowStruck, rowFill, aggregates, hideTitle })}
-            {...chromelessProp(embedded, framedCard)}
+            {...((embedded === true || framedCard === true) && { chromeless: true as const })}
           />
         </PageHeaderSlotAvailableProvider>
       )}

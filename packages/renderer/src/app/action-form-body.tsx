@@ -17,13 +17,7 @@ import { withDerivedValues } from "../components/form-derivation-patch.ts";
 import { RenderEdit } from "../components/render-edit.tsx";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import { rendererWarn } from "../dev-console.ts";
-import type {
-  Dispatcher,
-  FormSnapshot,
-  FormValues,
-  SubmitResult,
-  Translate,
-} from "../headless/index.ts";
+import type { FormSnapshot, FormValues, SubmitResult, Translate } from "../headless/index.ts";
 import { useLocale, useTranslation } from "../i18n.tsx";
 import {
   DrawerCloseRequestProvider,
@@ -70,7 +64,7 @@ import {
 } from "./entity-edit-prefill.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { hiddenRequiredFieldsFilled, isRequiredField, layoutFieldNames } from "./layout-fields.ts";
-import { type NavApi, useHandoffForScreen, useNav } from "./nav.tsx";
+import { useHandoffForScreen, useNav } from "./nav.tsx";
 import { hasFlatDetailHeader } from "./projection-detail-flat-header.ts";
 import type { ProjectionDetailScreenWithTarget } from "./projection-detail-states.tsx";
 import { lastSegment } from "./qn.ts";
@@ -352,13 +346,22 @@ export function DrawerActionContent({
     );
   }
   if (drawerScreen.type === "projectionDetail") {
-    return renderDetailTarget({
-      actionId: drawerAction.id,
+    if (renderDetail === undefined) {
+      return (
+        <ScreenMissingState
+          screenQn={drawerScreen.id}
+          testId="kumiko-toolbar-drawer-detail-unavailable"
+        />
+      );
+    }
+    if (drawerRecordId === undefined) {
+      return <DrawerDetailWithoutRecord actionId={drawerAction.id} translate={translate} />;
+    }
+    return renderDetail({
       schema,
       screen: drawerScreen,
       translate,
       entityId: drawerRecordId,
-      renderDetail,
       onDirtyChange,
     });
   }
@@ -427,99 +430,16 @@ function submitVariantProps(
   return submitVariant === undefined ? {} : { submitVariant };
 }
 
-function renderDetailTarget(input: {
-  readonly actionId: string;
-  readonly schema: FeatureSchema;
-  readonly screen: ProjectionDetailScreenWithTarget;
-  readonly translate: Translate | undefined;
-  readonly entityId: string | undefined;
-  readonly renderDetail: DrawerDetailRenderer | undefined;
-  readonly onDirtyChange: (dirty: boolean) => void;
-}): ReactNode {
-  const { actionId, schema, screen, translate, entityId, renderDetail, onDirtyChange } = input;
-  if (renderDetail === undefined) {
-    return (
-      <ScreenMissingState screenQn={screen.id} testId="kumiko-toolbar-drawer-detail-unavailable" />
-    );
-  }
-  if (entityId === undefined) {
-    return <DrawerDetailWithoutRecord actionId={actionId} translate={translate} />;
-  }
-  return renderDetail({ schema, screen, translate, entityId, onDirtyChange });
-}
-
-// A failed placeholder lookup still delivers the message, with the raw submitted values.
-function deliverSuccessMessage(input: {
-  readonly screen: ActionFormScreenDefinition;
-  readonly featureName: string;
-  readonly values: FormValues;
-  readonly dispatcher: Dispatcher;
-  readonly locale: string;
-  readonly translate: Translate;
-  readonly deliver: (text: string) => void;
-}): void {
-  const { screen, values, locale } = input;
-  const messageKey = screen.successMessage;
-  if (messageKey === undefined) return;
-  const show = (params: Record<string, string>): void =>
-    input.deliver(input.translate(messageKey, params));
-  void resolveSuccessMessageParams(screen, input.featureName, values, input.dispatcher, locale)
-    .then(show)
-    .catch(() => show(formatSummaryParams(values, locale)));
-}
-
 // Without a message of its own, a form that resets, redirects or declares success content still confirms the write.
 function showsDefaultSuccess(screen: ActionFormScreenDefinition, resultData: unknown): boolean {
   return (
-    declaresSuccessContent(screen) ||
+    (screen.successLinks?.length ?? 0) > 0 ||
+    (screen.successFacts?.length ?? 0) > 0 ||
+    screen.successItems !== undefined ||
     screen.resetOnSuccess === true ||
     screen.redirect !== undefined ||
     parseActionFormDownloads(resultData).length > 0
   );
-}
-
-function declaresSuccessContent(screen: ActionFormScreenDefinition): boolean {
-  return (
-    (screen.successLinks?.length ?? 0) > 0 ||
-    (screen.successFacts?.length ?? 0) > 0 ||
-    screen.successItems !== undefined
-  );
-}
-
-function buildSuccessState(
-  text: string,
-  screen: ActionFormScreenDefinition,
-  resultData: unknown,
-  context: {
-    readonly schema: FeatureSchema;
-    readonly appFeatures: readonly FeatureSchema[];
-    readonly nav: NavApi;
-    readonly translate: Translate;
-    readonly locale: string;
-  },
-): ActionFormSuccessState {
-  const { schema, appFeatures, nav, translate, locale } = context;
-  return {
-    text,
-    links: resolveSuccessLinks(
-      screen.successLinks,
-      resultData,
-      schema,
-      appFeatures,
-      nav,
-      translate,
-    ),
-    facts: resolveSuccessFacts(screen.successFacts, resultData, translate, locale),
-    items: resolveSuccessItems(
-      screen.successItems,
-      resultData,
-      schema,
-      appFeatures,
-      nav,
-      translate,
-    ),
-    downloads: parseActionFormDownloads(resultData),
-  };
 }
 
 // Same suppression rules as the label star of a required field: hidden by `hideRequiredMarker` and
@@ -749,16 +669,16 @@ export function ActionFormBody({
           ? screen.redirect
           : undefined;
       setConsumedHandoff(handoff);
-      const resolveMessage = (deliver: (text: string) => void): void =>
-        deliverSuccessMessage({
-          screen,
-          featureName: schema.featureName,
-          values,
-          dispatcher,
-          locale,
-          translate: effectiveTranslate,
-          deliver,
-        });
+      // A failed placeholder lookup still delivers the message, with the raw submitted values.
+      const resolveMessage = (deliver: (text: string) => void): void => {
+        const messageKey = screen.successMessage;
+        if (messageKey === undefined) return;
+        const show = (params: Record<string, string>): void =>
+          deliver(effectiveTranslate(messageKey, params));
+        void resolveSuccessMessageParams(screen, schema.featureName, values, dispatcher, locale)
+          .then(show)
+          .catch(() => show(formatSummaryParams(values, locale)));
+      };
       // A redirect or a closing drawer leaves the form, so the success box would never be seen: toast the message.
       if (redirect !== undefined || onSuccess !== undefined) {
         resolveMessage((text) => notify?.({ tone: "success", text }));
@@ -777,15 +697,32 @@ export function ActionFormBody({
       if (redirect === undefined) {
         const publish = (text: string): void => {
           if (successSequence.current !== sequence) return;
-          setSuccess(
-            buildSuccessState(text, screen, result.data, {
+          setSuccess({
+            text,
+            links: resolveSuccessLinks(
+              screen.successLinks,
+              result.data,
               schema,
               appFeatures,
               nav,
-              translate: effectiveTranslate,
+              effectiveTranslate,
+            ),
+            facts: resolveSuccessFacts(
+              screen.successFacts,
+              result.data,
+              effectiveTranslate,
               locale,
-            }),
-          );
+            ),
+            items: resolveSuccessItems(
+              screen.successItems,
+              result.data,
+              schema,
+              appFeatures,
+              nav,
+              effectiveTranslate,
+            ),
+            downloads: parseActionFormDownloads(result.data),
+          });
         };
         if (screen.successMessage !== undefined) {
           resolveMessage(publish);
