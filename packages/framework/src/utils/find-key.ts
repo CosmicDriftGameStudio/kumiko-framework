@@ -3,5 +3,5 @@ export function findKey<T>(
   record: Readonly<Record<string, T>>,
   matches: (value: T) => boolean,
 ): string | undefined {
-  return Object.keys(record).find((key) => matches(record[key] as T)); // @cast-boundary known-key
+  return Object.entries(record).find(([, value]) => matches(value))?.[0];
 }
