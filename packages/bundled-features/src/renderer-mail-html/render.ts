@@ -289,10 +289,7 @@ async function renderMailBody(
     readonly stepsColor: string;
     readonly brandingLogoUrl: string | undefined;
   },
-): Promise<{
-  readonly contentHtml: string;
-  readonly resourceFileRefs: ReadonlyMap<string, string>;
-}> {
+): Promise<MailBody> {
   const { appearance, stepsColor, brandingLogoUrl } = style;
   return resolving(`rendering the body of "${template.slug}" failed`, async () => {
     const resourceFileRefs = await resolveResourceFileRefs(

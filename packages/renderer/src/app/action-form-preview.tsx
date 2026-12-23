@@ -210,7 +210,7 @@ function previewFooterRows(
 
 /** Hands a value to the host, and takes it back before the next one and on unmount. */
 function useReportedToHost<Value>(
-  value: Value,
+  value: Value | undefined,
   report: ((value: Value | undefined) => void) | undefined,
 ): void {
   useEffect(() => {
