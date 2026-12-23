@@ -110,7 +110,7 @@ describe("agent tools over real HTTP", () => {
 
   test("dispatch-level denial: a reader calling the (Admin-only) approve tool is rejected by the write pipeline itself, not by an absent tool", async () => {
     // Create's wire result nests the projection under `data` (`{ id, data: { version, ... } }`
-    // — same shape asserted in domain-events-projections.integration.test.ts), not a flat
+    // — same shape asserted in inline-projections.integration.test.ts), not a flat
     // `{ id, version }`.
     const created = await stack.http.writeOk<{ id: string; data: { version: number } }>(
       WIDGET_CREATE_QN,
