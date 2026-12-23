@@ -19,6 +19,7 @@
 
 import path from "node:path";
 import { Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   type GuardViolation,
@@ -70,7 +71,7 @@ function runtimeReferences(sf: SourceFile): Reference[] {
     const specifier = decl.getModuleSpecifierValue();
     if (specifier !== undefined && isRuntimeImport(decl)) refs.push({ specifier, node: decl });
   }
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const callee = call.getExpression();
     const isDynamicImport = callee.getKind() === SyntaxKind.ImportKeyword;
     if (!isDynamicImport && callee.getText() !== "require") continue;

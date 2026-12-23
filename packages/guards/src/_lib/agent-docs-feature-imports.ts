@@ -9,6 +9,7 @@ import {
 } from "ts-morph";
 import { exportedFunctions, importedVariable } from "./agent-docs-module-walk";
 import { compareCodepoint, isRecord, parseJsonFile } from "./agent-docs-shared";
+import { callExpressionsOf } from "./descendants-of-kind";
 
 const PACKAGES_DIR = "packages";
 const FEATURE_FACTORY_RE = /^create\w*Feature$/;
@@ -76,10 +77,9 @@ function featureDefinitionSites(
     const srcDir = join(repoRoot, packageDir, "src");
     for (const path of sourceFilesUnder(srcDir)) {
       if (!readFileSync(path, "utf-8").includes("defineFeature(")) continue;
-      const calls = project
-        .addSourceFileAtPath(path)
-        .getDescendantsOfKind(SyntaxKind.CallExpression)
-        .filter((call) => call.getExpression().getText() === "defineFeature");
+      const calls = callExpressionsOf(project.addSourceFileAtPath(path)).filter(
+        (call) => call.getExpression().getText() === "defineFeature",
+      );
       for (const call of calls) {
         const name = stringValue(project, call.getArguments()[0]);
         if (name === undefined) continue;

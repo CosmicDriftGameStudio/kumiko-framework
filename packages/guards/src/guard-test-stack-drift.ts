@@ -18,7 +18,8 @@
  */
 
 import * as path from "node:path";
-import { type Identifier, Node, Project, type SourceFile, SyntaxKind } from "ts-morph";
+import { type Identifier, Node, Project, type SourceFile } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type GuardViolation,
   type RepoCheck,
@@ -88,7 +89,7 @@ function importedNameOf(identifier: Identifier): string {
 
 function collectCallNames(sf: SourceFile): Map<string, number[]> {
   const calls = new Map<string, number[]>();
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const callee = call.getExpression();
     const name = Node.isIdentifier(callee) ? importedNameOf(callee) : callee.getText();
     const arr = calls.get(name) ?? [];

@@ -23,6 +23,7 @@ import {
   SyntaxKind,
 } from "ts-morph";
 import { findRepoRootFor } from "./_lib/baseline-compare";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import { mayContainEscapedLiteral } from "./_lib/escaped-literal";
 import {
   ALL_REPO_KINDS,
@@ -121,7 +122,7 @@ function findInternalImports(sf: SourceFile): Finding[] {
       report(decl.getStartLineNumber(), specifier);
     }
   }
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const callee = call.getExpression();
     const isDynamicImport = callee.getKind() === SyntaxKind.ImportKeyword;
     const isRequire = callee.getKind() === SyntaxKind.Identifier && callee.getText() === "require";
@@ -224,7 +225,7 @@ function findReasonViolations(sf: SourceFile): Finding[] {
   const findings: Finding[] = [];
   if (!mayMention(sf, Object.keys(REASON_ARG_INDEX))) return findings;
   const locals = localNamesOf(sf, new Set(Object.keys(REASON_ARG_INDEX)));
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const callee = call.getExpression();
     const symbol = reasonSymbolOf(callee, locals);
     if (symbol === undefined) continue;
@@ -247,7 +248,7 @@ function isSystemModeProperty(prop: Node): boolean {
 function findTenantDbReasonViolations(sf: SourceFile): Finding[] {
   const findings: Finding[] = [];
   if (!mayMention(sf, ["createTenantDb"])) return findings;
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const callee = call.getExpression();
     const calleeName =
       callee.getKind() === SyntaxKind.PropertyAccessExpression

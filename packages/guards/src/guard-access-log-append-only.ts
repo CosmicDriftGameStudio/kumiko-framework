@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import type { SourceFile } from "ts-morph";
+import { Node, SyntaxKind } from "ts-morph";
 /**
  * Guard: store_access_log is written only from audit/access-log.ts, and only by insert; rows leave it solely through pruneExpiredAccessLog and accessLogTenantDestroyHook.
  * Any write call that names accessLogTable (or its meta), and any raw INSERT/UPDATE/DELETE/TRUNCATE
@@ -9,8 +11,7 @@
  * Usage:
  *   bun packages/guards/src/guard-access-log-append-only.ts
  */
-import type { SourceFile } from "ts-morph";
-import { Node, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   type GuardViolation,
@@ -33,6 +34,7 @@ const DELETERS: ReadonlySet<string> = new Set([
 ]);
 const RAW_WRITE_RE =
   /\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+"?store_access_log\b/i;
+const MENTIONS_ACCESS_LOG_RE = /store_access_log|accessLogTable/i;
 
 function calleeName(callee: Node): string | undefined {
   if (Node.isIdentifier(callee)) return callee.getText();
@@ -58,9 +60,11 @@ function collect(sourceFile: SourceFile, roots: readonly RepoRoot[]): GuardViola
   const file = relFromRepoRoot(sourceFile.getFilePath(), roots);
   // Tests seed rows through insertOne, and the guard's own fixtures spell the forbidden SQL.
   if (/(^|\/)__tests__\//.test(file)) return [];
+  // Both checks below compare raw source text, so a finding needs one of these names in the file.
+  if (!MENTIONS_ACCESS_LOG_RE.test(sourceFile.getFullText())) return [];
   const inHome = HOME.test(file);
   const out: GuardViolation[] = [];
-  for (const call of sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sourceFile)) {
     const name = calleeName(call.getExpression());
     if (name === undefined) continue;
     const touchesLog = call

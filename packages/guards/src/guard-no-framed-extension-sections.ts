@@ -41,6 +41,7 @@ import {
   SyntaxKind,
   VariableDeclarationKind,
 } from "ts-morph";
+import { propertyAssignmentsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   type GuardViolation,
@@ -151,7 +152,7 @@ function addRegistryFromExpression(
 function findExtensionComponentEntries(sf: SourceFile): Map<string, string> {
   const entries = new Map<string, string>();
   const visited = new Set<Node>();
-  for (const prop of sf.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
+  for (const prop of propertyAssignmentsOf(sf)) {
     if (prop.getName() !== "extensionSectionComponents") continue;
     const init = prop.getInitializer();
     if (init !== undefined) addRegistryFromExpression(sf, init, entries, visited);
@@ -329,7 +330,7 @@ function mountKindFor(componentPropertyAssignment: Node): MountKind {
 
 function findComponentNameUsages(sf: SourceFile): { name: string; kind: MountKind }[] {
   const usages: { name: string; kind: MountKind }[] = [];
-  for (const prop of sf.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
+  for (const prop of propertyAssignmentsOf(sf)) {
     if (prop.getName() !== "__component") continue;
     const init = prop.getInitializer();
     if (init === undefined) continue;

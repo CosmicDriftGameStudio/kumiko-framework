@@ -4,6 +4,7 @@
 // lead nowhere, a row action labelled "edit" that does something else. Opt-in per app repo via _app-test.yml.
 
 import { type ObjectLiteralExpression, type SourceFile, SyntaxKind } from "ts-morph";
+import { callExpressionsOf, variableDeclarationsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, type GuardViolation, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 import { hasIgnoreTag } from "./_lib/ignore-tag";
 
@@ -25,13 +26,13 @@ const SCREEN_TYPE_SUFFIX = "ScreenDefinition";
 // false positive here.
 function findScreenObjectLiterals(sf: SourceFile): ObjectLiteralExpression[] {
   const roots: ObjectLiteralExpression[] = [];
-  for (const decl of sf.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+  for (const decl of variableDeclarationsOf(sf)) {
     const typeNode = decl.getTypeNode();
     if (!typeNode?.getText().endsWith(SCREEN_TYPE_SUFFIX)) continue;
     const init = decl.getInitializer();
     if (init?.isKind(SyntaxKind.ObjectLiteralExpression)) roots.push(init);
   }
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     const expr = call.getExpression();
     if (!expr.isKind(SyntaxKind.PropertyAccessExpression)) continue;
     if (expr.getName() !== "screen") continue;

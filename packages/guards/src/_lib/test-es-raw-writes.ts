@@ -4,6 +4,7 @@
 // prefix, directly or through a const in the file; imported tables and parameters stay invisible.
 import type { CallExpression, ObjectLiteralExpression, SourceFile } from "ts-morph";
 import { Node, SyntaxKind } from "ts-morph";
+import { callExpressionsOf, variableDeclarationsOf } from "./descendants-of-kind";
 import { decodedLiteralText, mayContainEscapedLiteral } from "./escaped-literal";
 
 export type RawWriteFinding = { readonly line: number; readonly message: string };
@@ -71,7 +72,7 @@ const EVENTS_TABLE_WRITERS: ReadonlySet<string> = new Set([
 function entityTableBindings(sourceFile: SourceFile): Set<string> {
   const names = new Set<string>();
   if (!sourceFile.getFullText().includes("buildEntityTable")) return names;
-  for (const decl of sourceFile.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+  for (const decl of variableDeclarationsOf(sourceFile)) {
     const init = decl.getInitializer();
     if (
       init &&
@@ -86,7 +87,7 @@ function entityTableBindings(sourceFile: SourceFile): Set<string> {
 
 function stringConstantsOf(sourceFile: SourceFile): Map<string, string> {
   const constants = new Map<string, string>();
-  for (const decl of sourceFile.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+  for (const decl of variableDeclarationsOf(sourceFile)) {
     const init = decl.getInitializer();
     if (init && (Node.isStringLiteral(init) || Node.isNoSubstitutionTemplateLiteral(init))) {
       constants.set(decl.getName(), init.getLiteralText());
@@ -111,7 +112,7 @@ function createdEntityTableNames(
   const names = new Set<string>();
   if (!sourceFile.getFullText().includes("createEntity")) return names;
   const unmanaged = unmanagedEntityIdentifiers(sourceFile);
-  for (const call of sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sourceFile)) {
     if (calleeName(call.getExpression()) !== "createEntity") continue;
     const binding = call.getParent();
     if (Node.isVariableDeclaration(binding) && unmanaged.has(binding.getName())) continue;
@@ -132,7 +133,7 @@ function createdEntityTableNames(
 // store without events, like defineUnmanagedTable.
 function unmanagedEntityIdentifiers(sourceFile: SourceFile): Set<string> {
   const names = new Set<string>();
-  for (const call of sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sourceFile)) {
     if (calleeName(call.getExpression()) !== "deriveEntityTableMeta") continue;
     const [entity, options] = call.getArguments();
     if (!Node.isIdentifier(entity) || !Node.isObjectLiteralExpression(options)) continue;
@@ -169,7 +170,7 @@ function entityTableIdentifiers(
   for (const [name, value] of constants) {
     if (isEntityTableName(value, entityTableNames)) identifiers.add(name);
   }
-  for (const decl of sourceFile.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+  for (const decl of variableDeclarationsOf(sourceFile)) {
     const init = decl.getInitializer();
     if (init && isEntityTableNameAccess(init, builtTables)) identifiers.add(decl.getName());
   }
@@ -324,10 +325,9 @@ export function findRawSqlWrites(sourceFile: SourceFile): RawWriteFinding[] {
 function optionsObjectOf(arg: Node): ObjectLiteralExpression | undefined {
   if (Node.isObjectLiteralExpression(arg)) return arg;
   if (!Node.isIdentifier(arg)) return undefined;
-  const decl = arg
-    .getSourceFile()
-    .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
-    .find((candidate) => candidate.getName() === arg.getText());
+  const decl = variableDeclarationsOf(arg.getSourceFile()).find(
+    (candidate) => candidate.getName() === arg.getText(),
+  );
   const init = decl?.getInitializer();
   return init && Node.isObjectLiteralExpression(init) ? init : undefined;
 }
@@ -355,8 +355,7 @@ export function findSeedRowOnEntityTables(
 ): RawWriteFinding[] {
   const entityTables = entityTableBindings(sourceFile);
   if (entityTables.size === 0) return [];
-  return sourceFile
-    .getDescendantsOfKind(SyntaxKind.CallExpression)
+  return callExpressionsOf(sourceFile)
     .filter((call) => {
       const table = call.getArguments()[1];
       return (
@@ -380,8 +379,7 @@ function calleeName(callee: Node): string | undefined {
 // there is no deliberate event-less state of it.
 export function findEventsTableWrites(sourceFile: SourceFile): RawWriteFinding[] {
   const eventsTables = eventsTableBindings(sourceFile);
-  return sourceFile
-    .getDescendantsOfKind(SyntaxKind.CallExpression)
+  return callExpressionsOf(sourceFile)
     .filter((call) => {
       const name = calleeName(call.getExpression());
       return (

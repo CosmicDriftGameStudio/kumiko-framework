@@ -15,6 +15,7 @@
 
 import path from "node:path";
 import { type CallExpression, type Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import {
   type AstGuard,
   baselineRatchet,
@@ -94,7 +95,7 @@ function isWeakAssertionTest(body: Node, sf: SourceFile): boolean {
 function countWeakAssertionTests(sf: SourceFile): number {
   const aliases = testFrameworkAliases(sf);
   let count = 0;
-  for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+  for (const call of callExpressionsOf(sf)) {
     if (!isTestCall(call, aliases)) continue;
     const body = call.getArguments()[1];
     if (body === undefined) continue;

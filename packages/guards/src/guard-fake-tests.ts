@@ -20,6 +20,7 @@
 
 import * as path from "node:path";
 import { type CallExpression, type Node, type SourceFile, SyntaxKind } from "ts-morph";
+import { callExpressionsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 import {
   canonicalCalleeText,
@@ -291,7 +292,7 @@ export function bodyHasAssertion(
 
 function scanFile(sf: SourceFile): Violation[] {
   const violations: Violation[] = [];
-  const calls = sf.getDescendantsOfKind(SyntaxKind.CallExpression);
+  const calls = callExpressionsOf(sf);
   const aliases = testFrameworkAliases(sf);
 
   for (const call of calls) {

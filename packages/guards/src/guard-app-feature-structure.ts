@@ -15,6 +15,7 @@
 
 import * as path from "node:path";
 import { type SourceFile, SyntaxKind } from "ts-morph";
+import { propertyAssignmentsOf } from "./_lib/descendants-of-kind";
 import { type AstGuard, type GuardViolation, runStandalone, type ScanSpec } from "./_lib/guard-kit";
 import { hasIgnoreTag } from "./_lib/ignore-tag";
 import { directiveInHead } from "./runtime-isolation-classify";
@@ -106,7 +107,7 @@ const CUSTOM_SCREEN_SHOWCASES =
 // 3. type: "custom" without an allowlist tag
 function checkCustomScreens(sf: SourceFile, violations: GuardViolation[]): void {
   if (CUSTOM_SCREEN_SHOWCASES.test(sf.getFilePath())) return;
-  for (const prop of sf.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
+  for (const prop of propertyAssignmentsOf(sf)) {
     if (prop.getName() !== "type") continue;
     const init = prop.getInitializer();
     if (init === undefined || init.getKind() !== SyntaxKind.StringLiteral) continue;
