@@ -544,7 +544,7 @@ function CompactRowContent({
           {statusWord}
         </Text>
       )}
-      {opens && Platform.OS !== "android" ? <DisclosureChevron /> : null}
+      {opens ? <DisclosureChevron /> : null}
     </View>
   );
 }
@@ -743,13 +743,21 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
           : openerActionOf(props, entryActions, opener, t("kumiko.dashboard.list.open-row"));
       const add = expandsOnPage ? rowButtonOf(offeredActions(entryActions, row), false) : undefined;
       const link = detailLinkOf(props, row, nav);
+      const pageStatus = stringValueOf(row, props.phoneRow?.pageStatusField).trim();
+      const { status } = cardColumnRoles(props.columns);
       const hidden = [
         ...(props.phoneRow?.hidesOnPage ?? []),
-        ...(link === undefined ? [] : (props.phoneRow?.link?.replaces ?? [])),
+        ...(pageStatus === "" || status === undefined ? [] : [status.field]),
       ];
       openDetail({
         title,
         row,
+        ...(pageStatus !== "" && {
+          status: {
+            text: pageStatus,
+            tone: rowStatusTone(props.columns, row, status, props.rowTone),
+          },
+        }),
         ...(link !== undefined && { link }),
         ...(expandsOnPage && {
           related: {
@@ -769,6 +777,7 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
                   label: t("kumiko.list.row.parent"),
                   value: expandedParent,
                   tone: undefined,
+                  leadsBack: true,
                 },
               ]),
           ...detailEntriesOf(props, row, locale, t, Date.now()).filter(
@@ -942,7 +951,7 @@ export function ListRow({
   const button = expansion === undefined && !expandsOnPage ? offeredButton : undefined;
   const android = Platform.OS === "android";
   // Android has no hold menu (a long press starts the selection), so its "⋮" also sits on rows that open a detail page; it hides while selecting.
-  const showsRowMenu = android ? !selecting : detailOpener === undefined;
+  const showsRowMenu = android && !inCard ? !selecting : detailOpener === undefined;
   // Android draws the line at the top of every row but the first: a line at the bottom of an early row can land under the next row's background and vanish.
   const ruled = android ? !first : !last;
   // The menu, button and toggle sit beside the opener, not inside it, so their taps never reach onRowClick.

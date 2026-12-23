@@ -27,6 +27,7 @@ import {
 import { useSystemControls } from "./system-controls.ts";
 import { ControlSymbol, DisclosureChevron } from "./system-symbol.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { isExceptionTone, toneColors } from "./tone-colors.ts";
 import { toneFill } from "./tone-fill.ts";
 
 export const detailStyles = createThemedStyles((colors) => {
@@ -90,6 +91,14 @@ export const detailStyles = createThemedStyles((colors) => {
       marginTop: 24,
       marginBottom: -8,
     }),
+    statusLine: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginHorizontal: 20,
+      marginTop: 12,
+    },
+    statusText: { fontSize: 17, fontWeight: "600", color: colors.mutedForeground, ...font },
     linkRow: { justifyContent: "flex-start", gap: 12, paddingVertical: 12 },
     linkTile: {
       width: 44,
@@ -104,7 +113,13 @@ export const detailStyles = createThemedStyles((colors) => {
   });
 });
 
-function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
+function EntryRow({
+  entry,
+  onBack,
+}: {
+  readonly entry: RowDetailEntry;
+  readonly onBack: () => void;
+}): ReactNode {
   const styles = useThemedStyles(detailStyles);
   const theme = useNativeTheme();
   if (entry.fileIds !== undefined) {
@@ -139,6 +154,23 @@ function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
       </Pressable>
     );
   }
+  if (entry.leadsBack === true) {
+    return (
+      <Pressable
+        role="link"
+        accessibilityLabel={`${entry.label}, ${entry.value}`}
+        testID={`row-detail-entry-${entry.field}`}
+        style={styles.row}
+        onPress={onBack}
+      >
+        <Text style={styles.label}>{entry.label}</Text>
+        <View style={styles.value}>
+          <Text style={styles.valueText}>{entry.value}</Text>
+          <DisclosureChevron />
+        </View>
+      </Pressable>
+    );
+  }
   return (
     <View testID={`row-detail-entry-${entry.field}`} style={styles.row}>
       <Text style={styles.label}>{entry.label}</Text>
@@ -148,6 +180,25 @@ function EntryRow({ entry }: { readonly entry: RowDetailEntry }): ReactNode {
         )}
         <Text style={styles.valueText}>{entry.value}</Text>
       </View>
+    </View>
+  );
+}
+
+function StatusLine({ status }: { readonly status: NonNullable<RowDetail["status"]> }): ReactNode {
+  const styles = useThemedStyles(detailStyles);
+  const theme = useNativeTheme();
+  const tone = status.tone ?? "muted";
+  return (
+    <View testID="row-detail-status" style={styles.statusLine}>
+      <View style={[styles.dot, { backgroundColor: toneFill(theme, tone) }]} />
+      <Text
+        style={[
+          styles.statusText,
+          isExceptionTone(tone) && { color: toneColors(theme, tone).text },
+        ]}
+      >
+        {status.text}
+      </Text>
     </View>
   );
 }
@@ -287,7 +338,7 @@ export function ActionGroup({
   );
 }
 
-/** The page behind a tapped row: link card, sub-list card, one line per column, then its actions. */
+/** The page behind a tapped row: status line, link card, sub-list card, one line per column, then its actions. */
 export function RowDetailView({
   detail,
   onActionDone,
@@ -335,6 +386,7 @@ export function RowDetailView({
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
+      {detail.status === undefined ? null : <StatusLine status={detail.status} />}
       {detail.link === undefined ? null : <LinkCard link={detail.link} />}
       {detail.related === undefined ? null : (
         <RelatedCard related={detail.related} detail={detail} />
@@ -343,7 +395,7 @@ export function RowDetailView({
         <View style={styles.group}>
           <RuledRows>
             {detail.entries.map((entry) => (
-              <EntryRow key={entry.field} entry={entry} />
+              <EntryRow key={entry.field} entry={entry} onBack={onActionDone} />
             ))}
           </RuledRows>
         </View>

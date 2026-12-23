@@ -231,10 +231,13 @@ describe("an expandable native row where rows have a detail page", () => {
     await user.click(card.getByTestId("row-detail-action-add-part"));
     expect(onTrigger.mock.calls.map(([row]) => row.id)).toEqual(["p1"]);
     await user.click(card.getByTestId("row-c1-open"));
-    expect(openInner.mock.calls[0]?.[0].entries[0]).toMatchObject({
-      label: "Belongs to",
-      value: "Portal",
-    });
+    const inner = openInner.mock.calls[0]?.[0];
+    if (inner === undefined) throw new Error("the row opened no page");
+    cleanup();
+    const goBack = mock(() => {});
+    render(<RowDetailView detail={inner} onActionDone={goBack} />);
+    await user.click(screen.getByRole("link", { name: "Belongs to, Portal" }));
+    expect(goBack).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -245,12 +248,18 @@ describe("a phone row description", () => {
       titleField: "incident",
       screen: "incident-detail",
       entityIdField: "incidentId",
-      replaces: ["status"],
     },
+    pageStatusField: "state",
   };
   const hit: ListRowViewModel = {
     id: "p1",
-    values: { ...product.values, summary: "API is down", incident: "Outage", incidentId: "i1" },
+    values: {
+      ...product.values,
+      summary: "API is down",
+      state: "Down",
+      incident: "Outage",
+      incidentId: "i1",
+    },
   };
   const calm: ListRowViewModel = { id: "p2", values: { ...plain.values, summary: "" } };
 
@@ -276,6 +285,7 @@ describe("a phone row description", () => {
     const linked = await openPage(list, "p1");
     expect(linked.entries.map((entry) => entry.field)).not.toContain("status");
     render(<RowDetailView detail={linked} onActionDone={() => {}} />);
+    expect(screen.getByTestId("row-detail-status").textContent).toBe("Down");
     await userEvent.setup().click(screen.getByTestId("row-detail-link"));
     expect(navigate).toHaveBeenCalledWith({ screenId: "incident-detail", entityId: "i1" });
     cleanup();

@@ -5,6 +5,8 @@ import type { DataTableRowAction } from "../primitives.tsx";
 import type { NativeToneName } from "./tone-colors.ts";
 
 export type RowDetailEntry = {
+  /** Names the page this one was opened from; a tap returns there. */
+  readonly leadsBack?: boolean;
   readonly field: string;
   readonly label: string;
   readonly value: string;
@@ -19,6 +21,7 @@ export type RowDetail = {
   readonly row: ListRowViewModel;
   readonly entries: readonly RowDetailEntry[];
   readonly actions: readonly DataTableRowAction[];
+  readonly status?: { readonly text: string; readonly tone: NativeToneName | undefined };
   readonly link?: {
     readonly title: string;
     readonly detail: string;
