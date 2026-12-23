@@ -139,12 +139,12 @@ export function isPinnedFooter(
   return stickyActions === true && fillHeight === true;
 }
 
-// Sections wrapper for DefaultForm's card and chromeless layouts alike —
-// only the card-derived padding on non-section children differs between
-// them (see `chromeless` doc on FormProps).
 /** Marks the part of a form that scrolls above its pinned action bar. */
 export const FORM_SCROLL_ATTRIBUTE = "data-kumiko-form-scroll";
 
+// Sections wrapper for DefaultForm's card and chromeless layouts alike —
+// only the card-derived padding on non-section children differs between
+// them (see `chromeless` doc on FormProps).
 export function FormSections({
   children,
   chromeless,

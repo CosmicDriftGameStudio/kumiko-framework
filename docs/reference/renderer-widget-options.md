@@ -320,7 +320,7 @@ r.screen({
 
 **Keyboard.** Rows are one tab stop. ArrowUp and ArrowDown move, Home and End jump, Enter runs the row click. Space selects the focused row when the list has `bulkActions`.
 
-**Reset.** The button appears only while search, sort, page size, facets or date range differ from the screen defaults. It clears the remembered list parameters. Column and density choices stay; the view menu has its own "Reset view".
+**Reset.** The button appears only while search, sort, page size, facets or date range differ from the screen defaults. It clears the remembered list parameters. A list whose toolbar has no other content shows no reset button. Column and density choices stay; the view menu has its own "Reset view".
 
 **View menu.** The icon button next to the toolbar actions opens columns (checkbox, drag handle and up/down buttons) and density. The last visible column cannot be hidden. Compact density sets the row height to 32 px and the cell padding to 4 px.
 

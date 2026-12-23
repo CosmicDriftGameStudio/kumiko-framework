@@ -410,7 +410,6 @@ export const orderDetailScreen: ScreenDefinition = {
     narrowLimit: 3,
     title: "order-desk.steps.title",
     emptyLabel: "order-desk.steps.empty",
-    // The lock reason of a disabled step action shows as a line, not only as a tooltip.
     actions: [
       {
         kind: "navigate",

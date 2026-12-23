@@ -118,11 +118,13 @@ export function useScrollToFirstError(
     [],
   );
   const jumpsToField = useRef(false);
+  const bannerHeight = useRef(0);
   const seen = useRef({ focusKey, hasErrorBanner });
   useEffect(() => {
     const submitFailed = focusKey !== seen.current.focusKey;
     const bannerAppeared = hasErrorBanner && !seen.current.hasErrorBanner;
     seen.current = { focusKey, hasErrorBanner };
+    if (!hasErrorBanner) bannerHeight.current = 0;
     if (!submitFailed && !bannerAppeared) return;
     const all = [...targets.current.values()];
     const fields = submitFailed ? all.filter((target) => target.kind === "field") : [];
@@ -136,9 +138,13 @@ export function useScrollToFirstError(
       windowShrinksForKeyboard,
     );
   }, [focusKey, hasErrorBanner, windowShrinksForKeyboard]);
+  // Layout events also come when the banner only moves (keyboard, rotation), so just its growth counts.
   const onPinnedBannerLayout = useCallback((event: LayoutChangeEvent) => {
-    if (scrollRef.current === null || jumpsToField.current) return;
-    void makeRoomForBanner(scrollRef.current, event.nativeEvent.layout.height);
+    const { height } = event.nativeEvent.layout;
+    const growth = height - bannerHeight.current;
+    bannerHeight.current = height;
+    if (growth <= 0 || scrollRef.current === null || jumpsToField.current) return;
+    void makeRoomForBanner(scrollRef.current, growth);
   }, []);
   return { scrollRef, registry, onPinnedBannerLayout };
 }
