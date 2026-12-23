@@ -47,7 +47,7 @@ export default createThemePlugin(
 @source "./src";
 ```
 
-Source: `packages/server-runtime/src/__tests__/renderer-web-theme-plugin.integration.test.ts`
+Source: `packages/server-runtime/src/__tests__/renderer-web-css.integration.test.ts`
 
 - `colors`: a plain string applies to both modes; `{ light, dark }` splits them,
   `dark` falls back to `light`. Names must be kebab-case. Framework names

@@ -1,11 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { Redis } from "ioredis";
 import { runWorkerApp } from "../../run-worker-app.ts";
 import { applyStandardBootSeeds } from "../shared-boot-steps.ts";
-import { WAIT_FOR_DATABASE_DEADLINE_MS } from "../wait-for-database.ts";
+import { WAIT_FOR_DATABASE_DEADLINE_MS, waitForDatabase } from "../wait-for-database.ts";
 
 function fakeClock() {
   let clock = 0;
@@ -25,10 +24,6 @@ function fakeClock() {
   };
 }
 
-function pgError(code: string): Error {
-  return Object.assign(new Error(`failure ${code}`), { code });
-}
-
 async function unusedLocalPort(): Promise<number> {
   const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const { port } = listener;
@@ -41,19 +36,11 @@ async function unusedLocalPort(): Promise<number> {
 // only clients on that index are counted.
 const ISOLATED_REDIS_DB = 15;
 
-function sharedRedisUrl(): string {
-  return process.env["REDIS_URL"] ?? "redis://localhost:16379";
-}
-
-function redisUrl(): string {
-  const url = new URL(sharedRedisUrl());
-  url.pathname = `/${ISOLATED_REDIS_DB}`;
-  return url.toString();
-}
+const sharedRedisUrl = process.env["REDIS_URL"] ?? "redis://localhost:16379";
 
 describe("worker boot against an unreachable database", () => {
-  test("retries until the deadline, aborts with the last connection error and closes its Redis clients", async () => {
-    const probe = new Redis(sharedRedisUrl());
+  test("retries until the deadline, then aborts and closes its Redis clients", async () => {
+    const probe = new Redis(sharedRedisUrl);
     const countClients = async (): Promise<number> =>
       String(await probe.client("LIST"))
         .split("\n")
@@ -68,14 +55,11 @@ describe("worker boot against an unreachable database", () => {
         migrations: false,
         envSource: {
           DATABASE_URL: `postgres://kumiko:kumiko@127.0.0.1:${port}/kumiko`,
-          REDIS_URL: redisUrl(),
+          REDIS_URL: new URL(`/${ISOLATED_REDIS_DB}`, sharedRedisUrl).toString(),
           JWT_SECRET: "test-outage-secret-32-chars-minimum!!",
         },
         databaseWait: wait.clock,
-      }).then(
-        () => undefined,
-        (err: unknown) => err,
-      );
+      }).catch((err: unknown) => err);
 
       expect(error).toBeInstanceOf(Error);
       expect(wait.sleeps.length).toBeGreaterThan(1);
@@ -90,60 +74,48 @@ describe("worker boot against an unreachable database", () => {
   });
 });
 
-describe("boot seeds", () => {
-  let stack: TestStack | undefined;
-  afterAll(async () => {
-    await stack?.cleanup();
+describe("with a reachable database", () => {
+  const stack = setupTestStackForSuite(() => ({ features: [createConfigFeature()] }));
+
+  test("waitForDatabase passes straight through without logging or sleeping", async () => {
+    const { clock, sleeps, logs } = fakeClock();
+    await waitForDatabase(stack.db, { processName: "integration", ...clock });
+    expect({ sleeps, logs }).toEqual({ sleeps: [], logs: [] });
   });
 
-  async function seedDeps() {
-    stack = await setupTestStack({ features: [createConfigFeature()] });
-    return { db: stack.db, registry: stack.registry };
-  }
-
-  test("a transient connection error is retried with backoff and the seed runs on the second attempt", async () => {
-    const { db, registry } = await seedDeps();
-    const wait = fakeClock();
-    let calls = 0;
-    await applyStandardBootSeeds({
-      db,
-      registry,
+  const bootSeeds = (databaseWait: ReturnType<typeof fakeClock>["clock"], seed: () => void) =>
+    applyStandardBootSeeds({
+      db: stack.db,
+      registry: stack.registry,
       admin: undefined,
       cipher: undefined,
       processName: "test",
-      databaseWait: wait.clock,
+      databaseWait,
       shortcutSeeds: [
         async () => {
-          calls++;
-          if (calls === 1) throw pgError("ECONNREFUSED");
+          seed();
+          return undefined;
         },
       ],
     });
-    expect(calls).toBe(2);
-    expect(wait.sleeps).toEqual([1_000]);
+
+  test("a transient connection error is retried with backoff until the seed runs", async () => {
+    const { clock, sleeps } = fakeClock();
+    const seed = mock().mockImplementationOnce(() => {
+      throw Object.assign(new Error("failure"), { code: "ECONNREFUSED" });
+    });
+    await bootSeeds(clock, seed);
+    expect(seed).toHaveBeenCalledTimes(2);
+    expect(sleeps).toEqual([1_000]);
   });
 
   test("a validation failure stays fatal and is not retried", async () => {
-    const { db, registry } = await seedDeps();
-    const wait = fakeClock();
-    let calls = 0;
-    await expect(
-      applyStandardBootSeeds({
-        db,
-        registry,
-        admin: undefined,
-        cipher: undefined,
-        processName: "test",
-        databaseWait: wait.clock,
-        shortcutSeeds: [
-          async () => {
-            calls++;
-            throw new Error("invalid seed payload");
-          },
-        ],
-      }),
-    ).rejects.toThrow("invalid seed payload");
-    expect(calls).toBe(1);
-    expect(wait.sleeps).toEqual([]);
+    const { clock, sleeps } = fakeClock();
+    const seed = mock(() => {
+      throw new Error("invalid seed payload");
+    });
+    await expect(bootSeeds(clock, seed)).rejects.toThrow("invalid seed payload");
+    expect(seed).toHaveBeenCalledTimes(1);
+    expect(sleeps).toEqual([]);
   });
 });

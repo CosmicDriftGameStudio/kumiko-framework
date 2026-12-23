@@ -1,33 +1,26 @@
-// Wrapper-specific integration test for composeFeatures and auth-routes wiring.
-// Unlike password-reset.integration.ts, which instantiates the feature directly,
-// this exercises the exact bootstrap path produced by runProdApp / runDevApp:
-//
-//   composeFeatures([], { includeBundled: true, authOptions: {...} })
-//     → setupTestStack(features=..., authConfig=...)
-//     → POST /api/auth/request-password-reset
-//
-// This catches the failure where composeFeatures.authOptions is not passed to
-// createAuthEmailPasswordFeature: routes still mount, but the request-password-reset
-// and reset-password handlers are missing, so dispatch cannot resolve the
-// QualifiedName and production returns 5xx. The white-box test in
-// compose-features.test.ts only checks Object.keys(writeHandlers); this test
-// exercises the complete HTTP round trip and cannot miss the dispatch error.
-//
-// No mocking: setupTestStack starts real DB and Redis services. Reset and
-// verification send mail through delivery (ctx.notify → channel-email), while
-// the in-memory transport captures the real message without a mock API.
+// composeFeatures with authOptions, booted exactly as runProdApp and runDevApp do, over real HTTP.
+// Unlike the password-reset tests, which mount the feature directly, this catches an option that
+// composeFeatures does not pass on: the routes still mount, but their handlers are missing.
+// Mails go through delivery (ctx.notify → channel-email) into an in-memory transport.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   AuthErrors,
   AuthHandlers,
   AuthQueries,
-  hashPassword,
   signToken,
   TokenPurpose,
   verifyToken,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import { seedUserWithPassword } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/seeding";
+import {
+  AuthMfaHandlers,
+  base32Decode,
+  createAuthMfaFeature,
+  mfaRequiredConfigHandle,
+} from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { currentTotpCode } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/testing";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
@@ -39,18 +32,27 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
+import { userSessionEntity } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import { tenantMembershipsTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/testing";
-import { UserHandlers, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { LOCALE_HEADER_NAME } from "@cosmicdrift/kumiko-framework/api";
-import { SYSTEM_TENANT_ID, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createSystemUser,
+  type FeatureDefinition,
+  type SessionUser,
+  SYSTEM_TENANT_ID,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
-import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  createTestEnvelopeCipher,
+  expectSuccess,
+  outcomeOf,
+  setupTestStackForSuite,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { type TestStackOptions, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import {
   buildComposeAuthOptions,
   type ComposeFeaturesOptions,
@@ -59,62 +61,42 @@ import {
 import type { RunProdAppAuthOptions } from "../run-prod-app.ts";
 import { resolveAuthMail } from "../run-prod-app-boot-context.ts";
 
-// resolveMailLocale only recognizes locales with a registered mail bundle;
-// an empty bundle is enough to make "de" negotiable here.
+// Only a locale with a registered mail bundle is negotiable; an empty one is enough.
 registerMailTranslations("de", {});
 
-const RESET_HMAC = randomBytes(32).toString("base64");
-const VERIFY_HMAC = randomBytes(32).toString("base64");
-const APP_RESET_URL = "https://app.example.com/reset-password";
-const APP_VERIFY_URL = "https://app.example.com/verify-email";
-const TEST_TENANT_ID: TenantId = "00000000-0000-4000-8000-000000000001" as TenantId;
-const systemAdmin = TestUsers.systemAdmin;
+const PASSWORD = "old-password-1234";
+const NEW_PASSWORD = "brand-new-pw-9876";
+const APP_URL = "https://app.example.com";
+const MAX_ATTEMPTS = 2;
 
-// Pulls the magic-link out of the mail's text part, where the URL appears
-// verbatim (the HTML part entity-encodes "=" inside the href).
-function tokenUrlFromMailText(text: string): URL {
-  const match = text.match(/https?:\/\/[^\s\]]*\?token=[^\s\]]*/);
-  if (!match) throw new Error("no magic-link url in mail text");
-  return new URL(match[0]);
-}
-
-type AuthRoutes = Omit<
-  NonNullable<Parameters<typeof setupTestStack>[0]["authConfig"]>,
-  "membershipQuery" | "loginHandler"
->;
-type Booted = {
-  stack: TestStack;
-  emailTransport: ReturnType<typeof createInMemoryTransport>;
+const passwordReset = {
+  hmacSecret: randomBytes(32).toString("base64"),
+  tokenTtlMinutes: 15,
+  appUrl: `${APP_URL}/reset-password`,
 };
-
 const passwordResetRoutes = {
   requestHandler: AuthHandlers.requestPasswordReset,
   confirmHandler: AuthHandlers.resetPassword,
 };
 
-// Matches runProdApp/runDevApp: composeFeatures is the single source of the feature list.
-// delivery and channel-email are app features because the mails go through ctx.notify.
-async function bootMailStack(
+function useMailStack(
   authOptions: ComposeFeaturesOptions["authOptions"],
-  authRoutes: AuthRoutes,
-): Promise<Booted> {
-  const emailTransport = createInMemoryTransport();
-  const features = composeFeatures(
-    [
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-    ],
-    { includeBundled: true, ...(authOptions && { authOptions }) },
-  );
-
-  const stack = await setupTestStack({
-    features,
+  routes: Partial<NonNullable<TestStackOptions["authConfig"]>>,
+  appFeatures: () => FeatureDefinition[] = () => [],
+) {
+  const { sent, ...transport } = createInMemoryTransport();
+  const stack = setupTestStackForSuite(() => ({
+    features: composeFeatures(
+      [
+        createTemplateResolverFeature(),
+        createRendererFoundationFeature(),
+        createRendererMailHtmlFeature(),
+        createDeliveryFeature(),
+        createChannelEmailFeature({ transport, resolveEmail: async () => "unused@test.local" }),
+        ...appFeatures(),
+      ],
+      { includeBundled: true, ...(authOptions && { authOptions }) },
+    ),
     extraContext: (deps) => ({
       ...createDeliveryTestContext(deps),
       configResolver: createConfigResolver(),
@@ -123,43 +105,135 @@ async function bootMailStack(
     authConfig: {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
-      ...authRoutes,
+      ...routes,
     },
+  }));
+
+  beforeAll(() => seedNotificationTemplates(stack.db, stack.registry));
+  beforeEach(() => {
+    sent.length = 0;
   });
 
-  await seedNotificationTemplates(stack.db, stack.registry);
+  const auth = (path: string, body: object, headers?: Record<string, string>) =>
+    stack.http.raw("POST", `/api/auth/${path}`, body, headers);
 
-  return { stack, emailTransport };
+  return {
+    stack,
+    sent,
+    auth,
+    login: (email: string, password = PASSWORD) => auth("login", { email, password }),
+    async seedUser(email: string, roles = ["User"]): Promise<SessionUser> {
+      const { tenantId } = userOfNewTenant();
+      const { id } = await seedUserWithPassword(stack.db, {
+        email,
+        password: PASSWORD,
+        displayName: "Test user",
+      });
+      await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
+      return { id, tenantId, roles };
+    },
+    /** The link of the single mail that was sent; the text part carries it unencoded. */
+    mailedLink(to: string) {
+      expect(sent.map((mail) => mail.to)).toEqual([to]);
+      const link = new URL(sent[0]?.text?.match(/https?:\/\/[^\s\]]*\?token=[^\s\]]*/)?.[0] ?? "");
+      const token = link.searchParams.get("token");
+      if (!token) throw new Error("no token in mail link");
+      return { page: `${link.origin}${link.pathname}`, token };
+    },
+    async loginOptions() {
+      const res = await stack.http.raw("POST", "/api/query", {
+        type: AuthQueries.loginOptions,
+        payload: {},
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    },
+  };
 }
 
-function bootStack(kind: "with-both" | "with-reset-only" | "without-auth-options") {
-  const passwordReset = { hmacSecret: RESET_HMAC, tokenTtlMinutes: 15, appUrl: APP_RESET_URL };
-  const emailVerification = {
-    hmacSecret: VERIFY_HMAC,
-    tokenTtlMinutes: 60,
-    mode: "off" as const,
-    appUrl: APP_VERIFY_URL,
-  };
-  const withBoth = kind === "with-both";
-  const authOptions =
-    kind === "without-auth-options"
-      ? undefined
-      : { passwordReset, ...(withBoth && { emailVerification }) };
-  // Reset routes mount for every kind: routes without their handlers are the bug condition.
-  return bootMailStack(authOptions, {
-    passwordReset: passwordResetRoutes,
-    ...(withBoth && {
+describe("passwordReset, emailVerification and accountLockout configured", () => {
+  const { auth, login, mailedLink, seedUser } = useMailStack(
+    {
+      passwordReset,
+      emailVerification: {
+        hmacSecret: randomBytes(32).toString("base64"),
+        tokenTtlMinutes: 60,
+        mode: "off",
+        appUrl: `${APP_URL}/verify-email`,
+      },
+      accountLockout: { maxFailedAttempts: MAX_ATTEMPTS, lockoutDurationMinutes: 1 },
+    },
+    {
+      passwordReset: passwordResetRoutes,
       emailVerification: {
         requestHandler: AuthHandlers.requestEmailVerification,
         confirmHandler: AuthHandlers.verifyEmail,
       },
-    }),
-  });
-}
+      loginErrorStatusMap: {
+        [AuthErrors.invalidCredentials]: 401,
+        [AuthErrors.noMembership]: 403,
+        [AuthErrors.accountLocked]: 423,
+      },
+    },
+  );
 
-// Boots via resolveAuthMail's `auth.mail` convenience with its own hmacSecret,
-// distinct from the resolveAuthMail call-site secret.
-function bootMailConventionStack(mailHmacSecret: string, callSiteSecret: string) {
+  test("reset roundtrip: request → mail → reset → login with the new password", async () => {
+    const email = "alice@example.com";
+    await seedUser(email);
+    expect((await auth("request-password-reset", { email })).status).toBe(200);
+
+    const { page, token } = mailedLink(email);
+    expect(page).toBe(passwordReset.appUrl);
+    const reset = await auth("reset-password", { token, newPassword: NEW_PASSWORD });
+    expect(reset.status).toBe(200);
+    expect((await login(email, NEW_PASSWORD)).status).toBe(200);
+  });
+
+  test("an invalid reset token is refused", async () => {
+    const res = await auth("reset-password", {
+      token: "tampered.totally.fake",
+      newPassword: "should-not-stick-1234",
+    });
+    expect(await outcomeOf(res)).toBe(`422 ${AuthErrors.invalidResetToken}`);
+  });
+
+  test("a verification request sends the verification mail", async () => {
+    const email = "bob@example.com";
+    await seedUser(email);
+    expect((await auth("request-email-verification", { email })).status).toBe(200);
+    expect(mailedLink(email).page).toBe(`${APP_URL}/verify-email`);
+  });
+
+  // accountLockout has no routes of its own, only the login shows that the option arrived.
+  test("too many wrong passwords lock the account, even for the right one", async () => {
+    const email = "lockout@example.com";
+    await seedUser(email);
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      expect((await login(email, `wrong-${attempt}`)).status).toBe(401);
+    }
+    expect(await outcomeOf(await login(email))).toBe(`423 ${AuthErrors.accountLocked}`);
+  });
+});
+
+describe("only passwordReset configured", () => {
+  const { auth, mailedLink, seedUser } = useMailStack(
+    { passwordReset },
+    { passwordReset: passwordResetRoutes },
+  );
+
+  test("the reset flow works, the verify route does not exist and sends nothing", async () => {
+    const email = "alice@example.com";
+    await seedUser(email);
+    expect((await auth("request-password-reset", { email })).status).toBe(200);
+    expect((await auth("request-email-verification", { email })).status).toBe(404);
+    mailedLink(email);
+  });
+});
+
+describe("auth.mail convention", () => {
+  // Two secrets: the tokens must be signed with the one from auth.mail.
+  const mailSecret = randomBytes(32).toString("base64");
+  const callSiteSecret = randomBytes(32).toString("base64");
   const mailAuth = resolveAuthMail<RunProdAppAuthOptions>(
     {
       admin: {
@@ -169,8 +243,8 @@ function bootMailConventionStack(mailHmacSecret: string, callSiteSecret: string)
         memberships: [],
       },
       mail: {
-        baseUrl: "https://app.example.com",
-        hmacSecret: mailHmacSecret,
+        baseUrl: APP_URL,
+        hmacSecret: mailSecret,
         paths: {
           resetPassword: (locale) => (locale === "de" ? "/de/reset-password" : "/reset-password"),
         },
@@ -179,312 +253,173 @@ function bootMailConventionStack(mailHmacSecret: string, callSiteSecret: string)
     callSiteSecret,
     { SMTP_HOST: "localhost" },
   );
-  return bootMailStack(buildComposeAuthOptions(mailAuth), {
-    passwordReset: passwordResetRoutes,
-    accountUnlock: {
-      requestHandler: AuthHandlers.requestAccountUnlock,
-      confirmHandler: AuthHandlers.confirmAccountUnlock,
-    },
-  });
-}
-
-// Registers the suite hooks and returns accessors for the booted stack.
-function useMailStack(boot: () => Promise<Booted>) {
-  let booted: Booted;
-
-  beforeAll(async () => {
-    booted = await boot();
-  });
-
-  afterAll(async () => {
-    await booted.stack.cleanup();
-  });
-
-  beforeEach(async () => {
-    await resetTestTables(booted.stack.db, [userTable, tenantMembershipsTable, eventsTable]);
-    booted.emailTransport.sent.length = 0;
-  });
-
-  const post = (path: string, body: object, headers?: Record<string, string>) =>
-    booted.stack.http.raw("POST", path, body, headers);
-
-  return {
-    get stack() {
-      return booted.stack;
-    },
-    get sent() {
-      return booted.emailTransport.sent;
-    },
-    post,
-    firstMail() {
-      const mail = booted.emailTransport.sent[0];
-      if (!mail) throw new Error("no email sent");
-      return mail;
-    },
-    loginOptions: () => post("/api/query", { type: AuthQueries.loginOptions, payload: {} }),
-  };
-}
-
-async function seedUser(
-  stack: TestStack,
-  opts: { email: string; password: string },
-): Promise<{ id: string }> {
-  const hash = await hashPassword(opts.password);
-  const created = await stack.http.writeOk<{ id: string }>(
-    UserHandlers.create,
+  const { auth, loginOptions, mailedLink, seedUser } = useMailStack(
+    buildComposeAuthOptions(mailAuth),
     {
-      email: opts.email,
-      passwordHash: hash,
-      displayName: opts.email.split("@")[0] ?? "user",
+      passwordReset: passwordResetRoutes,
+      accountUnlock: {
+        requestHandler: AuthHandlers.requestAccountUnlock,
+        confirmHandler: AuthHandlers.confirmAccountUnlock,
+      },
     },
-    systemAdmin,
   );
-  await seedTenantMembership(stack.db, {
-    userId: created.id,
-    tenantId: TEST_TENANT_ID,
-    roles: ["User"],
-  });
-  return { id: created.id };
-}
 
-describe("composeFeatures wiring — passwordReset", () => {
-  const suite = useMailStack(() => bootStack("with-both"));
-
-  test("full reset roundtrip: request → email → reset → login with new password", async () => {
-    await seedUser(suite.stack, { email: "alice@example.com", password: "old-password-1234" });
-
-    const requestRes = await suite.post("/api/auth/request-password-reset", {
-      email: "alice@example.com",
-    });
-    expect(requestRes.status).toBe(200);
-    expect(suite.sent).toHaveLength(1);
-    const sent = suite.firstMail();
-    expect(sent.to).toBe("alice@example.com");
-
-    // Takes the token from the mail URL as a user would (URL-to-handler round trip).
-    const resetUrl = tokenUrlFromMailText(sent.text ?? "");
-    expect(`${resetUrl.origin}${resetUrl.pathname}`).toBe(APP_RESET_URL);
-    const token = resetUrl.searchParams.get("token");
-    expect(token).toBeTruthy();
-    if (!token) return;
-
-    const resetRes = await suite.post("/api/auth/reset-password", {
-      token,
-      newPassword: "brand-new-pw-9876",
-    });
-    expect(resetRes.status).toBe(200);
-
-    // Login with the new password proves the user-visible result, not just a changed hash.
-    const loginRes = await suite.post("/api/auth/login", {
-      email: "alice@example.com",
-      password: "brand-new-pw-9876",
-    });
-    expect(loginRes.status).toBe(200);
-  });
-
-  test("invalid token via wrapper-routes → 422 invalid_reset_token", async () => {
-    await seedUser(suite.stack, { email: "carol@example.com", password: "keep-me-1234" });
-
-    const res = await suite.post("/api/auth/reset-password", {
-      token: "tampered.totally.fake",
-      newPassword: "should-not-stick-1234",
-    });
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidResetToken);
-  });
-});
-
-describe("composeFeatures wiring — emailVerification", () => {
-  const suite = useMailStack(() => bootStack("with-both"));
-
-  // The failure case is forwarding passwordReset but not emailVerification.
-  test("emailVerification authOption durchgereicht → request handler dispatched", async () => {
-    await seedUser(suite.stack, { email: "bob@example.com", password: "any-pw-1234" });
-
-    const res = await suite.post("/api/auth/request-email-verification", {
-      email: "bob@example.com",
-    });
-    expect(res.status).toBe(200);
-    expect(suite.sent).toHaveLength(1);
-    const sent = suite.firstMail();
-    expect(sent.to).toBe("bob@example.com");
-    const verifyUrl = tokenUrlFromMailText(sent.text ?? "");
-    expect(`${verifyUrl.origin}${verifyUrl.pathname}`).toBe(APP_VERIFY_URL);
-    expect(verifyUrl.searchParams.get("token")).toBeTruthy();
-  });
-});
-
-// The options must stay independent: enabling one flow must not lose its handlers or mail.
-describe("composeFeatures wiring — asymmetric activation", () => {
-  const suite = useMailStack(() => bootStack("with-reset-only"));
-
-  test("only passwordReset configured → reset flow live, verify flow fail-closed", async () => {
-    await seedUser(suite.stack, { email: "alice@example.com", password: "any-pw-1234" });
-
-    const resetRes = await suite.post("/api/auth/request-password-reset", {
-      email: "alice@example.com",
-    });
-    expect(resetRes.status).toBe(200);
-    expect(suite.sent).toHaveLength(1);
-
-    // No verification routes are mounted here, hence 404 (not the enumeration-safe 200)
-    // and no second mail.
-    const verifyRes = await suite.post("/api/auth/request-email-verification", {
-      email: "alice@example.com",
-    });
-    expect(verifyRes.status).toBe(404);
-    expect(suite.sent).toHaveLength(1);
-  });
-});
-
-describe("composeFeatures wiring — accountLockout", () => {
-  // Has no dedicated routes, so only login behaviour proves that the option reached
-  // createLoginHandler; runDevApp once did not accept it at all.
-  const MAX_ATTEMPTS = 2;
-
-  const stack = setupTestStackForSuite(() => {
-    const features = composeFeatures([], {
-      includeBundled: true,
-      authOptions: {
-        accountLockout: { maxFailedAttempts: MAX_ATTEMPTS, lockoutDurationMinutes: 1 },
-      },
-    });
-
-    return {
-      features,
-      extraContext: { configResolver: createConfigResolver() },
-      authConfig: {
-        membershipQuery: "tenant:query:memberships",
-        loginHandler: AuthHandlers.login,
-        loginErrorStatusMap: {
-          [AuthErrors.invalidCredentials]: 401,
-          [AuthErrors.noMembership]: 403,
-          [AuthErrors.accountLocked]: 423,
-        },
-      },
-    };
-  });
-
-  afterEach(async () => {
-    await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
-    await stack.redis.flushNamespace();
-  });
-
-  test("MAX_ATTEMPTS wrong passwords via the wrapper path lock the account (423)", async () => {
-    await seedUser(stack, { email: "lockout@example.com", password: "right-pw-1234" });
-
-    for (let i = 0; i < MAX_ATTEMPTS; i++) {
-      const res = await stack.http.raw("POST", "/api/auth/login", {
-        email: "lockout@example.com",
-        password: `wrong-${i}`,
-      });
-      expect(res.status).toBe(401);
-    }
-
-    // Correct password no longer helps once locked — proves the option
-    // actually reached createLoginHandler's accountLockout param, not just
-    // the type.
-    const lockedRes = await stack.http.raw("POST", "/api/auth/login", {
-      email: "lockout@example.com",
-      password: "right-pw-1234",
-    });
-    expect(lockedRes.status).toBe(423);
-    const body = (await lockedRes.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.accountLocked);
-  });
-});
-
-// The request route is enumeration-safe (always 200, swallows handler failures, see
-// registerTokenRequestRoute), so a missing handler only shows as "200 + 0 mails".
-describe("composeFeatures wiring — fail-closed without authOptions", () => {
-  const suite = useMailStack(() => bootStack("without-auth-options"));
-
-  test("authOptions missing → POST returns enumeration-safe 200, BUT NO emails (the actual bug proof)", async () => {
-    // The user exists, so the missing mail cannot come from the enumeration-safe lookup.
-    await seedUser(suite.stack, { email: "noop@example.com", password: "any-pw-1234" });
-
-    const res = await suite.post("/api/auth/request-password-reset", {
-      email: "noop@example.com",
-    });
-
-    expect(res.status).toBe(200);
-    expect(suite.sent).toHaveLength(0);
-  });
-
-  test("login-options reports no optional flow without auth options", async () => {
-    const res = await suite.loginOptions();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      data: { passwordReset: false, accountUnlock: false },
-    });
-  });
-});
-
-describe("composeFeatures wiring — auth.mail convenience locale + secret", () => {
-  // Deliberately different secrets: a live reset roundtrip must validate against
-  // mailHmacSecret, not callSiteSecret.
-  const mailHmacSecret = randomBytes(32).toString("base64");
-  const callSiteSecret = randomBytes(32).toString("base64");
-  const suite = useMailStack(() => bootMailConventionStack(mailHmacSecret, callSiteSecret));
-
-  // Seeds the user, triggers the request route and returns the link from the mail.
   async function requestLink(path: string, email: string, headers?: Record<string, string>) {
-    await seedUser(suite.stack, { email, password: "old-password-1234" });
-    const res = await suite.post(`/api/auth/${path}`, { email }, headers);
-    expect(res.status).toBe(200);
-    return tokenUrlFromMailText(suite.firstMail().text ?? "");
+    await seedUser(email);
+    expect((await auth(path, { email }, headers)).status).toBe(200);
+    return mailedLink(email);
   }
 
-  test("X-Locale: de → reset link carries the localized path and its token is accepted", async () => {
-    const url = await requestLink("request-password-reset", "greta@example.com", {
+  test("X-Locale de leads to the localized page, its token is signed by auth.mail", async () => {
+    const { page, token } = await requestLink("request-password-reset", "greta@example.com", {
       [LOCALE_HEADER_NAME]: "de",
     });
-    expect(url.pathname).toBe("/de/reset-password");
-    const token = url.searchParams.get("token");
-    if (!token) throw new Error("no token in mail link");
-    expect(verifyToken(token, TokenPurpose.passwordReset, mailHmacSecret).ok).toBe(true);
+    expect(page).toBe(`${APP_URL}/de/reset-password`);
+    expect(verifyToken(token, TokenPurpose.passwordReset, mailSecret).ok).toBe(true);
     expect(verifyToken(token, TokenPurpose.passwordReset, callSiteSecret).ok).toBe(false);
 
-    const confirmRes = await suite.post("/api/auth/reset-password", {
-      token,
-      newPassword: "brand-new-pw-9876",
-    });
-    expect(confirmRes.status).toBe(200);
+    const reset = await auth("reset-password", { token, newPassword: NEW_PASSWORD });
+    expect(reset.status).toBe(200);
   });
 
-  test("auth.mail without an accountUnlock block still mails an unlock link to /unlock-account", async () => {
-    const url = await requestLink("request-account-unlock", "ida@example.com");
-    expect(url.origin).toBe("https://app.example.com");
-    expect(url.pathname).toBe("/unlock-account");
-    const token = url.searchParams.get("token");
-    if (!token) throw new Error("no token in mail link");
-    const confirmRes = await suite.post("/api/auth/confirm-account-unlock", { token });
-    expect(confirmRes.status).toBe(200);
+  test("without X-Locale the reset link leads to the default page", async () => {
+    const { page } = await requestLink("request-password-reset", "henry@example.com");
+    expect(page).toBe(`${APP_URL}/reset-password`);
+  });
+
+  test("the unlock mail works without an accountUnlock block", async () => {
+    const { page, token } = await requestLink("request-account-unlock", "ida@example.com");
+    expect(page).toBe(`${APP_URL}/unlock-account`);
+    expect((await auth("confirm-account-unlock", { token })).status).toBe(200);
   });
 
   test("login-options reports both flows as available", async () => {
-    const res = await suite.loginOptions();
+    expect(await loginOptions()).toMatchObject({
+      data: { passwordReset: true, accountUnlock: true },
+    });
+  });
+
+  test("a token signed with the call-site secret is rejected", async () => {
+    const { id } = await seedUser("ivy@example.com");
+    const { token } = signToken(id, TokenPurpose.passwordReset, 15, callSiteSecret);
+    const res = await auth("reset-password", { token, newPassword: "should-not-stick-1234" });
+    expect(await outcomeOf(res)).toBe(`422 ${AuthErrors.invalidResetToken}`);
+  });
+});
+
+describe("no authOptions, auth-mfa mounted as app feature", () => {
+  // The reset routes mount without their handlers: that is the bug condition.
+  const { auth, login, loginOptions, seedUser, sent, stack } = useMailStack(
+    undefined,
+    {
+      passwordReset: passwordResetRoutes,
+      mfaVerifyHandler: AuthMfaHandlers.verify,
+      switchTenantMfaGateHandler: AuthHandlers.switchTenantMfaGate,
+    },
+    () => {
+      configureEntityFieldEncryption(createTestEnvelopeCipher());
+      return [
+        createAuthMfaFeature({
+          setupTokenSecret: "test-mfa-setup-secret-at-least-32-bytes-long!!",
+          challengeTokenSecret: "test-mfa-challenge-secret-at-least-32-bytes!!",
+          issuer: "Kumiko Test",
+        }),
+      ];
+    },
+  );
+  beforeAll(() => unsafeCreateEntityTable(stack.db, userSessionEntity));
+
+  // The request route hides handler failures, so a missing handler shows as "200 and no mail".
+  test("a reset request for a real user answers 200 but sends no mail", async () => {
+    const email = "noop@example.com";
+    await seedUser(email);
+    expect((await auth("request-password-reset", { email })).status).toBe(200);
+    expect(sent).toEqual([]);
+  });
+
+  test("login-options reports no optional flow", async () => {
+    expect(await loginOptions()).toMatchObject({
+      data: { passwordReset: false, accountUnlock: false },
+    });
+  });
+
+  async function setPolicy({ tenantId }: SessionUser, value: string) {
+    expectSuccess(
+      await stack.dispatcher.write(
+        "config:write:set",
+        { key: mfaRequiredConfigHandle.name, value },
+        createSystemUser(tenantId),
+      ),
+    );
+  }
+
+  async function enroll(user: SessionUser) {
+    const { setupToken, otpauthUri } = await stack.http.writeOk<{
+      setupToken: string;
+      otpauthUri: string;
+    }>(AuthMfaHandlers.enableStart, { accountLabel: "test" }, user);
+    const secret = base32Decode(new URL(otpauthUri).searchParams.get("secret") ?? "");
+    const code = currentTotpCode(secret);
+    await stack.http.writeOk(AuthMfaHandlers.enableConfirm, { setupToken, code }, user);
+    return secret;
+  }
+
+  async function loginBody(email: string) {
+    const res = await login(email);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ data: { passwordReset: true, accountUnlock: true } });
+    return res.json();
+  }
+
+  const SESSION = {
+    isSuccess: true,
+    token: expect.any(String),
+    user: expect.objectContaining({ id: expect.any(String) }),
+  };
+  const CHALLENGE = { isSuccess: true, mfaRequired: true, challengeToken: expect.any(String) };
+  const SETUP_REQUIRED = {
+    isSuccess: true,
+    mfaSetupRequired: true,
+    preauthSetupToken: expect.any(String),
+  };
+
+  test("an enrolled user gets a challenge and a session after /auth/mfa/verify", async () => {
+    const user = await seedUser("alice@example.com");
+    const secret = await enroll(user);
+    const challenge = await loginBody("alice@example.com");
+    expect(challenge).toEqual(CHALLENGE);
+
+    const verified = await auth("mfa/verify", {
+      challengeToken: challenge.challengeToken,
+      code: currentTotpCode(secret),
+    });
+    expect(verified.status).toBe(200);
+    expect(await verified.json()).toMatchObject({
+      isSuccess: true,
+      token: expect.any(String),
+      user: { id: user.id },
+    });
   });
 
-  test("no X-Locale → reset link falls back to the default path", async () => {
-    const url = await requestLink("request-password-reset", "henry@example.com");
-    expect(url.pathname).toBe("/reset-password");
+  test("without a policy a user who is not enrolled gets a session", async () => {
+    await seedUser("bob@example.com");
+    expect(await loginBody("bob@example.com")).toEqual(SESSION);
   });
 
-  test("a token signed with the resolveAuthMail call-site secret is rejected", async () => {
-    const seeded = await seedUser(suite.stack, {
-      email: "ivy@example.com",
-      password: "old-password-1234",
-    });
-    const { token } = signToken(seeded.id, TokenPurpose.passwordReset, 15, callSiteSecret);
+  test.each([
+    ["optional", "User", SESSION],
+    ["admins", "User", SESSION],
+    ["admins", "Admin", SETUP_REQUIRED],
+    ["all", "User", SETUP_REQUIRED],
+  ])("policy %s, role %s, not enrolled", async (policy, role, expected) => {
+    const email = `${policy}-${role}@example.com`.toLowerCase();
+    await setPolicy(await seedUser(email, [role]), policy);
+    expect(await loginBody(email)).toEqual(expected);
+  });
 
-    const res = await suite.post("/api/auth/reset-password", {
-      token,
-      newPassword: "should-not-stick-1234",
-    });
-    expect(res.status).toBe(422);
+  test("policy all still gives an enrolled user a challenge", async () => {
+    const user = await seedUser("erin@example.com");
+    await enroll(user);
+    await setPolicy(user, "all");
+    expect(await loginBody("erin@example.com")).toEqual(CHALLENGE);
   });
 });

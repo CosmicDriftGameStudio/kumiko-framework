@@ -1,13 +1,9 @@
 // A system tenant mail sent outside a handler (wire hook, worker component) reads its attachments
 // through the file context the wire deps carry, built from the post-buildServer AppContext.
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { buildSystemChannelContext } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
-import {
-  createSystemUser,
-  SYSTEM_TENANT_ID,
-  type TenantId,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { createSystemUser, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import {
   createFileRefFromBytes,
   createFilesFeature,
@@ -17,59 +13,40 @@ import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { makeFilesForTenant } from "../files-for-tenant.ts";
 
-const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3]);
-const otherTenantId = testTenantId(1);
+const PDF = {
+  fileName: "doc.pdf",
+  mimeType: "application/pdf",
+  data: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3]),
+};
 
 const stack = setupTestStackForSuite(() => ({
   features: [createFilesFeature()],
   files: { storageProvider: createInMemoryFileProvider() },
 }));
 
-const filesForTenant = () => makeFilesForTenant(stack.context);
-
-async function createPdfFileRef(tenantId: TenantId): Promise<string> {
+test.each([
+  [
+    "reads a system tenant file",
+    SYSTEM_TENANT_ID,
+    "template",
+    expect.objectContaining({ content: PDF.data, contentType: PDF.mimeType }),
+  ],
+  ["refuses another tenant's file in a message", testTenantId(1), "message", null],
+] as const)("the system channel context %s", async (_case, tenantId, origin, expected) => {
+  const { db, registry } = stack;
+  const filesForTenant = makeFilesForTenant(stack.context);
   const created = await createFileRefFromBytes(
     {
-      db: createTenantDb({ db: stack.db, tenantId }),
-      services: { files: filesForTenant()(tenantId) },
-      registry: stack.registry,
+      db: createTenantDb({ db, tenantId }),
+      services: { files: filesForTenant(tenantId) },
+      registry,
       user: createSystemUser(tenantId),
     },
-    { fileName: "doc.pdf", mimeType: "application/pdf", data: PDF_BYTES },
+    PDF,
   );
   if (!created.isSuccess) throw new Error(`file ref setup failed: ${created.error.message}`);
-  return created.data.id;
-}
 
-function systemContext() {
-  return buildSystemChannelContext({
-    db: stack.db,
-    registry: stack.registry,
-    filesForTenant: filesForTenant(),
-  });
-}
-
-describe("buildSystemChannelContext with wire-hook file access", () => {
-  test("reads a system tenant file attachment with its bytes and content type", async () => {
-    const fileRefId = await createPdfFileRef(SYSTEM_TENANT_ID);
-
-    const read = await systemContext().readAttachment?.(
-      { kind: "file", fileRefId, fileName: "doc.pdf" },
-      "template",
-    );
-
-    expect(read?.content).toEqual(PDF_BYTES);
-    expect(read?.contentType).toBe("application/pdf");
-  });
-
-  test("refuses another tenant's file for a message-origin ref", async () => {
-    const fileRefId = await createPdfFileRef(otherTenantId);
-
-    const read = await systemContext().readAttachment?.(
-      { kind: "file", fileRefId, fileName: "doc.pdf" },
-      "message",
-    );
-
-    expect(read).toBeNull();
-  });
+  const { readAttachment } = buildSystemChannelContext({ db, registry, filesForTenant });
+  const attachment = { kind: "file", fileRefId: created.data.id, fileName: PDF.fileName } as const;
+  expect(await readAttachment?.(attachment, origin)).toEqual(expected);
 });

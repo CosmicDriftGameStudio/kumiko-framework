@@ -1,13 +1,17 @@
-// The creator of a freshly scaffolded app is seeded as admin WITHOUT a password and sets one
-// through the real password-reset flow.
+// Accounts the boot seeds: the creator of a freshly scaffolded app, seeded WITHOUT a password and
+// setting one through the real reset flow or entering over the Studio preview link, and the
+// operator-created admins, who must log in under strict email verification.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import {
+  type AuthEmailPasswordOptions,
+  AuthErrors,
   AuthHandlers,
   createAuthEmailPasswordFeature,
 } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
 import {
+  seedAdminGuarded,
   seedTenant,
   seedTenantMembership,
   seedUser,
@@ -31,467 +35,517 @@ import {
   TenantHandlers,
   tenantMembershipsTable,
 } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { createUserFeature, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
+import {
+  createUserFeature,
+  USER_STATUS,
+  userEntity,
+  userTable,
+} from "@cosmicdrift/kumiko-bundled-features/user";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createAnonymousUser, createSystemUser } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { KumikoBootError } from "@cosmicdrift/kumiko-framework/env";
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import {
+  emptyStackBeforeEachTest,
+  outcomeOf,
+  setupTestStackForSuite,
+  storedEvents,
+  updateRowViaEventStore,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import type { TenantId } from "@cosmicdrift/kumiko-types/identifiers";
+import { buildPreviewLoginConfig } from "../../boot-options/preview-login-option.ts";
 import { resolveSeedShortcuts } from "../../boot-options/seed-shortcuts.ts";
 import { applyStandardBootSeeds, runSeedFollowUps } from "../shared-boot-steps.ts";
 
 registerMailTranslations("de", localeDeBundle);
 
-const TENANT_ID = "00000000-0000-4000-8000-0000000000b1" as TenantId;
+const TENANT = { id: "00000000-0000-4000-8000-0000000000b1" as TenantId, key: "app", name: "App" };
 const CREATOR_EMAIL = "creator@example.com";
-const FOREIGN_ACTOR_ID = "00000000-0000-4000-8000-0000000000f1";
-const NEW_PASSWORD = "chosen-by-creator-12345";
+const PASSWORD = "chosen-by-creator-12345";
 const APP_RESET_URL = "https://app.example.com/reset-password";
+const LOGIN_KEY = "k".repeat(64);
+const withCreator = { [BOOTSTRAP_ADMIN_EMAIL_ENV]: CREATOR_EMAIL };
 
-const emailTransport = createInMemoryTransport();
+const { sent, ...transport } = createInMemoryTransport();
+const previewLogin = buildPreviewLoginConfig({ loginKey: LOGIN_KEY }, CREATOR_EMAIL);
+let landingPath: string | undefined;
+
+const loginRoute = {
+  membershipQuery: "tenant:query:memberships",
+  loginHandler: AuthHandlers.login,
+};
+const featuresWithAuth = (authOptions: AuthEmailPasswordOptions) => [
+  createConfigFeature(),
+  createUserFeature(),
+  createTenantFeature(),
+  createTemplateResolverFeature(),
+  createRendererFoundationFeature(),
+  createRendererMailHtmlFeature(),
+  createDeliveryFeature(),
+  createAuthEmailPasswordFeature(authOptions),
+];
+const emailChannel = () =>
+  createChannelEmailFeature({ transport, resolveEmail: async () => "unused@test.local" });
 
 const stack = setupTestStackForSuite(() => ({
   features: [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createTemplateResolverFeature(),
-    createRendererFoundationFeature(),
-    createRendererMailHtmlFeature(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      resolveEmail: async () => "unused@test.local",
-    }),
-    createAuthEmailPasswordFeature({
+    ...featuresWithAuth({
       passwordReset: {
         hmacSecret: randomBytes(32).toString("base64"),
         tokenTtlMinutes: 15,
         appUrl: APP_RESET_URL,
       },
     }),
+    emailChannel(),
   ],
-  extraContext: (deps) => createDeliveryTestContext(deps),
+  extraContext: createDeliveryTestContext,
   authConfig: {
-    membershipQuery: "tenant:query:memberships",
-    loginHandler: AuthHandlers.login,
+    ...loginRoute,
+    ...(previewLogin && { previewLogin }),
     passwordReset: {
       requestHandler: AuthHandlers.requestPasswordReset,
       confirmHandler: AuthHandlers.resetPassword,
     },
   },
 }));
+const withoutResetFlow = setupTestStackForSuite(() => ({
+  features: featuresWithAuth({}),
+  authConfig: {
+    ...loginRoute,
+    ...(previewLogin && { previewLogin }),
+    postAuthLanding: () => landingPath,
+  },
+}));
+const strictVerification = setupTestStackForSuite(() => ({
+  features: [
+    ...featuresWithAuth({
+      emailVerification: {
+        hmacSecret: randomBytes(32).toString("base64"),
+        tokenTtlMinutes: 60,
+        mode: "strict",
+        appUrl: "https://app.example.com/verify",
+      },
+    }),
+    emailChannel(),
+  ],
+  extraContext: createDeliveryTestContext,
+  authConfig: loginRoute,
+}));
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
-  emailTransport.sent.length = 0;
+emptyStackBeforeEachTest(stack);
+beforeEach(() => {
+  sent.length = 0;
 });
 
+type Shortcuts = Parameters<typeof resolveSeedShortcuts>[0];
+type OwnerOptions = Omit<NonNullable<Shortcuts["bootstrapAdminFromEnv"]>, "tenant">;
+
+const seedsOf = (shortcuts: Shortcuts, envSource: Record<string, string>) =>
+  resolveSeedShortcuts(shortcuts, { envSource, hasAuth: true, hasAuthAdmin: false });
+
 async function bootSeeds(
-  envSource: Record<string, string | undefined>,
-  options: {
-    readonly roles?: readonly string[];
-    readonly ensureRoles?: boolean;
-    readonly sendSetPasswordMail?: boolean;
-    readonly target?: TestStack;
-  } = {},
+  target: TestStack,
+  seeds: Pick<Parameters<typeof applyStandardBootSeeds>[0], "admin" | "shortcutSeeds">,
 ) {
-  const { target = stack, ...seedOptions } = options;
   const { followUps } = await applyStandardBootSeeds({
     db: target.db,
     registry: target.registry,
-    admin: undefined,
-    shortcutSeeds: resolveSeedShortcuts(
-      {
-        bootstrapAdminFromEnv: {
-          tenant: { id: TENANT_ID, key: "app", name: "App" },
-          ...seedOptions,
-        },
-      },
-      { envSource, hasAuth: true, hasAuthAdmin: false },
-    ),
     cipher: undefined,
     processName: "test",
+    ...seeds,
   });
   await runSeedFollowUps(followUps, { dispatcher: target.dispatcher, registry: target.registry });
 }
 
-const withCreator = { [BOOTSTRAP_ADMIN_EMAIL_ENV]: CREATOR_EMAIL };
+const ownerSeeds = (options: OwnerOptions = {}, envSource: Record<string, string> = withCreator) =>
+  seedsOf({ bootstrapAdminFromEnv: { tenant: TENANT, ...options } }, envSource);
 
-function login(password: string): Promise<Response> {
-  return stack.http.raw("POST", "/api/auth/login", { email: CREATOR_EMAIL, password });
-}
+const bootOwner = (options?: OwnerOptions, target: TestStack = stack) =>
+  bootSeeds(target, { admin: undefined, shortcutSeeds: ownerSeeds(options) });
 
-async function creatorRows() {
-  return selectMany(stack.db, userTable, { email: CREATOR_EMAIL });
+/** "session" when the login handed out a token, else status and reason. */
+async function login(password: string, email = CREATOR_EMAIL, target: TestStack = stack) {
+  const res = await target.http.raw("POST", "/api/auth/login", { email, password });
+  const { token } = await res.clone().json();
+  return typeof token === "string" ? "session" : outcomeOf(res);
 }
 
 function rolesOf(raw: unknown): unknown {
   return typeof raw === "string" ? JSON.parse(raw) : raw;
 }
 
+/** The creator's only account with the roles of its memberships in the app's tenant. */
+async function creator(target: TestStack = stack) {
+  const rows = await selectMany(target.db, userTable, { email: CREATOR_EMAIL });
+  expect(rows).toHaveLength(1);
+  const id = String(rows[0]?.["id"]);
+  const memberships = await selectMany(target.db, tenantMembershipsTable, {
+    userId: id,
+    tenantId: TENANT.id,
+  });
+  return {
+    id,
+    passwordHash: rows[0]?.["passwordHash"] ?? null,
+    emailVerified: rows[0]?.["emailVerified"],
+    roles: rolesOf(rows[0]?.["roles"]) ?? [],
+    memberships: memberships.map((row) => rolesOf(row["roles"])),
+  };
+}
+
+const creatorMails = () => sent.filter((mail) => mail.to === CREATOR_EMAIL);
+
+function mailedToken(): string {
+  expect(creatorMails()).toHaveLength(1);
+  const token = creatorMails()[0]?.text?.match(/\?token=([^&\s\]]+)/)?.[1];
+  if (token === undefined) throw new Error("mail with token missing");
+  return decodeURIComponent(token);
+}
+
+async function setPassword(token: string) {
+  const body = { token, newPassword: PASSWORD };
+  expect((await stack.http.raw("POST", "/api/auth/reset-password", body)).status).toBe(200);
+}
+
+async function choosePasswordThroughReset() {
+  const path = "/api/auth/request-password-reset";
+  expect((await stack.http.raw("POST", path, { email: CREATOR_EMAIL })).status).toBe(200);
+  await setPassword(mailedToken());
+}
+
 describe("bootstrap admin seed", () => {
-  test("seeds a verified admin without a password, a SystemAdmin globally and Admin + TenantAdmin in the tenant", async () => {
-    await bootSeeds(withCreator);
-
-    const [user] = await creatorRows();
-    expect(user?.["passwordHash"] ?? null).toBeNull();
-    expect(user?.["emailVerified"]).toBe(true);
-    expect(rolesOf(user?.["roles"])).toEqual([ROLES.SystemAdmin]);
-
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: user?.["id"] as string,
-      tenantId: TENANT_ID,
+  test("seeds a verified SystemAdmin without a password, Admin and TenantAdmin here", async () => {
+    await bootOwner();
+    expect(await creator()).toEqual({
+      id: expect.any(String),
+      passwordHash: null,
+      emailVerified: true,
+      roles: [ROLES.SystemAdmin],
+      memberships: [["Admin", ROLES.TenantAdmin]],
     });
-    expect(memberships).toHaveLength(1);
-    expect(rolesOf(memberships[0]?.["roles"])).toEqual(["Admin", ROLES.TenantAdmin]);
   });
 
-  test("login is refused while no password is set", async () => {
-    await bootSeeds(withCreator);
-
-    const res = await login("anything-at-all-123456");
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect((await res.json()).token).toBeUndefined();
-  });
-
-  test("password reset sets the password and the login works", async () => {
-    await bootSeeds(withCreator);
-
-    const requested = await stack.http.raw("POST", "/api/auth/request-password-reset", {
-      email: CREATOR_EMAIL,
-    });
-    expect(requested.status).toBe(200);
-    const mail = emailTransport.sent.find((sent) => sent.to === CREATOR_EMAIL);
-    const token = mail?.text?.match(/\?token=([^&\s\]]+)/)?.[1];
-    if (token === undefined) throw new Error("reset mail with token missing");
-
-    const reset = await stack.http.raw("POST", "/api/auth/reset-password", {
-      token: decodeURIComponent(token),
-      newPassword: NEW_PASSWORD,
-    });
-    expect(reset.status).toBe(200);
-
-    const res = await login(NEW_PASSWORD);
-    expect(res.status).toBe(200);
-    expect(typeof (await res.json()).token).toBe("string");
+  test("login is refused until the reset flow sets a password", async () => {
+    await bootOwner();
+    expect(await login(PASSWORD)).toBe(`422 ${AuthErrors.invalidCredentials}`);
+    await choosePasswordThroughReset();
+    expect(await login(PASSWORD)).toBe("session");
   });
 
   test("a second boot keeps the account and the chosen password", async () => {
-    await bootSeeds(withCreator);
-    const [first] = await creatorRows();
-    await stack.http.raw("POST", "/api/auth/request-password-reset", { email: CREATOR_EMAIL });
-    const token = emailTransport.sent
-      .find((sent) => sent.to === CREATOR_EMAIL)
-      ?.text?.match(/\?token=([^&\s\]]+)/)?.[1];
-    if (token === undefined) throw new Error("reset mail with token missing");
-    await stack.http.raw("POST", "/api/auth/reset-password", {
-      token: decodeURIComponent(token),
-      newPassword: NEW_PASSWORD,
-    });
+    await bootOwner();
+    await choosePasswordThroughReset();
+    const before = await creator();
 
-    await bootSeeds(withCreator);
-
-    const rows = await creatorRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["id"]).toBe(first?.["id"]);
-    expect((await login(NEW_PASSWORD)).status).toBe(200);
+    await bootOwner();
+    expect(await creator()).toEqual(before);
+    expect(await login(PASSWORD)).toBe("session");
   });
 
   test("two instances booting at once create exactly one account", async () => {
-    await Promise.all([bootSeeds(withCreator), bootSeeds(withCreator)]);
-
-    expect(await creatorRows()).toHaveLength(1);
+    await Promise.all([bootOwner(), bootOwner()]);
+    await creator();
   });
 
   test("an existing account with its own password is left untouched", async () => {
-    const ownPassword = "self-registered-pw-12345";
     await seedUserWithPassword(stack.db, {
       email: CREATOR_EMAIL,
-      password: ownPassword,
+      password: PASSWORD,
       displayName: "Someone else",
     });
+    await bootOwner();
 
-    await bootSeeds(withCreator);
-
-    const rows = await creatorRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["emailVerified"]).toBe(false);
-    expect(rolesOf(rows[0]?.["roles"]) ?? []).toEqual([]);
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: rows[0]?.["id"] as string,
-      tenantId: TENANT_ID,
-    });
-    expect(memberships).toHaveLength(0);
-    // The credentials still check out, the account just gained no access: the
-    // refusal is about membership, not about a changed password.
-    const res = await login(ownPassword);
-    expect((await res.json()).error.details.reason).toBe("no_membership");
+    expect(await creator()).toMatchObject({ emailVerified: false, roles: [], memberships: [] });
+    // The password still checks out, only the membership is missing.
+    expect(await login(PASSWORD)).toBe(`422 ${AuthErrors.noMembership}`);
   });
 
-  test("a tenant that already has another member gets no new bootstrap account", async () => {
-    await seedTenant(stack.db, { id: TENANT_ID, key: "app", name: "App" });
-    const { id: renamedOwnerId } = await seedUserWithPassword(stack.db, {
+  test("a tenant that already has another member gets no bootstrap account", async () => {
+    await seedTenant(stack.db, TENANT);
+    const { id: userId } = await seedUserWithPassword(stack.db, {
       email: "owner-with-new-email@example.com",
-      password: "owner-password-12345",
+      password: PASSWORD,
       displayName: "Owner",
     });
-    await seedTenantMembership(stack.db, {
-      userId: renamedOwnerId,
-      tenantId: TENANT_ID,
-      roles: ["Admin", ROLES.TenantAdmin],
-    });
+    const roles = ["Admin", ROLES.TenantAdmin];
+    await seedTenantMembership(stack.db, { userId, tenantId: TENANT.id, roles });
 
-    await bootSeeds(withCreator);
-
-    expect(await creatorRows()).toHaveLength(0);
-    const members = await selectMany(stack.db, tenantMembershipsTable, { tenantId: TENANT_ID });
-    expect(members).toHaveLength(1);
-  });
-
-  test("a partial earlier seed (account without membership) is completed", async () => {
-    const { id: partialId } = await seedUser(stack.db, {
-      email: CREATOR_EMAIL,
-      displayName: "Admin",
-    });
-
-    await bootSeeds(withCreator);
-
-    const rows = await creatorRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["id"]).toBe(partialId);
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: partialId,
-      tenantId: TENANT_ID,
-    });
-    expect(memberships).toHaveLength(1);
-    expect(rolesOf(memberships[0]?.["roles"])).toEqual(["Admin", ROLES.TenantAdmin]);
+    await bootOwner();
+    expect(await selectMany(stack.db, userTable)).toHaveLength(1);
+    expect(await selectMany(stack.db, tenantMembershipsTable)).toHaveLength(1);
   });
 
   test("without the env var no account is seeded", async () => {
-    await bootSeeds({});
-
-    expect(await selectMany(stack.db, userTable)).toHaveLength(0);
+    await bootSeeds(stack, { admin: undefined, shortcutSeeds: ownerSeeds({}, {}) });
+    expect(await selectMany(stack.db, userTable)).toEqual([]);
   });
 });
 
 describe("bootstrap admin set-password mail", () => {
-  const creatorMails = () => emailTransport.sent.filter((sent) => sent.to === CREATOR_EMAIL);
+  const sendSetPasswordMail = true;
 
-  test("a newly created owner gets one reset mail whose link sets the password", async () => {
-    await bootSeeds(withCreator, { sendSetPasswordMail: true });
+  test("a new owner gets one mail whose link sets the password for 72 hours", async () => {
+    await bootOwner({ sendSetPasswordMail });
 
-    expect(creatorMails()).toHaveLength(1);
-    const text = creatorMails()[0]?.text ?? "";
+    const token = mailedToken();
     expect(creatorMails()[0]?.subject).toMatch(/set your password/i);
-    expect(text).toContain(APP_RESET_URL);
-    const token = text.match(/\?token=([^&\s\]]+)/)?.[1];
-    if (token === undefined) throw new Error("reset mail with token missing");
-    const reset = await stack.http.raw("POST", "/api/auth/reset-password", {
-      token: decodeURIComponent(token),
-      newPassword: NEW_PASSWORD,
-    });
-    expect(reset.status).toBe(200);
-    expect((await login(NEW_PASSWORD)).status).toBe(200);
+    expect(creatorMails()[0]?.text).toContain(APP_RESET_URL);
+    // Not the reset flow's 15 minutes.
+    const hoursLeft = (Number(token.split(".")[1]) - Date.now()) / 3_600_000;
+    expect(Math.abs(hoursLeft - 72)).toBeLessThan(5 / 60);
+    await setPassword(token);
+    expect(await login(PASSWORD)).toBe("session");
   });
 
-  test("the link stays valid for 72 hours, not for the reset flow's 15 minutes", async () => {
-    await bootSeeds(withCreator, { sendSetPasswordMail: true });
+  test("a retried seed in the same process still yields the follow-up", async () => {
+    const [seed] = ownerSeeds({ sendSetPasswordMail });
+    expect(await seed?.(stack.db)).toBeFunction();
+    expect(await seed?.(stack.db)).toBeFunction();
 
-    const token = creatorMails()[0]?.text?.match(/\?token=([^&\s\]]+)/)?.[1];
-    if (token === undefined) throw new Error("set-password mail with token missing");
-    const expiresAtMs = Number(decodeURIComponent(token).split(".")[1]);
-    const expectedMs = Date.now() + 72 * 60 * 60 * 1000;
-    expect(Math.abs(expiresAtMs - expectedMs)).toBeLessThan(5 * 60 * 1000);
+    const [freshProcessSeed] = ownerSeeds({ sendSetPasswordMail });
+    if (!freshProcessSeed) throw new Error("bootstrap seed missing");
+    expect(await freshProcessSeed(stack.db)).toBeUndefined();
   });
 
-  test("a retried seed function in the same process still yields the follow-up", async () => {
-    const [seed] = resolveSeedShortcuts(
-      {
-        bootstrapAdminFromEnv: {
-          tenant: { id: TENANT_ID, key: "app", name: "App" },
-          sendSetPasswordMail: true,
-        },
-      },
-      { envSource: withCreator, hasAuth: true, hasAuthAdmin: false },
-    );
-    if (seed === undefined) throw new Error("bootstrap seed missing");
-
-    expect(typeof (await seed(stack.db))).toBe("function");
-    expect(typeof (await seed(stack.db))).toBe("function");
-
-    const [freshProcessSeed] = resolveSeedShortcuts(
-      {
-        bootstrapAdminFromEnv: {
-          tenant: { id: TENANT_ID, key: "app", name: "App" },
-          sendSetPasswordMail: true,
-        },
-      },
-      { envSource: withCreator, hasAuth: true, hasAuthAdmin: false },
-    );
-    expect(await freshProcessSeed?.(stack.db)).toBeUndefined();
-  });
-
-  test("an anonymous caller cannot request the long-lived set-password link", async () => {
-    await bootSeeds(withCreator);
-
+  test("an anonymous caller cannot request the long-lived link", async () => {
+    await bootOwner();
     const result = await stack.dispatcher.write(
       AuthHandlers.requestInitialPassword,
       { email: CREATOR_EMAIL },
-      createAnonymousUser(TENANT_ID),
+      createAnonymousUser(TENANT.id),
     );
-
     expect(result.isSuccess).toBe(false);
-    expect(creatorMails()).toHaveLength(0);
-  });
-
-  test("an owner row an interrupted boot left without membership is completed and mailed once", async () => {
-    await seedUser(stack.db, { email: CREATOR_EMAIL, displayName: "Admin" });
-
-    await bootSeeds(withCreator, { sendSetPasswordMail: true });
-    expect(creatorMails()).toHaveLength(1);
-
-    await bootSeeds(withCreator, { sendSetPasswordMail: true });
-    expect(creatorMails()).toHaveLength(1);
+    expect(creatorMails()).toEqual([]);
   });
 
   test("a second boot with the same owner sends no second mail", async () => {
-    await bootSeeds(withCreator, { sendSetPasswordMail: true });
-    await bootSeeds(withCreator, { sendSetPasswordMail: true });
+    await bootOwner({ sendSetPasswordMail });
+    await bootOwner({ sendSetPasswordMail });
+    expect(creatorMails()).toHaveLength(1);
+  });
 
+  test("an account an interrupted boot left without membership is completed, mailed once", async () => {
+    const { id } = await seedUser(stack.db, { email: CREATOR_EMAIL, displayName: "Admin" });
+    await bootOwner({ sendSetPasswordMail });
+    expect(creatorMails()).toHaveLength(1);
+    expect(await creator()).toMatchObject({ id, memberships: [["Admin", ROLES.TenantAdmin]] });
+
+    await bootOwner({ sendSetPasswordMail });
     expect(creatorMails()).toHaveLength(1);
   });
 
   test("without a password-reset flow the boot succeeds and no mail goes out", async () => {
-    const withoutMail = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createTemplateResolverFeature(),
-        createRendererFoundationFeature(),
-        createRendererMailHtmlFeature(),
-        createDeliveryFeature(),
-        createAuthEmailPasswordFeature({}),
-      ],
-      authConfig: {
-        membershipQuery: "tenant:query:memberships",
-        loginHandler: AuthHandlers.login,
-      },
-    });
-    try {
-      await bootSeeds(withCreator, { sendSetPasswordMail: true, target: withoutMail });
-
-      expect(await selectMany(withoutMail.db, userTable, { email: CREATOR_EMAIL })).toHaveLength(1);
-      expect(creatorMails()).toHaveLength(0);
-    } finally {
-      await withoutMail.cleanup();
-    }
+    await bootOwner({ sendSetPasswordMail }, withoutResetFlow);
+    await creator(withoutResetFlow);
+    expect(creatorMails()).toEqual([]);
   });
 
   test("without the option no mail goes out", async () => {
-    await bootSeeds(withCreator);
-
-    expect(await creatorRows()).toHaveLength(1);
-    expect(creatorMails()).toHaveLength(0);
+    await bootOwner();
+    await creator();
+    expect(creatorMails()).toEqual([]);
   });
 });
 
 describe("bootstrap admin ensureRoles", () => {
-  async function membershipRoles(): Promise<unknown> {
-    const [user] = await creatorRows();
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: user?.["id"] as string,
-      tenantId: TENANT_ID,
-    });
-    return rolesOf(memberships[0]?.["roles"]);
-  }
+  const topUp = { roles: ["Admin", "Editor"], ensureRoles: true };
+  const membershipEvents = async () =>
+    (await storedEvents(stack.db, {})).filter(({ type }) => type.startsWith("tenant-membership."));
 
-  async function membershipEventCount(): Promise<number> {
-    const events = await selectMany(stack.db, eventsTable, {});
-    return events.filter((event) => String(event["type"]).startsWith("tenantMembership")).length;
-  }
+  test.each([
+    ["adds a missing role and keeps the others", ["Admin"], topUp, ["Admin", "Editor"], 1],
+    ["is off by default", ["Admin"], { roles: topUp.roles }, ["Admin"], 0],
+    ["never removes roles", topUp.roles, { ...topUp, roles: ["Admin"] }, topUp.roles, 0],
+  ])("a later boot %s", async (_case, roles, laterBoot, expected, newEvents) => {
+    await bootOwner({ roles });
+    const before = await membershipEvents();
+    await bootOwner(laterBoot);
 
-  test("a later boot with an extra role adds it and keeps the existing ones", async () => {
-    await bootSeeds(withCreator, { roles: ["Admin"] });
-
-    await bootSeeds(withCreator, { roles: ["Admin", "Editor"], ensureRoles: true });
-
-    expect(await membershipRoles()).toEqual(["Admin", "Editor"]);
+    expect((await creator()).memberships).toEqual([expected]);
+    expect(await membershipEvents()).toHaveLength(before.length + newEvents);
   });
 
-  test("without ensureRoles the existing membership keeps its roles", async () => {
-    await bootSeeds(withCreator, { roles: ["Admin"] });
-
-    await bootSeeds(withCreator, { roles: ["Admin", "Editor"] });
-
-    expect(await membershipRoles()).toEqual(["Admin"]);
+  test("also tops up after the owner has set a password", async () => {
+    await bootOwner({ roles: ["Admin"] });
+    await choosePasswordThroughReset();
+    await bootOwner(topUp);
+    expect((await creator()).memberships).toEqual([["Admin", "Editor"]]);
   });
 
-  test("ensureRoles never removes roles and writes no event when nothing is missing", async () => {
-    await bootSeeds(withCreator, { roles: ["Admin", "Editor"] });
-    const before = await membershipEventCount();
-
-    await bootSeeds(withCreator, { roles: ["Admin"], ensureRoles: true });
-
-    expect(await membershipRoles()).toEqual(["Admin", "Editor"]);
-    expect(await membershipEventCount()).toBe(before);
-  });
-
-  test("ensureRoles also tops up after the owner has set a password", async () => {
-    await bootSeeds(withCreator, { roles: ["Admin"] });
-    await stack.http.raw("POST", "/api/auth/request-password-reset", { email: CREATOR_EMAIL });
-    const token = emailTransport.sent
-      .find((sent) => sent.to === CREATOR_EMAIL)
-      ?.text?.match(/\?token=([^&\s\]]+)/)?.[1];
-    if (token === undefined) throw new Error("reset mail with token missing");
-    await stack.http.raw("POST", "/api/auth/reset-password", {
-      token: decodeURIComponent(token),
-      newPassword: NEW_PASSWORD,
-    });
-
-    await bootSeeds(withCreator, { roles: ["Admin", "Editor"], ensureRoles: true });
-
-    expect(await membershipRoles()).toEqual(["Admin", "Editor"]);
-  });
-
-  test("ensureRoles never escalates a membership the bootstrap seed did not create", async () => {
-    await seedTenant(stack.db, { id: TENANT_ID, key: "app", name: "App" });
+  test("never escalates a membership the bootstrap seed did not create", async () => {
+    await seedTenant(stack.db, TENANT);
     const { id: userId } = await seedUser(stack.db, {
       email: CREATOR_EMAIL,
       displayName: "Same mail, other origin",
     });
     await seedTenantMembership(stack.db, {
       userId,
-      tenantId: TENANT_ID,
+      tenantId: TENANT.id,
       roles: ["Member"],
-      by: { ...createSystemUser(TENANT_ID), id: FOREIGN_ACTOR_ID },
+      by: { ...createSystemUser(TENANT.id), id: "00000000-0000-4000-8000-0000000000f1" },
     });
 
-    await bootSeeds(withCreator, { roles: ["Admin"], ensureRoles: true });
-
-    expect(await membershipRoles()).toEqual(["Member"]);
+    await bootOwner(topUp);
+    expect((await creator()).memberships).toEqual([["Member"]]);
   });
 
-  test("ensureRoles never reverts a role change a human made through the handler", async () => {
-    await bootSeeds(withCreator, { roles: ["Admin"] });
-    const [owner] = await creatorRows();
-    const admin = createTestUser({ id: 7, tenantId: TENANT_ID, roles: [ROLES.SystemAdmin] });
+  test("never reverts a role change a human made through the handler", async () => {
+    await bootOwner({ roles: ["Admin"] });
     await stack.http.writeOk(
       TenantHandlers.updateMemberRoles,
-      { userId: owner?.["id"] as string, tenantId: TENANT_ID, roles: ["Admin"] },
-      admin,
+      { userId: (await creator()).id, tenantId: TENANT.id, roles: ["Admin"] },
+      createTestUser({ id: 7, tenantId: TENANT.id, roles: [ROLES.SystemAdmin] }),
     );
-    const afterHumanChange = await membershipRoles();
+    await bootOwner(topUp);
+    expect((await creator()).memberships).toEqual([["Admin"]]);
+  });
+});
 
-    await bootSeeds(withCreator, { roles: ["Admin", "Editor"], ensureRoles: true });
+describe("operator-created admins under strict email verification", () => {
+  const loginStrict = (email: string) => login(PASSWORD, email, strictVerification);
+  const adminOf = (email: string) => ({
+    email,
+    password: PASSWORD,
+    displayName: "Admin",
+    memberships: [
+      { tenantId: TENANT.id, tenantKey: TENANT.key, tenantName: TENANT.name, roles: ["Admin"] },
+    ],
+  });
+  const bootShortcut = (prefix: string, email: string, shortcut: Shortcuts) =>
+    bootSeeds(strictVerification, {
+      admin: undefined,
+      shortcutSeeds: seedsOf(
+        { demoTenant: TENANT, ...shortcut },
+        { [`${prefix}_EMAIL`]: email, [`${prefix}_PASSWORD`]: PASSWORD },
+      ),
+    });
 
-    expect(await membershipRoles()).toEqual(afterHumanChange);
-    expect(await membershipRoles()).not.toContain("Editor");
+  test("the auth.admin seed logs in", async () => {
+    const admin = adminOf("seed-admin@example.com");
+    await bootSeeds(strictVerification, { admin, shortcutSeeds: [] });
+    expect(await loginStrict(admin.email)).toBe("session");
+  });
+
+  test.each([
+    ["DEMO_ADMIN", { demoAdminFromEnv: true }],
+    ["DEMO_SYSADMIN", { sysadminFromEnv: true }],
+  ])("the %s shortcut account logs in", async (prefix, shortcut) => {
+    const email = `${prefix.toLowerCase()}@example.com`;
+    await bootShortcut(prefix, email, shortcut);
+    expect(await loginStrict(email)).toBe("session");
+  });
+
+  test("an unverified account becomes verified on the next boot", async () => {
+    const email = "earlier-unverified@example.com";
+    await seedAdminGuarded(strictVerification.db, { ...adminOf(email), emailVerified: false });
+    expect(await loginStrict(email)).toBe(`422 ${AuthErrors.emailNotVerified}`);
+
+    await bootShortcut("DEMO_ADMIN", email, { demoAdminFromEnv: true });
+    expect(await loginStrict(email)).toBe("session");
+  });
+
+  test("emailVerified: false keeps the account locked", async () => {
+    const email = "explicit-unverified@example.com";
+    await bootShortcut("DEMO_ADMIN", email, { demoAdminFromEnv: { emailVerified: false } });
+    expect(await loginStrict(email)).toBe(`422 ${AuthErrors.emailNotVerified}`);
+  });
+});
+
+describe("Studio preview login", () => {
+  const LINK_PATH = "/__kumiko/preview-login";
+  const link = (secondsLeft: number, key = LOGIN_KEY) => {
+    const exp = Math.floor(Date.now() / 1000) + secondsLeft;
+    const sig = createHmac("sha256", key).update(`kumiko-preview-login:${exp}`).digest("hex");
+    return `${LINK_PATH}?exp=${exp}&sig=${sig}`;
+  };
+  // A link is single-use per signature, so each one needs its own expiry.
+  let linkLifetime = 10;
+  const freshLink = () => link(linkLifetime++);
+
+  async function follow(path: string, target: TestStack = stack) {
+    const res = await target.http.raw("GET", path);
+    const cookies = res.headers.getSetCookie().map((cookie) => cookie.split(";")[0] ?? "");
+    return { status: res.status, location: res.headers.get("location"), cookies };
+  }
+
+  test("a valid link redirects to / and the cookies authenticate the owner", async () => {
+    await bootOwner();
+    const { status, location, cookies } = await follow(freshLink());
+    expect({ status, location }).toEqual({ status: 302, location: "/" });
+
+    const csrf = cookies.find((cookie) => cookie.startsWith("kumiko_csrf="))?.split("=")[1] ?? "";
+    const me = await stack.http.raw(
+      "POST",
+      "/api/query",
+      { type: "tenant:query:me", payload: {} },
+      { cookie: cookies.join("; "), "x-csrf-token": csrf },
+    );
+    expect(me.status).toBe(200);
+    expect((await me.json()).data.id).toBe(TENANT.id);
+  });
+
+  test.each([
+    ["/app/orders", "/app/orders"],
+    ["//evil.example", "/"],
+    ["https://evil.example", "/"],
+    [undefined, "/"],
+  ])("postAuthLanding %p redirects to %s", async (configured, location) => {
+    await bootOwner({}, withoutResetFlow);
+    landingPath = configured;
+    expect(await follow(freshLink(), withoutResetFlow)).toEqual({
+      status: 302,
+      location,
+      cookies: expect.arrayContaining([expect.stringMatching(/^kumiko_auth=./)]),
+    });
+  });
+
+  test.each([
+    ["a wrong signature", () => link(60, "other-key")],
+    ["an expired link", () => link(-5)],
+    ["a far-future link", () => link(3600)],
+    ["no signature", () => LINK_PATH],
+  ])("%s answers 403", async (_case, path) => {
+    await bootOwner();
+    expect((await follow(path())).status).toBe(403);
+  });
+
+  test("a valid link before the owner exists answers 503", async () => {
+    expect((await follow(freshLink())).status).toBe(503);
+  });
+
+  test("without the option the route does not exist", async () => {
+    await bootOwner({}, strictVerification);
+    expect((await follow(freshLink(), strictVerification)).status).toBe(404);
+  });
+
+  test("a link works once, the second use answers 403", async () => {
+    await bootOwner();
+    const path = freshLink();
+    expect((await follow(path)).status).toBe(302);
+    expect((await follow(path)).status).toBe(403);
+  });
+
+  test.each([USER_STATUS.Restricted, USER_STATUS.DeletionRequested, USER_STATUS.Deleted])(
+    "an owner in status %s gets no session",
+    async (status) => {
+      await bootOwner();
+      await updateRowViaEventStore(
+        stack.db,
+        { table: userTable, entity: userEntity, entityName: "user" },
+        { email: CREATOR_EMAIL },
+        { status },
+      );
+      expect(await follow(freshLink())).toMatchObject({ status: 503, cookies: [] });
+    },
+  );
+
+  test("a loginKey under 32 characters is a boot error, an empty one means off", () => {
+    expect(() => buildPreviewLoginConfig({ loginKey: "too-short" }, CREATOR_EMAIL)).toThrow(
+      KumikoBootError,
+    );
+    expect(buildPreviewLoginConfig({ loginKey: "" }, CREATOR_EMAIL)).toBeUndefined();
   });
 });

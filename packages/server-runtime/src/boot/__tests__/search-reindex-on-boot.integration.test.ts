@@ -1,10 +1,13 @@
 // Boot reindex: a changed search fingerprint (or a missing marker) reindexes once; two
 // processes booting at the same time reindex once; an interrupted run is retried.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { resolveBaseDbAndSearchAdapter } from "@cosmicdrift/kumiko-framework/api";
+import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import { deleteMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
+  createLongTextField,
   createRegistry,
   createTextField,
   defineEntityCreateHandler,
@@ -15,8 +18,14 @@ import {
   createInMemorySearchAdapter,
   type SearchAdapter,
 } from "@cosmicdrift/kumiko-framework/search";
+import { createMeilisearchAdapter } from "@cosmicdrift/kumiko-framework/search/meilisearch";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  liveMeiliConnection,
+  meiliAvailable,
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import {
   runSearchReindexOnBoot,
   SKIP_SEARCH_REINDEX_ENV,
@@ -24,37 +33,43 @@ import {
   startSearchReindexOnBoot,
 } from "../search-reindex-on-boot";
 
-const TABLE = "read_boot_reindex_notes";
+const NOT_PERSONAL = { personal: false, reason: "test_fixture" } as const;
+const titleField = createTextField({ ...NOT_PERSONAL, required: true, searchable: true });
 
-function noteEntityWith(noteSearchable: boolean) {
-  return createEntity({
+function noteFeatureWith(noteSearchable: boolean) {
+  const entity = createEntity({
     name: "note",
-    table: TABLE,
+    table: "read_boot_reindex_notes",
     fields: {
-      title: createTextField({
-        personal: false,
-        reason: "test_fixture",
-        required: true,
-        searchable: true,
-      }),
-      note: createTextField({
-        personal: false,
-        reason: "test_fixture",
-        searchable: noteSearchable,
-      }),
+      title: titleField,
+      note: createTextField({ ...NOT_PERSONAL, searchable: noteSearchable }),
     },
   });
-}
-
-function featureWith(noteSearchable: boolean) {
-  const entity = noteEntityWith(noteSearchable);
   return defineFeature("bootreindex", (r) => {
     r.entity(entity);
     r.writeHandler(defineEntityCreateHandler("note", entity, { access: { roles: ["Admin"] } }));
   });
 }
 
-const stack = setupTestStackForSuite(() => ({ features: [featureWith(false)] }));
+function memoFeatureWith(bodyFind: "none" | "fuzzy") {
+  const entity = createEntity({
+    name: "memo",
+    table: "read_find_change_memos",
+    fields: {
+      title: titleField,
+      body: createLongTextField({ personal: "tenant", find: bodyFind }),
+    },
+  });
+  return defineFeature("findchange", (r) => {
+    r.entity(entity);
+    r.writeHandler(defineEntityCreateHandler("memo", entity, { access: { roles: ["Admin"] } }));
+  });
+}
+
+const notesRegistry = createRegistry([noteFeatureWith(false)]);
+const stack = setupTestStackForSuite(() => ({
+  features: [noteFeatureWith(false), memoFeatureWith("none")],
+}));
 
 beforeAll(async () => {
   for (const title of ["alpha", "beta", "gamma"]) {
@@ -71,135 +86,135 @@ beforeEach(async () => {
   await deleteMany(stack.db, esOperationsTable, { operationType: "search-reindex" });
 });
 
-type Spy = { readonly adapter: SearchAdapter; readonly indexedDocuments: () => number };
-
-function spyAdapter(options: { readonly delayMs?: number; readonly failing?: boolean } = {}): Spy {
+function spyAdapter(options: { readonly delayMs?: number; readonly failing?: boolean } = {}) {
   const inner = createInMemorySearchAdapter();
-  let indexed = 0;
-  return {
-    indexedDocuments: () => indexed,
+  const spy = {
+    indexedDocuments: 0,
     adapter: {
       ...inner,
       async indexBatch(tenantId, docs) {
         if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
         if (options.failing) throw new Error("search backend down");
-        indexed += docs.length;
+        spy.indexedDocuments += docs.length;
         await inner.indexBatch?.(tenantId, docs);
       },
-    },
+    } satisfies SearchAdapter,
   };
+  return spy;
 }
 
-function boot(
-  adapter: SearchAdapter,
-  extra: { signal?: AbortSignal; registry?: typeof stack.registry } = {},
-) {
-  return runSearchReindexOnBoot({
-    db: stack.db,
-    registry: extra.registry ?? stack.registry,
-    searchAdapter: adapter,
-    ...(extra.signal && { signal: extra.signal }),
-  });
-}
+const boot = (searchAdapter: SearchAdapter, registry = notesRegistry, signal?: AbortSignal) =>
+  runSearchReindexOnBoot({ db: stack.db, registry, searchAdapter, ...(signal && { signal }) });
 
 describe("runSearchReindexOnBoot", () => {
   test("indexes every row once; the next boot does nothing", async () => {
     const spy = spyAdapter();
-    const first = await boot(spy.adapter);
-    expect(first.reindexedEntities).toEqual(["note"]);
-    expect(spy.indexedDocuments()).toBe(3);
+    expect((await boot(spy.adapter)).reindexedEntities).toEqual(["note"]);
+    expect(spy.indexedDocuments).toBe(3);
 
-    const second = await boot(spy.adapter);
-    expect(second.reindexedEntities).toEqual([]);
-    expect(spy.indexedDocuments()).toBe(3);
+    expect((await boot(spy.adapter)).reindexedEntities).toEqual([]);
+    expect(spy.indexedDocuments).toBe(3);
   });
 
   test("two processes booting at once reindex once", async () => {
     const spy = spyAdapter({ delayMs: 300 });
-    const [a, b] = await Promise.all([boot(spy.adapter), boot(spy.adapter)]);
-    expect(spy.indexedDocuments()).toBe(3);
-    expect([a, b].filter((o) => o.reindexedEntities.length > 0)).toHaveLength(1);
-    expect([a, b].some((o) => o.skippedBecauseLocked)).toBe(true);
+    const outcomes = await Promise.all([boot(spy.adapter), boot(spy.adapter)]);
+    expect(spy.indexedDocuments).toBe(3);
+    expect(outcomes.flatMap((outcome) => outcome.reindexedEntities)).toEqual(["note"]);
+    expect(outcomes.some((outcome) => outcome.skippedBecauseLocked)).toBe(true);
   });
 
   test("a changed set of search fields reindexes again", async () => {
     const spy = spyAdapter();
     await boot(spy.adapter);
-    const widened = createRegistry([featureWith(true)]);
+    const widened = createRegistry([noteFeatureWith(true)]);
     expect(searchReindexFingerprint(widened, "note")).not.toBe(
-      searchReindexFingerprint(stack.registry, "note"),
+      searchReindexFingerprint(notesRegistry, "note"),
     );
-    const outcome = await boot(spy.adapter, { registry: widened });
-    expect(outcome.reindexedEntities).toEqual(["note"]);
-    expect(spy.indexedDocuments()).toBe(6);
+    expect((await boot(spy.adapter, widened)).reindexedEntities).toEqual(["note"]);
+    expect(spy.indexedDocuments).toBe(6);
   });
 
-  test("an aborted run leaves no marker, the next boot reindexes", async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const spy = spyAdapter();
-    const aborted = await boot(spy.adapter, { signal: controller.signal });
-    expect(aborted.reindexedEntities).toEqual([]);
-    expect(spy.indexedDocuments()).toBe(0);
-
-    const retry = await boot(spy.adapter);
-    expect(retry.reindexedEntities).toEqual(["note"]);
-    expect(spy.indexedDocuments()).toBe(3);
-  });
-
-  test("a failing search backend leaves no marker, the next boot reindexes", async () => {
-    const failed = await boot(spyAdapter({ failing: true }).adapter);
-    expect(failed.failedEntities).toEqual(["note"]);
-    expect(failed.reindexedEntities).toEqual([]);
+  test.each([
+    ["an aborted run", {}, AbortSignal.abort(), []],
+    ["a failing search backend", { failing: true }, undefined, ["note"]],
+  ])("%s leaves no marker, the next boot reindexes", async (_case, options, signal, failed) => {
+    const interrupted = spyAdapter(options);
+    expect(await boot(interrupted.adapter, notesRegistry, signal)).toMatchObject({
+      reindexedEntities: [],
+      failedEntities: failed,
+    });
+    expect(interrupted.indexedDocuments).toBe(0);
 
     const spy = spyAdapter();
-    const retry = await boot(spy.adapter);
-    expect(retry.reindexedEntities).toEqual(["note"]);
-    expect(spy.indexedDocuments()).toBe(3);
+    expect((await boot(spy.adapter)).reindexedEntities).toEqual(["note"]);
+    expect(spy.indexedDocuments).toBe(3);
   });
 });
 
 describe("startSearchReindexOnBoot", () => {
-  const lifecycle = () => {
+  function shutdownHooksAfterStart(searchAdapter?: SearchAdapter, envSource = {}) {
     const hooks: Array<() => Promise<void>> = [];
-    return {
-      hooks,
-      registry: {
-        registerShutdownHook: (_n: string, fn: () => Promise<void>) => void hooks.push(fn),
-      },
-    };
-  };
-
-  test("runs in the background and finishes on shutdown", async () => {
-    const spy = spyAdapter();
-    const { hooks, registry } = lifecycle();
     startSearchReindexOnBoot({
       db: stack.db,
-      registry: stack.registry,
-      extraContext: { searchAdapter: spy.adapter },
-      lifecycle: registry,
-      envSource: {},
+      registry: notesRegistry,
+      extraContext: { ...(searchAdapter && { searchAdapter }) },
+      lifecycle: { registerShutdownHook: (_name, hook) => void hooks.push(hook) },
+      envSource,
     });
+    return hooks;
+  }
+
+  test("runs in the background and finishes on shutdown", async () => {
+    const hooks = shutdownHooksAfterStart(spyAdapter().adapter);
     expect(hooks).toHaveLength(1);
     await hooks[0]?.();
   });
 
   test("the opt-out env and a missing adapter start nothing", () => {
-    const { hooks, registry } = lifecycle();
-    startSearchReindexOnBoot({
-      db: stack.db,
-      registry: stack.registry,
-      extraContext: { searchAdapter: spyAdapter().adapter },
-      lifecycle: registry,
-      envSource: { [SKIP_SEARCH_REINDEX_ENV]: "1" },
-    });
-    startSearchReindexOnBoot({
-      db: stack.db,
-      registry: stack.registry,
-      extraContext: {},
-      lifecycle: registry,
-      envSource: {},
-    });
-    expect(hooks).toHaveLength(0);
+    const optOut = { [SKIP_SEARCH_REINDEX_ENV]: "1" };
+    expect(shutdownHooksAfterStart(spyAdapter().adapter, optOut)).toEqual([]);
+    expect(shutdownHooksAfterStart()).toEqual([]);
+  });
+});
+
+// The field's new find mode changes the fingerprint: the next boot reindexes and widens the
+// stored Meilisearch settings.
+describe.skipIf(!(await meiliAvailable()))("boot reindex after find none -> fuzzy", () => {
+  const { url, masterKey: apiKey } = liveMeiliConnection();
+  const indexPrefix = `test_${crypto.randomUUID()}_`;
+
+  beforeAll(() => configurePiiSubjectKms(new InMemoryKmsAdapter()));
+  afterAll(async () => {
+    await createMeilisearchAdapter({ url, apiKey, indexPrefix }).dropAllIndexes?.();
+    resetPiiSubjectKmsForTests();
+  });
+
+  // One process start: a fresh adapter gets the registry-derived default config the way
+  // startSearchReindexOnBoot hands it over, then the boot reindex runs.
+  async function bootWith(bodyFind: "none" | "fuzzy") {
+    const registry = createRegistry([memoFeatureWith(bodyFind)]);
+    const adapter = createMeilisearchAdapter({ url, apiKey, indexPrefix });
+    resolveBaseDbAndSearchAdapter({ searchAdapter: adapter }, registry);
+    expect((await boot(adapter, registry)).reindexedEntities).toEqual(["memo"]);
+    return async (term: string) => {
+      const hits = await adapter.search(TestUsers.admin.tenantId, term, { filterType: "memo" });
+      return hits.map((hit) => String(hit.entityId));
+    };
+  }
+
+  test("an existing row is found by the newly fuzzy field after the restart", async () => {
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      "findchange:write:memo:create",
+      { title: "Quarterly report", body: "The heatingcostnote for the second floor" },
+      TestUsers.admin,
+    );
+
+    const idsBefore = await bootWith("none");
+    expect(await idsBefore("quarterly")).toEqual([id]);
+    expect(await idsBefore("heatingcostnote")).toEqual([]);
+
+    const idsAfter = await bootWith("fuzzy");
+    expect(await idsAfter("heatingcostnote")).toEqual([id]);
   });
 });

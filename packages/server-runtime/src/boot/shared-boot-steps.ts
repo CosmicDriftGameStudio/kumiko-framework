@@ -164,7 +164,7 @@ export async function applyStandardBootSeeds(deps: {
           const followUp = await seed(db);
           if (typeof followUp === "function") followUps.push(followUp);
         }
-        // The helper indirection is what config-seed-boot.integration.ts pins — keep it as a single call.
+        // The helper indirection is what apply-boot-seeds.integration.test.ts pins — keep it as a single call.
         await applyBootSeeds({
           registry,
           db,

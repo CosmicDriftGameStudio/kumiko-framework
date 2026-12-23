@@ -2,7 +2,7 @@
 // backfill and wait for it. Real events in a real database: an aborted run
 // leaves the stored payloads untouched, a run that is not aborted rewrites them.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -14,25 +14,22 @@ import {
   createEntity,
   createTextField,
   defineEntityCreateHandler,
-  defineEntityDetailHandler,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { runPiiEventBackfill } from "@cosmicdrift/kumiko-framework/migrations";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
+  emptyStackBeforeEachTest,
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   setupTestStackForSuite,
+  storedEvents,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { startPiiEventBackfillOnBoot } from "../pii-event-backfill-on-boot";
-
-const TABLE = "read_backfill_boot_contacts";
-const BIDX_KEY = Buffer.alloc(32, 7).toString("base64");
 
 const contactEntity = createEntity({
   name: "contact",
-  table: TABLE,
+  table: "read_backfill_boot_contacts",
   fields: { email: createTextField({ required: true, personal: "self", find: "exact" }) },
 });
 const crmFeature = defineFeature("crm", (r) => {
@@ -40,74 +37,54 @@ const crmFeature = defineFeature("crm", (r) => {
   r.writeHandler(
     defineEntityCreateHandler("contact", contactEntity, { access: { roles: ["Admin"] } }),
   );
-  r.queryHandler(
-    defineEntityDetailHandler("contact", contactEntity, { access: { roles: ["Admin"] } }),
-  );
 });
 
 const stack = setupTestStackForSuite(() => ({ features: [crmFeature] }));
 
+emptyStackBeforeEachTest(stack);
+
+function resetKeys(): void {
+  resetPiiSubjectKmsForTests();
+  resetBlindIndexKeyForTests();
+}
+afterEach(resetKeys);
+
+// Three contacts stored before keys existed, then the keys arrive.
 beforeEach(async () => {
-  await resetEventStore(stack, [TABLE]);
   await asRawClient(stack.db).unsafe(
     `DROP TABLE IF EXISTS "kumiko_pii_backfill_state", "kumiko_pending_rebuilds"`,
   );
-  resetPiiSubjectKmsForTests();
-  resetBlindIndexKeyForTests();
-});
-
-afterEach(() => {
-  resetPiiSubjectKmsForTests();
-  resetBlindIndexKeyForTests();
-});
-
-async function storedEmailsAreCiphertext(): Promise<readonly boolean[]> {
-  const rows = (await asRawClient(stack.db).unsafe(
-    `SELECT "payload" FROM "kumiko_events" ORDER BY "id"`,
-  )) as ReadonlyArray<{ payload: Record<string, unknown> }>;
-  return rows.map((row) => isPiiCiphertext(row.payload["email"]));
-}
-
-async function writePlaintextContacts(count: number): Promise<void> {
-  for (let index = 0; index < count; index++) {
+  resetKeys();
+  for (const name of ["alice", "bob", "carol"]) {
     await stack.http.writeOk(
       "crm:write:contact:create",
-      { email: `boot-backfill-${index}@example.com` },
+      { email: `${name}@example.com` },
       TestUsers.admin,
     );
   }
-}
-
-function armKms(): void {
-  configureBlindIndexKey(BIDX_KEY);
+  expect(await storedEmailsAreCiphertext()).toEqual([false, false, false]);
+  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
   configurePiiSubjectKms(new InMemoryKmsAdapter());
-}
+});
 
-describe("startPiiEventBackfillOnBoot shutdown hook", () => {
-  test("aborts the running backfill and awaits it: stored events stay untouched", async () => {
-    await writePlaintextContacts(3);
-    expect(await storedEmailsAreCiphertext()).toEqual([false, false, false]);
-    armKms();
-    const hooks: Array<() => Promise<void>> = [];
+const storedEmailsAreCiphertext = async () =>
+  (await storedEvents(stack.db, {})).map(({ payload }) => isPiiCiphertext(payload["email"]));
 
-    startPiiEventBackfillOnBoot({
-      db: stack.db,
-      registry: stack.registry,
-      lifecycle: { registerShutdownHook: (_name, fn) => void hooks.push(fn) },
-      envSource: {},
-    });
-    expect(hooks).toHaveLength(1);
-    await hooks[0]?.();
-
-    expect(await storedEmailsAreCiphertext()).toEqual([false, false, false]);
+test("shutdown aborts the running backfill and awaits it: stored events stay untouched", async () => {
+  const hooks: Array<() => Promise<void>> = [];
+  startPiiEventBackfillOnBoot({
+    db: stack.db,
+    registry: stack.registry,
+    lifecycle: { registerShutdownHook: (_name, hook) => void hooks.push(hook) },
+    envSource: {},
   });
+  expect(hooks).toHaveLength(1);
+  await hooks[0]?.();
 
-  test("control: the same data is rewritten when the run is not aborted", async () => {
-    await writePlaintextContacts(3);
-    armKms();
+  expect(await storedEmailsAreCiphertext()).toEqual([false, false, false]);
+});
 
-    await runPiiEventBackfill(stack.db, stack.registry);
-
-    expect(await storedEmailsAreCiphertext()).toEqual([true, true, true]);
-  });
+test("control: the same data is rewritten when the run is not aborted", async () => {
+  await runPiiEventBackfill(stack.db, stack.registry);
+  expect(await storedEmailsAreCiphertext()).toEqual([true, true, true]);
 });
