@@ -1,7 +1,7 @@
 // How a mail is removed for good: forgotten by a user, purged by retention, or destroyed with its
 // tenant. Row, stored original and attachment go, the neighbour's stay, and nothing brings it back.
 
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTenantDb, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
@@ -114,16 +114,11 @@ describe("forget-message", () => {
 
   test("keeps a mail whose attachment cannot be deleted, a second try removes it", async () => {
     const { admin, messageId, state } = await mailboxWithMail();
-    const remove = spyOn(mail.files, "delete").mockImplementation(async (key) => {
-      if (!key.endsWith(".eml")) throw new Error("storage unavailable");
-    });
-    try {
-      expect(await mail.outcome(admin, forgetMessage, { messageId })).toBe("500 internal_error");
-    } finally {
-      remove.mockRestore();
-    }
+    mail.setUndeletable((key) => !key.endsWith(".eml"));
+    expect(await mail.outcome(admin, forgetMessage, { messageId })).toBe("500 internal_error");
     expect(await state()).toMatchObject({ row: true, attachment: "stored" });
 
+    mail.setUndeletable(() => false);
     await mail.stack.http.writeOk(forgetMessage, { messageId }, admin);
     expect(await state()).toEqual(GONE);
   });

@@ -1,7 +1,6 @@
 // Anything thrown inside a pass's transaction after the delivery rolls the consumer row back with
 // it. The lag gauge is emitted last in that transaction, so a throwing gauge produces such a pass.
-import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
-import { consoleCallsMentioning } from "@cosmicdrift/kumiko-testing/helpers";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import type { Meter } from "@cosmicdrift/kumiko-types/observability";
 import type { DbTx } from "../../db/connection.ts";
 import { recordConsumerPassFailure } from "../../db/queries/event-consumer.ts";
@@ -47,11 +46,16 @@ describe("a pass that throws after the delivery", () => {
     await stage.appendWidget("one");
     expect(await stage.stateOf(flaky)).toMatchObject({ attempts: 0, lastError: null });
 
-    using consoleError = spyOn(console, "error").mockImplementation(() => {});
-    await dispatcher.runOnce();
-
-    const logged = consoleCallsMentioning(consoleError, flaky.name).map(String);
-    expect(logged.filter((line) => line.includes(INJECTED))).not.toEqual([]);
+    const originalError = console.error;
+    const logged: string[] = [];
+    console.error = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+    try {
+      await dispatcher.runOnce();
+    } finally {
+      console.error = originalError;
+    }
+    const ofConsumer = logged.filter((line) => line.includes(flaky.name));
+    expect(ofConsumer.filter((line) => line.includes(INJECTED))).not.toEqual([]);
     // attempts is the dead-letter budget of handler throws, and this handler did not throw.
     expect(await stage.stateOf(flaky)).toMatchObject({
       attempts: 0,

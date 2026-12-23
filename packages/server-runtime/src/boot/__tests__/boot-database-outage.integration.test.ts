@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { Redis } from "ioredis";
@@ -101,21 +101,24 @@ describe("with a reachable database", () => {
 
   test("a transient connection error is retried with backoff until the seed runs", async () => {
     const { clock, sleeps } = fakeClock();
-    const seed = mock().mockImplementationOnce(() => {
-      throw Object.assign(new Error("failure"), { code: "ECONNREFUSED" });
+    let attempts = 0;
+    await bootSeeds(clock, () => {
+      attempts += 1;
+      if (attempts === 1) throw Object.assign(new Error("failure"), { code: "ECONNREFUSED" });
     });
-    await bootSeeds(clock, seed);
-    expect(seed).toHaveBeenCalledTimes(2);
+    expect(attempts).toBe(2);
     expect(sleeps).toEqual([1_000]);
   });
 
   test("a validation failure stays fatal and is not retried", async () => {
     const { clock, sleeps } = fakeClock();
-    const seed = mock(() => {
+    let attempts = 0;
+    const seeding = bootSeeds(clock, () => {
+      attempts += 1;
       throw new Error("invalid seed payload");
     });
-    await expect(bootSeeds(clock, seed)).rejects.toThrow("invalid seed payload");
-    expect(seed).toHaveBeenCalledTimes(1);
+    await expect(seeding).rejects.toThrow("invalid seed payload");
+    expect(attempts).toBe(1);
     expect(sleeps).toEqual([]);
   });
 });

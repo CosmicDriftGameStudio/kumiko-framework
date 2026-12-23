@@ -1,7 +1,7 @@
 // What the prod boot hands to the delivery service through buildBootExtraContext: its logger,
 // its Redis and the emergency stop from the environment. Real Postgres and Redis, real /api/write.
 
-import { beforeEach, expect, spyOn, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
@@ -108,7 +108,9 @@ const ping = (payload: { route: Record<string, string>; idempotencyKey?: string 
   stack.http.writeOk<NotifyDispatched>("boot-probe:write:ping", payload, admin);
 
 test("a failing channel is logged redacted to the boot logger, not the console", async () => {
-  const consoleError = spyOn(console, "error").mockImplementation(() => undefined);
+  const originalError = console.error;
+  const onConsole: unknown[][] = [];
+  console.error = (...args: unknown[]) => void onConsole.push(args);
   try {
     const { kind, deliveries } = await ping({ route: { leaky: "somewhere" } });
 
@@ -117,9 +119,9 @@ test("a failing channel is logged redacted to the boot logger, not the console",
     const line = errors.find((message) => message.includes("send_failed"));
     expect(line).toBeDefined();
     expect(line).not.toContain("SECRET123");
-    expect(consoleError).not.toHaveBeenCalled();
+    expect(onConsole).toEqual([]);
   } finally {
-    consoleError.mockRestore();
+    console.error = originalError;
   }
 });
 

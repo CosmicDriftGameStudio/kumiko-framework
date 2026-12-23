@@ -2,7 +2,7 @@
 // proves that what an app passes in reaches the running server. Static files and boot options
 // have their own files.
 
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   createRedisSseBroker,
   ExtraRouteRejection,
@@ -100,15 +100,17 @@ describe("boot", () => {
   });
 
   test("an unrecognized KUMIKO_DRY_RUN_ENV warns and boots normally", async () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const originalWarn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(" "));
     try {
       const app = await withEnv({ KUMIKO_DRY_RUN_ENV: "not-a-real-mode" }, () => boot());
       expect(await healthOf(app)).toBe(200);
-      expect(warn.mock.calls.map((args) => args.map(String).join(" "))).toContainEqual(
+      expect(warnings).toContainEqual(
         expect.stringMatching(/KUMIKO_DRY_RUN_ENV="not-a-real-mode".*unrecognized/s),
       );
     } finally {
-      warn.mockRestore();
+      console.warn = originalWarn;
     }
   });
 
@@ -512,10 +514,15 @@ describe("sseBroker", () => {
     const app = await boot();
     const broker = app.entrypoint.sseBroker;
     if (!isRedisSseBroker(broker)) throw new Error("expected a Redis-backed sseBroker");
-    const close = spyOn(broker, "close");
+    let closeCalls = 0;
+    const originalClose = broker.close.bind(broker);
+    broker.close = async () => {
+      closeCalls += 1;
+      await originalClose();
+    };
 
     await suite.stopNow(app);
 
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(closeCalls).toBe(1);
   });
 });

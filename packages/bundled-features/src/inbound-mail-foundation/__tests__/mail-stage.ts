@@ -193,7 +193,10 @@ type StorageDown = boolean | ((data: Uint8Array) => boolean);
 
 function breakableFileProvider() {
   const provider = createInMemoryFileProvider();
-  const state: { down: StorageDown } = { down: false };
+  const state: { down: StorageDown; undeletable: (key: string) => boolean } = {
+    down: false,
+    undeletable: () => false,
+  };
   const failWhenDown = (data: Uint8Array | null) => {
     const { down } = state;
     const failing = typeof down === "function" ? data !== null && down(data) : down;
@@ -208,6 +211,10 @@ function breakableFileProvider() {
     writeStream: async (...args) => {
       failWhenDown(null);
       return provider.writeStream(...args);
+    },
+    delete: async (key) => {
+      if (state.undeletable(key)) throw new Error("file storage is down");
+      await provider.delete(key);
     },
   };
   return { files, state };
@@ -338,6 +345,7 @@ export function mailStackForSuite(
     configurePiiSubjectKms(keyStore.kms);
     resetInboundInMemory();
     storage.state.down = false;
+    storage.state.undeletable = () => false;
     keyStore.state.down = false;
     masterKeyProvider.replace(masterKey);
   });
@@ -435,6 +443,9 @@ export function mailStackForSuite(
     /** All file writes fail (true), or only those of matching bytes. */
     setFileStorageDown: (down: StorageDown) => {
       storage.state.down = down;
+    },
+    setUndeletable: (undeletable: (key: string) => boolean) => {
+      storage.state.undeletable = undeletable;
     },
     setKmsDown: (down: boolean) => {
       keyStore.state.down = down;
