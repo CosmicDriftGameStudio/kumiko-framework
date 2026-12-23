@@ -294,10 +294,18 @@ function remoteTargetFromEnv(
 
 // A remote target is a real deployment: trace zips hold its session cookie and data, and a
 // failure screenshot or video shows them, so nothing is recorded there.
+// In CI no job uploads the local trace (it holds session cookies), and recording it for every test
+// cost about a quarter of a run's CPU time (1197 vs 915 CPU seconds for 100 tests); the failure
+// screenshot and Playwright's page snapshot remain.
 function failureRecording(
   remote: RemoteTarget | undefined,
 ): Pick<NonNullable<PlaywrightTestConfig["use"]>, "trace" | "screenshot" | "video"> {
-  if (remote === undefined) return { trace: "retain-on-failure", screenshot: "only-on-failure" };
+  if (remote === undefined) {
+    return {
+      trace: process.env["CI"] ? "off" : "retain-on-failure",
+      screenshot: "only-on-failure",
+    };
+  }
   return { trace: "off", screenshot: "off", video: "off" };
 }
 
