@@ -331,6 +331,18 @@ describe("parsePatternChanges — accepted", () => {
     expect(changes.map((c) => c.op)).toEqual(["add", "remove"]);
   });
 
+  test("a multiStreamProjection keeps irreversibleWithoutEntryHandler", () => {
+    const body = `  r.multiStreamProjection({
+    name: "audit-log",
+    apply: { "task.created": async () => {} },
+    irreversibleWithoutEntryHandler: "rebuildable-derived-data",
+  });`;
+    const [pattern] = parseSource(featureSource(body)).patterns;
+    expect(pattern).toMatchObject({ irreversibleWithoutEntryHandler: "rebuildable-derived-data" });
+    const changes = [{ op: "add", pattern }];
+    expect<unknown>(accepted(changes)).toEqual(changes);
+  });
+
   test("rationale is accepted on the wire and dropped from the parsed output", () => {
     const changes = accepted([
       { op: "add", rationale: "operator asked for this", pattern: { kind: "systemScope" } },

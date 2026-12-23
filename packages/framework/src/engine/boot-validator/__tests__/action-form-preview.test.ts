@@ -21,7 +21,6 @@ function featureWithPreview(preview: unknown) {
     r.writeHandler(
       stubWrite("item:set-status", {
         schema: z.object({ status: z.string(), note: z.string().optional() }),
-        access: OPEN_TO_ALL,
       }),
     );
     r.screen({
@@ -213,7 +212,6 @@ function featureWithHostForm(kind: unknown, hostLabel: unknown) {
     r.writeHandler(
       stubWrite("item:set-status", {
         schema: z.object({ kind: z.string(), host: z.string() }),
-        access: OPEN_TO_ALL,
       }),
     );
     r.screen({
@@ -278,7 +276,6 @@ describe("actionForm typeToConfirm", () => {
       r.writeHandler(
         stubWrite("item:set-status", {
           schema: z.object({ status: z.string() }),
-          access: OPEN_TO_ALL,
         }),
       );
       r.screen({

@@ -94,7 +94,6 @@ describe("text-only buttons (footer form, field value)", () => {
       r.writeHandler(
         stubWrite("custom", {
           schema: z.object({ id: z.string(), memo: z.string().optional() }),
-          access: OPEN,
         }),
       );
       r.screen({

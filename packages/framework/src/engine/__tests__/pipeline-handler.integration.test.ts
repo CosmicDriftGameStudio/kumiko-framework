@@ -473,10 +473,11 @@ describe("defineWriteHandler({ perform: stepsPipeline(...) }) — real dispatche
   });
 
   test("read.findMany returns the row array (count matches table state)", async () => {
-    const before = await widgets();
+    await createWidget("list-1");
+    await createWidget("list-2");
     const { status, body } = await post<{ count: number }>("widget:list", {});
     expect(status).toBe(200);
-    expect(body.data.count).toBe(before.length);
+    expect(body.data.count).toBe(2);
   });
 
   test("read.findMany honours the limit argument", async () => {

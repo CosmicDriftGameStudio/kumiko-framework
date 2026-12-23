@@ -1,25 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import {
   listScreen,
   projectionDetail,
   projectionList,
+  stubQuery,
   textEntity,
   validateBoot,
 } from "./boot-fixtures.ts";
-
-const openToAllAccess = {
-  access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-};
-
-const stub = (name: string, result: Record<string, unknown>) => ({
-  name,
-  schema: z.object({}),
-  handler: async () => result,
-  ...openToAllAccess,
-});
-const emptyRows = (name: string) => stub(name, { rows: [], nextCursor: null });
 
 type Columns = Parameters<typeof projectionList>[2];
 
@@ -30,7 +18,7 @@ const owners = defineFeature("owners", (r) => {
 function ledgerList(columns: Columns, { withTenant = false } = {}) {
   return defineFeature("ledger", (r) => {
     if (withTenant) r.entity(textEntity("tenant", ["name"], "Tenants"));
-    r.queryHandler(emptyRows("schedule:list"));
+    r.queryHandler(stubQuery("schedule:list"));
     r.screen(projectionList("schedule-list", "ledger:query:schedule:list", columns));
   });
 }
@@ -39,8 +27,8 @@ type DetailSection = Parameters<typeof projectionDetail>[3];
 
 function rentDetail(layout: NonNullable<DetailSection>["layout"]) {
   return defineFeature("app", (r) => {
-    r.queryHandler(stub("rent:detail", { description: "x" }));
-    r.queryHandler(emptyRows("rent:payments"));
+    r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
+    r.queryHandler(stubQuery("rent:payments"));
     r.screen(projectionDetail("rent-detail", "app:query:rent:detail", [], { layout }));
   });
 }
@@ -117,12 +105,7 @@ describe("validateBoot refEntity targets", () => {
     const build = (refEntity: string) =>
       defineFeature("ledger", (r) => {
         r.entity(textEntity("tenant", ["name"], "Tenants"));
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          ...openToAllAccess,
-        });
+        r.queryHandler(stubQuery("schedule:list"));
         r.screen({
           id: "overview",
           type: "dashboard",

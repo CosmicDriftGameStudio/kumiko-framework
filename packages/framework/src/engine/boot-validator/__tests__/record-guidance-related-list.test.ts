@@ -77,7 +77,7 @@ describe("rowAction typeToConfirm.field against the query row", () => {
 
   const withPurge = (screen: (r: Parameters<typeof listQuery>[0]) => void) =>
     defineFeature("shop", (r) => {
-      r.writeHandler(stubWrite("purge", { access: OPEN_TO_ALL }));
+      r.writeHandler(stubWrite("purge"));
       listQuery(r, ["name"]);
       screen(r);
     });

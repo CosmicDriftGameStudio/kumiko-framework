@@ -174,13 +174,12 @@ describe("FeaturePatcher — typed add helpers for mixed (closure-bearing) patte
   });
 
   test("addStreamHandler renders escapeHatch", () => {
-    const hatch = { reason: "system read for stream fan-out", grants: ["systemIdentity" as const] };
     const { sf, result } = patched((p) =>
       p.addStreamHandler({
         name: "task:stream",
         schemaSource: "z.object({})",
         handlerSource: "async (q, ctx) => []",
-        escapeHatch: hatch,
+        escapeHatch: { reason: "system read for stream fan-out", grants: ["systemIdentity"] },
       }),
     );
     expect(sf.getFullText()).toContain("escapeHatch: { reason: ");

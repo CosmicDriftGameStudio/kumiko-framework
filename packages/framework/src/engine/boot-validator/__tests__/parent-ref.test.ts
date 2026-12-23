@@ -93,15 +93,15 @@ describe("validateParentRefs", () => {
     expect(() => validate(feature)).not.toThrow();
   });
 
-  test.each<[string, Partial<typeof validRef> | { allowedTypes: string[] }, RegExp]>([
+  test.each<[string, Partial<Parameters<typeof joinEntity>[0]>, RegExp]>([
     [
       "an entityTypeField that is not a declared field",
-      { entityTypeField: "nope" as "entityType" },
+      { entityTypeField: "nope" },
       /entityTypeField references "nope"/,
     ],
     [
       "an entityIdField that is not a declared field",
-      { entityIdField: "nope" as "entityId" },
+      { entityIdField: "nope" },
       /entityIdField references "nope"/,
     ],
     [

@@ -35,11 +35,10 @@ function servedSection(screen: ScreenDefinition | undefined) {
 
 function sectionForQuerySchema(querySchema: z.ZodType) {
   const screen = served((r) => {
-    r.queryHandler(stubQuery("booking:list", { schema: querySchema, access: openToAll }));
+    r.queryHandler(stubQuery("booking:list", { schema: querySchema }));
     r.queryHandler(
       stubQuery("account:detail", {
         schema: z.object({ id: z.string() }),
-        access: openToAll,
         result: {},
       }),
     );
@@ -127,7 +126,6 @@ describe("relatedList serverSortFields", () => {
       r.queryHandler(
         stubQuery("booking:by-account", {
           schema: z.object({ sort: z.string().optional() }),
-          access: openToAll,
         }),
       );
       r.screen(
@@ -154,7 +152,6 @@ describe("relatedList serverSortFields", () => {
       r.queryHandler(
         stubQuery("booking:list", {
           schema: z.object({ sort: z.string().optional() }),
-          access: openToAll,
         }),
       );
       r.screen(

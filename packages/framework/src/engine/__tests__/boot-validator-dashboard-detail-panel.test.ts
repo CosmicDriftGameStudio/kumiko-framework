@@ -5,8 +5,6 @@ import { defineFeature } from "../define-feature.ts";
 import type { DashboardScreenDefinition } from "../types/screen.ts";
 import { stubQuery } from "./boot-fixtures.ts";
 
-const OPEN_ACCESS = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
 function featureEmbeddingDetail(
   dashboard: Pick<DashboardScreenDefinition, "record">,
   panel: { readonly screen: string; readonly fallback?: string },
@@ -15,11 +13,10 @@ function featureEmbeddingDetail(
     r.queryHandler(
       stubQuery("site:detail", {
         schema: z.object({ id: z.string() }),
-        access: OPEN_ACCESS,
         result: { name: "Main" },
       }),
     );
-    r.queryHandler(stubQuery("site:status", { access: OPEN_ACCESS, result: { enabled: true } }));
+    r.queryHandler(stubQuery("site:status", { result: { enabled: true } }));
     for (const id of ["site-detail", "site-hint"]) {
       r.screen({
         id,

@@ -31,8 +31,8 @@ type FormOptions = {
 
 function actionFormFeature(opts: FormOptions): Feature {
   return defineFeature("shop", (r) => {
-    r.queryHandler(stubQuery("draft", { access: ACCESS, result: {} }));
-    r.writeHandler(stubWrite("approve", { access: ACCESS, data: null }));
+    r.queryHandler(stubQuery("draft", { result: {} }));
+    r.writeHandler(stubWrite("approve", { data: null }));
     r.screen({
       id: "approve-form",
       type: "actionForm",
@@ -201,7 +201,7 @@ describe("validateBoot — form blocks (aiAssist, valueChips, fieldDescriptions)
 
 function listFeature(column: Obj): Feature {
   return defineFeature("shop", (r) => {
-    r.queryHandler(stubQuery("order:list", { access: ACCESS }));
+    r.queryHandler(stubQuery("order:list"));
     r.screen({
       id: "order-list",
       type: "projectionList",
@@ -255,7 +255,7 @@ function detailWithSections(sections: readonly Obj[], extra: Obj = {}, tabs = tr
       handler: async () => ({ note: "n", state: "open" }),
       access: ACCESS,
     });
-    r.queryHandler(stubQuery("order:stock", { access: ACCESS }));
+    r.queryHandler(stubQuery("order:stock"));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",
@@ -403,7 +403,7 @@ function approveForm(extra: Obj = {}, sections: Obj[] = []): Feature {
       handler: async () => ({ buyerName: "x" }),
       access: ACCESS,
     });
-    r.writeHandler(stubWrite("approve", { access: ACCESS, data: null }));
+    r.writeHandler(stubWrite("approve", { data: null }));
     r.screen({
       id: "approve-form",
       type: "actionForm",

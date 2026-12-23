@@ -29,26 +29,26 @@ function actionForm(
   r: FeatureRegistrar,
   form: {
     readonly id: string;
-    readonly handler: string;
+    readonly feature: string;
+    readonly name: string;
     readonly fields: Record<string, unknown>;
     readonly layoutFields?: readonly string[];
   },
 ): void {
-  const [feature, , name = ""] = form.handler.split(":");
   r.writeHandler(
-    stubWrite(name, { schema: z.object({}), access: { roles: ["Admin"] }, data: null }),
+    stubWrite(form.name, { schema: z.object({}), access: { roles: ["Admin"] }, data: null }),
   );
   r.screen({
     id: form.id,
     type: "actionForm",
-    handler: `${feature}:write:${name}`,
+    handler: `${form.feature}:write:${form.name}`,
     fields: form.fields as never,
     layout: { sections: [{ fields: [...(form.layoutFields ?? Object.keys(form.fields))] }] },
   });
 }
 
 const restockForm = (r: FeatureRegistrar, id = "restock-form", feature = "shop") =>
-  actionForm(r, { id, handler: `${feature}:write:restock`, fields: { qty: { type: "number" } } });
+  actionForm(r, { id, feature, name: "restock", fields: { qty: { type: "number" } } });
 
 const productEdit = (action: EntityEditScreenDefinition["actions"]) =>
   booting("shop", (r) => {
@@ -162,7 +162,8 @@ describe("drawer-target reachability at the remaining RowAction call sites", () 
         );
         actionForm(r, {
           id: "note-form",
-          handler: "shop:write:add-note",
+          feature: "shop",
+          name: "add-note",
           fields: { note: { type: "text" } },
         });
       }),
@@ -260,7 +261,8 @@ describe("projectionList rowAction drawer", () => {
       });
       actionForm(r, {
         id: "restock-form",
-        handler: "shop:write:restock",
+        feature: "shop",
+        name: "restock",
         fields: target.targetFields ?? { qty: { type: "number" } },
         layoutFields: target.layoutFields ?? ["qty"],
       });

@@ -1,39 +1,30 @@
 import { describe, expect, test } from "bun:test";
 import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import type {
-  ProjectionDetailScreenDefinition,
   ProjectionListScreenDefinition,
   RowActionDrawer,
 } from "@cosmicdrift/kumiko-types/screen";
-import { listScreen, validateBoot } from "../../__tests__/boot-fixtures.ts";
+import {
+  listScreen,
+  projectionDetail,
+  projectionList,
+  validateBoot,
+} from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 import { validateEntityListScreens } from "../entity-list-screens.ts";
 
 describe("projectionDetail as a drawer target", () => {
-  const detail = (
-    id: string,
-    rest: Partial<ProjectionDetailScreenDefinition> = {},
-  ): ProjectionDetailScreenDefinition => ({
-    id,
-    type: "projectionDetail",
-    query: "shop:query:order-detail",
-    layout: { sections: [{ fields: ["total"] }] },
-    ...rest,
-  });
+  const orderDetail = (id: string, rest: Parameters<typeof projectionDetail>[3] = {}) =>
+    projectionDetail(id, "shop:query:order-detail", ["total"], rest);
   const orderList = (
     r: FeatureRegistrar<string>,
     rest: Partial<ProjectionListScreenDefinition>,
   ) => {
     registerStubQueryHandler(r, "orders");
-    r.screen({
-      id: "order-list",
-      type: "projectionList",
-      query: "shop:query:orders",
-      columns: [{ field: "name", label: "shop:col:name" }],
-      ...rest,
-    });
+    const columns = [{ field: "name", label: "shop:col:name" }];
+    r.screen(projectionList("order-list", "shop:query:orders", columns, rest));
   };
   const open = {
     kind: "drawer",
@@ -46,7 +37,7 @@ describe("projectionDetail as a drawer target", () => {
     const feature = defineFeature("shop", (r) => {
       orderList(r, { rowActions: [{ ...open, rowClick: true, width: "wide" as const }] });
       registerStubQueryHandler(r, "order-detail");
-      r.screen(detail("order-detail"));
+      r.screen(orderDetail("order-detail"));
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });
@@ -55,11 +46,11 @@ describe("projectionDetail as a drawer target", () => {
     const feature = defineFeature("shop", (r) => {
       registerStubQueryHandler(r, "order-detail");
       r.screen(
-        detail("order-detail", {
+        orderDetail("order-detail", {
           actions: [{ kind: "drawer", id: "view", label: "shop:action:again", screen: "other" }],
         }),
       );
-      r.screen(detail("other"));
+      r.screen(orderDetail("other"));
     });
     expect(() => validateBoot([feature])).toThrow(
       /action "view" drawer-target "other" is a "projectionDetail" screen, not an actionForm/,
@@ -70,7 +61,7 @@ describe("projectionDetail as a drawer target", () => {
     const feature = defineFeature("shop", (r) => {
       orderList(r, { toolbarActions: [open] });
       registerStubQueryHandler(r, "order-detail");
-      r.screen(detail("order-detail"));
+      r.screen(orderDetail("order-detail"));
     });
     expect(() => validateBoot([feature])).toThrow(
       /toolbarAction "open" drawer-target "order-detail" is a "projectionDetail" screen/,

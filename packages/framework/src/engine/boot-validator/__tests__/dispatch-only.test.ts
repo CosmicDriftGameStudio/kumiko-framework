@@ -233,9 +233,7 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
     const feature = defineFeature("shop", (r) => {
       entity(r, "customer");
       customerQueries(r, { optionsDispatchOnly: true });
-      r.writeHandler(
-        stubWrite("assign", { schema: z.object({ customerId: z.string() }), access: OPEN_TO_ALL }),
-      );
+      r.writeHandler(stubWrite("assign", { schema: z.object({ customerId: z.string() }) }));
       r.screen({
         id: "assign",
         type: "actionForm",

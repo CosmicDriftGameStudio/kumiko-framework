@@ -11,7 +11,6 @@ import { createRegistry } from "../registry.ts";
 import type { FeatureDefinition } from "../types/index.ts";
 import { screenOf, stubQuery } from "./boot-fixtures.ts";
 
-const OPEN = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const ADMINS = access.roles("TenantAdmin", "Admin");
 
 const STATUS_PANEL: ExtensionSelectorPanel = {
@@ -40,9 +39,9 @@ function mailFoundation(panels: readonly ExtensionSelectorPanel[], withStatusQue
       },
     });
     r.extendsRegistrar("mailTransport", { onRegister: () => undefined });
-    r.queryHandler(stubQuery("queue:list", { access: OPEN }));
+    r.queryHandler(stubQuery("queue:list"));
     if (withStatusQuery) {
-      r.queryHandler(stubQuery("queue:status", { access: OPEN, result: { enabled: true } }));
+      r.queryHandler(stubQuery("queue:status", { result: { enabled: true } }));
     }
     for (const id of ["queue", "queue-hint"]) {
       r.screen({

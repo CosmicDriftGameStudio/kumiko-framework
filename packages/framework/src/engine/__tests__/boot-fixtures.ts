@@ -1,4 +1,5 @@
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import type { AccessRule } from "@cosmicdrift/kumiko-types/handlers";
 import type {
   EntityEditScreenDefinition,
@@ -28,6 +29,11 @@ type FeatureSetup = Parameters<typeof defineFeature>[1];
 /** Defines feature `name` and returns its boot as a thunk: `expect(booting("app", (r) => …)).toThrow(…)`. */
 export function booting(name: string, setup: FeatureSetup): () => void {
   return () => validateBoot([defineFeature(name, setup)]);
+}
+
+// The raw validator demands translations for the cases that must boot.
+export function translate(r: FeatureRegistrar, ...keys: string[]): void {
+  r.translations({ keys: Object.fromEntries(keys.map((key) => [key, { de: key, en: key }])) });
 }
 
 /** The client schema of a single feature called `name`. */

@@ -2,10 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { defineFeature } from "../define-feature.ts";
 import { listScreen, stubQuery, textEntity, validateBoot } from "./boot-fixtures.ts";
 
-const OPEN_ACCESS = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
 const targetFeature = defineFeature("fleet", (r) => {
-  r.queryHandler(stubQuery("vehicle:detail", { access: OPEN_ACCESS, result: { name: "x" } }));
+  r.queryHandler(stubQuery("vehicle:detail", { result: { name: "x" } }));
   r.screen({
     id: "vehicle-detail",
     type: "projectionDetail",
@@ -24,7 +22,7 @@ const metricBoot = (target: string, tab?: string) => () =>
   validateBoot([
     targetFeature,
     defineFeature("dash", (r) => {
-      r.queryHandler(stubQuery("summary", { access: OPEN_ACCESS, result: { name: "x" } }));
+      r.queryHandler(stubQuery("summary", { result: { name: "x" } }));
       r.screen({
         id: "summary",
         type: "projectionDetail",

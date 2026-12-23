@@ -1239,7 +1239,7 @@ describe("extractMultiStreamProjection", () => {
       delivery: "shared",
       irreversibleWithoutEntryHandler: "rebuildable-derived-data",
     });
-    expect(renderFeatureFile(result)).toContain(
+    expect(renderFeatureFile({ featureName: "demo", patterns: result.patterns })).toContain(
       '  irreversibleWithoutEntryHandler: "rebuildable-derived-data",',
     );
   });

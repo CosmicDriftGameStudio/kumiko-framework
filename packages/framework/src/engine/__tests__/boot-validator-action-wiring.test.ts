@@ -14,10 +14,9 @@ import {
   projectionList,
   stubWrite,
   textEntity,
+  translate,
 } from "./boot-fixtures.ts";
 import { registerStubQueryHandler } from "./stub-query-handler.ts";
-
-type ScreenWith<T> = (action: ReturnType<typeof archive>) => T;
 
 const product = textEntity("product", ["name"]);
 const sortableProduct = createEntity({
@@ -68,7 +67,7 @@ function shopFeature(screens: ScreenDefinition[], entity: typeof product = produ
       "screen:overview.title",
       "shop:entity:product:field:name",
     ];
-    r.translations({ keys: Object.fromEntries(keys.map((key) => [key, { de: key, en: key }])) });
+    translate(r, ...keys);
     r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
     r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
     for (const name of ["order:detail", "order:list", "order:payments", "sales"]) {
@@ -257,7 +256,7 @@ describe("validateBoot — action wiring (no function values)", () => {
 
 type Redirect = string | { screen: string; idFrom?: string; searchParams?: Record<string, string> };
 
-describe.each<[string, ScreenWith<ScreenDefinition>]>([
+describe.each<[string, (action: ReturnType<typeof archive>) => ScreenDefinition]>([
   ["projectionDetail header", (action) => orderDetail({ actions: [action] })],
   [
     "projectionDetail section",

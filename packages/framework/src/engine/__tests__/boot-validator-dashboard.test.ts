@@ -11,7 +11,7 @@ import type {
   DashboardTextPanel,
   DashboardValueFormat,
 } from "../types/screen.ts";
-import { stubQuery, stubWrite } from "./boot-fixtures.ts";
+import { stubQuery, stubWrite, translate } from "./boot-fixtures.ts";
 import { dashboardFeature, STAT_PANEL } from "./dashboard-feature-fixture.ts";
 
 type Panel = DashboardScreenDefinition["panels"][number];
@@ -27,11 +27,6 @@ const CUSTOM_COMPONENT = { react: { __component: "demo-custom" } };
 
 // One cast for all panels, because many cases feed the validator deliberately invalid shapes.
 const panelOf = (fields: object): Panel => fields as Panel;
-
-// The raw validator demands translations for the passing cases.
-function translate(r: FeatureRegistrar, ...keys: string[]): void {
-  r.translations({ keys: Object.fromEntries(keys.map((key) => [key, { de: key, en: key }])) });
-}
 
 const list = (extra: Extra = {}) =>
   panelOf({ kind: "list", id: "latest", label: LABEL, query: LATEST, columns: ["name"], ...extra });

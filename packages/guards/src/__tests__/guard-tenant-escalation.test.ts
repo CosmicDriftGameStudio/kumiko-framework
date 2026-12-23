@@ -302,8 +302,13 @@ ${handler({ name: 'enable ? "enable" : "disable"', body: readUser() })}`,
     [
       "only the ungated one when a file holds both handlers",
       FOO,
-      gated + handler({ body: readUser(), register: "export const h2 = defineWriteHandler" }),
-      "restrict-account",
+      gated +
+        handler({
+          name: '"ungated-twin"',
+          body: readUser(),
+          register: "export const h2 = defineWriteHandler",
+        }),
+      "ungated-twin",
     ],
     [
       "an ungated r.writeHandler user write",

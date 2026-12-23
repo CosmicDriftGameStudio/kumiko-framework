@@ -1485,12 +1485,6 @@ describe("global search", () => {
 // --- Boot Validation: dangling references ---
 
 describe("registry boot validation", () => {
-  const cancelAndCreate: Setup = (r) => {
-    r.entity(bare("order", "Orders"));
-    r.writeHandler(stubWrite("order:create", { data: null }));
-    r.writeHandler(stubWrite("order:cancel", { data: null }));
-  };
-
   test.each<[string, Setup, RegExp]>([
     [
       "lifecycle hook targeting a non-existent handler",
@@ -1558,7 +1552,9 @@ describe("registry boot validation", () => {
 
   test("multi-trigger: r.job accepts an array of trigger refs", () => {
     const feature = defineFeature("shop", (r) => {
-      cancelAndCreate(r);
+      r.entity(bare("order", "Orders"));
+      r.writeHandler(stubWrite("order:create", { data: null }));
+      r.writeHandler(stubWrite("order:cancel", { data: null }));
       r.job({
         name: "fanout",
         trigger: { on: ["order.created", "order.deleted"] },

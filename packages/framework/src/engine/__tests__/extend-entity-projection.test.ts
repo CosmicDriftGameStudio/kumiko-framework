@@ -19,8 +19,9 @@ const otherDerivedRowId = (source: { readonly aggregateId: string }): string => 
 const defineEvent = (r: Registrar, name: string) =>
   r.defineEvent(name, z.object({ fieldKey: z.string() }), { piiFields: "none" });
 
-/** Extends "unit" with one apply handler for a fresh domain event. */
 type Options = Omit<Extension, "apply">;
+
+/** Extends "unit" with one apply handler for a fresh domain event. */
 function extend(r: Registrar, extension: Options = {}, event = "custom-field-set") {
   const setEvent = defineEvent(r, event);
   r.extendEntityProjection("unit", { ...extension, apply: { [setEvent.name]: noopApply } });

@@ -28,10 +28,14 @@ const navigate = <TTarget extends Target>(target: TTarget, id = "edit") => ({
 
 const view = <TTarget extends Target>(target: TTarget) => navigate(target, "view");
 
-function shop(action: object, setup: Setup = () => {}, fields: readonly string[] = ["name"]) {
+function shop(
+  action: ListRowAction,
+  setup: Setup = () => {},
+  fields: readonly string[] = ["name"],
+) {
   return defineFeature("shop", (r) => {
     r.entity(textEntity("product", [...fields]));
-    r.screen(listScreen("product-list", "product", ["name"], { rowActions: [action as never] }));
+    r.screen(listScreen("product-list", "product", ["name"], { rowActions: [action] }));
     setup(r);
   });
 }
@@ -153,12 +157,12 @@ describe("entityList rowAction kind=navigate entity-target", () => {
     ],
     [
       "both screen and entity set",
-      shop(view({ screen: "product-detail", entity: "product" }), productDetail),
+      shop(view({ screen: "product-detail", entity: "product" }) as never, productDetail),
       /rowAction "view" sets both "screen" and "entity"/,
     ],
     [
       "neither screen nor entity set",
-      shop(view({})),
+      shop(view({}) as never),
       /rowAction "view" sets neither "screen" nor "entity"/,
     ],
     // Projection rows have no guaranteed "id", so the field to read must be named.

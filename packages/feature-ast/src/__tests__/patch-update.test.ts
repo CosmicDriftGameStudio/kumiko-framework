@@ -13,8 +13,8 @@ import {
   syntaxErrors,
 } from "./source-fixtures.ts";
 
-type Change = Pick<HandlerHeaderUpdate, "set" | "unset">;
-type HandlerKind = "writeHandler" | "queryHandler" | "streamHandler";
+type WriteHandlerUpdate = Extract<HandlerHeaderUpdate, { id: { kind: "writeHandler" } }>;
+type Change = Pick<WriteHandlerUpdate, "set" | "unset">;
 
 const ACCESS = '    access: { openToAll: { reason: "test" } },';
 const RATE_LIMIT = '    rateLimit: { per: "user", limit: 5, windowSeconds: 60 },';
@@ -38,9 +38,8 @@ function inventory(body: string, preamble = ""): string {
 const PLAIN = inventory(handlerCall([ACCESS]));
 const LIMITED = inventory(handlerCall([ACCESS, RATE_LIMIT]));
 
-function update(name: string, change: Change, kind: HandlerKind = "writeHandler") {
-  const id = { kind, handlerName: name };
-  return { op: "update", id, ...change } satisfies HandlerHeaderUpdate;
+function update(handlerName: string, change: Change): WriteHandlerUpdate {
+  return { op: "update", id: { kind: "writeHandler", handlerName }, ...change };
 }
 
 function patched(source: string, change: Change, name = "item:create"): SourceFile {
@@ -49,11 +48,13 @@ function patched(source: string, change: Change, name = "item:create"): SourceFi
   return sf;
 }
 
-function reparsedHandler(sf: SourceFile, kind: HandlerKind = "writeHandler") {
+function reparsedPatterns(sf: SourceFile) {
   const reparsed = parseSourceFile(sf);
   expect(reparsed.errors).toEqual([]);
-  return findPattern(reparsed.patterns, kind);
+  return reparsed.patterns;
 }
+
+const reparsedHandler = (sf: SourceFile) => findPattern(reparsedPatterns(sf), "writeHandler");
 
 const ADMIN_ROLE_SET = inventory(
   handlerCall(["    access: ADMIN, // legacy role set", RATE_LIMIT], "item:archive"),
@@ -197,24 +198,38 @@ describe("updatePattern — writeHandler", () => {
 });
 
 describe("updatePattern — queryHandler / streamHandler", () => {
-  const CASES: ReadonlyArray<[HandlerKind, string, string, Change["set"]]> = [
-    ["queryHandler", "item:get", "async () => {}", { description: "Fetches an item" }],
+  const CASES: ReadonlyArray<[string, HandlerHeaderUpdate]> = [
     [
-      "streamHandler",
-      "item:watch",
+      "async () => {}",
+      {
+        op: "update",
+        id: { kind: "queryHandler", handlerName: "item:get" },
+        set: { description: "Fetches an item" },
+      },
+    ],
+    [
       "async function* () {}",
-      { rateLimit: { per: "ip", limit: 3, windowSeconds: 10 } },
+      {
+        op: "update",
+        id: { kind: "streamHandler", handlerName: "item:watch" },
+        set: { rateLimit: { per: "ip", limit: 3, windowSeconds: 10 } },
+      },
     ],
   ];
 
-  test.each(CASES)("%s: sets a new header field", (kind, name, handler, set) => {
+  test.each(CASES)("%s: sets a new header field", (handler, change) => {
+    const { kind, handlerName } = change.id;
     const sf = sourceFile(
       inventory(
-        replaced(handlerCall([ACCESS], name), ["writeHandler", kind], ["async () => {}", handler]),
+        replaced(
+          handlerCall([ACCESS], handlerName),
+          ["writeHandler", kind],
+          ["async () => {}", handler],
+        ),
       ),
     );
-    updatePattern(sf, update(name, { set }, kind));
-    expect(reparsedHandler(sf, kind)).toMatchObject(set);
+    updatePattern(sf, change);
+    expect(findPattern(reparsedPatterns(sf), kind)).toMatchObject(change.set);
     expect(syntaxErrors(sf)).toEqual([]);
   });
 });
@@ -368,9 +383,10 @@ describe("updatePattern — combined set/unset and multiple appended keys", () =
 
   test("an append that cannot be placed leaves the file untouched, even with unsets", () => {
     const source = wrapHandler(
-      '{\n    name: "x",\n    schema: z.object({}),\n    handler: async () => {},\n    description: "old",\n    access: { openToAll: { reason: "test" } } });',
+      '{\n    name: "x",\n    schema: z.object({}),\n    handler: async () => {},\n    description: "old",\n    access: { openToAll: { reason: "test" } } }',
     );
     const sf = sourceFile(source);
+    expect(syntaxErrors(sf)).toEqual([]);
     const change: Change = {
       set: { agent: { enabled: true } as never },
       unset: ["description"],

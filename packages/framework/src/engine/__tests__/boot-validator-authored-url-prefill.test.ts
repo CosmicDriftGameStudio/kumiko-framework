@@ -21,7 +21,6 @@ const writeStub = (r: Registrar, name: string, field: string) =>
   r.writeHandler(
     stubWrite(name, {
       schema: z.object({ [field]: z.string() }),
-      access: { openToAll: { reason: "test fixture" } },
     }),
   );
 

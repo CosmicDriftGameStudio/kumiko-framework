@@ -8,17 +8,12 @@ import type {
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../factories.ts";
-import { editScreen, listScreen, textEntity } from "./boot-fixtures.ts";
+import { editScreen, listScreen, textEntity, translate } from "./boot-fixtures.ts";
 
 type ListRest = NonNullable<Parameters<typeof listScreen>[3]>;
 
 function demo(setup: (r: FeatureRegistrar) => void) {
   return defineFeature("demo", setup);
-}
-
-// The raw validator also demands translations, which only the passing cases have to satisfy.
-function translate(r: FeatureRegistrar, ...keys: string[]): void {
-  r.translations({ keys: Object.fromEntries(keys.map((key) => [key, { de: key, en: key }])) });
 }
 
 function bootError(setup: (r: FeatureRegistrar) => void): string {

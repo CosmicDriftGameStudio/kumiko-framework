@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
-import * as z from "zod";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
@@ -12,16 +11,12 @@ const textLabelEntity = (name: string, table: string) =>
   ({ name, table, fields: { label: { type: "text" } } }) as unknown as EntityDefinition;
 
 const bannerEntity = textLabelEntity("banner", "banners");
-const openAccess = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 
+const plainQuery = (name: string) => stubQuery(name, { result: { rows: [] } });
 const rowsQuery = (name: string, rest: Partial<QueryHandlerDef> = {}) => ({
-  name,
-  schema: z.object({}),
-  handler: async () => ({ rows: [] }),
-  access: openAccess,
+  ...plainQuery(name),
   ...rest,
 });
-const plainQuery = (name: string) => stubQuery(name, { access: openAccess, result: { rows: [] } });
 
 function features() {
   const content = defineFeature("content", (r) => {

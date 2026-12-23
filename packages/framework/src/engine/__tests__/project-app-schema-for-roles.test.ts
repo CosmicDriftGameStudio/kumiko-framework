@@ -8,7 +8,7 @@ import { defineFeature } from "../define-feature.ts";
 import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
 import type { ActionFormScreenDefinition, ScreenDefinition } from "../types/screen.ts";
-import { listScreen, schemaOf, textEntity } from "./boot-fixtures.ts";
+import { listScreen, schemaOf, screenOf, textEntity } from "./boot-fixtures.ts";
 
 const SECRET_SCREEN_ID = "zz-secret-audit";
 const SECRET_QN = `audit:screen:${SECRET_SCREEN_ID}`;
@@ -25,26 +25,15 @@ function findFeature(app: AppSchema, featureName: string) {
   return feature;
 }
 
-function isScreenOfType<TType extends ScreenDefinition["type"]>(
-  screen: ScreenDefinition | undefined,
-  type: TType,
-): screen is Extract<ScreenDefinition, { type: TType }> {
-  return screen?.type === type;
-}
-
-function screenOf<TType extends ScreenDefinition["type"]>(
+const featureScreen = <TType extends ScreenDefinition["type"]>(
   app: AppSchema,
   featureName: string,
   id: string,
   type: TType,
-) {
-  const screen = findFeature(app, featureName).screens.find((candidate) => candidate.id === id);
-  if (!isScreenOfType(screen, type)) throw new Error(`screen "${id}" is not a ${type}`);
-  return screen;
-}
+) => screenOf(findFeature(app, featureName).screens, id, type);
 
 function relatedListOf(app: AppSchema) {
-  const { sections } = screenOf(app, "host", "detail", "projectionDetail").layout;
+  const { sections } = featureScreen(app, "host", "detail", "projectionDetail").layout;
   const section = sections.find((candidate) => candidate.kind === "relatedList");
   if (section?.kind !== "relatedList") throw new Error("relatedList section missing");
   return section;
@@ -227,7 +216,7 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     expect(projected.workspaces?.some((w) => w.definition.id === "audit-ws")).toBe(true);
 
     // Explicit lengths: bun's toMatchObject with expect.anything() overwrites the shared schema.
-    const list = screenOf(projected, "host", "list", "entityList");
+    const list = featureScreen(projected, "host", "list", "entityList");
     expect(list.createScreen).toBe("host-secret-form");
     expect([list.rowActions?.length, list.toolbarActions?.length]).toEqual([3, 2]);
     const row = list.expandableRow;
@@ -236,30 +225,30 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     expect(list.expandableRow?.rowClick).toEqual({ entity: "record" });
     expect(list.expandableRow?.emptyState?.action).toBeDefined();
 
-    expect(screenOf(projected, "host", "edit", "entityEdit").redirect).toBe(SECRET_QN);
+    expect(featureScreen(projected, "host", "edit", "entityEdit").redirect).toBe(SECRET_QN);
 
-    const board = screenOf(projected, "host", "board", "dashboard");
+    const board = featureScreen(projected, "host", "board", "dashboard");
     expect(board.panels).toHaveLength(2);
     expect(board.panels[1]).toMatchObject({ id: "open-panel", fallback: SECRET_QN });
     expect(board.actions).toHaveLength(1);
 
-    const mint = screenOf(projected, "host", "host-mint", "secretMint");
+    const mint = featureScreen(projected, "host", "host-mint", "secretMint");
     expect(mint.confirm?.layout.sections[0]).toHaveProperty("actions");
 
-    expect(screenOf(projected, "host", "host-action", "actionForm")).toMatchObject({
+    expect(featureScreen(projected, "host", "host-action", "actionForm")).toMatchObject({
       redirect: SECRET_QN,
       cancelTarget: SECRET_QN,
       listScreenId: SECRET_SCREEN_ID,
     });
 
-    const links = screenOf(projected, "host", "host-links", "actionForm");
+    const links = featureScreen(projected, "host", "host-links", "actionForm");
     expect(links.successLinks?.map((link) => link.label)).toEqual([
       "host.link.secret",
       "host.link.list",
     ]);
     expect(links.successItems?.link?.label).toBe("host.link.secret");
 
-    const detail = screenOf(projected, "host", "detail", "projectionDetail");
+    const detail = featureScreen(projected, "host", "detail", "projectionDetail");
     expect(detail.metrics?.[0]).toEqual({
       field: "label",
       label: "host.metric.label",
@@ -309,7 +298,7 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     expect(projected.workspaces?.some((w) => w.definition.id === "audit-ws") ?? false).toBe(false);
 
     // The drawers target ADMIN_ONLY "host-secret-form", so User loses them too.
-    const list = screenOf(projected, "host", "list", "entityList");
+    const list = featureScreen(projected, "host", "list", "entityList");
     expect([list.rowActions, list.toolbarActions, list.createScreen]).toEqual(THREE_ABSENT);
     expect(list.createUnavailable).toBe(true);
     // The sub-list stays (its query is no screen target); only its navigate sites go.
@@ -318,26 +307,26 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     expect([row?.actions, row?.rowActions, row?.toolbarActions]).toEqual(THREE_ABSENT);
     expect([row?.rowClick, row?.emptyState?.action]).toEqual([undefined, undefined]);
 
-    expect(screenOf(projected, "host", "edit", "entityEdit").redirect).toBeUndefined();
+    expect(featureScreen(projected, "host", "edit", "entityEdit").redirect).toBeUndefined();
 
-    const mint = screenOf(projected, "host", "host-mint", "secretMint");
+    const mint = featureScreen(projected, "host", "host-mint", "secretMint");
     expect(mint.confirm?.layout.sections[0]).not.toHaveProperty("actions");
 
     // secret-panel is dropped; open-panel stays but loses the unreachable fallback.
-    const board = screenOf(projected, "host", "board", "dashboard");
+    const board = featureScreen(projected, "host", "board", "dashboard");
     expect(board.panels.map((p) => p.id)).toEqual(["open-panel"]);
     expect(board.panels[0]).not.toHaveProperty("fallback");
     expect(board.actions).toBeUndefined();
 
-    const action = screenOf(projected, "host", "host-action", "actionForm");
+    const action = featureScreen(projected, "host", "host-action", "actionForm");
     expect([action.redirect, action.cancelTarget, action.listScreenId]).toEqual(THREE_ABSENT);
 
     // The link into the denied screen is stripped; the reachable one and the hints stay.
-    const links = screenOf(projected, "host", "host-links", "actionForm");
+    const links = featureScreen(projected, "host", "host-links", "actionForm");
     expect(links.successLinks?.map((link) => link.label)).toEqual(["host.link.list"]);
     expect(links.successItems).toEqual({ field: "results" });
 
-    const detail = screenOf(projected, "host", "detail", "projectionDetail");
+    const detail = featureScreen(projected, "host", "detail", "projectionDetail");
     expect(detail.metrics?.[0]).toEqual({ field: "label", label: "host.metric.label" });
     expect(detail.header?.subtitle).toEqual(["label"]);
     expect([detail.actions, detail.listScreenId]).toEqual([undefined, undefined]);
@@ -499,7 +488,7 @@ describe("projectAppSchemaForRoles — entityEdit action placement", () => {
     }).schema;
 
     const projected = projectAppSchemaForRoles(app, ["User"]);
-    const edit = screenOf(projected, "shell", "edit", "entityEdit");
+    const edit = featureScreen(projected, "shell", "edit", "entityEdit");
     expect(edit.actions?.map((a) => [a.id, a.placement])).toEqual([["to-open", "menu"]]);
   });
 });
@@ -528,7 +517,7 @@ describe("projectAppSchemaForRoles - qualified screen references", () => {
   function projectedDetail(features: Parameters<typeof createRegistry>[0], referrer: string) {
     const app = buildAppSchema(createRegistry(features));
     const projected = projectAppSchemaForRoles(app, ["User"]);
-    return screenOf(projected, referrer, "detail", "projectionDetail");
+    return featureScreen(projected, referrer, "detail", "projectionDetail");
   }
 
   test("keeps a qualified listScreenId and navigate target that stay reachable", () => {
@@ -575,6 +564,6 @@ describe("projectAppSchemaForRoles — optional navigate row action", () => {
       );
     }).schema;
     const projected = projectAppSchemaForRoles(app, ["User"]);
-    expect(screenOf(projected, "host", "list", "entityList").rowActions).toBeUndefined();
+    expect(featureScreen(projected, "host", "list", "entityList").rowActions).toBeUndefined();
   });
 });

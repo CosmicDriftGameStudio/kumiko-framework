@@ -28,7 +28,7 @@ const ORDERS = {
 function screensFeature(screens: readonly Record<string, unknown>[]) {
   return defineFeature("shop", (r) => {
     for (const name of ["order:now", "order:detail"]) {
-      r.queryHandler(stubQuery(name, { access: OPEN_TO_ALL, result: { rows: [] } }));
+      r.queryHandler(stubQuery(name, { result: { rows: [] } }));
     }
     for (const screen of screens) r.screen(screen as never);
   });
@@ -360,7 +360,7 @@ describe("list and detail narrow rules", () => {
 
     test("a popup onto a projectionDetail of another feature is rejected", () => {
       const other = defineFeature("other", (r) => {
-        r.queryHandler(stubQuery("order:detail", { access: OPEN_TO_ALL, result: { rows: [] } }));
+        r.queryHandler(stubQuery("order:detail", { result: { rows: [] } }));
         r.screen(detailScreen("x-detail", "other:query:order:detail") as never);
       });
       const rowLink = {

@@ -152,11 +152,9 @@ describe("validateProjectionAllowlist", () => {
 
   // The registration via defineStep({ subPaths }) is the gate: unregistered kinds are opaque.
   it("does NOT recurse into sub-arrays of an unregistered step kind", () => {
-    const feature = writingFeature(
-      "vproj-future-builder",
-      (ctx) => [{ kind: "future-sub-builder", args: { children: [upsert(ctx)] } }],
-      { projection: "validate_demo_log" },
-    );
+    const feature = writingFeature("vproj-future-builder", (ctx) => [
+      { kind: "future-sub-builder", args: { children: [upsert(ctx)] } },
+    ]);
     expect(() => validateProjectionAllowlist([feature])).not.toThrow();
   });
 

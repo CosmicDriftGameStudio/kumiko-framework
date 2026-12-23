@@ -1,23 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
 import {
+  booting,
   editScreen,
   listScreen,
   projectionList,
   stubQuery,
   stubWrite,
   textEntity,
-  validateBoot,
 } from "../../__tests__/boot-fixtures.ts";
-import { defineFeature } from "../../define-feature.ts";
+import type { defineFeature } from "../../define-feature.ts";
 import { createTextField } from "../../factories.ts";
 import type { RowFieldExtractor } from "../../types/screen.ts";
 
 type Setup = Parameters<typeof defineFeature>[1];
-
-const booting = (setup: Setup, featureName = "shop") => {
-  return () => validateBoot([defineFeature(featureName, setup)]);
-};
 
 const rotateWrite = stubWrite("rotate", {
   schema: z.object({ id: z.string() }),
@@ -42,7 +38,7 @@ describe("submitPrefilled on navigate targets", () => {
     } = {},
   ) {
     const { targetType = "secretMint", params = { pick: ["id"] } } = opts;
-    return booting((r) => {
+    return booting("shop", (r) => {
       r.queryHandler(stubQuery("products"));
       r.writeHandler(rotateWrite);
       r.screen(
@@ -161,7 +157,7 @@ describe("submitPrefilled on navigate targets", () => {
         ],
       };
       const admin = { roles: ["Admin"] };
-      return booting((r) => {
+      return booting("shop", (r) => {
         r.queryHandler(stubQuery("order:detail", { access: admin, result: { total: 1 } }));
         r.queryHandler(stubQuery("order:items", { access: admin, result: { rows: [] } }));
         r.writeHandler(rotateWrite);
@@ -204,7 +200,7 @@ describe("submitPrefilled on navigate targets", () => {
   });
 
   test("submitPrefilled on an entityEdit screen (untyped schema) → throw", () => {
-    const boot = booting((r) => {
+    const boot = booting("shop", (r) => {
       r.entity(textEntity("product", ["name"]));
       r.screen({
         ...editScreen("product-edit", "product", ["name"]),
@@ -230,7 +226,7 @@ function listNavigating(
   action: ReturnType<typeof navigate>,
   targets: Setup,
 ) {
-  return booting((r) => {
+  return booting("shop", (r) => {
     r.entity(textEntity(source.entity, [source.column]));
     r.screen(listScreen("source-list", source.entity, [source.column], { rowActions: [action] }));
     targets(r);
@@ -316,7 +312,7 @@ describe("navigate params targeting a dashboard", () => {
 test("navigate with params to a cross-entity entityList → no throw (lists prefill from URL)", () => {
   const boot = listNavigating(
     { entity: "unit", column: "id" },
-    navigate("contract-list", { map: { "housing:contract-list.f.unitId": "id" } }),
+    navigate("contract-list", { map: { "shop:contract-list.f.unitId": "id" } }),
     (r) => {
       r.entity(textEntity("contract", ["unitId"]));
       r.screen(listScreen("contract-list", "contract", ["unitId"]));
@@ -374,7 +370,7 @@ test("navigate with params to an actionForm → no throw", () => {
 
 describe("projectionList rowAction: navigate with params to an entityEdit", () => {
   const fromProjection = (entityId?: string) =>
-    booting((r) => {
+    booting("shop", (r) => {
       r.entity(textEntity("product", ["name"]));
       r.queryHandler(stubQuery("products"));
       r.screen(

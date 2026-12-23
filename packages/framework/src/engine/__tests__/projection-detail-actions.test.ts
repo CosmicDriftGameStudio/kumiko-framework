@@ -3,6 +3,7 @@ import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-types
 import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import {
+  booting,
   editScreen,
   projectionDetail,
   stubQuery,
@@ -18,14 +19,11 @@ type Actions = NonNullable<ProjectionDetailScreenDefinition["actions"]>;
 const detail = (rest: Partial<ProjectionDetailScreenDefinition>) =>
   projectionDetail("rent-detail", "app:query:rent:detail", ["description"], rest);
 
-/** Boot thunk of feature "app": the rent detail query plus whatever `setup` registers. */
-const booting = (setup: (r: Registrar) => void) => () =>
-  validateBoot([
-    defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      setup(r);
-    }),
-  ]);
+const bootingRent = (setup: (r: Registrar) => void) =>
+  booting("app", (r) => {
+    registerStubQueryHandler(r, "rent:detail");
+    setup(r);
+  });
 
 const customEditScreen = (r: Registrar) =>
   r.screen({ id: "rent-edit", type: "custom", renderer: { react: "stub" } });
@@ -85,7 +83,7 @@ describe("validateBoot projectionDetail actions", () => {
       () => {},
     ],
   ])("%s throws", (_case, actions, message, setup) => {
-    const boot = booting((r) => {
+    const boot = bootingRent((r) => {
       r.screen(detail({ actions }));
       setup(r);
     });
@@ -105,7 +103,7 @@ describe("validateBoot projectionDetail actions", () => {
 
   // params are a no-op on an update target.
   test("params on a navigate to an entityEdit of the same entity (via detailFor) throw", () => {
-    const boot = booting((r) => {
+    const boot = bootingRent((r) => {
       r.entity(textEntity("rent", ["name"]));
       const actions: Actions = [{ ...edit, params: { pick: ["name"] } }];
       r.screen(detail({ detailFor: "rent", actions }));
@@ -120,7 +118,7 @@ describe("validateBoot projectionDetail actions", () => {
 describe("validateBoot projectionDetail field actions", () => {
   test("a field action naming an unregistered write handler throws", () => {
     const fields = [{ field: "description", actions: [ghostArchive] }];
-    const boot = booting((r) => {
+    const boot = bootingRent((r) => {
       r.screen(detail({ layout: { sections: [{ title: "s", fields }] } }));
     });
     expect(boot).toThrow(ghostHandlerError);
@@ -128,7 +126,7 @@ describe("validateBoot projectionDetail field actions", () => {
 
   test("a field action on an actionForm field is rejected", () => {
     const go = { kind: "navigate", id: "go", label: "actions.go", screen: "rent-note" } as const;
-    const boot = booting((r) => {
+    const boot = bootingRent((r) => {
       r.writeHandler(stubWrite("rent:note", { schema: z.object({ note: z.string() }) }));
       const sections = [{ fields: [{ field: "note", actions: [go] }] }];
       r.screen({ ...noteForm, layout: { sections } });
