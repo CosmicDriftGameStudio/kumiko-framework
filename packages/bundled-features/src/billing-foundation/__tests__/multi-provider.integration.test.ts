@@ -5,7 +5,6 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { storedEvents, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { storedAccount } from "../../__tests__/account-stage.ts";
 import {
   CHECKOUT_CONSENT_RECORDED_EVENT_QN,
@@ -98,7 +97,6 @@ const { stack, as, mails } = consumerBillingSuite({
   },
   providers: [hosted, inApp],
   features: [copy],
-  jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("multi-provider") },
 });
 
 type Buyer = ReturnType<typeof as>;
@@ -268,7 +266,6 @@ test.each([
   ["the in-app provider's own", inApp, IN_APP_VAT_NOTE, DEFAULT_VAT_NOTE],
   ["the default", hosted, DEFAULT_VAT_NOTE, IN_APP_VAT_NOTE],
 ])("the confirmation mail carries %s VAT note", async (_name, provider, note, otherNote) => {
-  mails.length = 0;
   const { providerName } = provider;
   const buyer = as(await storedAccount(stack, { roles: ["TenantAdmin"] }));
   await buyer.startPlan("pro", { providerName, consent: CONSENT });

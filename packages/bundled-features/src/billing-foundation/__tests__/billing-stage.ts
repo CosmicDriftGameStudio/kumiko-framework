@@ -1,4 +1,4 @@
-import { beforeAll } from "bun:test";
+import { beforeAll, beforeEach } from "bun:test";
 import { type DbRow, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   type FeatureDefinition,
@@ -10,10 +10,12 @@ import {
   colleagueOf,
   seedRowViaEventStore,
   setupTestStackForSuite,
+  storedEvents,
   subjectKeysForEachTest,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
+import { type TestStackOptions, testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
+import { type AccountOptions, storedAccount } from "../../__tests__/account-stage.ts";
 import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
@@ -29,7 +31,11 @@ import { TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { paymentAggregateId, subscriptionAggregateId } from "../aggregate-id.ts";
 import { consentTextVersion } from "../consumer-protection/consent-text.ts";
-import { CHECKOUT_OPENED_EVENT_QN } from "../events.ts";
+import {
+  CHECKOUT_CONSENT_RECORDED_EVENT_QN,
+  CHECKOUT_OPENED_EVENT_QN,
+  CONTRACT_CONFIRMATION_ISSUED_EVENT_QN,
+} from "../events.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import { paymentsProjectionTable, subscriptionsProjectionTable } from "../projection.ts";
 import {
@@ -165,7 +171,7 @@ export function billingSuite(options: SuiteOptions = {}) {
     extraRoutes: [createSubscriptionWebhookRoute()],
     ...stackOptions,
   }));
-  const subjectKeys = subjectKeysForEachTest();
+  subjectKeysForEachTest();
 
   const postWebhook = async (
     providerName: string,
@@ -179,7 +185,6 @@ export function billingSuite(options: SuiteOptions = {}) {
 
   return {
     stack,
-    subjectKeys,
     postWebhook,
 
     /** The commands and reads of one user, by default the admin of a new tenant. Provider events
@@ -355,16 +360,32 @@ export const CONSUMER_PROTECTION: ConsumerProtectionOptions = {
   },
 };
 
-/** What a buyer ticks before a paid checkout or an in-app plan switch. */
-export const CONSENT = {
-  earlyPerformanceRequested: true,
-  withdrawalLossAcknowledged: true,
-  consentTextVersion: consentTextVersion("en"),
-  locale: "en",
+export const TERMS = {
+  de: "Allgemeine Geschäftsbedingungen, Fassung 1",
+  en: "General terms and conditions, version 1",
 };
 
-/** Billing for consumers: terms, consent and the confirmation mail, which lands in `mails`. */
-export function consumerBillingSuite({ billing, features = [], ...options }: SuiteOptions = {}) {
+/** What a buyer ticks before a paid checkout or an in-app plan switch. */
+export const consentIn = (locale: keyof typeof TERMS, change: Row = {}) => ({
+  earlyPerformanceRequested: true,
+  withdrawalLossAcknowledged: true,
+  consentTextVersion: consentTextVersion(locale),
+  locale,
+  ...change,
+});
+export const CONSENT = consentIn("en");
+
+/** The answer to a write the billing rules turn down. */
+export const refusedWith = (reason: string, httpStatus = 422) => ({
+  httpStatus,
+  details: { reason },
+});
+
+/** Billing for consumers: published terms, consent and the `mails` of the running test. */
+export function consumerBillingSuite(
+  options: SuiteOptions & { readonly terms?: typeof TERMS } = {},
+) {
+  const { billing, features = [], terms = TERMS, ...suiteOptions } = options;
   const transport = createInMemoryTransport();
   const configResolver = createConfigResolver();
   const suite = billingSuite({
@@ -384,24 +405,51 @@ export function consumerBillingSuite({ billing, features = [], ...options }: Sui
       configResolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
     }),
-    ...options,
+    jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("consumer-billing") },
+    ...suiteOptions,
   });
   const { stack } = suite;
   beforeAll(async () => {
-    await seedRowViaEventStore(stack.db, templateResourcesTable, {
-      tenantId: SYSTEM_TENANT_ID,
-      slug: CONSUMER_PROTECTION.termsTextBlock,
-      kind: TEXT_BLOCK_KIND,
-      locale: "en",
-      scope: "system",
-      status: "active",
-      content: "General terms and conditions, version 1",
-      contentFormat: "markdown",
-      variableSchema: "{}",
-      linkedResources: "{}",
-      parentTemplateId: null,
-    });
+    for (const [locale, content] of Object.entries(terms)) {
+      await seedRowViaEventStore(stack.db, templateResourcesTable, {
+        tenantId: SYSTEM_TENANT_ID,
+        slug: CONSUMER_PROTECTION.termsTextBlock,
+        kind: TEXT_BLOCK_KIND,
+        locale,
+        scope: "system",
+        status: "active",
+        content,
+        contentFormat: "markdown",
+        variableSchema: "{}",
+        linkedResources: "{}",
+        parentTemplateId: null,
+      });
+    }
     await seedNotificationTemplates(stack.db, stack.registry);
   });
-  return { ...suite, mails: transport.sent };
+  beforeEach(async () => {
+    await stack.drainJobs();
+    transport.sent.length = 0;
+  });
+
+  return {
+    ...suite,
+    mails: transport.sent,
+
+    /** The stored admin of a new tenant: mails about the contract reach this account. */
+    async buyer(account: AccountOptions = {}) {
+      const user = await storedAccount(stack, { roles: ["TenantAdmin"], ...account });
+      const { tenantId, email } = user;
+      const stored = (type: string) => storedEvents(stack.db, { tenantId, type });
+      return {
+        ...suite.as(user),
+        email,
+        mails: () => transport.sent.filter(({ to }) => to === email),
+        /** The events of one type in the tenant, whatever their stream. */
+        stored,
+        consents: () => stored(CHECKOUT_CONSENT_RECORDED_EVENT_QN),
+        confirmations: () => stored(CONTRACT_CONFIRMATION_ISSUED_EVENT_QN),
+      };
+    },
+  };
 }
