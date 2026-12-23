@@ -71,8 +71,8 @@ function rowsOfHelperCalls(sf: SourceFile, rows: Identifier): number | undefined
     if (position < 0 || !rows.getAncestors().includes(helper)) continue;
     return sf
       .getDescendantsOfKind(SyntaxKind.CallExpression)
-      .filter((call) => call.getExpression().getText() === helper.getName())
-      .reduce((sum, call) => sum + literalRows(unwrap(call.getArguments()[position])), 0);
+      .filter((call) => call.getExpression().getText() === helper.getName() && !call.getAncestors().includes(helper))
+      .reduce((sum, call) => sum + tableRows(sf, call.getArguments()[position]), 0);
   }
   return undefined;
 }
