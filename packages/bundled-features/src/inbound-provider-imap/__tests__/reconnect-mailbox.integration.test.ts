@@ -1,323 +1,208 @@
 // The reconnect form replaces the credentials of an existing mailbox: a good login brings the same
 // account back to active with a working credential, a failed check changes neither status nor
-// secret, and foreign-tenant and non-IMAP accounts are refused before any login.
+// secret. The owner alone may do it for a personal mailbox (a plain "User" is enough), an admin
+// alone for a shared one; everyone else gets the answer of a missing account and no login is tried.
 //
-// The login cases need greenmail like connect-mailbox.integration.test.ts and skip visibly without it.
+// The login cases need greenmail with its SMTPS port (see mail-stage.ts) and skip without it.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
-import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR } from "../../foundation-shared/index.ts";
+import { describe, expect, test } from "bun:test";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  createInboundMailFoundationFeature,
   InboundMailAccountStatuses,
   InboundMailFoundationHandlers,
-  InboundMailFoundationQueries,
 } from "../../inbound-mail-foundation/index.ts";
-import { markEvents, setupReadinessStack } from "../../readiness/__tests__/readiness-test-stack.ts";
-import { ReadinessQueries, ReadinessWrites } from "../../readiness/constants.ts";
-import { tenantSecretsTable } from "../../secrets/index.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import { markEvents } from "../../readiness/__tests__/readiness-test-stack.ts";
+import { createReadinessFeature } from "../../readiness/feature.ts";
 import {
   IMAP_CONNECT_ERRORS,
   IMAP_RECONNECT_ERRORS,
   ImapHandlers,
   ImapQueries,
 } from "../constants.ts";
-import { createInboundProviderImapFeature, setImapMailHostLookup } from "../feature.ts";
-import { SMTP_IMPLICIT_TLS_PORT as SMTPS_PORT } from "../smtp-client.ts";
 import { greenmailAvailable } from "./greenmail-availability.ts";
-
-const HOST = process.env["IMAP_LIVE_HOST"] ?? "localhost";
-const IMAP_PORT = Number(process.env["IMAP_LIVE_PORT"] ?? 3143);
-const IMAPS_PORT = Number(process.env["IMAP_LIVE_TLS_PORT"] ?? 3993);
-const PASSWORD = "testpass";
-const WRONG_PASSWORD = "[REDACTED:generic_api_key]";
-const MAILBOX_PROBE = "inbound-mail-foundation:probe:mailboxes";
-
-const originalAllowedPrivateHostsEnv = process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR];
-process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR] = HOST;
-const TLS_VERIFY_ENV_VAR = "NODE_TLS_REJECT_UNAUTHORIZED";
-const originalTlsVerifyEnv = process.env[TLS_VERIFY_ENV_VAR];
+import {
+  IMAP_PORT,
+  IMAPS_PORT,
+  LOGIN_FORM,
+  mailStackForSuite,
+  SMTPS_PORT,
+  systemAdminOf,
+  TLS_HOST,
+  WRONG_PASSWORD,
+} from "./mail-stage.ts";
 
 const greenmailUp = await greenmailAvailable("reconnect-mailbox", [
-  { host: HOST, port: IMAPS_PORT },
-  { host: HOST, port: IMAP_PORT },
+  { host: TLS_HOST, port: IMAPS_PORT },
+  { host: TLS_HOST, port: IMAP_PORT },
 ]);
 const smtpsUp =
   greenmailUp &&
-  (await greenmailAvailable("reconnect-mailbox (SMTPS)", [{ host: HOST, port: SMTPS_PORT }]));
-const greenmailTest = greenmailUp ? test : test.skip;
-const greenmailWithSmtpsTest = smtpsUp ? test : test.skip;
+  (await greenmailAvailable("reconnect-mailbox (SMTPS)", [{ host: TLS_HOST, port: SMTPS_PORT }]));
 
-let stack: TestStack;
-let nextTenant = 4600;
+const { stack, connectAccount, disconnect, accountsOf, secretsOf, probedMailbox } =
+  mailStackForSuite({ features: [createReadinessFeature()], jobs: { consumerLane: "worker" } });
 
-beforeAll(async () => {
-  stack = await setupReadinessStack({
-    features: [
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createInboundMailFoundationFeature(),
-      createUserFeature(),
-      createInboundProviderImapFeature(),
-    ],
-  });
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
-  process.env[TLS_VERIFY_ENV_VAR] = "0";
-});
-
-afterEach(() => setImapMailHostLookup(undefined));
-
-afterAll(async () => {
-  if (originalTlsVerifyEnv === undefined) delete process.env[TLS_VERIFY_ENV_VAR];
-  else process.env[TLS_VERIFY_ENV_VAR] = originalTlsVerifyEnv;
-  if (originalAllowedPrivateHostsEnv === undefined)
-    delete process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR];
-  else process.env[MAIL_ALLOWED_PRIVATE_HOSTS_ENV_VAR] = originalAllowedPrivateHostsEnv;
-  await stack.cleanup();
-  resetPiiSubjectKmsForTests();
-});
-
-function freshAdmin() {
-  nextTenant += 1;
-  return createTestUser({
-    id: nextTenant,
-    tenantId: testTenantId(nextTenant),
-    roles: ["TenantAdmin"],
-  });
-}
-
-type Admin = ReturnType<typeof freshAdmin>;
-type AccountRow = { id: string; status: string; trustedAuthservId?: string | null };
-type ProbeRow = { probe: string; status: string; targetId?: string };
-
-function form(accountId: string, password: string) {
-  return {
-    accountId,
-    host: HOST,
-    port: IMAPS_PORT,
-    user: "testuser",
-    password,
-    smtpPort: SMTPS_PORT,
-  };
-}
-
-async function connectAccountRow(admin: Admin, provider: string): Promise<string> {
-  const { accountId } = await stack.http.writeOk<{ accountId: string }>(
-    InboundMailFoundationHandlers.connectAccount,
-    {
-      provider,
-      authMethod: "password",
-      displayName: "Office",
-      address: "testuser@example.com",
-      scope: "shared",
-    },
-    admin,
-  );
-  return accountId;
-}
-
-async function connectAuthErrorAccount(admin: Admin): Promise<string> {
-  const accountId = await connectAccountRow(admin, "imap");
+async function connectBrokenAccount(admin: SessionUser, scope: "shared" | "user" = "shared") {
+  const accountId = await connectAccount(admin, { scope });
   await stack.dispatcher.write(
     InboundMailFoundationHandlers.updateAccount,
     { accountId, status: InboundMailAccountStatuses.authError },
-    createSystemUser(admin.tenantId as TenantId, [ROLES.SystemAdmin]),
+    systemAdminOf(admin),
   );
+  expect(await accountsOf(admin)).toEqual([
+    expect.objectContaining({ id: accountId, status: "auth_error" }),
+  ]);
   return accountId;
 }
 
-async function statusesOf(admin: Admin): Promise<AccountRow[]> {
-  const { rows } = await stack.http.queryOk<{ rows: AccountRow[] }>(
-    InboundMailFoundationQueries.listAccounts,
-    {},
-    admin,
+type FormOverrides = { readonly password?: string; readonly trustedAuthservId?: string };
+
+const reconnect = (user: SessionUser, accountId: string, overrides: FormOverrides = {}) =>
+  stack.http.writeOk<{ accountId: string }>(
+    ImapHandlers.reconnectMailbox,
+    { accountId, ...LOGIN_FORM, ...overrides },
+    user,
   );
-  return rows;
-}
+const reconnectError = (user: SessionUser, accountId: string, overrides: FormOverrides = {}) =>
+  stack.http.writeErr(
+    ImapHandlers.reconnectMailbox,
+    { accountId, ...LOGIN_FORM, ...overrides },
+    user,
+  );
+const prefillOf = (user: SessionUser, accountId: string) =>
+  stack.http.queryOk<Record<string, unknown> | null>(
+    ImapQueries.reconnectPrefill,
+    { accountId },
+    user,
+  );
 
-const secretsOf = (admin: Admin) =>
-  selectMany<{ metadata: { redactedPreview: string } }>(stack.db, tenantSecretsTable, {
-    tenantId: admin.tenantId,
-  });
-
-describe("reconnect mailbox form", () => {
-  greenmailWithSmtpsTest(
-    "a good login puts the same account back to active with a credential the probe can use",
+describe("a good login", () => {
+  test.skipIf(!smtpsUp)(
+    "by any admin puts a shared mailbox back to active with a credential the probe can use",
     async () => {
-      const admin = freshAdmin();
-      const accountId = await connectAuthErrorAccount(admin);
+      const admin = userOfNewTenant();
+      const id = await connectBrokenAccount(admin);
       expect(await secretsOf(admin)).toEqual([]);
 
-      const result = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.reconnectMailbox,
-        form(accountId, PASSWORD),
-        admin,
-      );
+      const result = await reconnect(colleagueOf(admin), id);
 
-      expect(result.accountId).toBe(accountId);
-      expect(await statusesOf(admin)).toEqual([
-        expect.objectContaining({ id: accountId, status: "active" }),
-      ]);
+      expect(result.accountId).toBe(id);
+      expect(await accountsOf(admin)).toEqual([expect.objectContaining({ id, status: "active" })]);
       const [secret] = await secretsOf(admin);
       expect(secret?.metadata.redactedPreview).toBe("IMAP login");
-
-      await stack.http.writeOk(ReadinessWrites.runProbes, {}, admin);
-      await stack.drainJobs();
-      const { rows } = await stack.http.queryOk<{ rows: ProbeRow[] }>(
-        ReadinessQueries.latestResults,
-        {},
-        admin,
-      );
-      expect(rows.find((row) => row.probe === MAILBOX_PROBE)).toEqual(
-        expect.objectContaining({ status: "ok", targetId: accountId }),
-      );
-
-      const prefill = await stack.http.queryOk<Record<string, unknown>>(
-        ImapQueries.reconnectPrefill,
-        { accountId },
-        admin,
-      );
-      expect(prefill).toEqual({
-        accountId,
+      expect(await probedMailbox(admin)).toMatchObject({ status: "ok", targetId: id });
+      // The whole answer: the password is not part of it.
+      expect(await prefillOf(admin, id)).toEqual({
+        accountId: id,
         displayName: "Office",
-        host: HOST,
+        host: TLS_HOST,
         port: IMAPS_PORT,
-        user: "testuser",
-        smtpHost: HOST,
+        user: LOGIN_FORM.user,
+        smtpHost: TLS_HOST,
         smtpPort: SMTPS_PORT,
         trustedAuthservId: "",
       });
-      expect(JSON.stringify(prefill)).not.toContain(PASSWORD);
     },
   );
 
-  greenmailTest("a rejected login leaves status and secret as they were", async () => {
-    const admin = freshAdmin();
-    const accountId = await connectAuthErrorAccount(admin);
+  test.skipIf(!smtpsUp)(
+    "by the owner with only the User role puts a personal mailbox back to active",
+    async () => {
+      const admin = userOfNewTenant();
+      const id = await connectBrokenAccount(admin, "user");
+      const owner = { ...admin, roles: ["User"] };
+
+      const result = await reconnect(owner, id);
+
+      expect(result.accountId).toBe(id);
+      expect(await accountsOf(admin)).toEqual([expect.objectContaining({ id, status: "active" })]);
+      expect(await secretsOf(admin)).toHaveLength(1);
+      expect((await prefillOf(owner, id))?.["accountId"]).toBe(id);
+    },
+  );
+
+  test.skipIf(!smtpsUp)("reconnects a disconnected account in place", async () => {
+    const admin = userOfNewTenant();
+    const id = await connectAccount(admin);
+    await disconnect(admin, id);
+
+    const result = await reconnect(admin, id);
+
+    expect(result.accountId).toBe(id);
+    expect(await accountsOf(admin)).toEqual([expect.objectContaining({ id, status: "active" })]);
+    expect(await secretsOf(admin)).toHaveLength(1);
+  });
+
+  test.skipIf(!smtpsUp)(
+    "sets, keeps and clears the sender-check id; the owner form without the field keeps it",
+    async () => {
+      const admin = userOfNewTenant();
+      const id = await connectBrokenAccount(admin);
+      await stack.http.writeOk(
+        InboundMailFoundationHandlers.setTrustedAuthservId,
+        { accountId: id, trustedAuthservId: "mx.example.com" },
+        admin,
+      );
+      const reconnectedWith = async (overrides: FormOverrides) => {
+        await reconnect(admin, id, overrides);
+        return accountsOf(admin);
+      };
+      const active = (trustedAuthservId: string | null) => [
+        expect.objectContaining({ id, status: "active", trustedAuthservId }),
+      ];
+
+      expect(await reconnectedWith({})).toEqual(active("mx.example.com"));
+      expect(await reconnectedWith({ trustedAuthservId: "MX.Example.Test" })).toEqual(
+        active("mx.example.test"),
+      );
+      expect(await reconnectedWith({})).toEqual(active("mx.example.test"));
+      expect(await reconnectedWith({ trustedAuthservId: "" })).toEqual(active(null));
+    },
+  );
+});
+
+describe("a refused form changes nothing", () => {
+  test.skipIf(!greenmailUp)("a rejected login", async () => {
+    const admin = userOfNewTenant();
+    const id = await connectBrokenAccount(admin);
     const newEvents = await markEvents(stack);
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.reconnectMailbox,
-      form(accountId, WRONG_PASSWORD),
-      admin,
-    );
+    const error = await reconnectError(admin, id, { password: WRONG_PASSWORD });
 
     expect(error.i18nKey).toBe(IMAP_CONNECT_ERRORS.loginRejected.i18nKey);
     expect(JSON.stringify(error)).not.toContain(WRONG_PASSWORD);
-    expect(await statusesOf(admin)).toEqual([
-      expect.objectContaining({ id: accountId, status: "auth_error" }),
+    expect(await accountsOf(admin)).toEqual([
+      expect.objectContaining({ id, status: "auth_error" }),
     ]);
     expect(await secretsOf(admin)).toEqual([]);
     expect(await newEvents()).toEqual([]);
   });
 
-  greenmailWithSmtpsTest(
-    "a disconnected account is reconnected in place with the same account id",
-    async () => {
-      const admin = freshAdmin();
-      const accountId = await connectAccountRow(admin, "imap");
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.disconnectAccount,
-        { accountId },
-        admin,
-      );
+  test.each<[string, "shared" | "user", (admin: SessionUser) => SessionUser]>([
+    ["an admin of another tenant", "shared", () => userOfNewTenant()],
+    ["a plain member, for a shared mailbox", "shared", (admin) => colleagueOf(admin, ["User"])],
+    ["another member, for a personal mailbox", "user", (admin) => colleagueOf(admin, ["User"])],
+    ["another admin, for a personal mailbox", "user", (admin) => colleagueOf(admin)],
+  ])("%s is told the mailbox does not exist", async (_name, scope, callerFor) => {
+    const admin = userOfNewTenant();
+    const id = await connectBrokenAccount(admin, scope);
+    const caller = callerFor(admin);
 
-      const result = await stack.http.writeOk<{ accountId: string }>(
-        ImapHandlers.reconnectMailbox,
-        form(accountId, PASSWORD),
-        admin,
-      );
+    expect((await reconnectError(caller, id)).httpStatus).toBe(404);
 
-      expect(result.accountId).toBe(accountId);
-      expect(await statusesOf(admin)).toEqual([
-        expect.objectContaining({ id: accountId, status: "active" }),
-      ]);
-      expect(await secretsOf(admin)).toHaveLength(1);
-    },
-  );
-
-  greenmailWithSmtpsTest(
-    "the sender-check id is set by the form and an empty string clears it again",
-    async () => {
-      const admin = freshAdmin();
-      const accountId = await connectAuthErrorAccount(admin);
-
-      await stack.http.writeOk(
-        ImapHandlers.reconnectMailbox,
-        { ...form(accountId, PASSWORD), trustedAuthservId: "MX.Example.Test" },
-        admin,
-      );
-      expect(await statusesOf(admin)).toEqual([
-        expect.objectContaining({ id: accountId, trustedAuthservId: "mx.example.test" }),
-      ]);
-
-      await stack.http.writeOk(
-        ImapHandlers.reconnectMailbox,
-        { ...form(accountId, PASSWORD), trustedAuthservId: "" },
-        admin,
-      );
-      expect(await statusesOf(admin)).toEqual([
-        expect.objectContaining({ id: accountId, trustedAuthservId: null }),
-      ]);
-    },
-  );
-
-  greenmailWithSmtpsTest(
-    "a payload without the sender-check field keeps the stored id, as the owner form sends it",
-    async () => {
-      const admin = freshAdmin();
-      const accountId = await connectAuthErrorAccount(admin);
-      await stack.http.writeOk(
-        ImapHandlers.reconnectMailbox,
-        { ...form(accountId, PASSWORD), trustedAuthservId: "mx.example.test" },
-        admin,
-      );
-
-      await stack.http.writeOk(ImapHandlers.reconnectMailbox, form(accountId, PASSWORD), admin);
-
-      expect(await statusesOf(admin)).toEqual([
-        expect.objectContaining({ id: accountId, trustedAuthservId: "mx.example.test" }),
-      ]);
-    },
-  );
-
-  test("an account id of another tenant is not found", async () => {
-    const owner = freshAdmin();
-    const accountId = await connectAuthErrorAccount(owner);
-    const stranger = freshAdmin();
-
-    const error = await stack.http.writeErr(
-      ImapHandlers.reconnectMailbox,
-      form(accountId, PASSWORD),
-      stranger,
-    );
-
-    expect(error.httpStatus).toBe(404);
-    expect(await statusesOf(owner)).toEqual([
-      expect.objectContaining({ id: accountId, status: "auth_error" }),
+    expect(await prefillOf(caller, id)).toBeNull();
+    expect(await accountsOf(admin)).toEqual([
+      expect.objectContaining({ id, status: "auth_error" }),
     ]);
-    const prefill = await stack.http.queryOk(ImapQueries.reconnectPrefill, { accountId }, stranger);
-    expect(prefill).toBeNull();
+    expect(await secretsOf(admin)).toEqual([]);
   });
 
-  test("a mailbox of another provider is refused", async () => {
-    const admin = freshAdmin();
-    const accountId = await connectAccountRow(admin, "m365-graph");
+  test("a mailbox of another provider", async () => {
+    const admin = userOfNewTenant();
+    const id = await connectAccount(admin, { provider: "m365-graph" });
 
-    const error = await stack.http.writeErr(
-      ImapHandlers.reconnectMailbox,
-      form(accountId, PASSWORD),
-      admin,
-    );
+    const error = await reconnectError(admin, id);
 
     expect(error.i18nKey).toBe(IMAP_RECONNECT_ERRORS.notPasswordImap.i18nKey);
     expect(await secretsOf(admin)).toEqual([]);

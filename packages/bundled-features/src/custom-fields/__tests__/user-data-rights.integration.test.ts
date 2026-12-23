@@ -1,365 +1,157 @@
-// User-data-rights wiring for custom-fields, exercised through the
-// REAL export/forget runners (runUserExport / runForgetCleanup), not by
-// calling the registered hooks in isolation.
-//
-// The wiring is EXPORT-ONLY: custom fields carry supplemental
-// business data, not PII — runForgetCleanup has nothing to redact in the
-// customFields jsonb. The tests prove:
-//
-//   * runUserExport picks up the custom-fields export hook from the registry
-//     and folds its snippet into the user's cross-tenant bundle (Art. 20).
-//
-//   * runForgetCleanup leaves customFields untouched on anonymize (only the
-//     host hook nulls the owner) and lets the host delete-hook remove whole
-//     rows on strategy "delete".
+// Export and forget through the real runners. The wiring only exports: custom fields hold
+// business data, no PII, so a forget has nothing to redact in them.
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  asRawClient,
-  buildEntityTable,
-  createEventStoreExecutor,
-} from "@cosmicdrift/kumiko-framework/db";
-import {
-  createEntity,
-  createEntityExecutor,
-  createTextField,
-  defineFeature,
-  EXT_USER_DATA,
-  type UserDataDeleteHook,
-  type UserDataExportHook,
-} from "@cosmicdrift/kumiko-framework/engine";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { describe, expect, test } from "bun:test";
+import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { EXT_USER_DATA, type UserDataDeleteHook } from "@cosmicdrift/kumiko-framework/engine";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import {
-  resetTestTables,
-  seedRowViaEventStore,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import * as z from "zod";
+import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
-import { tenantRetentionOverrideEntity } from "../../data-retention/index.ts";
 import { tenantRetentionOverrideTable } from "../../data-retention/schema/tenant-retention-override.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { runForgetCleanup } from "../../user-data-rights/run-forget-cleanup.ts";
 import { runUserExport } from "../../user-data-rights/run-user-export.ts";
-import { createCustomFieldsFeature } from "../feature.ts";
-import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 import { wireCustomFieldsUserDataRightsFor } from "../wire-user-data-rights.ts";
+import { customFieldsSuite, propertyTable } from "./custom-fields-stage.ts";
 
-type Instant = InstanceType<ReturnType<typeof getTemporal>["Instant"]>;
-const NOW = (): Instant => getTemporal().Now.instant();
-const PAST = (): Instant => getTemporal().Now.instant().subtract({ minutes: 1 });
-
-const propertyEntity = createEntity({
-  name: "property",
-  table: "read_t15c_properties",
-  fields: {
-    name: createTextField({ required: true, personal: false, reason: "technical_reference" }),
-    customFields: customFieldsField(),
-  },
-});
-const propertyTable = buildEntityTable(propertyEntity);
-
-// Host entity gets its own EXT_USER_DATA-registration too — that's the
-// canonical setup. The host's anonymize hook NULLS inserted_by_id; the
-// custom-fields wiring contributes export only.
-// "property" is a managed r.entity table (not Writable), so
-// TenantDb's typed write methods reject it; these host hooks need raw SQL,
-// still filtered by inserted_by_id + tenant_id.
 const HOST_HOOK_REASON =
   "fw#2914 test fixture: host export/delete against a managed entity table needs raw SQL (TenantDb's typed write API rejects non-Writable tables); filtered by inserted_by_id + tenant_id";
 
-const hostExportHook: UserDataExportHook = async (ctx) => {
-  const rows = await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
-    `SELECT id, name FROM read_t15c_properties WHERE inserted_by_id = $1 AND tenant_id = $2`,
+// The host's own part: anonymize clears the owner and keeps the row with its custom fields.
+const deleteHostRows: UserDataDeleteHook = async (ctx, strategy) => {
+  const statement =
+    strategy === "delete"
+      ? "DELETE FROM read_custom_fields_property"
+      : "UPDATE read_custom_fields_property SET inserted_by_id = NULL";
+  await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
+    `${statement} WHERE inserted_by_id = $1 AND tenant_id = $2`,
     [ctx.userId, ctx.tenantId],
   );
-  const list = rows as ReadonlyArray<Record<string, unknown>>;
-  if (list.length === 0) return null;
-  return {
-    entity: "property",
-    rows: list.map((r) => ({ id: r["id"] as string, name: r["name"] as string })),
-  };
 };
 
-const hostDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
-  if (strategy === "delete") {
-    await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
-      `DELETE FROM read_t15c_properties WHERE inserted_by_id = $1 AND tenant_id = $2`,
-      [ctx.userId, ctx.tenantId],
-    );
-  } else {
-    // anonymize: clear owner, keep row + customFields.
-    await asRawClient(ctx.db.unsafeRawAllTenants()).unsafe(
-      `UPDATE read_t15c_properties SET inserted_by_id = NULL WHERE inserted_by_id = $1 AND tenant_id = $2`,
-      [ctx.userId, ctx.tenantId],
-    );
-  }
-};
-
-const propertyFeature = defineFeature("property-t15c", (r) => {
-  r.entity(propertyEntity);
-  r.requires({ features: ["custom-fields"] });
-  wireCustomFieldsFor(r, "property", propertyTable);
-  wireCustomFieldsUserDataRightsFor(r, {
-    entityName: "property",
-    entityTable: propertyTable,
-    userIdColumn: "inserted_by_id",
-  });
-  r.applyExtension({
-    name: EXT_USER_DATA,
-    entity: "property",
-    export: hostExportHook,
-    delete: hostDeleteHook,
-    escapeHatch: { reason: HOST_HOOK_REASON },
-  });
-
-  const { executor } = createEntityExecutor(propertyEntity);
-  r.writeHandler({
-    name: "property:create",
-    schema: z.object({ id: z.string(), name: z.string() }),
-    access: { roles: ["TenantAdmin", "TenantMember"] },
-    handler: async (event, ctx) =>
-      executor.create(
-        { id: event.payload.id, name: event.payload.name, customFields: {} },
-        event.user,
-        ctx.db,
-      ),
-  });
-});
-
-const customFieldsFeature = createCustomFieldsFeature();
-const admin = createTestUser({ id: 1, roles: ["TenantAdmin"] });
-const TENANT = admin.tenantId;
-
-let overrideExecutor: ReturnType<typeof createEventStoreExecutor>;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    createUserFeature(),
-    ...userDataRightsFeatures(),
-    customFieldsFeature,
-    propertyFeature,
-  ],
-}));
-
-beforeAll(async () => {
-  // runForgetCleanup + runUserExport iterate the user's memberships, and the
-  // stack mounts no tenant feature that would create the table.
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-
-  overrideExecutor = createEventStoreExecutor(
-    tenantRetentionOverrideTable,
-    tenantRetentionOverrideEntity,
-    { entityName: "tenant-retention-override" },
-  );
-});
-
-beforeEach(async () => {
-  await resetEventStore(stack);
-  await resetTestTables(stack.db, [
-    "read_t15c_properties",
-    "read_custom_field_definitions",
-    userTable,
-    "read_tenant_memberships",
-    tenantRetentionOverrideTable,
-  ]);
-});
-
-async function defineField(fieldKey: string, serializedField: Record<string, unknown>) {
-  return stack.http.writeOk(
-    "custom-fields:write:define-tenant-field",
-    {
+const { stack, as, project, storedProperty } = customFieldsSuite({
+  features: userDataRightsFeatures(),
+  extendHosts: (r) => {
+    wireCustomFieldsUserDataRightsFor(r, {
       entityName: "property",
-      fieldKey,
-      serializedField,
-      required: false,
-      searchable: false,
-      displayOrder: 0,
+      entityTable: propertyTable,
+      userIdColumn: "inserted_by_id",
+    });
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: "property",
+      export: async ({ db, userId, tenantId }) => {
+        const own = { insertedById: userId, tenantId };
+        const rows = await selectMany<{ id: string; name: string }>(
+          db.unsafeRawAllTenants(),
+          propertyTable,
+          own,
+        );
+        return { entity: "property", rows: rows.map(({ id, name }) => ({ id, name })) };
+      },
+      delete: deleteHostRows,
+      escapeHatch: { reason: HOST_HOOK_REASON },
+    });
+  },
+});
+
+const now = () => getTemporal().Now.instant();
+const VALUES = { contactRef: "crm-4711", vipFlag: true };
+
+/** An admin with a user row and a membership, so that both runners visit the tenant. */
+async function memberWithStatus(status: Record<string, unknown>) {
+  const admin = as();
+  const { id, tenantId } = admin.user;
+  const roles = '["TenantAdmin"]';
+  await seedRowViaEventStore(stack.db, userTable, {
+    id,
+    email: `${id}@example.com`,
+    passwordHash: "hashed",
+    displayName: "Admin",
+    locale: "de",
+    emailVerified: true,
+    roles,
+    ...status,
+  });
+  await seedRowViaEventStore(stack.db, tenantMembershipsTable, { tenantId, userId: id, roles });
+
+  return {
+    userId: id,
+    tenantId,
+    async createWithValues() {
+      await admin.define("contactRef");
+      await admin.define("vipFlag", { type: "boolean" });
+      const propertyId = await admin.create();
+      for (const [key, value] of Object.entries(VALUES)) {
+        await admin.setValue(propertyId, key, value);
+      }
+      expect((await storedProperty(propertyId))?.customFields).toEqual(VALUES);
+      return propertyId;
     },
-    admin,
-  );
+    create: admin.create,
+  };
 }
 
-async function createProperty(id: string, name: string) {
-  return stack.http.writeOk("property-t15c:write:property:create", { id, name }, admin);
-}
+describe("export", () => {
+  const active = { status: USER_STATUS.Active };
 
-async function setField(entityId: string, fieldKey: string, value: unknown) {
-  return stack.http.writeOk(
-    "custom-fields:write:set-custom-field",
-    { entityName: "property", entityId, fieldKey, value },
-    admin,
-  );
-}
+  async function exportedRows(userId: string, tenantId: string, entity: string) {
+    await project();
+    const { db, registry } = stack;
+    const { tenants } = await runUserExport({ db, registry, userId, now: now() });
+    const section = tenants.find((tenant) => tenant.tenantId === tenantId);
+    return section?.entities.find((snippet) => snippet.entity === entity)?.rows;
+  }
 
-async function readRow(id: string): Promise<Record<string, unknown> | undefined> {
-  const rows = await asRawClient(stack.db).unsafe(
-    `SELECT id, custom_fields, inserted_by_id FROM read_t15c_properties WHERE id = $1`,
-    [id],
-  );
-  const list = rows as ReadonlyArray<Record<string, unknown>>;
-  return list[0];
-}
-
-// Seed the acting admin as a normal active user with a membership in TENANT so
-// the export runner iterates their data. Status active = NOT picked up by
-// runForgetCleanup.
-async function seedActiveUserWithMembership(): Promise<void> {
-  await seedRowViaEventStore(stack.db, userTable, {
-    id: admin.id,
-    email: `admin@example.com`,
-    passwordHash: "hashed",
-    displayName: "Admin",
-    locale: "de",
-    emailVerified: true,
-    roles: '["TenantAdmin"]',
-    status: USER_STATUS.Active,
+  test("contains the custom fields of the user's rows", async () => {
+    const { userId, tenantId, createWithValues } = await memberWithStatus(active);
+    const id = await createWithValues();
+    expect(await exportedRows(userId, tenantId, "property.customFields")).toEqual([
+      { id, customFields: VALUES },
+    ]);
   });
-  await seedMembership();
-}
 
-// Seed the acting admin as DeletionRequested + grace expired so
-// runForgetCleanup picks them up, with a membership in TENANT.
-async function seedForgetUserWithMembership(): Promise<void> {
-  await seedRowViaEventStore(stack.db, userTable, {
-    id: admin.id,
-    email: `admin@example.com`,
-    passwordHash: "hashed",
-    displayName: "Admin",
-    locale: "de",
-    emailVerified: true,
-    roles: '["TenantAdmin"]',
+  test("leaves out rows without custom fields", async () => {
+    const { userId, tenantId, create } = await memberWithStatus(active);
+    const id = await create("NoCustomFields");
+    expect(await exportedRows(userId, tenantId, "property")).toEqual([
+      { id, name: "NoCustomFields" },
+    ]);
+    expect(await exportedRows(userId, tenantId, "property.customFields")).toBeUndefined();
+  });
+});
+
+describe("forget", () => {
+  const dueForForget = () => ({
     status: USER_STATUS.DeletionRequested,
-    gracePeriodEnd: PAST(),
+    gracePeriodEnd: now().subtract({ minutes: 1 }),
   });
-  await seedMembership();
-}
 
-async function seedMembership(): Promise<void> {
-  await seedRowViaEventStore(stack.db, tenantMembershipsTable, {
-    tenantId: TENANT,
-    userId: admin.id,
-    roles: '["TenantAdmin"]',
-  });
-}
+  async function forget(userId: string) {
+    const { db, registry } = stack;
+    const result = await runForgetCleanup({ db, registry, now: now() });
+    expect(result.processedUserIds).toContain(userId);
+    expect(result.errors).toEqual([]);
+  }
 
-// Set a per-tenant retention override for the property entity through the same
-// event-store path the forget resolver reads — no test-only shortcut.
-async function seedPropertyAnonymizeOverride(): Promise<void> {
-  const by = { ...TestUsers.systemAdmin, tenantId: TENANT };
-  const result = await overrideExecutor.create(
-    {
+  test("with strategy anonymize clears the owner and keeps the custom fields", async () => {
+    const { userId, tenantId, createWithValues } = await memberWithStatus(dueForForget());
+    await seedRowViaEventStore(stack.db, tenantRetentionOverrideTable, {
       entityName: "property",
       config: JSON.stringify({ keepFor: "30d", strategy: "anonymize" }),
       reason: "test",
-      tenantId: TENANT,
-    },
-    by,
-    createTenantDb({
-      db: stack.db,
-      tenantId: TENANT,
-      mode: "system",
-      reason: "test inspects custom-field rows of the exported subject's tenant",
-    }),
-  );
-  if (!result.isSuccess)
-    throw new Error(`seedPropertyAnonymizeOverride failed: ${JSON.stringify(result)}`);
-}
-
-describe("T1.5c: custom-fields user-data-rights through the real runners", () => {
-  test("export: customFields jsonb lands in the user's export bundle", async () => {
-    await seedActiveUserWithMembership();
-    const propertyId = "11111111-1111-4000-8000-000000000001";
-    await defineField("contactRef", { type: "text" });
-    await defineField("vipFlag", { type: "boolean" });
-    await createProperty(propertyId, "Hofgarten 12");
-    await setField(propertyId, "contactRef", "crm-4711");
-    await setField(propertyId, "vipFlag", true);
-    await stack.eventDispatcher?.runOnce();
-
-    const bundle = await runUserExport({
-      db: stack.db,
-      registry: stack.registry,
-      userId: admin.id,
-      now: NOW(),
+      tenantId,
     });
-
-    const tenantSection = bundle.tenants.find((t) => t.tenantId === TENANT);
-    expect(tenantSection).toBeDefined();
-    const cfSnippet = tenantSection?.entities.find((e) => e.entity === "property.customFields");
-    expect(cfSnippet).toBeDefined();
-    expect(cfSnippet?.rows).toHaveLength(1);
-    expect(cfSnippet?.rows[0]?.["customFields"]).toMatchObject({
-      contactRef: "crm-4711",
-      vipFlag: true,
-    });
+    const id = await createWithValues();
+    await forget(userId);
+    expect(await storedProperty(id)).toEqual({ insertedById: null, customFields: VALUES });
   });
 
-  test("forget anonymization: customFields stay fully intact (export-only wiring)", async () => {
-    await seedForgetUserWithMembership();
-    await seedPropertyAnonymizeOverride();
-    const propertyId = "22222222-2222-4000-8000-000000000002";
-    await defineField("contactRef", { type: "text" });
-    await defineField("vipFlag", { type: "boolean" });
-    await createProperty(propertyId, "Anonymize-Me");
-    await setField(propertyId, "contactRef", "crm-4711");
-    await setField(propertyId, "vipFlag", true);
-    await stack.eventDispatcher?.runOnce();
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
-    expect(result.processedUserIds).toContain(admin.id);
-    expect(result.errors).toHaveLength(0);
-
-    const row = await readRow(propertyId);
-    // Host hook ran (owner nulled); custom fields hold business data, not
-    // PII — nothing was stripped.
-    expect(row?.["inserted_by_id"]).toBeNull();
-    expect(row?.["custom_fields"]).toMatchObject({ contactRef: "crm-4711", vipFlag: true });
-  });
-
-  test("forget delete (no override → strategy delete): host removes the row", async () => {
-    await seedForgetUserWithMembership();
-    // No retention override → policyToStrategy(null) = "delete".
-    const propertyId = "33333333-3333-4000-8000-000000000003";
-    await defineField("contactRef", { type: "text" });
-    await createProperty(propertyId, "Delete-Me");
-    await setField(propertyId, "contactRef", "crm-4711");
-    await stack.eventDispatcher?.runOnce();
-
-    const result = await runForgetCleanup({
-      db: stack.db,
-      registry: stack.registry,
-      now: NOW(),
-    });
-    expect(result.processedUserIds).toContain(admin.id);
-
-    // Host delete-hook removed the row wholesale — customFields go with it.
-    expect(await readRow(propertyId)).toBeUndefined();
-  });
-
-  test("export: rows without customFields are not included in the snippet", async () => {
-    await seedActiveUserWithMembership();
-    const propertyId = "44444444-4444-4000-8000-000000000004";
-    await createProperty(propertyId, "NoCustomFields");
-    await stack.eventDispatcher?.runOnce();
-
-    const bundle = await runUserExport({
-      db: stack.db,
-      registry: stack.registry,
-      userId: admin.id,
-      now: NOW(),
-    });
-
-    const tenantSection = bundle.tenants.find((t) => t.tenantId === TENANT);
-    const cfSnippet = tenantSection?.entities.find((e) => e.entity === "property.customFields");
-    expect(cfSnippet).toBeUndefined();
+  test("without a retention override deletes the row", async () => {
+    const { userId, createWithValues } = await memberWithStatus(dueForForget());
+    const id = await createWithValues();
+    await forget(userId);
+    expect(await storedProperty(id)).toBeUndefined();
   });
 });

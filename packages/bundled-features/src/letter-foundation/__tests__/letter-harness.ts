@@ -1,9 +1,16 @@
-// Shared stack and helpers of the letter integration tests: real HTTP over `setupTestStack`, a probe
-// feature that stands in for the app calling `sendLetter`, and the inmemory provider steered through `letterSimulator`.
+// Shared stack and helpers of the letter integration tests: real HTTP over `setupTestStack`, a
+// probe feature that stands in for the app calling `sendLetter`, and the inmemory provider steered
+// through `letterSimulator`. A test reads what became of a letter with `outcome` and compares it
+// as a whole.
 
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import { createEventStoreExecutor, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  createEventStoreExecutor,
+  selectMany,
+  type WhereObject,
+} from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
   defineFeature,
@@ -24,6 +31,8 @@ import {
   createTenantDb,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  runJob as runStackJob,
+  storedEvents,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
@@ -35,6 +44,7 @@ import { PDFDocument } from "pdf-lib";
 import {
   CapCounterQueries,
   capCounterEntity,
+  capReservationsTable,
   capReservationsTableMeta,
   createCapCounterFeature,
   currentCalendarMonthStartIso,
@@ -63,7 +73,6 @@ import {
 } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantTable } from "../../tenant/schema/tenant.ts";
-import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   LETTER_CAP,
@@ -71,10 +80,13 @@ import {
   LETTER_MONTHLY_COST_LIMIT_CONFIG,
   type LetterApprovalMode,
   LetterHandlers,
+  LetterJobs,
+  LetterQueries,
   type LetterShippingMode,
 } from "../constants.ts";
 import { letterSubmissionTable, letterTable } from "../entity.ts";
 import { createLetterFoundationFeature, type LetterFoundationOptions } from "../feature.ts";
+import type { LetterPreview } from "../handlers/preview.query.ts";
 import { type SendLetterInput, SendLetterInputSchema } from "../payloads.ts";
 import type { LetterProviderSelectionContext } from "../provider-resolver.ts";
 import { sendLetter } from "../send-letter.ts";
@@ -84,43 +96,52 @@ export const APPROVER = createTestUser({ id: 1, tenantId: TENANT, roles: ["Lette
 export const CLERK = createTestUser({ id: 2, tenantId: TENANT, roles: ["TenantAdmin"] });
 export const SYSTEM_ADMIN = createTestUser({ id: 3, tenantId: TENANT, roles: ["SystemAdmin"] });
 export const SEND = "letter-probe:write:send";
-export const SEND_AUTO = "letter-probe:write:send-auto";
+const SEND_AUTO = "letter-probe:write:send-auto";
 export const LIMIT_KEY = LETTER_MONTHLY_COST_LIMIT_CONFIG;
-export const A4: [number, number] = [595.28, 841.89];
+const A4: [number, number] = [595.28, 841.89];
 export const LETTER_SIZE: [number, number] = [612, 792];
-export const SET_PROFILE = "compliance-profiles:write:set-profile";
-export const START_INSTANT = "2026-06-10T10:00:00Z";
+const START_INSTANT = "2026-06-10T10:00:00Z";
 
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
 const fileRefExecutor = createEventStoreExecutor(fileRefsTable, fileRefEntity, {
   entityName: "fileRef",
 });
 
-type ParkOutcome = "continue" | "fail";
+/** What a letter costs its tenant: counters (open reservations included), reservations, claims. */
+export const NOTHING = { cost: 0, count: 0, sheets: 0, pages: 0, reserved: 0, claims: [] };
+const NOT_SUBMITTED = { submits: 0, cancels: 0, order: null, ...NOTHING };
 
-/** A run held at one point until the test decides how it goes on. */
-export type ParkedRun = {
-  readonly reached: Promise<void>;
-  resume(outcome: ParkOutcome): void;
+// 3 pages duplex are 2 sheets: 85 + 2 * 12 cents at the simulator.
+export const LETTER_PRICE = 109;
+
+/** What `outcome` answers for one letter in the usual states. */
+export const WAITING = { state: "awaiting-approval", ...NOT_SUBMITTED };
+export const APPROVED = { ...WAITING, state: "approved" };
+export const CANCELED_IN_TIME = { ...WAITING, state: "canceled" };
+export const ACCEPTED = {
+  state: "accepted",
+  submits: 1,
+  cancels: 0,
+  order: "sim-1",
+  cost: LETTER_PRICE,
+  count: 1,
+  sheets: 2,
+  pages: 3,
+  reserved: 0,
+  claims: ["submitted"],
 };
-
-type ParkingSlot = {
-  readonly run: ParkedRun;
-  readonly outcome: Promise<ParkOutcome>;
-  signalReached(): void;
+/** The claim goes with the sending, the bookings stay. */
+export const SENT = { ...ACCEPTED, state: "sent", claims: [] };
+/**
+ * The provider gave no answer: the estimate is a firm booking, no reservation is left to expire.
+ */
+export const UNKNOWN = {
+  ...WAITING,
+  state: "submission-unknown",
+  submits: 1,
+  cost: LETTER_PRICE,
+  claims: ["estimate-booked"],
 };
-
-function createParkingSlot(): ParkingSlot {
-  let signalReached: () => void = () => undefined;
-  let resume: (outcome: ParkOutcome) => void = () => undefined;
-  const reached = new Promise<void>((resolve) => {
-    signalReached = resolve;
-  });
-  const outcome = new Promise<ParkOutcome>((resolve) => {
-    resume = resolve;
-  });
-  return { run: { reached, resume }, outcome, signalReached: () => signalReached() };
-}
 
 const probeFeature = defineFeature("letter-probe", (r) => {
   r.writeHandler({
@@ -138,13 +159,27 @@ const probeFeature = defineFeature("letter-probe", (r) => {
   });
 });
 
-export type LetterHarness = ReturnType<typeof createLetterHarness>;
-
 export function createLetterHarness(
   foundationOptions: LetterFoundationOptions = {},
   extraFeatures: readonly FeatureDefinition[] = [],
 ) {
-  const fileProvider = createInMemoryFileProvider();
+  const storage = createInMemoryFileProvider();
+  // What a test lets happen at the storage; a hook that throws is a storage that fails.
+  const storageHooks: {
+    beforeRead?: (() => Promise<void>) | undefined;
+    afterWrite?: (() => Promise<void>) | undefined;
+  } = {};
+  const fileProvider: typeof storage = {
+    ...storage,
+    read: async (key) => {
+      await storageHooks.beforeRead?.();
+      return storage.read(key);
+    },
+    write: async (...args) => {
+      await storage.write(...args);
+      await storageHooks.afterWrite?.();
+    },
+  };
   let stack: TestStack | undefined;
   let keyCounter = 0;
 
@@ -153,48 +188,32 @@ export function createLetterHarness(
     return stack;
   }
 
-  let limitReadSlot: ParkingSlot | undefined;
+  // Holds the next read of the monthly limit: the handover run has its claim but reserved nothing
+  // yet.
+  let holdLimitRead: (() => Promise<void>) | undefined;
   let completedJobLogs: { readonly jobName: string; readonly logs: readonly JobLogEntry[] }[] = [];
   let secretsContext: SecretsContext | undefined;
 
-  // Parks the next read of the monthly limit: the handover run has inserted its claim but reserved nothing yet.
-  function limitReadGate(resolver: ConfigResolver): ConfigResolver {
+  const now = () => current().clock?.now() ?? Temporal.Now.instant();
+
+  function withHeldLimitRead(resolver: ConfigResolver): ConfigResolver {
     return {
       ...resolver,
       async get(...args) {
-        const slot = args[0] === LIMIT_KEY ? limitReadSlot : undefined;
-        if (slot !== undefined) {
-          limitReadSlot = undefined;
-          slot.signalReached();
-          await slot.outcome;
+        const hold = args[0] === LIMIT_KEY ? holdLimitRead : undefined;
+        if (hold !== undefined) {
+          holdLimitRead = undefined;
+          await hold();
         }
         return resolver.get(...args);
       },
     };
   }
 
-  function parkNextLimitRead(): ParkedRun {
-    const slot = createParkingSlot();
-    limitReadSlot = slot;
-    return slot.run;
-  }
-
-  // Parks the next document read: the handover run holds its claim and reservation but has not left `approved`.
-  // "fail" lets the read throw, which is how a run stops there.
-  function parkNextDocumentRead(): ParkedRun {
-    const original = fileProvider.read.bind(fileProvider);
-    const slot = createParkingSlot();
-    fileProvider.read = async (key) => {
-      fileProvider.read = original;
-      slot.signalReached();
-      if ((await slot.outcome) === "fail") throw new Error("storage unavailable");
-      return original(key);
-    };
-    return slot.run;
-  }
-
-  /** Runs a job and waits for the job queue to empty without delivering any event, so the submit job
-   *  stays out of it and what the job did alone can be read. */
+  /**
+   * Runs a job and waits for the job queue to empty without delivering any event, so the submit
+   * job  stays out of it and what the job did alone can be read.
+   */
   async function runJobWithoutEventDelivery(
     jobName: string,
     payload: Record<string, unknown> = {},
@@ -213,7 +232,7 @@ export function createLetterHarness(
   async function setup(): Promise<TestStack> {
     resetPiiSubjectKmsForTests();
     configurePiiSubjectKms(new InMemoryKmsAdapter());
-    const resolver = limitReadGate(createConfigResolver());
+    const resolver = withHeldLimitRead(createConfigResolver());
     const masterKeyProvider = createEnvMasterKeyProvider({
       env: {
         KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
@@ -261,9 +280,7 @@ export function createLetterHarness(
         };
       },
     });
-    const db = stack.db;
-    await unsafeCreateEntityTable(db, tenantRetentionOverrideEntity);
-    letterSimulator.setClock(() => current().clock?.now() ?? Temporal.Now.instant());
+    await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
     return stack;
   }
 
@@ -271,8 +288,11 @@ export function createLetterHarness(
     const s = current();
     letterSimulator.reset();
     completedJobLogs = [];
-    letterSimulator.setClock(() => current().clock?.now() ?? Temporal.Now.instant());
+    letterSimulator.setClock(now);
     s.clock?.set(Temporal.Instant.from(START_INSTANT));
+    holdLimitRead = undefined;
+    storageHooks.beforeRead = undefined;
+    storageHooks.afterWrite = undefined;
     fileProvider.clear();
     await resetTestTables(s.db, [
       letterTable,
@@ -352,47 +372,17 @@ export function createLetterHarness(
     );
   }
 
-  async function letterRow(letterId: string) {
+  async function letterRows(where: WhereObject) {
     const db = createTenantDb({
       db: current().db,
       tenantId: TENANT,
       mode: "system",
-      reason: "test reads the letter row",
+      reason: "test reads the letter rows",
     });
-    const rows = await selectMany<Record<string, unknown>>(db, letterTable, { id: letterId });
-    return rows[0];
+    return selectMany<Record<string, unknown>>(db, letterTable, where);
   }
 
-  async function claimRows(letterId?: string) {
-    const db = createTenantDb({
-      db: current().db,
-      tenantId: TENANT,
-      mode: "system",
-      reason: "test reads the claim rows",
-    });
-    const rows = await selectMany<Record<string, unknown>>(db, letterSubmissionTable, {});
-    return letterId === undefined ? rows : rows.filter((row) => row["letterId"] === letterId);
-  }
-
-  async function counter(capName: string): Promise<number> {
-    const now = current().clock?.now() ?? Temporal.Now.instant();
-    const periodStartIso = currentCalendarMonthStartIso(now);
-    const row = await current().http.queryOk<Record<string, unknown> | null>(
-      CapCounterQueries.getCounter,
-      { capName, periodStartIso },
-      CLERK,
-    );
-    return typeof row?.["value"] === "number" ? row["value"] : 0;
-  }
-
-  async function usage(mode: LetterShippingMode = "standard") {
-    return {
-      cost: await counter(LETTER_CAP.costNetCents),
-      count: await counter(LETTER_CAP.count(mode)),
-      sheets: await counter(LETTER_CAP.sheets(mode)),
-      pages: await counter(LETTER_CAP.pages),
-    };
-  }
+  const letterRow = async (letterId: string) => (await letterRows({ id: letterId }))[0];
 
   async function setLimit(cents: number): Promise<void> {
     await current().http.writeOk(
@@ -410,7 +400,10 @@ export function createLetterHarness(
     );
   }
 
-  /** What the provider choice reads in a handler or job: the registry and the config accessor with the secrets store behind it. */
+  /**
+   * What the provider choice reads in a handler or job: the registry and the config accessor with
+   * the secrets store behind it.
+   */
   function providerSelectionContext(): LetterProviderSelectionContext {
     const s = current();
     return {
@@ -435,24 +428,11 @@ export function createLetterHarness(
     await current().http.writeOk(LetterHandlers.approve, { letterId }, APPROVER);
   }
 
-  /** Approves and lets the handover job finish. */
-  async function approveAndSubmit(letterId: string): Promise<void> {
-    await approve(letterId);
-    await current().drainJobs();
-  }
-
-  async function seedTenant(): Promise<void> {
-    await current().http.writeOk(
-      TenantHandlers.create,
-      { id: TENANT, key: `t-${TENANT}`, name: "Tenant" },
-      SYSTEM_ADMIN,
-    );
-    await current().http.writeOk(SET_PROFILE, { profileKey: "eu-dsgvo" }, CLERK);
-  }
-
   return {
     fileProvider,
+    storageHooks,
     stack: current,
+    now,
     setup,
     reset,
     cleanup,
@@ -460,19 +440,200 @@ export function createLetterHarness(
     seedDocument,
     letterInput,
     send,
+    letterRows,
     letterRow,
-    claimRows,
-    counter,
-    usage,
     approve,
     setLimit,
     setLive,
     providerSelectionContext,
-    approveAndSubmit,
-    parkNextDocumentRead,
-    parkNextLimitRead,
     runJobWithoutEventDelivery,
     logsOfCompletedRuns,
-    seedTenant,
+    holdNextLimitRead: (hold: () => Promise<void>) => {
+      holdLimitRead = hold;
+    },
+  };
+}
+
+type LetterStageOptions = LetterFoundationOptions & {
+  readonly features?: readonly FeatureDefinition[];
+  /** The tenant's monthly limit before each test; without it the tenant has none. */
+  readonly limitCents?: number;
+};
+
+/** A letter world of its own for the enclosing file or describe block, emptied before each test. */
+export function letterStage(options: LetterStageOptions = {}) {
+  const { features, limitCents, ...foundationOptions } = options;
+  const harness = createLetterHarness(foundationOptions, features);
+  const { approve, letterInput, letterRow, now, send, stack, storageHooks } = harness;
+
+  beforeAll(harness.setup);
+  afterAll(harness.cleanup);
+  beforeEach(async () => {
+    await harness.reset();
+    if (limitCents !== undefined) await harness.setLimit(limitCents);
+  });
+  let releaseHeldRun: (() => void) | undefined;
+  afterEach(() => {
+    // A test that failed half way must not leave its run parked: the next reset waits for the job
+    // queue.
+    releaseHeldRun?.();
+  });
+
+  function clock() {
+    const { clock } = stack();
+    if (clock === undefined) throw new Error("the stack has no manual clock");
+    return clock;
+  }
+  const advance = (duration: Parameters<ReturnType<typeof clock>["advance"]>[0]) =>
+    clock().advance(duration);
+  const drain = () => stack().drainJobs();
+
+  const runJob = (jobName: string, payload?: Record<string, unknown>) =>
+    runStackJob(stack(), jobName, payload);
+
+  async function letter(
+    overrides: Partial<SendLetterInput> = {},
+    user = CLERK,
+    approval: LetterApprovalMode = "manual",
+  ): Promise<string> {
+    return (await send(await letterInput(overrides), user, approval)).letterId;
+  }
+
+  async function approvedLetter(overrides: Partial<SendLetterInput> = {}): Promise<string> {
+    const letterId = await letter(overrides);
+    await approve(letterId);
+    return letterId;
+  }
+
+  /** The state, with the reason once there is one: "accepted", "failed monthly-limit". */
+  async function stateOf(letterId: string): Promise<string> {
+    const row = await letterRow(letterId);
+    return [row?.["status"] ?? "no such letter", row?.["failureReason"] ?? []].flat().join(" ");
+  }
+
+  async function booked(capName: string): Promise<number> {
+    const row = await stack().http.queryOk<{ value?: number } | null>(
+      CapCounterQueries.getCounter,
+      { capName, periodStartIso: currentCalendarMonthStartIso(now()) },
+      CLERK,
+    );
+    return row?.value ?? 0;
+  }
+
+  async function claims(): Promise<readonly string[]> {
+    const ofTenant = { tenantId: TENANT };
+    const rows = await selectMany<{ status: string }>(stack().db, letterSubmissionTable, ofTenant);
+    return rows.map((claim) => claim.status).sort();
+  }
+
+  async function books(mode: LetterShippingMode = "standard") {
+    const ofTenant = { tenantId: TENANT };
+    return {
+      cost: await booked(LETTER_CAP.costNetCents),
+      count: await booked(LETTER_CAP.count(mode)),
+      sheets: await booked(LETTER_CAP.sheets(mode)),
+      pages: await booked(LETTER_CAP.pages),
+      reserved: (await selectMany(stack().db, capReservationsTable, ofTenant)).length,
+      claims: await claims(),
+    };
+  }
+
+  return {
+    ...harness,
+    clock,
+    advance,
+    drain,
+    runJob,
+    letter,
+    approvedLetter,
+    stateOf,
+    books,
+    claims,
+    poll: () => runJob(LetterJobs.poll),
+
+    /** Approves a new letter and lets the handover job run once the hold time has passed. */
+    async handOver(overrides: Partial<SendLetterInput> = {}): Promise<string> {
+      const letterId = await approvedLetter(overrides);
+      advance({ seconds: 1 });
+      await drain();
+      return letterId;
+    },
+
+    /** Where the letter stands, what its provider was asked and what the tenant's letters cost. */
+    async outcome(letterId: string, mode?: LetterShippingMode) {
+      const { submit, cancel } = letterSimulator.calls;
+      return {
+        state: await stateOf(letterId),
+        submits: submit,
+        cancels: cancel,
+        order: (await letterRow(letterId))?.["providerJobId"] ?? null,
+        ...(await books(mode)),
+      };
+    },
+
+    /**
+     * The handover run of a new letter, held at one read: at the limit read it has its claim, at
+     * the document read its reservation too. `goOn` lets the read answer, `crash` lets it throw.
+     */
+    async heldRun(at: "limit read" | "document read") {
+      const letterId = await approvedLetter();
+      const reached = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<void>();
+      releaseHeldRun = answer.resolve;
+      const hold = () => {
+        reached.resolve();
+        return answer.promise;
+      };
+      // Armed after the approval, which reads the document and the limit itself.
+      if (at === "limit read") harness.holdNextLimitRead(hold);
+      else {
+        storageHooks.beforeRead = () => {
+          storageHooks.beforeRead = undefined;
+          return hold();
+        };
+      }
+      advance({ seconds: 1 });
+      const drained = drain();
+      await reached.promise;
+      return {
+        letterId,
+        goOn: () => {
+          answer.resolve();
+          return drained;
+        },
+        crash: () => {
+          answer.reject(new Error("storage unavailable"));
+          return drained;
+        },
+      };
+    },
+
+    /** "422 letter-foundation.errors.tooManySheets": how a write or a query is refused. */
+    async refusal(type: string, payload: object, user: SessionUser): Promise<string> {
+      const { http } = stack();
+      const ask = type.includes(":query:") ? http.queryErr : http.writeErr;
+      const { httpStatus, i18nKey } = await ask(type, payload, user);
+      return `${httpStatus} ${i18nKey}`;
+    },
+    cancel: (letterId: string) => stack().http.writeOk(LetterHandlers.cancel, { letterId }, CLERK),
+    preview: (letterId: string) =>
+      stack().http.queryOk<LetterPreview>(LetterQueries.preview, { letterId }, APPROVER),
+
+    /** Storage keys of the files bound to one field of the letter. */
+    async boundFiles(letterId: string, fieldName: string): Promise<readonly string[]> {
+      const bound = { tenantId: TENANT, entityId: letterId, fieldName };
+      const refs = await selectMany<{ storageKey: string }>(stack().db, fileRefsTable, bound);
+      return refs.map((ref) => ref.storageKey);
+    },
+    eventCount: async (type: string) => (await storedEvents(stack().db, { type })).length,
+    /** Which of the texts any stored event carries in plaintext. */
+    async plaintextInEvents(texts: readonly string[]): Promise<readonly string[]> {
+      const events = await storedEvents(stack().db, {});
+      expect(events.length).toBeGreaterThan(0);
+      const dump = JSON.stringify(events, (_key, value) =>
+        typeof value === "bigint" ? String(value) : value,
+      );
+      return texts.filter((text) => dump.includes(text));
+    },
   };
 }

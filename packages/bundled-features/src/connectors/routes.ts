@@ -351,7 +351,7 @@ export function createConnectorRoutes(
     path: `${basePath}${CONNECTOR_ROUTE_PATHS.deviceAuthorization}`,
     entry: "signature",
     rateLimit: {
-      per: "ip",
+      per: "ip+handler",
       limit: options.pairingLimits?.startsPerMinute ?? PAIRING_STARTS_PER_MINUTE,
       windowSeconds: FORM_RATE_LIMIT_WINDOW_SECONDS,
     },
@@ -407,7 +407,7 @@ export function createConnectorRoutes(
     method: "POST",
     path: `${basePath}${CONNECTOR_ROUTE_PATHS.token}`,
     entry: "signature",
-    rateLimit: { per: "ip", limit: 120, windowSeconds: FORM_RATE_LIMIT_WINDOW_SECONDS },
+    rateLimit: { per: "ip+handler", limit: 120, windowSeconds: FORM_RATE_LIMIT_WINDOW_SECONDS },
     verify: async ({ rawBody, headers }) => {
       const form = parseClientForm(rawBody, headers);
       if (form.get("grant_type") !== DEVICE_CODE_GRANT_TYPE) {
@@ -436,7 +436,7 @@ export function createConnectorRoutes(
     path: `${basePath}${CONNECTOR_ROUTE_PATHS.files}`,
     entry: "signature",
     binaryBody: { maxBytes: maxUploadBytes },
-    rateLimit: { per: "ip", ...UPLOAD_RATE_LIMIT },
+    rateLimit: { per: "ip+handler", ...UPLOAD_RATE_LIMIT },
     verify: async ({ headers }) => verifyBearerFormat(headers),
     handler: (c, _verified, deps) => receiveUpload(c, deps, maxUploadBytes),
   });
@@ -446,7 +446,7 @@ export function createConnectorRoutes(
     path: `${basePath}${CONNECTOR_ROUTE_PATHS.heartbeat}`,
     entry: "signature",
     binaryBody: { maxBytes: HEARTBEAT_MAX_BODY_BYTES },
-    rateLimit: { per: "ip", ...HEARTBEAT_RATE_LIMIT },
+    rateLimit: { per: "ip+handler", ...HEARTBEAT_RATE_LIMIT },
     verify: async ({ headers }) => verifyBearerFormat(headers),
     handler: (c, _verified, deps) => receiveHeartbeat(c, deps),
   });

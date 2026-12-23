@@ -1,567 +1,318 @@
 // The in-process token API of an app's own authorization server: issue, rekey, revoke and look up
-// `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch.
-import { beforeAll, describe, expect, test } from "bun:test";
-import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
-import { insertOne, selectMany, updateMany } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+// `mcp` tokens without a user session, called from an r.httpRoute through deps.dispatch. The app
+// allows no other kind.
+import { describe, expect, test } from "bun:test";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import {
+  defineFeature,
+  type SessionUser,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import {
-  createTestEnvelopeCipher,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
-import { createAgentToolsFeature } from "../../agent-tools/index.ts";
-import { createAuditFeature } from "../../audit/index.ts";
-import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
-import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigResolver } from "../../config/resolver.ts";
-import { createMcpServerFeature } from "../../mcp-server/index.ts";
-import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
-import { createSessionsFeature } from "../../sessions/feature.ts";
+import { storedEvents, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { USER_STATUS } from "../../user/schema/user.ts";
-import { createPersonalAccessTokensFeature } from "../feature.ts";
+import { updateUserViaEventStore } from "../../user/testing.ts";
 import { mintPatToken } from "../hash.ts";
+import { createPatResolver } from "../resolver.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
-import { PatSystemApi } from "../system-api.ts";
+import {
+  PatSystemApi,
+  type PatSystemIssueResult,
+  type PatSystemRekeyResult,
+} from "../system-api.ts";
 import {
   DEFAULT_MCP_TOKENS_PER_USER,
   MCP_TOKEN_PREFIX,
+  PAT_FEATURE,
   PatErrors,
+  PatHandlers,
   PatQueries,
   PatSystemHandlers,
   PatSystemQueries,
 } from "../web/constants.ts";
+import { signedIn, tokenStackForSuite } from "./token-stage.ts";
 
-const TENANT = testTenantId(61);
-const OTHER_TENANT = testTenantId(62);
-const scopes = { tokens: { label: "Tokens", read: [PatQueries.mine] } };
-const FEATURES: ReadonlySet<string> = new Set([
-  "config",
-  "user",
-  "tenant",
-  "auth-email-password",
-  "sessions",
-  "personal-access-tokens",
-  "auth-foundation",
-  "agent-tools",
-  "audit",
-  "mcp-server",
-  "pat-system-probe",
-]);
-
-type Wire = { isSuccess: boolean; data?: unknown; error?: { details?: { reason?: string } } };
-
-const SYSTEM_DISPATCH = {
-  reason: "Test token endpoint that mints and rotates MCP tokens without a user session",
-  allow: [...Object.values(PatSystemHandlers), ...Object.values(PatSystemQueries)],
-};
+type SystemCall = { type: string; payload: unknown; tenantId: TenantId };
 
 // Stands in for an authorization server's token endpoint: anonymous, no user session.
 const probeFeature = defineFeature("pat-system-probe", (r) => {
-  r.httpRoute({
-    method: "POST",
-    path: "/pat-probe/write",
-    anonymous: true,
-    systemDispatch: SYSTEM_DISPATCH,
-    handler: async (c, deps) => {
-      const body = (await c.req.json()) as { type: string; payload: unknown; tenantId: string };
-      return c.json(
-        await deps.dispatch.write(body.type, body.payload, {
-          as: "system",
-          tenantId: body.tenantId as typeof TENANT,
-        }),
-      );
-    },
-  });
-  r.httpRoute({
-    method: "POST",
-    path: "/pat-probe/query",
-    anonymous: true,
-    systemDispatch: SYSTEM_DISPATCH,
-    handler: async (c, deps) => {
-      const body = (await c.req.json()) as { type: string; payload: unknown; tenantId: string };
-      return c.json(
-        await deps.dispatch.query(body.type, body.payload, {
-          as: "system",
-          tenantId: body.tenantId as typeof TENANT,
-        }),
-      );
-    },
-  });
+  for (const kind of ["write", "query"] as const) {
+    r.httpRoute({
+      method: "POST",
+      path: `/pat-probe/${kind}`,
+      anonymous: true,
+      systemDispatch: {
+        reason: "Test token endpoint that mints and rotates MCP tokens without a user session",
+        allow: [...Object.values(PatSystemHandlers), ...Object.values(PatSystemQueries)],
+      },
+      handler: async (c, deps) => {
+        const { type, payload, tenantId }: SystemCall = await c.req.json();
+        return c.json(await deps.dispatch[kind](type, payload, { as: "system", tenantId }));
+      },
+    });
+  }
 });
 
-let sessions: ReturnType<typeof makeSessionHelpers>;
-
-const stack = setupTestStackForSuite(() => {
-  const encryption = createTestEnvelopeCipher();
-
-  return {
-    features: [
-      ...identityFeatures(),
-      createAuthEmailPasswordFeature(),
-      createSessionsFeature(),
-      createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] }),
-      createAgentToolsFeature(),
-      createAuditFeature(),
-      createMcpServerFeature(),
-      createAuthFoundationFeature(),
-      probeFeature,
-    ],
-    extraContext: {
-      configResolver: createConfigResolver({ cipher: encryption }),
-      configEncryption: encryption,
-    },
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      tokenVerifier: (raw: string) =>
-        resolveTokenVerifier(
-          {
-            db: stack.db,
-            redis: stack.redis.redis,
-            registry: stack.registry,
-            effectiveFeatures: () => FEATURES,
-          },
-          raw,
-        ),
-      patRateLimiter: createInMemoryLoginRateLimiter(100, 60_000),
-    },
-  };
+const stage = tokenStackForSuite({
+  tokens: { kinds: ["mcp"] },
+  features: () => [probeFeature],
 });
+const { stack, member, tokensOf } = stage;
 
-beforeAll(() => {
-  sessions = makeSessionHelpers(stack, TENANT);
-});
-
-async function newUser(email: string): Promise<SessionUser> {
-  const { userId } = await sessions.seedUser(email, "pw");
-  return { id: userId, tenantId: TENANT, roles: ["User"] };
+async function callAsSystem(kind: "write" | "query", call: SystemCall) {
+  const response = await stack.http.raw("POST", `/pat-probe/${kind}`, call);
+  expect(response.status).toBe(200);
+  return response.json();
 }
 
-async function probeRaw(kind: "write" | "query", type: string, payload: unknown, tenantId: string) {
-  const res = await stack.http.raw("POST", `/pat-probe/${kind}`, { type, payload, tenantId });
-  expect(res.status).toBe(200);
-  return res.json();
+/** For `user` in their tenant: the data of the write, or the reason of the refusal. */
+async function write(
+  { qualifiedName: type }: { readonly qualifiedName: string },
+  { id: userId, tenantId }: SessionUser,
+  payload: object,
+): Promise<unknown> {
+  const answer: { isSuccess: boolean; data?: unknown; error?: { details?: { reason?: string } } } =
+    await callAsSystem("write", { type, payload: { userId, ...payload }, tenantId });
+  return answer.isSuccess ? answer.data : `refused: ${answer.error?.details?.reason}`;
 }
 
-async function probeWrite(
-  type: string,
-  payload: unknown,
-  tenantId: string = TENANT,
-): Promise<Wire> {
-  return (await probeRaw("write", type, payload, tenantId)) as Wire;
+const issuePayload = { scopes: ["tokens:read"], ttlSeconds: 3600, label: "Claude" };
+const issue = (user: SessionUser, extra: object = {}) =>
+  write(PatSystemApi.issue, user, { ...issuePayload, ...extra });
+const rekey = (user: SessionUser, tokenId: string) =>
+  write(PatSystemApi.rekey, user, { tokenId, ttlSeconds: 3600 });
+const revoke = (user: SessionUser, tokenId: string) =>
+  write(PatSystemApi.revoke, user, { tokenId });
+
+const isMinted = (result: unknown): result is PatSystemIssueResult & PatSystemRekeyResult =>
+  typeof result === "object" && result !== null && "rawToken" in result;
+async function minted(pending: Promise<unknown>) {
+  const result = await pending;
+  if (!isMinted(result)) throw new Error(`no token: ${String(result)}`);
+  return result;
 }
 
 // Queries answer the bare result, not the write envelope.
-async function probeQuery<T>(
-  type: string,
-  payload: unknown,
-  tenantId: string = TENANT,
-): Promise<T> {
-  return (await probeRaw("query", type, payload, tenantId)) as T;
-}
+const ask = (
+  { qualifiedName: type }: { readonly qualifiedName: string },
+  { tenantId }: SessionUser,
+  payload: object,
+): Promise<unknown> => callAsSystem("query", { type, payload, tenantId });
+const unrevoked = (user: SessionUser, tokenId: string) =>
+  ask(PatSystemApi.unrevokedIds, user, { userId: user.id, tokenIds: [tokenId] });
+const canIssue = (user: SessionUser) => ask(PatSystemApi.canIssue, user, { userId: user.id });
 
-type Issued = { tokenId: string; rawToken: string; expiresAt: string };
+const mcpStatus = async (token: string) =>
+  (await stage.request("POST", "/api/mcp", token, { jsonrpc: "2.0", id: 1, method: "tools/list" }))
+    .status;
 
-async function issue(
-  userId: string,
-  extra: Partial<{ scopes: string[]; ttlSeconds: number; label: string }> = {},
-): Promise<Wire> {
-  return probeWrite(PatSystemApi.issue.qualifiedName, {
-    userId,
-    scopes: ["tokens:read"],
-    ttlSeconds: 3600,
-    label: "Claude",
-    ...extra,
-  });
-}
+const inAnotherTenant = (user: SessionUser) => ({ ...user, tenantId: userOfNewTenant().tenantId });
 
-async function issueOk(userId: string, label = "Claude"): Promise<Issued> {
-  const result = await issue(userId, { label });
-  expect(result.isSuccess).toBe(true);
-  return result.data as Issued;
-}
-
-function callMcp(token: string): Promise<Response> {
-  return Promise.resolve(
-    stack.app.request("/api/mcp", {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    }),
-  );
-}
-
-async function isUnrevoked(tokenId: string, userId: string): Promise<boolean> {
-  const result = await probeQuery<{ tokenIds: string[] }>(PatSystemApi.unrevokedIds.qualifiedName, {
-    userId,
-    tokenIds: [tokenId],
-  });
-  return result.tokenIds.includes(tokenId);
-}
-
-async function canIssue(userId: string, tenantId: string = TENANT): Promise<unknown> {
-  return probeQuery<unknown>(PatSystemApi.canIssue.qualifiedName, { userId }, tenantId);
-}
-
-describe("system API: issue", () => {
+describe("issue", () => {
   test("mints an mcp token that works on /api/mcp and shows up in the member's list", async () => {
-    const actor = await newUser("issue@example.com");
-    const issued = await issue(actor.id, { label: "Claude Desktop" });
-    expect(issued.isSuccess).toBe(true);
-    const data = issued.data as Issued;
-    expect(data.rawToken.startsWith(MCP_TOKEN_PREFIX)).toBe(true);
-    expect((await callMcp(data.rawToken)).status).toBe(200);
-
-    const mine = await stack.http.queryOk<{
-      rows: { id: string; name: string; status: string }[];
-    }>(PatQueries.mine, {}, { ...actor, signedInAt: Math.floor(Date.now() / 1000) });
-    const row = mine.rows.find((r) => r.id === data.tokenId);
-    expect(row).toMatchObject({ name: "Claude Desktop", status: "active" });
+    const owner = await member();
+    const { tokenId, rawToken } = await minted(issue(owner, { label: "Claude Desktop" }));
+    expect(rawToken).toStartWith(MCP_TOKEN_PREFIX);
+    expect(await mcpStatus(rawToken)).toBe(200);
+    const listed = { id: tokenId, name: "Claude Desktop", status: "active" };
+    expect(await tokensOf(owner)).toMatchObject([listed]);
   });
 
-  test("refuses a user who is not a member of the tenant", async () => {
-    const actor = await newUser("outsider@example.com");
-    const result = await probeWrite(
-      PatSystemApi.issue.qualifiedName,
-      { userId: actor.id, scopes: ["tokens:read"], ttlSeconds: 3600, label: "x" },
-      OTHER_TENANT,
-    );
-    expect(result.isSuccess).toBe(false);
-    expect(result.error?.details?.reason).toBe(PatErrors.notAMember);
+  test("refuses a non-member, a scope outside the catalog and a too long lifetime", async () => {
+    const owner = await member();
+    expect(await issue(inAnotherTenant(owner))).toBe(`refused: ${PatErrors.notAMember}`);
+    for (const scope of ["nope:read", "constructor:read"]) {
+      const refused = await issue(owner, { scopes: [scope] });
+      expect(refused).toBe(`refused: ${PatErrors.unknownScope}`);
+    }
+    const tooLong = await issue(owner, { ttlSeconds: 91 * 86_400 });
+    expect(tooLong).toBe(`refused: ${PatErrors.mcpLifetimeTooLong}`);
   });
 
-  test("refuses a scope that is not in the app's catalog and a too long lifetime", async () => {
-    const actor = await newUser("scope@example.com");
-    const unknown = await issue(actor.id, { scopes: ["nope:read"] });
-    expect(unknown.error?.details?.reason).toBe(PatErrors.unknownScope);
-    const inherited = await issue(actor.id, { scopes: ["constructor:read"] });
-    expect(inherited.error?.details?.reason).toBe(PatErrors.unknownScope);
-    const tooLong = await issue(actor.id, { ttlSeconds: 91 * 86_400 });
-    expect(tooLong.isSuccess).toBe(false);
-  });
+  test("the limit per user counts only active tokens, and canIssue names it", async () => {
+    const owner = await member();
+    expect(await canIssue(owner)).toEqual({ ok: true });
+    const notAMember = { ok: false, reason: PatErrors.notAMember };
+    expect(await canIssue(inAnotherTenant(owner))).toEqual(notAMember);
+    expect(await tokensOf(owner)).toEqual([]);
 
-  test("the per-user limit counts only active tokens", async () => {
-    const actor = await newUser("cap@example.com");
-    await insertOne(stack.db, apiTokenTable, {
-      id: generateId(),
-      userId: actor.id,
-      tenantId: TENANT,
-      name: "old",
-      tokenHash: mintPatToken("mcp").hash,
-      prefix: "kmcp_old",
-      scopes: JSON.stringify(["tokens:read"]),
-      createdAt: getTemporal().Now.instant().subtract({ hours: 48 }),
-      kind: "mcp",
-      expiresAt: getTemporal().Now.instant().subtract({ hours: 24 }),
-      revokedAt: null,
-      lastUsedAt: null,
-    });
-    const first = await issueOk(actor.id);
-    for (let i = 1; i < DEFAULT_MCP_TOKENS_PER_USER; i++) await issueOk(actor.id);
-    const over = await issue(actor.id);
-    expect(over.isSuccess).toBe(false);
+    const expiresAt = getTemporal().Now.instant().subtract({ hours: 24 });
+    await stage.storeToken(owner, { kind: "mcp", expiresAt });
+    const first = await minted(issue(owner));
+    for (let i = 1; i < DEFAULT_MCP_TOKENS_PER_USER; i++) await minted(issue(owner));
+    expect(await issue(owner)).toBe(`refused: ${PatErrors.mcpTokenLimitReached}`);
+    const limitReached = { ok: false, reason: PatErrors.mcpTokenLimitReached };
+    expect(await canIssue(owner)).toEqual(limitReached);
 
-    const revoked = await probeWrite(PatSystemApi.revoke.qualifiedName, {
-      tokenId: first.tokenId,
-      userId: actor.id,
-    });
-    expect(revoked.data).toEqual({ revoked: true });
-    expect((await issue(actor.id)).isSuccess).toBe(true);
+    expect(await revoke(owner, first.tokenId)).toEqual({ revoked: true });
+    await minted(issue(owner));
   });
 });
 
-describe("system API: rekey, revoke, lookup", () => {
-  test("rekey keeps the row, kills the old secret and the new one works on /api/mcp", async () => {
-    const actor = await newUser("rekey@example.com");
-    const issued = await issueOk(actor.id);
-    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: actor.id,
-      ttlSeconds: 7200,
-    });
-    expect(rekeyed.isSuccess).toBe(true);
-    const next = rekeyed.data as { rawToken: string; expiresAt: string };
-    expect(next.rawToken).not.toBe(issued.rawToken);
-    expect((await callMcp(issued.rawToken)).status).toBe(401);
-    expect((await callMcp(next.rawToken)).status).toBe(200);
-
-    const mine = await stack.http.queryOk<{ rows: { id: string }[] }>(
-      PatQueries.mine,
-      {},
-      { ...actor, signedInAt: Math.floor(Date.now() / 1000) },
-    );
-    expect(mine.rows.filter((r) => r.id === issued.tokenId)).toHaveLength(1);
-    expect(mine.rows).toHaveLength(1);
+describe("rekey", () => {
+  test("keeps the row, kills the old secret, and the new one works on /api/mcp", async () => {
+    const owner = await member();
+    const issued = await minted(issue(owner));
+    const { rawToken } = await minted(rekey(owner, issued.tokenId));
+    expect(rawToken).not.toBe(issued.rawToken);
+    expect([await mcpStatus(issued.rawToken), await mcpStatus(rawToken)]).toEqual([401, 200]);
+    expect((await tokensOf(owner)).map(({ id }) => id)).toEqual([issued.tokenId]);
   });
 
-  test("rekey closes the open streams of the old secret and spares those of other tokens", async () => {
-    const actor = await newUser("rekey-stream@example.com");
-    const issued = await issueOk(actor.id);
+  test("closes the open streams of the old secret and spares those of other tokens", async () => {
+    const owner = await member();
+    const { tokenId } = await minted(issue(owner));
     const closed: string[] = [];
-    const unsubscribers = [issued.tokenId, "another-token"].map((patTokenId) =>
-      stack.sseBroker.subscribeAccessInvalidation(
-        actor.id,
-        () => {
-          closed.push(patTokenId);
-        },
-        { patTokenId },
-      ),
+    const unsubscribers = [tokenId, "another-token"].map((patTokenId) =>
+      stack.sseBroker.subscribeAccessInvalidation(owner.id, () => void closed.push(patTokenId), {
+        patTokenId,
+      }),
     );
     try {
-      const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
-        tokenId: issued.tokenId,
-        userId: actor.id,
-        ttlSeconds: 7200,
-      });
-      expect(rekeyed.isSuccess).toBe(true);
+      await minted(rekey(owner, tokenId));
       await stack.eventDispatcher?.runOnce();
-      expect(closed).toEqual([issued.tokenId]);
+      expect(closed).toEqual([tokenId]);
     } finally {
       for (const unsubscribe of unsubscribers) unsubscribe();
     }
   });
 
-  test("rekey also works after the token expired: the refresh case", async () => {
-    const actor = await newUser("rekey-expired@example.com");
-    const issued = await issueOk(actor.id);
-    await updateMany(
-      stack.db,
-      apiTokenTable,
-      { expiresAt: getTemporal().Now.instant().subtract({ hours: 1 }) },
-      { id: issued.tokenId },
-    );
-    expect((await callMcp(issued.rawToken)).status).toBe(401);
-    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: actor.id,
-      ttlSeconds: 3600,
-    });
-    expect(rekeyed.isSuccess).toBe(true);
-    const next = rekeyed.data as { rawToken: string };
-    expect((await callMcp(next.rawToken)).status).toBe(200);
-    expect((await callMcp(issued.rawToken)).status).toBe(401);
+  test("also works after the token expired: the refresh case", async () => {
+    const owner = await member();
+    const issued = await minted(issue(owner));
+    await stage.expireToken(issued.tokenId);
+    expect(await mcpStatus(issued.rawToken)).toBe(401);
+    const { rawToken } = await minted(rekey(owner, issued.tokenId));
+    expect([await mcpStatus(rawToken), await mcpStatus(issued.rawToken)]).toEqual([200, 401]);
   });
 
-  test("two parallel rekeys of one token: exactly one wins", async () => {
-    const actor = await newUser("rekey-race@example.com");
-    const issued = await issueOk(actor.id);
-    const results = await Promise.all(
-      [1, 2].map(() =>
-        probeWrite(PatSystemApi.rekey.qualifiedName, {
-          tokenId: issued.tokenId,
-          userId: actor.id,
-          ttlSeconds: 3600,
-        }),
-      ),
-    );
-    expect(results.filter((r) => r.isSuccess)).toHaveLength(1);
+  test("two in parallel for one token: exactly one wins", async () => {
+    const owner = await member();
+    const { tokenId } = await minted(issue(owner));
+    const results = await Promise.all([rekey(owner, tokenId), rekey(owner, tokenId)]);
+    expect(results.filter(isMinted)).toHaveLength(1);
   });
 
+  test("is refused once the member is no longer active in the tenant", async () => {
+    const owner = await member();
+    const { tokenId } = await minted(issue(owner));
+    await updateUserViaEventStore(stack.db, owner.id, { status: USER_STATUS.Restricted });
+    expect(await rekey(owner, tokenId)).toBe(`refused: ${PatErrors.notAMember}`);
+  });
+
+  test("issue and rekey write to the token's stream, issue with its details", async () => {
+    const owner = await member();
+    const { tokenId, expiresAt } = await minted(issue(owner));
+    await minted(rekey(owner, tokenId));
+    expect(await storedEvents(stack.db, { aggregateId: tokenId })).toMatchObject([
+      {
+        type: "personal-access-tokens:event:pat-issued",
+        payload: { kind: "mcp", scopes: ["tokens:read"], expiresAt },
+      },
+      { type: "personal-access-tokens:event:pat-rekeyed" },
+    ]);
+  });
+});
+
+describe("revoke and lookup", () => {
   test("revoke takes effect at once; rekey of a revoked token is refused", async () => {
-    const actor = await newUser("revoke@example.com");
-    const issued = await issueOk(actor.id);
-    expect(await isUnrevoked(issued.tokenId, actor.id)).toBe(true);
-    await probeWrite(PatSystemApi.revoke.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: actor.id,
-    });
-    expect((await callMcp(issued.rawToken)).status).toBe(401);
-    expect(await isUnrevoked(issued.tokenId, actor.id)).toBe(false);
-    const again = await probeWrite(PatSystemApi.rekey.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: actor.id,
-      ttlSeconds: 60,
-    });
-    expect(again.error?.details?.reason).toBe(PatErrors.tokenNotActive);
+    const owner = await member();
+    const { tokenId, rawToken } = await minted(issue(owner));
+    expect(await unrevoked(owner, tokenId)).toEqual({ tokenIds: [tokenId] });
+    await revoke(owner, tokenId);
+    expect(await mcpStatus(rawToken)).toBe(401);
+    expect(await unrevoked(owner, tokenId)).toEqual({ tokenIds: [] });
+    expect(await rekey(owner, tokenId)).toBe(`refused: ${PatErrors.tokenNotActive}`);
   });
 
   test("rekey and revoke with another user's id leave the token alone", async () => {
-    const owner = await newUser("owner@example.com");
-    const other = await newUser("other@example.com");
-    const issued = await issueOk(owner.id);
-    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: other.id,
-      ttlSeconds: 3600,
-    });
-    expect(rekeyed.error?.details?.reason).toBe(PatErrors.tokenNotActive);
-    const revoked = await probeWrite(PatSystemApi.revoke.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: other.id,
-    });
-    expect(revoked.data).toEqual({ revoked: false });
-    expect(await isUnrevoked(issued.tokenId, other.id)).toBe(false);
-    expect(await isUnrevoked(issued.tokenId, owner.id)).toBe(true);
-    expect((await callMcp(issued.rawToken)).status).toBe(200);
-  });
-
-  test("rekey is refused once the member is no longer active in the tenant", async () => {
-    const actor = await newUser("rekey-blocked@example.com");
-    const issued = await issueOk(actor.id);
-    await sessions.setUserStatus(actor.id, USER_STATUS.Restricted);
-    const result = await probeWrite(PatSystemApi.rekey.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: actor.id,
-      ttlSeconds: 60,
-    });
-    expect(result.error?.details?.reason).toBe(PatErrors.notAMember);
+    const owner = await member();
+    const colleague = await member({ tenants: [owner.tenantId] });
+    const { tokenId, rawToken } = await minted(issue(owner));
+    expect(await rekey(colleague, tokenId)).toBe(`refused: ${PatErrors.tokenNotActive}`);
+    expect(await revoke(colleague, tokenId)).toEqual({ revoked: false });
+    expect(await unrevoked(colleague, tokenId)).toEqual({ tokenIds: [] });
+    expect(await unrevoked(owner, tokenId)).toEqual({ tokenIds: [tokenId] });
+    expect(await mcpStatus(rawToken)).toBe(200);
   });
 
   test("revoke leaves a token of another kind alone", async () => {
-    const actor = await newUser("revoke-api@example.com");
-    const apiTokenId = generateId();
-    await insertOne(stack.db, apiTokenTable, {
-      id: apiTokenId,
-      userId: actor.id,
-      tenantId: TENANT,
-      name: "api",
-      tokenHash: mintPatToken("api").hash,
-      prefix: "kapi_x",
-      scopes: JSON.stringify(["tokens:read"]),
-      createdAt: getTemporal().Now.instant(),
-      kind: "api",
-      expiresAt: getTemporal().Now.instant().add({ hours: 24 }),
-      revokedAt: null,
-      lastUsedAt: null,
-    });
-    const result = await probeWrite(PatSystemApi.revoke.qualifiedName, {
-      tokenId: apiTokenId,
-      userId: actor.id,
-    });
-    expect(result.data).toEqual({ revoked: false });
-    const [row] = await selectMany<{ revokedAt: unknown }>(stack.db, apiTokenTable, {
-      id: apiTokenId,
-    });
-    expect(row?.revokedAt).toBeNull();
+    const owner = await member();
+    const { id } = await stage.storeToken(owner, { kind: "api" });
+    expect(await revoke(owner, id)).toEqual({ revoked: false });
+    expect((await stage.tokenRow(id)).revokedAt).toBeNull();
   });
 
   test("findByRawToken answers the token id, null for an unknown secret", async () => {
-    const actor = await newUser("find@example.com");
-    const issued = await issueOk(actor.id);
-    const found = await probeQuery<unknown>(PatSystemApi.findByRawToken.qualifiedName, {
-      rawToken: issued.rawToken,
-    });
-    expect(found).toEqual({
-      tokenId: issued.tokenId,
-      userId: actor.id,
-    });
-    const unknown = await probeQuery<unknown>(PatSystemApi.findByRawToken.qualifiedName, {
-      rawToken: mintPatToken("mcp").raw,
-    });
-    expect(unknown).toBeNull();
+    const owner = await member();
+    const { tokenId, rawToken } = await minted(issue(owner));
+    const find = (secret: string) => ask(PatSystemApi.findByRawToken, owner, { rawToken: secret });
+    expect(await find(rawToken)).toEqual({ tokenId, userId: owner.id });
+    expect(await find(mintPatToken("mcp").raw)).toBeNull();
+  });
+
+  test("unrevokedIds keeps an expired token; deleteEnded only the owner's ended", async () => {
+    const owner = await member();
+    const colleague = await member({ tenants: [owner.tenantId] });
+    const live = await minted(issue(owner));
+    const expired = await minted(issue(owner));
+    const revoked = await minted(issue(owner));
+    await stage.expireToken(expired.tokenId);
+    await revoke(owner, revoked.tokenId);
+    expect(await unrevoked(owner, expired.tokenId)).toEqual({ tokenIds: [expired.tokenId] });
+
+    const tokenIds = [live.tokenId, expired.tokenId, revoked.tokenId];
+    const deleteEnded = (user: SessionUser) => write(PatSystemApi.deleteEnded, user, { tokenIds });
+    expect(await deleteEnded(colleague)).toEqual({ deleted: 0 });
+    expect(await deleteEnded(owner)).toEqual({ deleted: 2 });
+    const rows = await selectMany<{ id: string }>(stack.db, apiTokenTable, { userId: owner.id });
+    expect(rows.map(({ id }) => id)).toEqual([live.tokenId]);
   });
 });
 
-describe("system API: protection rules stay", () => {
+describe("what stays closed", () => {
   test("an issued token is refused on /api/query", async () => {
-    const actor = await newUser("query@example.com");
-    const issued = await issueOk(actor.id);
-    const res = await sessions.authedPost("/api/query", issued.rawToken, {
-      type: PatQueries.mine,
-      payload: {},
-    });
-    expect(res.status).toBeGreaterThanOrEqual(401);
-    expect(res.status).toBeLessThan(500);
+    const { rawToken } = await minted(issue(await member()));
+    expect((await stage.queryWith(rawToken, PatQueries.mine)).status).toBe(403);
   });
 
   test("the system handlers answer 404 over /api/write and /api/query", async () => {
-    const actor = {
-      ...(await newUser("http@example.com")),
-      signedInAt: Math.floor(Date.now() / 1000),
+    const user = signedIn(await member());
+    const revocation = { tokenId: generateId() };
+    const write = await stack.http.writeErr(PatSystemHandlers.revoke, revocation, user);
+    const lookup = { rawToken: mintPatToken("mcp").raw };
+    const query = await stack.http.queryErr(PatSystemQueries.findByRawToken, lookup, user);
+    expect([write.httpStatus, query.httpStatus]).toEqual([404, 404]);
+  });
+
+  test("a user cannot create an api token; without a kind the allowed one is minted", async () => {
+    const owner = await member();
+    const refused = await stack.http.writeErr(
+      PatHandlers.create,
+      { name: "x", scopes: ["tokens:read"], kind: "api" },
+      signedIn(owner),
+    );
+    expect(refused).toMatchObject({
+      httpStatus: 422,
+      details: { reason: PatErrors.kindNotAllowed, kind: "api" },
+    });
+    expect((await stage.mint(owner)).token).toStartWith(MCP_TOKEN_PREFIX);
+  });
+
+  test("a stored api token stops resolving once kinds leaves api out", async () => {
+    const { id, token } = await stage.storeToken(await member(), { kind: "api" });
+    const refusals: { tokenId: string; reason: string }[] = [];
+    const deps = {
+      db: stack.db,
+      scopes: { tokens: { label: "Tokens", read: [PatQueries.mine] } },
+      effectiveFeatures: () => new Set([PAT_FEATURE]),
+      onTokenRefused: ({ tokenId, reason }: { tokenId: string; reason: string }) => {
+        refusals.push({ tokenId, reason });
+      },
     };
-    const write = await stack.http.writeErr(
-      PatSystemHandlers.revoke,
-      { tokenId: generateId() },
-      actor,
-    );
-    expect(write.httpStatus).toBe(404);
-    const query = await stack.http.queryErr(
-      PatSystemQueries.findByRawToken,
-      { rawToken: mintPatToken("mcp").raw },
-      actor,
-    );
-    expect(query.httpStatus).toBe(404);
-  });
-});
-
-describe("system API: pre-check, deletion of ended tokens, event trail", () => {
-  test("canIssue names the refusal and writes nothing", async () => {
-    const actor = await newUser("can-issue@example.com");
-    expect(await canIssue(actor.id)).toEqual({ ok: true });
-    expect(await canIssue(actor.id, OTHER_TENANT)).toEqual({
-      ok: false,
-      reason: PatErrors.notAMember,
-    });
-    expect(await selectMany(stack.db, apiTokenTable, { userId: actor.id })).toHaveLength(0);
-    for (let i = 0; i < DEFAULT_MCP_TOKENS_PER_USER; i++) await issueOk(actor.id);
-    expect(await canIssue(actor.id)).toEqual({
-      ok: false,
-      reason: PatErrors.mcpTokenLimitReached,
-    });
-  });
-
-  test("unrevokedIds keeps an expired token; deleteEnded removes only ended tokens of the owner", async () => {
-    const owner = await newUser("delete-ended@example.com");
-    const other = await newUser("delete-ended-other@example.com");
-    const live = await issueOk(owner.id);
-    const expired = await issueOk(owner.id);
-    const revoked = await issueOk(owner.id);
-    await updateMany(
-      stack.db,
-      apiTokenTable,
-      { expiresAt: getTemporal().Now.instant().subtract({ hours: 1 }) },
-      { id: expired.tokenId },
-    );
-    await probeWrite(PatSystemApi.revoke.qualifiedName, {
-      tokenId: revoked.tokenId,
-      userId: owner.id,
-    });
-    expect(await isUnrevoked(expired.tokenId, owner.id)).toBe(true);
-    const tokenIds = [live.tokenId, expired.tokenId, revoked.tokenId];
-
-    const foreign = await probeWrite(PatSystemApi.deleteEnded.qualifiedName, {
-      userId: other.id,
-      tokenIds,
-    });
-    expect(foreign.data).toEqual({ deleted: 0 });
-
-    const result = await probeWrite(PatSystemApi.deleteEnded.qualifiedName, {
-      userId: owner.id,
-      tokenIds,
-    });
-    expect(result.data).toEqual({ deleted: 2 });
-    const rows = await selectMany<{ id: string }>(stack.db, apiTokenTable, { userId: owner.id });
-    expect(rows.map((row) => row.id)).toEqual([live.tokenId]);
-  });
-
-  test("issue and rekey write to the stream of the token, issue with kind, scopes and expiry", async () => {
-    const actor = await newUser("stream@example.com");
-    const issued = await issueOk(actor.id);
-    const rekeyed = await probeWrite(PatSystemApi.rekey.qualifiedName, {
-      tokenId: issued.tokenId,
-      userId: actor.id,
-      ttlSeconds: 3600,
-    });
-    expect(rekeyed.isSuccess).toBe(true);
-    const events = await selectMany<{ type: string; version: number; payload: unknown }>(
-      stack.db,
-      eventsTable,
-      { aggregateId: issued.tokenId },
-      { orderBy: { col: "version" } },
-    );
-    expect(events.map((event) => event.type)).toEqual([
-      "personal-access-tokens:event:pat-issued",
-      "personal-access-tokens:event:pat-rekeyed",
-    ]);
-    expect(events[0]?.payload).toMatchObject({
-      kind: "mcp",
-      scopes: ["tokens:read"],
-      expiresAt: issued.expiresAt,
-    });
+    expect((await createPatResolver(deps)(token))?.pat?.kind).toBe("api");
+    expect(await createPatResolver({ ...deps, kinds: ["mcp"] })(token)).toBeNull();
+    expect(refusals).toEqual([{ tokenId: id, reason: "kind_not_allowed" }]);
   });
 });

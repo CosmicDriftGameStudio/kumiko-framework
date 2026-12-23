@@ -12,13 +12,20 @@ import { PROJECTION_REBUILD_SCHEMA } from "./shadow-swap.ts";
 // doesn't import from a module named for test-only concerns.
 export { alterTableAddColumn, createIndexIfNotExists, executeDdlStatement } from "./ddl.ts";
 
-export async function truncateTablesRestartIdentity(
+export const truncateTablesRestartIdentity = (db: AnyDb, tableNames: readonly string[]) =>
+  truncateTables(db, tableNames, "RESTART IDENTITY");
+
+export const truncateTablesContinueIdentity = (db: AnyDb, tableNames: readonly string[]) =>
+  truncateTables(db, tableNames, "CONTINUE IDENTITY");
+
+async function truncateTables(
   db: AnyDb,
   tableNames: readonly string[],
+  identity: "RESTART IDENTITY" | "CONTINUE IDENTITY",
 ): Promise<void> {
   const quoted = tableNames.map((name) => quoteIdent(name)).join(", ");
   await withEsMaintenance(db, (tx) =>
-    asRawClient(tx).unsafe(`TRUNCATE ${quoted} RESTART IDENTITY CASCADE`),
+    asRawClient(tx).unsafe(`TRUNCATE ${quoted} ${identity} CASCADE`),
   );
 }
 

@@ -1,35 +1,47 @@
-// Boot smoke test — verifies that the data-retention feature starts in
-// setupTestStack and that its entity schema is valid.
-//
-// Deeper integration (cleanup job with DB operations, strategy dispatch,
-// and cron trigger) is not covered here. This smoke test catches boot
-// validation or entity-definition failures early.
-
 import { describe, expect, test } from "bun:test";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
-import { createDataRetentionFeature } from "../feature.ts";
+import { createDataRetentionFeature, tenantRetentionOverrideEntity } from "../feature.ts";
+import { retentionSuite } from "./retention-stage.ts";
 
-const feature = createDataRetentionFeature();
+const { stack, as } = retentionSuite();
 
-const stack = setupTestStackForSuite(() => ({ features: [feature] }));
-
-describe("data-retention :: feature-definition smoke", () => {
-  test("Feature laedt clean (Boot-Validation passed)", () => {
-    // setupTestStack loaded the feature in beforeAll; if boot validation
-    // failed, this block would never run.
-    expect(stack).toBeDefined();
-    expect(feature.name).toBe("data-retention");
+test("the feature boots with one retention override per tenant and entity", () => {
+  const { name, entities } = createDataRetentionFeature();
+  expect(name).toBe("data-retention");
+  expect(stack.registry.getEntity("tenant-retention-override")).toMatchObject({
+    name: "tenant-retention-override",
   });
+  const unique = entities?.["tenant-retention-override"]?.indexes?.filter((i) => i.unique);
+  expect(unique).toMatchObject([{ columns: ["tenantId", "entityName"] }]);
+});
 
-  test("tenantRetentionOverride-Entity is registered", () => {
-    expect(feature.entities?.["tenant-retention-override"]).toBeDefined();
-  });
+describe("policy-for", () => {
+  const policyFor = ({ user }: ReturnType<typeof as>) =>
+    stack.http.queryOk<{ entityName: string; policy: unknown; source: string }>(
+      "data-retention:query:policy-for",
+      { entityName: "session" },
+      user,
+    );
+  const none = { entityName: "session", policy: null, source: "none" };
+  const complete = { keepFor: "60d", strategy: "hardDelete", reference: "lastSeenAt" };
 
-  test("Entity definition has UNIQUE(tenantId, entityName) as a 1:1 constraint", () => {
-    const entity = feature.entities?.["tenant-retention-override"];
-    const indexes = entity?.indexes ?? [];
-    const uniqueIndex = indexes.find((i) => i.unique === true);
-    expect(uniqueIndex).toBeDefined();
-    expect(uniqueIndex?.columns).toEqual(["tenantId", "entityName"]);
+  test.each([
+    ["no layer at all", undefined, none],
+    ["a complete override", complete, { ...none, policy: complete, source: "override" }],
+    [
+      "an override without keepFor and nothing below it",
+      { strategy: "hardDelete" },
+      { ...none, source: "override-incomplete" },
+    ],
+    ["a stored override with an unknown strategy, which is ignored", { strategy: "delete" }, none],
+  ])("%s", async (_case, override, expected) => {
+    const tenant = as();
+    if (override) {
+      const config = JSON.stringify(override);
+      const row = { entityName: "session", config, reason: "test-setup" };
+      await tenant.seed(tenantRetentionOverrideEntity, row);
+    }
+
+    expect(await policyFor(tenant)).toMatchObject(expected);
+    expect(await policyFor(as())).toMatchObject(none);
   });
 });

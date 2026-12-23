@@ -1,17 +1,14 @@
-// A letter is prepared (merged PDF, page and sheet count, price) right after it was sent, before anyone approves it.
+// A letter is prepared (merged PDF, page and sheet count, price) right after it was sent, before
+// anyone approves it.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTenantDb } from "@cosmicdrift/kumiko-testing/helpers";
-import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { colleagueOf, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { letterSimulator } from "../../letter-provider-inmemory/simulator.ts";
 import {
   LETTER_PREPARE_STALE_MS,
-  LETTER_STATE,
   type LetterApprovalMode,
   LetterErrors,
   LetterHandlers,
@@ -23,390 +20,282 @@ import { LetterProviderBudgetExhaustedError } from "../provider-resolver.ts";
 import {
   APPROVER,
   CLERK,
-  createLetterHarness,
+  LETTER_PRICE,
+  letterStage,
   SEND,
   SYSTEM_ADMIN,
   TENANT,
 } from "./letter-harness.ts";
 
-// No hold time: an automatically approved letter is handed over at once instead of the drain waiting for it.
-const harness = createLetterHarness({ handoverHoldMs: 0 });
-const { letterInput, letterRow, pdfBytes, seedDocument, send, setLimit } = harness;
-let stack: TestStack;
+// No hold time: an automatically approved letter is handed over at once instead of the drain
+// waiting for it.
+const {
+  approve,
+  cancel,
+  clock,
+  drain,
+  fileProvider,
+  letter,
+  letterInput,
+  letterRow,
+  pdfBytes,
+  preview,
+  refusal,
+  runJobWithoutEventDelivery,
+  seedDocument,
+  setLimit,
+  stack,
+  stateOf,
+  storageHooks,
+} = letterStage({ handoverHoldMs: 0 });
 
-// 3 pages duplex are 2 sheets: 85 + 2 * 12 cents at the simulator.
-const LETTER_PRICE = 109;
+const UNPREPARED = {
+  state: "awaiting-approval",
+  merged: false,
+  pages: null,
+  sheets: null,
+  price: null,
+  issue: null,
+  mode: "manual",
+  approved: false,
+  approvedBy: null,
+};
+const PREPARED = { ...UNPREPARED, merged: true, pages: 3, sheets: 2, price: LETTER_PRICE };
+const APPROVED = { ...PREPARED, state: "approved", approved: true, approvedBy: APPROVER.id };
 
-beforeAll(async () => {
-  stack = await harness.setup();
-});
+async function preparationOf(letterId: string) {
+  const row = await letterRow(letterId);
+  return {
+    state: await stateOf(letterId),
+    merged: Boolean(row?.["mergedFileRefId"]),
+    pages: row?.["pageCount"] ?? null,
+    sheets: row?.["sheetCount"] ?? null,
+    price: row?.["quotedNet"] == null ? null : Number(row["quotedNet"]),
+    issue: row?.["preparationIssue"] ?? null,
+    mode: row?.["approvalMode"],
+    approved: Boolean(row?.["approvedAt"]),
+    approvedBy: row?.["approvedBy"] ?? null,
+  };
+}
 
-afterAll(async () => {
-  await harness.cleanup();
-});
-
-beforeEach(async () => {
-  await harness.reset();
-});
-
-async function sendAndPrepare(
-  overrides: Parameters<typeof letterInput>[0] = {},
-  approval: LetterApprovalMode = "manual",
-) {
-  const { letterId } = await send(await letterInput(overrides), CLERK, approval);
-  await stack.drainJobs();
+async function preparedLetter(approval: LetterApprovalMode = "manual"): Promise<string> {
+  const letterId = await letter({}, CLERK, approval);
+  await drain();
   return letterId;
 }
 
-async function storedFileCount(): Promise<number> {
-  const db = createTenantDb({
-    db: stack.db,
-    tenantId: TENANT,
-    mode: "system",
-    reason: "test counts the stored files",
-  });
-  return (await selectMany<Record<string, unknown>>(db, fileRefsTable, {})).length;
+async function letterWithTooManyPages(approval: LetterApprovalMode = "manual"): Promise<string> {
+  letterSimulator.setCapabilities({ maxSheets: 1 });
+  const letterId = await letter(
+    { fileRefIds: [await seedDocument(await pdfBytes(5))] },
+    CLERK,
+    approval,
+  );
+  await drain();
+  return letterId;
 }
 
+const storedFileCount = async () =>
+  (await selectMany(stack().db, fileRefsTable, { tenantId: TENANT })).length;
+
 describe("preparation after send", () => {
-  test("a waiting letter carries the merged document, counts and price once the created event is delivered", async () => {
-    const letterId = await sendAndPrepare();
-
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.awaitingApproval);
-    expect(row?.["mergedFileRefId"]).toBeTruthy();
-    expect(row?.["pageCount"]).toBe(3);
-    expect(row?.["sheetCount"]).toBe(2);
-    expect(Number(row?.["quotedNet"])).toBe(LETTER_PRICE);
-    expect(row?.["preparationIssue"] ?? null).toBeNull();
-    expect(row?.["approvalMode"]).toBe("manual");
-  });
-
-  test("a spent provider budget while pricing is a retryable domain error, not a 500, and no issue is stored", async () => {
-    const { letterId } = await send(await letterInput(), CLERK);
-    const { provider } = letterSimulator;
-    const quote = provider.quote.bind(provider);
-    provider.quote = async () => {
-      throw new LetterProviderBudgetExhaustedError(1_000);
-    };
-    try {
-      const error = await stack.http.queryErr(LetterQueries.preview, { letterId }, APPROVER);
-      expect(error.httpStatus).toBe(422);
-      expect(error.i18nKey).toBe(LetterI18n.providerBusy);
-    } finally {
-      provider.quote = quote;
-    }
-
-    const row = await letterRow(letterId);
-    expect(row?.["preparationIssue"] ?? null).toBeNull();
-    expect(row?.["mergedFileRefId"] ?? null).toBeNull();
-  });
-
-  test("the preview reads the stored values and does not ask the provider again", async () => {
-    const letterId = await sendAndPrepare();
+  test("a waiting letter is merged, counted and priced once; the preview reads that", async () => {
+    const letterId = await preparedLetter();
+    expect(await preparationOf(letterId)).toEqual(PREPARED);
     expect(letterSimulator.calls.quote).toBe(1);
 
-    const preview = await stack.http.queryOk<{
-      totalNet: { amount: number };
-      mergedFileRefId?: string;
-      preparationIssue?: string;
-    }>(LetterQueries.preview, { letterId }, APPROVER);
-
-    expect(preview.totalNet.amount).toBe(LETTER_PRICE);
-    expect(preview.mergedFileRefId).toBe(String((await letterRow(letterId))?.["mergedFileRefId"]));
-    expect(preview.preparationIssue).toBeUndefined();
+    const shown = await preview(letterId);
+    expect(shown.totalNet.amount).toBe(LETTER_PRICE);
+    expect(shown.mergedFileRefId).toBe(String((await letterRow(letterId))?.["mergedFileRefId"]));
+    expect(shown.preparationIssue).toBeUndefined();
     expect(letterSimulator.calls.quote).toBe(1);
+  });
+
+  test("a spent provider budget is a retryable domain error and stores no issue", async () => {
+    const letterId = await letter();
+    letterSimulator.setScenario({ quoteError: new LetterProviderBudgetExhaustedError(1_000) });
+    const refused = await refusal(LetterQueries.preview, { letterId }, APPROVER);
+    expect(refused).toBe(`422 ${LetterI18n.providerBusy}`);
+    expect(await preparationOf(letterId)).toEqual(UNPREPARED);
   });
 
   test("approving a prepared letter neither prices nor uploads again", async () => {
     await setLimit(100_000);
-    const letterId = await sendAndPrepare();
+    const letterId = await preparedLetter();
     const filesBefore = await storedFileCount();
     const mergedBefore = (await letterRow(letterId))?.["mergedFileRefId"];
 
-    await harness.approve(letterId);
+    await approve(letterId);
 
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.approved);
-    expect(row?.["approvedBy"]).toBe(APPROVER.id);
-    expect(row?.["mergedFileRefId"]).toBe(mergedBefore);
+    expect(await preparationOf(letterId)).toEqual(APPROVED);
+    expect((await letterRow(letterId))?.["mergedFileRefId"]).toBe(mergedBefore);
     expect(letterSimulator.calls.quote).toBe(1);
     expect(await storedFileCount()).toBe(filesBefore);
   });
 
-  test("a document fault is stored as the preparation issue and approval reports the real error", async () => {
-    letterSimulator.setCapabilities({ maxSheets: 1 });
-    const letterId = await sendAndPrepare({
-      fileRefIds: [await seedDocument(await pdfBytes(5))],
-    });
+  test("a document fault is stored as the preparation issue and stops every approval", async () => {
+    const faulty = { ...UNPREPARED, issue: LetterErrors.tooManySheets };
+    const letterId = await letterWithTooManyPages();
+    expect(await preparationOf(letterId)).toEqual(faulty);
 
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.awaitingApproval);
-    expect(row?.["preparationIssue"]).toBe(LetterErrors.tooManySheets);
-    expect(row?.["mergedFileRefId"] ?? null).toBeNull();
+    const { approve: one, approveMany: many } = LetterHandlers;
+    const refusedOne = await refusal(one, { letterId }, APPROVER);
+    expect(refusedOne).toBe(`422 ${LetterI18n.tooManySheets}`);
+    await setLimit(100_000);
+    const refusedMany = await refusal(many, { letterIds: [letterId] }, APPROVER);
+    expect(refusedMany).toBe(`422 ${LetterI18n.notReadyForApproval}`);
 
-    const error = await stack.http.writeErr(LetterHandlers.approve, { letterId }, APPROVER);
-    expect(error.i18nKey).toBe(LetterI18n.tooManySheets);
+    const automatic = await letterWithTooManyPages("auto");
+    expect(await preparationOf(automatic)).toEqual({ ...faulty, mode: "auto" });
   });
 });
 
 describe("automatic approval", () => {
   test("a prepared letter is approved without an approver, in the sender's name", async () => {
     await setLimit(100_000);
-    const letterId = await sendAndPrepare({}, "auto");
-
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).not.toBe(LETTER_STATE.awaitingApproval);
-    expect(row?.["approvedAt"]).toBeTruthy();
-    expect(row?.["approvedBy"]).toBe(CLERK.id);
-    expect(row?.["approvalMode"]).toBe("auto");
+    expect(await preparationOf(await preparedLetter("auto"))).toEqual({
+      ...PREPARED,
+      state: "accepted",
+      mode: "auto",
+      approved: true,
+      approvedBy: CLERK.id,
+    });
   });
 
-  test("a limit that does not cover the letter keeps it waiting until someone approves it", async () => {
-    await setLimit(50);
-    const letterId = await sendAndPrepare({}, "auto");
+  const overLimit = { ...PREPARED, mode: "auto", issue: LetterErrors.monthlyLimitNotCovered };
 
-    const waiting = await letterRow(letterId);
-    expect(waiting?.["status"]).toBe(LETTER_STATE.awaitingApproval);
-    expect(waiting?.["preparationIssue"]).toBe(LetterErrors.monthlyLimitNotCovered);
-    expect(Number(waiting?.["quotedNet"])).toBe(LETTER_PRICE);
+  test("a limit below the price keeps the letter waiting until someone approves it", async () => {
+    await setLimit(50);
+    const letterId = await preparedLetter("auto");
+    expect(await preparationOf(letterId)).toEqual(overLimit);
 
     await setLimit(100_000);
-    await harness.approve(letterId);
-
-    const approved = await letterRow(letterId);
-    expect(approved?.["status"]).toBe(LETTER_STATE.approved);
-    expect(approved?.["approvedBy"]).toBe(APPROVER.id);
-    expect(approved?.["preparationIssue"] ?? null).toBeNull();
+    await approve(letterId);
+    expect(await preparationOf(letterId)).toEqual({ ...APPROVED, mode: "auto" });
   });
 
-  test("letters of one batch prepared in parallel never approve past the monthly limit", async () => {
+  test("a batch prepared in parallel never approves past the monthly limit", async () => {
     const batchSize = 6;
     const coveredLetters = 2;
     await setLimit(coveredLetters * LETTER_PRICE + 10);
     const letterIds: string[] = [];
     for (let index = 0; index < batchSize; index += 1) {
-      letterIds.push((await send(await letterInput(), CLERK, "auto")).letterId);
+      letterIds.push(await letter({}, CLERK, "auto"));
     }
     await Promise.all(
-      letterIds.map((letterId) => stack.jobRunner?.dispatch(LetterJobs.prepare, { letterId })),
+      letterIds.map((letterId) => stack().jobRunner?.dispatch(LetterJobs.prepare, { letterId })),
     );
-    await stack.drainJobs();
+    await drain();
 
-    const rows = await Promise.all(letterIds.map((letterId) => letterRow(letterId)));
-    const waiting = rows.filter((row) => row?.["status"] === LETTER_STATE.awaitingApproval);
-    expect(rows.length - waiting.length).toBeLessThanOrEqual(coveredLetters);
+    const letters = await Promise.all(letterIds.map(preparationOf));
+    const waiting = letters.filter(({ state }) => state === UNPREPARED.state);
     expect(waiting.length).toBeGreaterThanOrEqual(batchSize - coveredLetters);
-    for (const row of waiting) {
-      expect(row?.["preparationIssue"]).toBe(LetterErrors.monthlyLimitNotCovered);
-    }
+    expect(waiting).toEqual(waiting.map(() => overLimit));
   });
 
   test("an approval sent in the payload of an app handler is ignored", async () => {
     await setLimit(100_000);
     const input = { ...(await letterInput()), approval: "auto" };
-    const { letterId } = await stack.http.writeOk<{ letterId: string }>(SEND, input, CLERK);
-    await stack.drainJobs();
-
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.awaitingApproval);
-    expect(row?.["approvalMode"]).toBe("manual");
-  });
-
-  test("a document fault stops automatic approval", async () => {
-    await setLimit(100_000);
-    letterSimulator.setCapabilities({ maxSheets: 1 });
-    const letterId = await sendAndPrepare(
-      { fileRefIds: [await seedDocument(await pdfBytes(5))] },
-      "auto",
-    );
-
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.awaitingApproval);
-    expect(row?.["preparationIssue"]).toBe(LetterErrors.tooManySheets);
+    const { letterId } = await stack().http.writeOk<{ letterId: string }>(SEND, input, CLERK);
+    await drain();
+    expect(await preparationOf(letterId)).toEqual(PREPARED);
   });
 });
 
-describe("a letter the prepare job never reached", () => {
-  test("the poll prepares it once it is older than the stale time, and not before", async () => {
-    const { letterId } = await send(await letterInput(), CLERK);
-    const clock = () => {
-      if (stack.clock === undefined) throw new Error("the stack has no clock");
-      return stack.clock;
-    };
-
-    // insertedAt is the real time of the send event, so the stack clock is set relative to it.
-    const sentAt = Temporal.Now.instant();
-    clock().set(sentAt.add({ milliseconds: LETTER_PREPARE_STALE_MS - 60_000 }));
-    await harness.runJobWithoutEventDelivery(LetterJobs.poll);
-    expect((await letterRow(letterId))?.["mergedFileRefId"]).toBeFalsy();
-
-    clock().set(sentAt.add({ milliseconds: LETTER_PREPARE_STALE_MS + 60_000 }));
-    await harness.runJobWithoutEventDelivery(LetterJobs.poll);
-    const row = await letterRow(letterId);
-    expect(row?.["mergedFileRefId"]).toBeTruthy();
-    expect(Number(row?.["quotedNet"])).toBe(LETTER_PRICE);
-  });
+test("the poll prepares a letter the prepare job missed once it is stale, not before", async () => {
+  const letterId = await letter();
+  // insertedAt is the real time of the send event, so the stack clock is set relative to it.
+  const sentAt = Temporal.Now.instant();
+  const pollAfter = async (milliseconds: number) => {
+    clock().set(sentAt.add({ milliseconds }));
+    await runJobWithoutEventDelivery(LetterJobs.poll);
+    return preparationOf(letterId);
+  };
+  expect(await pollAfter(LETTER_PREPARE_STALE_MS - 60_000)).toEqual(UNPREPARED);
+  expect(await pollAfter(LETTER_PREPARE_STALE_MS + 60_000)).toEqual(PREPARED);
 });
 
 describe("an upload that the run does not use", () => {
-  // Runs `intervene` once the next stored file has landed in storage, i.e. between the run's upload and its transaction.
-  function afterNextUpload(intervene: () => Promise<void>): void {
-    const original = harness.fileProvider.write.bind(harness.fileProvider);
-    harness.fileProvider.write = async (...args) => {
-      harness.fileProvider.write = original;
-      await original(...args);
+  // Runs `intervene` between the run's upload and its transaction.
+  function afterNextUpload(intervene: () => Promise<unknown>): void {
+    storageHooks.afterWrite = async () => {
+      storageHooks.afterWrite = undefined;
       await intervene();
     };
   }
 
   test("is removed when the preparation job stored its result first", async () => {
     await setLimit(100_000);
-    const { letterId } = await send(await letterInput(), CLERK);
-    afterNextUpload(() => stack.drainJobs());
-
-    await harness.approve(letterId);
-
-    const row = await letterRow(letterId);
-    expect(row?.["status"]).toBe(LETTER_STATE.approved);
-    expect(row?.["mergedFileRefId"]).toBeTruthy();
-    expect(harness.fileProvider.keys().length).toBe(await storedFileCount());
+    const letterId = await letter();
+    afterNextUpload(drain);
+    await approve(letterId);
+    expect(await preparationOf(letterId)).toEqual(APPROVED);
+    expect(fileProvider.keys()).toHaveLength(await storedFileCount());
   });
 
   test("is removed when the letter left the waiting state during preparation", async () => {
-    const { letterId } = await send(await letterInput(), CLERK);
-    afterNextUpload(async () => {
-      await stack.http.writeOk(LetterHandlers.cancel, { letterId }, CLERK);
-    });
-
-    await stack.drainJobs();
-
-    expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.canceled);
-    expect(harness.fileProvider.keys().length).toBe(await storedFileCount());
+    const letterId = await letter();
+    afterNextUpload(() => cancel(letterId));
+    await drain();
+    expect(await stateOf(letterId)).toBe("canceled");
+    expect(fileProvider.keys()).toHaveLength(await storedFileCount());
   });
 });
 
 describe("approve many", () => {
+  const approveManyFails = (letterIds: readonly string[], user = APPROVER) =>
+    stack().http.writeErr(LetterHandlers.approveMany, { letterIds }, user);
+
   test("approves all letters in one go", async () => {
     await setLimit(100_000);
-    const letterIds = [await sendAndPrepare(), await sendAndPrepare(), await sendAndPrepare()];
-
-    const result = await stack.http.writeOk<{ approved: number }>(
-      LetterHandlers.approveMany,
-      { letterIds },
-      APPROVER,
-    );
-
-    expect(result.approved).toBe(3);
-    for (const letterId of letterIds) {
-      const row = await letterRow(letterId);
-      expect(row?.["status"]).toBe(LETTER_STATE.approved);
-      expect(row?.["approvedBy"]).toBe(APPROVER.id);
-    }
+    const letterIds = [await preparedLetter(), await preparedLetter(), await preparedLetter()];
+    const { approveMany } = LetterHandlers;
+    const result = await stack().http.writeOk(approveMany, { letterIds }, APPROVER);
+    expect(result).toMatchObject({ approved: 3 });
+    expect(await Promise.all(letterIds.map(preparationOf))).toEqual([APPROVED, APPROVED, APPROVED]);
   });
 
   test("a limit that covers one letter but not all of them approves none", async () => {
     await setLimit(LETTER_PRICE + 10);
-    const letterIds = [await sendAndPrepare(), await sendAndPrepare()];
-
-    const error = await stack.http.writeErr(LetterHandlers.approveMany, { letterIds }, APPROVER);
-
-    expect(error.httpStatus).toBe(422);
-    expect(error.i18nKey).toBe(LetterI18n.monthlyLimitNotCovered);
-    expect(propertyOf(error.details, "priceCents")).toBe(2 * LETTER_PRICE);
-    for (const letterId of letterIds) {
-      expect((await letterRow(letterId))?.["status"]).toBe(LETTER_STATE.awaitingApproval);
-    }
+    const letterIds = [await preparedLetter(), await preparedLetter()];
+    expect(await approveManyFails(letterIds)).toMatchObject({
+      httpStatus: 422,
+      i18nKey: LetterI18n.monthlyLimitNotCovered,
+      details: { priceCents: 2 * LETTER_PRICE },
+    });
+    expect(await Promise.all(letterIds.map(preparationOf))).toEqual([PREPARED, PREPARED]);
   });
 
   test("a letter that is not prepared stops the whole selection", async () => {
     await setLimit(100_000);
-    const prepared = await sendAndPrepare();
-    const { letterId: unprepared } = await send(await letterInput(), CLERK);
-
-    const error = await stack.http.writeErr(
-      LetterHandlers.approveMany,
-      { letterIds: [prepared, unprepared] },
-      APPROVER,
-    );
-
-    expect(error.httpStatus).toBe(422);
-    expect(error.i18nKey).toBe(LetterI18n.notReadyForApproval);
-    expect(propertyOf(error.details, "count")).toBe(1);
-    expect((await letterRow(prepared))?.["status"]).toBe(LETTER_STATE.awaitingApproval);
-  });
-
-  test("a letter with a document fault is not ready", async () => {
-    await setLimit(100_000);
-    letterSimulator.setCapabilities({ maxSheets: 1 });
-    const faulty = await sendAndPrepare({ fileRefIds: [await seedDocument(await pdfBytes(5))] });
-
-    const error = await stack.http.writeErr(
-      LetterHandlers.approveMany,
-      { letterIds: [faulty] },
-      APPROVER,
-    );
-
-    expect(error.i18nKey).toBe(LetterI18n.notReadyForApproval);
+    const prepared = await preparedLetter();
+    expect(await approveManyFails([prepared, await letter()])).toMatchObject({
+      httpStatus: 422,
+      i18nKey: LetterI18n.notReadyForApproval,
+      details: { count: 1 },
+    });
+    expect(await preparationOf(prepared)).toEqual(PREPARED);
   });
 
   test("an unknown or foreign letter is not found", async () => {
     await setLimit(100_000);
-    const own = await sendAndPrepare();
-    const stranger = createTestUser({
-      id: 9,
-      tenantId: testTenantId(12),
-      roles: ["LetterApprover"],
-    });
-
-    const unknown = await stack.http.writeErr(
-      LetterHandlers.approveMany,
-      { letterIds: [own, crypto.randomUUID()] },
-      APPROVER,
-    );
-    const foreign = await stack.http.writeErr(
-      LetterHandlers.approveMany,
-      { letterIds: [own] },
-      stranger,
-    );
-
-    expect(unknown.httpStatus).toBe(404);
-    expect(foreign.httpStatus).toBe(404);
-    expect((await letterRow(own))?.["status"]).toBe(LETTER_STATE.awaitingApproval);
+    const own = await preparedLetter();
+    const unknown = await approveManyFails([own, crypto.randomUUID()]);
+    const foreign = await approveManyFails([own], userOfNewTenant(["LetterApprover"]));
+    expect([unknown.httpStatus, foreign.httpStatus]).toEqual([404, 404]);
+    expect(await preparationOf(own)).toEqual(PREPARED);
   });
 });
 
-describe("budget", () => {
-  test("shows the limit and what approved letters already use", async () => {
-    await setLimit(5_000);
-    const letterId = await sendAndPrepare();
-    const budget = () =>
-      stack.http.queryOk<{ limitCents: number; usedCents: number }>(
-        LetterQueries.budget,
-        {},
-        APPROVER,
-      );
+test("the budget shows limit and usage to approver and admin, not to a plain user", async () => {
+  await setLimit(5_000);
+  const letterId = await preparedLetter();
+  const budgetFor = (user: typeof APPROVER) => stack().http.queryOk(LetterQueries.budget, {}, user);
 
-    expect(await budget()).toEqual({ limitCents: 5_000, usedCents: 0 });
-    await harness.approve(letterId);
-    expect(await budget()).toEqual({ limitCents: 5_000, usedCents: LETTER_PRICE });
-  });
-
-  test("is open to the tenant admin, not to a plain user", async () => {
-    await setLimit(5_000);
-
-    const asAdmin = await stack.http.queryOk<{ limitCents: number }>(
-      LetterQueries.budget,
-      {},
-      SYSTEM_ADMIN,
-    );
-    const asUser = await stack.http.queryErr(
-      LetterQueries.budget,
-      {},
-      createTestUser({ id: 8, tenantId: TENANT, roles: ["User"] }),
-    );
-
-    expect(asAdmin.limitCents).toBe(5_000);
-    expect(asUser.httpStatus).toBe(403);
-  });
+  expect(await budgetFor(APPROVER)).toEqual({ limitCents: 5_000, usedCents: 0 });
+  await approve(letterId);
+  const used = { limitCents: 5_000, usedCents: LETTER_PRICE };
+  expect(await budgetFor(APPROVER)).toEqual(used);
+  expect(await budgetFor(SYSTEM_ADMIN)).toEqual(used);
+  expect(await refusal(LetterQueries.budget, {}, colleagueOf(APPROVER, ["User"]))).toMatch(/^403 /);
 });

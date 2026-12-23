@@ -16,21 +16,22 @@ export function reachable(host: string, port: number): Promise<boolean> {
   });
 }
 
-export type ImapsLogin = {
+export type ImapLogin = {
   readonly host: string;
   readonly port: number;
+  readonly secure?: boolean;
   readonly user: string;
   readonly password: string;
 };
 
 export async function withMailbox<T>(
-  login: ImapsLogin,
+  login: ImapLogin,
   work: (client: ImapFlow) => Promise<T>,
 ): Promise<T> {
   const client = new ImapFlow({
     host: login.host,
     port: login.port,
-    secure: true,
+    secure: login.secure ?? true,
     auth: { user: login.user, pass: login.password },
     logger: false,
   });

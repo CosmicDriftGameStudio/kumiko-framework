@@ -1,43 +1,38 @@
 import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { colleagueOf, outcomeOf } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { recordAccess } from "../access-log.ts";
-import { createAuditFeature } from "../feature.ts";
-import { AuditQueries } from "../web/constants.ts";
+import { auditSuite } from "./audit-stage.ts";
 
-const docPayload = z.object({ docId: z.string() });
+const probe = {
+  schema: z.object({ docId: z.string() }),
+  access: { roles: ["User", "TenantAdmin"] },
+};
+const entryOf = (subjectId: string, action: string) => ({
+  subjectType: "probe-doc",
+  subjectId,
+  action,
+});
 
 const accessProbeFeature = defineFeature("accessprobe", (r) => {
   r.queryHandler({
     name: "open",
-    schema: docPayload,
-    access: { roles: ["User", "TenantAdmin"] },
-    handler: async (query, ctx) => {
-      await recordAccess(ctx, {
-        subjectType: "probe-doc",
-        subjectId: query.payload.docId,
-        action: "opened",
-        details: { source: "probe" },
-      });
+    ...probe,
+    handler: async ({ payload }, ctx) => {
+      const details = { source: "probe" };
+      await recordAccess(ctx, { ...entryOf(payload.docId, "opened"), details });
       return { ok: true };
     },
   });
   r.writeHandler({
     name: "open-then-fail",
-    schema: docPayload,
-    access: { roles: ["User", "TenantAdmin"] },
-    handler: async (event, ctx) => {
-      await recordAccess(ctx, {
-        subjectType: "probe-doc",
-        subjectId: event.payload.docId,
-        action: "action-failed",
-      });
-      throw new UnprocessableError("probe handler fails after recording the access");
+    ...probe,
+    handler: async ({ payload }, ctx) => {
+      await recordAccess(ctx, entryOf(payload.docId, "action-failed"));
+      throw new UnprocessableError("probe_failed_after_recording");
     },
   });
 });
@@ -46,111 +41,60 @@ const accessProbeSystemFeature = defineFeature("accessprobesys", (r) => {
   r.systemScope();
   r.queryHandler({
     name: "open",
-    schema: docPayload,
-    access: { roles: ["User", "TenantAdmin"] },
-    handler: async (query, ctx) => {
-      await recordAccess(ctx, {
-        subjectType: "probe-doc",
-        subjectId: query.payload.docId,
-        action: "opened-system",
-      });
+    ...probe,
+    handler: async ({ payload }, ctx) => {
+      await recordAccess(ctx, entryOf(payload.docId, "opened-system"));
       return { ok: true };
     },
   });
 });
 
-type AccessLogResult = {
-  readonly rows: readonly {
-    readonly id: string;
-    readonly actorId: string;
-    readonly subjectType: string;
-    readonly subjectId: string;
-    readonly action: string;
-    readonly details: Record<string, string | number | boolean>;
-  }[];
-  readonly nextBefore: string | null;
-};
+const { stack, as } = auditSuite({ features: [accessProbeFeature, accessProbeSystemFeature] });
 
-const adminA = createTestUser({ id: 21, tenantId: testTenantId(21), roles: ["TenantAdmin"] });
-const plainUser = createTestUser({ id: 23, tenantId: testTenantId(21), roles: ["User"] });
-const adminB = createTestUser({ id: 22, tenantId: testTenantId(22), roles: ["TenantAdmin"] });
-
-const stack = setupTestStackForSuite(() => ({
-  features: [
-    ...identityFeatures(),
-    createAuditFeature(),
-    accessProbeFeature,
-    accessProbeSystemFeature,
-  ],
-}));
-
-function readLog(filter: Record<string, unknown>, user = adminA): Promise<AccessLogResult> {
-  return stack.http.queryOk<AccessLogResult>(AuditQueries.accessLog, filter, user);
-}
+const OPEN = "accessprobe:query:open";
+const FAIL = "accessprobe:write:open-then-fail";
 
 describe("access log", () => {
-  test("a query handler records the access", async () => {
+  test.each([
+    ["a query handler", OPEN, "200", { action: "opened", details: { source: "probe" } }],
+    [
+      "a handler that fails after recording",
+      FAIL,
+      "422 probe_failed_after_recording",
+      { action: "action-failed" },
+    ],
+    [
+      "a systemScope handler, in the tenant of the user",
+      "accessprobesys:query:open",
+      "200",
+      { action: "opened-system" },
+    ],
+  ])("%s leaves an entry only its own tenant sees", async (_case, handler, outcome, entry) => {
+    const admin = as();
+    const { user } = as(colleagueOf(admin.user, ["User"]));
     const docId = generateId();
-    const res = await stack.http.query("accessprobe:query:open", { docId }, plainUser);
-    expect(res.status).toBe(200);
 
-    const { rows } = await readLog({ subjectId: docId });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      actorId: plainUser.id,
-      subjectType: "probe-doc",
-      subjectId: docId,
-      action: "opened",
-      details: { source: "probe" },
-    });
-  });
+    const call = handler.includes(":write:") ? stack.http.write : stack.http.query;
+    expect(await outcomeOf(await call(handler, { docId }, user))).toBe(outcome);
 
-  test("the entry survives a handler that fails after recording", async () => {
-    const docId = generateId();
-    const res = await stack.http.write("accessprobe:write:open-then-fail", { docId }, plainUser);
-    expect(res.ok).toBe(false);
-
-    const { rows } = await readLog({ subjectId: docId });
-    expect(rows.map((r) => r.action)).toEqual(["action-failed"]);
-  });
-
-  test("a systemScope handler records in the tenant of the user", async () => {
-    const docId = generateId();
-    const res = await stack.http.query("accessprobesys:query:open", { docId }, plainUser);
-    expect(res.status).toBe(200);
-
-    const { rows } = await readLog({ subjectId: docId });
-    expect(rows.map((r) => r.action)).toEqual(["opened-system"]);
-  });
-
-  test("another tenant's admin sees no rows", async () => {
-    const docId = generateId();
-    await stack.http.query("accessprobe:query:open", { docId }, plainUser);
-
-    expect((await readLog({ subjectId: docId }, adminB)).rows).toHaveLength(0);
-  });
-
-  test("a user without an admin role is forbidden", async () => {
-    const res = await stack.http.query(AuditQueries.accessLog, {}, plainUser);
-    expect(res.status).toBe(403);
+    const recorded = { actorId: user.id, ...entryOf(docId, entry.action), ...entry };
+    expect((await admin.accessLog({ subjectId: docId })).rows).toMatchObject([recorded]);
+    expect((await as().accessLog({ subjectId: docId })).rows).toEqual([]);
   });
 
   test("pages newest first with a cursor", async () => {
+    const admin = as();
     const docId = generateId();
-    for (let i = 0; i < 3; i++) {
-      await stack.http.query("accessprobe:query:open", { docId }, plainUser);
-    }
-    const firstPage = await readLog({ subjectId: docId, limit: 2 });
-    expect(firstPage.rows).toHaveLength(2);
-    expect(firstPage.nextBefore).toBe(firstPage.rows[1]?.id ?? null);
+    for (let i = 0; i < 3; i++) await admin.read(OPEN, { docId });
 
-    const secondPage = await readLog({
-      subjectId: docId,
-      limit: 2,
-      before: firstPage.nextBefore ?? undefined,
-    });
-    expect(secondPage.rows).toHaveLength(1);
-    const ids = [...firstPage.rows, ...secondPage.rows].map((r) => r.id);
-    expect(ids).toEqual([...ids].sort().reverse());
+    const page = { subjectId: docId, limit: 2 };
+    const first = await admin.accessLog(page);
+    expect(first.rows).toHaveLength(2);
+    expect(first.nextBefore).toBe(first.rows[1]?.id ?? null);
+
+    const second = await admin.accessLog({ ...page, before: first.nextBefore ?? undefined });
+    expect(second.rows).toHaveLength(1);
+    const ids = [...first.rows, ...second.rows].map(({ id }) => id);
+    expect(ids).toEqual([...new Set(ids)].sort().reverse());
   });
 });

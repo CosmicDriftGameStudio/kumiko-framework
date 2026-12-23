@@ -1,229 +1,128 @@
 // subjectForgetAfterDeleteHook: the key erase is irreversible, so it must only happen once the
 // delete (tenant scope, preDelete hooks) has accepted the row.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { TokenVerifier } from "@cosmicdrift/kumiko-framework/api";
-import {
-  configurePiiSubjectKms,
-  decryptPiiFieldValues,
-  InMemoryKmsAdapter,
-  PII_ERASED_SENTINEL,
-} from "@cosmicdrift/kumiko-framework/crypto";
-import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { beforeEach, expect, test } from "bun:test";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   createEntity,
   createTextField,
-  defineEntityCreateHandler,
-  defineEntityDeleteHandler,
   defineFeature,
   type SessionUser,
-  type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { ConflictError } from "@cosmicdrift/kumiko-framework/errors";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
-import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  resetPiiSubjectKmsForTests,
-  resetTestTables,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { drainEventConsumers } from "@cosmicdrift/kumiko-testing/stack";
-import { SUBJECT_FORGOTTEN_EVENT_NAME, SUBJECT_KEY_ERASER_CONSUMER_NAME } from "../constants.ts";
-import { createCryptoShreddingFeature } from "../feature.ts";
+import { outcomeOf, storedEvents, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { subjectForgetAfterDeleteHook } from "../subject-forget-after-delete-hook.ts";
+import { forgetSuite, recordSubject } from "./forget-stage.ts";
 
-const ENTITY = "afterDeleteProbe";
-const CREATE = "after-delete-probe:write:after-delete-probe:create";
-const DELETE = "after-delete-probe:write:after-delete-probe:delete";
-const TENANT: TenantId = testTenantId(31);
-const OTHER_TENANT: TenantId = testTenantId(32);
+const DELETE = "after-delete-probe:write:lead:delete";
 const PLAINTEXT = "confidential lead note";
-
-const owner = { id: "cccccccc-cccc-4ccc-8ccc-000000000031", tenantId: TENANT, roles: ["Owner"] };
-const foreignOwner = {
-  id: "cccccccc-cccc-4ccc-8ccc-000000000032",
-  tenantId: OTHER_TENANT,
-  roles: ["Owner"],
-};
-
-const probeEntity = createEntity({
-  name: ENTITY,
-  table: "read_after_delete_probe",
-  fields: {
-    body: createTextField({ required: true, maxLength: 200, personal: { of: "id" }, find: "none" }),
-  },
-});
-const probeTable = buildEntityTable(probeEntity);
-const access = { roles: ["Owner"] };
+const owner = userOfNewTenant(["Owner"]);
+const foreignOwner = userOfNewTenant(["Owner"]);
 
 let rejectDelete = false;
 let trailingSubjectIds: readonly string[] = [];
 
-const probeFeature = defineFeature("after-delete-probe", (r) => {
-  const probe = r.entity(probeEntity);
-  r.writeHandler(defineEntityCreateHandler(ENTITY, probeEntity, { access }));
-  r.writeHandler(defineEntityDeleteHandler(ENTITY, probeEntity, { access }));
+const probe = defineFeature("after-delete-probe", (r) => {
+  const access = { roles: ["Owner"] };
+  const body = createTextField({ required: true, personal: { of: "id" }, find: "none" });
+  r.crud(createEntity({ name: "lead", fields: { body } }), {
+    write: { access },
+    read: { access },
+  });
   r.hook(
     subjectForgetAfterDeleteHook({
-      target: { allOf: probe },
-      subjectsOf: (id) =>
-        [id, ...trailingSubjectIds].map((subjectId) => ({
-          kind: "record" as const,
-          entity: ENTITY,
-          id: subjectId,
-        })),
+      target: { allOf: "lead" },
+      subjectsOf: (id) => [id, ...trailingSubjectIds].map((each) => recordSubject("lead", each)),
       reason: "probe row deleted: crypto-shred its note",
     }),
   );
   r.hook({
     type: "preDelete",
-    target: `${ENTITY}:delete`,
+    target: "lead:delete",
     handler: async () => {
       if (rejectDelete) throw new ConflictError({ message: "delete rejected by hook" });
     },
   });
 });
 
-const PAT_TOKEN = "kpat_forget-hook-owner";
-const PAT_FOREIGN_TOKEN = "kpat_forget-hook-foreign-owner";
-const PAT_ID = "00000000-0000-4000-8000-0000000000f1";
-const patOwners: Record<string, SessionUser> = {
-  [PAT_TOKEN]: { ...owner, pat: { tokenId: PAT_ID, scopes: [], allowedQns: [CREATE, DELETE] } },
-  [PAT_FOREIGN_TOKEN]: {
-    ...foreignOwner,
-    pat: { tokenId: "00000000-0000-4000-8000-0000000000f2", scopes: [], allowedQns: [DELETE] },
-  },
-};
-const verifyToken: TokenVerifier = async (raw) => patOwners[raw] ?? null;
+const withToken = (user: SessionUser): SessionUser => ({
+  ...user,
+  pat: { tokenId: crypto.randomUUID(), scopes: [], allowedQns: [DELETE] },
+});
+const tokenUsers = new Map([
+  ["kpat_owner", withToken(owner)],
+  ["kpat_foreign-owner", withToken(foreignOwner)],
+]);
 
-async function deleteWithToken(token: string, id: string): Promise<Response> {
-  return stack.app.request("/api/write", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ type: DELETE, payload: { id } }),
-  });
-}
-
-let kms: InMemoryKmsAdapter;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [createCryptoShreddingFeature(), probeFeature],
+const suite = forgetSuite({
+  probe,
   authConfig: {
     membershipQuery: "after-delete-probe:query:nonexistent",
-    tokenVerifier: verifyToken,
+    tokenVerifier: async (raw) => tokenUsers.get(raw) ?? null,
   },
-}));
+});
+const { stack } = suite;
 
-beforeEach(async () => {
-  await resetTestTables(stack.db, [probeTable, eventsTable]);
-  kms = new InMemoryKmsAdapter();
-  configurePiiSubjectKms(kms);
+beforeEach(() => {
   rejectDelete = false;
   trailingSubjectIds = [];
 });
 
-afterEach(() => {
-  resetPiiSubjectKmsForTests();
+const deleteAs = (user: SessionUser) => (id: string) => suite.delete("lead", id, user);
+
+const deleteWithToken = (token: string) => async (id: string) =>
+  stack.app.request("/api/write", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ type: DELETE, payload: { id } }),
+  });
+
+const bodyOf = async (id: string) => (await suite.storedBody("lead", id)).decrypted;
+
+test("a successful delete removes the row and erases the key", async () => {
+  const id = await suite.create("lead", { body: PLAINTEXT }, owner);
+  expect(await bodyOf(id)).toBe(PLAINTEXT);
+
+  expect((await deleteAs(owner)(id)).status).toBe(200);
+
+  expect(await suite.rowCount("lead", id)).toBe(0);
+  await suite.eraseKeys();
+  expect(await bodyOf(id)).toBe(PII_ERASED_SENTINEL);
 });
 
-async function createProbe(): Promise<string> {
-  const created = await stack.http.writeOk<{ id: string }>(CREATE, { body: PLAINTEXT }, owner);
-  return created.id;
-}
+test.each<[string, string, (id: string) => Promise<Response>]>([
+  [
+    "a preDelete hook rejects it",
+    "409 conflict",
+    (id) => {
+      rejectDelete = true;
+      return deleteAs(owner)(id);
+    },
+  ],
+  [
+    // The forget's own error comes through, not an anonymous internal error.
+    "the forget itself is refused",
+    "400 validation_error",
+    (id) => {
+      trailingSubjectIds = ["not-a-uuid"];
+      return deleteAs(owner)(id);
+    },
+  ],
+  ["the row is another tenant's", "404 lead_not_found", deleteAs(foreignOwner)],
+  ["it comes from a token", "403 token_session_tenant_bound", deleteWithToken("kpat_owner")],
+  [
+    "it comes from another tenant's token",
+    "404 lead_not_found",
+    deleteWithToken("kpat_foreign-owner"),
+  ],
+])("a delete leaves row, key and events alone when %s", async (_case, outcome, attempt) => {
+  const id = await suite.create("lead", { body: PLAINTEXT }, owner);
+  const eventsBefore = await storedEvents(stack.db, {});
 
-async function rawBodyOf(id: string): Promise<unknown> {
-  const events = (await selectMany(stack.db, eventsTable, {
-    aggregateId: id,
-    type: `${ENTITY}.created`,
-  })) as Array<{ payload: Record<string, unknown> }>;
-  expect(events).toHaveLength(1);
-  const decrypted = await decryptPiiFieldValues(
-    { body: events[0]?.payload["body"] },
-    ["body"],
-    kms,
-    { requestId: "test" },
-  );
-  return decrypted["body"];
-}
+  expect(await outcomeOf(await attempt(id))).toBe(outcome);
 
-async function rowCount(id: string): Promise<number> {
-  const tenantDb = createTenantDb({
-    db: stack.db,
-    tenantId: TENANT,
-    mode: "system",
-    reason: "test inspects the probe table after delete",
-  });
-  return (await selectMany(tenantDb, probeTable, { id })).length;
-}
-
-describe("crypto-shredding :: subjectForgetAfterDeleteHook", () => {
-  test("a successful delete removes the row and erases the key", async () => {
-    const id = await createProbe();
-    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
-
-    await stack.http.writeOk(DELETE, { id }, owner);
-
-    expect(await rowCount(id)).toBe(0);
-    await drainEventConsumers(stack, [SUBJECT_KEY_ERASER_CONSUMER_NAME]);
-    expect(await rawBodyOf(id)).toBe(PII_ERASED_SENTINEL);
-  });
-
-  test("a rejecting preDelete hook keeps the row and its key: the PII stays readable", async () => {
-    const id = await createProbe();
-    rejectDelete = true;
-
-    const response = await stack.http.write(DELETE, { id }, owner);
-
-    expect(response.status).toBe(409);
-    expect(await rowCount(id)).toBe(1);
-    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
-  });
-
-  test("a refused forget surfaces as its own error, not as an anonymous internal error", async () => {
-    const id = await createProbe();
-    trailingSubjectIds = ["not-a-uuid"];
-
-    const error = await stack.http.writeErr(DELETE, { id }, owner);
-
-    expect(error.httpStatus).toBe(400);
-    expect(error.code).toBe("validation_error");
-    expect(await rowCount(id)).toBe(1);
-    await drainEventConsumers(stack, [SUBJECT_KEY_ERASER_CONSUMER_NAME]);
-    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
-    const audit = await selectMany(stack.db, eventsTable, { type: SUBJECT_FORGOTTEN_EVENT_NAME });
-    expect(audit).toHaveLength(0);
-  });
-
-  test("a delete of another tenant's row is refused and never reaches the key erase", async () => {
-    const id = await createProbe();
-
-    const response = await stack.http.write(DELETE, { id }, foreignOwner);
-
-    expect(response.status).not.toBe(200);
-    expect(await rowCount(id)).toBe(1);
-    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
-  });
-
-  test("a delete with a token session answers 403 and leaves the row, its key and the events untouched", async () => {
-    const id = await createProbe();
-    const eventsBefore = (await selectMany(stack.db, eventsTable, {})).length;
-
-    const response = await deleteWithToken(PAT_TOKEN, id);
-
-    expect(response.status).toBe(403);
-    expect(await rowCount(id)).toBe(1);
-    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
-    expect(await selectMany(stack.db, eventsTable, {})).toHaveLength(eventsBefore);
-  });
-
-  test("a token of another tenant cannot delete the row, so no forget runs", async () => {
-    const id = await createProbe();
-
-    const response = await deleteWithToken(PAT_FOREIGN_TOKEN, id);
-
-    expect(response.status).not.toBe(200);
-    expect(await rowCount(id)).toBe(1);
-    expect(await rawBodyOf(id)).toBe(PLAINTEXT);
-  });
+  expect(await suite.rowCount("lead", id)).toBe(1);
+  expect(await storedEvents(stack.db, {})).toEqual(eventsBefore);
+  await suite.eraseKeys();
+  expect(await bodyOf(id)).toBe(PLAINTEXT);
 });
