@@ -1,4 +1,4 @@
-import { isUndefinedTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { isUndefinedTable, selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   definePagedQueryHandler,
@@ -96,6 +96,122 @@ function matchesStatusFilter(
   return allowed.includes(row.status);
 }
 
+function matchesSearch(row: TeamRow, search: string): boolean {
+  if (search === "") return true;
+  return (
+    (row.email?.toLowerCase().includes(search) ?? false) ||
+    (row.displayName?.toLowerCase().includes(search) ?? false)
+  );
+}
+
+function sortFieldOf(requested: string | undefined): SortField {
+  return requested !== undefined && isSortField(requested) ? requested : "createdAt";
+}
+
+async function readLastSeenByUserId(
+  db: TenantDb,
+  tenantId: string,
+  userIds: readonly string[],
+): Promise<Map<string, Temporal.Instant>> {
+  const lastSeenByUserId = new Map<string, Temporal.Instant>();
+  if (userIds.length === 0) return lastSeenByUserId;
+  try {
+    const sessions = await selectMany<{ userId: unknown; lastSeenAt: unknown }>(
+      db,
+      userSessionTable,
+      { tenantId, userId: userIds, lastSeenAt: { ne: null } },
+      {
+        fields: ["userId", "lastSeenAt"],
+        distinctOn: ["userId"],
+        // NULL sorts first on DESC in Postgres, hence the ne: null filter above.
+        orderBy: [{ col: "userId" }, { col: "lastSeenAt", direction: "desc" }],
+      },
+    );
+    for (const session of sessions) {
+      const value = session["lastSeenAt"];
+      if (value instanceof Temporal.Instant) {
+        lastSeenByUserId.set(String(session["userId"]), value);
+      }
+    }
+  } catch (err) {
+    // ponytail: lean sample apps (admin-console) mount auth without
+    // sessions — store_user_sessions never gets pushed. Integration tests
+    // may seed the table without mounting the feature; prod mounts both.
+    if (!isUndefinedTable(err)) throw err;
+  }
+  return lastSeenByUserId;
+}
+
+async function readMemberRows(
+  db: TenantDb,
+  tenantId: string,
+  onlyUserIds: readonly string[] | undefined,
+): Promise<{ memberRows: TeamRow[]; users: readonly MemberUserRow[] }> {
+  const membershipRows =
+    onlyUserIds?.length === 0
+      ? []
+      : await selectMany(db, tenantMembershipsTable, {
+          tenantId,
+          ...(onlyUserIds !== undefined && { userId: onlyUserIds }),
+        });
+  const userIds = [...new Set(membershipRows.map((row) => String(row["userId"])))];
+  const users =
+    userIds.length > 0 ? await selectMany<MemberUserRow>(db, userTable, { id: userIds }) : [];
+  const lastSeenByUserId = await readLastSeenByUserId(db, tenantId, userIds);
+  const userStatusById = new Map(
+    users.map((user) => [String(user.id), typeof user.status === "string" ? user.status : null]),
+  );
+
+  const memberRows: TeamRow[] = membershipRows.map((row) => {
+    const userId = String(row["userId"]);
+    const createdAt = row["insertedAt"];
+    return {
+      id: String(row["id"]),
+      userId,
+      email: null,
+      displayName: null,
+      roles: parseRoles(row["roles"]),
+      status: "active",
+      userStatus: userStatusById.get(userId) ?? null,
+      createdAt: createdAt instanceof Temporal.Instant ? createdAt : Temporal.Now.instant(),
+      lastSeenAt: lastSeenByUserId.get(userId) ?? null,
+      expiresAt: null,
+    };
+  });
+  return { memberRows, users };
+}
+
+// Pending only — accepted/cancelled/expired invitations don't belong on
+// this screen (accepted ones already surfaced as a membership row above;
+// the rest is history for a separate audit feature). SQL-side filter,
+// same rationale as invitations.query.ts.
+function readPendingInvitations(
+  db: TenantDb,
+  tenantId: string,
+): Promise<readonly Record<string, unknown>[]> {
+  return selectMany<Record<string, unknown>>(db, tenantInvitationsTable, {
+    tenantId,
+    status: INVITATION_STATUS.pending,
+  });
+}
+
+function invitationRowOf(row: Record<string, unknown>): TeamRow {
+  const createdAt = row["insertedAt"];
+  const expiresAt = row["expiresAt"];
+  return {
+    id: String(row["id"]),
+    userId: null,
+    email: null,
+    displayName: null,
+    roles: typeof row["role"] === "string" ? [row["role"]] : [],
+    status: "pending",
+    userStatus: null,
+    createdAt: createdAt instanceof Temporal.Instant ? createdAt : Temporal.Now.instant(),
+    lastSeenAt: null,
+    expiresAt: expiresAt instanceof Temporal.Instant ? expiresAt : null,
+  };
+}
+
 export const teamListQuery = definePagedQueryHandler({
   name: "team:list",
   schema: z.object({
@@ -133,95 +249,13 @@ export const teamListQuery = definePagedQueryHandler({
     const db = systemDb.assertTenantMatch(query.user.tenantId);
     const tenantId = query.user.tenantId;
 
-    const onlyUserIds = requestedUserIds(query.payload.filters ?? []);
-    const membershipRows =
-      onlyUserIds?.length === 0
-        ? []
-        : await selectMany(db, tenantMembershipsTable, {
-            tenantId,
-            ...(onlyUserIds !== undefined && { userId: onlyUserIds }),
-          });
-    const userIds = [...new Set(membershipRows.map((row) => String(row["userId"])))];
-    const users =
-      userIds.length > 0 ? await selectMany<MemberUserRow>(db, userTable, { id: userIds }) : [];
-
-    const lastSeenByUserId = new Map<string, Temporal.Instant>();
-    if (userIds.length > 0) {
-      try {
-        const sessions = await selectMany<{ userId: unknown; lastSeenAt: unknown }>(
-          db,
-          userSessionTable,
-          { tenantId, userId: userIds, lastSeenAt: { ne: null } },
-          {
-            fields: ["userId", "lastSeenAt"],
-            distinctOn: ["userId"],
-            // NULL sorts first on DESC in Postgres, hence the ne: null filter above.
-            orderBy: [{ col: "userId" }, { col: "lastSeenAt", direction: "desc" }],
-          },
-        );
-        for (const session of sessions) {
-          const value = session["lastSeenAt"];
-          if (value instanceof Temporal.Instant) {
-            lastSeenByUserId.set(String(session["userId"]), value);
-          }
-        }
-      } catch (err) {
-        // ponytail: lean sample apps (admin-console) mount auth without
-        // sessions — store_user_sessions never gets pushed. Integration tests
-        // may seed the table without mounting the feature; prod mounts both.
-        if (!isUndefinedTable(err)) throw err;
-      }
-    }
-
-    const userStatusById = new Map(
-      users.map((user) => [String(user.id), typeof user.status === "string" ? user.status : null]),
-    );
-
-    const memberRows: TeamRow[] = membershipRows.map((row) => {
-      const userId = String(row["userId"]);
-      const createdAt = row["insertedAt"];
-      return {
-        id: String(row["id"]),
-        userId,
-        email: null,
-        displayName: null,
-        roles: parseRoles(row["roles"]),
-        status: "active",
-        userStatus: userStatusById.get(userId) ?? null,
-        createdAt: createdAt instanceof Temporal.Instant ? createdAt : Temporal.Now.instant(),
-        lastSeenAt: lastSeenByUserId.get(userId) ?? null,
-        expiresAt: null,
-      };
-    });
-
-    // Pending only — accepted/cancelled/expired invitations don't belong on
-    // this screen (accepted ones already surfaced as a membership row above;
-    // the rest is history for a separate audit feature). SQL-side filter,
-    // same rationale as invitations.query.ts.
+    const filters = query.payload.filters ?? [];
+    const onlyUserIds = requestedUserIds(filters);
+    const { memberRows, users } = await readMemberRows(db, tenantId, onlyUserIds);
     // Invitations have no userId, so a userId filter can never match one.
     const pendingInvitations =
-      onlyUserIds !== undefined
-        ? []
-        : await selectMany<Record<string, unknown>>(db, tenantInvitationsTable, {
-            tenantId,
-            status: INVITATION_STATUS.pending,
-          });
-    const invitationRows: TeamRow[] = pendingInvitations.map((row) => {
-      const createdAt = row["insertedAt"];
-      const expiresAt = row["expiresAt"];
-      return {
-        id: String(row["id"]),
-        userId: null,
-        email: null,
-        displayName: null,
-        roles: typeof row["role"] === "string" ? [row["role"]] : [],
-        status: "pending",
-        userStatus: null,
-        createdAt: createdAt instanceof Temporal.Instant ? createdAt : Temporal.Now.instant(),
-        lastSeenAt: null,
-        expiresAt: expiresAt instanceof Temporal.Instant ? expiresAt : null,
-      };
-    });
+      onlyUserIds !== undefined ? [] : await readPendingInvitations(db, tenantId);
+    const invitationRows = pendingInvitations.map(invitationRowOf);
 
     const userById = new Map(users.map((user) => [String(user.id), user]));
     const invitationEmailById = new Map(
@@ -269,21 +303,13 @@ export const teamListQuery = definePagedQueryHandler({
     // name, apply }) — see custom-fields/wire-for-entity.ts,
     // feature-toggles/feature.ts.
     const search = query.payload.search?.trim().toLowerCase() ?? "";
-    const requestedSort = query.payload.sort;
-    const sortField: SortField =
-      requestedSort !== undefined && isSortField(requestedSort) ? requestedSort : "createdAt";
+    const sortField = sortFieldOf(query.payload.sort);
     const needsAllNames = search !== "" || sortField === "email" || sortField === "displayName";
     const allRows = [...memberRows, ...invitationRows].filter((row) =>
-      matchesStatusFilter(row, query.payload.filters ?? []),
+      matchesStatusFilter(row, filters),
     );
     const candidates = needsAllNames ? await withDecryptedPii(allRows) : allRows;
-    const filtered = candidates.filter((row) => {
-      if (search === "") return true;
-      return (
-        (row.email?.toLowerCase().includes(search) ?? false) ||
-        (row.displayName?.toLowerCase().includes(search) ?? false)
-      );
-    });
+    const filtered = candidates.filter((row) => matchesSearch(row, search));
 
     const sortDirection = query.payload.sortDirection ?? "desc";
     const sorted = [...filtered].sort((a, b) => compareTeamRows(a, b, sortField, sortDirection));
