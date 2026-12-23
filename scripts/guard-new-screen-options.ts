@@ -3,7 +3,7 @@
  * Guard: a new optional screen option needs a stated reason. An option is new when its type did not have
  * it at the merge base and its name is declared more often than before, so moving one into a shared type
  * is free and copying one into a second type is not. A changeset added or changed on the branch then has
- * to say `Existing options: <why none of them is enough>`.
+ * to say `Existing options: <why it replaces nothing and none of them is enough>`.
  *
  * Usage:
  *   bun scripts/guard-new-screen-options.ts
@@ -98,8 +98,9 @@ if (import.meta.main) {
   console.error(`  ✗ guard-new-screen-options (${findings.length} new screen option(s) without a reason)`);
   for (const finding of findings) console.error(`    ${finding}`);
   console.error(
-    "    Use an existing option, or add to a changeset of this branch the line\n" +
-      "    Existing options: <why none of the existing ones is enough>",
+    "    A new design replaces the old version for every app instead of becoming an option next to it.\n" +
+      "    If both versions are right depending on the content, add to a changeset of this branch the line\n" +
+      "    Existing options: <why it replaces nothing and no existing option is enough>",
   );
   process.exit(1);
 }
