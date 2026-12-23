@@ -40,13 +40,25 @@ describe("guard-new-screen-options", () => {
 
   it("names a new option without a reason", () => {
     branchWith(ADDED);
-    expect(findUnexplainedScreenOptions(repo)).toEqual(["List.confirmText"]);
+    expect(findUnexplainedScreenOptions(repo, "origin/main")).toEqual(["List.confirmText"]);
   });
 
   it("accepts a new option that a changeset of the branch explains", () => {
     branchWith(ADDED);
     write(".changeset/x.md", "---\n---\n\nExisting options: confirmLabel is one line only\n");
-    expect(findUnexplainedScreenOptions(repo)).toEqual([]);
+    expect(findUnexplainedScreenOptions(repo, "origin/main")).toEqual([]);
+  });
+
+  it("names an option copied into a second type", () => {
+    branchWith(`${BASE}export type Detail = { readonly confirmLabel?: string };\n`);
+    expect(findUnexplainedScreenOptions(repo, "origin/main")).toEqual(["Detail.confirmLabel"]);
+  });
+
+  it("compares with the given base, so an option released on it is not new", () => {
+    branchWith(ADDED);
+    git("commit", "-qam", "released");
+    git("update-ref", "refs/remotes/origin/release/0.1", "HEAD");
+    expect(findUnexplainedScreenOptions(repo, "origin/release/0.1")).toEqual([]);
   });
 
   it.each([
@@ -54,6 +66,6 @@ describe("guard-new-screen-options", () => {
     "type Confirm<T> = { readonly confirmLabel?: T };\nexport type List = Confirm<string> & { readonly id: string };\n",
   ])("ignores an option moved into a shared type", (screen) => {
     branchWith(screen);
-    expect(findUnexplainedScreenOptions(repo)).toEqual([]);
+    expect(findUnexplainedScreenOptions(repo, "origin/main")).toEqual([]);
   });
 });
