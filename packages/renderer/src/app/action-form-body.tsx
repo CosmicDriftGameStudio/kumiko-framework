@@ -42,6 +42,7 @@ import {
   ActionFormSuccessBanner,
   fieldDescriptionResolver,
 } from "./action-form-support.tsx";
+import { resolveRowText } from "./action-parts.ts";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { hiddenRequiredFieldsFilled, isRequiredField } from "./layout-fields.ts";
 import { useHandoffForScreen, useNav } from "./nav.tsx";
@@ -52,7 +53,6 @@ import { qualifyScreenId } from "./qualify-screen-id.ts";
 import { QueryLoadingBanner } from "./query-state-banners.tsx";
 import { redirectScreenTarget } from "./redirect-navigation.ts";
 import { navigateToReturnOr, useReturnTarget } from "./return-to.tsx";
-import { resolveRowText } from "./row-actions.ts";
 import { screenAccessAllows } from "./screen-access.ts";
 import {
   RecordNotFoundState,
