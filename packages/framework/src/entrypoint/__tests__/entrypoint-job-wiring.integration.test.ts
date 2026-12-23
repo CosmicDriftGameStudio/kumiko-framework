@@ -5,7 +5,7 @@
 // silently drop on every write. The entrypoint factory built the jobRunner
 // but never wired it in — this closes that via mergeDispatcherOptions.
 //
-// `job-event-trigger.integration.ts` only covers the path when the CALLER
+// `job-event-triggers.integration.test.ts` only covers the path when the CALLER
 // hand-wires `dispatcherOptions: { jobRunner }`. This test pins the
 // auto-wiring path that a real app boot uses (`createAllInOneEntrypoint`) —
 // so a future refactor that drops the merge fails here instead of silently
@@ -214,8 +214,7 @@ describe("createAllInOneEntrypoint — kumiko_job_queue_depth sees the SAME mete
       // poller wrote into the identical meter.
       expect(entry.observability.meter).toBe(meter);
       // BullMQ's fresh Worker connections are still settling right after start() returns;
-      // stopping immediately throws an unrelated "Connection is closed" from ioredis (same
-      // artifact documented in job-queue-depth.integration.test.ts).
+      // stopping immediately throws an unrelated "Connection is closed" from ioredis.
       await sleep(50);
     });
   });
