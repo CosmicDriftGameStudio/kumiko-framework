@@ -38,7 +38,7 @@ const parser = new Project({
   skipLoadingLibFiles: true,
 });
 const TEST_FILE_RE = /\.test\.tsx?$/;
-const OPT_OUT_RE = /^\s*\/\/ kumiko-lint-ignore-file test-length \S/m;
+const OPT_OUT_RE = /^[ \t]*\/\/ kumiko-lint-ignore-file test-length \S/m;
 
 function kindOf(path: string): TestKind {
   if (path.includes(".integration.")) return "integration";
