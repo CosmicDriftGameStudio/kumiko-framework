@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeEach } from "bun:test";
 import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import {
   configurePiiSubjectKms,
+  decryptPiiFieldValues,
   InMemoryKmsAdapter,
   type LocalKeyKmsAdapter,
 } from "@cosmicdrift/kumiko-framework/crypto";
@@ -26,9 +27,11 @@ import {
   createManualClock,
   createMutableMasterKeyProvider,
   createTestMasterKeyProvider,
+  outcomeOf,
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   setupTestStackForSuite,
+  storedEvents,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TestStackOptions } from "@cosmicdrift/kumiko-testing/stack";
@@ -40,11 +43,15 @@ import {
   seedInboundMessage,
 } from "../../inbound-provider-inmemory/index.ts";
 import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
+import { seedTenantMembership } from "../../tenant/seeding.ts";
+import { inboundMessageAggregateId } from "../aggregate-id.ts";
+import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
 import {
   createInboundMailConnectRoutes,
   createInboundMailFoundationFeature,
   createInboundMailSupervisor,
   INBOUND_MAIL_PROVIDER_EXTENSION,
+  INBOUND_MESSAGE_RECEIVED_EVENT_QN,
   type InboundMailConnectRoutesOptions,
   InboundMailFoundationHandlers,
   InboundMailFoundationQueries,
@@ -52,6 +59,7 @@ import {
   type InboundMailRoleOptions,
   type InboundMailSupervisor,
   type InboundMailSupervisorDeps,
+  type InboundMessageContent,
   type InboundOAuthFlow,
   inboundCredentialSecretKey,
   inboundMessagesProjectionTable,
@@ -62,7 +70,10 @@ import {
   type RawInboundMessage,
   syncCursorTable,
 } from "../index.ts";
+import { ingestPayloadOf } from "../ingest-payload.ts";
+import { normalizeRawInboundMessage } from "../normalize-inbound-message.ts";
 import type { DispatchWrite } from "../supervisor-ingest.ts";
+import type { MailAccountRecord } from "../types.ts";
 
 export const OAUTH_PROVIDER_KEY = "oauth-test";
 export const CALLBACK_URL = "http://localhost/inbound-mail/oauth/callback";
@@ -93,9 +104,8 @@ export const accountPayload = (overrides: AccountOverrides = {}) => ({
   ...overrides,
 });
 
-export const rawMsg = (
-  overrides: Partial<RawInboundMessage> & { providerMessageId: string },
-): RawInboundMessage => ({
+type MailOverrides = Partial<RawInboundMessage> & { readonly providerMessageId: string };
+export const rawMsg = (overrides: MailOverrides): RawInboundMessage => ({
   messageIdHeader: `${overrides.providerMessageId}@example.com`,
   providerThreadId: null,
   references: [],
@@ -112,6 +122,12 @@ export const rawMsg = (
 
 export const mimeOf = (text: string) =>
   new TextEncoder().encode(`From: a@example.com\r\n\r\n${text}`);
+
+export const pdf = (fileName = "invoice.pdf") => ({
+  fileName,
+  mimeType: "application/pdf",
+  data: new TextEncoder().encode("%PDF-1.4 test attachment"),
+});
 
 /** The clock that buckets ingest failures: the supervisor counts one per mail and poll interval. */
 export function intervalClock() {
@@ -250,6 +266,12 @@ export type ListedAccount = {
   readonly ownerUserId: string | null;
   readonly reactivateVia: string | null;
   readonly quarantinedCount: number;
+  readonly hasOpenQuarantine: boolean;
+};
+
+export type ListedMessages = {
+  readonly rows: readonly Record<string, unknown>[];
+  readonly nextCursor: string | null;
 };
 
 export type SupervisorOverrides = Partial<InboundMailSupervisorDeps> & {
@@ -354,6 +376,40 @@ export function mailStackForSuite(
     return row;
   };
 
+  const seed = async (
+    accountId: string,
+    providerMessageId: string,
+    extra?: Partial<RawInboundMessage>,
+  ) => seedInboundMessage(accountId, rawMsg({ providerMessageId, ...extra }));
+
+  /** A supervisor that polls only when the test says so; it is stopped after the test. */
+  const supervisor = ({ wrapWrite, ...overrides }: SupervisorOverrides = {}) => {
+    const created = createInboundMailSupervisor({
+      providerCtx: {
+        registry: stack.registry,
+        ...(!withoutSecrets && { secrets: secrets() }),
+      },
+      db: stack.unscopedDb,
+      dispatchWrite: wrapWrite ? wrapWrite(dispatchWrite) : dispatchWrite,
+      pollIntervalMs: POLL_INTERVAL_MS,
+      watchBackoffInitialMs: 50,
+      watchBackoffMaxMs: 200,
+      lock: createDistributedLock(stack.redis.redis, "test-watch-lease:"),
+      ...overrides,
+    });
+    supervisors.push(created);
+    return created;
+  };
+
+  /** What the supervisor sends to ingest-message; a mail without text or original is a snippet. */
+  const ingestPayload = async (accountId: string, mail: MailOverrides, bodyRef = "") => {
+    const table = mailAccountsProjectionTable;
+    const [account] = await selectMany<MailAccountRecord>(stack.db, table, { id: accountId });
+    if (!account) throw new Error(`no mail account ${accountId}`);
+    const message = normalizeRawInboundMessage(rawMsg(mail));
+    return ingestPayloadOf(account, message, { providerCursor: "test", bodyRef });
+  };
+
   const getConnect = async (query: Record<string, string>, user?: SessionUser) =>
     stack.app.request(`${CONNECT_PATH}?${new URLSearchParams(query)}`, {
       headers: user ? { Authorization: `Bearer ${await stack.jwt.sign(user)}` } : {},
@@ -400,29 +456,69 @@ export function mailStackForSuite(
       if (!written.isSuccess) throw new Error(`update-account: ${JSON.stringify(written.error)}`);
     },
 
-    seed: async (
-      accountId: string,
-      providerMessageId: string,
-      extra?: Partial<RawInboundMessage>,
-    ) => seedInboundMessage(accountId, rawMsg({ providerMessageId, ...extra })),
+    seed,
+    supervisor,
+    ingestPayload,
 
-    /** A supervisor that polls only when the test says so; it is stopped after the test. */
-    supervisor: ({ wrapWrite, ...overrides }: SupervisorOverrides = {}) => {
-      const supervisor = createInboundMailSupervisor({
-        providerCtx: {
-          registry: stack.registry,
-          ...(!withoutSecrets && { secrets: secrets() }),
-        },
-        db: stack.unscopedDb,
-        dispatchWrite: wrapWrite ? wrapWrite(dispatchWrite) : dispatchWrite,
-        pollIntervalMs: POLL_INTERVAL_MS,
-        watchBackoffInitialMs: 50,
-        watchBackoffMaxMs: 200,
-        lock: createDistributedLock(stack.redis.redis, "test-watch-lease:"),
-        ...overrides,
+    /** A personal mailbox: `owner` is the plain user, `connector` the same person as an admin. */
+    connectPersonal: async (connector: SessionUser = mailAdmin()) => {
+      const { id: userId, tenantId } = connector;
+      const owner: SessionUser = { ...connector, roles: ["User"] };
+      await seedTenantMembership(stack.db, { userId, tenantId, roles: [...owner.roles] });
+      const accountId = await connect(connector, { scope: "user", address: "mine@tenant.example" });
+      return { connector, owner, accountId };
+    },
+
+    /** Puts the mails on the server and polls once. */
+    importMails: async (accountId: string, ...mails: readonly MailOverrides[]) => {
+      for (const { providerMessageId, ...extra } of mails) {
+        await seed(accountId, providerMessageId, extra);
+      }
+      await supervisor().pollOnce();
+    },
+
+    /** Writes the mail without a server or a poll. */
+    ingest: async (accountId: string, mail: MailOverrides, bodyRef?: string) => {
+      const payload = await ingestPayload(accountId, mail, bodyRef);
+      const tenantId = String((await accountRow(accountId))["tenantId"]);
+      const { ingestMessage } = InboundMailFoundationHandlers;
+      const written = await dispatchWrite({ handlerQn: ingestMessage, payload, tenantId });
+      if (!written.isSuccess) throw new Error(`ingest: ${JSON.stringify(written.error)}`);
+      return written.data;
+    },
+
+    /** "200", or the status with the refusal, see `outcomeOf`. */
+    outcome: async (user: SessionUser, handlerQn: string, payload: Record<string, unknown>) =>
+      outcomeOf(await stack.http.write(handlerQn, payload, user)),
+
+    listMessages: (user: SessionUser, query: Record<string, unknown> = {}) =>
+      stack.http.queryOk<ListedMessages>(InboundMailFoundationQueries.listMessages, query, user),
+
+    contentOf: (user: SessionUser, accountId: string, providerMessageId: string) =>
+      stack.http.queryOk<InboundMessageContent | null>(
+        InboundMailFoundationQueries.messageContent,
+        { messageId: inboundMessageAggregateId(accountId, providerMessageId) },
+        user,
+      ),
+
+    /** Sender and text as the event log still gives them out, whatever became of the row. */
+    loggedMail: async (accountId: string, providerMessageId: string) => {
+      const aggregateId = inboundMessageAggregateId(accountId, providerMessageId);
+      const type = INBOUND_MESSAGE_RECEIVED_EVENT_QN;
+      const [received] = await storedEvents(stack.db, { aggregateId, type });
+      if (!received) throw new Error(`no received event of ${providerMessageId}`);
+      const { from, bodyText } = received.payload;
+      return decryptPiiFieldValues({ from, bodyText }, ["from", "bodyText"], keyStore.kms, {
+        requestId: "test:logged-mail",
       });
-      supervisors.push(supervisor);
-      return supervisor;
+    },
+
+    eraseRecordKey: (accountId: string, providerMessageId: string) => {
+      const id = inboundMessageAggregateId(accountId, providerMessageId);
+      return keyStore.kms.eraseKey(
+        { kind: "record", entity: INBOUND_MESSAGE_AGGREGATE_TYPE, id },
+        { requestId: "test:erase", eraseReason: "test" },
+      );
     },
 
     mailboxOf: async (accountId: string): Promise<MailboxState> => {

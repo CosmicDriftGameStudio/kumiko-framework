@@ -1,574 +1,300 @@
-// Integration test for inbound-mail-foundation. Exercises connect/ingest/
-// list/disconnect through the full Dispatcher + DB (setupTestStack, real
-// HTTP — no fake dispatcher).
-//
-// Scenarios:
-//   - Dedup: 2× identical providerMessageId → 1 Event/Row, duplicate=true
-//   - Raw event row: PII is ciphertext in the event store; plaintext is
-//     available only through decrypt-on-read queries
-//   - Projection rebuild: replaying the event log reproduces the read models
-//   - Scope visibility (ownerUserId): personal mailbox is visible only to
-//     the owner + TenantAdmin
-//   - Crypto shredding: erasing the subject key makes the payload unreadable
+// Mailbox accounts and the mails in their list: connecting, disconnecting and whose mail server the
+// sender check trusts; importing a mail once, encrypted in row and event; and who reads it.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
-import {
-  configuredPiiSubjectKms,
-  configurePiiSubjectKms,
-  decryptPiiFieldValues,
-  InMemoryKmsAdapter,
-  isPiiCiphertext,
-  PII_ERASED_SENTINEL,
-} from "@cosmicdrift/kumiko-framework/crypto";
-import { type DbConnection, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
-import { loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
+import { describe, expect, test } from "bun:test";
+import { isPiiCiphertext, PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-framework/crypto";
+import { createTenantDb, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { colleagueOf, storedEvents } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
-import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
 import { inboundMessageAggregateId } from "../aggregate-id.ts";
-import { InboundMailFoundationHandlers, InboundMailFoundationQueries } from "../constants.ts";
 import { seenMessageTable } from "../entities.ts";
-import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
-import { createInboundMailFoundationFeature } from "../feature.ts";
-import { inboundMessagesProjectionTable, mailAccountsProjectionTable } from "../projection.ts";
+import { loadInboundMessageEnvelope } from "../handlers/message-envelope.ts";
+import { InboundMailFoundationHandlers } from "../index.ts";
+import { accountPayload, type ListedMessages, mailAdmin, mailStackForSuite } from "./mail-stage.ts";
 
-// =============================================================================
-// Setup
-// =============================================================================
+const { connectAccount, updateAccount, setTrustedAuthservId, ingestMessage } =
+  InboundMailFoundationHandlers;
 
-let stack: TestStack;
-let db: DbConnection;
+const mail = mailStackForSuite();
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      ...tenantLifecycleFeatures(),
-      createInboundMailFoundationFeature(),
-      createInboundProviderInMemoryFeature(),
-    ],
-  });
-  db = stack.db;
-  // PII fields are tenantOwned; handlers call configuredPiiSubjectKms()
-  // directly (raw r.projection, without executor wiring), as run{Prod,Dev}App
-  // does at boot.
-  configurePiiSubjectKms(new InMemoryKmsAdapter());
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-  resetPiiSubjectKmsForTests();
-});
-
-function adminFor(tenantNumber: number) {
-  return createTestUser({
-    id: tenantNumber,
-    tenantId: testTenantId(tenantNumber),
-    roles: ["TenantAdmin", "SystemAdmin"],
-  });
+async function connected() {
+  const admin = mailAdmin();
+  return { admin, accountId: await mail.connect(admin) };
 }
 
-function ingestPayload(
-  accountId: string,
-  overrides: Partial<{
-    ownerUserId: string | null;
-    providerMessageId: string;
-    messageIdHeader: string | null;
-    references: string[];
-    from: string;
-    subject: string;
-    receivedAtIso: string;
-  }> = {},
-) {
-  return {
-    accountId,
-    ownerUserId: overrides.ownerUserId ?? null,
-    providerName: "inmemory",
-    providerMessageId: overrides.providerMessageId ?? "uid-1",
-    messageIdHeader: overrides.messageIdHeader ?? "msg-1@example.com",
-    providerThreadId: null,
-    references: overrides.references ?? [],
-    from: overrides.from ?? "sender@example.com",
-    to: ["inbox@tenant.example"],
-    cc: [],
-    subject: overrides.subject ?? "Hello",
-    snippet: "Hello world …",
-    receivedAtIso: overrides.receivedAtIso ?? "2026-07-01T10:00:00Z",
-    bodyRef: "",
-    scope: "inbox",
-    providerCursor: '{"offset":1}',
-  };
-}
+const seenAnchors = (accountId: string) =>
+  selectMany(mail.stack.db, seenMessageTable, { accountId });
 
-async function connectSharedAccount(admin: ReturnType<typeof adminFor>): Promise<string> {
-  const result = (await stack.http.writeOk(
-    InboundMailFoundationHandlers.connectAccount,
-    {
-      provider: "inmemory",
-      authMethod: "password",
-      displayName: "Team-Inbox",
-      address: "inbox@tenant.example",
-      scope: "shared",
-    },
-    admin,
-  )) as { accountId: string };
-  expect(result.accountId).toBeDefined();
-  return result.accountId;
-}
+const envelopeAs = (user: SessionUser, messageId: string) =>
+  loadInboundMessageEnvelope(
+    { db: createTenantDb({ db: mail.stack.db, tenantId: user.tenantId }), user },
+    messageId,
+  );
 
-// =============================================================================
-// Scenarios
-// =============================================================================
+describe("mailbox account", () => {
+  test("the address is encrypted in event and row, the list shows it in plain text", async () => {
+    const { admin, accountId } = await connected();
 
-describe("connect-account + list with decrypt-on-read", () => {
-  test("connect creates Stream + Projection row; address is at-rest Ciphertext, list returns plaintext", async () => {
-    const admin = adminFor(4001);
-    const accountId = await connectSharedAccount(admin);
-
-    // Raw event-log payload: Ciphertext.
-    const events = await loadAggregate(db, accountId, admin.tenantId);
-    expect(events).toHaveLength(1);
-    const payload = events[0]?.payload as { address?: string };
-    expect(payload.address).not.toBe("inbox@tenant.example");
-    expect(isPiiCiphertext(payload.address)).toBe(true);
-
-    // Raw projection row: Ciphertext.
-    const rawRows = await selectMany(db, mailAccountsProjectionTable, { id: accountId });
-    expect(rawRows).toHaveLength(1);
-    expect(isPiiCiphertext(rawRows[0]?.["address"])).toBe(true);
-    expect(rawRows[0]?.["status"]).toBe("active");
-
-    // decrypt-on-read list-query: Klartext.
-    const list = (await stack.http.queryOk(
-      InboundMailFoundationQueries.listAccounts,
-      {},
-      admin,
-    )) as { rows: Array<Record<string, unknown>> };
-    const row = list.rows.find((r) => r["id"] === accountId);
-    expect(row?.["address"]).toBe("inbox@tenant.example");
-  });
-});
-
-describe("scenario 2: ingest-message — Dedup + threadKey", () => {
-  test("the same providerMessageId 2× → exactly 1 row, duplicate=true", async () => {
-    const admin = adminFor(4002);
-    const accountId = await connectSharedAccount(admin);
-
-    const first = (await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(accountId, { providerMessageId: "uid-1", messageIdHeader: "root@example.com" }),
-      admin,
-    )) as Record<string, unknown>;
-    expect(first["duplicate"]).toBe(false);
-    expect(first["inboundMessageAggregateId"]).toBe(inboundMessageAggregateId(accountId, "uid-1"));
-
-    // Replay (IDLE duplicate notification / cursor overlap) → duplicate, no second row.
-    const replay = (await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(accountId, { providerMessageId: "uid-1", messageIdHeader: "root@example.com" }),
-      admin,
-    )) as Record<string, unknown>;
-    expect(replay["duplicate"]).toBe(true);
-
-    const msgRows = await selectMany(db, inboundMessagesProjectionTable, {
-      accountId,
+    const events = await storedEvents(mail.stack.db, { aggregateId: accountId });
+    expect(events.map(({ payload }) => isPiiCiphertext(payload["address"]))).toEqual([true]);
+    const { address, status } = await mail.accountRow(accountId);
+    expect({ encrypted: isPiiCiphertext(address), status }).toEqual({
+      encrypted: true,
+      status: "active",
     });
-    expect(msgRows).toHaveLength(1);
+    const listed = (await mail.listedAccounts(admin)).get(accountId);
+    expect(listed?.address).toBe("inbox@tenant.example");
+  });
 
-    // Reply im selben Thread (References-Root) → same threadKey.
-    const reply = (await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(accountId, {
-        providerMessageId: "uid-2",
-        messageIdHeader: "reply-1@example.com",
-        references: ["root@example.com"],
-        subject: "Re: Hello",
-        receivedAtIso: "2026-07-01T11:00:00Z",
-      }),
-      admin,
-    )) as Record<string, unknown>;
-    expect(reply["duplicate"]).toBe(false);
-    expect(reply["threadKey"]).toBe("mid:root@example.com");
+  test("only the system sets the status, and nothing revives a disconnected account", async () => {
+    const { admin, accountId } = await connected();
+    const degraded = { accountId, status: "degraded" };
+    expect(await mail.outcome(admin, updateAccount, degraded)).toBe(
+      "422 field_requires_system_identity",
+    );
+    const { connectedAt } = await mail.accountRow(accountId);
+    await mail.updateAsSystem(admin, { ...degraded, watchState: "backoff:5000ms", reason: "test" });
+    expect(await mail.accountRow(accountId)).toMatchObject({ status: "degraded", connectedAt });
 
-    // Raw message row contains PII ciphertext; message:list returns plaintext.
-    expect(isPiiCiphertext(msgRows[0]?.["from"])).toBe(true);
-    expect(isPiiCiphertext(msgRows[0]?.["subject"])).toBe(true);
-    const list = (await stack.http.queryOk(
-      InboundMailFoundationQueries.listMessages,
-      { accountId },
-      admin,
-    )) as { rows: Array<Record<string, unknown>> };
-    expect(list.rows).toHaveLength(2);
-    const firstRow = list.rows.find((r) => r["messageIdHeader"] === "root@example.com");
-    expect(firstRow?.["from"]).toBe("sender@example.com");
-    expect(firstRow?.["subject"]).toBe("Hello");
+    expect(await mail.disconnect(admin, accountId)).toMatchObject({ alreadyDisconnected: false });
+    expect(await mail.accountRow(accountId)).toMatchObject({ status: "disconnected", connectedAt });
+    expect(await mail.disconnect(admin, accountId)).toMatchObject({ alreadyDisconnected: true });
+
+    // A supervisor that still works on the old state must not bring the account back.
+    const late = mail.updateAsSystem(admin, { accountId, status: "active", reason: "test" });
+    await expect(late).rejects.toThrow(/account_disconnected/);
+    expect((await mail.accountRow(accountId))["status"]).toBe("disconnected");
   });
 });
 
-describe("ingest-message — concurrent ingests of the same message", () => {
-  test("two simultaneous ingests of one providerMessageId store one message and one anchor, both succeed", async () => {
-    const admin = adminFor(4031);
-    const accountId = await connectSharedAccount(admin);
-    const providerMessageId = "same-uid-race";
+// The trusted authserv-id decides whose Authentication-Results header the sender check believes.
+describe("trusted authserv-id", () => {
+  const forged = { trustedAuthservId: "mx.attacker.example" };
+  const own = { trustedAuthservId: "mx.tenant.example" };
+  const trustedIdOf = async (accountId: string) =>
+    (await mail.accountRow(accountId))["trustedAuthservId"];
 
-    const responses = await Promise.all(
-      [0, 1].map(() =>
-        stack.http.write(
-          InboundMailFoundationHandlers.ingestMessage,
-          ingestPayload(accountId, { providerMessageId, messageIdHeader: "same@example.com" }),
-          admin,
-        ),
-      ),
-    );
+  test("connect-account and update-account refuse the field", async () => {
+    const { admin, accountId } = await connected();
+    const connectForged = { ...accountPayload(), ...forged };
+    expect(await mail.outcome(admin, connectAccount, connectForged)).toBe("400 validation_error");
+    const updateForged = { accountId, ...forged };
+    expect(await mail.outcome(admin, updateAccount, updateForged)).toBe("400 validation_error");
+    expect(await trustedIdOf(accountId)).toBeNull();
+  });
 
-    const bodies = await Promise.all(
-      responses.map(async (res) => {
-        expect(res.status).toBe(200);
-        return (await res.json()) as { isSuccess: boolean; data: { duplicate: boolean } };
-      }),
-    );
-    for (const body of bodies) expect(body.isSuccess).toBe(true);
-    expect(bodies.filter((body) => body.data.duplicate)).toHaveLength(1);
+  test("its own handler sets, normalizes, keeps and clears the value", async () => {
+    const { admin, accountId } = await connected();
+    const set = async (trustedAuthservId: string | null) => {
+      const payload = { accountId, trustedAuthservId };
+      const { changed } = await mail.stack.http.writeOk<{ changed: boolean }>(
+        setTrustedAuthservId,
+        payload,
+        admin,
+      );
+      return { changed, stored: await trustedIdOf(accountId) };
+    };
+    const stored = "mx.tenant.example";
+    expect(await set(" MX.Tenant.Example ")).toEqual({ changed: true, stored });
+    expect(await set(stored)).toEqual({ changed: false, stored });
+    expect(await set(null)).toEqual({ changed: true, stored: null });
+  });
 
-    expect(await selectMany(db, inboundMessagesProjectionTable, { accountId })).toHaveLength(1);
-    expect(await selectMany(db, seenMessageTable, { accountId, providerMessageId })).toHaveLength(
-      1,
+  test("a disconnected mailbox is refused", async () => {
+    const { admin, accountId } = await connected();
+    await mail.disconnect(admin, accountId);
+    expect(await mail.outcome(admin, setTrustedAuthservId, { accountId, ...own })).toBe(
+      "422 account_disconnected",
     );
+  });
+
+  test("admins of the tenant change it on a personal mailbox too, its owner may not", async () => {
+    const admin = mailAdmin();
+    const owner = colleagueOf(admin, ["User"]);
+    const personal = { scope: "user", ownerUserIdOverride: owner.id } as const;
+    const accountId = await mail.connect(admin, personal);
+
+    expect(await mail.outcome(owner, setTrustedAuthservId, { accountId, ...forged })).toBe(
+      "403 access_denied",
+    );
+    expect(await trustedIdOf(accountId)).toBeNull();
+    const tenantAdmin = colleagueOf(admin);
+    expect(await mail.outcome(tenantAdmin, setTrustedAuthservId, { accountId, ...own })).toBe(
+      "200",
+    );
+    expect(await trustedIdOf(accountId)).toBe("mx.tenant.example");
+  });
+
+  test("an admin of another tenant cannot change it", async () => {
+    const { accountId } = await connected();
+    expect(await mail.outcome(mailAdmin(), setTrustedAuthservId, { accountId, ...forged })).toBe(
+      "404 mail_account_not_found",
+    );
+    expect(await trustedIdOf(accountId)).toBeNull();
+  });
+});
+
+describe("importing a mail", () => {
+  test("the same mail twice is one encrypted row, a reply joins its thread", async () => {
+    const { admin, accountId } = await connected();
+    const root = { providerMessageId: "root" };
+    expect(await mail.ingest(accountId, root)).toMatchObject({
+      duplicate: false,
+      inboundMessageAggregateId: inboundMessageAggregateId(accountId, "root"),
+    });
+    expect(await mail.ingest(accountId, root)).toMatchObject({ duplicate: true });
+    const rows = await mail.rowsOf(accountId).messages();
+    const encrypted = (value: unknown) => isPiiCiphertext(value);
+    expect(rows.map((row) => [encrypted(row["from"]), encrypted(row["subject"])])).toEqual([
+      [true, true],
+    ]);
+
+    const reply = { providerMessageId: "reply", references: ["root@example.com"] };
+    expect(await mail.ingest(accountId, reply)).toMatchObject({
+      duplicate: false,
+      threadKey: "mid:root@example.com",
+    });
+    const listed = (await mail.listMessages(admin, { accountId })).rows;
+    expect(listed).toHaveLength(2);
+    expect(listed.find((row) => row["messageIdHeader"] === "root@example.com")).toMatchObject({
+      from: "sender@example.com",
+      subject: "Subject root",
+    });
+  });
+
+  test("two simultaneous imports both succeed and store one message and one anchor", async () => {
+    const { admin, accountId } = await connected();
+    const payload = await mail.ingestPayload(accountId, { providerMessageId: "race" });
+    const write = () =>
+      mail.stack.http.writeOk<{ duplicate: boolean }>(ingestMessage, payload, admin);
+
+    const results = await Promise.all([write(), write()]);
+    expect(results.map(({ duplicate }) => duplicate).sort()).toEqual([false, true]);
+    expect(await mail.rowsOf(accountId).messages()).toHaveLength(1);
+    const anchors = await seenAnchors(accountId);
+    expect(anchors.map((row) => row["providerMessageId"])).toEqual(["race"]);
   });
 
   test("the database refuses a second anchor for the same account and message", async () => {
-    const admin = adminFor(4032);
-    const accountId = await connectSharedAccount(admin);
-    const anchor = {
-      tenantId: admin.tenantId,
-      accountId,
-      providerMessageId: "anchor-twice",
-      seenAt: Temporal.Now.instant().toString(),
-    };
-    await insertOne(db, seenMessageTable, anchor);
+    const { admin, accountId } = await connected();
+    const seenAt = Temporal.Now.instant().toString();
+    const { tenantId } = admin;
+    const anchor = { tenantId, accountId, providerMessageId: "anchor-twice", seenAt };
+    await insertOne(mail.stack.db, seenMessageTable, anchor);
+    await expect(insertOne(mail.stack.db, seenMessageTable, anchor)).rejects.toThrow(
+      /duplicate key/,
+    );
+  });
 
-    await expect(insertOne(db, seenMessageTable, anchor)).rejects.toThrow(/duplicate key/);
+  test("a rebuild from the event log gives the same rows", async () => {
+    const { accountId } = await connected();
+    await mail.ingest(accountId, { providerMessageId: "r1" });
+    await mail.ingest(accountId, { providerMessageId: "r2", references: ["r1@example.com"] });
+    const rows = async () =>
+      (await mail.rowsOf(accountId).messages())
+        .map(({ id, threadKey, from, subject }) => [id, threadKey, from, subject].join("|"))
+        .sort();
+    const before = await rows();
+    expect(before).toHaveLength(2);
+
+    const { db, registry } = mail.stack;
+    const projection = "inbound-mail-foundation:projection:inbound-message";
+    const { eventsProcessed } = await rebuildProjection(projection, { db, registry });
+    expect(eventsProcessed).toBeGreaterThanOrEqual(2);
+    expect(await rows()).toEqual(before);
+  });
+
+  test("an erased record key makes only that mail unreadable, its event too", async () => {
+    const { admin, accountId } = await connected();
+    const messageId = inboundMessageAggregateId(accountId, "shred");
+    await mail.ingest(accountId, { providerMessageId: "shred", from: "secret@example.com" });
+    await mail.ingest(accountId, { providerMessageId: "keep", from: "kept@example.com" });
+    const [received] = await storedEvents(mail.stack.db, { aggregateId: messageId });
+    expect(isPiiCiphertext(received?.payload["from"])).toBe(true);
+    expect((await mail.loggedMail(accountId, "shred"))["from"]).toBe("secret@example.com");
+    expect((await envelopeAs(admin, messageId))?.from).toBe("secret@example.com");
+
+    await mail.eraseRecordKey(accountId, "shred");
+    expect((await mail.loggedMail(accountId, "shred"))["from"]).toBe(PII_ERASED_SENTINEL);
+    expect(await envelopeAs(admin, messageId)).toBeNull();
+    expect((await mail.loggedMail(accountId, "keep"))["from"]).toBe("kept@example.com");
   });
 });
 
-describe("Scope visibility (personal mailbox)", () => {
-  test("Only the owner sees messages of a user-scoped account, an admin sees just the account", async () => {
-    const tenantNumber = 4003;
-    const owner = createTestUser({
-      id: 40031,
-      tenantId: testTenantId(tenantNumber),
-      roles: ["TenantAdmin", "SystemAdmin"],
+describe("reading mails", () => {
+  test("a shared mail has a full envelope, an unknown id none", async () => {
+    const { admin, accountId } = await connected();
+    await mail.ingest(accountId, { providerMessageId: "env" });
+    expect(await envelopeAs(admin, inboundMessageAggregateId(accountId, "env"))).toMatchObject({
+      from: "sender@example.com",
+      to: ["inbox@tenant.example"],
+      subject: "Subject env",
+      snippet: "snippet",
+      ownerUserId: null,
     });
-    const otherUser = createTestUser({
-      id: 40032,
-      tenantId: testTenantId(tenantNumber),
-      roles: ["User"],
+    expect(await envelopeAs(admin, crypto.randomUUID())).toBeNull();
+  });
+
+  test("only the owner reads a personal mailbox, an admin sees just the account", async () => {
+    const { owner, accountId } = await mail.connectPersonal();
+    await mail.ingest(accountId, { providerMessageId: "private" });
+    const messageId = inboundMessageAggregateId(accountId, "private");
+    const readBy = async (user: SessionUser) => ({
+      listed: (await mail.listMessages(user, { accountId })).rows.map((row) => row["id"]),
+      owner: (await envelopeAs(user, messageId))?.ownerUserId ?? null,
     });
-    const otherAdmin = createTestUser({
-      id: 40033,
-      tenantId: testTenantId(tenantNumber),
-      roles: ["TenantAdmin"],
-    });
+    const tenantAdmin = colleagueOf(owner);
+    const nothing = { listed: [], owner: null };
+    expect(await readBy(owner)).toEqual({ listed: [messageId], owner: owner.id });
+    expect(await readBy(colleagueOf(owner, ["User"]))).toEqual(nothing);
+    expect(await readBy(tenantAdmin)).toEqual(nothing);
+    // Server-side consumers read as the system user.
+    const asSystem = await envelopeAs(createSystemUser(owner.tenantId), messageId);
+    expect(asSystem?.from).toBe("sender@example.com");
 
-    const connect = (await stack.http.writeOk(
-      InboundMailFoundationHandlers.connectAccount,
-      {
-        provider: "inmemory",
-        authMethod: "password",
-        displayName: "Privat",
-        address: "owner@tenant.example",
-        scope: "user",
-      },
-      owner,
-    )) as { accountId: string };
-
-    await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(connect.accountId, {
-        ownerUserId: owner.id,
-        providerMessageId: "uid-personal-1",
-        messageIdHeader: "personal-1@example.com",
-      }),
-      owner,
-    );
-
-    const forOwner = (await stack.http.queryOk(
-      InboundMailFoundationQueries.listMessages,
-      { accountId: connect.accountId },
-      owner,
-    )) as { rows: unknown[] };
-    expect(forOwner.rows).toHaveLength(1);
-
-    const forOther = (await stack.http.queryOk(
-      InboundMailFoundationQueries.listMessages,
-      { accountId: connect.accountId },
-      otherUser,
-    )) as { rows: unknown[] };
-    expect(forOther.rows).toHaveLength(0);
-
-    const forAdmin = (await stack.http.queryOk(
-      InboundMailFoundationQueries.listMessages,
-      { accountId: connect.accountId },
-      otherAdmin,
-    )) as { rows: unknown[] };
-    expect(forAdmin.rows).toHaveLength(0);
-
-    const adminAccounts = (await stack.http.queryOk(
-      InboundMailFoundationQueries.listAccounts,
-      {},
-      otherAdmin,
-    )) as { rows: Array<Record<string, unknown>> };
-    expect(adminAccounts.rows).toEqual([
+    expect([...(await mail.listedAccounts(tenantAdmin)).values()]).toEqual([
       expect.objectContaining({
-        id: connect.accountId,
-        address: "owner@tenant.example",
+        id: accountId,
+        address: "mine@tenant.example",
         quarantinedCount: 0,
         hasOpenQuarantine: false,
       }),
     ]);
   });
-});
 
-describe("message:list — keyset paging", () => {
-  test("pages newest first, skips other users' personal mail and ends with a null cursor", async () => {
-    const tenantNumber = 4041;
-    const admin = adminFor(tenantNumber);
-    const reader = createTestUser({
-      id: 40412,
-      tenantId: testTenantId(tenantNumber),
-      roles: ["User"],
-    });
-    const sharedId = await connectSharedAccount(admin);
-    const personal = (await stack.http.writeOk(
-      InboundMailFoundationHandlers.connectAccount,
-      {
-        provider: "inmemory",
-        authMethod: "password",
-        displayName: "Privat",
-        address: "paging-owner@tenant.example",
-        scope: "user",
-      },
-      admin,
-    )) as { accountId: string };
+  test("pages newest first without others' personal mail, the last cursor is null", async () => {
+    const { connector: admin, accountId: personalId } = await mail.connectPersonal();
+    const sharedId = await mail.connect(admin);
+    // Two at the same time: the cursor has to tell them apart.
+    for (const [index, time] of ["10:00", "11:00", "11:00", "12:00"].entries()) {
+      const receivedAtIso = `2026-08-01T${time}:00Z`;
+      await mail.ingest(sharedId, { providerMessageId: `shared-${index}`, receivedAtIso });
+    }
+    for (const time of ["10:30", "11:30", "12:30"]) {
+      const receivedAtIso = `2026-08-01T${time}:00Z`;
+      await mail.ingest(personalId, { providerMessageId: `personal-${time}`, receivedAtIso });
+    }
+    const reader = colleagueOf(admin, ["User"]);
 
-    const sharedTimes = [
-      "2026-08-01T10:00:00Z",
-      "2026-08-01T11:00:00Z",
-      "2026-08-01T11:00:00Z",
-      "2026-08-01T12:00:00Z",
-    ];
-    const personalTimes = ["2026-08-01T10:30:00Z", "2026-08-01T11:30:00Z", "2026-08-01T12:30:00Z"];
-    for (const [index, receivedAtIso] of sharedTimes.entries()) {
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.ingestMessage,
-        ingestPayload(sharedId, {
-          providerMessageId: `paging-shared-${index}`,
-          messageIdHeader: `paging-shared-${index}@example.com`,
-          receivedAtIso,
-        }),
-        admin,
-      );
-    }
-    for (const [index, receivedAtIso] of personalTimes.entries()) {
-      await stack.http.writeOk(
-        InboundMailFoundationHandlers.ingestMessage,
-        ingestPayload(personal.accountId, {
-          ownerUserId: admin.id,
-          providerMessageId: `paging-personal-${index}`,
-          messageIdHeader: `paging-personal-${index}@example.com`,
-          receivedAtIso,
-        }),
-        admin,
-      );
-    }
-
-    type MessagePage = { rows: Array<Record<string, unknown>>; nextCursor: string | null };
-    const all = (await stack.http.queryOk(
-      InboundMailFoundationQueries.listMessages,
-      { limit: 200 },
-      reader,
-    )) as MessagePage;
-    expect(all.rows).toHaveLength(4);
-    expect(all.rows.every((row) => row["accountId"] === sharedId)).toBe(true);
-    const receivedAts = all.rows.map((row) => String(row["receivedAt"]));
-    for (let i = 1; i < receivedAts.length; i++) {
-      expect((receivedAts[i - 1] ?? "") >= (receivedAts[i] ?? "")).toBe(true);
-    }
+    const all = await mail.listMessages(reader, { limit: 200 });
+    expect(all.rows.map((row) => row["accountId"])).toEqual(Array(4).fill(sharedId));
+    const times = all.rows.map((row) => String(row["receivedAt"]));
+    expect(times).toEqual(times.toSorted().reverse());
     expect(all.nextCursor).toBeNull();
 
-    const pagedIds: unknown[] = [];
-    let cursor: string | undefined;
-    let lastCursor: string | null = null;
-    for (let page = 0; page < 5; page++) {
-      const result = (await stack.http.queryOk(
-        InboundMailFoundationQueries.listMessages,
-        { limit: 2, ...(cursor !== undefined && { cursor }) },
-        reader,
-      )) as MessagePage;
-      expect(result.rows.length).toBeLessThanOrEqual(2);
-      pagedIds.push(...result.rows.map((row) => row["id"]));
-      lastCursor = result.nextCursor;
-      if (lastCursor === null) break;
-      cursor = lastCursor;
-    }
-    expect(lastCursor).toBeNull();
-    expect(pagedIds).toEqual(all.rows.map((row) => row["id"]));
-    expect(new Set(pagedIds).size).toBe(pagedIds.length);
-  });
-});
-
-describe("scenario 4: Account-Lifecycle", () => {
-  test("update → disconnect → update is rejected, disconnect is idempotent", async () => {
-    const admin = adminFor(4004);
-    const accountId = await connectSharedAccount(admin);
-
-    const asAdmin = await stack.http.writeErr(
-      InboundMailFoundationHandlers.updateAccount,
-      { accountId, status: "degraded" },
-      admin,
-    );
-    expect(JSON.stringify(asAdmin)).toContain("field_requires_system_identity");
-    await stack.dispatcher.write(
-      InboundMailFoundationHandlers.updateAccount,
-      { accountId, status: "degraded", watchState: "backoff:5000ms", reason: "test" },
-      createSystemUser(admin.tenantId as TenantId, [ROLES.SystemAdmin]),
-    );
-    let rows = await selectMany(db, mailAccountsProjectionTable, { id: accountId });
-    expect(rows[0]?.["status"]).toBe("degraded");
-    // connected_at remains the time of the initial connection because the SET
-    // clause omits the column.
-    const connectedAt = String(rows[0]?.["connectedAt"]);
-
-    const disconnect = (await stack.http.writeOk(
-      InboundMailFoundationHandlers.disconnectAccount,
-      { accountId, reason: "test" },
-      admin,
-    )) as Record<string, unknown>;
-    expect(disconnect["alreadyDisconnected"]).toBe(false);
-    rows = await selectMany(db, mailAccountsProjectionTable, { id: accountId });
-    expect(rows[0]?.["status"]).toBe("disconnected");
-    expect(String(rows[0]?.["connectedAt"])).toBe(connectedAt);
-
-    // Idempotent: the second disconnect is a successful no-op.
-    const again = (await stack.http.writeOk(
-      InboundMailFoundationHandlers.disconnectAccount,
-      { accountId, reason: "test" },
-      admin,
-    )) as Record<string, unknown>;
-    expect(again["alreadyDisconnected"]).toBe(true);
-
-    // Updating a disconnected account returns 422; a supervisor race must not
-    // revive a disconnected account.
-    const err = await stack.dispatcher.write(
-      InboundMailFoundationHandlers.updateAccount,
-      { accountId, status: "active", reason: "test" },
-      createSystemUser(admin.tenantId as TenantId, [ROLES.SystemAdmin]),
-    );
-    expect(err.isSuccess).toBe(false);
-    expect(JSON.stringify(err)).toContain("account_disconnected");
-  });
-});
-
-describe("scenario 5: Projection-Rebuild reproduziert die Read-Models (Plan §3.4)", () => {
-  test("rebuild from event log → identical inbound-message-Rows", async () => {
-    const admin = adminFor(4005);
-    const accountId = await connectSharedAccount(admin);
-    await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(accountId, { providerMessageId: "uid-r1", messageIdHeader: "r1@example.com" }),
-      admin,
-    );
-    await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(accountId, {
-        providerMessageId: "uid-r2",
-        messageIdHeader: "r2@example.com",
-        references: ["r1@example.com"],
-        receivedAtIso: "2026-07-02T09:00:00Z",
-      }),
-      admin,
-    );
-
-    const before = await selectMany(db, inboundMessagesProjectionTable, { accountId });
-    expect(before).toHaveLength(2);
-
-    const result = await rebuildProjection("inbound-mail-foundation:projection:inbound-message", {
-      db,
-      registry: stack.registry,
-    });
-    expect(result.eventsProcessed).toBeGreaterThanOrEqual(2);
-
-    const after = await selectMany(db, inboundMessagesProjectionTable, { accountId });
-    expect(after).toHaveLength(2);
-    const key = (rows: readonly Record<string, unknown>[]) =>
-      rows.map((r) => `${r["id"]}|${r["threadKey"]}|${r["from"]}|${r["subject"]}`).sort();
-    expect(key(after)).toEqual(key(before));
-  });
-});
-
-describe("Record-key erase makes one mail's event payload permanently unreadable", () => {
-  test("erasing a mail's record key makes only that mail's event payload unreadable", async () => {
-    const admin = adminFor(4006);
-    const accountId = await connectSharedAccount(admin);
-    await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(accountId, {
-        providerMessageId: "uid-shred",
-        messageIdHeader: "shred@example.com",
-        from: "secret-sender@example.com",
-      }),
-      admin,
-    );
-
-    await stack.http.writeOk(
-      InboundMailFoundationHandlers.ingestMessage,
-      ingestPayload(accountId, {
-        providerMessageId: "uid-keep",
-        messageIdHeader: "keep@example.com",
-        from: "kept-sender@example.com",
-      }),
-      admin,
-    );
-
-    const events = await loadAggregate(
-      db,
-      inboundMessageAggregateId(accountId, "uid-shred"),
-      admin.tenantId,
-    );
-    const keptEvents = await loadAggregate(
-      db,
-      inboundMessageAggregateId(accountId, "uid-keep"),
-      admin.tenantId,
-    );
-    const keptCiphertext = (keptEvents[0]!.payload as { from?: string }).from as string;
-    const ciphertext = (events[0]!.payload as { from?: string }).from as string;
-    expect(isPiiCiphertext(ciphertext)).toBe(true);
-
-    const kms = configuredPiiSubjectKms();
-    if (!kms) throw new Error("expected a configured PII-subject KMS in this test stack");
-    await kms.eraseKey(
-      {
-        kind: "record",
-        entity: INBOUND_MESSAGE_AGGREGATE_TYPE,
-        id: inboundMessageAggregateId(accountId, "uid-shred"),
-      },
-      { requestId: "test:crypto-shred", eraseReason: "test" },
-    );
-
-    const decrypted = await decryptPiiFieldValues({ from: ciphertext }, ["from"], kms, {
-      requestId: "test:crypto-shred-verify",
-    });
-    expect(decrypted["from"]).toBe(PII_ERASED_SENTINEL);
-    expect(decrypted["from"]).not.toBe("secret-sender@example.com");
-
-    const kept = await decryptPiiFieldValues({ from: keptCiphertext }, ["from"], kms, {
-      requestId: "test:crypto-shred-keep",
-    });
-    expect(kept["from"]).toBe("kept-sender@example.com");
+    const pages: ListedMessages[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await mail.listMessages(reader, { limit: 2, ...(cursor && { cursor }) });
+      pages.push(page);
+      cursor = page.nextCursor;
+    } while (cursor !== null && pages.length < 5);
+    expect(cursor).toBeNull();
+    expect(Math.max(...pages.map(({ rows }) => rows.length))).toBe(2);
+    const ids = pages.flatMap(({ rows }) => rows.map((row) => row["id"]));
+    expect(ids).toEqual(all.rows.map((row) => row["id"]));
+    expect(new Set(ids).size).toBe(4);
   });
 });

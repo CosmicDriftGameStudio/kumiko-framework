@@ -17,6 +17,7 @@ import {
   failNextFetchWith,
   fetchCountOf,
   isWatching,
+  watchedTrustedAuthservIdOf,
 } from "../../inbound-provider-inmemory/index.ts";
 import {
   InboundAuthError,
@@ -196,6 +197,20 @@ describe("watch", () => {
     await mail.stack.http.writeOk(disconnectAccount, { accountId, reason: "test" }, admin);
     await supervisor.pollOnce();
     expect(isWatching(accountId)).toBe(false);
+  });
+
+  // A running watch keeps the account it was started with; without a restart, the mails it pushes
+  // would still be checked against the old mail server.
+  test("a changed trusted authserv-id restarts the watch on the next poll", async () => {
+    const { admin, accountId, supervisor } = await watchedMailbox();
+    expect(watchedTrustedAuthservIdOf(accountId)).toBeNull();
+    const { setTrustedAuthservId } = InboundMailFoundationHandlers;
+    const trusted = { accountId, trustedAuthservId: "mx.tenant.example" };
+    await mail.stack.http.writeOk(setTrustedAuthservId, trusted, admin);
+    await supervisor.pollOnce();
+    await waitFor(() => {
+      expect(watchedTrustedAuthservIdOf(accountId)).toBe("mx.tenant.example");
+    });
   });
 
   test("rejected credentials end the watch and stop the mailbox", async () => {

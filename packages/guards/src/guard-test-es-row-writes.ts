@@ -68,7 +68,6 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/bundled-features\/src\/config\/__tests__\/config\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/custom-fields\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/field-access\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/inbound-mail-foundation\/__tests__\/inbound-mail-foundation\.integration\.test\.ts$/,
   /^packages\/framework\/src\/event-store\/__tests__\/backfill-pii\.integration\.test\.ts$/,
   /^packages\/framework\/src\/search\/__tests__\/search-pii-derived-index\.integration\.test\.ts$/,
   // Seed an event-less legacy row that the code under test must adopt or upcast.
