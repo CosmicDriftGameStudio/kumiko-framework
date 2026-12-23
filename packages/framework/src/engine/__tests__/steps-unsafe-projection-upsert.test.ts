@@ -32,46 +32,37 @@ const mockCtx = {
   scope: {},
 } as unknown as PipelineCtx;
 
+const eventRow = { tenantId: "t1", externalId: "e1" };
+const fullKey = ["tenantId", "externalId"];
+const build = (on: string[], row: Parameters<typeof buildUnsafeProjectionUpsertStep>[0]["row"]) =>
+  buildUnsafeProjectionUpsertStep({ table: testTable, on, row });
+const argsOf = <T>(step: { args: unknown }) => step.args as T;
+const run = (on: string[], row: object, target: object = testTable) =>
+  getStep("unsafeProjectionUpsert")!.run({ table: target, on, row }, mockCtx);
+
 describe("buildUnsafeProjectionUpsertStep", () => {
   it("returns a StepInstance with kind unsafeProjectionUpsert", () => {
-    const step = buildUnsafeProjectionUpsertStep({
-      table: testTable,
-      on: ["externalId"],
-      row: { tenantId: "t1", externalId: "e1", label: "hello" },
-    });
+    const step = build(["externalId"], { ...eventRow, label: "hello" });
     expect(step.kind).toBe("unsafeProjectionUpsert");
-    expect(step.args).toMatchObject({
-      table: testTable,
-      on: ["externalId"],
-    });
+    expect(step.args).toMatchObject({ table: testTable, on: ["externalId"] });
   });
 
   it("accepts a static row resolver", () => {
-    const step = buildUnsafeProjectionUpsertStep({
-      table: testTable,
-      on: ["externalId"],
-      row: { tenantId: "t1", externalId: "e1" },
-    });
-    expect((step.args as { row: unknown }).row).toEqual({ tenantId: "t1", externalId: "e1" });
+    const step = build(["externalId"], eventRow);
+    expect(argsOf<{ row: unknown }>(step).row).toEqual(eventRow);
   });
 
   it("accepts a function row resolver", () => {
-    const resolver = mock(() => ({ tenantId: "t1", externalId: "e1" }));
-    const step = buildUnsafeProjectionUpsertStep({
-      table: testTable,
-      on: ["externalId"],
-      row: resolver,
-    });
-    expect(typeof (step.args as { row: unknown }).row).toBe("function");
+    const step = build(
+      ["externalId"],
+      mock(() => eventRow),
+    );
+    expect(typeof argsOf<{ row: unknown }>(step).row).toBe("function");
   });
 
   it("accepts multiple conflict key columns", () => {
-    const step = buildUnsafeProjectionUpsertStep({
-      table: testTable,
-      on: ["tenantId", "externalId"],
-      row: { tenantId: "t1", externalId: "e1" },
-    });
-    expect((step.args as { on: string[] }).on).toEqual(["tenantId", "externalId"]);
+    const step = build(fullKey, eventRow);
+    expect(argsOf<{ on: string[] }>(step).on).toEqual(["tenantId", "externalId"]);
   });
 });
 
@@ -81,7 +72,6 @@ describe("unsafeProjectionUpsert run", () => {
   });
 
   it("rejects an r.entity table and an event-store table at run time", async () => {
-    const stepDef = getStep("unsafeProjectionUpsert");
     const entityTable = buildEntityTable(
       createEntity({
         name: "upsertStepProbe",
@@ -90,34 +80,20 @@ describe("unsafeProjectionUpsert run", () => {
     );
 
     for (const target of [entityTable, snapshotsTable]) {
-      await expect(
-        stepDef!.run({ table: target, on: ["id"], row: { id: "x" } }, mockCtx),
-      ).rejects.toBeInstanceOf(AccessDeniedError);
+      await expect(run(["id"], { id: "x" }, target)).rejects.toBeInstanceOf(AccessDeniedError);
     }
     expect(unsafeMock).not.toHaveBeenCalled();
   });
 
   it("throws when a conflict-key column does not exist on the table", async () => {
-    const stepDef = getStep("unsafeProjectionUpsert");
-    expect(stepDef).toBeDefined();
-
-    await expect(
-      stepDef!.run(
-        {
-          table: testTable,
-          on: ["nonExistentColumn"],
-          row: { tenantId: "t1" },
-        },
-        mockCtx,
-      ),
-    ).rejects.toThrow(/column "nonExistentColumn" not found/);
+    expect(getStep("unsafeProjectionUpsert")).toBeDefined();
+    await expect(run(["nonExistentColumn"], { tenantId: "t1" })).rejects.toThrow(
+      /column "nonExistentColumn" not found/,
+    );
   });
 
   it("builds conflict targets from the `on` keys and excludes them from updateSet", async () => {
-    const stepDef = getStep("unsafeProjectionUpsert");
-    const row = { tenantId: "t1", externalId: "e1", label: "hello" };
-
-    await stepDef!.run({ table: testTable, on: ["tenantId", "externalId"], row }, mockCtx);
+    await run(fullKey, { ...eventRow, label: "hello" });
 
     expect(unsafeMock).toHaveBeenCalledTimes(1);
     const [sqlText, params] = unsafeMock.mock.calls[0]!;
@@ -130,28 +106,14 @@ describe("unsafeProjectionUpsert run", () => {
   });
 
   it("rejects a conflict key without tenantId on a tenant-scoped table", async () => {
-    const stepDef = getStep("unsafeProjectionUpsert");
-
-    await expect(
-      stepDef!.run(
-        { table: testTable, on: ["externalId"], row: { tenantId: "t1", externalId: "e1" } },
-        mockCtx,
-      ),
-    ).rejects.toThrow(/"tenantId" must be part of the conflict key/);
+    await expect(run(["externalId"], eventRow)).rejects.toThrow(
+      /"tenantId" must be part of the conflict key/,
+    );
     expect(unsafeMock).not.toHaveBeenCalled();
   });
 
   it("calls INSERT ... ON CONFLICT DO UPDATE with the resolved row + conflict targets", async () => {
-    const stepDef = getStep("unsafeProjectionUpsert");
-
-    await stepDef!.run(
-      {
-        table: testTable,
-        on: ["tenantId", "externalId"],
-        row: { tenantId: "t1", externalId: "e1", label: "hi" },
-      },
-      mockCtx,
-    );
+    await run(fullKey, { ...eventRow, label: "hi" });
 
     expect(unsafeMock).toHaveBeenCalled();
     const [sqlText] = unsafeMock.mock.calls[0]!;

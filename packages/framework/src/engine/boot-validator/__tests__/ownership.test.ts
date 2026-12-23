@@ -29,16 +29,16 @@ const ownerWhere: WhereRule = {
 
 type AccessMaps = { readonly read?: OwnershipMap; readonly write?: OwnershipMap };
 
+const fixtureText = { personal: false, reason: "test_fixture" } as const;
+const ownerId = createTextField({ required: true, ...fixtureText });
+
 function featureWith(entityAccess: AccessMaps, fieldAccess?: AccessMaps): FeatureDefinition {
   return defineFeature("memos", (r) => {
     r.entity(
       createEntity({
         name: "memo",
         table: "fw2626_guard_memos",
-        fields: {
-          ownerId: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-          title: createTextField({ access: fieldAccess, personal: false, reason: "test_fixture" }),
-        },
+        fields: { ownerId, title: createTextField({ access: fieldAccess, ...fixtureText }) },
         access: entityAccess,
       }),
     );
@@ -56,18 +56,12 @@ describe("validateOwnershipRules — where-rules on access.write", () => {
     expect(() => validate(feature)).toThrow(/where/);
   });
 
-  test("the error names the role, the feature and the from()-alternative", () => {
-    const feature = featureWith({ write: { Member: ownerWhere } });
-    let message = "";
-    try {
-      validate(feature);
-    } catch (e) {
-      message = e instanceof Error ? e.message : String(e);
-    }
-    expect(message).toContain('"Member"');
-    expect(message).toContain('"memos"');
-    expect(message).toContain("from(");
-  });
+  test.each(['"Member"', '"memos"', "from("])(
+    "the error names the role, the feature and the from()-alternative: %s",
+    (part) => {
+      expect(() => validate(featureWith({ write: { Member: ownerWhere } }))).toThrow(part);
+    },
+  );
 
   test("field.access.write with a where-rule fails the boot", () => {
     const feature = featureWith({}, { write: { Member: ownerWhere } });
@@ -94,9 +88,7 @@ describe("validateOwnershipRules — probe renders the rule with the runtime tab
       r.entity(
         createEntity({
           name: "user-mfa",
-          fields: {
-            ownerId: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-          },
+          fields: { ownerId },
           access: { read: { Member: recordingWhere } },
         }),
       );
@@ -123,22 +115,12 @@ describe("validateOwnershipRules — where-rules on access.read", () => {
   });
 
   test("an embedded sub-field with a where-rule on access.read fails the boot", () => {
+    const note = createTextField({ access: { read: { Member: ownerWhere } }, ...fixtureText });
     const feature = defineFeature("memos", (r) => {
       r.entity(
         createEntity({
           name: "memo",
-          fields: {
-            detail: createEmbeddedField(
-              {
-                note: createTextField({
-                  access: { read: { Member: ownerWhere } },
-                  personal: false,
-                  reason: "test_fixture",
-                }),
-              },
-              { personal: false, reason: "test_fixture" },
-            ),
-          },
+          fields: { detail: createEmbeddedField({ note }, fixtureText) },
         }),
       );
     });
@@ -147,17 +129,14 @@ describe("validateOwnershipRules — where-rules on access.read", () => {
 });
 
 describe("validateOwnershipRules — read-model entities", () => {
-  const readModelEntity = (read: OwnershipMap) =>
-    createEntity({
-      name: "owner-view",
-      table: "fw_readmodel_owners",
-      fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-      access: { read },
-    });
-
   const readModelFeature = (read: OwnershipMap) =>
     defineFeature("readmodels", (r) => {
-      const entity = readModelEntity(read);
+      const entity = createEntity({
+        name: "owner-view",
+        table: "fw_readmodel_owners",
+        fields: { title: createTextField(fixtureText) },
+        access: { read },
+      });
       r.projection({
         name: "owner-view",
         source: "owner-view",
@@ -166,18 +145,14 @@ describe("validateOwnershipRules — read-model entities", () => {
         apply: {},
       });
     });
-
-  const knownRoles: ReadonlySet<string> = new Set(["Member"]);
+  const validateRead = (read: OwnershipMap) => () =>
+    validateOwnershipRules(readModelFeature(read), NO_CLAIMS, new Set(["Member"]));
 
   test("an unknown role in a read model's access.read fails the boot", () => {
-    expect(() =>
-      validateOwnershipRules(readModelFeature({ Typo: "all" }), NO_CLAIMS, knownRoles),
-    ).toThrow(/Typo/);
+    expect(validateRead({ Typo: "all" })).toThrow(/Typo/);
   });
 
   test("a known role in a read model's access.read boots", () => {
-    expect(() =>
-      validateOwnershipRules(readModelFeature({ Member: "all" }), NO_CLAIMS, knownRoles),
-    ).not.toThrow();
+    expect(validateRead({ Member: "all" })).not.toThrow();
   });
 });

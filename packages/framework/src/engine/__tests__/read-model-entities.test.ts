@@ -32,14 +32,15 @@ function projection(overrides: Partial<ProjectionDefinition> = {}): ProjectionDe
   };
 }
 
+const mailbox = (...projections: ProjectionDefinition[]) =>
+  defineFeature("mailbox", (r) => {
+    r.defineEvent("mail-received", z.object({}), { piiFields: "none" });
+    for (const definition of projections) r.projection(definition);
+  });
+
 describe("read-model entities", () => {
   test("a projection entity is addressable as a read model, not as an r.entity", () => {
-    const registry = createRegistry([
-      defineFeature("mailbox", (r) => {
-        r.defineEvent("mail-received", z.object({}), { piiFields: "none" });
-        r.projection(projection());
-      }),
-    ]);
+    const registry = createRegistry([mailbox(projection())]);
 
     expect(registry.getReadModelEntity("mail")).toBe(mailEntity);
     expect(registry.getReadModelEntityOwner("mail")).toBe("mailbox");
@@ -57,24 +58,13 @@ describe("read-model entities", () => {
   });
 
   test("two projections declaring an entity for the same source fail the boot", () => {
-    const features = [
-      defineFeature("mailbox", (r) => {
-        r.defineEvent("mail-received", z.object({}), { piiFields: "none" });
-        r.projection(projection());
-        r.projection(projection({ name: "mail-copy" }));
-      }),
-    ];
+    const features = [mailbox(projection(), projection({ name: "mail-copy" }))];
 
     expect(() => createRegistry(features)).toThrow(/Read-model entity "mail" is declared by two/);
   });
 
   test("only server-side attach targets resolve a read-model file field", () => {
-    const registry = createRegistry([
-      defineFeature("mailbox", (r) => {
-        r.defineEvent("mail-received", z.object({}), { piiFields: "none" });
-        r.projection(projection());
-      }),
-    ]);
+    const registry = createRegistry([mailbox(projection())]);
 
     expect(resolveAttachedField(registry, "mail", "attachments").kind).toBe("unresolvable");
     expect(resolveAttachedField(registry, "mail", "attachments", "entities").kind).toBe(

@@ -1,23 +1,43 @@
 import { describe, expect, test } from "bun:test";
 import { resolveAgentExposure } from "@cosmicdrift/kumiko-types/agent-exposure";
-import type { WriteHandlerDefinition } from "@cosmicdrift/kumiko-types/define-handler";
+import type {
+  QueryHandlerDefinition,
+  WriteHandlerDefinition,
+} from "@cosmicdrift/kumiko-types/define-handler";
 import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import * as z from "zod";
-import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
+import { plaintextText } from "../../__tests__/plaintext-fields.ts";
 import { validateBoot } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
-import {
-  createEntity,
-  createReferenceField,
-  createSelectField,
-  createTextField,
-} from "../../factories.ts";
+import { createEntity, createReferenceField, createSelectField } from "../../factories.ts";
 import type { FeatureDefinition } from "../../types/index.ts";
 import { validateHandlerAccess, validateReferenceFields } from "../entity-handler.ts";
 import { validateEntitySelectAvailabilityQuery } from "../entity-select.ts";
 import { validateListSortAndSummary } from "../list-sort-summary.ts";
 import { buildQueryHandlerMap } from "../projection-list-screens.ts";
 import { validateQueryRefs } from "../query-refs.ts";
+
+const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const USER_ONLY = { roles: ["User"] };
+
+type QueryOverrides = Partial<
+  Pick<QueryHandlerDefinition, "access" | "agent" | "schema" | "dispatchOnly">
+>;
+
+function query(r: FeatureRegistrar, name: string, overrides: QueryOverrides = {}): void {
+  r.queryHandler({
+    name,
+    schema: z.object({}),
+    access: OPEN_TO_ALL,
+    handler: async () => ({ rows: [], nextCursor: null }),
+    ...overrides,
+  });
+}
+
+function entity(r: FeatureRegistrar, name: string, fields = { name: plaintextText }): void {
+  r.entity(createEntity({ name, table: `do_${name}s`, fields }));
+}
 
 type HandlerOverrides = Partial<
   Pick<
@@ -31,7 +51,7 @@ function featureWith(overrides: HandlerOverrides) {
     r.writeHandler({
       name: "name",
       schema: z.object({ topic: z.string() }),
-      access: { roles: ["User"] },
+      access: USER_ONLY,
       dispatchOnly: true,
       handler: async () => ({ isSuccess: true as const, data: {} }),
       ...overrides,
@@ -40,48 +60,40 @@ function featureWith(overrides: HandlerOverrides) {
 }
 
 describe("validateHandlerAccess — dispatchOnly", () => {
-  test("a dispatchOnly write with role access boots", () => {
-    expect(() => validateHandlerAccess(featureWith({}))).not.toThrow();
+  test.each<[string, HandlerOverrides]>([
+    ["a dispatchOnly write with role access", {}],
+    ["runsWhenFeatureOff together with dispatchOnly", { runsWhenFeatureOff: true }],
+  ])("boots %s", (_name, overrides) => {
+    expect(() => validateHandlerAccess(featureWith(overrides))).not.toThrow();
   });
 
-  test("dispatchOnly with agent.expose: true is rejected", () => {
-    expect(() => validateHandlerAccess(featureWith({ agent: { expose: true } }))).toThrow(
+  test.each<[string, HandlerOverrides, RegExp]>([
+    [
+      "dispatchOnly with agent.expose: true",
+      { agent: { expose: true } },
       /dispatch-only-agent-exposed|feature:write:name/,
-    );
-  });
-
-  test("dispatchOnly with tenantlessAnonymous is rejected", () => {
-    const feature = featureWith({
-      access: { roles: ["anonymous"] },
-      rateLimit: { per: "ip", limit: 5, windowSeconds: 60 },
-      tenantlessAnonymous: true,
-    });
-    expect(() => validateHandlerAccess(feature)).toThrow(
+    ],
+    [
+      "dispatchOnly with tenantlessAnonymous",
+      {
+        access: { roles: ["anonymous"] },
+        rateLimit: { per: "ip", limit: 5, windowSeconds: 60 },
+        tenantlessAnonymous: true,
+      },
       /dispatch-only-tenantless|feature:write:name/,
-    );
-  });
-
-  test("runsWhenFeatureOff without dispatchOnly is rejected", () => {
-    const feature = featureWith({ dispatchOnly: false, runsWhenFeatureOff: true });
-    expect(() => validateHandlerAccess(feature)).toThrow(
+    ],
+    [
+      "runsWhenFeatureOff without dispatchOnly",
+      { dispatchOnly: false, runsWhenFeatureOff: true },
       /runs-when-feature-off-needs-dispatch-only|runsWhenFeatureOff without dispatchOnly/,
-    );
+    ],
+  ])("rejects %s", (_name, overrides, message) => {
+    expect(() => validateHandlerAccess(featureWith(overrides))).toThrow(message);
   });
 
-  test("runsWhenFeatureOff together with dispatchOnly boots", () => {
-    expect(() => validateHandlerAccess(featureWith({ runsWhenFeatureOff: true }))).not.toThrow();
-  });
-
-  test("a dispatchOnly query with agent.expose: true is rejected", () => {
+  test("rejects a dispatchOnly query with agent.expose: true", () => {
     const feature = defineFeature("feature", (r) => {
-      r.queryHandler({
-        name: "lookup",
-        schema: z.object({}),
-        access: { roles: ["User"] },
-        dispatchOnly: true,
-        agent: { expose: true },
-        handler: async () => ({}),
-      });
+      query(r, "lookup", { access: USER_ONLY, dispatchOnly: true, agent: { expose: true } });
     });
     expect(() => validateHandlerAccess(feature)).toThrow(/feature:query:lookup/);
   });
@@ -89,13 +101,7 @@ describe("validateHandlerAccess — dispatchOnly", () => {
 
 function featureWithScreenQuery(dispatchOnly: boolean) {
   return defineFeature("feature", (r) => {
-    r.queryHandler({
-      name: "rows",
-      schema: z.object({}),
-      access: { roles: ["User"] },
-      dispatchOnly,
-      handler: async () => ({ rows: [], nextCursor: null }),
-    });
+    query(r, "rows", { access: USER_ONLY, dispatchOnly });
     r.screen({
       id: "row-list",
       type: "projectionList",
@@ -117,24 +123,21 @@ describe("validateQueryRefs — dispatchOnly", () => {
   });
 });
 
-describe("resolveAgentExposure — dispatchOnly", () => {
-  test("a dispatchOnly handler is never exposed, even with a description", () => {
-    expect(resolveAgentExposure({ description: "x", dispatchOnly: true }, "write").expose).toBe(
-      false,
-    );
-  });
-
-  test("the same handler without dispatchOnly is exposed", () => {
-    expect(resolveAgentExposure({ description: "x" }, "write").expose).toBe(true);
-  });
+test.each([
+  ["a dispatchOnly handler is never exposed, even with a description", true, false],
+  ["the same handler without dispatchOnly is exposed", undefined, true],
+])("resolveAgentExposure: %s", (_name, dispatchOnly, expose) => {
+  const handler = { description: "x", ...(dispatchOnly && { dispatchOnly }) };
+  expect(resolveAgentExposure(handler, "write").expose).toBe(expose);
 });
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-const DISPATCH_ONLY_MESSAGE = /is dispatchOnly, so the browser can never load it/;
-
-function textField() {
-  return createTextField({ personal: false, reason: "test_fixture" });
-}
+const customerOptions = () =>
+  createReferenceField({
+    entity: "customer",
+    personal: false,
+    reason: "test_fixture",
+    optionsQuery: "shop:query:customer-options",
+  });
 
 type CustomerQueries = {
   readonly listDispatchOnly?: boolean;
@@ -142,39 +145,18 @@ type CustomerQueries = {
 };
 
 function customerQueries(r: FeatureRegistrar, queries: CustomerQueries): void {
-  r.queryHandler({
-    name: "customer:list",
-    schema: z.object({}),
-    access: OPEN_TO_ALL,
-    ...(queries.listDispatchOnly === true && { dispatchOnly: true }),
-    handler: async () => ({ rows: [], nextCursor: null }),
-  });
-  r.queryHandler({
-    name: "customer-options",
-    schema: z.object({}),
-    access: OPEN_TO_ALL,
-    ...(queries.optionsDispatchOnly === true && { dispatchOnly: true }),
-    handler: async () => ({ rows: [], nextCursor: null }),
-  });
+  query(r, "customer:list", { dispatchOnly: queries.listDispatchOnly });
+  query(r, "customer-options", { dispatchOnly: queries.optionsDispatchOnly });
 }
 
 function referenceFeature(queries: CustomerQueries) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({ name: "customer", table: "do_customers", fields: { name: textField() } }),
-    );
+    entity(r, "customer");
     r.entity(
       createEntity({
         name: "order",
         table: "do_orders",
-        fields: {
-          customerId: createReferenceField({
-            entity: "customer",
-            personal: false,
-            reason: "test_fixture",
-            optionsQuery: "shop:query:customer-options",
-          }),
-        },
+        fields: { customerId: customerOptions() },
       }),
     );
     customerQueries(r, queries);
@@ -190,16 +172,19 @@ function validateReferences(feature: FeatureDefinition): void {
 }
 
 describe("dispatchOnly query references the browser loads outside checkQueryRef", () => {
-  test("a reference optionsQuery that is dispatchOnly is rejected", () => {
-    expect(() => validateReferences(referenceFeature({ optionsDispatchOnly: true }))).toThrow(
+  test.each([
+    [
+      "a reference optionsQuery",
+      { optionsDispatchOnly: true },
       /Reference field "customerId" on entity "order" optionsQuery query "shop:query:customer-options" is dispatchOnly/,
-    );
-  });
-
-  test("a reference whose target list query is dispatchOnly is rejected", () => {
-    expect(() => validateReferences(referenceFeature({ listDispatchOnly: true }))).toThrow(
+    ],
+    [
+      "a reference target list query",
+      { listDispatchOnly: true },
       /target list query "shop:query:customer:list" is dispatchOnly/,
-    );
+    ],
+  ])("rejects %s that is dispatchOnly", (_name, queries, message) => {
+    expect(() => validateReferences(referenceFeature(queries))).toThrow(message);
   });
 
   test("a reference with regular queries boots", () => {
@@ -229,14 +214,8 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
 
   test("a table.summaryRow query that is dispatchOnly is rejected", () => {
     const feature = defineFeature("shop", (r) => {
-      r.queryHandler(stubQuery("order:list", { access: OPEN_TO_ALL }));
-      r.queryHandler({
-        name: "order:summary",
-        schema: z.object({}),
-        access: OPEN_TO_ALL,
-        dispatchOnly: true,
-        handler: async () => ({ items: [] }),
-      });
+      query(r, "order:list");
+      query(r, "order:summary", { dispatchOnly: true });
       r.screen({
         id: "orders",
         type: "projectionList",
@@ -252,29 +231,14 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
 
   test("a reference field on an actionForm whose optionsQuery is dispatchOnly is rejected", () => {
     const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "customer",
-          table: "do_form_customers",
-          fields: { name: textField() },
-        }),
-      );
+      entity(r, "customer");
       customerQueries(r, { optionsDispatchOnly: true });
-      r.writeHandler(
-        stubWrite("assign", { schema: z.object({ customerId: z.string() }), access: OPEN_TO_ALL }),
-      );
+      r.writeHandler(stubWrite("assign", { schema: z.object({ customerId: z.string() }) }));
       r.screen({
         id: "assign",
         type: "actionForm",
         handler: "shop:write:assign",
-        fields: {
-          customerId: createReferenceField({
-            entity: "customer",
-            personal: false,
-            reason: "test_fixture",
-            optionsQuery: "shop:query:customer-options",
-          }),
-        },
+        fields: { customerId: customerOptions() },
         layout: { sections: [{ fields: ["customerId"] }] },
       });
     });
@@ -285,20 +249,9 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
 
   test("a reference facet whose target list query is dispatchOnly fails boot", () => {
     const feature = defineFeature("ledger", (r) => {
-      r.entity(createEntity({ name: "tenant", table: "Tenants", fields: { name: textField() } }));
-      r.queryHandler({
-        name: "tenant:list",
-        schema: z.object({}),
-        access: OPEN_TO_ALL,
-        dispatchOnly: true,
-        handler: async () => ({ rows: [], nextCursor: null }),
-      });
-      r.queryHandler(
-        stubQuery("schedule:list", {
-          schema: z.object({ filters: z.unknown().optional() }),
-          access: OPEN_TO_ALL,
-        }),
-      );
+      entity(r, "tenant");
+      query(r, "tenant:list", { dispatchOnly: true });
+      query(r, "schedule:list", { schema: z.object({ filters: z.unknown().optional() }) });
       r.screen({
         id: "schedule-list",
         type: "projectionList",
@@ -313,44 +266,28 @@ describe("dispatchOnly query references the browser loads outside checkQueryRef"
         },
       });
     });
-    expect(() => validateBoot([feature])).toThrow(DISPATCH_ONLY_MESSAGE);
-  });
-});
-
-describe("entityList screen and its implicit list query", () => {
-  test("an entityList whose <entity>:list query is dispatchOnly is rejected", () => {
-    const feature = defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({ name: "order", table: "do_list_orders", fields: { name: textField() } }),
-      );
-      r.queryHandler({
-        name: "order:list",
-        schema: z.object({}),
-        access: OPEN_TO_ALL,
-        dispatchOnly: true,
-        handler: async () => ({ rows: [], nextCursor: null }),
-      });
-      r.screen({ id: "orders", type: "entityList", entity: "order", columns: ["name"] });
-    });
-    expect(() => validateQueryRefs([feature])).toThrow(
-      /Screen "orders" \(entityList\) query "shop:query:order:list" is dispatchOnly/,
+    expect(() => validateBoot([feature])).toThrow(
+      /is dispatchOnly, so the browser can never load it/,
     );
   });
 });
 
+test("an entityList whose implicit <entity>:list query is dispatchOnly is rejected", () => {
+  const feature = defineFeature("shop", (r) => {
+    entity(r, "order");
+    query(r, "order:list", { dispatchOnly: true });
+    r.screen({ id: "orders", type: "entityList", entity: "order", columns: ["name"] });
+  });
+  expect(() => validateQueryRefs([feature])).toThrow(
+    /Screen "orders" \(entityList\) query "shop:query:order:list" is dispatchOnly/,
+  );
+});
+
 describe("entityEdit screen and its implicit detail query", () => {
-  function editFeature(detailDispatchOnly: boolean) {
+  function editFeature(dispatchOnly: boolean) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({ name: "order", table: "do_edit_orders", fields: { name: textField() } }),
-      );
-      r.queryHandler({
-        name: "order:detail",
-        schema: z.object({ id: z.string() }),
-        access: OPEN_TO_ALL,
-        ...(detailDispatchOnly && { dispatchOnly: true }),
-        handler: async () => ({}),
-      });
+      entity(r, "order");
+      query(r, "order:detail", { schema: z.object({ id: z.string() }), dispatchOnly });
       r.screen({
         id: "order-edit",
         type: "entityEdit",

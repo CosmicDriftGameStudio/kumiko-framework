@@ -34,10 +34,13 @@ test("dbOutsideTransaction stays optional and hasOutsideTransactionDb narrows it
   expectTypeOf(requireOutsideTransactionDb).returns.toEqualTypeOf<TenantDb>();
 });
 
-describe("systemScope handler declaration", () => {
-  const schema = z.object({});
-  const access = { roles: ["SystemAdmin"] };
+const schema = z.object({});
+const access = { roles: ["SystemAdmin"] };
+const probe = <const TName extends string>(name: TName) => ({ name, schema, access });
+const written = async () => ({ isSuccess: true as const, data: {} });
+const page = { rows: [], nextCursor: null };
 
+describe("systemScope handler declaration", () => {
   test("SystemScopeHandlerContext makes systemDb non-optional", () => {
     expectTypeOf<SystemScopeHandlerContext["systemDb"]>().toEqualTypeOf<UncheckedSystemDb>();
     expectTypeOf<HandlerContext["systemDb"]>().toEqualTypeOf<UncheckedSystemDb | undefined>();
@@ -54,22 +57,18 @@ describe("systemScope handler declaration", () => {
 
   test("defineWriteHandler types ctx.systemDb by the marker", () => {
     const declared = defineWriteHandler({
-      name: "probe:declared",
-      schema,
-      access,
+      ...probe("probe:declared"),
       systemScope: true,
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.systemDb).toEqualTypeOf<UncheckedSystemDb>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     const undeclared = defineWriteHandler({
-      name: "probe:undeclared",
-      schema,
-      access,
+      ...probe("probe:undeclared"),
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.systemDb).toEqualTypeOf<UncheckedSystemDb | undefined>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(declared.handler).toBeFunction();
@@ -78,9 +77,7 @@ describe("systemScope handler declaration", () => {
 
   test("defineQueryHandler types ctx.systemDb by the marker", () => {
     const declared = defineQueryHandler({
-      name: "probe:declared-query",
-      schema,
-      access,
+      ...probe("probe:declared-query"),
       systemScope: true,
       handler: async (_query, ctx) => {
         expectTypeOf(ctx.systemDb).toEqualTypeOf<UncheckedSystemDb>();
@@ -88,9 +85,7 @@ describe("systemScope handler declaration", () => {
       },
     });
     const undeclared = defineQueryHandler({
-      name: "probe:undeclared-query",
-      schema,
-      access,
+      ...probe("probe:undeclared-query"),
       handler: async (_query, ctx) => {
         expectTypeOf(ctx.systemDb).toEqualTypeOf<UncheckedSystemDb | undefined>();
         return {};
@@ -102,22 +97,18 @@ describe("systemScope handler declaration", () => {
 
   test("definePagedQueryHandler types ctx.systemDb by the marker", () => {
     const declared = definePagedQueryHandler({
-      name: "probe:declared-paged",
-      schema,
-      access,
+      ...probe("probe:declared-paged"),
       systemScope: true,
       handler: async (_query, ctx) => {
         expectTypeOf(ctx.systemDb).toEqualTypeOf<UncheckedSystemDb>();
-        return { rows: [], nextCursor: null };
+        return page;
       },
     });
     const undeclared = definePagedQueryHandler({
-      name: "probe:undeclared-paged",
-      schema,
-      access,
+      ...probe("probe:undeclared-paged"),
       handler: async (_query, ctx) => {
         expectTypeOf(ctx.systemDb).toEqualTypeOf<UncheckedSystemDb | undefined>();
-        return { rows: [], nextCursor: null };
+        return page;
       },
     });
     expectTypeOf(declared.handler).toBeFunction();
@@ -126,18 +117,13 @@ describe("systemScope handler declaration", () => {
 });
 
 describe("crossTenantReads grant", () => {
-  const schema = z.object({});
-  const access = { roles: ["SystemAdmin"] };
-
-  test("a crossTenantReads grant makes ctx.crossTenantReads non-optional on defineWriteHandler", () => {
+  test("a crossTenantReads grant makes ctx.crossTenantReads non-optional", () => {
     const def = defineWriteHandler({
-      name: "probe:granted",
-      schema,
-      access,
+      ...probe("probe:granted"),
       escapeHatch: { reason: "probe", grants: ["crossTenantReads"] },
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(def.handler).toBeFunction();
@@ -145,13 +131,11 @@ describe("crossTenantReads grant", () => {
 
   test("crossTenantReads next to another grant is still non-optional", () => {
     const def = defineWriteHandler({
-      name: "probe:granted-mixed",
-      schema,
-      access,
+      ...probe("probe:granted-mixed"),
       escapeHatch: { reason: "probe", grants: ["systemIdentity", "crossTenantReads"] },
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(def.handler).toBeFunction();
@@ -159,13 +143,11 @@ describe("crossTenantReads grant", () => {
 
   test("an unsafeRaw grant keeps ctx.crossTenantReads optional", () => {
     const def = defineWriteHandler({
-      name: "probe:unsafe-raw",
-      schema,
-      access,
+      ...probe("probe:unsafe-raw"),
       escapeHatch: { reason: "probe", grants: ["unsafeRaw"] },
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads | undefined>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(def.handler).toBeFunction();
@@ -173,12 +155,10 @@ describe("crossTenantReads grant", () => {
 
   test("without escapeHatch ctx.crossTenantReads stays optional", () => {
     const def = defineWriteHandler({
-      name: "probe:no-hatch",
-      schema,
-      access,
+      ...probe("probe:no-hatch"),
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads | undefined>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(def.handler).toBeFunction();
@@ -187,13 +167,11 @@ describe("crossTenantReads grant", () => {
   test("a shared EscapeHatchDeclaration constant keeps the field optional", () => {
     const shared: EscapeHatchDeclaration = { reason: "probe", grants: ["crossTenantReads"] };
     const def = defineWriteHandler({
-      name: "probe:shared",
-      schema,
-      access,
+      ...probe("probe:shared"),
       escapeHatch: shared,
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads | undefined>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(def.handler).toBeFunction();
@@ -201,9 +179,7 @@ describe("crossTenantReads grant", () => {
 
   test("explicit type arguments keep the field optional", () => {
     const def = defineWriteHandler<"probe:explicit", typeof schema, Record<string, never>>({
-      name: "probe:explicit",
-      schema,
-      access,
+      ...probe("probe:explicit"),
       escapeHatch: { reason: "probe", grants: ["crossTenantReads"] },
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads | undefined>();
@@ -215,15 +191,13 @@ describe("crossTenantReads grant", () => {
 
   test("systemScope plus a crossTenantReads grant types both fields", () => {
     const def = defineWriteHandler({
-      name: "probe:system-granted",
-      schema,
-      access,
+      ...probe("probe:system-granted"),
       systemScope: true,
       escapeHatch: { reason: "probe", grants: ["crossTenantReads"] },
       handler: async (_event, ctx) => {
         expectTypeOf(ctx.systemDb).toEqualTypeOf<UncheckedSystemDb>();
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(def.handler).toBeFunction();
@@ -231,9 +205,7 @@ describe("crossTenantReads grant", () => {
 
   test("defineQueryHandler and definePagedQueryHandler type the granted field", () => {
     const query = defineQueryHandler({
-      name: "probe:granted-query",
-      schema,
-      access,
+      ...probe("probe:granted-query"),
       escapeHatch: { reason: "probe", grants: ["crossTenantReads"] },
       handler: async (_query, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads>();
@@ -241,13 +213,11 @@ describe("crossTenantReads grant", () => {
       },
     });
     const paged = definePagedQueryHandler({
-      name: "probe:granted-paged",
-      schema,
-      access,
+      ...probe("probe:granted-paged"),
       escapeHatch: { reason: "probe", grants: ["crossTenantReads"] },
       handler: async (_query, ctx) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads>();
-        return { rows: [], nextCursor: null };
+        return page;
       },
     });
     expectTypeOf(query.handler).toBeFunction();
@@ -256,13 +226,11 @@ describe("crossTenantReads grant", () => {
 
   test("a handler annotated with the plain HandlerContext is still accepted", () => {
     const def = defineWriteHandler({
-      name: "probe:annotated",
-      schema,
-      access,
+      ...probe("probe:annotated"),
       escapeHatch: { reason: "probe", grants: ["crossTenantReads"] },
       handler: async (_event, ctx: HandlerContext) => {
         expectTypeOf(ctx.crossTenantReads).toEqualTypeOf<CrossTenantReads | undefined>();
-        return { isSuccess: true as const, data: {} };
+        return written();
       },
     });
     expectTypeOf(def.handler).toBeFunction();
@@ -270,12 +238,10 @@ describe("crossTenantReads grant", () => {
 
   test("an unknown grant name is a type error", () => {
     const def = defineWriteHandler({
-      name: "probe:unknown-grant",
-      schema,
-      access,
+      ...probe("probe:unknown-grant"),
       // @ts-expect-error unknown grant
       escapeHatch: { reason: "probe", grants: ["crossTenantRead"] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
+      handler: written,
     });
     expectTypeOf(def.handler).toBeFunction();
   });

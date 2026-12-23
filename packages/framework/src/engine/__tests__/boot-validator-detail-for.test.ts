@@ -3,29 +3,24 @@ import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { textEntity } from "./boot-fixtures.ts";
 
+const demo = (screens: Record<string, { detailFor: string; title: string }>) =>
+  defineFeature("demo", (r) => {
+    r.entity(textEntity("item", ["name"], "Items"));
+    const titles: Record<string, { de: string; en: string }> = {};
+    for (const [id, { detailFor, title }] of Object.entries(screens)) {
+      r.screen({ id, type: "custom", renderer: { react: "stub" }, detailFor });
+      titles[`screen:${id}.title`] = { de: title, en: title };
+    }
+    r.translations({
+      keys: { ...titles, "demo:entity:item:field:name": { de: "Name", en: "Name" } },
+    });
+  });
+
 describe("validateBoot — detailFor screens", () => {
   test("two screens with the same detailFor fail boot, naming both screen ids", () => {
-    const feature = defineFeature("demo", (r) => {
-      r.entity(textEntity("item", ["name"], "Items"));
-      r.screen({
-        id: "item-detail-a",
-        type: "custom",
-        renderer: { react: "stub" },
-        detailFor: "item",
-      });
-      r.screen({
-        id: "item-detail-b",
-        type: "custom",
-        renderer: { react: "stub" },
-        detailFor: "item",
-      });
-      r.translations({
-        keys: {
-          "screen:item-detail-a.title": { de: "A", en: "A" },
-          "screen:item-detail-b.title": { de: "B", en: "B" },
-          "demo:entity:item:field:name": { de: "Name", en: "Name" },
-        },
-      });
+    const feature = demo({
+      "item-detail-a": { detailFor: "item", title: "A" },
+      "item-detail-b": { detailFor: "item", title: "B" },
     });
     expect(() => validateBoot([feature])).toThrow(/detailFor: "item"/);
     expect(() => validateBoot([feature])).toThrow(/demo:screen:item-detail-a/);
@@ -33,50 +28,16 @@ describe("validateBoot — detailFor screens", () => {
   });
 
   test("detailFor on an unknown entity fails boot", () => {
-    const feature = defineFeature("demo", (r) => {
-      r.entity(textEntity("item", ["name"], "Items"));
-      r.screen({
-        id: "item-detail",
-        type: "custom",
-        renderer: { react: "stub" },
-        detailFor: "ghost",
-      });
-      r.translations({
-        keys: {
-          "screen:item-detail.title": { de: "Detail", en: "Detail" },
-          "demo:entity:item:field:name": { de: "Name", en: "Name" },
-        },
-      });
-    });
+    const feature = demo({ "item-detail": { detailFor: "ghost", title: "Detail" } });
     expect(() => validateBoot([feature])).toThrow(/"ghost"/);
   });
 
   test("a valid detailFor on a custom screen passes boot", () => {
-    const feature = defineFeature("demo", (r) => {
-      r.entity(textEntity("item", ["name"], "Items"));
-      r.screen({
-        id: "item-detail",
-        type: "custom",
-        renderer: { react: "stub" },
-        detailFor: "item",
-      });
-      r.translations({
-        keys: {
-          "screen:item-detail.title": { de: "Detail", en: "Detail" },
-          "demo:entity:item:field:name": { de: "Name", en: "Name" },
-        },
-      });
-    });
+    const feature = demo({ "item-detail": { detailFor: "item", title: "Detail" } });
     expect(() => validateBoot([feature])).not.toThrow();
   });
 
   test("an entity without any detail screen passes boot", () => {
-    const feature = defineFeature("demo", (r) => {
-      r.entity(textEntity("item", ["name"], "Items"));
-      r.translations({
-        keys: { "demo:entity:item:field:name": { de: "Name", en: "Name" } },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(() => validateBoot([demo({})])).not.toThrow();
   });
 });

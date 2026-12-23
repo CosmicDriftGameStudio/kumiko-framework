@@ -18,6 +18,12 @@ import { stubHandlerContextWith } from "./handler-context-stub.ts";
 
 const TENANT = "00000000-0000-4000-8000-00000000cd01" as TenantId;
 const systemUser = createSystemUser(TENANT);
+const HANDLER = 'handler "test:write:thing:create"';
+const SYSTEM_GRANT = {
+  reason: "test: allOf hook needs SYSTEM",
+  grants: ["systemIdentity"] as const,
+};
+const DENIED = { reason: FrameworkReasons.systemIdentitySwitchDenied };
 
 const dummySaveContext: SaveContext = {
   kind: "save",
@@ -29,89 +35,73 @@ const dummySaveContext: SaveContext = {
   isNew: true,
 };
 
-describe("r.hook({ allOf }, ...) identity-switch gate", () => {
-  test("entity-wide hook WITHOUT escapeHatch does not inherit the handler's SYSTEM grant", async () => {
-    const ungatedQueryAs = mock(async () => "ok");
-    const ungated = {
-      queryAs: ungatedQueryAs as QueryAsFn,
-      writeAs: async () => ({ isSuccess: true as const, data: null }),
-    };
-    // Simulates a handler whose OWN grant is allow=true (e.g. it declared
-    // escapeHatch or is systemScope) — the hook must not inherit this.
-    const handlerCtx = {
-      dispatch: createGatedIdentitySwitch(
-        'handler "test:write:thing:create"',
-        undefined,
-        true,
-        ungated,
-      ),
-    };
+type GatedContext = {
+  dispatch: { queryAs: QueryAsFn };
+  auth: { resolveActiveMembership: ResolveActiveMembershipFn };
+};
 
-    let caught: unknown;
-    const feature = defineFeature("test", (r) => {
-      const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      const hookFn: PostSaveHookFn = async (_result, ctx) => {
-        const asContext = ctx as unknown as { dispatch: { queryAs: QueryAsFn } };
-        try {
-          await asContext.dispatch.queryAs(systemUser, "whoami", {});
-        } catch (err) {
-          caught = err;
-        }
-      };
-      r.hook({ type: "postSave", target: { allOf: thing }, handler: hookFn });
+// `handlerGrant` simulates the handler's OWN grant (escapeHatch or systemScope).
+function handlerDispatch(handlerGrant: boolean, queryAs: QueryAsFn = mock(async () => "ok")) {
+  return createGatedIdentitySwitch(HANDLER, undefined, handlerGrant, {
+    queryAs,
+    writeAs: async () => ({ isSuccess: true as const, data: null }),
+  });
+}
+
+async function runAllOfHook(
+  handlerCtx: object,
+  call: (ctx: GatedContext) => Promise<unknown>,
+  escapeHatch?: typeof SYSTEM_GRANT,
+): Promise<{ value?: unknown; error?: unknown }> {
+  let outcome: { value?: unknown; error?: unknown } = {};
+  const feature = defineFeature("test", (r) => {
+    const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
+    const hookFn: PostSaveHookFn = async (_result, ctx) => {
+      try {
+        outcome = { value: await call(ctx as unknown as GatedContext) };
+      } catch (error) {
+        outcome = { error };
+      }
+    };
+    r.hook({
+      type: "postSave",
+      target: { allOf: thing },
+      handler: hookFn,
+      ...(escapeHatch && { escapeHatch }),
     });
+  });
 
-    const registry = createRegistry([feature]);
-    const hooks = registry.getEntityPostSaveHooks("thing");
-    expect(hooks).toHaveLength(1);
+  const hooks = createRegistry([feature]).getEntityPostSaveHooks("thing");
+  expect(hooks).toHaveLength(1);
+  await hooks[0]?.(dummySaveContext, stubHandlerContextWith(handlerCtx));
+  return outcome;
+}
 
-    await hooks[0]?.(dummySaveContext, stubHandlerContextWith(handlerCtx));
+const whoami = (ctx: GatedContext) => ctx.dispatch.queryAs(systemUser, "whoami", {});
+const membership = (ctx: GatedContext) => ctx.auth.resolveActiveMembership("user-1", TENANT);
 
-    expect(caught).toBeInstanceOf(AccessDeniedError);
+describe("r.hook({ allOf }, ...) identity-switch gate", () => {
+  test("hook WITHOUT escapeHatch does not inherit the handler's SYSTEM grant", async () => {
+    const ungatedQueryAs = mock(async () => "ok");
+    const handlerCtx = { dispatch: handlerDispatch(true, ungatedQueryAs as QueryAsFn) };
+
+    const { error } = await runAllOfHook(handlerCtx, whoami);
+
+    expect(error).toBeInstanceOf(AccessDeniedError);
     expect(ungatedQueryAs).not.toHaveBeenCalled();
   });
 
-  test("entity-wide hook WITH escapeHatch reaches SYSTEM even when the handler's own grant was false", async () => {
+  test("hook WITH escapeHatch reaches SYSTEM even when the handler's grant was false", async () => {
     const ungatedQueryAs = mock(async () => "ok");
-    const ungated = {
-      queryAs: ungatedQueryAs as QueryAsFn,
-      writeAs: async () => ({ isSuccess: true as const, data: null }),
-    };
-    const handlerCtx = {
-      dispatch: createGatedIdentitySwitch(
-        'handler "test:write:thing:create"',
-        undefined,
-        false,
-        ungated,
-      ),
-    };
+    const handlerCtx = { dispatch: handlerDispatch(false, ungatedQueryAs as QueryAsFn) };
 
-    let queryAsResult: unknown;
-    const feature = defineFeature("test", (r) => {
-      const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      const hookFn: PostSaveHookFn = async (_result, ctx) => {
-        const asContext = ctx as unknown as { dispatch: { queryAs: QueryAsFn } };
-        queryAsResult = await asContext.dispatch.queryAs(systemUser, "whoami", {});
-      };
-      r.hook({
-        type: "postSave",
-        target: { allOf: thing },
-        handler: hookFn,
-        escapeHatch: { reason: "test: allOf hook needs SYSTEM", grants: ["systemIdentity"] },
-      });
-    });
+    const { value } = await runAllOfHook(handlerCtx, whoami, SYSTEM_GRANT);
 
-    const registry = createRegistry([feature]);
-    const hooks = registry.getEntityPostSaveHooks("thing");
-    expect(hooks).toHaveLength(1);
-
-    await hooks[0]?.(dummySaveContext, stubHandlerContextWith(handlerCtx));
-
-    expect(queryAsResult).toBe("ok");
+    expect(value).toBe("ok");
     expect(ungatedQueryAs).toHaveBeenCalledWith(systemUser, "whoami", {});
   });
 
-  test("registering an { allOf } hook with an empty escapeHatch reason throws at registration", () => {
+  test("an empty escapeHatch reason throws at registration", () => {
     expect(() => {
       defineFeature("test", (r) => {
         const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
@@ -125,95 +115,37 @@ describe("r.hook({ allOf }, ...) identity-switch gate", () => {
     }).toThrow(/non-empty/);
   });
 
-  test("entity-wide hook WITHOUT escapeHatch does not inherit the handler's resolveActiveMembership grant", async () => {
+  test("hook WITHOUT escapeHatch does not inherit resolveActiveMembership", async () => {
     const activeResult: ActiveMembershipResult = {
       kind: "active",
       membership: { tenantId: TENANT, roles: [] },
     };
-    const ungatedResolveActiveMembership = mock(async () => activeResult);
+    const ungated = mock(async () => activeResult);
     const handlerCtx = {
-      dispatch: createGatedIdentitySwitch('handler "test:write:thing:create"', undefined, true, {
-        queryAs: mock(async () => "ok") as QueryAsFn,
-        writeAs: async () => ({ isSuccess: true as const, data: null }),
-      }),
-      auth: {
-        resolveActiveMembership: ungatedResolveActiveMembership as ResolveActiveMembershipFn,
-      },
+      dispatch: handlerDispatch(true),
+      auth: { resolveActiveMembership: ungated as ResolveActiveMembershipFn },
     };
 
-    let caught: unknown;
-    const feature = defineFeature("test", (r) => {
-      const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      const hookFn: PostSaveHookFn = async (_result, ctx) => {
-        const asContext = ctx as unknown as {
-          auth: { resolveActiveMembership: ResolveActiveMembershipFn };
-        };
-        try {
-          await asContext.auth.resolveActiveMembership("user-1", TENANT);
-        } catch (err) {
-          caught = err;
-        }
-      };
-      r.hook({ type: "postSave", target: { allOf: thing }, handler: hookFn });
-    });
+    const { error } = await runAllOfHook(handlerCtx, membership);
 
-    const registry = createRegistry([feature]);
-    const hooks = registry.getEntityPostSaveHooks("thing");
-    expect(hooks).toHaveLength(1);
-
-    await hooks[0]?.(dummySaveContext, stubHandlerContextWith(handlerCtx));
-
-    expect(caught).toBeInstanceOf(AccessDeniedError);
-    expect((caught as AccessDeniedError).details).toEqual({
-      reason: FrameworkReasons.systemIdentitySwitchDenied,
-    });
-    expect(ungatedResolveActiveMembership).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(AccessDeniedError);
+    expect((error as AccessDeniedError).details).toEqual(DENIED);
+    expect(ungated).not.toHaveBeenCalled();
   });
 
-  test("entity-wide hook WITH escapeHatch does not re-grant resolveActiveMembership the handler was denied (deny-only)", async () => {
-    const handlerLabel = 'handler "test:write:thing:create"';
+  test("hook WITH escapeHatch does not re-grant a denied resolveActiveMembership", async () => {
     const handlerCtx = {
-      dispatch: createGatedIdentitySwitch(handlerLabel, undefined, false, {
-        queryAs: mock(async () => "ok") as QueryAsFn,
-        writeAs: async () => ({ isSuccess: true as const, data: null }),
-      }),
+      dispatch: handlerDispatch(false),
       auth: {
         resolveActiveMembership: (async () => {
-          throw systemIdentitySwitchDenied(handlerLabel);
+          throw systemIdentitySwitchDenied(HANDLER);
         }) as ResolveActiveMembershipFn,
       },
     };
 
-    let caught: unknown;
-    const feature = defineFeature("test", (r) => {
-      const thing = r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      const hookFn: PostSaveHookFn = async (_result, ctx) => {
-        const asContext = ctx as unknown as {
-          auth: { resolveActiveMembership: ResolveActiveMembershipFn };
-        };
-        try {
-          await asContext.auth.resolveActiveMembership("user-1", TENANT);
-        } catch (err) {
-          caught = err;
-        }
-      };
-      r.hook({
-        type: "postSave",
-        target: { allOf: thing },
-        handler: hookFn,
-        escapeHatch: { reason: "test: allOf hook needs SYSTEM", grants: ["systemIdentity"] },
-      });
-    });
+    const { error } = await runAllOfHook(handlerCtx, membership, SYSTEM_GRANT);
 
-    const registry = createRegistry([feature]);
-    const hooks = registry.getEntityPostSaveHooks("thing");
-    expect(hooks).toHaveLength(1);
-
-    await hooks[0]?.(dummySaveContext, stubHandlerContextWith(handlerCtx));
-
-    expect(caught).toBeInstanceOf(AccessDeniedError);
-    expect((caught as AccessDeniedError).details).toEqual({
-      reason: FrameworkReasons.systemIdentitySwitchDenied,
-    });
+    expect(error).toBeInstanceOf(AccessDeniedError);
+    expect((error as AccessDeniedError).details).toEqual(DENIED);
   });
 });

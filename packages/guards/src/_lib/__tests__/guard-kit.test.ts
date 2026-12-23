@@ -1,8 +1,7 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
-import { Project } from "ts-morph";
+import type { Project } from "ts-morph";
+import { memoryProject, useTempDirs } from "../../__tests__/source-fixtures";
 import type { RepoKind } from "../../repo-manifest/index.ts";
 import {
   type AstGuard,
@@ -20,9 +19,10 @@ import type { SecurityBaselineLoad } from "../security-baseline";
 
 // In-memory project keeps the test hermetic: buildSharedProject() would need the
 // framework tsconfig, absent in a standalone repo checkout.
-const emptyProject = () => new Project({ useInMemoryFileSystem: true });
+const emptyProject = () => memoryProject({});
 
 const SOURCE_SPEC: ScanSpec = { scope: "source", extensions: ["ts"] };
+const ONE_FILE = "export const a = 1;";
 
 function repoRoot(name: string, absPath: string, kind: RepoKind = "app"): RepoRoot {
   return {
@@ -38,20 +38,11 @@ function rootScan(root: RepoRoot, files: readonly string[], sourceSurface: numbe
   return { root, files, sourceSurface };
 }
 
-const tmpDirs: string[] = [];
-afterEach(() => {
-  while (tmpDirs.length > 0) {
-    const dir = tmpDirs.pop();
-    if (dir) rmSync(dir, { recursive: true, force: true });
-  }
-});
+const tempDir = useTempDirs();
 
 /** A real directory with a real .ts file — locateFinding() (security baseline) needs existsSync to succeed. */
 function rootWithSourceFile(name: string): RepoRoot {
-  const absPath = mkdtempSync(join(tmpdir(), "guard-kit-root-"));
-  tmpDirs.push(absPath);
-  mkdirSync(join(absPath, "src"), { recursive: true });
-  writeFileSync(join(absPath, "src/present.ts"), "export const x = 1;\n");
+  const absPath = tempDir("guard-kit-root-", { "src/present.ts": "export const x = 1;\n" });
   return repoRoot(name, absPath);
 }
 
@@ -62,19 +53,28 @@ function fixedScan(
   return () => scans;
 }
 
-const okGuard: AstGuard = {
-  name: "ok-guard",
+const guardNamed = (name: string, run: AstGuard["run"] = () => ({ violations: [] })) => ({
+  name,
   scan: SOURCE_SPEC,
-  run: () => ({ violations: [] }),
-};
+  run,
+});
 
-const throwingGuard: AstGuard = {
-  name: "throwing-guard",
-  scan: SOURCE_SPEC,
-  run: () => {
-    throw new Error("boom");
-  },
-};
+// One guard run over one injected scan of an otherwise empty checkout.
+function runOne(
+  guard: AstGuard,
+  roots: RepoRoot[] = [],
+  scans: RootScan[] = [],
+  project: Project = emptyProject(),
+) {
+  const [result] = runGuards([guard], project, { roots, scan: fixedScan(scans) });
+  return result;
+}
+
+const okGuard: AstGuard = guardNamed("ok-guard");
+
+const throwingGuard: AstGuard = guardNamed("throwing-guard", () => {
+  throw new Error("boom");
+});
 
 function captureConsole(fn: () => void): string {
   const lines: string[] = [];
@@ -113,21 +113,15 @@ describe("runGuards — a throwing guard fails closed instead of crashing the ru
 // believed. `deps.scan` is injected so each verdict is reproducible without a real checkout.
 describe("runGuards — vacuity verdicts", () => {
   test("no roots scanned → notApplicable, and the guard still passes", () => {
-    const [result] = runGuards([okGuard], emptyProject(), {
-      roots: [],
-      scan: fixedScan([]),
-    });
+    const result = runOne(okGuard);
     expect(result?.notApplicable).toBe(true);
     expect(result?.ok).toBe(true);
     expect(result?.matchedFiles).toBe(0);
   });
 
-  test("a root resolved but narrowed to 0 files, with real source surface → legitimate emptiness, guard passes", () => {
+  test("a root narrowed to 0 files with real source surface → legitimate emptiness, passes", () => {
     const root = repoRoot("solon", "/repo/solon");
-    const [result] = runGuards([okGuard], emptyProject(), {
-      roots: [root],
-      scan: fixedScan([rootScan(root, [], 3)]),
-    });
+    const result = runOne(okGuard, [root], [rootScan(root, [], 3)]);
     expect(result?.notApplicable).toBe(false);
     expect(result?.violatingRoots).toBeUndefined();
     expect(result?.ok).toBe(true);
@@ -135,44 +129,31 @@ describe("runGuards — vacuity verdicts", () => {
   });
 
   test("a scan matched files → normal run, guard passes and reports the count", () => {
-    const project = emptyProject();
-    project.createSourceFile("/repo/src/a.ts", "export const a = 1;");
-    project.createSourceFile("/repo/src/b.ts", "export const b = 2;");
+    const files = ["/repo/src/a.ts", "/repo/src/b.ts"];
+    const project = memoryProject({
+      "/repo/src/a.ts": ONE_FILE,
+      "/repo/src/b.ts": "export const b = 2;",
+    });
     const root = repoRoot("solon", "/repo");
     const seen: number[] = [];
-    const countingGuard: AstGuard = {
-      name: "counting-guard",
-      scan: SOURCE_SPEC,
-      run: (files) => {
-        seen.push(files.length);
-        return { violations: [] };
-      },
-    };
-    const [result] = runGuards([countingGuard], project, {
-      roots: [root],
-      scan: fixedScan([rootScan(root, ["/repo/src/a.ts", "/repo/src/b.ts"], 2)]),
+    const countingGuard = guardNamed("counting-guard", (matched) => {
+      seen.push(matched.length);
+      return { violations: [] };
     });
+    const result = runOne(countingGuard, [root], [rootScan(root, files, 2)], project);
     expect(seen).toEqual([2]);
     expect(result?.ok).toBe(true);
     expect(result?.matchedFiles).toBe(2);
   });
 
   test("violations → guard fails even though the scan was healthy", () => {
-    const project = emptyProject();
-    project.createSourceFile("/repo/src/a.ts", "export const a = 1;");
+    const project = memoryProject({ "/repo/src/a.ts": ONE_FILE });
     const root = repoRoot("solon", "/repo");
-    const violatingGuard: AstGuard = {
-      name: "violating-guard",
-      scan: SOURCE_SPEC,
-      run: () => ({
-        violations: [{ file: "/repo/src/a.ts", line: 1, message: "nope" }],
-      }),
-    };
-    const [result] = runGuards([violatingGuard], project, {
-      roots: [root],
-      scan: fixedScan([rootScan(root, ["/repo/src/a.ts"], 1)]),
-    });
-    expect(result?.ok).toBe(false);
+    const violatingGuard = guardNamed("violating-guard", () => ({
+      violations: [{ file: "/repo/src/a.ts", line: 1, message: "nope" }],
+    }));
+    const scans = [rootScan(root, ["/repo/src/a.ts"], 1)];
+    expect(runOne(violatingGuard, [root], scans, project)?.ok).toBe(false);
   });
 });
 
@@ -181,20 +162,13 @@ describe("runGuards — vacuity verdicts", () => {
 // all outside the guard's declared kinds.
 describe("runGuards — skipReason distinguishes repos-missing from outside-kinds", () => {
   test("no roots at all → repos-missing", () => {
-    const [result] = runGuards([okGuard], emptyProject(), {
-      roots: [],
-      scan: fixedScan([]),
-    });
+    const result = runOne(okGuard);
     expect(result?.notApplicable).toBe(true);
     expect(result?.skipReason).toBe("repos-missing");
   });
 
   test("roots present, none matching the guard's kinds → outside-kinds", () => {
-    const root = repoRoot("solon", "/repo/solon");
-    const [result] = runGuards([okGuard], emptyProject(), {
-      roots: [root],
-      scan: fixedScan([]),
-    });
+    const result = runOne(okGuard, [repoRoot("solon", "/repo/solon")]);
     expect(result?.notApplicable).toBe(true);
     expect(result?.skipReason).toBe("outside-kinds");
     expect(result?.scanKinds).toEqual(okGuard.scan.kinds);
@@ -202,15 +176,8 @@ describe("runGuards — skipReason distinguishes repos-missing from outside-kind
 
   test("reportResults prints a distinct message per skip reason", () => {
     const kindedGuard: AstGuard = { ...okGuard, scan: { ...SOURCE_SPEC, kinds: ["app"] } };
-    const root = repoRoot("solon", "/repo/solon");
-    const [missingResult] = runGuards([okGuard], emptyProject(), {
-      roots: [],
-      scan: fixedScan([]),
-    });
-    const [outsideResult] = runGuards([kindedGuard], emptyProject(), {
-      roots: [root],
-      scan: fixedScan([]),
-    });
+    const missingResult = runOne(okGuard);
+    const outsideResult = runOne(kindedGuard, [repoRoot("solon", "/repo/solon")]);
     const missingOutput = captureConsole(() => reportResults(missingResult ? [missingResult] : []));
     const outsideOutput = captureConsole(() => reportResults(outsideResult ? [outsideResult] : []));
     expect(missingOutput).toContain("target repos not in checkout");
@@ -223,40 +190,31 @@ describe("runGuards — per-root floor (D4)", () => {
   test("a root with sourceSurface 0 fails the guard and is named in violatingRoots", () => {
     const dark = repoRoot("fake-root", "/repo/dark");
     const lit = repoRoot("other", "/repo/lit");
-    const project = emptyProject();
-    project.createSourceFile("/repo/lit/src/a.ts", "export const a = 1;");
-    const [result] = runGuards([okGuard], project, {
-      roots: [dark, lit],
-      scan: fixedScan([rootScan(dark, [], 0), rootScan(lit, ["/repo/lit/src/a.ts"], 1)]),
-    });
+    const project = memoryProject({ "/repo/lit/src/a.ts": ONE_FILE });
+    const scans = [rootScan(dark, [], 0), rootScan(lit, ["/repo/lit/src/a.ts"], 1)];
+    const result = runOne(okGuard, [dark, lit], scans, project);
     expect(result?.violatingRoots).toEqual(["fake-root"]);
     expect(result?.ok).toBe(false);
   });
 
   test("the same root passes once it has real source surface", () => {
     const root = repoRoot("fake-root", "/repo/dark");
-    const project = emptyProject();
-    project.createSourceFile("/repo/dark/src/present.ts", "export const x = 1;");
-    const [result] = runGuards([okGuard], project, {
-      roots: [root],
-      scan: fixedScan([rootScan(root, ["/repo/dark/src/present.ts"], 1)]),
-    });
+    const file = "/repo/dark/src/present.ts";
+    const project = memoryProject({ [file]: "export const x = 1;" });
+    const result = runOne(okGuard, [root], [rootScan(root, [file], 1)], project);
     expect(result?.violatingRoots).toBeUndefined();
     expect(result?.ok).toBe(true);
   });
 
-  test("a 'tests' scope guard has no comparable floor — sourceSurface 0 does not fail it", () => {
+  test("a 'tests' scope guard has no floor — sourceSurface 0 does not fail it", () => {
     const root = repoRoot("fake-root", "/repo/dark");
     const testsGuard: AstGuard = {
-      name: "tests-guard",
+      ...guardNamed("tests-guard"),
       scan: { scope: "tests", extensions: ["ts"] },
-      run: () => ({ violations: [] }),
     };
-    const [result] = runGuards([testsGuard], emptyProject(), {
-      roots: [root],
-      scan: fixedScan([rootScan(root, [], 0)]),
-    });
-    expect(checkRootFloor(testsGuard, [rootScan(root, [], 0)]).violatingRoots).toEqual([]);
+    const scans = [rootScan(root, [], 0)];
+    const result = runOne(testsGuard, [root], scans);
+    expect(checkRootFloor(testsGuard, scans).violatingRoots).toEqual([]);
     expect(result?.violatingRoots).toBeUndefined();
     expect(result?.ok).toBe(true);
   });
@@ -300,102 +258,68 @@ describe("reportResults — exit-code is the count of failed guards", () => {
 // A `security: true` guard's own outcome is never the final
 // verdict — every finding must clear the injected per-repo baseline first.
 describe("runGuards — security guards apply the baseline", () => {
-  function securityGuard(violationFile: string): AstGuard {
-    return {
-      name: "sec-guard",
-      scan: SOURCE_SPEC,
-      security: true,
-      run: () => ({ violations: [{ file: violationFile, line: 1, message: "hit" }] }),
-    };
-  }
+  const hitGuard = (name: string, violationFile?: string): AstGuard => ({
+    ...guardNamed(name, () => ({
+      violations:
+        violationFile === undefined ? [] : [{ file: violationFile, line: 1, message: "hit" }],
+    })),
+    security: true,
+  });
 
-  function projectWith(file: string): Project {
-    const project = emptyProject();
-    project.createSourceFile(file, "export const x = 1;\n");
-    return project;
-  }
+  const frozen =
+    (findings: Record<string, Record<string, number>>) => (): SecurityBaselineLoad => ({
+      kind: "ok",
+      findings,
+      hardFail: [],
+    });
 
-  test("a finding under a real root fails even with a frozen baseline for a different file", () => {
+  // A real solon checkout whose src/present.ts is scanned by `guard`.
+  function solonRun(
+    guard: (file: string) => AstGuard,
+    securityBaseline: () => SecurityBaselineLoad,
+    strictSecurityBaseline?: boolean,
+  ) {
     const root = rootWithSourceFile("solon");
     const file = join(root.absPath, "src/present.ts");
-    const [result] = runGuards([securityGuard(file)], projectWith(file), {
+    const project = memoryProject({ [file]: "export const x = 1;\n" });
+    const [result] = runGuards([guard(file)], project, {
       roots: [root],
       scan: fixedScan([rootScan(root, [file], 1)]),
-      securityBaseline: (): SecurityBaselineLoad => ({
-        kind: "ok",
-        findings: { "sec-guard": { "src/other.ts": 1 } },
-        hardFail: [],
-      }),
+      securityBaseline,
+      ...(strictSecurityBaseline !== undefined && { strictSecurityBaseline }),
     });
+    return result;
+  }
+  const hit = (file: string) => hitGuard("sec-guard", file);
+
+  test("a finding under a real root fails despite a frozen baseline for another file", () => {
+    const result = solonRun(hit, frozen({ "sec-guard": { "src/other.ts": 1 } }));
     expect(result?.ok).toBe(false);
     expect(result?.frozenFindings).toBe(0);
   });
 
   test("a baseline covering the finding passes and reports frozenFindings", () => {
-    const root = rootWithSourceFile("solon");
-    const file = join(root.absPath, "src/present.ts");
-    const [result] = runGuards([securityGuard(file)], projectWith(file), {
-      roots: [root],
-      scan: fixedScan([rootScan(root, [file], 1)]),
-      securityBaseline: (): SecurityBaselineLoad => ({
-        kind: "ok",
-        findings: { "sec-guard": { "src/present.ts": 1 } },
-        hardFail: [],
-      }),
-    });
+    const result = solonRun(hit, frozen({ "sec-guard": { "src/present.ts": 1 } }));
     expect(result?.ok).toBe(true);
     expect(result?.frozenFindings).toBe(1);
   });
 
   test("growth beyond the baseline fails", () => {
-    const root = rootWithSourceFile("solon");
-    const file = join(root.absPath, "src/present.ts");
-    const [result] = runGuards([securityGuard(file)], projectWith(file), {
-      roots: [root],
-      scan: fixedScan([rootScan(root, [file], 1)]),
-      securityBaseline: (): SecurityBaselineLoad => ({ kind: "ok", findings: {}, hardFail: [] }),
-    });
-    expect(result?.ok).toBe(false);
+    expect(solonRun(hit, frozen({}))?.ok).toBe(false);
   });
 
-  test("baseline headroom with no current violations only fails with strictSecurityBaseline", () => {
-    const root = rootWithSourceFile("solon");
-    const file = `${root.absPath}/src/present.ts`;
-    const headroomGuard: AstGuard = {
-      name: "sec-guard-headroom",
-      scan: SOURCE_SPEC,
-      security: true,
-      run: () => ({ violations: [] }),
-    };
-    const securityBaseline = (): SecurityBaselineLoad => ({
-      kind: "ok",
-      findings: { "sec-guard-headroom": { "src/other.ts": 2 } },
-      hardFail: [],
-    });
-    const [strictResult] = runGuards([headroomGuard], projectWith(file), {
-      scan: fixedScan([rootScan(root, [file], 1)]),
-      roots: [root],
-      securityBaseline,
-      strictSecurityBaseline: true,
-    });
-    expect(strictResult?.ok).toBe(false);
-
-    const [laxResult] = runGuards([headroomGuard], projectWith(file), {
-      scan: fixedScan([rootScan(root, [file], 1)]),
-      roots: [root],
-      securityBaseline,
-    });
-    expect(laxResult?.ok).toBe(true);
+  test("baseline headroom without violations only fails with strictSecurityBaseline", () => {
+    const headroom = () => hitGuard("sec-guard-headroom");
+    const baseline = frozen({ "sec-guard-headroom": { "src/other.ts": 2 } });
+    expect(solonRun(headroom, baseline, true)?.ok).toBe(false);
+    expect(solonRun(headroom, baseline)?.ok).toBe(true);
   });
 
-  test("a non-security guard is unaffected by securityBaseline — its violation stays blocking, no frozenFindings", () => {
-    const project = emptyProject();
-    project.createSourceFile("/repo/src/a.ts", "export const a = 1;");
-    const violating: AstGuard = {
-      name: "plain-guard",
-      scan: SOURCE_SPEC,
-      run: () => ({ violations: [{ file: "/repo/src/a.ts", line: 1, message: "nope" }] }),
-    };
+  test("a non-security guard is unaffected by securityBaseline: blocking, no frozenFindings", () => {
+    const project = memoryProject({ "/repo/src/a.ts": ONE_FILE });
+    const violating = guardNamed("plain-guard", () => ({
+      violations: [{ file: "/repo/src/a.ts", line: 1, message: "nope" }],
+    }));
     const [result] = runGuards([violating], project, {
       roots: [],
       scan: fixedScan([]),
@@ -431,18 +355,13 @@ describe("buildGuardKitInventory — the registration inventory, not a scan", ()
   // The behavior this exists for: a guard dropped from a suite's array must
   // go missing from the inventory too, not stay listed from a stale source.
   test("a guard removed from the registration array is missing from the inventory", () => {
-    const before = buildGuardKitInventory({
-      guards: [okGuard, throwingGuard],
-      uiGuards: [],
-      checks: [],
-    });
+    const withGuards = (guards: AstGuard[]) =>
+      buildGuardKitInventory({ guards, uiGuards: [], checks: [] });
+
+    const before = withGuards([okGuard, throwingGuard]);
     expect(before.suites.guards.names).toContain("throwing-guard");
 
-    const after = buildGuardKitInventory({
-      guards: [okGuard],
-      uiGuards: [],
-      checks: [],
-    });
+    const after = withGuards([okGuard]);
     expect(after.suites.guards.names).not.toContain("throwing-guard");
     expect(after.suites.guards.count).toBe(1);
     expect(after.total).toBe(before.total - 1);
@@ -466,17 +385,11 @@ describe("buildGuardKitInventory — the registration inventory, not a scan", ()
 describe("explainGuards — per guard and root: source, files, source surface", () => {
   test("lists the resolved repo and per guard the resolved files", () => {
     const local = repoRoot("money-horse", "/ws/money-horse");
-    const project = emptyProject();
-    project.createSourceFile("/ws/money-horse/src/a.ts", "export const a = 1;");
-    project.createSourceFile("/ws/money-horse/src/b.ts", "export const b = 1;");
-
+    const files = ["/ws/money-horse/src/a.ts", "/ws/money-horse/src/b.ts"];
+    const project = memoryProject(Object.fromEntries(files.map((file) => [file, ONE_FILE])));
     const lines = explainGuards([okGuard], project, {
-      scan: fixedScan([
-        rootScan(local, ["/ws/money-horse/src/a.ts", "/ws/money-horse/src/b.ts"], 2),
-      ]),
-      resolution: {
-        roots: [{ root: local, source: "local" }],
-      },
+      scan: fixedScan([rootScan(local, files, 2)]),
+      resolution: { roots: [{ root: local, source: "local" }] },
     });
 
     expect(lines).toEqual([
@@ -523,75 +436,38 @@ describe("guardKitPreflightError — fail-closed on the two globally-empty cases
 
 describe("printGuardKitBanner — exits(1) on the two globally-empty cases", () => {
   const local = repoRoot("kumiko-framework", "/repo/kumiko-framework");
-  const mockExit = () =>
-    spyOn(process, "exit").mockImplementation((_code?: number): never => undefined as never);
-
-  test("zero resolved roots calls process.exit(1) instead of printing the banner", () => {
-    const exit = mockExit();
-    printGuardKitBanner(30, undefined, { resolution: { roots: [] } });
-    expect(exit).toHaveBeenCalledWith(1);
-    exit.mockRestore();
+  const resolved = { roots: [{ root: local, source: "local" as const }] };
+  const spies = () => ({
+    exit: spyOn(process, "exit").mockImplementation((_code?: number): never => undefined as never),
+    errorLog: spyOn(console, "error").mockImplementation(() => undefined),
+    log: spyOn(console, "log").mockImplementation(() => undefined),
+  });
+  let mocked: ReturnType<typeof spies>;
+  beforeEach(() => {
+    mocked = spies();
+  });
+  afterEach(() => {
+    for (const spy of Object.values(mocked)) spy.mockRestore();
   });
 
-  test("zero registered guards calls process.exit(1) instead of printing the banner", () => {
-    const exit = mockExit();
-    printGuardKitBanner(0, undefined, {
-      resolution: { roots: [{ root: local, source: "local" }] },
-    });
-    expect(exit).toHaveBeenCalledWith(1);
-    exit.mockRestore();
+  // Covers that a mocked process.exit does not fall through to the success banner.
+  test.each<[string, number, Parameters<typeof printGuardKitBanner>[2]]>([
+    ["zero resolved roots", 30, { resolution: { roots: [] } }],
+    ["zero registered guards", 0, { resolution: resolved }],
+  ])("%s calls process.exit(1) instead of printing the banner", (_name, guardCount, deps) => {
+    printGuardKitBanner(guardCount, undefined, deps);
+    expect(mocked.exit).toHaveBeenCalledWith(1);
+    expect(mocked.log).not.toHaveBeenCalled();
   });
 
-  test("a mocked process.exit does not fall through to the success banner", () => {
-    const exit = mockExit();
-    const errorLog = spyOn(console, "error").mockImplementation(() => undefined);
-    const log = spyOn(console, "log").mockImplementation(() => undefined);
-    try {
-      printGuardKitBanner(30, undefined, { resolution: { roots: [] } });
-      expect(exit).toHaveBeenCalledWith(1);
-      expect(log).not.toHaveBeenCalled();
-    } finally {
-      log.mockRestore();
-      errorLog.mockRestore();
-      exit.mockRestore();
-    }
-  });
-
-  test("zero registered guards prints no banner line", () => {
-    const exit = mockExit();
-    const errorLog = spyOn(console, "error").mockImplementation(() => undefined);
-    const log = spyOn(console, "log").mockImplementation(() => undefined);
-    try {
-      printGuardKitBanner(0, undefined, {
-        resolution: { roots: [{ root: local, source: "local" }] },
-      });
-      expect(exit).toHaveBeenCalledWith(1);
-      expect(log).not.toHaveBeenCalled();
-    } finally {
-      log.mockRestore();
-      errorLog.mockRestore();
-      exit.mockRestore();
-    }
-  });
-
-  test("a resolved root and guards registered does not exit and prints version, roots and project size", () => {
-    const exit = mockExit();
-    const log = spyOn(console, "log").mockImplementation(() => undefined);
-    try {
-      const project = emptyProject();
-      project.createSourceFile("/ws/a.ts", "export const a = 1;");
-      printGuardKitBanner(30, project, {
-        resolution: { roots: [{ root: local, source: "local" }] },
-      });
-      expect(exit).not.toHaveBeenCalled();
-      const lines = log.mock.calls.map((call) => String(call[0]));
-      expect(lines).toHaveLength(3);
-      expect(lines[0]).toMatch(/^kumiko-guards \S+ - 30 guards registered$/);
-      expect(lines[1]).toBe("Roots: kumiko-framework (1)");
-      expect(lines[2]).toBe("Project: 1 files");
-    } finally {
-      log.mockRestore();
-      exit.mockRestore();
-    }
+  test("resolved root and guards: no exit, prints version, roots and project size", () => {
+    const project = memoryProject({ "/ws/a.ts": ONE_FILE });
+    printGuardKitBanner(30, project, { resolution: resolved });
+    expect(mocked.exit).not.toHaveBeenCalled();
+    const lines = mocked.log.mock.calls.map((call) => String(call[0]));
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^kumiko-guards \S+ - 30 guards registered$/);
+    expect(lines[1]).toBe("Roots: kumiko-framework (1)");
+    expect(lines[2]).toBe("Project: 1 files");
   });
 });

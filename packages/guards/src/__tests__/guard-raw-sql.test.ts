@@ -1,131 +1,102 @@
-import { describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runRepoChecks } from "../_lib/guard-kit";
 import { isRawSqlAllowed, scanRepo, sqlScanDirsFor } from "../_lib/sql-inventory";
 import { check, collectRawSqlFindings } from "../guard-raw-sql";
 import { fixtureRoot } from "./parent-workspace-fixture";
+import { useTempDirs } from "./source-fixtures";
 
-function makeRepo(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "raw-sql-guard-"));
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(root, rel);
-    mkdirSync(abs.slice(0, abs.lastIndexOf("/")), { recursive: true });
-    writeFileSync(abs, content);
-  }
-  return root;
-}
+const tempDir = useTempDirs();
+const makeRepo = (files: Record<string, string>) => tempDir("raw-sql-guard-", files);
+const scan = (files: Record<string, string>, dirs: string[] = ["src"]) =>
+  scanRepo(makeRepo(files), dirs);
+
+const appRoot = (dir: string, sourceRoots = ["src"], testGlobs = ["src/**/*.test.ts"]) =>
+  fixtureRoot("app-repo", dir, { kind: "app", sourceRoots, testGlobs });
+
+const UNSAFE_SELECT = 'await client.unsafe("SELECT 1");\n';
+const RAW_CLIENT_SELECT = 'await asRawClient(tx).unsafe("SELECT 1");\n';
+const WORKSPACE_DIRS = ["packages", "samples", "scripts", "bin"];
 
 describe("isRawSqlAllowed", () => {
-  test("permits framework db/queries and db/query", () => {
-    expect(isRawSqlAllowed("/repo/packages/framework/src/db/queries/event-store.ts")).toBe(true);
-    expect(isRawSqlAllowed("/repo/packages/framework/src/db/query.ts")).toBe(true);
-    expect(isRawSqlAllowed("/repo/packages/framework/src/bun-db/query.ts")).toBe(false);
-  });
-
-  test("blocks handlers and feature production code", () => {
-    expect(
-      isRawSqlAllowed("/repo/packages/bundled-features/src/sessions/handlers/cleanup.job.ts"),
-    ).toBe(false);
-    expect(isRawSqlAllowed("/repo/packages/framework/src/pipeline/dispatcher.ts")).toBe(false);
-  });
-
-  test("permits codemod scripts and CLI commands", () => {
-    expect(isRawSqlAllowed("/repo/scripts/codemod-drizzle-chain-to-bun-db.ts")).toBe(true);
-    expect(isRawSqlAllowed("/repo/bin/commands/schema.ts")).toBe(true);
+  test.each<[string, boolean]>([
+    // framework db/queries and db/query
+    ["/repo/packages/framework/src/db/queries/event-store.ts", true],
+    ["/repo/packages/framework/src/db/query.ts", true],
+    ["/repo/packages/framework/src/bun-db/query.ts", false],
+    // handlers and feature production code
+    ["/repo/packages/bundled-features/src/sessions/handlers/cleanup.job.ts", false],
+    ["/repo/packages/framework/src/pipeline/dispatcher.ts", false],
+    // codemod scripts and CLI commands
+    ["/repo/scripts/codemod-drizzle-chain-to-bun-db.ts", true],
+    ["/repo/bin/commands/schema.ts", true],
+  ])("%s → %p", (path, allowed) => {
+    expect(isRawSqlAllowed(path)).toBe(allowed);
   });
 });
 
 describe("scanRepo — layout-aware scan dirs", () => {
   test("flat layout scans src/ and bin/, not packages/", async () => {
-    const root = makeRepo({
-      "src/feature.ts": 'await client.unsafe("SELECT 1");\n',
-      "bin/backfill.ts": 'await client.unsafe("SELECT 1");\n',
-      "packages/ignored/index.ts": 'await client.unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src", "bin"]);
-      expect(report.scannedFiles).toBe(2);
-      expect(report.summary.disallowed).toBe(2);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const report = await scan(
+      {
+        "src/feature.ts": UNSAFE_SELECT,
+        "bin/backfill.ts": UNSAFE_SELECT,
+        "packages/ignored/index.ts": UNSAFE_SELECT,
+      },
+      ["src", "bin"],
+    );
+    expect(report.scannedFiles).toBe(2);
+    expect(report.summary.disallowed).toBe(2);
   });
 
   test("multi-package layout scans packages/samples/scripts/bin, not src/", async () => {
-    const root = makeRepo({
-      "packages/framework/src/x.ts": 'await client.unsafe("SELECT 1");\n',
-      "src/ignored.ts": 'await client.unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["packages", "samples", "scripts", "bin"]);
-      expect(report.scannedFiles).toBe(1);
-      expect(report.summary.disallowed).toBe(1);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const files = { "packages/framework/src/x.ts": UNSAFE_SELECT, "src/ignored.ts": UNSAFE_SELECT };
+    const report = await scan(files, WORKSPACE_DIRS);
+    expect(report.scannedFiles).toBe(1);
+    expect(report.summary.disallowed).toBe(1);
   });
 });
 
 describe("unsafe pattern — generic-typed call form", () => {
   test("detects `.unsafe<{...}>(...)` alongside the untyped `.unsafe(...)`", async () => {
-    const root = makeRepo({
-      "src/x.ts":
-        'await client.unsafe<{ id: string }>("SELECT 1");\n' +
-        'await client.unsafe<{ a: Map<string, number> }>("SELECT 2");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src", "bin"]);
-      expect(report.summary.byKind.unsafe).toBe(2);
-      expect(report.summary.disallowed).toBe(2);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const source =
+      'await client.unsafe<{ id: string }>("SELECT 1");\n' +
+      'await client.unsafe<{ a: Map<string, number> }>("SELECT 2");\n';
+    const report = await scan({ "src/x.ts": source }, ["src", "bin"]);
+    expect(report.summary.byKind.unsafe).toBe(2);
+    expect(report.summary.disallowed).toBe(2);
   });
 });
 
 describe("escape hatch is found in every spelling, not only `.unsafe(`", () => {
-  const spellings: Record<string, string> = {
-    bind: 'const run = raw.unsafe.bind(raw);\nawait run("UPDATE read_x SET a = 1");\n',
-    destructured: 'const { unsafe } = raw;\nawait unsafe("UPDATE read_x SET a = 1");\n',
-    destructuredRenamed: 'const { unsafe: run } = raw;\nawait run("UPDATE read_x SET a = 1");\n',
-    reassigned: "let run;\n({ unsafe: run } = raw);\n",
-    elementAccess: 'await raw["unsafe"]("UPDATE read_x SET a = 1");\n',
-    templateKey: "await raw[`unsafe`]('UPDATE read_x SET a = 1');\n",
-    parenOnNextLine: 'await raw.unsafe\n  ("UPDATE read_x SET a = 1");\n',
-    afterBlockComment: '/* reviewed */ await raw.unsafe("UPDATE read_x SET a = 1");\n',
-    optionalCall: 'await raw?.unsafe("UPDATE read_x SET a = 1");\n',
-    typeofThenCall:
-      'if (typeof raw.unsafe === "function") await raw.unsafe("UPDATE read_x SET a = 1");\n',
-    aliasedAsRawClient: 'import { asRawClient as arc } from "./x";\nconst c = arc(db);\n',
-    asRawClientReference: "const arc = asRawClient;\n",
-    namespaceAsRawClient: "const c = db.asRawClient(ctx.db);\n",
-  };
-
-  for (const [name, source] of Object.entries(spellings)) {
-    test(`${name} is reported`, async () => {
-      const root = makeRepo({ "src/x.ts": source });
-      try {
-        const report = await scanRepo(root, ["src"]);
-        expect(report.summary.disallowed).toBeGreaterThan(0);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-  }
-
-  test("a tagged write after a block comment on the same line is reported", async () => {
-    const root = makeRepo({ "src/x.ts": "/* reviewed */ await raw`UPDATE read_x SET a = 1`;\n" });
-    try {
-      expect((await scanRepo(root, ["src"])).summary.byKind.tagged_write).toBe(1);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+  const UPDATE = '("UPDATE read_x SET a = 1");\n';
+  test.each<[string, string]>([
+    ["bind", `const run = raw.unsafe.bind(raw);\nawait run${UPDATE}`],
+    ["destructured", `const { unsafe } = raw;\nawait unsafe${UPDATE}`],
+    ["destructuredRenamed", `const { unsafe: run } = raw;\nawait run${UPDATE}`],
+    ["reassigned", "let run;\n({ unsafe: run } = raw);\n"],
+    ["elementAccess", `await raw["unsafe"]${UPDATE}`],
+    ["templateKey", "await raw[`unsafe`]('UPDATE read_x SET a = 1');\n"],
+    ["parenOnNextLine", `await raw.unsafe\n  ${UPDATE}`],
+    ["afterBlockComment", `/* reviewed */ await raw.unsafe${UPDATE}`],
+    ["optionalCall", `await raw?.unsafe${UPDATE}`],
+    ["typeofThenCall", `if (typeof raw.unsafe === "function") await raw.unsafe${UPDATE}`],
+    ["aliasedAsRawClient", 'import { asRawClient as arc } from "./x";\nconst c = arc(db);\n'],
+    ["asRawClientReference", "const arc = asRawClient;\n"],
+    ["namespaceAsRawClient", "const c = db.asRawClient(ctx.db);\n"],
+  ])("%s is reported", async (_name, source) => {
+    const report = await scan({ "src/x.ts": source });
+    expect(report.summary.disallowed).toBeGreaterThan(0);
   });
 
-  test("comments, strings and plain imports are not reported, a glob string does not hide later code", async () => {
-    const root = makeRepo({
+  test("a tagged write after a block comment on the same line is reported", async () => {
+    const source = "/* reviewed */ await raw`UPDATE read_x SET a = 1`;\n";
+    expect((await scan({ "src/x.ts": source })).summary.byKind.tagged_write).toBe(1);
+  });
+
+  test("comments, strings, plain imports are not reported; a glob hides no later code", async () => {
+    const report = await scan({
       "src/clean.ts":
         'import { asRawClient } from "./x";\n' +
         "export { asRawClient };\n" +
@@ -135,133 +106,74 @@ describe("escape hatch is found in every spelling, not only `.unsafe(`", () => {
         "const o = { unsafe: 1 };\n" +
         'const isRunner = "unsafe" in raw && typeof raw.unsafe === "function";\n' +
         'const isKeyed = typeof (raw["unsafe"]) === "function";\n',
-      "src/glob.ts": 'const g = "src/**/*.ts";\nawait raw.unsafe("UPDATE read_x SET a = 1");\n',
+      "src/glob.ts": `const g = "src/**/*.ts";\nawait raw.unsafe${UPDATE}`,
     });
-    try {
-      const report = await scanRepo(root, ["src"]);
-      expect(report.hits.map((h) => h.file)).toEqual(["src/glob.ts"]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(report.hits.map((h) => h.file)).toEqual(["src/glob.ts"]);
   });
 
-  test("a marker on the line above still suppresses a spelling the old regex missed", async () => {
-    const root = makeRepo({
-      "src/x.ts":
-        '// kumiko-lint-ignore raw-sql reviewed one-off\nawait raw["unsafe"]("UPDATE read_x SET a = 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src"]);
-      expect(report.summary.byBucket.marker).toBe(1);
-      expect(report.summary.disallowed).toBe(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+  test("a marker on the line above suppresses a spelling the old regex missed", async () => {
+    const source = `// kumiko-lint-ignore raw-sql reviewed one-off\nawait raw["unsafe"]${UPDATE}`;
+    const report = await scan({ "src/x.ts": source });
+    expect(report.summary.byBucket.marker).toBe(1);
+    expect(report.summary.disallowed).toBe(0);
   });
 });
 
 describe("kumiko-lint-ignore raw-sql marker", () => {
+  const scanSrc = (source: string) => scan({ "src/x.ts": source }, ["src", "bin"]);
+  const QUERY_FILE = "packages/framework/src/db/queries/event-store.ts";
+
   test("no marker → reported as disallowed", async () => {
-    const root = makeRepo({
-      "src/x.ts": 'await asRawClient(tx).unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src", "bin"]);
-      expect(report.summary.disallowed).toBeGreaterThan(0);
-      expect(report.summary.byBucket.marker).toBe(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const report = await scanSrc(RAW_CLIENT_SELECT);
+    expect(report.summary.disallowed).toBeGreaterThan(0);
+    expect(report.summary.byBucket.marker).toBe(0);
   });
 
-  test("marker with reason on the SAME line → suppressed", async () => {
-    const root = makeRepo({
-      "src/x.ts":
-        'await asRawClient(tx).unsafe("SELECT 1"); // kumiko-lint-ignore raw-sql PII re-encryption\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src", "bin"]);
-      expect(report.summary.disallowed).toBe(0);
-      expect(report.summary.byBucket.marker).toBeGreaterThan(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("marker with reason on the line ABOVE → suppressed", async () => {
-    const root = makeRepo({
-      "src/x.ts":
-        '// kumiko-lint-ignore raw-sql PII re-encryption, see #1263\nawait asRawClient(tx).unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src", "bin"]);
-      expect(report.summary.disallowed).toBe(0);
-      expect(report.summary.byBucket.marker).toBeGreaterThan(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+  test.each([
+    [
+      "on the SAME line",
+      'await asRawClient(tx).unsafe("SELECT 1"); // kumiko-lint-ignore raw-sql PII re-encryption\n',
+    ],
+    [
+      "on the line ABOVE",
+      `// kumiko-lint-ignore raw-sql PII re-encryption, see #1263\n${RAW_CLIENT_SELECT}`,
+    ],
+  ])("marker with reason %s → suppressed", async (_name, source) => {
+    const report = await scanSrc(source);
+    expect(report.summary.disallowed).toBe(0);
+    expect(report.summary.byBucket.marker).toBeGreaterThan(0);
   });
 
   test("bare marker WITHOUT a reason → still reported", async () => {
-    const root = makeRepo({
-      "src/x.ts": '// kumiko-lint-ignore raw-sql\nawait asRawClient(tx).unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src", "bin"]);
-      expect(report.summary.disallowed).toBeGreaterThan(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const report = await scanSrc(`// kumiko-lint-ignore raw-sql\n${RAW_CLIENT_SELECT}`);
+    expect(report.summary.disallowed).toBeGreaterThan(0);
   });
 
   test("allowlisted path stays suppressed regardless of marker", async () => {
-    const root = makeRepo({
-      "packages/framework/src/db/queries/event-store.ts":
-        'await asRawClient(tx).unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["packages", "samples", "scripts", "bin"]);
-      expect(report.summary.byBucket.allowed).toBeGreaterThan(0);
-      expect(report.summary.disallowed).toBe(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const report = await scan({ [QUERY_FILE]: RAW_CLIENT_SELECT }, WORKSPACE_DIRS);
+    expect(report.summary.byBucket.allowed).toBeGreaterThan(0);
+    expect(report.summary.disallowed).toBe(0);
   });
 
   test("allowlisted path stays allowed even with a marker present", async () => {
-    const root = makeRepo({
-      "packages/framework/src/db/queries/event-store.ts":
-        '// kumiko-lint-ignore raw-sql justified\nawait asRawClient(tx).unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["packages", "samples", "scripts", "bin"]);
-      // Allowlist precedence: hit is "allowed", not "marker".
-      expect(report.summary.byBucket.allowed).toBeGreaterThan(0);
-      expect(report.summary.byBucket.marker).toBe(0);
-      expect(report.summary.disallowed).toBe(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const source = `// kumiko-lint-ignore raw-sql justified\n${RAW_CLIENT_SELECT}`;
+    const report = await scan({ [QUERY_FILE]: source }, WORKSPACE_DIRS);
+    // Allowlist precedence: hit is "allowed", not "marker".
+    expect(report.summary.byBucket.allowed).toBeGreaterThan(0);
+    expect(report.summary.byBucket.marker).toBe(0);
+    expect(report.summary.disallowed).toBe(0);
   });
 
   test("/__tests__/ paths stay excluded regardless of marker", async () => {
-    const root = makeRepo({
-      "src/__tests__/x.ts": 'await asRawClient(tx).unsafe("SELECT 1");\n',
-    });
-    try {
-      const report = await scanRepo(root, ["src", "bin"]);
-      expect(report.summary.disallowed).toBe(0);
-      expect(report.summary.byBucket.tests).toBeGreaterThan(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const report = await scan({ "src/__tests__/x.ts": RAW_CLIENT_SELECT }, ["src", "bin"]);
+    expect(report.summary.disallowed).toBe(0);
+    expect(report.summary.byBucket.tests).toBeGreaterThan(0);
   });
 });
 
-// The multi-repo "framework sibling checkout" fixture from infra doesn't
-// apply to this single-repo package (resolveRepoRoots() only ever resolves
-// the repo cwd sits in) — covered instead by deterministic tmp-repo
-// RepoCheck fixtures below, at the same seam `kumiko check` (PR3) uses.
+// The multi-repo "framework sibling checkout" fixture from infra doesn't apply to this
+// single-repo package (resolveRepoRoots() only ever resolves the repo cwd sits in) — covered
+// instead by deterministic tmp-repo RepoCheck fixtures, at the same seam `kumiko check` uses.
 describe("check.run — RepoCheck seam", () => {
   test("kumiko-platform (sqlScanDirsFor === []) is skipped, not vacuous", async () => {
     const root = fixtureRoot("kumiko-platform", "/nonexistent", {
@@ -274,101 +186,58 @@ describe("check.run — RepoCheck seam", () => {
     expect(outcome.violations).toEqual([]);
   });
 
-  test("an app repo whose declared source roots are all missing is vacuous, not skipped", async () => {
-    const dir = makeRepo({ "unrelated/readme.txt": "x" });
-    try {
-      const root = fixtureRoot("app-repo", dir, {
-        kind: "app",
-        sourceRoots: ["src", "bin"],
-        testGlobs: ["src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.notApplicable).toBe(false);
-      expect(outcome.matchedFiles).toBe(0);
-      const [result] = await runRepoChecks([check], [root]);
-      expect(result?.ok).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  test("an app repo whose source roots are all missing is vacuous, not skipped", async () => {
+    const root = appRoot(makeRepo({ "unrelated/readme.txt": "x" }), ["src", "bin"]);
+    const outcome = await check.run([root]);
+    expect(outcome.notApplicable).toBe(false);
+    expect(outcome.matchedFiles).toBe(0);
+    const [result] = await runRepoChecks([check], [root]);
+    expect(result?.ok).toBe(false);
   });
 
   test("an unsafe() call outside the allowlist is a blocking violation", async () => {
-    const dir = makeRepo({ "src/feature.ts": 'await client.unsafe("SELECT 1");\n' });
-    try {
-      const root = fixtureRoot("app-repo", dir, {
-        kind: "app",
-        sourceRoots: ["src"],
-        testGlobs: ["src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.notApplicable).toBe(false);
-      expect(outcome.violations).toHaveLength(1);
-      expect(outcome.violations[0]?.file).toBe("src/feature.ts");
-      expect(outcome.violations[0]?.message).toBe('[unsafe] await client.unsafe("SELECT 1");');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await check.run([appRoot(makeRepo({ "src/feature.ts": UNSAFE_SELECT }))]);
+    expect(outcome.notApplicable).toBe(false);
+    expect(outcome.violations).toHaveLength(1);
+    expect(outcome.violations[0]?.file).toBe("src/feature.ts");
+    expect(outcome.violations[0]?.message).toBe('[unsafe] await client.unsafe("SELECT 1");');
   });
 
-  test("wildcard source roots from the manifest expand to relative dirs and are scanned without explicit dirs", async () => {
+  test("wildcard source roots from the manifest expand to relative dirs", async () => {
     const dir = makeRepo({
       "packages/a/src/x.ts": "export const a = 1;\n",
       "packages/b/src/y.ts": "export const b = 1;\n",
-      "bin/backfill.ts": 'await client.unsafe("SELECT 1");\n',
+      "bin/backfill.ts": UNSAFE_SELECT,
     });
-    try {
-      const root = fixtureRoot("app-repo", dir, {
-        kind: "app",
-        sourceRoots: ["packages/*/src", "bin", "missing/src"],
-        testGlobs: ["**/*.test.ts"],
-      });
-      expect(sqlScanDirsFor(root)).toEqual(["bin", "packages/a/src", "packages/b/src"]);
-      const outcome = await check.run([root]);
-      expect(outcome.matchedFiles).toBe(3);
-      expect(outcome.violations).toHaveLength(1);
-      expect(outcome.violations[0]?.file).toBe("bin/backfill.ts");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const root = appRoot(dir, ["packages/*/src", "bin", "missing/src"], ["**/*.test.ts"]);
+    expect(sqlScanDirsFor(root)).toEqual(["bin", "packages/a/src", "packages/b/src"]);
+    const outcome = await check.run([root]);
+    expect(outcome.matchedFiles).toBe(3);
+    expect(outcome.violations).toHaveLength(1);
+    expect(outcome.violations[0]?.file).toBe("bin/backfill.ts");
   });
 
   test("an allowlisted db/queries file scans clean", async () => {
-    const dir = makeRepo({
-      "src/db/queries/event-store.ts": 'await client.unsafe("SELECT 1");\n',
-    });
-    try {
-      const root = fixtureRoot("app-repo", dir, {
-        kind: "app",
-        sourceRoots: ["src"],
-        testGlobs: ["src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations).toEqual([]);
-      expect(outcome.matchedFiles).toBe(1);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = makeRepo({ "src/db/queries/event-store.ts": UNSAFE_SELECT });
+    const outcome = await check.run([appRoot(dir)]);
+    expect(outcome.violations).toEqual([]);
+    expect(outcome.matchedFiles).toBe(1);
   });
 });
 
 describe("tagged-template write SQL", () => {
-  test("flags a write on a raw runner without .unsafe, also with the verb on the next line", async () => {
-    const root = makeRepo({
+  test("flags a write on a raw runner without .unsafe, also verb on the next line", async () => {
+    const report = await scan({
       "src/a.ts": "await raw`UPDATE read_x SET a = 1`;\n",
       "src/b.ts": "await tx`\n  INSERT INTO read_x (a) VALUES (1)\n`;\n",
       "src/c.ts": "await raw`TRUNCATE read_x`;\n",
     });
-    try {
-      const report = await scanRepo(root, ["src"]);
-      expect(report.summary.byKind.tagged_write).toBe(3);
-      expect(report.summary.disallowed).toBe(3);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(report.summary.byKind.tagged_write).toBe(3);
+    expect(report.summary.disallowed).toBe(3);
   });
 
-  test("ignores reads, untagged templates and a marker-suppressed write stays suppressed", async () => {
-    const root = makeRepo({
+  test("ignores reads and untagged templates; a marked write stays suppressed", async () => {
+    const report = await scan({
       "src/a.ts":
         "await raw`SELECT * FROM read_x`;\n" +
         "const sqlText = `UPDATE read_x SET a = 1`;\n" +
@@ -376,14 +245,9 @@ describe("tagged-template write SQL", () => {
       "src/b.ts":
         "// kumiko-lint-ignore raw-sql reviewed one-off\nawait raw`UPDATE read_x SET a = 1`;\n",
     });
-    try {
-      const report = await scanRepo(root, ["src"]);
-      expect(report.summary.byKind.tagged_write).toBe(1);
-      expect(report.summary.byBucket.marker).toBe(1);
-      expect(report.summary.disallowed).toBe(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(report.summary.byKind.tagged_write).toBe(1);
+    expect(report.summary.byBucket.marker).toBe(1);
+    expect(report.summary.disallowed).toBe(0);
   });
 });
 
@@ -393,197 +257,104 @@ describe("seeds are scanned whatever the manifest lists", () => {
       "src/x.ts": "export const a = 1;\n",
       "seeds/fix.ts": 'await raw.unsafe("UPDATE read_x SET a = 1");\n',
     });
-    try {
-      const root = fixtureRoot("app-repo", dir, {
-        kind: "app",
-        sourceRoots: ["src"],
-        testGlobs: ["**/*.test.ts"],
-      });
-      expect(sqlScanDirsFor(root)).toEqual(["src", "seeds"]);
-      const outcome = await check.run([root]);
-      expect(outcome.violations).toHaveLength(1);
-      expect(outcome.violations[0]?.file).toBe("seeds/fix.ts");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const root = appRoot(dir, ["src"], ["**/*.test.ts"]);
+    expect(sqlScanDirsFor(root)).toEqual(["src", "seeds"]);
+    const outcome = await check.run([root]);
+    expect(outcome.violations).toHaveLength(1);
+    expect(outcome.violations[0]?.file).toBe("seeds/fix.ts");
   });
 });
 
 describe("collectRawSqlFindings", () => {
   test("finds disallowed hits in a fixture repo", async () => {
-    const dir = makeRepo({ "src/feature.ts": 'await asRawClient(tx).unsafe("SELECT 1");\n' });
-    try {
-      const root = fixtureRoot("app-repo", dir, {
-        kind: "app",
-        sourceRoots: ["src"],
-        testGlobs: ["src/**/*.test.ts"],
-      });
-      const findings = await collectRawSqlFindings([root]);
-      // asRawClient(...) and .unsafe(...) on the same line are 2 distinct pattern hits.
-      expect(findings).toHaveLength(2);
-      expect(findings.every((f) => f.repo === "app-repo")).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const root = appRoot(makeRepo({ "src/feature.ts": RAW_CLIENT_SELECT }));
+    const findings = await collectRawSqlFindings([root]);
+    // asRawClient(...) and .unsafe(...) on the same line are 2 distinct pattern hits.
+    expect(findings).toHaveLength(2);
+    expect(findings.every((f) => f.repo === "app-repo")).toBe(true);
   });
 });
 
 describe("raw-sql marker baseline", () => {
   const BASELINE = ".kumiko-raw-sql-baseline.json";
-  const MARKED =
-    '// kumiko-lint-ignore raw-sql needs FOR UPDATE\nawait client.unsafe("SELECT 1");\n';
+  const MARKER = "// kumiko-lint-ignore raw-sql needs FOR UPDATE\n";
+  const MARKED = `${MARKER}${UNSAFE_SELECT}`;
+  const KEY = "src/x.ts::needs FOR UPDATE";
+  const CLEAN = "export const x = 1;\n";
 
-  function withRepo(
-    files: Record<string, string>,
-    baseline: Record<string, number> | undefined,
-    body: (root: ReturnType<typeof fixtureRoot>, dir: string) => Promise<void>,
-  ): Promise<void> {
-    const dir = makeRepo(files);
-    if (baseline !== undefined) {
-      writeFileSync(
-        join(dir, BASELINE),
-        JSON.stringify({ format: 1, generated: "2026-01-01", total: 0, perFile: baseline }),
-      );
-    }
-    const root = fixtureRoot("app-repo", dir, {
-      kind: "app",
-      sourceRoots: ["src"],
-      testGlobs: ["src/**/*.test.ts"],
+  let logSpy: ReturnType<typeof spyOn<Console, "log">>;
+  beforeEach(() => {
+    logSpy = spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => logSpy.mockRestore());
+
+  function markerRepo(files: Record<string, string>, baseline?: Record<string, number>) {
+    const frozen = { format: 1, generated: "2026-01-01", total: 0, perFile: baseline };
+    const dir = makeRepo({
+      ...files,
+      ...(baseline !== undefined && { [BASELINE]: JSON.stringify(frozen) }),
     });
-    return body(root, dir).finally(() => rmSync(dir, { recursive: true, force: true }));
+    return { dir, root: appRoot(dir) };
   }
+  const violationsOf = async (files: Record<string, string>, baseline?: Record<string, number>) =>
+    (await check.run([markerRepo(files, baseline).root])).violations;
 
   test("no baseline file → the marker is a violation", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo({ "src/x.ts": MARKED }, undefined, async (root) => {
-        const outcome = await check.run([root]);
-        expect(outcome.violations).toHaveLength(1);
-        expect(outcome.violations[0]?.message).toContain("without a baseline file");
-      });
-    } finally {
-      logSpy.mockRestore();
-    }
+    const violations = await violationsOf({ "src/x.ts": MARKED });
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.message).toContain("without a baseline file");
   });
 
   test("no baseline file and no markers → passes without a warning", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo({ "src/x.ts": "export const x = 1;\n" }, undefined, async (root) => {
-        const outcome = await check.run([root]);
-        expect(outcome.violations).toEqual([]);
-        expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining("No baseline found"));
-      });
-    } finally {
-      logSpy.mockRestore();
-    }
+    expect(await violationsOf({ "src/x.ts": CLEAN })).toEqual([]);
+    expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining("No baseline found"));
   });
 
   test("baseline present but marker missing from it → violation at the marker line", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo({ "src/x.ts": MARKED }, {}, async (root) => {
-        const outcome = await check.run([root]);
-        expect(outcome.violations).toHaveLength(1);
-        expect(outcome.violations[0]?.line).toBe(1);
-        expect(outcome.violations[0]?.message).toContain("raw-sql marker(s) over baseline");
-      });
-    } finally {
-      logSpy.mockRestore();
-    }
+    const violations = await violationsOf({ "src/x.ts": MARKED }, {});
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.line).toBe(1);
+    expect(violations[0]?.message).toContain("raw-sql marker(s) over baseline");
   });
 
   test("matching (file, reason) in the baseline → ok", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo({ "src/x.ts": MARKED }, { "src/x.ts::needs FOR UPDATE": 1 }, async (root) => {
-        expect((await check.run([root])).violations).toEqual([]);
-      });
-    } finally {
-      logSpy.mockRestore();
-    }
+    expect(await violationsOf({ "src/x.ts": MARKED }, { [KEY]: 1 })).toEqual([]);
   });
 
   test("a baseline entry for a marker that is gone fails as stale", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo(
-        { "src/x.ts": "export const x = 1;\n" },
-        { "src/x.ts::needs FOR UPDATE": 1 },
-        async (root) => {
-          const outcome = await check.run([root]);
-          expect(outcome.violations).toHaveLength(1);
-          expect(outcome.violations[0]?.message).toContain("under baseline");
-        },
-      );
-    } finally {
-      logSpy.mockRestore();
-    }
+    const violations = await violationsOf({ "src/x.ts": CLEAN }, { [KEY]: 1 });
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.message).toContain("under baseline");
   });
 
   test("same file with a reworded reason → violation", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo({ "src/x.ts": MARKED }, { "src/x.ts::other reason": 1 }, async (root) => {
-        const messages = (await check.run([root])).violations.map((violation) => violation.message);
-        expect(messages).toHaveLength(2);
-        expect(messages.filter((message) => message.includes("over baseline"))).toHaveLength(1);
-        expect(messages.filter((message) => message.includes("under baseline"))).toHaveLength(1);
-      });
-    } finally {
-      logSpy.mockRestore();
-    }
+    const violations = await violationsOf({ "src/x.ts": MARKED }, { "src/x.ts::other reason": 1 });
+    const messages = violations.map((violation) => violation.message);
+    expect(messages).toHaveLength(2);
+    expect(messages.filter((message) => message.includes("over baseline"))).toHaveLength(1);
+    expect(messages.filter((message) => message.includes("under baseline"))).toHaveLength(1);
   });
 
   test("a line with asRawClient(db).unsafe( plus marker counts once", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo(
-        {
-          "src/x.ts":
-            '// kumiko-lint-ignore raw-sql needs FOR UPDATE\nawait asRawClient(db).unsafe("SELECT 1");\n',
-        },
-        { "src/x.ts::needs FOR UPDATE": 1 },
-        async (root) => {
-          expect((await check.run([root])).violations).toEqual([]);
-        },
-      );
-    } finally {
-      logSpy.mockRestore();
-    }
+    const source = `${MARKER}await asRawClient(db).unsafe("SELECT 1");\n`;
+    expect(await violationsOf({ "src/x.ts": source }, { [KEY]: 1 })).toEqual([]);
   });
 
   test("markers in allowlisted paths and __tests__ are not counted", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo(
-        {
-          "src/db/queries/q.ts": MARKED,
-          "src/__tests__/t.ts": MARKED,
-          "src/ok.ts": "export const a = 1;\n",
-        },
-        {},
-        async (root) => {
-          expect((await check.run([root])).violations).toEqual([]);
-        },
-      );
-    } finally {
-      logSpy.mockRestore();
-    }
+    const files = {
+      "src/db/queries/q.ts": MARKED,
+      "src/__tests__/t.ts": MARKED,
+      "src/ok.ts": "export const a = 1;\n",
+    };
+    expect(await violationsOf(files, {})).toEqual([]);
   });
 
   test("writeBaseline freezes the current markers", async () => {
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await withRepo({ "src/x.ts": MARKED }, undefined, async (root, dir) => {
-        await check.writeBaseline?.([root]);
-        expect(existsSync(join(dir, BASELINE))).toBe(true);
-        const written = JSON.parse(readFileSync(join(dir, BASELINE), "utf-8"));
-        expect(written).toEqual({ format: 1, perFile: { "src/x.ts::needs FOR UPDATE": 1 } });
-        expect((await check.run([root])).violations).toEqual([]);
-      });
-    } finally {
-      logSpy.mockRestore();
-    }
+    const { dir, root } = markerRepo({ "src/x.ts": MARKED });
+    await check.writeBaseline?.([root]);
+    expect(existsSync(join(dir, BASELINE))).toBe(true);
+    const written = JSON.parse(readFileSync(join(dir, BASELINE), "utf-8"));
+    expect(written).toEqual({ format: 1, perFile: { [KEY]: 1 } });
+    expect((await check.run([root])).violations).toEqual([]);
   });
 });

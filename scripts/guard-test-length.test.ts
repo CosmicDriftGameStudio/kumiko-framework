@@ -18,6 +18,8 @@ describe("linesOverBudget", () => {
     ["the integration budget is larger", "a.integration.test.ts", oneCase(1), 0],
     ["rows of an inline table count as cases", "a.test.ts", `${oneCase(19)}test.each([1, 2])("t", () => {});`, 0],
     ["rows of a named table count as cases", "a.test.ts", `const R = [1, 2] as const;\n${oneCase(18)}test.each(R)("t", () => {});`, 0],
+    ["rows passed to a helper of the file count as cases", "a.test.ts", `function all(n: string, rows: number[]) {\ntest.each(rows)("t", () => {});\n}\nall("a", [1, 2]);\nconst R = [3, 4, 5, 6, 7];\nall("b", R);\n${oneCase(64)}`, 0],
+    ["a table the guard cannot read counts as three rows", "a.test.ts", `const all = (rows: number[]) => test.each(rows)("t", () => {});\n${oneCase(30)}`, 1],
     ["a conditional case counts once", "a.test.ts", `${oneCase(9)}test.skipIf(true)("t", () => {});`, 0],
     ["describe is not a case", "a.test.ts", `${oneCase()}describe("d", () => {});`, 1],
     ["a file without cases is a helper", "a.test.ts", lines(500), 0],

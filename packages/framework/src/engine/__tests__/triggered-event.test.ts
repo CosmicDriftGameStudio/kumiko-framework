@@ -34,6 +34,15 @@ const subject = { kind: "user", userId: "u-1" } as const;
 const kmsCtx = { requestId: "test" };
 const contactedCtx = { triggerName: "shop:event:customer-contacted" };
 
+const encryptEmail = (kms: InMemoryKmsAdapter) =>
+  encryptPiiValueForSubject(kms, subject, "ada@example.com", kmsCtx, "email");
+
+function configuredKms() {
+  const kms = new InMemoryKmsAdapter();
+  configurePiiSubjectKms(kms);
+  return kms;
+}
+
 afterEach(() => resetPiiSubjectKmsForTests());
 
 describe("triggeredEventOf", () => {
@@ -53,12 +62,10 @@ describe("triggeredEventOf", () => {
   });
 
   test("a trigger outside the list throws", async () => {
-    await expect(
-      triggeredEventOf([opened, cancelled], { id: "o-1" }, { triggerName: "shop:event:other" }),
-    ).rejects.toThrow(InternalError);
-    await expect(
-      triggeredEventOf([opened, cancelled], { id: "o-1" }, { triggerName: "shop:event:other" }),
-    ).rejects.toThrow(/is none of/);
+    const call = () =>
+      triggeredEventOf([opened, cancelled], { id: "o-1" }, { triggerName: "shop:event:other" });
+    await expect(call()).rejects.toThrow(InternalError);
+    await expect(call()).rejects.toThrow(/is none of/);
   });
 
   test("an undefined triggerName throws", async () => {
@@ -75,40 +82,20 @@ describe("triggeredEventOf", () => {
   });
 
   test("decrypts catalogued personal fields with the subject KMS", async () => {
-    const kms = new InMemoryKmsAdapter();
-    configurePiiSubjectKms(kms);
-    const cipher = await encryptPiiValueForSubject(
-      kms,
-      subject,
-      "ada@example.com",
-      kmsCtx,
-      "email",
-    );
+    const kms = configuredKms();
+    const cipher = await encryptEmail(kms);
     expect(cipher).not.toBe("ada@example.com");
-    const result = await triggeredEventOf(
-      [contacted],
-      { email: cipher, ownerId: "u-1" },
-      contactedCtx,
-    );
+    const payload = { email: cipher, ownerId: "u-1" };
+    const result = await triggeredEventOf([contacted], payload, contactedCtx);
     expect(result.payload).toEqual({ email: "ada@example.com", ownerId: "u-1" });
   });
 
   test("an erased subject yields the erased sentinel", async () => {
-    const kms = new InMemoryKmsAdapter();
-    configurePiiSubjectKms(kms);
-    const cipher = await encryptPiiValueForSubject(
-      kms,
-      subject,
-      "ada@example.com",
-      kmsCtx,
-      "email",
-    );
+    const kms = configuredKms();
+    const cipher = await encryptEmail(kms);
     await kms.eraseKey(subject);
-    const result = await triggeredEventOf(
-      [contacted],
-      { email: cipher, ownerId: "u-1" },
-      contactedCtx,
-    );
+    const payload = { email: cipher, ownerId: "u-1" };
+    const result = await triggeredEventOf([contacted], payload, contactedCtx);
     expect(result.payload.email).toBe(PII_ERASED_SENTINEL);
   });
 
@@ -119,15 +106,8 @@ describe("triggeredEventOf", () => {
       schema: z.object({ email: z.email(), ownerId: z.string() }),
       piiFields: { email: { personal: { of: "ownerId" } } },
     });
-    const kms = new InMemoryKmsAdapter();
-    configurePiiSubjectKms(kms);
-    const cipher = await encryptPiiValueForSubject(
-      kms,
-      subject,
-      "ada@example.com",
-      kmsCtx,
-      "email",
-    );
+    const kms = configuredKms();
+    const cipher = await encryptEmail(kms);
     await kms.eraseKey(subject);
     const result = await triggeredEventOf(
       [strict],
@@ -139,13 +119,7 @@ describe("triggeredEventOf", () => {
 
   test("ciphertext without a subject KMS throws", async () => {
     const kms = new InMemoryKmsAdapter();
-    const cipher = await encryptPiiValueForSubject(
-      kms,
-      subject,
-      "ada@example.com",
-      kmsCtx,
-      "email",
-    );
+    const cipher = await encryptEmail(kms);
     resetPiiSubjectKmsForTests();
     await expect(
       triggeredEventOf([contacted], { email: cipher, ownerId: "u-1" }, contactedCtx),
