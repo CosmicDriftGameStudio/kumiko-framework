@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
-import { asText } from "./layout-helpers.tsx";
+import { asText, isRenderedNode } from "./layout-helpers.tsx";
 import { ListRow } from "./list-row.tsx";
+import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { RowHidingContext, useRowHiding } from "./row-hiding.ts";
 import { createThemedStyles, useThemedStyles } from "./theme.tsx";
@@ -23,7 +24,7 @@ const embeddedStyles = createThemedStyles((colors) => {
   });
 });
 
-/** The rows of a list inside a plain ScrollView: one card, no virtualization; sections and letters are not drawn. */
+/** The rows of a list inside a plain ScrollView: one card, no virtualization. Server groups get a card each, letters are not drawn. */
 export function EmbeddedRows({
   props,
   toolbar,
@@ -40,22 +41,49 @@ export function EmbeddedRows({
     props.emptyState === undefined ? t("kumiko.list.no-entries") : props.emptyState,
     styles.empty,
   );
+  const { serverGroups, bodyOverride } = props;
+  const drawRows = (shown: DataTableProps["rows"]): ReactNode =>
+    shown.map((row, index) => (
+      <ListRow
+        key={row.id}
+        props={props}
+        row={row}
+        first={index === 0}
+        last={index === shown.length - 1}
+      />
+    ));
+  if (bodyOverride !== undefined) {
+    return (
+      <View testID={props.testId} style={styles.root}>
+        {isRenderedNode(toolbar) && <View style={styles.card}>{toolbar}</View>}
+        {bodyOverride}
+      </View>
+    );
+  }
+  if (serverGroups !== undefined && serverGroups.groups.length > 0) {
+    const column = props.columns.find((candidate) => candidate.field === serverGroups.field);
+    return (
+      <RowHidingContext value={hiding}>
+        <View testID={props.testId} style={styles.root}>
+          {isRenderedNode(toolbar) && <View style={styles.card}>{toolbar}</View>}
+          {sectionsOf(props.rows, serverGroups, rows).map(({ group, data }) => (
+            <View key={group.key}>
+              <ListSectionHeader group={group} owner={serverGroups} column={column} />
+              {data.length > 0 && <View style={styles.card}>{drawRows(data)}</View>}
+              <ListSectionMore group={group} owner={serverGroups} />
+            </View>
+          ))}
+          {footer}
+        </View>
+      </RowHidingContext>
+    );
+  }
   return (
     <RowHidingContext value={hiding}>
       <View testID={props.testId} style={styles.root}>
         <View style={styles.card}>
           {toolbar}
-          {rows.length === 0
-            ? empty
-            : rows.map((row, index) => (
-                <ListRow
-                  key={row.id}
-                  props={props}
-                  row={row}
-                  first={index === 0}
-                  last={index === rows.length - 1}
-                />
-              ))}
+          {rows.length === 0 ? empty : drawRows(rows)}
         </View>
         {footer}
       </View>

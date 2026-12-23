@@ -13,6 +13,7 @@ import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import { cellText } from "./data-table-text.ts";
 import { useInsetList } from "./detail-section-context.ts";
+import { useEmbeddedRows } from "./embedded-rows-context.ts";
 import { fontFamilyStyle } from "./palette.ts";
 import { iosSectionHeading } from "./section-heading.ts";
 import { ControlSymbol } from "./system-symbol.tsx";
@@ -56,6 +57,7 @@ const sectionStyles = createThemedStyles((colors) => {
       paddingBottom: 6,
       backgroundColor: colors.background,
     },
+    headerEmbedded: { backgroundColor: "transparent" },
     title: { fontSize: 14, fontWeight: "600", color: colors.mutedForeground, ...font },
     titleInset: iosSectionHeading(colors),
     titlePlain: { fontSize: 15, fontWeight: "400" },
@@ -85,7 +87,10 @@ function useGroupLabel(
 }
 
 /** Level with the text of an inset card, or with the edge of rows that run across the page. */
-const useSectionInset = (): number => (useInsetList() ? 32 : 16);
+function useSectionInset(): number {
+  const insetList = useInsetList();
+  return useEmbeddedRows() || !insetList ? 16 : 32;
+}
 
 /** iOS heads cards like any group and rows that run across the page lightly. */
 function useTitleStyle(): StyleProp<TextStyle> {
@@ -112,6 +117,7 @@ export function ListSectionHeader({
 }): ReactNode {
   const styles = useThemedStyles(sectionStyles);
   const inset = useSectionInset();
+  const embedded = useEmbeddedRows();
   const titleStyle = useTitleStyle();
   const label = useGroupLabel(group, column);
   // The list renders a heading only near the viewport, so mounting is the "visible" signal.
@@ -123,7 +129,7 @@ export function ListSectionHeader({
       accessibilityState={{ expanded: !group.collapsed }}
       testID={`list-section-${group.key}`}
       onPress={() => owner.onToggle(group.key)}
-      style={[styles.header, { paddingHorizontal: inset }]}
+      style={[styles.header, embedded && styles.headerEmbedded, { paddingHorizontal: inset }]}
     >
       <Text style={titleStyle}>{label}</Text>
       <View style={styles.headerEnd}>

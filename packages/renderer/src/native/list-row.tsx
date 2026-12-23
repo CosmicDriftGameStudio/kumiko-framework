@@ -857,7 +857,10 @@ export function ListRow({
       {expansion !== undefined && expanded && (
         <View testID={`${rowTestId}-expansion`} style={styles.expansion}>
           <ExpandedParentContext value={title}>
-            <EmbeddedRowsContext value>{expansion.renderExpandedRow(row)}</EmbeddedRowsContext>
+            {/* The inner rows are not part of the outer list's selection. */}
+            <RowSelectionContext value={undefined}>
+              <EmbeddedRowsContext value>{expansion.renderExpandedRow(row)}</EmbeddedRowsContext>
+            </RowSelectionContext>
           </ExpandedParentContext>
           {offeredButton !== undefined && (
             <View style={styles.expansionAction}>

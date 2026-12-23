@@ -7,6 +7,7 @@ import { cleanup, render, screen, within } from "../../web/__tests__/test-utils.
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { RowDetailContext } = await import("../row-detail-store.ts");
+const { RowSelectionContext } = await import("../row-selection.ts");
 
 afterEach(cleanup);
 
@@ -97,5 +98,66 @@ describe("an expandable native row", () => {
         value: "Operational · 1 of 4 parts affected",
       }),
     ]);
+  });
+
+  test("a tap on an inner row opens it while the outer list selects", async () => {
+    const openDetail = mock((_detail: { readonly title: string }) => {});
+    const toggle = mock((_id: string) => {});
+    const edit = { id: "edit", label: "Edit", onTrigger: () => {} };
+    render(
+      <RowDetailContext value={openDetail}>
+        <RowSelectionContext value={{ selecting: true, selectedIds: new Set(), toggle }}>
+          <NativeDataTable {...expandable(true, { rowActions: [edit] })} rowActions={[edit]} />
+        </RowSelectionContext>
+      </RowDetailContext>,
+    );
+    await userEvent.setup().click(screen.getByTestId("row-c1-open"));
+    expect(toggle).not.toHaveBeenCalled();
+    expect(openDetail.mock.calls.map(([detail]) => detail.title)).toEqual(["API"]);
+  });
+
+  test("the inner list keeps its groups: heading, rows, folding and loading more", async () => {
+    const onHeaderVisible = mock((_key: string) => {});
+    const onToggle = mock((_key: string) => {});
+    const onLoadMore = mock((_key: string) => {});
+    const group = {
+      count: 3,
+      measures: [],
+      loading: false,
+      collapsed: false,
+      hasMore: false,
+      rowCount: 0,
+    };
+    render(
+      <NativeDataTable
+        {...expandable(true, {
+          serverGroups: {
+            field: "status",
+            groups: [
+              { ...group, key: "down", value: "Down", rowCount: 1, hasMore: true },
+              { ...group, key: "done", value: "Done", collapsed: true },
+            ],
+            totalCount: 6,
+            onHeaderVisible,
+            onToggle,
+            onLoadMore,
+          },
+        })}
+      />,
+    );
+    const parts = within(screen.getByTestId("parts"));
+    parts.getByTestId("row-c1");
+    expect(onHeaderVisible.mock.calls.map(([key]) => key)).toEqual(["down", "done"]);
+    const user = userEvent.setup();
+    await user.click(parts.getByTestId("list-section-done"));
+    await user.click(parts.getByTestId("list-section-down-more"));
+    expect(onToggle).toHaveBeenCalledWith("done");
+    expect(onLoadMore).toHaveBeenCalledWith("down");
+  });
+
+  test("the inner list draws a replacement body instead of its rows", () => {
+    render(<NativeDataTable {...expandable(true, { bodyOverride: <span>Photos</span> })} />);
+    screen.getByText("Photos");
+    expect(screen.queryByTestId("row-c1")).toBeNull();
   });
 });

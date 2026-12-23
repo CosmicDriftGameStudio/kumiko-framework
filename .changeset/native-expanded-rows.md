@@ -14,6 +14,6 @@ Native apps: the list inside an expanded row draws as one card without the empty
 feature: renderer
 type: fix
 title: Expanded rows and status details in native lists
-detail: An expandable native row no longer draws its `display: "button"` action at the row's end but below the opened content; it stays in the menu and the swipe. Rows opened from the inner list start their detail page with "Belongs to" (new i18n key `kumiko.list.row.parent`). `badgeDetailField` is drawn behind the status, on its own where the system look hides a settled status.
+detail: An expandable native row no longer draws its `display: "button"` action at the row's end but below the opened content; it stays in the menu and the swipe. Rows opened from the inner list start their detail page with "Belongs to" (new i18n key `kumiko.list.row.parent`). A list embedded in a page or an expanded row draws its server groups and its `bodyOverride`. `badgeDetailField` is drawn behind the status, on its own where the system look hides a settled status.
 migration: None. An app with its own locale adds `kumiko.list.row.parent`.
 -->
