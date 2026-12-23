@@ -122,10 +122,18 @@ beforeEach(async () => {
   mailTransport.sent.length = 0;
 });
 
-async function seedUser(email: string): Promise<{ id: string; session: SessionUser }> {
+async function seedUser(
+  email: string,
+  globalRoles: readonly string[] = [],
+): Promise<{ id: string; session: SessionUser }> {
   const created = await stack.http.writeOk<{ id: string }>(
     UserHandlers.create,
-    { email, passwordHash: await hashPassword(PASSWORD), displayName: "Mail Factor" },
+    {
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      displayName: "Mail Factor",
+      roles: globalRoles,
+    },
     TestUsers.systemAdmin,
   );
   await seedTenantMembership(stack.db, {
@@ -357,8 +365,8 @@ describe("sign-in challenge", () => {
 });
 
 describe("required two-factor enrollment by mailed code", () => {
-  async function blockedLogin(email: string): Promise<string> {
-    await seedUser(email);
+  async function blockedLogin(email: string, globalRoles?: readonly string[]): Promise<string> {
+    await seedUser(email, globalRoles);
     expectSuccess(
       await stack.dispatcher.write(
         ConfigHandlers.set,
@@ -407,6 +415,25 @@ describe("required two-factor enrollment by mailed code", () => {
     expect(losers.map((answer) => answer.error?.details?.reason ?? answer.error)).toEqual([
       "mfa_already_enabled",
     ]);
+  });
+
+  test("a system admin keeps the global role through enrollment and through the next sign-in", async () => {
+    const start = await startPreauth(await blockedLogin("root@example.com", ["SystemAdmin"]));
+    const { data } = (await start.json()) as { data: { setupToken: string } };
+    const confirm = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+      setupToken: data.setupToken,
+      code: lastMailedCode(),
+    });
+    const enrolled = (await confirm.json()) as { user: { roles: string[] } };
+    expect(enrolled.user.roles.sort()).toEqual(["SystemAdmin", "User"]);
+
+    const challengeToken = await loginForChallenge("root@example.com");
+    const verified = await stack.http.writeOk<{ session: SessionUser }>(
+      AuthMfaHandlers.verify,
+      { challengeToken, code: lastMailedCode() },
+      GUEST,
+    );
+    expect([...verified.session.roles].sort()).toEqual(["SystemAdmin", "User"]);
   });
 });
 
