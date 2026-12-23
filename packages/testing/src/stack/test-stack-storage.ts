@@ -5,7 +5,9 @@ import {
   type DbConnection,
   type EntityTableMeta,
   knownTablesOf,
+  loadSnapshotJson,
   type RowLevelSecurityMode,
+  renderTablesDdl,
 } from "@cosmicdrift/kumiko-framework/db";
 import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine/types";
@@ -14,6 +16,7 @@ import {
   createEventsTable,
 } from "@cosmicdrift/kumiko-framework/event-store";
 import {
+  knownTablesOfMetas,
   unsafeCreateMissingTables,
   unsafePushTables,
   validateNavBootSubset,
@@ -23,6 +26,7 @@ import {
 import {
   createTestDb,
   ensureTestDbTemplate,
+  TEST_APP_SCHEMA_SNAPSHOT_ENV,
   TEST_APPLICATION_ROLE,
   TEST_DB_TEMPLATE_RUN_ENV,
   testDbTemplatePrefix,
@@ -136,7 +140,6 @@ async function resolveTestDbTemplateName(
 ): Promise<string | undefined> {
   const runId = process.env[TEST_DB_TEMPLATE_RUN_ENV];
   if (runId === undefined || !isThrowawayDatabase(options)) return undefined;
-  const { renderTablesDdl } = await import("@cosmicdrift/kumiko-framework/db");
   const fingerprint = createHash("sha256")
     .update(
       JSON.stringify({
@@ -149,6 +152,57 @@ async function resolveTestDbTemplateName(
     .digest("hex")
     .slice(0, 16);
   return `${testDbTemplatePrefix(runId)}${fingerprint}`;
+}
+
+type AppSchema = {
+  readonly metas: readonly EntityTableMeta[];
+  readonly tableDdl: Map<RowLevelSecurityMode, ReadonlyMap<string, string>>;
+};
+
+const appSchemas = new Map<string, AppSchema>();
+
+function readAppSchema(path: string): AppSchema {
+  const known = appSchemas.get(path);
+  if (known !== undefined) return known;
+  const metas = loadSnapshotJson(path)?.tables ?? [];
+  const schema: AppSchema = { metas, tableDdl: new Map() };
+  appSchemas.set(path, schema);
+  return schema;
+}
+
+function tableDdlOf(meta: EntityTableMeta, rowLevelSecurity: RowLevelSecurityMode): string {
+  return renderTablesDdl([meta], { rowLevelSecurity }).join("\n");
+}
+
+function appTableDdl(
+  schema: AppSchema,
+  rowLevelSecurity: RowLevelSecurityMode,
+): ReadonlyMap<string, string> {
+  const known = schema.tableDdl.get(rowLevelSecurity);
+  if (known !== undefined) return known;
+  const ddl = new Map(
+    schema.metas.map((meta) => [meta.tableName, tableDdlOf(meta, rowLevelSecurity)]),
+  );
+  schema.tableDdl.set(rowLevelSecurity, ddl);
+  return ddl;
+}
+
+// The app's tables when a clone of the app template serves this stack: every stack table is
+// in the app with identical DDL. Otherwise undefined and the stack gets its own schema.
+function appTablesCovering(
+  options: TestStackOptions,
+  stackMetas: readonly EntityTableMeta[],
+  rowLevelSecurity: RowLevelSecurityMode,
+): readonly EntityTableMeta[] | undefined {
+  const path = process.env[TEST_APP_SCHEMA_SNAPSHOT_ENV];
+  if (path === undefined || process.env[TEST_DB_TEMPLATE_RUN_ENV] === undefined) return undefined;
+  if (!isThrowawayDatabase(options) || options.entityTables === false) return undefined;
+  const schema = readAppSchema(path);
+  const ddl = appTableDdl(schema, rowLevelSecurity);
+  const covered = stackMetas.every(
+    (meta) => ddl.get(meta.tableName) === tableDdlOf(meta, rowLevelSecurity),
+  );
+  return covered ? schema.metas : undefined;
 }
 
 // Best-effort and sequential: a broken cleanup must never mask the setup error the caller rethrows.
@@ -195,14 +249,17 @@ export type StackStorage = {
 
 export async function provisionStackStorage(options: TestStackOptions): Promise<StackStorage> {
   const stackTableMetas = await collectStackTableMetas(options);
-  const withFileTables = options.files !== undefined;
-  const buildStackSchema = (db: DbConnection): Promise<void> =>
-    pushStackSchema(db, stackTableMetas, withFileTables, isThrowawayDatabase(options));
   const rowLevelSecurity = options.rowLevelSecurity ?? "on";
+  const appMetas = appTablesCovering(options, stackTableMetas, rowLevelSecurity);
+  const schemaMetas = appMetas ?? stackTableMetas;
+  // The shared template serves stacks with and without files, so it always has the file tables.
+  const withFileTables = appMetas !== undefined || options.files !== undefined;
+  const buildStackSchema = (db: DbConnection): Promise<void> =>
+    pushStackSchema(db, schemaMetas, withFileTables, isThrowawayDatabase(options));
   const applicationRole = rowLevelSecurity === "on";
   const templateDbName = await resolveTestDbTemplateName(
     options,
-    stackTableMetas,
+    schemaMetas,
     withFileTables,
     rowLevelSecurity,
   );
@@ -239,7 +296,7 @@ export async function provisionStackStorage(options: TestStackOptions): Promise<
     await assertRowLevelSecurityBootState(
       testDb.db,
       rowLevelSecurity,
-      knownTablesOf(options.features),
+      appMetas === undefined ? knownTablesOf(options.features) : knownTablesOfMetas(() => appMetas),
     );
   } catch (error) {
     await runCleanupsIgnoringErrors([() => testDb.cleanup(), () => testRedis.cleanup()]);

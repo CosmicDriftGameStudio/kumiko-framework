@@ -129,3 +129,19 @@ export async function runWithTestRun(run: () => Promise<number>): Promise<number
     }
   }
 }
+
+// Migrating the whole app schema once costs more than it saves on a small run.
+const APP_TEMPLATE_MIN_FILES = 20;
+
+// Lets the test stacks of a large run share one template database with the schema of the whole app.
+// The migration snapshot already lists every table, so no process has to load the app for it.
+export async function runWithAppSchema(
+  cwd: string,
+  files: readonly string[],
+  run: () => Promise<number>,
+): Promise<number> {
+  const snapshotPath = join(cwd, "kumiko", "migrations", ".snapshot.json");
+  if (files.length < APP_TEMPLATE_MIN_FILES || !existsSync(snapshotPath)) return run();
+  const { TEST_APP_SCHEMA_SNAPSHOT_ENV } = await import("./stack/db.ts");
+  return withEnv({ [TEST_APP_SCHEMA_SNAPSHOT_ENV]: snapshotPath }, run);
+}

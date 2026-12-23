@@ -21,10 +21,14 @@ export type KnownTables = {
 
 // Same source as `kumiko schema generate`: a tenant table that is not listed here has no owner left.
 export function knownTablesOf(features: readonly FeatureDefinition[]): KnownTables {
+  return knownTablesOfMetas(() => collectTableMetas(features));
+}
+
+export function knownTablesOfMetas(collect: () => readonly EntityTableMeta[]): KnownTables {
   // Lazy: a healthy boot finds no unprotected table and never asks, so it skips collecting metas.
   let metas: ReadonlyMap<string, EntityTableMeta> | undefined;
   const metaOf = (tableName: string) => {
-    metas ??= new Map(collectTableMetas(features).map((meta) => [meta.tableName, meta]));
+    metas ??= new Map(collect().map((meta) => [meta.tableName, meta]));
     return metas.get(tableName);
   };
   return {

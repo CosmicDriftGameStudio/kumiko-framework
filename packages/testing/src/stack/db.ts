@@ -56,6 +56,9 @@ export type CreateTestDbOptions = {
 // Set by the integration runner for one run; templates named after it are dropped when the run ends.
 export const TEST_DB_TEMPLATE_RUN_ENV = "KUMIKO_TEST_DB_TEMPLATE_RUN";
 
+// Set by the integration runner for one large run: migration snapshot with the tables of the whole app.
+export const TEST_APP_SCHEMA_SNAPSHOT_ENV = "KUMIKO_TEST_APP_SCHEMA_SNAPSHOT";
+
 // Inside the kumiko_test_ namespace, so clean-test-dbs also sweeps templates of killed runs.
 export function testDbTemplatePrefix(runId: string): string {
   return `kumiko_test_tpl_${runId}_`;
