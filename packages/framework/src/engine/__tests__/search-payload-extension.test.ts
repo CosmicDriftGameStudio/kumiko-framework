@@ -40,14 +40,11 @@ function featureWith(entity: ReturnType<typeof thing>, ...fns: SearchPayloadCont
 const registryFor = (entity: ReturnType<typeof thing>, ...fns: SearchPayloadContributorFn[]) =>
   createRegistry([featureWith(entity, ...fns)]);
 
-const buildThing = (registry: ReturnType<typeof createRegistry>, name = "thing") =>
-  buildSearchDocument({
-    registry,
-    db: searchDb,
-    entityName: name,
-    entityId: "t1",
-    state: { title: "real-value" },
-  });
+const buildThing = (
+  registry: ReturnType<typeof createRegistry>,
+  entityName = "thing",
+  state: Record<string, unknown> = { title: "real-value" },
+) => buildSearchDocument({ registry, db: searchDb, entityName, entityId: "t1", state });
 
 describe("searchPayloadExtension registration", () => {
   test("r.searchPayloadExtension(entity, fn) lands in feature.searchPayloadExtensions", () => {
@@ -201,13 +198,7 @@ describe("buildSearchDocument — searchable embedded sub-fields", () => {
       },
     });
     const registry = createRegistry([defineFeature("test", (r) => void r.entity(invoice))]);
-    const doc = await buildSearchDocument({
-      registry,
-      db: searchDb,
-      entityName: "invoice",
-      entityId: "i1",
-      state: { lines },
-    });
+    const doc = await buildThing(registry, "invoice", { lines });
     return doc?.fields["lines_description"];
   }
 
