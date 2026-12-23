@@ -1,3 +1,4 @@
+import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
 import type { QueryHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { DbRow, DbTx } from "../db/connection.ts";
@@ -5,7 +6,7 @@ import { isAnsweredListAggregate } from "../db/list-aggregate-labels.ts";
 import { hasAccess } from "../engine/access.ts";
 import { tenantOverrideDenied } from "../engine/cross-tenant.ts";
 import { filterReadFields } from "../engine/field-access.ts";
-import type { SessionUser } from "../engine/types/index.ts";
+import type { HandlerContext, SessionUser } from "../engine/types/index.ts";
 
 import {
   AccessDeniedError,
@@ -28,6 +29,16 @@ import { enforcePayloadRateLimits, enforceRateLimit } from "./handler-rate-limit
 import { runInMemberReadOnlyTransaction } from "./member-read-only-transaction.ts";
 import type { WriteOrigin } from "./write-origin.ts";
 
+type QueryCall = {
+  readonly ctx: DispatchContext;
+  readonly type: string;
+  readonly payload: unknown;
+  readonly user: SessionUser;
+  readonly origin: WriteOrigin;
+  readonly tx: DbTx | undefined;
+  readonly outerNotifySink: AfterCommitHook[] | undefined;
+};
+
 // Standalone query execution — used by the public dispatcher.query() and
 // by ctx.dispatch.query/ctx.dispatch.queryAs inside handlers. Runs the handler, applies
 // field-level read filters for the given user, logs the event.
@@ -40,30 +51,37 @@ export async function executeQuery(
   tx?: DbTx,
   outerNotifySink?: AfterCommitHook[],
 ): Promise<unknown> {
+  const call = { ctx, type, payload, user, origin, tx, outerNotifySink };
   return runInDispatchScope(ctx.registry, [type], user, () =>
-    runHandlerInstrumented(ctx, { type, operation: "query", user }, () =>
-      executeQueryInner(ctx, type, payload, user, origin, tx, outerNotifySink),
-    ),
+    runHandlerInstrumented(ctx, { type, operation: "query", user }, () => executeQueryInner(call)),
   );
 }
 
-async function executeQueryInner(
-  ctx: DispatchContext,
-  type: string,
-  payload: unknown,
-  user: SessionUser,
-  origin: WriteOrigin,
-  tx?: DbTx,
-  outerNotifySink?: AfterCommitHook[],
-): Promise<unknown> {
-  const { registry } = ctx;
-  const handler = registry.getQueryHandler(type);
+async function executeQueryInner(call: QueryCall): Promise<unknown> {
+  const { ctx, type, user, tx, outerNotifySink } = call;
+  const handler = ctx.registry.getQueryHandler(type);
   if (!handler) throw new NotFoundError("handler", type);
 
+  const parsedPayload = await passQueryGates(call, handler);
+  const trash = readTrashScope(parsedPayload);
+  const query = { handler, parsedPayload };
+
+  // A resolved member (ctx.dispatch.queryAsMember) runs in a Postgres READ ONLY transaction, not just the ctx surface below.
+  return isMemberResolutionPrincipal(user)
+    ? runInMemberReadOnlyTransaction(ctx, tx, (readOnlyTx) =>
+        runQueryHandler(call, query, { tx: readOnlyTx, ...trash }),
+      )
+    : runQueryHandler(call, query, { tx, ...trash, outerNotifySink });
+}
+
+// Order: feature gate → rate limit → access → validation → payload rate limits.
+async function passQueryGates(
+  { ctx, type, payload, user }: QueryCall,
+  handler: QueryHandlerDef,
+): Promise<unknown> {
   // Feature-toggle gate runs BEFORE rate-limit on purpose: calls to a
   // disabled feature must not consume the rate-limit quota — the call
-  // never happened from the feature's perspective. Order is: lookup →
-  // feature-gate → rate-limit → access → validation → handler.
+  // never happened from the feature's perspective.
   await ensureFeatureEnabled(ctx, type, user.tenantId);
 
   // Rate-limit gate runs BEFORE access-check on purpose: anonymous /
@@ -78,7 +96,7 @@ async function executeQueryInner(
     handlerName: type,
     user,
     rateLimit: handler.rateLimit,
-    isSystemScope: registry.isHandlerSystemScoped(type),
+    isSystemScope: ctx.registry.isHandlerSystemScoped(type),
   });
 
   // Default-deny: missing access rule is treated as "no one has access".
@@ -103,13 +121,16 @@ async function executeQueryInner(
     limits: handler.additionalRateLimits,
     payload: parsed.data,
   });
+  return parsed.data;
+}
 
-  // Trash opt-in rides the validated query payload: only the entity-list
-  // schema (and custom query schemas that opt in) carries `includeDeleted`,
-  // so other handlers never see the flag. Visibility filters still apply
-  // downstream (see HandlerContext.includeDeleted) — safe from raw input.
-  const includeDeleted = propertyOf(parsed.data, "includeDeleted") === true;
-  const onlyDeleted = propertyOf(parsed.data, "onlyDeleted") === true;
+// Trash opt-in rides the validated query payload: only the entity-list
+// schema (and custom query schemas that opt in) carries `includeDeleted`,
+// so other handlers never see the flag. Visibility filters still apply
+// downstream (see HandlerContext.includeDeleted) — safe from raw input.
+function readTrashScope(parsedPayload: unknown) {
+  const includeDeleted = propertyOf(parsedPayload, "includeDeleted") === true;
+  const onlyDeleted = propertyOf(parsedPayload, "onlyDeleted") === true;
   if (includeDeleted && onlyDeleted) {
     throw new ValidationError({
       fields: [
@@ -121,128 +142,130 @@ async function executeQueryInner(
       ],
     });
   }
-  const trash: TrashScope = { includeDeleted, onlyDeleted };
-
-  // A resolved member (ctx.dispatch.queryAsMember) runs in a Postgres READ ONLY transaction, not just the ctx surface below.
-  return isMemberResolutionPrincipal(user)
-    ? runInMemberReadOnlyTransaction(ctx, tx, (readOnlyTx) =>
-        runQueryHandler(ctx, type, handler, parsed.data, trash, user, origin, readOnlyTx),
-      )
-    : runQueryHandler(ctx, type, handler, parsed.data, trash, user, origin, tx, outerNotifySink);
+  return { includeDeleted, onlyDeleted };
 }
 
-type TrashScope = { readonly includeDeleted: boolean; readonly onlyDeleted: boolean };
-
 async function runQueryHandler(
-  ctx: DispatchContext,
-  type: string,
-  handler: QueryHandlerDef,
-  payload: unknown,
-  trash: TrashScope,
-  user: SessionUser,
-  origin: WriteOrigin,
-  tx: DbTx | undefined,
-  outerNotifySink?: AfterCommitHook[],
+  { ctx, type, user, origin }: QueryCall,
+  {
+    handler,
+    parsedPayload,
+  }: { readonly handler: QueryHandlerDef; readonly parsedPayload: unknown },
+  contextOptions: {
+    readonly tx: DbTx | undefined;
+    readonly includeDeleted: boolean;
+    readonly onlyDeleted: boolean;
+    readonly outerNotifySink?: AfterCommitHook[] | undefined;
+  },
 ): Promise<unknown> {
   const { registry } = ctx;
-  const handlerContext = await buildHandlerContext(ctx, type, user, origin, {
-    tx,
-    ...trash,
-    outerNotifySink,
-  });
-  let result = await handler.handler({ type, payload, user }, handlerContext);
+  const handlerContext = await buildHandlerContext(ctx, type, user, origin, contextOptions);
+  const answer = await handler.handler({ type, payload: parsedPayload, user }, handlerContext);
   // A query answers with its value; a returned failure takes the same path as a thrown error.
-  if (isFailedWriteResult(result)) throw reraiseAsKumikoError(result.error);
+  if (isFailedWriteResult(answer)) throw reraiseAsKumikoError(answer.error);
 
   // postQuery hooks run BEFORE field-access filtering so they see raw data and can
   // merge custom fields, computed counts, tags, and similar values. Each hook is
   // responsible for applying field access to values it adds; the filter below
   // only knows the entity's standard fields.
-  //
-  // Two hook scopes run in this order:
-  //   1. Handler-keyed hooks via r.hook({ type: "postQuery", target: "ns:query:list", handler })
-  //      — run only for that handler
-  //   2. Entity-keyed hooks via r.entityHook("postQuery", "property", fn)
-  //      — run for all query handlers of the entity
+  const isAggregate = isAnsweredListAggregate(answer);
   const entityName = registry.getHandlerEntity(type);
-
-  // Handler-keyed postQuery hooks fire for any query (incl. entity-less
-  // standalone queries like "ns:dashboard"). Entity-keyed hooks only apply
-  // when the handler maps to an entity — so this block must NOT be gated on
-  // entityName, or hooks on standalone queries register silently and never fire.
-  const handlerHooks = registry.getPostQueryHooks(type);
-  const entityHooks = entityName ? registry.getEntityPostQueryHooks(entityName) : [];
-  const postQueryHooks = [...handlerHooks, ...entityHooks];
-  // Aggregate groups are not rows: their values are already read-gated and the hooks are row-shaped.
-  const isAggregate = isAnsweredListAggregate(result);
-  if (isAggregate && postQueryHooks.length > 0) {
-    // Hooks may hide rows; counts over the unfiltered set would leak them, and hooks cannot run on groups.
-    throw new AccessDeniedError({
-      message: `aggregate on "${type}" is refused: postQuery hooks filter rows and cannot be applied to aggregate groups`,
-      details: { reason: FrameworkReasons.fieldAccessDenied, handler: type },
-    });
-  }
-  if (!isAggregate && postQueryHooks.length > 0 && result && typeof result === "object") {
-    if (Array.isArray(result)) {
-      let rows = result as Record<string, unknown>[]; // @cast-boundary engine-payload
-      for (const hook of postQueryHooks) {
-        const out = await hook({ entityName, rows }, handlerContext);
-        rows = [...out.rows];
-      }
-      result = rows;
-    } else if (isPlainObject(result) && Array.isArray(result["rows"])) {
-      // @cast-boundary engine-payload
-      const r = result as { rows: Record<string, unknown>[]; nextCursor: string | null };
-      let rows = r.rows;
-      for (const hook of postQueryHooks) {
-        const out = await hook({ entityName, rows }, handlerContext);
-        rows = [...out.rows];
-      }
-      result = { ...r, rows };
-    } else {
-      let rows: Record<string, unknown>[] = [result as Record<string, unknown>]; // @cast-boundary engine-payload
-      for (const hook of postQueryHooks) {
-        const out = await hook({ entityName, rows }, handlerContext);
-        rows = [...out.rows];
-      }
-      // A single-object result carries exactly one row through the hook
-      // pipeline. Returning 0 rows (effect lost) or ≥2 rows (extras
-      // dropped) cannot be represented in the single-object response —
-      // surface it instead of silently falling back / truncating.
-      if (rows.length !== 1) {
-        throw new Error(
-          `postQuery hook on single-object result for "${type}" must return exactly one row, got ${rows.length}`,
-        );
-      }
-      result = rows[0];
-    }
-  }
+  let result = await applyPostQueryHooks(
+    { registry, type, entityName, handlerContext },
+    { result: answer, isAggregate },
+  );
 
   // Field-level read filter: the handler's mapped entity, or the entity it declares as resultEntity.
   // entityName alone still feeds the hooks above.
   const filterEntityName = entityName ?? handler.resultEntity;
   const entity = filterEntityName ? registry.getEntity(filterEntityName) : undefined;
-  if (entity && !isAggregate && result && typeof result === "object") {
-    if (Array.isArray(result)) {
-      result = result.map((row: Record<string, unknown>) => filterReadFields(entity, row, user));
-    } else {
-      const resultAsDbRow = result as DbRow; // @cast-boundary engine-payload
-      if (Array.isArray(resultAsDbRow["rows"])) {
-        // generic handler-result shape narrow
-        const r = result as { rows: Record<string, unknown>[]; nextCursor: string | null }; // @cast-boundary engine-payload
-        result = {
-          ...r,
-          rows: r.rows.map((row) => filterReadFields(entity, row, user)),
-        };
-      } else {
-        result = filterReadFields(entity, result as DbRow, user); // @cast-boundary engine-payload
-      }
-    }
-  }
+  if (entity && !isAggregate) result = filterResultFields(entity, result, user);
 
   // Response-guard: fail the request if a handler accidentally included
   // a Secret<> branded value in its return. Must run AFTER field-access
   // filtering so a legitimately stripped secret doesn't false-positive.
   assertNoSecretLeak(result);
   return result;
+}
+
+// Two hook scopes run in this order:
+//   1. Handler-keyed hooks via r.hook({ type: "postQuery", target: "ns:query:list", handler })
+//      — run only for that handler, including entity-less queries like "ns:dashboard"
+//   2. Entity-keyed hooks via r.entityHook("postQuery", "property", fn)
+//      — run for all query handlers of the entity
+async function applyPostQueryHooks(
+  {
+    registry,
+    type,
+    entityName,
+    handlerContext,
+  }: {
+    readonly registry: DispatchContext["registry"];
+    readonly type: string;
+    readonly entityName: string | undefined;
+    readonly handlerContext: HandlerContext;
+  },
+  { result, isAggregate }: { readonly result: unknown; readonly isAggregate: boolean },
+): Promise<unknown> {
+  const hooks = [
+    ...registry.getPostQueryHooks(type),
+    ...(entityName ? registry.getEntityPostQueryHooks(entityName) : []),
+  ];
+  if (hooks.length === 0) return result;
+  // Aggregate groups are not rows: their values are already read-gated and the hooks are row-shaped.
+  if (isAggregate) {
+    // Hooks may hide rows; counts over the unfiltered set would leak them, and hooks cannot run on groups.
+    throw new AccessDeniedError({
+      message: `aggregate on "${type}" is refused: postQuery hooks filter rows and cannot be applied to aggregate groups`,
+      details: { reason: FrameworkReasons.fieldAccessDenied, handler: type },
+    });
+  }
+  if (!result || typeof result !== "object") return result;
+
+  const runHooks = async (initialRows: Record<string, unknown>[]) => {
+    let rows = initialRows;
+    for (const hook of hooks) {
+      const out = await hook({ entityName, rows }, handlerContext);
+      rows = [...out.rows];
+    }
+    return rows;
+  };
+
+  if (Array.isArray(result)) {
+    return runHooks(result as Record<string, unknown>[]); // @cast-boundary engine-payload
+  }
+  if (isPlainObject(result) && Array.isArray(result["rows"])) {
+    // @cast-boundary engine-payload
+    const page = result as { rows: Record<string, unknown>[]; nextCursor: string | null };
+    return { ...page, rows: await runHooks(page.rows) };
+  }
+  const rows = await runHooks([result as Record<string, unknown>]); // @cast-boundary engine-payload
+  // A single-object result carries exactly one row through the hook
+  // pipeline. Returning 0 rows (effect lost) or ≥2 rows (extras
+  // dropped) cannot be represented in the single-object response —
+  // surface it instead of silently falling back / truncating.
+  if (rows.length !== 1) {
+    throw new Error(
+      `postQuery hook on single-object result for "${type}" must return exactly one row, got ${rows.length}`,
+    );
+  }
+  return rows[0];
+}
+
+function filterResultFields(
+  entity: EntityDefinition,
+  result: unknown,
+  user: SessionUser,
+): unknown {
+  if (!result || typeof result !== "object") return result;
+  if (Array.isArray(result)) {
+    return result.map((row: Record<string, unknown>) => filterReadFields(entity, row, user));
+  }
+  const resultAsDbRow = result as DbRow; // @cast-boundary engine-payload
+  if (!Array.isArray(resultAsDbRow["rows"])) {
+    return filterReadFields(entity, result as DbRow, user); // @cast-boundary engine-payload
+  }
+  // generic handler-result shape narrow
+  const page = result as { rows: Record<string, unknown>[]; nextCursor: string | null }; // @cast-boundary engine-payload
+  return { ...page, rows: page.rows.map((row) => filterReadFields(entity, row, user)) };
 }

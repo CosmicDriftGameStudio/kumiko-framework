@@ -13,18 +13,20 @@ import {
   emitEventConsumerPassOutcome,
   emitEventConsumerRearmExhausted,
 } from "../observability/standard-metrics.ts";
-import type { PendingGapEntry } from "./event-consumer-state.ts";
 import {
   acquireConsumerState,
-  type ConsumerStateRow,
   consumerInstanceId,
+  markProcessing,
+  persistConsumerOutcome,
+} from "./event-consumer-row.ts";
+import type { PendingGapEntry } from "./event-consumer-state.ts";
+import {
+  type ConsumerStateRow,
   type DeliveryOutcome,
   deliverConsumerTurn,
   emitConsumerLagMetrics,
   fetchPendingEvents,
-  markProcessing,
   pendingFetchLimit,
-  persistConsumerOutcome,
 } from "./event-dispatcher-delivery.ts";
 import type { EventConsumer, EventDispatcherOptions } from "./event-dispatcher-types.ts";
 import {

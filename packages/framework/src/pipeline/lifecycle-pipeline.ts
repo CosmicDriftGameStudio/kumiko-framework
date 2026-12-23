@@ -18,20 +18,8 @@ import { createFallbackLogger } from "../logging/utils.ts";
 import { applyCascadeDelete } from "./cascade-handler.ts";
 import type { EventDedup } from "./event-dedup.ts";
 
-function resolveTracer(context: HandlerContext): Tracer {
-  return context.obs.tracer;
-}
-
-/**
- * Resolves the effective feature set for the active context's tenant.
- *
- * Without a wired resolver this returns undefined, which means "all features on" (registry
- * filter hooks accept undefined to skip filtering).
- *
- * This is the single path used by all four lifecycle-hook call sites
- * (preSave, postSave, preDelete, postDelete), keeping tenant scoping
- * consistent.
- */
+// Without a wired resolver this is undefined, which the registry's hook getters read as
+// "all features on".
 function currentEffectiveFeatures(context: HandlerContext): ReadonlySet<string> | undefined {
   return context.services.effectiveFeatures?.(context.user.tenantId);
 }
@@ -130,10 +118,15 @@ type HookSetOptions<TPayload> = {
   hookPhase: HookPhase;
 };
 
-type HookGroupScope = {
+type HookRun = {
+  readonly errorName: string;
+  readonly spanAttributes: Readonly<Record<string, string>>;
+  readonly invoke: () => Promise<void>;
+};
+
+type HookGroup = {
   readonly tracer: Tracer;
   readonly baseAttrs: Readonly<Record<string, string>>;
-  readonly hookPhase: HookPhase;
   readonly throwOnError: boolean;
   readonly errors: Array<{ name: string; error: unknown }>;
 };
@@ -156,10 +149,8 @@ export function createLifecycleHooks(
         currentChanges = await hook(currentChanges, hookContext);
       }
 
-      if (systemHooks.preSave) {
-        for (const sysHook of sortByPriority(systemHooks.preSave)) {
-          currentChanges = await sysHook.fn(currentChanges, hookContext);
-        }
+      for (const sysHook of sortByPriority(systemHooks.preSave ?? [])) {
+        currentChanges = await sysHook.fn(currentChanges, hookContext);
       }
 
       return currentChanges;
@@ -238,150 +229,123 @@ function sortByPriority<T extends { priority: number }>(hooks: readonly T[]): T[
 // Error handling depends on hookPhase:
 //   - inTransaction: errors THROW (roll back transaction)
 //   - afterCommit: errors are collected + logged (best-effort)
-//
-// Event dedup is only applied in afterCommit phase, because:
-//   - the key must not be consumed if the transaction later rolls back
-//   - in-tx hooks run once per commit, dedup there is redundant
 async function runHookSet<TPayload>(
   scope: LifecycleScope,
   opts: HookSetOptions<TPayload>,
 ): Promise<void> {
-  const { eventDedup } = scope;
-  const throwOnError = opts.hookPhase === HookPhases.inTransaction;
+  // skip: these hooks already ran for this write
+  if (await isAlreadyProcessed(scope.eventDedup, opts)) return;
 
-  // Event dedup: only in afterCommit (see comment above).
-  //
-  // SEMANTICS: pre-claim dedup = "at-most-once". tryAcquire is called before
-  // the hook runs, so if the hook crashes mid-execution, the retry sees
-  // `acquired=false` and skips the rest. This is the right trade-off for
-  // best-effort side-effects like Search Index, SSE broadcast, Audit — a
-  // missed hook is preferable to a duplicate notification. Features that
-  // need at-least-once semantics must not rely on this path; use
-  // ctx.events.append + r.multiStreamProjection instead, which the
-  // event-dispatcher retries until the consumer advances.
-  if (eventDedup && opts.hookPhase === HookPhases.afterCommit) {
-    const eventId = buildEventId(opts.handlerName, opts.payload, opts.phaseLabel);
-    if (eventId) {
-      const acquired = await eventDedup.tryAcquire(eventId);
-      if (!acquired) {
-        opts.context.obs.log.debug(
-          `${opts.phaseLabel}: skipping ${opts.handlerName} — event ${eventId} already processed (dedup)`,
-        );
-        return;
-      }
-    } else {
-      // Missing id on a save/delete payload is unexpected — CrudExecutor
-      // always returns one. Log so we can spot framework/feature bugs where
-      // a handler emits a non-standard LifecycleResult and accidentally
-      // bypasses dedup.
-      opts.context.obs.log.warn(
-        `${opts.phaseLabel}: ${opts.handlerName} has no dedup id (payload missing \`id\`) — hook may run multiple times on retry`,
-      );
-    }
-  }
-
-  const errors: Array<{ name: string; error: unknown }> = [];
-  const tracer = resolveTracer(opts.context);
-
-  // Common span attributes — populated per-hook below with source/name.
-  const baseAttrs = {
-    "kumiko.hook_type": opts.phaseLabel,
-    "kumiko.hook_phase": opts.hookPhase,
-    "kumiko.handler": opts.handlerName,
+  const { handlerName, payload, context, entityName, hookPhase } = opts;
+  const group: HookGroup = {
+    tracer: context.obs.tracer,
+    baseAttrs: {
+      "kumiko.hook_type": opts.phaseLabel,
+      "kumiko.hook_phase": hookPhase,
+      "kumiko.handler": handlerName,
+    },
+    throwOnError: hookPhase === HookPhases.inTransaction,
+    errors: [],
   };
 
-  for (const hook of opts.getHandlerHooks(opts.handlerName)) {
-    try {
-      await tracer.withSpan(
-        "kumiko.pipeline.hook",
-        { attributes: { ...baseAttrs, "kumiko.hook_source": "handler" } },
-        () => hook(opts.payload, opts.context),
-      );
-    } catch (e) {
-      if (throwOnError) throw e;
-      errors.push({ name: `handler:${opts.handlerName}`, error: e });
-    }
-  }
+  await runSequentially(
+    group,
+    opts.getHandlerHooks(handlerName).map((hook) => ({
+      errorName: `handler:${handlerName}`,
+      spanAttributes: { "kumiko.hook_source": "handler" },
+      invoke: () => hook(payload, context),
+    })),
+  );
 
-  const group: HookGroupScope = {
-    tracer,
-    baseAttrs,
-    hookPhase: opts.hookPhase,
-    throwOnError,
-    errors,
-  };
+  // afterCommit side-effects are independent of each other; in-transaction hooks share
+  // ctx.db, and each write must be observable to the next hook.
+  const runByPhase = hookPhase === HookPhases.afterCommit ? runInParallel : runSequentially;
 
-  if (opts.entityName) {
-    const entityName = opts.entityName;
-    await runHookGroup(
+  if (entityName) {
+    await runByPhase(
       group,
-      opts.getEntityHooks(entityName),
-      () => ({ "kumiko.hook_source": "entity", "kumiko.entity": entityName }),
-      () => `entity:${entityName}`,
-      (hook) => hook(opts.payload, opts.context),
+      opts.getEntityHooks(entityName).map((hook) => ({
+        errorName: `entity:${entityName}`,
+        spanAttributes: { "kumiko.hook_source": "entity", "kumiko.entity": entityName },
+        invoke: () => hook(payload, context),
+      })),
     );
   }
 
   if (opts.systemHookDefs) {
     const applicable = sortByPriority(opts.systemHookDefs).filter(
-      (h) => (h.phase ?? HookPhases.afterCommit) === opts.hookPhase,
+      (h) => (h.phase ?? HookPhases.afterCommit) === hookPhase,
     );
-    await runHookGroup(
+    await runByPhase(
       group,
-      applicable,
-      (h) => ({ "kumiko.hook_source": "system", "kumiko.hook_name": h.name }),
-      (h) => h.name,
-      (h) => h.fn(opts.payload, opts.context),
+      applicable.map((h) => ({
+        errorName: h.name,
+        spanAttributes: { "kumiko.hook_source": "system", "kumiko.hook_name": h.name },
+        invoke: () => h.fn(payload, context),
+      })),
     );
   }
 
-  if (errors.length > 0) {
-    const logError = createFallbackLogger("lifecycle", opts.context.obs.log);
-    const msg = `${opts.phaseLabel} errors for ${opts.handlerName}`;
-    logError.error(msg, { details: errors.map((e) => `${e.name}: ${e.error}`) });
+  if (group.errors.length > 0) {
+    const logError = createFallbackLogger("lifecycle", context.obs.log);
+    const msg = `${opts.phaseLabel} errors for ${handlerName}`;
+    logError.error(msg, { details: group.errors.map((e) => `${e.name}: ${e.error}`) });
   }
 }
 
-// Shared runner for entity + system hook sets. In afterCommit phase they
-// run in parallel (independent side-effects, errors are collected); in
-// inTransaction phase they run sequentially (hooks share ctx.db and each
-// writes must be observable to subsequent ones). `itemAttrs` lets the
-// caller attach per-hook span attributes (e.g. the hook name).
-async function runHookGroup<TItem>(
-  group: HookGroupScope,
-  items: readonly TItem[],
-  itemAttrs: (item: TItem) => Record<string, string>,
-  errorName: (item: TItem) => string,
-  invoke: (item: TItem) => Promise<void>,
-): Promise<void> {
-  // skip: no hooks to run for this phase/handler combo
-  if (items.length === 0) return;
-  const { tracer, baseAttrs, hookPhase, throwOnError, errors } = group;
-  const withSpan = (item: TItem) =>
-    tracer.withSpan(
-      "kumiko.pipeline.hook",
-      { attributes: { ...baseAttrs, ...itemAttrs(item) } },
-      () => invoke(item),
+// Dedup applies to afterCommit only: the key must not be consumed if the transaction later
+// rolls back, and in-tx hooks run once per commit anyway.
+//
+// Claiming the key before the hooks run makes them "at-most-once": after a crash mid-run the
+// retry skips the rest, because a missed hook (search index, SSE, audit) is preferable to a
+// duplicate notification. Features that need at-least-once use ctx.events.append +
+// r.multiStreamProjection, which the event-dispatcher retries until the consumer advances.
+async function isAlreadyProcessed<TPayload>(
+  eventDedup: EventDedup | undefined,
+  { hookPhase, handlerName, payload, context, phaseLabel }: HookSetOptions<TPayload>,
+): Promise<boolean> {
+  if (!eventDedup || hookPhase !== HookPhases.afterCommit) return false;
+  const eventId = buildEventId(handlerName, payload, phaseLabel);
+  if (!eventId) {
+    // CrudExecutor always returns an id, so this exposes a handler that emits a
+    // non-standard LifecycleResult and thereby bypasses dedup.
+    context.obs.log.warn(
+      `${phaseLabel}: ${handlerName} has no dedup id (payload missing \`id\`) — hook may run multiple times on retry`,
     );
+    return false;
+  }
+  if (await eventDedup.tryAcquire(eventId)) return false;
+  context.obs.log.debug(
+    `${phaseLabel}: skipping ${handlerName} — event ${eventId} already processed (dedup)`,
+  );
+  return true;
+}
 
-  if (hookPhase === HookPhases.afterCommit) {
-    const outcomes = await Promise.allSettled(items.map(withSpan));
-    for (let i = 0; i < outcomes.length; i++) {
-      const outcome = outcomes[i];
-      if (outcome?.status === "rejected") {
-        if (throwOnError) throw outcome.reason;
-        const item = items[i];
-        if (item !== undefined) errors.push({ name: errorName(item), error: outcome.reason });
-      }
+function runInSpan(group: HookGroup, run: HookRun): Promise<void> {
+  return group.tracer.withSpan(
+    "kumiko.pipeline.hook",
+    { attributes: { ...group.baseAttrs, ...run.spanAttributes } },
+    run.invoke,
+  );
+}
+
+async function runSequentially(group: HookGroup, runs: readonly HookRun[]): Promise<void> {
+  for (const run of runs) {
+    try {
+      await runInSpan(group, run);
+    } catch (e) {
+      if (group.throwOnError) throw e;
+      group.errors.push({ name: run.errorName, error: e });
     }
-  } else {
-    for (const item of items) {
-      try {
-        await withSpan(item);
-      } catch (e) {
-        if (throwOnError) throw e;
-        errors.push({ name: errorName(item), error: e });
-      }
+  }
+}
+
+async function runInParallel(group: HookGroup, runs: readonly HookRun[]): Promise<void> {
+  const outcomes = await Promise.allSettled(runs.map((run) => runInSpan(group, run)));
+  for (const [i, outcome] of outcomes.entries()) {
+    const run = runs[i];
+    if (outcome.status === "rejected" && run) {
+      group.errors.push({ name: run.errorName, error: outcome.reason });
     }
   }
 }
@@ -414,35 +378,24 @@ async function runPreDeleteHooks(
   context: HandlerContext,
 ): Promise<readonly DeleteContext[]> {
   const { registry, systemHooks } = scope;
-  // preDelete hooks run in-transaction and throw on failure (not best-effort).
-  // They're used to check invariants before delete, so phase filter is "inTransaction".
+  // preDelete hooks check invariants before the delete: they run in-transaction and throw.
   const eff = currentEffectiveFeatures(context);
   for (const hook of registry.getPreDeleteHooks(handlerName, HookPhases.inTransaction, eff)) {
     await hook(payload, context);
   }
 
+  const runEntityPreDelete = async (entityName: string, target: DeleteContext): Promise<void> => {
+    const hooks = registry.getEntityPreDeleteHooks(entityName, HookPhases.inTransaction, eff);
+    for (const hook of hooks) await hook(target, context);
+  };
+
   const cascaded: DeleteContext[] = [];
-  const entityName = payload.entityName;
-  if (entityName) {
+  if (payload.entityName) {
     // The parent's own preDelete hooks run first so its veto wins before any child is touched.
-    for (const hook of registry.getEntityPreDeleteHooks(
-      entityName,
-      HookPhases.inTransaction,
-      eff,
-    )) {
-      await hook(payload, context);
-    }
+    await runEntityPreDelete(payload.entityName, payload);
 
     const onChildDeleted = async (child: DeleteContext): Promise<void> => {
-      if (child.entityName) {
-        for (const hook of registry.getEntityPreDeleteHooks(
-          child.entityName,
-          HookPhases.inTransaction,
-          eff,
-        )) {
-          await hook(child, context);
-        }
-      }
+      if (child.entityName) await runEntityPreDelete(child.entityName, child);
       await applyCascadeDelete(registry, child, context, onChildDeleted);
       await runEntityPostDeleteHooks(scope, child, context, HookPhases.inTransaction);
       cascaded.push(child);
@@ -450,12 +403,11 @@ async function runPreDeleteHooks(
     await applyCascadeDelete(registry, payload, context, onChildDeleted);
   }
 
-  if (systemHooks.preDelete) {
-    for (const sysHook of sortByPriority(systemHooks.preDelete)) {
-      const sysHookPhase = sysHook.phase ?? HookPhases.inTransaction;
-      if (sysHookPhase !== HookPhases.inTransaction) continue;
-      await sysHook.fn(payload, context);
-    }
+  const inTransactionSystemHooks = sortByPriority(systemHooks.preDelete ?? []).filter(
+    (h) => (h.phase ?? HookPhases.inTransaction) === HookPhases.inTransaction,
+  );
+  for (const sysHook of inTransactionSystemHooks) {
+    await sysHook.fn(payload, context);
   }
   return cascaded;
 }
@@ -470,11 +422,12 @@ async function runBatchHooks<TPayload>(opts: {
 }): Promise<void> {
   // skip: no batch hooks registered for this phase
   if (!opts.hooks || opts.hooks.length === 0) return;
-  const tracer = resolveTracer(opts.context);
+  const tracer = opts.context.obs.tracer;
   const baseAttrs = { "kumiko.hook_type": opts.phaseLabel };
 
+  const hooks = sortByPriority(opts.hooks);
   const outcomes = await Promise.allSettled(
-    sortByPriority(opts.hooks).map((sysHook) =>
+    hooks.map((sysHook) =>
       tracer.withSpan(
         "kumiko.pipeline.hook",
         {
@@ -489,17 +442,16 @@ async function runBatchHooks<TPayload>(opts: {
     ),
   );
 
-  const failures = outcomes
-    .map((o, i) => ({ outcome: o, name: opts.hooks?.[i]?.name ?? "unknown" }))
-    .filter(
-      (x): x is { outcome: PromiseRejectedResult; name: string } => x.outcome.status === "rejected",
-    );
+  const failures = outcomes.flatMap((outcome, i) =>
+    outcome.status === "rejected"
+      ? [`${hooks[i]?.name ?? "unknown"}: ${outcome.reason}`]
+      : [],
+  );
   // skip: all batch hooks succeeded, nothing to log
   if (failures.length === 0) return;
 
   const logError = createFallbackLogger("lifecycle", opts.context.obs.log);
-  const msg = `${opts.phaseLabel} errors`;
-  logError.error(msg, { details: failures.map((f) => `${f.name}: ${f.outcome.reason}`) });
+  logError.error(`${opts.phaseLabel} errors`, { details: failures });
 }
 
 // Build a unique eventId from handler + entity identity + version + phase.
@@ -515,7 +467,6 @@ export function buildEventId(handlerName: string, payload: unknown, phase: strin
   // and id="" as absent: serial PKs start at 1 and an empty string is never
   // a valid aggregate id — safer to skip dedup than to collide on a sentinel.
   const rawId = p["id"];
-  if (rawId === undefined || rawId === null) return null;
   if (typeof rawId !== "string" && typeof rawId !== "number") return null;
   if (rawId === 0 || rawId === "") return null;
   const data = p["data"] as Record<string, unknown> | undefined; // @cast-boundary engine-payload

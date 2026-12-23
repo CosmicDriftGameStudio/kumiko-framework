@@ -3,7 +3,7 @@ import { createFallbackLogger } from "../logging/utils.ts";
 import { getFallbackMeter } from "../observability/fallback.ts";
 import { SHARED_INSTANCE_SENTINEL } from "./event-consumer-state.ts";
 import { createDatabaseSignals } from "./event-dispatcher-connection.ts";
-import { preRegisterConsumers } from "./event-dispatcher-delivery.ts";
+import { preRegisterConsumers } from "./event-consumer-row.ts";
 import { createDispatcherPasses } from "./event-dispatcher-turns.ts";
 import type { EventDispatcher, EventDispatcherOptions } from "./event-dispatcher-types.ts";
 

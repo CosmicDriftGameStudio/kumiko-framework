@@ -5,7 +5,7 @@ import { extractPgError } from "../db/pg-error.ts";
 import { EVENTS_PUBSUB_CHANNEL } from "../event-store/event-store.ts";
 import { emitEventDispatcherListenConnected } from "../observability/standard-metrics.ts";
 import type { ConsumerPassDeps } from "./event-dispatcher-consumer-pass.ts";
-import { consumerInstanceId, selectIdleConsumerKeys } from "./event-dispatcher-delivery.ts";
+import { consumerInstanceId, selectIdleConsumerKeys } from "./event-consumer-row.ts";
 
 // Only these say the database socket itself is gone; timeouts, schema or pool errors do not
 // imply the dedicated LISTEN connection dropped. Raw socket codes (ECONNRESET, ...) are not

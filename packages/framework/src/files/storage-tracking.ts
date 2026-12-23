@@ -20,7 +20,7 @@ import { incrementCounter } from "../db/query.ts";
 import { withExecutorManagedWrites } from "../db/tenant-db.ts";
 import { defineFeature, qn, type Registry, toKebab } from "../engine/index.ts";
 import type { PendingGapEntry } from "../pipeline/event-consumer-state.ts";
-import { selectConsumerCursorForUpdate } from "../pipeline/event-dispatcher-delivery.ts";
+import { selectConsumerCursorForUpdate } from "../pipeline/event-consumer-row.ts";
 import { SHARED_INSTANCE_SENTINEL } from "../pipeline/index.ts";
 
 import { parseJsonOrThrow } from "../utils/index.ts";

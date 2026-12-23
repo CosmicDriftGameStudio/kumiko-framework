@@ -1,6 +1,6 @@
 import type { WriteHandlerDef, WriteResult } from "@cosmicdrift/kumiko-types/handlers";
 import type { SaveContext } from "@cosmicdrift/kumiko-types/hooks";
-import type { DbRunner, DbTx } from "../db/connection.ts";
+import type { DbTx } from "../db/connection.ts";
 import { ConfigScopes } from "../engine/constants.ts";
 import { HookPhases } from "../engine/hook-helpers.ts";
 import type { HandlerContext, SessionUser } from "../engine/types/index.ts";
@@ -50,47 +50,51 @@ function isConfigWriteResult(data: unknown): data is { key: string; scope?: stri
   return typeof data.key === "string";
 }
 
+type WriteCommand = {
+  readonly ctx: DispatchContext;
+  readonly type: string;
+  readonly payload: unknown;
+  readonly user: SessionUser;
+  readonly origin: WriteOrigin;
+  readonly tx: DbTx | undefined;
+  readonly afterCommitHooks: AfterCommitHook[];
+};
+
+type SuccessfulWrite = Extract<WriteResult, { readonly isSuccess: true }>;
+
+function configWriteOf({ type }: WriteCommand, result: SuccessfulWrite) {
+  if (type !== CONFIG_WRITE_SET_TYPE && type !== CONFIG_WRITE_RESET_TYPE) return undefined;
+  return isConfigWriteResult(result.data) ? result.data : undefined;
+}
+
 // handler-context.ts caches the resolved tenant:config:timezone
 // value per tenant. A successful write to that key must drop the stale
 // entry — tenant/user scope only affects the writing tenant, system scope
 // changes the fallback every tenant without an override reads, so the
 // whole cache is dropped instead of just one entry.
-function invalidateTenantTimezoneCache(
-  ctx: DispatchContext,
-  type: string,
-  user: SessionUser,
-  result: WriteResult,
-): void {
-  // skip: failed write, nothing to invalidate
-  if (!result.isSuccess) return;
-  // skip: not a config:write:set/reset dispatch
-  if (type !== CONFIG_WRITE_SET_TYPE && type !== CONFIG_WRITE_RESET_TYPE) return;
-  // skip: write was for a different config key
-  if (!isConfigWriteResult(result.data) || result.data.key !== TENANT_TIMEZONE_CONFIG_KEY) return;
-  if (result.data.scope === ConfigScopes.system) ctx.tenantTimezoneCache.clear();
-  else ctx.tenantTimezoneCache.invalidate(user.tenantId);
+function invalidateTenantTimezoneCache(command: WriteCommand, result: SuccessfulWrite): void {
+  const written = configWriteOf(command, result);
+  // skip: not a write of the timezone config key
+  if (written?.key !== TENANT_TIMEZONE_CONFIG_KEY) return;
+  const { tenantTimezoneCache } = command.ctx;
+  if (written.scope === ConfigScopes.system) tenantTimezoneCache.clear();
+  else tenantTimezoneCache.invalidate(command.user.tenantId);
 }
 
 // Every committed config write tells the other processes (config-derived
 // caches such as the tenant timezone and the file provider live per process).
 // Only after commit: a pod receiving this earlier would re-read the pre-write
 // row and cache the stale value again.
-function publishConfigWrite(
-  ctx: DispatchContext,
-  type: string,
-  user: SessionUser,
-  result: WriteResult,
-): void {
-  // skip: failed write, nothing changed
-  if (!result.isSuccess) return;
-  // skip: not a config:write:set/reset dispatch
-  if (type !== CONFIG_WRITE_SET_TYPE && type !== CONFIG_WRITE_RESET_TYPE) return;
-  // skip: result carries no config key to announce
-  if (!isConfigWriteResult(result.data)) return;
-  const { key, scope } = result.data;
+function publishConfigWrite(command: WriteCommand, result: SuccessfulWrite): void {
+  const written = configWriteOf(command, result);
+  // skip: no config key to announce
+  if (!written) return;
+  const { key, scope } = written;
   const message: TenantConfigSyncMessage =
-    scope === ConfigScopes.system ? { scope: "all", key } : { tenantId: user.tenantId, key };
-  ctx.cacheSync?.publish(CACHE_SYNC_TOPICS.tenantConfig, message);
+    scope === ConfigScopes.system
+      ? { scope: "all", key }
+      : { tenantId: command.user.tenantId, key };
+  command.ctx.cacheSync?.publish(CACHE_SYNC_TOPICS.tenantConfig, message);
 }
 
 async function settleSaveFileRefs(
@@ -112,14 +116,9 @@ async function settleSaveFileRefs(
 // time they fire the transaction has already committed, so `handlerContext`
 // (built around it) would hand them a dead handle.
 async function runLifecycle(
-  ctx: DispatchContext,
-  type: string,
+  { ctx, type, user, origin, tx, afterCommitHooks }: WriteCommand,
   data: unknown,
   handlerContext: HandlerContext,
-  user: SessionUser,
-  origin: WriteOrigin,
-  afterCommitHooks: AfterCommitHook[],
-  runner: DbRunner | undefined,
 ): Promise<void> {
   const { lifecycle } = ctx;
   if (!lifecycle) {
@@ -146,7 +145,7 @@ async function runLifecycle(
   // hooks. If a projection apply() throws, the whole tx rolls back — the
   // event and the auto-projection row go with it. Running before the hooks
   // keeps projection state consistent with what the hooks observe.
-  await runProjections(result, handlerContext.registry, runner);
+  await runProjections(result, handlerContext.registry, resolveDbSource(ctx, tx));
 
   if (result.kind === "save") {
     await settleSaveFileRefs(handlerContext, result, user);
@@ -186,8 +185,9 @@ export async function executeWrite(
   tx: DbTx | undefined,
   afterCommitHooks: AfterCommitHook[],
 ): Promise<WriteResult> {
+  const command = { ctx, type, payload, user, origin, tx, afterCommitHooks };
   return runHandlerInstrumented(ctx, { type, operation: "write", user }, () =>
-    executeWriteInner(ctx, type, payload, user, origin, tx, afterCommitHooks),
+    executeWriteInner(command),
   );
 }
 
@@ -223,18 +223,12 @@ type PassedWriteGates =
       readonly parsedPayload: unknown;
       readonly reservation: ConsumedReservation | undefined;
     };
-type RunningWriteGates = Extract<PassedWriteGates, { readonly kind: "run" }>;
 
 function failedStep(failure: WriteResult): WriteStepFailure {
   return { kind: "failed", failure };
 }
 
-function resolveWriteEntry(
-  ctx: DispatchContext,
-  type: string,
-  user: SessionUser,
-  tx: DbTx | undefined,
-): ResolvedWriteEntry {
+function resolveWriteEntry({ ctx, type, user, tx }: WriteCommand): ResolvedWriteEntry {
   const handler = ctx.registry.getWriteHandler(type);
   if (!handler) return failedStep(writeFailure(new NotFoundError("handler", type)));
 
@@ -252,11 +246,8 @@ function resolveWriteEntry(
 }
 
 async function runWriteGates(
-  ctx: DispatchContext,
+  { ctx, type, payload, user }: WriteCommand,
   handler: WriteHandlerDef,
-  type: string,
-  payload: unknown,
-  user: SessionUser,
 ): Promise<PassedWriteGates> {
   // A command the dispatcher ran pre-transaction phases for was already billed against the rate
   // limits; the gates only run again against the in-transaction state.
@@ -286,19 +277,11 @@ async function runWriteGates(
 // writeFailure, not via a rethrow) so batches roll back naturally.
 async function invokeWriteHandler(
   handler: WriteHandlerDef,
-  type: string,
-  gated: RunningWriteGates,
-  user: SessionUser,
+  event: Parameters<WriteHandlerDef["handler"]>[0],
   handlerContext: HandlerContext,
 ): Promise<WriteResult> {
   let result: WriteResult;
   try {
-    const event = {
-      type,
-      payload: gated.parsedPayload,
-      user,
-      prepared: gated.reservation?.prepared,
-    };
     result = await handler.handler(event, handlerContext);
   } catch (e) {
     return writeFailure(wrapToKumiko(e));
@@ -314,7 +297,7 @@ async function invokeWriteHandler(
     return writeFailure(
       new InternalError({
         message:
-          `Write handler "${type}" returned an invalid shape. Expected WriteResult ` +
+          `Write handler "${event.type}" returned an invalid shape. Expected WriteResult ` +
           `({ isSuccess: true, data: ... } or writeFailure(err)), got ${describeShape(result)}. ` +
           `Use defineWriteHandler() or wrap the return as { isSuccess: true as const, data: ... }.`,
       }),
@@ -323,90 +306,56 @@ async function invokeWriteHandler(
   return result;
 }
 
-type SettleWriteArgs = {
-  readonly type: string;
-  readonly user: SessionUser;
-  readonly origin: WriteOrigin;
-  readonly tx: DbTx | undefined;
-  readonly afterCommitHooks: AfterCommitHook[];
-  readonly reservation: ConsumedReservation | undefined;
-  readonly isPerCommand: boolean;
-  readonly handlerContext: HandlerContext;
-  readonly result: Extract<WriteResult, { readonly isSuccess: true }>;
-};
-
-async function runWriteLifecycle(
-  ctx: DispatchContext,
-  args: SettleWriteArgs,
-): Promise<WriteResult | undefined> {
-  try {
-    const runner = resolveDbSource(ctx, args.tx);
-    await runLifecycle(
-      ctx,
-      args.type,
-      args.result.lifecycle ?? args.result.data,
-      args.handlerContext,
-      args.user,
-      args.origin,
-      args.afterCommitHooks,
-      runner,
-    );
-  } catch (e) {
-    return writeFailure(wrapToKumiko(e));
-  }
-  return undefined;
-}
-
-function scheduleWriteAfterCommit(
-  ctx: DispatchContext,
-  type: string,
-  user: SessionUser,
-  result: WriteResult,
-  afterCommitHooks: AfterCommitHook[],
-): void {
-  invalidateTenantTimezoneCache(ctx, type, user, result);
+function scheduleWriteAfterCommit(command: WriteCommand, result: SuccessfulWrite): void {
+  invalidateTenantTimezoneCache(command, result);
   // Again after commit: a query landing between the drop above and the
   // commit would read the pre-write row (tx not yet visible) and
   // repopulate the cache with the stale value for a full TTL.
-  afterCommitHooks.push(async () => {
-    invalidateTenantTimezoneCache(ctx, type, user, result);
-    publishConfigWrite(ctx, type, user, result);
+  command.afterCommitHooks.push(async () => {
+    invalidateTenantTimezoneCache(command, result);
+    publishConfigWrite(command, result);
   });
 }
 
 async function settleSuccessfulWrite(
-  ctx: DispatchContext,
-  args: SettleWriteArgs,
+  command: WriteCommand,
+  {
+    reservation,
+    isPerCommand,
+    handlerContext,
+    result,
+  }: {
+    readonly reservation: ConsumedReservation | undefined;
+    readonly isPerCommand: boolean;
+    readonly handlerContext: HandlerContext;
+    readonly result: SuccessfulWrite;
+  },
 ): Promise<WriteResult | undefined> {
-  if (args.reservation) {
-    const confirmFailure = await confirmReservation(args.reservation, args.tx, args.user);
+  if (reservation) {
+    const confirmFailure = await confirmReservation(reservation, command.tx, command.user);
     if (confirmFailure) return confirmFailure;
   }
 
   // A perCommand handler's writes ran as their own commands; its result carries no SaveContext of its own to project.
-  if (!args.isPerCommand) {
-    const lifecycleFailure = await runWriteLifecycle(ctx, args);
-    if (lifecycleFailure) return lifecycleFailure;
+  if (!isPerCommand) {
+    try {
+      await runLifecycle(command, result.lifecycle ?? result.data, handlerContext);
+    } catch (e) {
+      return writeFailure(wrapToKumiko(e));
+    }
   }
 
-  scheduleWriteAfterCommit(ctx, args.type, args.user, args.result, args.afterCommitHooks);
+  scheduleWriteAfterCommit(command, result);
   return undefined;
 }
 
-async function executeWriteInner(
-  ctx: DispatchContext,
-  type: string,
-  payload: unknown,
-  user: SessionUser,
-  origin: WriteOrigin,
-  tx: DbTx | undefined,
-  afterCommitHooks: AfterCommitHook[],
-): Promise<WriteResult> {
-  const entry = resolveWriteEntry(ctx, type, user, tx);
+async function executeWriteInner(command: WriteCommand): Promise<WriteResult> {
+  const { ctx, type, user, origin, tx, afterCommitHooks } = command;
+  const entry = resolveWriteEntry(command);
   if (entry.kind === "failed") return entry.failure;
   const { handler, isPerCommand } = entry;
 
-  const gated = await runWriteGates(ctx, handler, type, payload, user);
+  const gated = await runWriteGates(command, handler);
   if (gated.kind === "failed") return gated.failure;
 
   // Without a database there is no transaction either, but ordinary handlers keep the in-transaction nested-write semantics.
@@ -419,15 +368,16 @@ async function executeWriteInner(
   const transitionGuardDb = resolveTransitionGuardDb(handlerContext, type);
   await guardAutoTransitions(ctx, handler, type, gated.parsedPayload, transitionGuardDb, tx);
 
-  const result = await invokeWriteHandler(handler, type, gated, user, handlerContext);
+  const event = {
+    type,
+    payload: gated.parsedPayload,
+    user,
+    prepared: gated.reservation?.prepared,
+  };
+  const result = await invokeWriteHandler(handler, event, handlerContext);
   if (!result.isSuccess) return result;
 
-  const settleFailure = await settleSuccessfulWrite(ctx, {
-    type,
-    user,
-    origin,
-    tx,
-    afterCommitHooks,
+  const settleFailure = await settleSuccessfulWrite(command, {
     reservation: gated.reservation,
     isPerCommand,
     handlerContext,

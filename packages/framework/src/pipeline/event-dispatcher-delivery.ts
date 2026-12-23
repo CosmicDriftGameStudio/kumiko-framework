@@ -1,20 +1,12 @@
 /// <reference types="temporal-polyfill/global" preserve="true" />
 
 import type { Meter } from "@cosmicdrift/kumiko-types/observability";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { requestContext } from "../api/request-context.ts";
 import type { RequestContextData } from "../api/request-context-internals.ts";
 
-import type { DbConnection, DbRunner, DbTx } from "../db/connection.ts";
-import {
-  insertConsumerIfAbsent,
-  markConsumerProcessing,
-  rearmDeadConsumer,
-  selectConsumerForUpdate,
-  selectConsumerForUpdateSkipLocked,
-  selectProvablyIdleConsumerPairs,
-  updateConsumerDeliveryOutcome,
-} from "../db/queries/event-consumer.ts";
+import type { DbTx } from "../db/connection.ts";
 import {
   type PendingIdRange,
   selectPendingAndNewEventRows,
@@ -34,12 +26,7 @@ import {
   emitEventConsumerPendingGaps,
 } from "../observability/standard-metrics.ts";
 
-import {
-  ConsumerStatuses,
-  eventConsumerStateTable,
-  type PendingGapEntry,
-  SHARED_INSTANCE_SENTINEL,
-} from "./event-consumer-state.ts";
+import type { PendingGapEntry } from "./event-consumer-state.ts";
 import type { BatchTurnControl, ConsumerTurn, EventConsumer } from "./event-dispatcher-types.ts";
 import { parseWriteOrigin } from "./write-origin.ts";
 
@@ -49,15 +36,6 @@ const UNPARSEABLE_STORED_WRITE_ORIGIN = {
   anonymousRoot: true,
   publicIntake: false,
 } as const;
-
-// Per-consumer pass mechanics: acquire the state row, fetch pending events,
-// hand them to the consumer's handler in order, persist the outcome. Split
-// out of event-dispatcher.ts so the delivery loop is independently readable
-// from the public lifecycle surface (start/stop/runOnce) and the ops
-// recovery surface (event-dispatcher-admin.ts).
-//
-// Free functions (not closures) — every helper takes an explicit `tx`, none
-// use the outer dispatcher's closure state.
 
 export type ConsumerStateRowShape = {
   readonly name: string;
@@ -86,172 +64,6 @@ export type StoredEventRow = {
   readonly createdAt: Temporal.Instant;
   readonly createdBy: string;
 };
-
-export type AcquireOutcome =
-  | { readonly state: ConsumerStateRow; readonly skip: null }
-  | {
-      readonly state: null;
-      readonly skip: "locked_by_other_instance" | "disabled" | "dead" | "not_registered";
-    };
-
-// Lock the consumer's state row with SKIP LOCKED. Strict: no in-tx bootstrap.
-// The row must exist — start() pre-registers every consumer up front so
-// prune (event-retention) sees their cursors as soon as the process is up,
-// closing the race where a lazy-bootstrapped consumer's cursor is absent
-// during prune and its events are silently deleted.
-//
-// skip="not_registered" signals a row-missing-despite-start condition.
-// Production shouldn't hit this — it means either start() wasn't called
-// (runOnce() guards against that) or the state row was deleted externally
-// (a test TRUNCATE without subsequent ensureRegistered(), or an operator
-// intervention). Skipping quietly preserves the dispatcher's other
-// consumers and surfaces the issue via the metrics pass-outcome.
-export async function acquireConsumerState(
-  tx: DbTx,
-  name: string,
-  instanceId: string,
-  rearmCooldownMs: number,
-  maxRearmCount: number,
-): Promise<AcquireOutcome> {
-  const rawState = await selectConsumerForUpdateSkipLocked(tx, name, instanceId);
-
-  if (!rawState) {
-    // Either the row never existed (no pre-reg, no ensureRegistered) or
-    // another instance currently holds the lock with SKIP LOCKED filtering
-    // us out. We can't distinguish here in a single query, so return
-    // "not_registered" — ops sees a skip-reason instead of silent delivery
-    // loss. Under normal operation (start() called, no external tampering)
-    // this path is never taken.
-    return { state: null, skip: "not_registered" };
-  }
-
-  const state = coerceRow<ConsumerStateRow>(rawState, extractTableInfo(eventConsumerStateTable));
-
-  if (state.status === ConsumerStatuses.disabled) return { state: null, skip: "disabled" };
-  if (state.status === ConsumerStatuses.dead) {
-    // Bounded auto-revival: a transient failure (e.g. a Meilisearch blip)
-    // shouldn't need an operator to notice and run restartConsumer() once
-    // the cause is long gone. Cooldown since the last write (the death or
-    // a prior re-arm) gates the retry; maxRearmCount stops a poison event
-    // from looping forever (re-arm → same event fails → dead → re-arm →
-    // ...) — after the cap it stays dead until a human intervenes.
-    const cooldownDeadline = Temporal.Now.instant().subtract({
-      milliseconds: rearmCooldownMs,
-    });
-    const cooldownElapsed = Temporal.Instant.compare(state.updatedAt, cooldownDeadline) <= 0;
-    if (cooldownElapsed && state.rearmCount < maxRearmCount) {
-      const rearmed = await rearmDeadConsumer(tx, name, instanceId);
-      const rearmedState =
-        rearmed && coerceRow<ConsumerStateRow>(rearmed, extractTableInfo(eventConsumerStateTable));
-      if (rearmedState) return { state: rearmedState, skip: null };
-    }
-    // Caller (event-dispatcher.ts's processConsumer) emits
-    // kumiko_event_consumer_rearm_exhausted_total once per (consumer,
-    // instance) transition into this branch — it has the process-lifetime
-    // state to dedupe across poll passes that this pure function doesn't.
-    return { state: null, skip: "dead" };
-  }
-  return { state, skip: null };
-}
-
-export type ConsumerCursor = {
-  readonly lastProcessedEventId: bigint;
-  readonly pendingGaps: readonly PendingGapEntry[];
-};
-
-// Blocking FOR UPDATE (not SKIP LOCKED): callers of this one need to actually
-// wait for the dispatcher's own turn to finish, not skip past it, so their
-// read of the already-applied cursor is guaranteed to be up to date rather
-// than possibly stale.
-export async function selectConsumerCursorForUpdate(
-  db: DbRunner,
-  name: string,
-  instanceId: string,
-): Promise<ConsumerCursor | undefined> {
-  const rawState = await selectConsumerForUpdate(db, name, instanceId);
-  if (!rawState) return undefined;
-  const state = coerceRow<ConsumerStateRow>(rawState, extractTableInfo(eventConsumerStateTable));
-  return { lastProcessedEventId: state.lastProcessedEventId, pendingGaps: state.pendingGaps };
-}
-
-// Read-only pre-check run once per doPass, before any consumer's turn opens
-// a transaction (event-dispatcher.ts's doPass/runConsumerTurn). Keyed like
-// consumerBackoff/inFlightTurns: `${name}:${instanceId}`. Consumers not
-// provably idle (missing row, dead, pending gaps, or an event past cursor)
-// simply don't appear in the result — the caller falls through to the
-// existing acquireConsumerState/FOR UPDATE SKIP LOCKED path unchanged.
-//
-// Race: an event that commits between this query and the next tick CAN
-// make this snapshot stale — that's expected, not a bug. What it can't do
-// is get silently lost: the append fires NOTIFY (or the next poll tick
-// fires regardless), triggering a fresh doPass. That pass's own pre-check
-// sees the new head id and excludes the consumer from "idle"; a new
-// pending_gap only ever gets created when a later turn's fetch (id > the
-// old cursor) walks past the row that committed late, and this same
-// pre-check reads pending_gaps live on every pass, so it observes that gap
-// too. In short: this can under-report idleness for one tick, never
-// over-report it.
-//
-// Observability: an idle turn opens no events.consumer.pass span (so no
-// consumer.skip_reason either, including for a disabled consumer with nothing
-// pending); the dispatcher counts it in
-// kumiko_event_consumer_pass_skipped_total{reason="idle"} instead.
-export async function selectIdleConsumerKeys(
-  db: DbConnection,
-  pairs: ReadonlyArray<{ readonly name: string; readonly instanceId: string }>,
-): Promise<ReadonlySet<string>> {
-  if (pairs.length === 0) return new Set();
-  const names = pairs.map((p) => p.name);
-  const instanceIds = pairs.map((p) => p.instanceId);
-  const idlePairs = await selectProvablyIdleConsumerPairs(
-    db,
-    names,
-    instanceIds,
-    ConsumerStatuses.dead,
-  );
-  return new Set(idlePairs.map((p) => `${p.name}:${p.instanceId}`));
-}
-
-// Shared pre-registration: one row per (consumer, shard), cursor = 0,
-// status = idle. Shared-delivery consumers use SHARED_INSTANCE_SENTINEL;
-// per-instance consumers use the dispatcher's instanceId. Idempotent
-// under restart and concurrent start-calls via ON CONFLICT DO NOTHING
-// on the composite PK — never clobbers an existing cursor.
-export async function preRegisterConsumers(
-  db: DbConnection,
-  consumers: readonly EventConsumer[],
-  dispatcherInstanceId: string | undefined,
-): Promise<void> {
-  for (const consumer of consumers) {
-    const instanceId = consumerInstanceId(consumer, dispatcherInstanceId);
-    await insertConsumerIfAbsent(db, consumer.name, instanceId, consumer.startFrom);
-  }
-}
-
-// Resolve the instance_id column value for one consumer on this dispatcher.
-// Shared stays at the sentinel; per-instance rides the dispatcher's id.
-// Throws when a per-instance consumer is registered without an instanceId
-// — missing at boot is the sharp-edge to catch, not at first delivery.
-export function consumerInstanceId(
-  consumer: EventConsumer,
-  dispatcherInstanceId: string | undefined,
-): string {
-  if (consumer.delivery !== "per-instance") return SHARED_INSTANCE_SENTINEL;
-  if (!dispatcherInstanceId) {
-    throw new Error(
-      `EventConsumer "${consumer.name}" has delivery="per-instance" but the dispatcher was created without an instanceId — ` +
-        `pass EventDispatcherOptions.instanceId (typically from ServerOptions.instanceId / KUMIKO_INSTANCE_ID).`,
-    );
-  }
-  return dispatcherInstanceId;
-}
-
-// Mark the consumer row as "processing" for ops visibility. The SKIP LOCKED
-// lock already guarantees single-writer semantics; this is purely
-// informational (and resets on commit to idle/dead via persistConsumerOutcome).
-export async function markProcessing(tx: DbTx, name: string, instanceId: string): Promise<void> {
-  await markConsumerProcessing(tx, name, instanceId);
-}
 
 // `pendingRanges` are id ranges below `cursor` the consumer is still
 // watching as gaps (invisible on an earlier turn — see event-dispatcher.ts's
@@ -289,19 +101,14 @@ export function pendingFetchLimit(consumer: EventConsumer, batchSize: number): n
 // become pending gaps themselves. No consumer sees a tenant's event before an older one it is
 // still holding.
 async function withholdNewEventsOfTenantsWithUnfetchedPending(
-  tx: DbTx,
-  consumer: EventConsumer,
-  events: ReadonlyArray<StoredEventRow>,
-  cursor: bigint,
-  pendingRanges: readonly PendingIdRange[],
-  pendingLimit: number,
+  input: ConsumerTurnInput,
 ): Promise<ReadonlyArray<StoredEventRow>> {
+  const { tx, consumer, events, pendingRanges, pendingLimit } = input;
   if (!consumer.batchHandler) return events;
+  const cursor = input.state.lastProcessedEventId;
   const pendingIds = events.filter((event) => event.id <= cursor).map((event) => event.id);
   const lastPendingId = pendingIds.at(-1);
-  if (lastPendingId === undefined || pendingIds.length < pendingLimit) {
-    return events;
-  }
+  if (lastPendingId === undefined || pendingIds.length < pendingLimit) return events;
   const tenantsLeftOut = await selectTenantIdsInRangesAbove(tx, pendingRanges, lastPendingId);
   if (tenantsLeftOut.size === 0) return events;
   return events.filter((event) => event.id <= cursor || !tenantsLeftOut.has(event.tenantId));
@@ -346,12 +153,17 @@ export async function deliverEvents(
   state: ConsumerStateRow,
   turn?: ConsumerTurn,
 ): Promise<DeliveryOutcome> {
+  if (consumer.batchHandler && events.length > 0) {
+    const batch = await tryApplyBatch(consumer, events, context);
+    if (batch.applied) return outcomeOfAppliedBatch(events, state, batch);
+    // A failed batch does not bump attempts, only a per-event failure does.
+  }
+
   const startCursor = state.lastProcessedEventId;
   let cursor = startCursor;
   let attempts = state.attempts;
   let lastError: string | null = state.lastError ?? null;
   let deadLettered = false;
-  const effectiveMaxAttempts = consumer.errorPolicy?.maxAttempts ?? maxAttempts;
   let processed = 0;
   let failed = 0;
   let failedEventId: bigint | null = null;
@@ -366,34 +178,27 @@ export async function deliverEvents(
     lastError = null;
   };
 
-  if (consumer.batchHandler && events.length > 0) {
-    const batch = await tryApplyBatch(consumer, events, context);
-    if (batch.applied) return outcomeOfAppliedBatch(events, state, batch);
-    // fall through to the per-event loop below; the batch failure itself
-    // does NOT bump attempts — only a per-event failure does.
-  }
-
   for (const row of events) {
     try {
       await applyEvent(consumer, row, context, turn);
       resolve(row.id);
       processed += 1;
-    } catch (e) {
-      const errMessage = e instanceof Error ? e.message : String(e);
+    } catch (error) {
       failed += 1;
+      const failure = { consumer, eventId: row.id, error, context };
       // A newer-schema event must be held even by a skipping consumer, else it is lost until a rebuild.
-      if (consumer.errorPolicy?.skipApplyErrors && !(e instanceof EventVersionAheadError)) {
-        reportSkippedEvent(consumer, row.id, e, errMessage, context);
+      if (consumer.errorPolicy?.skipApplyErrors && !(error instanceof EventVersionAheadError)) {
+        reportSkippedEvent(failure);
         resolve(row.id);
         continue;
       }
-      lastError = errMessage;
+      lastError = errorMessageOf(error);
       failedEventId = row.id;
       // A newer-schema event on a pod still running the old release: dead-lettering would park
       // the consumer for a rollout that fixes itself, so it waits without burning attempts.
-      if (isHeldWithoutAttempt(consumer, row.id, e, context)) break;
+      if (isHeldWithoutAttempt(failure)) break;
       attempts += 1;
-      if (attempts >= effectiveMaxAttempts) deadLettered = true;
+      deadLettered = attempts >= effectiveMaxAttempts(consumer, maxAttempts);
       break;
     }
   }
@@ -409,6 +214,10 @@ export async function deliverEvents(
     resolvedPendingIds,
     heldNewIds: [],
   };
+}
+
+function effectiveMaxAttempts(consumer: EventConsumer, maxAttempts: number): number {
+  return consumer.errorPolicy?.maxAttempts ?? maxAttempts;
 }
 
 // Only a batch consumer that holds events can pile up pending gaps faster than they burn: a
@@ -428,12 +237,10 @@ function isIntakePausedByPendingGapLimit(
 // so the message points at the held tenant, whose index has to be fixed.
 function escalateIntakePausedOutcome(
   outcome: DeliveryOutcome,
-  state: ConsumerStateRow,
   deliverable: ReadonlyArray<StoredEventRow>,
-  pendingGapCount: number,
-  maxPendingGapRanges: number,
-  effectiveMaxAttempts: number,
+  input: ConsumerTurnInput,
 ): DeliveryOutcome {
+  const { consumer, state, pendingGapCount, maxPendingGapRanges } = input;
   const firstHeld = outcome.failedEventId ?? state.lastFailedEventId;
   const heldTenant = deliverable.find((event) => event.id === firstHeld)?.tenantId ?? "unknown";
   const lastError =
@@ -447,7 +254,7 @@ function escalateIntakePausedOutcome(
     attempts,
     lastError,
     failedEventId: firstHeld,
-    deadLettered: attempts >= effectiveMaxAttempts,
+    deadLettered: attempts >= effectiveMaxAttempts(consumer, input.maxAttempts),
   };
 }
 
@@ -468,47 +275,38 @@ export async function deliverConsumerTurn(input: ConsumerTurnInput): Promise<{
   readonly deliverable: ReadonlyArray<StoredEventRow>;
   readonly outcome: DeliveryOutcome;
 }> {
-  const { tx, consumer, events, state, context, maxAttempts } = input;
-  const cursor = state.lastProcessedEventId;
+  const { tx, consumer, state, context, maxAttempts } = input;
   const intakePaused = isIntakePausedByPendingGapLimit(
     consumer,
     input.pendingGapCount,
     input.maxPendingGapRanges,
   );
-  const withheld = await withholdNewEventsOfTenantsWithUnfetchedPending(
-    tx,
-    consumer,
-    events,
-    cursor,
-    input.pendingRanges,
-    input.pendingLimit,
-  );
-  const deliverable = intakePaused ? withheld.filter((event) => event.id <= cursor) : withheld;
-  const delivered: DeliveryOutcome =
+  const withheld = await withholdNewEventsOfTenantsWithUnfetchedPending(input);
+  const deliverable = intakePaused
+    ? withheld.filter((event) => event.id <= state.lastProcessedEventId)
+    : withheld;
+  const delivered =
     deliverable.length > 0
       ? await deliverEvents(consumer, deliverable, context, maxAttempts, state, { tx })
-      : {
-          cursor,
-          attempts: state.attempts,
-          lastError: state.lastError,
-          deadLettered: false,
-          processed: 0,
-          failed: 0,
-          failedEventId: state.lastFailedEventId,
-          resolvedPendingIds: [],
-          heldNewIds: [],
-        };
+      : outcomeWithoutDelivery(state);
   const outcome = intakePaused
-    ? escalateIntakePausedOutcome(
-        delivered,
-        state,
-        deliverable,
-        input.pendingGapCount,
-        input.maxPendingGapRanges,
-        consumer.errorPolicy?.maxAttempts ?? maxAttempts,
-      )
+    ? escalateIntakePausedOutcome(delivered, deliverable, input)
     : delivered;
   return { deliverable, outcome };
+}
+
+function outcomeWithoutDelivery(state: ConsumerStateRow): DeliveryOutcome {
+  return {
+    cursor: state.lastProcessedEventId,
+    attempts: state.attempts,
+    lastError: state.lastError,
+    deadLettered: false,
+    processed: 0,
+    failed: 0,
+    failedEventId: state.lastFailedEventId,
+    resolvedPendingIds: [],
+    heldNewIds: [],
+  };
 }
 
 // Held rows count as failed and leave lastError set, but the cursor still moves past them:
@@ -524,15 +322,13 @@ function outcomeOfAppliedBatch(
   const heldIds = events.filter(isHeld).map((row) => row.id);
   const newIds = events.map((row) => row.id).filter((id) => id > startCursor);
   const anyDelivered = deliveredIds.length > 0;
-  let lastError: string | null = anyDelivered ? null : (state.lastError ?? null);
   const failedEventId = heldIds[0] ?? null;
   const failedReason =
     failedEventId === null ? undefined : batch.heldReasons.get(String(failedEventId));
-  if (failedReason !== undefined) lastError = failedReason;
   return {
     cursor: newIds.at(-1) ?? startCursor,
     attempts: anyDelivered ? 0 : state.attempts,
-    lastError,
+    lastError: failedReason ?? (anyDelivered ? null : (state.lastError ?? null)),
     deadLettered: false,
     processed: deliveredIds.length,
     failed: heldIds.length,
@@ -625,9 +421,8 @@ async function tryApplyBatch(
     await applyBatch(consumer, events, context, turn);
     return { applied: true, held, heldReasons, anyHoldAfterAttempt };
   } catch (e) {
-    const errMessage = e instanceof Error ? e.message : String(e);
     context.log?.warn(
-      `event-dispatcher: ${consumer.name} batch of ${events.length} failed, falling back to per-event delivery: ${errMessage}`,
+      `event-dispatcher: ${consumer.name} batch of ${events.length} failed, falling back to per-event delivery: ${errorMessageOf(e)}`,
     );
     return { applied: false };
   }
@@ -655,57 +450,43 @@ async function applyBatch(
   });
 }
 
+type ApplyFailure = {
+  readonly consumer: EventConsumer;
+  readonly eventId: bigint;
+  readonly error: unknown;
+  readonly context: AppContext;
+};
+
+function countApplyError({ consumer, context }: ApplyFailure, errorClass: string): void {
+  emitDispatcherError(context.meter ?? getFallbackMeter(), { handler: consumer.name, errorClass });
+}
+
 // Best-effort mode: record the error on the skip counter so ops can alert on
 // a spike of skipped events; the consumer stays "idle", not "dead". The
 // warn-level log line tells them WHICH events — without it a
 // poisoned-then-skipped event is invisible to forensic search.
-function reportSkippedEvent(
-  consumer: EventConsumer,
-  eventId: bigint,
-  e: unknown,
-  errMessage: string,
-  context: AppContext,
-): void {
-  const errorClass = e instanceof Error ? e.constructor.name : "UnknownError";
-  emitDispatcherError(context.meter ?? getFallbackMeter(), { handler: consumer.name, errorClass });
+function reportSkippedEvent(failure: ApplyFailure): void {
+  const { consumer, eventId, error, context } = failure;
+  const errorClass = error instanceof Error ? error.constructor.name : "UnknownError";
+  countApplyError(failure, errorClass);
   context.log?.warn(
-    `event-dispatcher: ${consumer.name} skipped event ${eventId} (${errorClass}): ${errMessage}`,
+    `event-dispatcher: ${consumer.name} skipped event ${eventId} (${errorClass}): ${errorMessageOf(error)}`,
   );
 }
 
 // A transient failure retries on the next pass without burning attempts. A newer-schema event on a
 // pod still running the old release is reported on every retry (log, error counter, lastError), so
 // a version that never arrives does not hold the projection silently.
-function isHeldWithoutAttempt(
-  consumer: EventConsumer,
-  eventId: bigint,
-  e: unknown,
-  context: AppContext,
-): boolean {
-  if (!(e instanceof EventVersionAheadError)) {
-    return consumer.errorPolicy?.isTransientError?.(e) === true;
+function isHeldWithoutAttempt(failure: ApplyFailure): boolean {
+  const { consumer, eventId, error, context } = failure;
+  if (!(error instanceof EventVersionAheadError)) {
+    return consumer.errorPolicy?.isTransientError?.(error) === true;
   }
-  emitDispatcherError(context.meter ?? getFallbackMeter(), {
-    handler: consumer.name,
-    errorClass: e.constructor.name,
-  });
+  countApplyError(failure, error.constructor.name);
   context.log?.warn(
-    `event-dispatcher: ${consumer.name} waits on event ${eventId}, it is newer than this release knows (retrying): ${e.message}`,
+    `event-dispatcher: ${consumer.name} waits on event ${eventId}, it is newer than this release knows (retrying): ${error.message}`,
   );
   return true;
-}
-
-export type PersistedConsumerOutcome = DeliveryOutcome & {
-  readonly pendingGaps: readonly PendingGapEntry[];
-};
-
-export async function persistConsumerOutcome(
-  tx: DbTx,
-  name: string,
-  instanceId: string,
-  outcome: PersistedConsumerOutcome,
-): Promise<void> {
-  await updateConsumerDeliveryOutcome(tx, name, instanceId, outcome);
 }
 
 // Emitted inside the consumer pass's tx so ops sees a snapshot consistent with the cursor we

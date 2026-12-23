@@ -8,7 +8,7 @@ import {
   type PassHead,
   processConsumer,
 } from "./event-dispatcher-consumer-pass.ts";
-import { consumerInstanceId } from "./event-dispatcher-delivery.ts";
+import { consumerInstanceId } from "./event-consumer-row.ts";
 import type { DispatcherPassResult, EventConsumer } from "./event-dispatcher-types.ts";
 
 // Each turn's db.begin() takes a pool connection, plus any the handler takes via context.db. The

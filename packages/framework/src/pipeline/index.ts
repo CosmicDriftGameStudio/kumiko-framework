@@ -53,8 +53,8 @@ export {
   getAllProjectionProgress,
   getProjectionState,
   listProjectionsWithState,
-  rebuildProjection,
-} from "./projection-rebuild.ts";
+} from "./projection-progress.ts";
+export { rebuildProjection } from "./projection-rebuild.ts";
 export {
   createProjectionStateTable,
   projectionStateTable,
