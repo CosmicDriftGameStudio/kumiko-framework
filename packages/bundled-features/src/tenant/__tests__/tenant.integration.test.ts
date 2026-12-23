@@ -1,19 +1,33 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import {
+  configureBlindIndexKey,
+  configurePiiSubjectKms,
+  InMemoryKmsAdapter,
+  type SubjectId,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import { access, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
+  resetBlindIndexKeyForTests,
+  resetPiiSubjectKmsForTests,
   rolesOf,
+  seedRowViaEventStore,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeEnsureEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigAccessor, createConfigFeature } from "../../config/index.ts";
 import { type ConfigResolver, createConfigResolver } from "../../config/resolver.ts";
 import { ConfigHandlers, ConfigQueries } from "../../config/web/constants.ts";
+import { userEntity } from "../../user/schema/user.ts";
+import { seedUser } from "../../user/seeding.ts";
 import { createTenantFeature } from "../feature.ts";
-import { tenantInvitationEntity } from "../invitation-table.ts";
+import { tenantInvitationEntity, tenantInvitationsTable } from "../invitation-table.ts";
 import { tenantMembershipEntity } from "../membership-table.ts";
+import { seedTenantMembership } from "../seeding.ts";
 import { TenantHandlers, TenantQueries } from "../web/constants.ts";
 
 // --- Setup ---
@@ -314,5 +328,108 @@ describe("scenario 9: membership role escalation guard", () => {
       );
       expectErrorIncludes(err, "access_denied");
     }
+  });
+});
+
+class SubjectRecordingKms extends InMemoryKmsAdapter {
+  requested: SubjectId[] = [];
+
+  override async getKey(...args: Parameters<InMemoryKmsAdapter["getKey"]>) {
+    this.requested.push(args[0]);
+    return super.getKey(...args);
+  }
+}
+
+describe("scenario 10: team:list userId filter and displayName sort", () => {
+  const teamAdmin = createTestUser({ id: 10, tenantId: testTenantId(10), roles: ["TenantAdmin"] });
+  const kms = new SubjectRecordingKms();
+  let zoeId: string;
+
+  beforeAll(async () => {
+    // Configured before seeding so the rows are stored encrypted, as in production.
+    configurePiiSubjectKms(kms);
+    configureBlindIndexKey(randomBytes(32).toString("base64"));
+    await unsafeEnsureEntityTable(stack.db, userEntity);
+
+    for (const displayName of ["Zoe", "Anna"]) {
+      const { id } = await seedUser(stack.db, {
+        email: `${displayName.toLowerCase()}@example.com`,
+        displayName,
+      });
+      await seedTenantMembership(stack.db, {
+        userId: id,
+        tenantId: teamAdmin.tenantId,
+        roles: ["User"],
+      });
+      if (displayName === "Zoe") zoeId = id;
+    }
+    await seedRowViaEventStore(stack.db, tenantInvitationsTable, {
+      tenantId: teamAdmin.tenantId,
+      email: "invitee@example.com",
+      role: "User",
+      status: "pending",
+      invitedBy: teamAdmin.id,
+      expiresAt: Temporal.Now.instant().add({ hours: 1 }),
+    });
+  });
+
+  afterAll(() => {
+    resetPiiSubjectKmsForTests();
+    resetBlindIndexKeyForTests();
+  });
+
+  const queryTeam = (payload: Record<string, unknown>) =>
+    stack.http.queryOk<{
+      rows: { userId: string | null; email: string | null; displayName: string | null }[];
+      total?: number;
+    }>(TenantQueries.teamList, { ...payload, totalCount: true }, teamAdmin);
+  const userIdFilter = (value: unknown, op = "eq") => [{ field: "userId", op, value }];
+
+  test("userId eq returns only that member, without pending invitations", async () => {
+    expect((await queryTeam({})).total).toBe(3);
+    const result = await queryTeam({ filters: userIdFilter(zoeId) });
+    expect(result.rows.map((row) => row.userId)).toEqual([zoeId]);
+    expect(result.total).toBe(1);
+  });
+
+  test("an empty userId list matches nobody", async () => {
+    const result = await queryTeam({ filters: userIdFilter([], "in") });
+    expect(result.rows).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+
+  test("a page sorted without names still carries the decrypted fields", async () => {
+    const first = await queryTeam({ sort: "createdAt", sortDirection: "asc", limit: 1 });
+    const last = await queryTeam({ sort: "createdAt", sortDirection: "desc", limit: 1 });
+    expect(first.rows).toMatchObject([{ email: "zoe@example.com", displayName: "Zoe" }]);
+    expect(first.total).toBe(3);
+    expect(last.rows).toMatchObject([{ email: "invitee@example.com", displayName: null }]);
+  });
+
+  test("decrypts only the people whose names the result needs", async () => {
+    kms.requested = [];
+    await queryTeam({ sort: "createdAt", sortDirection: "asc", limit: 1 });
+    expect(kms.requested).toEqual([{ kind: "user", userId: zoeId }]);
+
+    kms.requested = [];
+    await queryTeam({ filters: userIdFilter(zoeId) });
+    expect(kms.requested).toEqual([{ kind: "user", userId: zoeId }]);
+
+    kms.requested = [];
+    const pending = await queryTeam({
+      sort: "email",
+      filters: [{ field: "status", op: "eq", value: "pending" }],
+    });
+    expect(pending.rows.map((row) => row.email)).toEqual(["invitee@example.com"]);
+    expect(kms.requested).toHaveLength(1);
+    expect(kms.requested).not.toContainEqual({ kind: "user", userId: zoeId });
+  });
+
+  test.each<[string, "asc" | "desc", (string | null)[]]>([
+    ["sorts by displayName ascending, nameless rows last", "asc", ["Anna", "Zoe", null]],
+    ["sorts by displayName descending, nameless rows last", "desc", ["Zoe", "Anna", null]],
+  ])("%s", async (_name, sortDirection, expected) => {
+    const result = await queryTeam({ sort: "displayName", sortDirection });
+    expect(result.rows.map((row) => row.displayName)).toEqual(expected);
   });
 });
