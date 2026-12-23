@@ -1,319 +1,160 @@
-// processConsumer's db.begin rolled back the WHOLE pass (including
-// markProcessing/persistConsumerOutcome) whenever anything inside it threw
-// AFTER delivery succeeded, silently reverting attempts/last_error/cursor to
-// their pre-pass values. Combined with `context.log?.`, a process without a
-// logger lost the error entirely — in prod this looked like a healthy consumer
-// (status=idle, attempts=0, last_error=NULL) that was actually looping at 24
-// rollbacks/sec.
-//
-// The real prod trigger was never identified, so this test reproduces the
-// SHAPE of the bug via a legitimate fault-injection point instead of the
-// unknown original cause: EventDispatcherOptions.meter is dependency-injected,
-// and emitConsumerLagMetrics (called INSIDE the same db.begin, after
-// delivery+persistConsumerOutcome already ran) is where a thrown metric
-// emission rolls back an otherwise-successful pass. No production code is
-// touched to make this reproducible.
-
-import { afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import {
-  setupTestStackForSuite,
-  sharedWidgetEntity,
-  sharedWidgetTable,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import type { Gauge, Meter } from "@cosmicdrift/kumiko-types/observability";
+// Anything thrown inside a pass's transaction after the delivery rolls the consumer row back with
+// it. The lag gauge is emitted last in that transaction, so a throwing gauge produces such a pass.
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { consoleCallsMentioning } from "@cosmicdrift/kumiko-testing/helpers";
+import type { Meter } from "@cosmicdrift/kumiko-types/observability";
 import type { DbTx } from "../../db/connection.ts";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { recordConsumerPassFailure } from "../../db/queries/event-consumer.ts";
 import { asRawClient } from "../../db/query.ts";
-import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
-import { defineFeature } from "../../engine/index.ts";
 import { getFallbackMeter } from "../../observability/fallback.ts";
-import { type EventDispatcher, getConsumerState } from "../../pipeline/index.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
+import { SHARED_INSTANCE_SENTINEL } from "../event-consumer-state.ts";
 import type { EventConsumer } from "../event-dispatcher.ts";
-import { createEventDispatcher } from "../event-dispatcher.ts";
+import { observer, pipelineStage } from "./pipeline-stage.ts";
 
-const executor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
-  entityName: "widget",
-});
+const stage = pipelineStage();
+const INJECTED = "injected-lag-failure";
 
-const feature = defineFeature("passfailure", (r) => {
-  r.entity(sharedWidgetEntity);
-});
-
-const admin = TestUsers.admin;
-let tdb: TenantDb;
-
-const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
-
-beforeAll(async () => {
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterEach(async () => {
-  await resetEventStore(stack, ["read_widgets"]);
-});
-
-async function appendWidget(name: string): Promise<void> {
-  await executor.create({ name }, admin, tdb);
-}
-
-// A meter that throws on the lag-gauge emission for one specific consumer —
-// the same injection point prod's unidentified exception would have hit,
-// since emitConsumerLagMetrics runs last inside processConsumer's db.begin.
-function makeLagFailingMeter(shouldFail: (consumer: string) => boolean): Meter {
+function meterFailingFor(fails: (consumer: string) => boolean): Meter {
   const base = getFallbackMeter();
   return {
-    registerMetric: (def) => base.registerMetric(def),
+    registerMetric: (definition) => base.registerMetric(definition),
     counter: (name) => base.counter(name),
     histogram: (name) => base.histogram(name),
-    gauge: (name): Gauge => {
-      const real = base.gauge(name);
-      if (name !== "kumiko_event_consumer_lag_events") return real;
+    definitions: () => base.definitions(),
+    gauge: (name) => {
+      if (name !== "kumiko_event_consumer_lag_events") return base.gauge(name);
       return {
-        set: (value, labels) => {
-          const consumer = String(labels?.["consumer"] ?? "");
-          if (shouldFail(consumer)) {
-            throw new Error(`injected-lag-failure-for-${consumer}`);
-          }
-          real.set(value, labels);
+        set: (_value, labels) => {
+          const consumer = String(labels?.["consumer"]);
+          if (fails(consumer)) throw new Error(`${INJECTED}-for-${consumer}`);
         },
-        inc: (value, labels) => real.inc(value, labels),
-        dec: (value, labels) => real.dec(value, labels),
+        inc: () => {},
+        dec: () => {},
       };
     },
-    definitions: () => base.definitions(),
   };
 }
 
-function buildDispatcher(consumers: readonly EventConsumer[], meter: Meter): EventDispatcher {
-  return createEventDispatcher({
-    db: stack.db,
-    consumers,
-    // Deliberately no `log` field — proves the console.error fallback, not
-    // the pre-existing context.log?.error(...) path.
-    context: { db: stack.db, redis: stack.redis.redis, registry: stack.registry },
-    meter,
-    batchSize: 200,
-    pollIntervalMs: 5000,
-  });
-}
-
-describe("event-dispatcher — pass-level throw survives the rolled-back tx", () => {
-  test("logs via console.error when context.log is absent", async () => {
-    const flaky = "passfailure:flaky-log";
-    const consumer: EventConsumer = { name: flaky, handler: async () => {} };
-    const dispatcher = buildDispatcher(
-      [consumer],
-      makeLagFailingMeter((c) => c === flaky),
-    );
-    await dispatcher.ensureRegistered();
-    await appendWidget("one");
-
-    const originalError = console.error;
-    const logged: string[] = [];
-    console.error = (...args: unknown[]) => {
-      logged.push(args.map(String).join(" "));
-    };
-    try {
-      await dispatcher.runOnce();
-    } finally {
-      console.error = originalError;
-    }
-
-    expect(logged.some((l) => l.includes(flaky) && l.includes("injected-lag-failure"))).toBe(true);
+const failingDispatcher = (failing: EventConsumer, others: readonly EventConsumer[] = []) =>
+  stage.dispatcherFor([failing, ...others], {
+    meter: meterFailingFor((name) => name === failing.name),
   });
 
-  test("last_error survives the rollback while attempts stays untouched", async () => {
-    const flaky = "passfailure:attempts";
-    const consumer: EventConsumer = { name: flaky, handler: async () => {} };
-    const dispatcher = buildDispatcher(
-      [consumer],
-      makeLagFailingMeter((c) => c === flaky),
-    );
-    await dispatcher.ensureRegistered();
-    await appendWidget("one");
+describe("a pass that throws after the delivery", () => {
+  test("is logged without a logger and changes last_error only", async () => {
+    const flaky = observer("passfailure:flaky");
+    const dispatcher = await failingDispatcher(flaky);
+    await stage.appendWidget("one");
+    expect(await stage.stateOf(flaky)).toMatchObject({ attempts: 0, lastError: null });
 
-    const before = await getConsumerState(stack.db, flaky);
-    expect(before?.attempts).toBe(0);
-    expect(before?.lastError).toBeNull();
-
+    using consoleError = spyOn(console, "error").mockImplementation(() => {});
     await dispatcher.runOnce();
 
-    const after = await getConsumerState(stack.db, flaky);
-    // Delivery itself succeeded (the handler never threw) — only the lag
-    // emission did, rolling back markProcessing/persistConsumerOutcome. The
-    // dedicated post-catch write in its own transaction lands last_error,
-    // but must NOT touch attempts: that counter is deliverEvents' dead-letter
-    // budget, and this is an infra-level pass failure, not a handler throw.
-    expect(after?.attempts).toBe(0);
-    expect(after?.lastError).toMatch(/injected-lag-failure/);
-    // The cursor update rolled back with the rest of the transaction — the
-    // consumer will redeliver "one" once its backoff clears.
-    expect(after?.lastProcessedEventId).toBe(0n);
-  });
-
-  test("backs off after a thrown pass instead of retrying every tick, other consumers unaffected", async () => {
-    const flaky = "passfailure:backoff";
-    const healthy = "passfailure:healthy";
-    const healthySeen: string[] = [];
-
-    const flakyConsumer: EventConsumer = { name: flaky, handler: async () => {} };
-    const healthyConsumer: EventConsumer = {
-      name: healthy,
-      handler: async (event) => {
-        healthySeen.push(String(event.payload["name"]));
-      },
-    };
-    const dispatcher = buildDispatcher(
-      [flakyConsumer, healthyConsumer],
-      makeLagFailingMeter((c) => c === flaky),
-    );
-    await dispatcher.ensureRegistered();
-    await appendWidget("first");
-
-    await dispatcher.runOnce();
-    const afterFirst = await getConsumerState(stack.db, flaky);
-    expect(afterFirst?.attempts).toBe(0);
-    expect(afterFirst?.lastProcessedEventId).toBe(0n);
-
-    // Retry on the very next tick: the backoff must skip the flaky consumer
-    // (no delivery attempt, so no change to attempts) while the healthy one
-    // keeps advancing.
-    await appendWidget("second-for-healthy");
-    // Clearing last_error makes a skipped tick observable: a re-run of the
-    // flaky consumer would fail again and write the error back.
-    await asRawClient(stack.db).unsafe(
-      `UPDATE "kumiko_event_consumers" SET "last_error" = NULL WHERE "name" = $1`,
-      [flaky],
-    );
-    const second = await dispatcher.runOnce();
-    const afterSecond = await getConsumerState(stack.db, flaky);
-    expect(afterSecond?.attempts).toBe(0);
-    expect(afterSecond?.lastError).toBeNull();
-    expect(healthySeen).toEqual(["first", "second-for-healthy"]);
-    expect(second.byConsumer[healthy]?.processed).toBeGreaterThan(0);
-  });
-
-  test("a successful pass clears the backoff so a later failure isn't skipped", async () => {
-    const name = "passfailure:recovers";
-    let failOnce = true;
-    const consumer: EventConsumer = { name, handler: async () => {} };
-    const meter = makeLagFailingMeter((c) => {
-      if (c === name && failOnce) {
-        failOnce = false;
-        return true;
-      }
-      return false;
+    const logged = consoleCallsMentioning(consoleError, flaky.name).map(String);
+    expect(logged.filter((line) => line.includes(INJECTED))).not.toEqual([]);
+    // attempts is the dead-letter budget of handler throws, and this handler did not throw.
+    expect(await stage.stateOf(flaky)).toMatchObject({
+      attempts: 0,
+      lastError: expect.stringContaining(INJECTED),
+      lastProcessedEventId: 0n,
     });
+  });
 
-    const dispatcher = buildDispatcher([consumer], meter);
-    await dispatcher.ensureRegistered();
-    await appendWidget("one");
-
+  test("backs the consumer off instead of retrying every tick, others go on", async () => {
+    const flaky = observer("passfailure:backoff");
+    const healthy = observer("passfailure:healthy");
+    const dispatcher = await failingDispatcher(flaky, [healthy]);
+    await stage.appendWidget("first");
     await dispatcher.runOnce();
-    const afterFailure = await getConsumerState(stack.db, name);
-    expect(afterFailure?.attempts).toBe(0);
-    expect(afterFailure?.lastProcessedEventId).toBe(0n);
+    expect(await stage.stateOf(flaky)).toMatchObject({ attempts: 0, lastProcessedEventId: 0n });
 
-    // Jump the system clock past the (short, base-case) backoff window
-    // instead of sleeping in real time.
+    await stage.appendWidget("second");
+    // Cleared so that a skipped tick is visible: another run would write the error back.
+    await stage.setState(flaky, { lastError: null });
+    const { byConsumer } = await dispatcher.runOnce();
+
+    expect(await stage.stateOf(flaky)).toMatchObject({ attempts: 0, lastError: null });
+    expect(healthy.seen).toEqual(["first", "second"]);
+    expect(byConsumer[healthy.name]?.processed).toBeGreaterThan(0);
+  });
+
+  test("a successful pass clears the backoff, so the next failure is not skipped", async () => {
+    const consumer = observer("passfailure:recovers");
+    let failing = true;
+    const dispatcher = await stage.dispatcherFor([consumer], {
+      meter: meterFailingFor(() => failing),
+    });
+    await stage.appendWidget("one");
+    await dispatcher.runOnce();
+    expect(await stage.stateOf(consumer)).toMatchObject({ attempts: 0, lastProcessedEventId: 0n });
+
+    failing = false;
     setSystemTime(new Date(Date.now() + 1100));
     try {
       await dispatcher.runOnce();
     } finally {
       setSystemTime();
     }
+    expect(await stage.stateOf(consumer)).toMatchObject({
+      status: "idle",
+      attempts: 0,
+      lastError: null,
+      lastProcessedEventId: 1n,
+    });
 
-    const afterSuccess = await getConsumerState(stack.db, name);
-    expect(afterSuccess?.status).toBe("idle");
-    expect(afterSuccess?.attempts).toBe(0);
-    expect(afterSuccess?.lastProcessedEventId).toBe(1n);
-
-    // A fresh failure right after the successful pass must NOT be skipped —
-    // proves the backoff entry was cleared, not left at its escalated delay.
-    // attempts stays at 0: this is the same infra-level pass failure as
-    // above, which never touches deliverEvents' dead-letter budget.
-    failOnce = true;
-    await appendWidget("two");
+    failing = true;
+    await stage.appendWidget("two");
     await dispatcher.runOnce();
-    const afterSecondFailure = await getConsumerState(stack.db, name);
-    expect(afterSecondFailure?.attempts).toBe(0);
-    // The successful pass reset last_error to NULL, so a fresh message proves
-    // the pass ran (was not skipped) and rolled back again.
-    expect(afterSecondFailure?.lastError).toMatch(/injected-lag-failure/);
-    expect(afterSecondFailure?.lastProcessedEventId).toBe(1n);
+    expect(await stage.stateOf(consumer)).toMatchObject({
+      attempts: 0,
+      lastError: expect.stringContaining(INJECTED),
+      lastProcessedEventId: 1n,
+    });
   });
 
-  test("repeated infra-level pass failures never spend deliverEvents' dead-letter budget", async () => {
-    const flaky = "passfailure:budget";
-    const consumer: EventConsumer = { name: flaky, handler: async () => {} };
-    const meter = makeLagFailingMeter((c) => c === flaky);
-    await buildDispatcher([consumer], meter).ensureRegistered();
+  test("never spends the dead-letter budget, however often it repeats", async () => {
+    const flaky = observer("passfailure:budget");
+    await failingDispatcher(flaky);
+    await stage.setState(flaky, { attempts: 9 });
+    await stage.appendWidget("one");
 
-    // Seed as if 9 of the real deliverEvents budget (maxAttempts=10) were
-    // already spent on genuine handler throws.
-    await asRawClient(stack.db).unsafe(
-      `UPDATE "kumiko_event_consumers" SET "attempts" = 9 WHERE "name" = $1`,
-      [flaky],
-    );
-    await appendWidget("one");
-
-    // Three infra-level pass failures in a row. Each uses a fresh dispatcher
-    // instance so its in-memory backoff never delays the next runOnce() —
-    // the DB row (and its seeded attempts=9) is what's shared and under test.
-    for (let i = 0; i < 3; i++) {
-      const dispatcher = buildDispatcher([consumer], meter);
-      await dispatcher.ensureRegistered();
-      await dispatcher.runOnce();
+    // A dispatcher of its own per pass: the backoff lives in memory and would skip the next one.
+    for (let failure = 0; failure < 3; failure++) {
+      await (await failingDispatcher(flaky)).runOnce();
     }
 
-    const after = await getConsumerState(stack.db, flaky);
-    // A 10th genuine handler throw would now dead-letter the consumer if
-    // these infra failures had bumped attempts past the seeded 9 — they
-    // must not, since none of them ran a real delivery pass.
-    expect(after?.attempts).toBe(9);
-    expect(after?.status).not.toBe("dead");
+    const state = await stage.stateOf(flaky);
+    expect(state?.attempts).toBe(9);
+    expect(state?.status).not.toBe("dead");
+  });
+});
+
+describe("recordConsumerPassFailure next to a concurrent replica", () => {
+  const consumer = observer("passfailure:record-guard");
+  const record = (error: string) =>
+    recordConsumerPassFailure(stage.db, consumer.name, SHARED_INSTANCE_SENTINEL, error, 5n);
+  const lastError = async () => (await stage.stateOf(consumer))?.lastError;
+
+  test.each([
+    ["is written while the cursor is where the failed pass started", 5n, "boom"],
+    ["is dropped once another replica moved the cursor", 9n, null],
+  ])("the error %s", async (_case, cursor, stored) => {
+    await stage.dispatcherFor([consumer]);
+    await stage.setState(consumer, { lastProcessedEventId: cursor });
+    await record("boom");
+    expect(await lastError()).toBe(stored);
   });
 
-  describe("recordConsumerPassFailure — concurrent replica on the same (name, instance_id)", () => {
-    const name = "passfailure:record-guard";
-    const consumer: EventConsumer = { name, handler: async () => {} };
-
-    async function registerWithCursor(cursor: bigint): Promise<string> {
-      const dispatcher = buildDispatcher([consumer], getFallbackMeter());
-      await dispatcher.ensureRegistered();
-      await asRawClient(stack.db).unsafe(
-        `UPDATE "kumiko_event_consumers" SET "last_processed_event_id" = $1, "last_error" = NULL WHERE "name" = $2`,
-        [cursor, name],
+  test("a row locked by another pass is skipped instead of waited for", async () => {
+    await stage.dispatcherFor([consumer]);
+    await stage.setState(consumer, { lastProcessedEventId: 5n });
+    await stage.db.begin(async (tx: DbTx) => {
+      await asRawClient(tx).unsafe(
+        `SELECT 1 FROM kumiko_event_consumers WHERE name = $1 FOR UPDATE`,
+        [consumer.name],
       );
-      const state = await getConsumerState(stack.db, name);
-      return state?.instanceId ?? "";
-    }
-
-    test("writes last_error when the cursor is still where the failed pass started", async () => {
-      const instanceId = await registerWithCursor(5n);
-      await recordConsumerPassFailure(stack.db, name, instanceId, "boom", 5n);
-      expect((await getConsumerState(stack.db, name))?.lastError).toBe("boom");
+      await record("blocked?");
     });
-
-    test("a pass another replica committed meanwhile is not overwritten by the stale error", async () => {
-      const instanceId = await registerWithCursor(9n);
-      await recordConsumerPassFailure(stack.db, name, instanceId, "stale", 5n);
-      expect((await getConsumerState(stack.db, name))?.lastError).toBeNull();
-    });
-
-    test("a row another pass holds locked is skipped instead of blocking the catch path", async () => {
-      const instanceId = await registerWithCursor(5n);
-      await stack.db.begin(async (tx: DbTx) => {
-        await asRawClient(tx).unsafe(
-          `SELECT 1 FROM "kumiko_event_consumers" WHERE "name" = $1 FOR UPDATE`,
-          [name],
-        );
-        await recordConsumerPassFailure(stack.db, name, instanceId, "blocked?", 5n);
-      });
-      expect((await getConsumerState(stack.db, name))?.lastError).toBeNull();
-    });
+    expect(await lastError()).toBeNull();
   });
 });

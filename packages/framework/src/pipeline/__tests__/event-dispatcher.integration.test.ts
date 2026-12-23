@@ -1,295 +1,252 @@
-// Async event-dispatcher — the AsyncDaemon-pendant for post-commit consumers.
-//
-// What this proves:
-//   - A registered r.multiStreamProjection consumer gets called, in events.id
-//     order, for every event after the consumer's cursor.
-//   - The cursor advances: a second runOnce() with no new events is a no-op.
-//   - A handler that throws pauses ONLY that consumer; other consumers keep
-//     running independently.
-//   - maxAttempts dead-letter: repeated throws eventually mark the consumer
-//     status="dead", preserving lastError.
-//
-// Uses setupTestStack's registry-driven wiring so we exercise the same path
-// production would take once ops wires CreateApp. No createEventDispatcher
-// calls in the test — only the registry round-trip.
-
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import type { DbConnection } from "../../db/connection.ts";
+import { asRawClient, selectMany } from "../../db/query.ts";
+import type { Logger } from "../../logging/types.ts";
+import { eventConsumerStateTable, SHARED_INSTANCE_SENTINEL } from "../event-consumer-state.ts";
+import { getAllConsumerProgress } from "../event-dispatcher-admin.ts";
 import {
-  setupTestStackForSuite,
-  sharedWidgetEntity,
-  sharedWidgetTable,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
-import { integer, table as pgTable, uuid } from "../../db/dialect.ts";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { selectMany } from "../../db/query.ts";
-import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
-import { defineFeature, type FeatureDefinition } from "../../engine/index.ts";
-import type { StoredEvent } from "../../event-store/index.ts";
-import {
-  eventConsumerStateTable,
-  getAllConsumerProgress,
-  getConsumerState,
-} from "../../pipeline/index.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
+  observer,
+  passes,
+  pipelineStage,
+  projectionObserver,
+  whileRunning,
+} from "./pipeline-stage.ts";
 
-// --- Test fixtures ---
+const a = projectionObserver("observer-a");
+const b = projectionObserver("observer-b");
+const stage = pipelineStage({ observers: [a, b] });
 
-// A tiny state table a subscriber mutates so we can observe "the handler was
-// called with this event" without relying on in-memory arrays — the state row
-// survives even if the test framework resets process state.
-const subscriberLogTable = pgTable("read_dispatcher_subscriber_log", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  eventId: integer("event_id").notNull(),
-  eventType: uuid("event_type"), // unused, kept to avoid another drizzle type import
-});
+describe("delivery", () => {
+  test("every consumer gets every event in id order and advances its own cursor", async () => {
+    await stage.appendWidgets("one", "two", "three");
+    expect(a.events).toEqual([]);
+    expect(await stage.stateOf(a)).toMatchObject({ lastProcessedEventId: 0n, status: "idle" });
 
-// Per-test capture. The subscriber handlers push here; beforeEach resets.
-type CapturedCall = { event: StoredEvent };
-let captureA: CapturedCall[] = [];
-let captureB: CapturedCall[] = [];
-let throwOnEventId: string | null = null;
+    const { byConsumer } = await stage.dispatcher.runOnce();
 
-const testFeature: FeatureDefinition = defineFeature("dispatchertest", (r) => {
-  r.entity(sharedWidgetEntity);
-
-  // MSP A: happy-path observer.
-  r.multiStreamProjection({
-    name: "observer-a",
-    apply: {
-      "widget.created": async (event) => {
-        captureA.push({ event });
-      },
-    },
+    for (const consumer of [a, b]) {
+      expect(byConsumer[consumer.name]).toEqual({ processed: 3, failed: 0 });
+      expect(consumer.seen).toEqual(["one", "two", "three"]);
+      expect(consumer.events.map(({ type }) => type)).toEqual(Array(3).fill("widget.created"));
+      expect(await stage.stateOf(consumer)).toMatchObject({
+        status: "idle",
+        lastProcessedEventId: 3n,
+      });
+    }
   });
 
-  // MSP B: independent cursor + fault-injection hook. When `throwOnEventId`
-  // matches, throws → pauses B while A continues.
-  r.multiStreamProjection({
-    name: "observer-b",
-    apply: {
-      "widget.created": async (event) => {
-        if (throwOnEventId && event.id === throwOnEventId) {
-          throw new Error(`injected-failure-on-event-${event.id}`);
-        }
-        captureB.push({ event });
-      },
-    },
+  test("an idle pass writes nothing, the next event comes without a replay", async () => {
+    await stage.appendWidget("one");
+    const first = await stage.dispatcher.runOnce();
+    expect(first.byConsumer[a.name]?.processed).toBe(1);
+    const before = await stage.stateOf(a);
+
+    const idle = await stage.dispatcher.runOnce();
+
+    expect(idle.byConsumer[a.name]).toEqual({ processed: 0, failed: 0 });
+    expect(a.seen).toEqual(["one"]);
+    const after = await stage.stateOf(a);
+    // Otherwise every empty poll tick burns a WAL record.
+    expect(after?.updatedAt.epochMilliseconds).toBe(before?.updatedAt.epochMilliseconds);
+    expect(after?.status).toBe(before?.status);
+
+    await stage.appendWidgets("two", "three");
+    const second = await stage.dispatcher.runOnce();
+    expect(second.byConsumer[a.name]).toEqual({ processed: 2, failed: 0 });
+  });
+
+  test("a throwing consumer halts its own cursor only", async () => {
+    await stage.appendWidgets("safe-1", "poison", "safe-3");
+    b.poison.add("poison");
+    const rows = await selectMany(stage.db, eventConsumerStateTable, { name: a.name });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ lastProcessedEventId: 0n });
+
+    await stage.dispatcher.runOnce();
+
+    expect(a.events).toHaveLength(3);
+    expect(b.seen).toEqual(["safe-1"]);
+    expect(await stage.stateOf(a)).toMatchObject({ status: "idle", lastProcessedEventId: 3n });
+    expect(await stage.stateOf(b)).toMatchObject({
+      status: "idle",
+      lastProcessedEventId: 1n,
+      attempts: 1,
+      lastError: expect.stringContaining("event 2 poisoned"),
+    });
+  });
+
+  test("the tenth failure marks the consumer dead for good, the others go on", async () => {
+    await stage.appendWidget("poison");
+    b.poison.add("poison");
+
+    await passes(stage.dispatcher, 10);
+
+    expect(await stage.stateOf(b)).toMatchObject({
+      status: "dead",
+      attempts: 10,
+      lastError: expect.stringContaining("event 1 poisoned"),
+    });
+    expect(a.events).toHaveLength(1);
+    expect(await stage.stateOf(a)).toMatchObject({ status: "idle", lastProcessedEventId: 1n });
+
+    await stage.appendWidget("after-death");
+    await stage.dispatcher.runOnce();
+
+    expect(a.events).toHaveLength(2);
+    expect(await stage.stateOf(b)).toMatchObject({ status: "dead", attempts: 10 });
+  });
+
+  test("getAllConsumerProgress reports the distance to the newest event", async () => {
+    const progress = async () => {
+      const shards = await getAllConsumerProgress(stage.db, [a.name, b.name]);
+      return Object.fromEntries(shards.map((shard) => [shard.name, shard]));
+    };
+    await stage.appendWidgets("one", "two");
+    await stage.dispatcher.runOnce();
+    const caughtUp = { highWaterMark: 2n, lastProcessedEventId: 2n, lag: 0n };
+    expect(await progress()).toMatchObject({ [a.name]: caughtUp, [b.name]: caughtUp });
+
+    await stage.appendWidgets("three", "four", "five");
+    const behind = { highWaterMark: 5n, lastProcessedEventId: 2n, lag: 3n };
+    expect(await progress()).toMatchObject({ [a.name]: behind, [b.name]: behind });
   });
 });
 
-const admin = TestUsers.admin;
-let tdb: TenantDb;
-
-const qnA = "dispatchertest:projection:observer-a";
-const qnB = "dispatchertest:projection:observer-b";
-
-const executor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
-  entityName: "widget",
-});
-
-const stack = setupTestStackForSuite(() => ({
-  features: [testFeature],
-  // Keep hooks off — we're testing the dispatcher, not the legacy postSave
-  // hook chain. SSE / search are irrelevant to cursor behaviour.
-  systemHooks: [],
-}));
-
-beforeAll(async () => {
-  await unsafePushTables(stack.db, { subscriberLog: subscriberLogTable });
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterEach(async () => {
-  captureA = [];
-  captureB = [];
-  throwOnEventId = null;
-  // Wipe events + cursor state so each test starts at event.id=0 cleanly.
-  await resetEventStore(stack, ["read_widgets", "read_dispatcher_subscriber_log"]);
-});
-
-async function appendWidget(name: string): Promise<void> {
-  await executor.create({ name }, admin, tdb);
+// Fails only the idle pre-check, the one query zipping name and instance arrays via unnest.
+function dbWithFailingPreCheck(db: DbConnection, shouldFail: () => boolean): DbConnection {
+  return new Proxy(db, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      if (prop !== "unsafe") return value.bind(target);
+      return (sql: string, params?: readonly unknown[]) =>
+        shouldFail() && sql.includes("unnest")
+          ? Promise.reject(new Error("simulated idle pre-check blip"))
+          : value.call(target, sql, params);
+    },
+  });
 }
 
-// --- Tests ---
+describe("idle consumers", () => {
+  test("an idle pass takes no row lock, a later event is still delivered", async () => {
+    // Locking the row FOR UPDATE would set its xmax and force a commit fsync on every poll tick.
+    const xmax = async (): Promise<string | undefined> => {
+      const [row] = await asRawClient(stage.db).unsafe<{ xmax: string }>(
+        `SELECT xmax::text FROM kumiko_event_consumers WHERE name = $1 AND instance_id = $2`,
+        [a.name, SHARED_INSTANCE_SENTINEL],
+      );
+      return row?.xmax;
+    };
+    await stage.appendWidget("drain-me");
+    await stage.dispatcher.runOnce();
+    const before = await xmax();
+    expect(before).toBeDefined();
 
-describe("event-dispatcher — happy path", () => {
-  test("registered subscribers receive every event in id order", async () => {
-    await appendWidget("one");
-    await appendWidget("two");
-    await appendWidget("three");
+    await stage.dispatcher.runOnce();
+    expect(await xmax()).toBe(before);
 
-    // Before runOnce: nothing delivered, but state row pre-registered with
-    // cursor=0 (Sprint-E strict pre-reg — see EventDispatcher.start /
-    // ensureRegistered). Lazy-bootstrap in acquireConsumerState was removed
-    // because it opened a race against prune; the row is now guaranteed to
-    // exist from dispatcher boot.
-    expect(captureA).toHaveLength(0);
-    const preState = await getConsumerState(stack.db, qnA);
-    expect(preState?.lastProcessedEventId).toBe(0n);
-    expect(preState?.status).toBe("idle");
-
-    const result = await stack.eventDispatcher?.runOnce();
-    expect(result?.byConsumer[qnA]).toEqual({ processed: 3, failed: 0 });
-    expect(result?.byConsumer[qnB]).toEqual({ processed: 3, failed: 0 });
-
-    // Both consumers observed all three creates.
-    expect(captureA.map((c) => c.event.type)).toEqual([
-      "widget.created",
-      "widget.created",
-      "widget.created",
-    ]);
-    expect(captureB.map((c) => c.event.type)).toEqual([
-      "widget.created",
-      "widget.created",
-      "widget.created",
-    ]);
-
-    // Cursor advanced independently for each consumer.
-    const stateA = await getConsumerState(stack.db, qnA);
-    const stateB = await getConsumerState(stack.db, qnB);
-    expect(stateA?.status).toBe("idle");
-    expect(stateA?.lastProcessedEventId).toBeGreaterThan(0n);
-    expect(stateB?.status).toBe("idle");
-    expect(stateB?.lastProcessedEventId).toEqual(stateA?.lastProcessedEventId);
+    await stage.appendWidget("wake-me");
+    expect((await stage.dispatcher.runOnce()).processed).toBeGreaterThan(0);
+    expect(a.seen).toEqual(["drain-me", "wake-me"]);
   });
 
-  test("second runOnce with no new events is a no-op", async () => {
-    await appendWidget("one");
-    await stack.eventDispatcher?.runOnce();
-    expect(captureA).toHaveLength(1);
+  test("an idle pass counts one skipped turn, a pass with work counts none", async () => {
+    const consumer = observer("stage:skip-counter");
+    const dispatcher = await stage.dispatcherFor([consumer]);
+    const skipped = () => stage.metric("kumiko_event_consumer_pass_skipped_total");
 
-    const stateBefore = await getConsumerState(stack.db, qnA);
+    await dispatcher.runOnce();
+    expect(skipped()).toHaveLength(1);
+    expect(skipped()[0]).toMatchObject({
+      type: "counter.inc",
+      labels: { consumer: consumer.name, reason: "idle" },
+    });
 
-    const second = await stack.eventDispatcher?.runOnce();
-    expect(second?.byConsumer[qnA]).toEqual({ processed: 0, failed: 0 });
-    // Still only one — consumer correctly saw "nothing new past my cursor".
-    expect(captureA).toHaveLength(1);
-
-    // No pending events means no write at all — an idle pass must not touch
-    // updated_at/status, otherwise every empty poll tick burns a WAL record.
-    const stateAfter = await getConsumerState(stack.db, qnA);
-    expect(stateAfter?.updatedAt.epochMilliseconds).toEqual(
-      stateBefore?.updatedAt.epochMilliseconds,
-    );
-    expect(stateAfter?.status).toBe(stateBefore?.status);
+    await stage.appendWidget("wake");
+    await dispatcher.runOnce();
+    expect(skipped()).toHaveLength(1);
   });
 
-  test("cursor advances only past successfully-consumed events", async () => {
-    await appendWidget("one");
-    const first = await stack.eventDispatcher?.runOnce();
-    const cursorAfterFirst = first?.byConsumer[qnA]?.processed;
-    expect(cursorAfterFirst).toBe(1);
+  test("a failing pre-check still delivers and is logged once per outage", async () => {
+    let failing = true;
+    const errors: string[] = [];
+    const log: Logger = {
+      info: () => {},
+      warn: () => {},
+      error: (message) => errors.push(message),
+      debug: () => {},
+      child: () => log,
+    };
+    const outages = () => errors.filter((line) => line.includes("idle pre-check failed")).length;
+    const consumer = observer("stage:pre-check-fallback");
+    const dispatcher = await stage.dispatcherFor([consumer], {
+      db: dbWithFailingPreCheck(stage.db, () => failing),
+      context: { db: stage.db, log },
+    });
 
-    await appendWidget("two");
-    await appendWidget("three");
-    const second = await stack.eventDispatcher?.runOnce();
-    // Exactly the two new ones — no replay of "one", no skip.
-    expect(second?.byConsumer[qnA]).toEqual({ processed: 2, failed: 0 });
+    await stage.appendWidget("during-blip");
+    await dispatcher.runOnce();
+    expect(consumer.seen).toEqual(["during-blip"]);
+    expect(outages()).toBe(1);
+
+    await passes(dispatcher, 2);
+    expect(outages()).toBe(1);
+
+    failing = false;
+    await dispatcher.runOnce();
+    failing = true;
+    await dispatcher.runOnce();
+    expect(outages()).toBe(2);
   });
 });
 
-describe("event-dispatcher — isolation between consumers", () => {
-  test("a throwing subscriber halts ITS cursor only; others keep advancing", async () => {
-    await appendWidget("safe-1");
-    await appendWidget("poison");
-    await appendWidget("safe-3");
+describe("turns per consumer", () => {
+  test("a blocked consumer does not hold back the next one", async () => {
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    // The blocking one comes first: a serial pass over the consumers would block the fast one too.
+    const blocking = observer("stage:blocking");
+    blocking.before = () => {
+      entered.resolve();
+      return gate.promise;
+    };
+    const fast = observer("stage:fast");
+    const delivered = (consumer: typeof fast) =>
+      waitFor(async () => (await stage.stateOf(consumer))?.lastProcessedEventId === 1n, {
+        delays: [20, 50, 100, 250, 500],
+      });
 
-    // Inject the throw on the SECOND event for observer-b.
-    // observer-a should see all three; observer-b should only see the first.
-    // Without isolation, a cross-consumer error would break both — we prove
-    // the per-consumer transaction boundary holds.
-    // Pre-registered state rows exist from boot (strict Sprint-E mode) — at
-    // this point they're at cursor=0 / status=idle for both observers.
-    const state = await selectMany<{ readonly lastProcessedEventId: bigint }>(
-      stack.db,
-      eventConsumerStateTable,
-      { name: qnA },
+    await whileRunning(
+      await stage.dispatcherFor([blocking, fast], { pollIntervalMs: 30 }),
+      async () => {
+        try {
+          await stage.appendWidget("one");
+          await entered.promise;
+          await delivered(fast);
+          expect(fast.seen).toEqual(["one"]);
+          expect((await stage.stateOf(blocking))?.lastProcessedEventId).toBe(0n);
+
+          gate.resolve();
+          await delivered(blocking);
+        } finally {
+          // stop() drains the turns in flight and would hang on a handler that never settles.
+          gate.resolve();
+        }
+      },
     );
-    expect(state).toHaveLength(1);
-    expect(state[0]?.lastProcessedEventId).toBe(0n);
-
-    // event.id is bigint, coerce to string for the check inside the handler
-    throwOnEventId = "2";
-
-    await stack.eventDispatcher?.runOnce();
-
-    // observer-a saw everything.
-    expect(captureA).toHaveLength(3);
-    // observer-b saw only the first event; the throw on event 2 stopped it.
-    expect(captureB).toHaveLength(1);
-    expect(captureB[0]?.event.payload["name"]).toBe("safe-1");
-
-    const stateA = await getConsumerState(stack.db, qnA);
-    const stateB = await getConsumerState(stack.db, qnB);
-
-    expect(stateA?.status).toBe("idle");
-    expect(stateA?.lastProcessedEventId).toBe(3n);
-
-    // B is still idle (not yet dead — only 1 attempt), cursor stopped at 1
-    // (the last successfully-processed event).
-    expect(stateB?.status).toBe("idle");
-    expect(stateB?.lastProcessedEventId).toBe(1n);
-    expect(stateB?.attempts).toBe(1);
-    expect(stateB?.lastError).toMatch(/injected-failure-on-event-2/);
   });
 
-  test("repeated throws eventually mark the consumer dead", async () => {
-    await appendWidget("poison-start");
-    throwOnEventId = "1";
+  test("the lag gauges of one pass all measure against the head of that pass", async () => {
+    const consumers = [observer("stage:lag-a"), observer("stage:lag-b")];
+    const dispatcher = await stage.dispatcherFor(consumers, { batchSize: 1 });
+    const lag = () => stage.lastPerConsumer("kumiko_event_consumer_lag_events");
+    await stage.appendWidgets("one", "two", "three");
 
-    // Default maxAttempts = 10. Drive runOnce that many times to exhaust.
-    for (let i = 0; i < 10; i++) {
-      await stack.eventDispatcher?.runOnce();
-    }
+    await dispatcher.runOnce();
+    expect(lag()).toEqual({ "stage:lag-a": 2, "stage:lag-b": 2 });
 
-    const stateB = await getConsumerState(stack.db, qnB);
-    expect(stateB?.status).toBe("dead");
-    expect(stateB?.attempts).toBe(10);
-    expect(stateB?.lastError).toMatch(/injected-failure-on-event-1/);
-
-    // observer-a is unaffected.
-    expect(captureA).toHaveLength(1);
-    const stateA = await getConsumerState(stack.db, qnA);
-    expect(stateA?.status).toBe("idle");
-    expect(stateA?.lastProcessedEventId).toBe(1n);
-
-    // A dead consumer skips further passes even if new events arrive.
-    await appendWidget("after-death");
-    await stack.eventDispatcher?.runOnce();
-    // observer-a picked up the new event.
-    expect(captureA).toHaveLength(2);
-    // observer-b stayed dead — no further attempts.
-    const stateBAfter = await getConsumerState(stack.db, qnB);
-    expect(stateBAfter?.status).toBe("dead");
-    expect(stateBAfter?.attempts).toBe(10);
-  });
-});
-
-describe("getAllConsumerProgress — ops view for consumer lag", () => {
-  test("lag = highWaterMark - cursor pro consumer, caught-up = 0n", async () => {
-    // State after normal processing has caught up.
-    await appendWidget("one");
-    await appendWidget("two");
-    await stack.eventDispatcher?.runOnce();
-
-    const caughtUp = await getAllConsumerProgress(stack.db, [qnA, qnB]);
-    const a = caughtUp.find((c) => c.name === qnA);
-    const b = caughtUp.find((c) => c.name === qnB);
-    expect(a?.highWaterMark).toBe(2n);
-    expect(a?.lag).toBe(0n);
-    expect(b?.lag).toBe(0n);
-
-    // Three more events without runOnce → consumers fall behind.
-    await appendWidget("three");
-    await appendWidget("four");
-    await appendWidget("five");
-
-    const lagged = await getAllConsumerProgress(stack.db, [qnA, qnB]);
-    const aLag = lagged.find((c) => c.name === qnA);
-    expect(aLag?.highWaterMark).toBe(5n);
-    expect(aLag?.lastProcessedEventId).toBe(2n);
-    expect(aLag?.lag).toBe(3n);
+    await passes(dispatcher, 2);
+    expect(lag()).toEqual({ "stage:lag-a": 0, "stage:lag-b": 0 });
   });
 });

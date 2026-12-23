@@ -1,292 +1,263 @@
-// Dispatcher lifecycle + observability pins:
-//
-//   1. buildServer returns a live eventDispatcher when consumers are wired.
-//   2. dispatcher.start() delivers without explicit runOnce; a handler
-//      slower than pollIntervalMs doesn't queue overlapping passes
-//      (per-consumer in-flight guard).
-//   3. kumiko_event_consumer_lag_events is emitted per pass.
-//
-// History: this file originally also tested r.postEvent's tenant-scoped
-// ctx.db wrap (E.1 "wiring"). Those tests were removed with r.postEvent in
-// E.2 — MSP apply runs against a raw DbRunner and propagates event.tenantId
-// via payload, not via a wrapped DB handle. Tenant-isolation-via-MSP is
-// tested in multi-stream-projection.integration.ts.
+import { describe, expect, test } from "bun:test";
+import { sleep, waitFor, writtenAt } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
+import { asRawClient, deleteMany, selectMany } from "../../db/query.ts";
+import { eventConsumerStateTable } from "../event-consumer-state.ts";
+import type { ConsumerRecoveryState } from "../event-dispatcher-admin.ts";
+import { ConsumerLagError, pruneEvents } from "../event-retention.ts";
+import { observer, pipelineStage, projectionObserver, whileRunning } from "./pipeline-stage.ts";
 
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStackForSuite,
-  sharedWidgetEntity,
-  sharedWidgetTable,
-  sleep,
-  waitFor,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
-import { defineFeature } from "../../engine/index.ts";
-import type { StoredEvent } from "../../event-store/index.ts";
-import {
-  DEFAULT_SENSITIVE_CONFIG,
-  type MetricEvent,
-  type ObservabilityProvider,
-  RecordingMeter,
-  RecordingTracer,
-} from "../../observability/index.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
+const LISTEN_GAUGE = "kumiko_event_dispatcher_listen_connected";
 
-// --- Test fixtures ---
+describe("a dispatcher that polls every 50 ms", () => {
+  const consumer = projectionObserver("observer");
+  const slow = projectionObserver("slow-observer");
+  const stage = pipelineStage({ observers: [consumer, slow] });
+  const running = (run: () => Promise<void>) => whileRunning(stage.dispatcher, run);
+  const deliveries = (count: number) =>
+    waitFor(() => consumer.events.length >= count, { delays: Array(40).fill(50) });
+  const slowTurnsTake = (ms: number) => {
+    slow.before = () => sleep(ms);
+  };
 
-const executor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
-  entityName: "widget",
-});
-
-// Capture what the handler sees so we can assert on delivery. Reset in
-// afterEach.
-type Observation = {
-  event: StoredEvent;
-};
-let observations: Observation[] = [];
-// A handler that sleeps a controllable amount of time. Drives the
-// slow-handler / in-flight guard test.
-let slowHandlerDelayMs = 0;
-let slowHandlerInvocations: Array<{ start: number; end: number }> = [];
-
-const wiringFeature = defineFeature("wiring", (r) => {
-  r.entity(sharedWidgetEntity);
-
-  r.multiStreamProjection({
-    name: "observer",
-    apply: {
-      "widget.created": async (event) => {
-        observations.push({ event });
-      },
-    },
+  test("delivers once it is started, without an explicit pass", async () => {
+    await running(async () => {
+      await stage.appendWidget("started-delivery");
+      await deliveries(1);
+      expect(consumer.seen).toEqual(["started-delivery"]);
+    });
   });
 
-  r.multiStreamProjection({
-    name: "slow-observer",
-    apply: {
-      "widget.created": async () => {
-        const start = Date.now();
-        if (slowHandlerDelayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, slowHandlerDelayMs));
-        }
-        slowHandlerInvocations.push({ start, end: Date.now() });
-      },
-    },
-  });
-});
+  test("a handler slower than the poll interval never overlaps with itself", async () => {
+    const turns: { start: number; end: number }[] = [];
+    slow.before = async () => {
+      const start = Date.now();
+      await sleep(250);
+      turns.push({ start, end: Date.now() });
+    };
+    await running(async () => {
+      await stage.appendWidgets("slow-1", "slow-2", "slow-3");
+      await waitFor(() => turns.length >= 3, { delays: Array(50).fill(100) });
 
-const admin = TestUsers.admin;
-let tdb: TenantDb;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [wiringFeature],
-  systemHooks: [],
-}));
-
-beforeAll(async () => {
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterEach(async () => {
-  observations = [];
-  slowHandlerDelayMs = 0;
-  slowHandlerInvocations = [];
-  await resetEventStore(stack, ["read_widgets"]);
-});
-
-async function appendWidget(name: string): Promise<void> {
-  await executor.create({ name }, admin, tdb);
-}
-
-// --- Tests ---
-
-describe("E.1 — buildServer event-dispatcher wiring", () => {
-  test("stack.eventDispatcher is wired when consumers exist", () => {
-    // Regression guard against the D.5 bug where the outbox wiring was
-    // removed and the dispatcher wiring wasn't added back.
-    expect(stack.eventDispatcher).toBeDefined();
-  });
-});
-
-describe("E.1 — .start() lifecycle + slow handler", () => {
-  test("started dispatcher delivers events without an explicit runOnce", async () => {
-    await stack.eventDispatcher?.start();
-    try {
-      await appendWidget("started-delivery");
-
-      // pollIntervalMs in the test-stack is 50ms. Give the timer a few
-      // ticks to observe the event.
-      await waitFor(() => observations.length >= 1, { delays: Array(40).fill(50) });
-      expect(observations).toHaveLength(1);
-      expect(observations[0]?.event.payload["name"]).toBe("started-delivery");
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
-  });
-
-  test("slow handler doesn't queue overlapping passes (per-consumer in-flight guard)", async () => {
-    // 250ms handler >> 50ms pollIntervalMs — without the in-flight guard, the
-    // setInterval would start a new pass every 50ms on top of the one in
-    // flight. The guard must coalesce them. We verify: no two passes
-    // ran concurrently.
-    slowHandlerDelayMs = 250;
-
-    await stack.eventDispatcher?.start();
-    try {
-      await appendWidget("slow-1");
-      await appendWidget("slow-2");
-      await appendWidget("slow-3");
-
-      // Wait until all 3 slow-observer invocations have completed.
-      await waitFor(() => slowHandlerInvocations.length >= 3, { delays: Array(50).fill(100) });
-
-      // Check: no invocation overlapped with the next — every pass
-      // finished before the following one started. The guard does
-      // its job.
-      const sorted = [...slowHandlerInvocations].sort((a, b) => a.start - b.start);
-      for (let i = 1; i < sorted.length; i++) {
-        const prev = sorted[i - 1];
-        const curr = sorted[i];
-        if (!prev || !curr) continue;
-        expect(curr.start).toBeGreaterThanOrEqual(prev.end);
+      turns.sort((a, b) => a.start - b.start);
+      for (const [index, { end }] of turns.slice(0, -1).entries()) {
+        expect(turns[index + 1]?.start).toBeGreaterThanOrEqual(end);
       }
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
+    });
   });
-});
 
-describe("drain", () => {
-  test("waits for a pass still in its idle pre-check, before any consumer turn is registered", async () => {
-    await stack.eventDispatcher?.ensureRegistered();
-    await appendWidget("drain-me");
+  test("a pass reports each consumer's lag and pending gaps", async () => {
+    await stage.appendWidget("lag-check");
+    await stage.dispatcher.runOnce();
 
-    // Not awaited: the pass is suspended in the idle pre-check query when
-    // drain() is called, so no consumer turn is in flight yet.
-    const pass = stack.eventDispatcher?.runOnce();
-    await stack.eventDispatcher?.drain();
+    const caughtUp = { [consumer.name]: 0, [slow.name]: 0 };
+    expect(stage.lastPerConsumer("kumiko_event_consumer_lag_events")).toEqual(caughtUp);
+    const gaps = stage.metric("kumiko_event_consumer_pending_gaps");
+    expect(gaps).toHaveLength(stage.metric("kumiko_event_consumer_lag_events").length);
+    expect(gaps.filter(({ type, value }) => type !== "gauge.set" || value !== 0)).toEqual([]);
+  });
 
-    expect(observations).toHaveLength(1);
+  describe("drain()", () => {
+    test("waits for a pass that has not begun any consumer turn yet", async () => {
+      await stage.appendWidget("drain-me");
+      // Not awaited: the pass is still in its idle pre-check when drain() is called.
+      const pass = stage.dispatcher.runOnce();
+      await stage.dispatcher.drain();
+      expect(consumer.events).toHaveLength(1);
+      await pass;
+    });
+
+    test("waits for a slow turn and leaves the dispatcher running", async () => {
+      slowTurnsTake(300);
+      await running(async () => {
+        await stage.appendWidget("in-flight");
+        await deliveries(1);
+        await stage.dispatcher.drain();
+        expect(slow.events).toHaveLength(1);
+
+        slowTurnsTake(0);
+        await stage.appendWidget("after-drain");
+        await deliveries(2);
+        expect(consumer.seen[1]).toBe("after-drain");
+      });
+    });
+
+    test("starts no pass of its own", async () => {
+      await stage.appendWidget("not-delivered");
+      await stage.dispatcher.drain();
+      expect(consumer.events).toEqual([]);
+    });
+  });
+
+  test("stop() waits for a pass that has not begun any consumer turn yet", async () => {
+    const dispatcher = await stage.dispatcherFor([observer("stop-race")]);
+    await dispatcher.start();
+    let passSettled = false;
+    const pass = dispatcher.runOnce().finally(() => {
+      passSettled = true;
+    });
+    await dispatcher.stop();
+    expect(passSettled).toBe(true);
     await pass;
   });
 
-  test("waits for a slow in-flight consumer turn, then leaves the dispatcher running", async () => {
-    slowHandlerDelayMs = 300;
-    await stack.eventDispatcher?.start();
-    try {
-      await appendWidget("in-flight");
-      await waitFor(() => observations.length >= 1, { delays: Array(40).fill(50) });
-
-      await stack.eventDispatcher?.drain();
-      expect(slowHandlerInvocations).toHaveLength(1);
-
-      // No second start(): drain() must keep the timer / LISTEN wake-up alive.
-      slowHandlerDelayMs = 0;
-      await appendWidget("after-drain");
-      await waitFor(() => observations.length >= 2, { delays: Array(40).fill(50) });
-      expect(observations[1]?.event.payload["name"]).toBe("after-drain");
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
-  });
-
-  test("without a started dispatcher and nothing in flight it is a no-op that starts no pass", async () => {
-    await stack.eventDispatcher?.ensureRegistered();
-    await appendWidget("not-delivered");
-
-    await stack.eventDispatcher?.drain();
-
-    expect(observations).toHaveLength(0);
-  });
-});
-
-describe("withBackgroundPassesPaused", () => {
-  test("timer and NOTIFY start no pass while paused, delivery resumes afterwards", async () => {
-    await stack.eventDispatcher?.start();
-    try {
-      await stack.eventDispatcher?.withBackgroundPassesPaused(async () => {
-        await appendWidget("while-paused");
-        // pollIntervalMs is 50ms: several ticks plus the NOTIFY pass by.
+  test("neither timer nor NOTIFY starts a pass while background passes are paused", async () => {
+    await running(async () => {
+      await stage.dispatcher.withBackgroundPassesPaused(async () => {
+        await stage.appendWidget("while-paused");
+        // Several poll ticks plus the NOTIFY go by.
         await sleep(300);
-        expect(observations).toHaveLength(0);
+        expect(consumer.events).toEqual([]);
       });
-
-      await waitFor(() => observations.length >= 1, { delays: Array(40).fill(50) });
-      expect(observations[0]?.event.payload["name"]).toBe("while-paused");
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
+      await deliveries(1);
+      expect(consumer.seen[0]).toBe("while-paused");
+    });
   });
 
-  test("resetEventStore on a running dispatcher leaves consumers registered and no foreign rows", async () => {
-    await stack.eventDispatcher?.start();
-    try {
-      for (let i = 0; i < 5; i++) {
-        await appendWidget(`cycle-${i}`);
-        await resetEventStore(stack, ["read_widgets"]);
+  test("resetEventStore on a running dispatcher leaves its consumers registered", async () => {
+    await running(async () => {
+      for (let cycle = 0; cycle < 5; cycle++) {
+        await stage.appendWidget(`cycle-${cycle}`);
+        await resetEventStore(stage.stack, ["read_widgets"]);
       }
-      await appendWidget("after-cycles");
-      await stack.eventDispatcher?.runOnce();
-      expect(observations.at(-1)?.event.payload["name"]).toBe("after-cycles");
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
+      await stage.appendWidget("after-cycles");
+      await stage.dispatcher.runOnce();
+      expect(consumer.seen.at(-1)).toBe("after-cycles");
+    });
+  });
+
+  describe("start() registers every consumer", () => {
+    // Otherwise a prune right after a deploy deletes events a new consumer has not seen.
+    test("at cursor 0, so that a prune refuses to delete events they have not seen", async () => {
+      await writtenAt(Temporal.Now.instant().subtract({ hours: 240 }), () =>
+        stage.append("widget.created"),
+      );
+      await deleteMany(stage.db, eventConsumerStateTable, { status: "idle" });
+
+      await running(async () => {
+        const rows = await selectMany<ConsumerRecoveryState>(stage.db, eventConsumerStateTable);
+        expect(new Set(rows.map(({ name }) => name))).toEqual(new Set([consumer.name, slow.name]));
+        const fresh = { lastProcessedEventId: 0n, status: "idle" };
+        expect(rows).toMatchObject([fresh, fresh]);
+
+        await expect(
+          pruneEvents(stage.db, { olderThanDays: 1, aggregateTypes: ["widget"] }),
+        ).rejects.toBeInstanceOf(ConsumerLagError);
+      });
+    });
+
+    test("and a second start keeps the cursor it finds", async () => {
+      await running(async () => {});
+      await stage.setState(consumer, { lastProcessedEventId: 42n });
+      await running(async () => {
+        expect((await stage.stateOf(consumer))?.lastProcessedEventId).toBe(42n);
+      });
+    });
+  });
+
+  describe("the LISTEN gauge", () => {
+    const gauge = () => stage.metric(LISTEN_GAUGE).map(({ value }) => value);
+    const connects = () => gauge().filter((value) => value === 1).length;
+
+    test("goes from 0 to 1 on start and back to 0 on stop", async () => {
+      await running(async () => {
+        expect(gauge().length).toBeGreaterThanOrEqual(2);
+        expect(gauge()[0]).toBe(0);
+        expect(gauge().at(-1)).toBe(1);
+      });
+      expect(gauge().at(-1)).toBe(0);
+    });
+
+    test("stays 1 when the pre-check fails for another reason than the connection", async () => {
+      const rename = (from: string, to: string) =>
+        asRawClient(stage.db).unsafe(`ALTER TABLE "${from}" RENAME TO "${to}"`);
+      await running(async () => {
+        await rename("kumiko_event_consumers", "kumiko_event_consumers_x");
+        try {
+          await stage.dispatcher.runOnce().catch(() => {});
+        } finally {
+          await rename("kumiko_event_consumers_x", "kumiko_event_consumers");
+        }
+        expect(gauge().at(-1)).toBe(1);
+      });
+    });
+
+    test("reports 1 again after a lost LISTEN connection is re-established", async () => {
+      await running(async () => {
+        await waitFor(() => connects() >= 1, { delays: Array(40).fill(50) });
+        const initialConnects = connects();
+
+        await asRawClient(stage.db).unsafe(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+           WHERE datname = current_database() AND query ILIKE 'listen%'
+             AND state = 'idle' AND pid <> pg_backend_pid()`,
+        );
+
+        // The driver's reconnect loop includes a backoff.
+        await waitFor(() => connects() > initialConnects, { delays: Array(50).fill(200) });
+        expect(gauge().at(-1)).toBe(1);
+      });
+    });
   });
 });
 
-describe("E.1 — consumer-lag metric", () => {
-  test("kumiko_event_consumer_lag_events is emitted per pass", async () => {
-    // Build a dedicated stack with a RecordingMeter so we can read back
-    // exactly which gauge events the dispatcher emitted.
-    const metricEvents: MetricEvent[] = [];
-    const meter = new RecordingMeter((e) => metricEvents.push(e));
-    const tracer = new RecordingTracer({
-      sensitiveConfig: DEFAULT_SENSITIVE_CONFIG,
-      onSpanEnd: () => {},
+// The timer cannot rescue a test here: without NOTIFY nothing arrives within the 5 s waited.
+describe("a dispatcher that polls once a minute is woken by NOTIFY", () => {
+  const consumer = projectionObserver("observer");
+  const stage = pipelineStage({
+    observers: [consumer],
+    eventDispatcherPollIntervalMs: 60_000,
+  });
+  const running = (run: () => Promise<void>) => whileRunning(stage.dispatcher, run);
+  const within5s = (check: () => void) => waitFor(check, { delays: [100, 500, 1000, 3500] });
+  const delivered = (...names: string[]) => within5s(() => expect(consumer.seen).toEqual(names));
+
+  test("when an event is committed", async () => {
+    await running(async () => {
+      await stage.appendWidget("latency-test");
+      await delivered("latency-test");
     });
-    const recordingProvider: ObservabilityProvider = {
-      name: "recording",
-      meter,
-      tracer,
-      shutdown: async () => {},
+  });
+
+  test("also after it was started and stopped before", async () => {
+    await running(async () => {});
+    await running(async () => {});
+    await running(async () => {
+      await stage.appendWidget("restart-probe");
+      await delivered("restart-probe");
+    });
+  });
+
+  test("for an event committed during a turn", async () => {
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    consumer.before = (event) => {
+      if (event.payload["name"] !== "gated") return Promise.resolve();
+      entered.resolve();
+      return gate.promise;
     };
-
-    const recStack = await setupTestStack({
-      features: [wiringFeature],
-      systemHooks: [],
-      observability: recordingProvider,
+    await running(async () => {
+      try {
+        await stage.appendWidget("gated");
+        await entered.promise;
+        await stage.appendWidget("during-turn");
+        // Lets the second NOTIFY arrive while the first turn still runs.
+        await sleep(300);
+      } finally {
+        gate.resolve();
+      }
+      await delivered("gated", "during-turn");
     });
-    try {
-      const recTdb = createTenantDb({ db: recStack.db, tenantId: admin.tenantId });
-      await executor.create({ name: "lag-check" }, admin, recTdb);
+  });
 
-      await recStack.eventDispatcher?.runOnce();
-
-      const lagGauges = metricEvents.filter(
-        (e) => e.type === "gauge.set" && e.name === "kumiko_event_consumer_lag_events",
-      );
-      expect(lagGauges.length).toBeGreaterThan(0);
-      // The cursor should be at head after a single pass: lag == 0.
-      const lastPerConsumer = new Map<string, MetricEvent>();
-      for (const ev of lagGauges) {
-        const consumer = (ev.labels?.["consumer"] ?? "") as string;
-        lastPerConsumer.set(consumer, ev);
-      }
-      for (const ev of lastPerConsumer.values()) {
-        expect(ev.value).toBe(0);
-      }
-
-      const gapGauges = metricEvents.filter(
-        (e) => e.type === "gauge.set" && e.name === "kumiko_event_consumer_pending_gaps",
-      );
-      expect(gapGauges.length).toBe(lagGauges.length);
-      for (const ev of gapGauges) expect(ev.value).toBe(0);
-    } finally {
-      await recStack.cleanup();
-    }
+  test("right after a pause of the background passes", async () => {
+    await running(async () => {
+      await stage.dispatcher.withBackgroundPassesPaused(async () => {
+        await stage.appendWidget("during-pause");
+        await sleep(300);
+        expect(consumer.events).toEqual([]);
+      });
+      await delivered("during-pause");
+    });
   });
 });
-
-// --- Helpers ---

@@ -1,158 +1,71 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { sharedItemEntity, sharedItemTable } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  createTestRedis,
-  setupTestStack,
-  type TestRedis,
-  type TestStack,
-} from "@cosmicdrift/kumiko-testing/stack";
+  setupTestStackForSuite,
+  sharedItemEntity,
+  sharedItemTable,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { defineFeature, type SaveContext } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { createEventDedup } from "../event-dedup.ts";
 
-// --- Feature ---
-
-const postSaveLog: SaveContext[] = [];
+const items = createEventStoreExecutor(sharedItemTable, sharedItemEntity, { entityName: "item" });
+const saved: SaveContext[] = [];
+const access = { roles: ["Admin"] };
 
 const dedupFeature = defineFeature("dedup", (r) => {
   r.entity(sharedItemEntity);
-
   r.writeHandler({
     name: "item:create",
     schema: z.object({ name: z.string() }),
-    handler: async (event, ctx) => {
-      const crud = createEventStoreExecutor(sharedItemTable, sharedItemEntity, {
-        entityName: "item",
-      });
-      return crud.create(event.payload, event.user, ctx.db);
-    },
-    access: { roles: ["Admin"] },
+    handler: (event, ctx) => items.create(event.payload, event.user, ctx.db),
+    access,
   });
-
   r.writeHandler({
     name: "item:update",
     schema: z.object({
       id: z.uuid(),
-      version: z.number().optional(),
+      version: z.number(),
       changes: z.record(z.string(), z.unknown()),
     }),
-    handler: async (event, ctx) => {
-      const crud = createEventStoreExecutor(sharedItemTable, sharedItemEntity, {
-        entityName: "item",
-      });
-      return crud.update(event.payload, event.user, ctx.db);
-    },
-    access: { roles: ["Admin"] },
+    handler: (event, ctx) => items.update(event.payload, event.user, ctx.db),
+    access,
   });
-
-  r.hook({
-    type: "postSave",
-    target: "item:create",
-    handler: async (result) => {
-      postSaveLog.push(result);
-    },
-  });
-
-  r.hook({
-    type: "postSave",
-    target: "item:update",
-    handler: async (result) => {
-      postSaveLog.push(result);
-    },
-  });
+  for (const target of ["item:create", "item:update"]) {
+    r.hook({ type: "postSave", target, handler: async (result) => void saved.push(result) });
+  }
 });
 
-// --- Setup ---
-
-let stack: TestStack;
-let testRedis: TestRedis;
-const admin = TestUsers.admin;
-
-beforeAll(async () => {
-  testRedis = await createTestRedis();
-
-  stack = await setupTestStack({
-    features: [dedupFeature],
-    systemHooks: [],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-  await testRedis.cleanup();
-});
-
+const stack = setupTestStackForSuite(() => ({ features: [dedupFeature], systemHooks: [] }));
 beforeEach(() => {
-  postSaveLog.length = 0;
+  saved.length = 0;
 });
 
-// =============================================================================
-// Dedup at lifecycle level
-// =============================================================================
+const create = (name: string) =>
+  stack.http.writeOk("dedup:write:item:create", { name }, TestUsers.admin);
 
-describe("event dedup in lifecycle pipeline", () => {
-  test("postSave hooks fire normally (no dedup without eventDedup wired)", async () => {
-    await stack.http.writeOk("dedup:write:item:create", { name: "First" }, admin);
-
-    expect(postSaveLog).toHaveLength(1);
-    expect(postSaveLog[0]?.data["name"]).toBe("First");
+describe("postSave hooks fire for every write", () => {
+  test("once per created entity", async () => {
+    await create("First");
+    expect(saved.map(({ data }) => data["name"])).toEqual(["First"]);
+    await create("Second");
+    expect(saved.map(({ data }) => data["name"])).toEqual(["First", "Second"]);
   });
 
-  test("two different creates both fire hooks", async () => {
-    await stack.http.writeOk("dedup:write:item:create", { name: "A" }, admin);
-    await stack.http.writeOk("dedup:write:item:create", { name: "B" }, admin);
-
-    expect(postSaveLog).toHaveLength(2);
-  });
-
-  test("two updates on same entity fire both hooks (different versions)", async () => {
-    const created = await stack.http.writeOk(
-      "dedup:write:item:create",
-      { name: "Versioned" },
-      admin,
-    );
-    postSaveLog.length = 0;
-
-    await stack.http.writeOk(
-      "dedup:write:item:update",
-      { id: created["id"], version: 1, changes: { name: "V2" } },
-      admin,
-    );
-    await stack.http.writeOk(
-      "dedup:write:item:update",
-      { id: created["id"], version: 2, changes: { name: "V3" } },
-      admin,
-    );
-
-    // Both updates should fire — version makes eventId unique
-    expect(postSaveLog).toHaveLength(2);
-    expect(postSaveLog[0]?.data["version"]).toBe(2);
-    expect(postSaveLog[1]?.data["version"]).toBe(3);
+  test("once per version of the same entity", async () => {
+    const { id } = await create("Versioned");
+    for (const version of [1, 2]) {
+      const change = { id, version, changes: { name: `V${version + 1}` } };
+      await stack.http.writeOk("dedup:write:item:update", change, TestUsers.admin);
+    }
+    expect(saved.map(({ data }) => data["version"])).toEqual([1, 2, 3]);
   });
 });
 
-// =============================================================================
-// Dedup guard direct test (lifecycle-level dedup behavior)
-// =============================================================================
-
-describe("event dedup guard blocks duplicate hook execution", () => {
-  test("tryAcquire prevents second execution for same eventId", async () => {
-    const dedup = createEventDedup(testRedis.redis, { ttlSeconds: 10 });
-
-    // Simulate: same handler + entity + version + phase
-    const eventId = "dedup.item.create:99:1:postSave";
-
-    expect(await dedup.tryAcquire(eventId)).toBe(true); // first: proceed
-    expect(await dedup.tryAcquire(eventId)).toBe(false); // duplicate: skip
-  });
-
-  test("different versions are independent", async () => {
-    const dedup = createEventDedup(testRedis.redis, { ttlSeconds: 10 });
-
-    expect(await dedup.tryAcquire("handler:5:1:postSave")).toBe(true);
-    expect(await dedup.tryAcquire("handler:5:2:postSave")).toBe(true); // different version
-    expect(await dedup.tryAcquire("handler:5:1:postSave")).toBe(false); // same as first
-  });
+test("tryAcquire lets each event id through once; versions are independent", async () => {
+  const dedup = createEventDedup(stack.redis.redis, { ttlSeconds: 10 });
+  expect(await dedup.tryAcquire("handler:5:1:postSave")).toBe(true);
+  expect(await dedup.tryAcquire("handler:5:2:postSave")).toBe(true);
+  expect(await dedup.tryAcquire("handler:5:1:postSave")).toBe(false);
 });

@@ -1,383 +1,207 @@
-// batchHandler wired into a real dispatcher pass: a successful
-// batch is delivered in one call (handler never runs, cursor lands at the
-// last event) and a batch+handler failure still dead-letters through the
-// normal errorPolicy machinery, delivering the poisoned event via handler
-// exactly once before it does.
-
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStackForSuite,
-  sharedWidgetEntity,
-  sharedWidgetTable,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
-import { defineFeature } from "../../engine/index.ts";
+import { expect, test } from "bun:test";
 import type { StoredEvent } from "../../event-store/index.ts";
-import { type EventDispatcher, getConsumerState, restartConsumer } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import type { EventConsumer } from "../event-dispatcher.ts";
-import { createEventDispatcher } from "../event-dispatcher.ts";
+import { restartConsumer } from "../event-dispatcher-admin.ts";
+import { observer, passes, pipelineStage } from "./pipeline-stage.ts";
 
-const executor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
-  entityName: "widget",
-});
+const stage = pipelineStage();
+const { admin, otherTenant } = TestUsers;
 
-const feature = defineFeature("batchhandlerintegration", (r) => {
-  r.entity(sharedWidgetEntity);
-});
+const namesOf = (events: readonly StoredEvent[]) =>
+  events.map((event) => String(event.payload["name"]));
+const ofAdmin = (event: StoredEvent): boolean => event.tenantId === admin.tenantId;
 
-const admin = TestUsers.admin;
-const otherTenantUser = TestUsers.otherTenant;
-let tdb: TenantDb;
-let otherTenantDb: TenantDb;
-
-const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
-
-beforeAll(async () => {
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-  otherTenantDb = createTenantDb({ db: stack.db, tenantId: otherTenantUser.tenantId });
-});
-
-afterEach(async () => {
-  await resetEventStore(stack, ["read_widgets"]);
-});
-
-async function appendWidget(name: string): Promise<string> {
-  const created = await executor.create({ name }, admin, tdb);
-  if (!created.isSuccess) throw new Error("create failed");
-  return String(created.data.id);
+// Holds back every event `isHeld` accepts until `release()`.
+function holdingConsumer(
+  name: string,
+  isHeld: (event: StoredEvent) => boolean,
+  options: { reason: string; stillBackingOff?: boolean; maxAttempts?: number },
+) {
+  let holding = true;
+  const turns: string[][] = [];
+  const delivered: string[] = [];
+  const consumer: EventConsumer = {
+    name,
+    errorPolicy: { maxAttempts: options.maxAttempts },
+    batchHandler: async (events, _ctx, turn) => {
+      const held = events.filter((event) => holding && isHeld(event));
+      turn.holdForRetry(
+        held.map(({ id }) => id),
+        options.reason,
+        { stillBackingOff: options.stillBackingOff },
+      );
+      turns.push(namesOf(events));
+      delivered.push(...namesOf(events.filter((event) => !held.includes(event))));
+    },
+    handler: async () => {
+      throw new Error("per-event fallback must not run while the batch succeeds");
+    },
+  };
+  return { consumer, turns, delivered, release: () => (holding = false) };
 }
 
-async function appendOtherTenantWidget(name: string): Promise<string> {
-  const created = await executor.create({ name }, otherTenantUser, otherTenantDb);
-  if (!created.isSuccess) throw new Error("create failed");
-  return String(created.data.id);
+// Alternating tenants: each held admin event becomes a pending gap range of its own.
+async function appendAlternating(count: number): Promise<void> {
+  for (let n = 1; n <= count; n++) {
+    await stage.appendWidget(`held ${n}`);
+    await stage.appendWidget(`other ${n}`, otherTenant);
+  }
 }
 
-function buildDispatcher(
-  consumers: readonly EventConsumer[],
-  batchSize = 200,
-  maxPendingGapRanges?: number,
-): EventDispatcher {
-  return createEventDispatcher({
-    db: stack.db,
-    consumers,
-    context: { db: stack.db, redis: stack.redis.redis, registry: stack.registry },
-    batchSize,
-    maxPendingGapRanges,
-    // No timer/LISTEN involved — runOnce() below drives every pass
-    // explicitly, so pollIntervalMs never fires a competing pass.
-    pollIntervalMs: 60_000,
+test("a successful batch is one call, the cursor lands on its last event", async () => {
+  const batches: string[][] = [];
+  const consumer = observer("batch:success", {
+    batchHandler: async (events) => void batches.push(namesOf(events)),
   });
-}
+  const dispatcher = await stage.dispatcherFor([consumer]);
+  await stage.appendWidgets("one", "two", "three");
 
-describe("event-dispatcher — batchHandler", () => {
-  test("a successful batch delivers all events in one call, handler stays unused, cursor lands on the last event", async () => {
-    const consumerName = "batchhandlerintegration:success";
-    const batchSizes: number[] = [];
-    const batchIds: bigint[] = [];
-    const handlerIds: string[] = [];
+  const { byConsumer } = await dispatcher.runOnce();
 
-    const consumer: EventConsumer = {
-      name: consumerName,
-      batchHandler: async (events) => {
-        batchSizes.push(events.length);
-        for (const event of events) batchIds.push(BigInt(event.id));
-      },
-      handler: async (event) => {
-        handlerIds.push(event.aggregateId);
-      },
-    };
+  expect(batches).toEqual([["one", "two", "three"]]);
+  expect(consumer.events).toEqual([]);
+  expect(byConsumer[consumer.name]).toEqual({ processed: 3, failed: 0 });
+  expect(await stage.stateOf(consumer)).toMatchObject({ status: "idle", lastProcessedEventId: 3n });
+});
 
-    const dispatcher = buildDispatcher([consumer]);
-    await dispatcher.ensureRegistered();
+test("a failing batch falls back to the handler and dies at the poisoned event", async () => {
+  const consumer = observer("batch:poison", {
+    errorPolicy: { maxAttempts: 2 },
+    batchHandler: async () => {
+      throw new Error("batch always fails in this test");
+    },
+  });
+  consumer.poison.add("second");
+  const dispatcher = await stage.dispatcherFor([consumer]);
+  await stage.appendWidgets("first", "second");
 
-    await appendWidget("one");
-    await appendWidget("two");
-    await appendWidget("three");
+  const pass = async () => (await dispatcher.runOnce()).byConsumer[consumer.name];
+  expect((await pass())?.failed).toBeGreaterThan(0);
+  expect(await pass()).toBeDefined();
 
-    const result = await dispatcher.runOnce();
+  expect(consumer.seen).toEqual(["first"]);
+  expect(await stage.stateOf(consumer)).toMatchObject({ status: "dead", lastProcessedEventId: 1n });
+});
 
-    expect(batchSizes).toEqual([3]);
-    expect(handlerIds).toEqual([]);
-    expect(result.byConsumer[consumerName]).toEqual({ processed: 3, failed: 0 });
+test("a held event does not stop the turn and comes first until released", async () => {
+  const { consumer, turns, release } = holdingConsumer(
+    "batch:hold",
+    (event) => event.payload["name"] === "held",
+    { reason: "partition unavailable" },
+  );
+  const dispatcher = await stage.dispatcherFor([consumer]);
+  await stage.appendWidgets("held", "passing");
 
-    const state = await getConsumerState(stack.db, consumerName);
-    expect(state?.status).toBe("idle");
-    expect(state?.lastProcessedEventId).toBe(batchIds.at(-1));
+  const { byConsumer } = await dispatcher.runOnce();
+  expect(byConsumer[consumer.name]).toEqual({ processed: 1, failed: 1 });
+  expect(await stage.stateOf(consumer)).toMatchObject({
+    status: "idle",
+    lastError: "partition unavailable",
   });
 
-  test("batch throws, handler poisons the 2nd event: dead-letters at maxAttempts, first event delivered exactly once via handler", async () => {
-    const consumerName = "batchhandlerintegration:poison";
-    const handlerCalls: StoredEvent[] = [];
-    let poisonAggregateId: string | undefined;
+  await stage.appendWidget("later");
+  await dispatcher.runOnce();
+  release();
+  await passes(dispatcher, 2);
 
-    const consumer: EventConsumer = {
-      name: consumerName,
-      errorPolicy: { maxAttempts: 2 },
-      batchHandler: async () => {
-        throw new Error("batch always fails in this test");
-      },
-      handler: async (event) => {
-        handlerCalls.push(event);
-        if (event.aggregateId === poisonAggregateId) {
-          throw new Error("poisoned event");
-        }
-      },
-    };
+  expect(turns).toEqual([["held", "passing"], ["held", "later"], ["held"]]);
+  expect(await stage.stateOf(consumer)).toMatchObject({ lastError: null, attempts: 0 });
+});
 
-    const dispatcher = buildDispatcher([consumer]);
-    await dispatcher.ensureRegistered();
+test("held events fill at most half a batch and hold back only their own tenant", async () => {
+  const { consumer, turns, release } = holdingConsumer("batch:hold-cap", ofAdmin, {
+    reason: "tenant index unavailable",
+  });
+  const dispatcher = await stage.dispatcherFor([consumer], { batchSize: 4 });
+  await stage.appendWidgets("held 1", "held 2", "held 3");
+  await stage.appendWidget("other 1", otherTenant);
+  await dispatcher.runOnce();
+  await stage.appendWidget("held 4");
+  await stage.appendWidget("other 2", otherTenant);
+  await dispatcher.runOnce();
+  release();
+  await passes(dispatcher, 3);
 
-    await appendWidget("first");
-    poisonAggregateId = await appendWidget("second");
+  expect(turns.slice(0, 2)).toEqual([
+    ["held 1", "held 2", "held 3", "other 1"],
+    ["held 1", "held 2", "other 2"],
+  ]);
+  expect(turns.slice(2).flat()).toEqual(["held 1", "held 2", "held 3", "held 4"]);
+  expect((await stage.stateOf(consumer))?.lastError).toBeNull();
+});
 
-    const firstPass = await dispatcher.runOnce();
-    expect(firstPass.byConsumer[consumerName]?.failed).toBeGreaterThan(0);
+const AT_LIMIT = "3 pending gap ranges reached the limit of 2";
 
-    const secondPass = await dispatcher.runOnce();
-    expect(secondPass.byConsumer[consumerName]).toBeDefined();
+test("at the gap limit nothing new is taken until death; a restart delivers all", async () => {
+  const { consumer, delivered, release } = holdingConsumer("batch:gap-limit", ofAdmin, {
+    reason: "tenant index unavailable",
+    maxAttempts: 2,
+  });
+  const dispatcher = await stage.dispatcherFor([consumer], { maxPendingGapRanges: 2 });
+  await appendAlternating(3);
+  await dispatcher.runOnce();
+  const cursorAtLimit = (await stage.stateOf(consumer))?.lastProcessedEventId;
+  expect(cursorAtLimit).toBeDefined();
 
-    const state = await getConsumerState(stack.db, consumerName);
-    expect(state?.status).toBe("dead");
-
-    const firstEventDeliveries = handlerCalls.filter(
-      (event) => event.aggregateId === handlerCalls[0]?.aggregateId,
-    );
-    expect(firstEventDeliveries).toHaveLength(1);
-    expect(state?.lastProcessedEventId).toBe(BigInt(handlerCalls[0]?.id ?? "0"));
+  await stage.appendWidget("other 4", otherTenant);
+  await dispatcher.runOnce();
+  expect(await stage.stateOf(consumer)).toMatchObject({
+    status: "idle",
+    attempts: 1,
+    lastProcessedEventId: cursorAtLimit,
+    lastError: expect.stringContaining(AT_LIMIT),
   });
 
-  test("a held event does not stop the turn and comes back first on the next turn until released", async () => {
-    const consumerName = "batchhandlerintegration:hold";
-    const turns: string[][] = [];
-    let heldAggregateId: string | undefined;
-    let holding = true;
+  await dispatcher.runOnce();
+  const dead = await stage.stateOf(consumer);
+  expect(dead).toMatchObject({ status: "dead", lastProcessedEventId: cursorAtLimit });
+  expect(dead?.lastError).toContain(AT_LIMIT);
+  expect(dead?.lastError).toContain(`held events of tenant ${admin.tenantId}`);
+  const passedBefore = ["other 1", "other 2", "other 3"];
+  expect(delivered).toEqual(passedBefore);
 
-    const consumer: EventConsumer = {
-      name: consumerName,
-      batchHandler: async (events, _ctx, turn) => {
-        turns.push(events.map((event) => event.aggregateId));
-        const held = events.filter((event) => event.aggregateId === heldAggregateId);
-        if (holding)
-          turn.holdForRetry(
-            held.map((event) => event.id),
-            "partition unavailable",
-          );
-      },
-      handler: async () => {
-        throw new Error("per-event fallback must not run while the batch succeeds");
-      },
-    };
+  release();
+  await restartConsumer(stage.db, consumer.name);
+  await passes(dispatcher, 2);
 
-    const dispatcher = buildDispatcher([consumer]);
-    await dispatcher.ensureRegistered();
+  expect(delivered).toEqual([...passedBefore, "held 1", "held 2", "held 3", "other 4"]);
+  expect(await stage.stateOf(consumer)).toMatchObject({ status: "idle", lastError: null });
+});
 
-    heldAggregateId = await appendWidget("held");
-    const passingId = await appendWidget("passing");
-
-    const firstPass = await dispatcher.runOnce();
-    expect(firstPass.byConsumer[consumerName]).toEqual({ processed: 1, failed: 1 });
-    const heldState = await getConsumerState(stack.db, consumerName);
-    expect(heldState?.status).toBe("idle");
-    expect(heldState?.lastError).toBe("partition unavailable");
-
-    const laterId = await appendWidget("later");
-    await dispatcher.runOnce();
-    holding = false;
-    await dispatcher.runOnce();
-    await dispatcher.runOnce();
-
-    expect(turns).toEqual([
-      [heldAggregateId, passingId],
-      [heldAggregateId, laterId],
-      [heldAggregateId],
-    ]);
-    const releasedState = await getConsumerState(stack.db, consumerName);
-    expect(releasedState?.lastError).toBeNull();
-    expect(releasedState?.attempts).toBe(0);
+test("passes that only wait out a backoff at the gap limit are no failed attempts", async () => {
+  const { consumer } = holdingConsumer("batch:gap-limit-backoff", ofAdmin, {
+    reason: "tenant index backing off",
+    stillBackingOff: true,
+    maxAttempts: 2,
   });
+  const dispatcher = await stage.dispatcherFor([consumer], { maxPendingGapRanges: 2 });
+  await appendAlternating(3);
+  await dispatcher.runOnce();
+  await stage.appendWidget("other 4", otherTenant);
 
-  test("held events fill at most half a batch; newer events of other tenants still go through, the holding tenant's wait in order", async () => {
-    const consumerName = "batchhandlerintegration:hold-cap";
-    const turns: string[][] = [];
-    let holding = true;
+  await passes(dispatcher, 4);
 
-    const consumer: EventConsumer = {
-      name: consumerName,
-      batchHandler: async (events, _ctx, turn) => {
-        turns.push(events.map((event) => event.aggregateId));
-        const held = events.filter((event) => event.tenantId === admin.tenantId);
-        if (holding)
-          turn.holdForRetry(
-            held.map((event) => event.id),
-            "tenant index unavailable",
-          );
-      },
-      handler: async () => {
-        throw new Error("per-event fallback must not run while the batch succeeds");
-      },
-    };
-
-    const dispatcher = buildDispatcher([consumer], 4);
-    await dispatcher.ensureRegistered();
-
-    const held1 = await appendWidget("held one");
-    const held2 = await appendWidget("held two");
-    const held3 = await appendWidget("held three");
-    const other1 = await appendOtherTenantWidget("other one");
-    await dispatcher.runOnce();
-
-    const held4 = await appendWidget("held four");
-    const other2 = await appendOtherTenantWidget("other two");
-    await dispatcher.runOnce();
-
-    holding = false;
-    await dispatcher.runOnce();
-    await dispatcher.runOnce();
-    await dispatcher.runOnce();
-
-    expect(turns.slice(0, 2)).toEqual([
-      [held1, held2, held3, other1],
-      [held1, held2, other2],
-    ]);
-    const heldTenantAfterRelease = turns.slice(2).flat();
-    expect(heldTenantAfterRelease).toEqual([held1, held2, held3, held4]);
-    const state = await getConsumerState(stack.db, consumerName);
-    expect(state?.lastError).toBeNull();
+  expect(await stage.stateOf(consumer)).toMatchObject({
+    status: "idle",
+    attempts: 0,
+    lastError: expect.stringContaining(AT_LIMIT),
   });
+});
 
-  test("at the pending gap limit a batch consumer takes no new events, escalates to dead, and delivers everything once released", async () => {
-    const consumerName = "batchhandlerintegration:gap-limit";
-    const delivered: string[] = [];
-    let holding = true;
-
-    const consumer: EventConsumer = {
-      name: consumerName,
-      errorPolicy: { maxAttempts: 2 },
-      batchHandler: async (events, _ctx, turn) => {
-        const held = holding ? events.filter((event) => event.tenantId === admin.tenantId) : [];
-        turn.holdForRetry(
-          held.map((event) => event.id),
-          "tenant index unavailable",
-        );
-        const heldIds = new Set(held.map((event) => event.id));
-        for (const event of events) if (!heldIds.has(event.id)) delivered.push(event.aggregateId);
-      },
-      handler: async () => {
-        throw new Error("per-event fallback must not run while the batch succeeds");
-      },
-    };
-
-    const dispatcher = buildDispatcher([consumer], 200, 2);
-    await dispatcher.ensureRegistered();
-
-    // Interleaved tenants: each held event becomes its own pending gap range.
-    const held1 = await appendWidget("held one");
-    const other1 = await appendOtherTenantWidget("other one");
-    const held2 = await appendWidget("held two");
-    const other2 = await appendOtherTenantWidget("other two");
-    const held3 = await appendWidget("held three");
-    const other3 = await appendOtherTenantWidget("other three");
-    await dispatcher.runOnce();
-    const cursorAtLimit = (await getConsumerState(stack.db, consumerName))?.lastProcessedEventId;
-
-    const other4 = await appendOtherTenantWidget("other four");
-    await dispatcher.runOnce();
-    const paused = await getConsumerState(stack.db, consumerName);
-    expect(paused?.status).toBe("idle");
-    expect(paused?.attempts).toBe(1);
-    expect(paused?.lastProcessedEventId).toBe(cursorAtLimit);
-    expect(paused?.lastError).toContain("3 pending gap ranges reached the limit of 2");
-
-    await dispatcher.runOnce();
-    const dead = await getConsumerState(stack.db, consumerName);
-    expect(dead?.status).toBe("dead");
-    expect(dead?.lastProcessedEventId).toBe(cursorAtLimit);
-    expect(dead?.lastError).toContain("3 pending gap ranges reached the limit of 2");
-    expect(dead?.lastError).toContain(`held events of tenant ${admin.tenantId}`);
-    expect(delivered).toEqual([other1, other2, other3]);
-
-    holding = false;
-    await restartConsumer(stack.db, consumerName);
-    await dispatcher.runOnce();
-    await dispatcher.runOnce();
-
-    expect(delivered).toEqual([other1, other2, other3, held1, held2, held3, other4]);
-    const released = await getConsumerState(stack.db, consumerName);
-    expect(released?.status).toBe("idle");
-    expect(released?.lastError).toBeNull();
+test("with two holding tenants lastError names the event the cursor stops at", async () => {
+  const consumer = observer("batch:hold-reasons", {
+    batchHandler: async (events, _ctx, turn) => {
+      const idsWhere = (wanted: boolean) =>
+        events.filter((event) => ofAdmin(event) === wanted).map(({ id }) => id);
+      turn.holdForRetry(idsWhere(false), "reason of the other tenant");
+      turn.holdForRetry(idsWhere(true), "reason of the admin tenant");
+    },
   });
+  const dispatcher = await stage.dispatcherFor([consumer]);
+  await appendAlternating(1);
 
-  test("passes that only wait out a backoff at the pending gap limit do not count as failed attempts", async () => {
-    const consumerName = "batchhandlerintegration:gap-limit-backoff";
-    const consumer: EventConsumer = {
-      name: consumerName,
-      errorPolicy: { maxAttempts: 2 },
-      batchHandler: async (events, _ctx, turn) => {
-        const held = events.filter((event) => event.tenantId === admin.tenantId);
-        turn.holdForRetry(
-          held.map((event) => event.id),
-          "tenant index backing off",
-          { stillBackingOff: true },
-        );
-      },
-      handler: async () => {
-        throw new Error("per-event fallback must not run while the batch succeeds");
-      },
-    };
+  await dispatcher.runOnce();
 
-    const dispatcher = buildDispatcher([consumer], 200, 2);
-    await dispatcher.ensureRegistered();
-
-    await appendWidget("held one");
-    await appendOtherTenantWidget("other one");
-    await appendWidget("held two");
-    await appendOtherTenantWidget("other two");
-    await appendWidget("held three");
-    await appendOtherTenantWidget("other three");
-    await dispatcher.runOnce();
-
-    await appendOtherTenantWidget("other four");
-    for (let pass = 0; pass < 4; pass++) await dispatcher.runOnce();
-
-    const state = await getConsumerState(stack.db, consumerName);
-    expect(state?.status).toBe("idle");
-    expect(state?.attempts).toBe(0);
-    expect(state?.lastError).toContain("3 pending gap ranges reached the limit of 2");
-  });
-
-  test("with two holding tenants lastError carries the reason of the event failedEventId points at", async () => {
-    const consumerName = "batchhandlerintegration:hold-reasons";
-    const consumer: EventConsumer = {
-      name: consumerName,
-      batchHandler: async (events, _ctx, turn) => {
-        const ofOtherTenant = events.filter((event) => event.tenantId !== admin.tenantId);
-        const ofAdminTenant = events.filter((event) => event.tenantId === admin.tenantId);
-        turn.holdForRetry(
-          ofOtherTenant.map((event) => event.id),
-          "reason of the other tenant",
-        );
-        turn.holdForRetry(
-          ofAdminTenant.map((event) => event.id),
-          "reason of the admin tenant",
-        );
-      },
-      handler: async () => {
-        throw new Error("per-event fallback must not run while the batch succeeds");
-      },
-    };
-
-    const dispatcher = buildDispatcher([consumer]);
-    await dispatcher.ensureRegistered();
-
-    await appendWidget("held admin");
-    await appendOtherTenantWidget("held other");
-    await dispatcher.runOnce();
-
-    const state = await getConsumerState(stack.db, consumerName);
-    expect(state?.lastError).toBe("reason of the admin tenant");
-  });
+  expect((await stage.stateOf(consumer))?.lastError).toBe("reason of the admin tenant");
 });

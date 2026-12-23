@@ -1,222 +1,178 @@
-// E.9 — Dead-Letter Recovery surface.
-//
-// The dispatcher halts-on-poison: repeated handler throws on the same event
-// mark the consumer "dead" and pause delivery for it. Without an operational
-// recovery surface, "dead" was a terminal state with only raw SQL as an
-// escape hatch. These tests pin the five recovery moves:
-//
-//   restartConsumer  status=dead → idle, attempts=0, cursor unchanged.
-//                    Dispatcher retries the failing event on the next pass.
-//   disableConsumer  status=any → disabled. Dispatcher skips it entirely.
-//   enableConsumer   status=disabled → idle. Delivery resumes.
-//   skipPoisonEvent  advances cursor past the first event after the current
-//                    cursor, resets attempts, status=idle. For events that
-//                    will never succeed (broken payload, removed code).
-//   (list/status are read-only; covered by event-dispatcher wiring tests.)
-
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStackForSuite,
-  sharedWidgetEntity,
-  sharedWidgetTable,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
-import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
-import { asRawClient } from "../../db/query.ts";
-import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
-import { defineFeature } from "../../engine/index.ts";
+import { describe, expect, test } from "bun:test";
+import { withoutAmbientTemporal } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   disableConsumer,
   enableConsumer,
-  getConsumerState,
   restartConsumer,
   skipPoisonEvent,
-} from "../../pipeline/index.ts";
-import { TestUsers } from "../../seeding/seed-users.ts";
+} from "../event-dispatcher-admin.ts";
+import { passes, pipelineStage, projectionObserver } from "./pipeline-stage.ts";
 
-// --- Fixture ---
+const consumer = projectionObserver("observer");
+const stage = pipelineStage({ observers: [consumer] });
 
-const executor = createEventStoreExecutor(sharedWidgetTable, sharedWidgetEntity, {
-  entityName: "widget",
-});
+const state = () => stage.stateOf(consumer);
+const pass = () => stage.dispatcher.runOnce();
+const exhaustAttempts = () => passes(stage.dispatcher, 10);
+// Lets the re-arm cooldown of 5 minutes elapse without waiting for it.
+const cooldownElapses = () =>
+  stage.setState(consumer, { updatedAt: Temporal.Now.instant().subtract({ minutes: 10 }) });
 
-// Names that make the observer throw. Reset in afterEach.
-let poisonNames = new Set<string>();
-let observed: Array<{ name: string }> = [];
-
-const recoveryFeature = defineFeature("recoverytest", (r) => {
-  r.entity(sharedWidgetEntity);
-
-  r.multiStreamProjection({
-    name: "observer",
-    apply: {
-      "widget.created": async (event) => {
-        const name = event.payload["name"] as string;
-        if (poisonNames.has(name)) {
-          throw new Error(`poisoned: ${name}`);
-        }
-        observed.push({ name });
-      },
-    },
-  });
-});
-
-const admin = TestUsers.admin;
-const qn = "recoverytest:projection:observer";
-let tdb: TenantDb;
-
-const stack = setupTestStackForSuite(() => ({
-  features: [recoveryFeature],
-  systemHooks: [],
-}));
-
-beforeAll(async () => {
-  tdb = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
-});
-
-afterEach(async () => {
-  poisonNames = new Set();
-  observed = [];
-  await resetEventStore(stack, ["read_widgets"]);
-});
-
-async function appendWidget(name: string): Promise<void> {
-  await executor.create({ name }, admin, tdb);
+async function dieOn(name: string): Promise<void> {
+  consumer.poison.add(name);
+  await stage.appendWidget(name);
+  await exhaustAttempts();
 }
 
-async function driveUntilDead(): Promise<void> {
-  // Default maxAttempts is 10. Run enough passes to exhaust and land on dead.
-  for (let i = 0; i < 10; i++) {
-    await stack.eventDispatcher?.runOnce();
-  }
-}
+describe("restartConsumer", () => {
+  test("sets a dead consumer idle at its cursor; the next pass retries", async () => {
+    await dieOn("poison");
+    const dead = await state();
+    expect(dead).toMatchObject({ status: "dead", attempts: 10 });
 
-// --- Tests ---
+    expect(await restartConsumer(stage.db, consumer.name)).toMatchObject({
+      status: "idle",
+      attempts: 0,
+      lastError: null,
+      lastProcessedEventId: dead?.lastProcessedEventId,
+    });
 
-describe("E.9 — restartConsumer", () => {
-  test("revives a dead consumer: status=idle, attempts=0, cursor unchanged, handler retried next pass", async () => {
-    poisonNames.add("poison");
-    await appendWidget("poison");
-    await driveUntilDead();
-
-    const deadState = await getConsumerState(stack.db, qn);
-    expect(deadState?.status).toBe("dead");
-    expect(deadState?.attempts).toBe(10);
-    const cursorBefore = deadState?.lastProcessedEventId;
-
-    const after = await restartConsumer(stack.db, qn);
-    expect(after.status).toBe("idle");
-    expect(after.attempts).toBe(0);
-    expect(after.lastError).toBeNull();
-    // Cursor unchanged — next pass retries the SAME failing event.
-    expect(after.lastProcessedEventId).toBe(cursorBefore!);
-
-    // Retry still poisoned (handler still throws) — attempts climbs again.
-    await stack.eventDispatcher?.runOnce();
-    const afterRetry = await getConsumerState(stack.db, qn);
-    expect(afterRetry?.attempts).toBe(1);
-    expect(afterRetry?.lastError).toMatch(/poisoned: poison/);
+    await pass();
+    expect(await state()).toMatchObject({
+      attempts: 1,
+      lastError: expect.stringContaining("poisoned: poison"),
+    });
   });
 
-  test("refuses to restart a healthy consumer (only dead makes sense)", async () => {
-    await appendWidget("clean");
-    await stack.eventDispatcher?.runOnce();
-    const state = await getConsumerState(stack.db, qn);
-    expect(state?.status).toBe("idle");
-
-    await expect(restartConsumer(stack.db, qn)).rejects.toThrow(/not dead/);
+  test("a healthy consumer can be neither restarted nor enabled", async () => {
+    await stage.appendWidget("clean");
+    await pass();
+    expect((await state())?.status).toBe("idle");
+    await expect(restartConsumer(stage.db, consumer.name)).rejects.toThrow(/not dead/);
+    await expect(enableConsumer(stage.db, consumer.name)).rejects.toThrow(/not disabled/);
   });
 });
 
-describe("E.9 — disable / enable", () => {
-  test("disabled consumer skips delivery even when new events arrive; enable resumes", async () => {
-    await appendWidget("first");
-    await stack.eventDispatcher?.runOnce();
-    expect(observed.map((o) => o.name)).toEqual(["first"]);
+test("a disabled consumer gets nothing until enabled, then all it missed", async () => {
+  await stage.appendWidget("first");
+  await pass();
 
-    await disableConsumer(stack.db, qn);
-    const disabled = await getConsumerState(stack.db, qn);
-    expect(disabled?.status).toBe("disabled");
+  await disableConsumer(stage.db, consumer.name);
+  expect((await state())?.status).toBe("disabled");
+  await stage.appendWidget("while-disabled");
+  await pass();
+  expect(consumer.seen).toEqual(["first"]);
 
-    await appendWidget("while-disabled");
-    await stack.eventDispatcher?.runOnce();
-    // Still only "first" — disabled consumer didn't pick up "while-disabled".
-    expect(observed.map((o) => o.name)).toEqual(["first"]);
+  await enableConsumer(stage.db, consumer.name);
+  expect((await state())?.status).toBe("idle");
+  await pass();
+  expect(consumer.seen).toEqual(["first", "while-disabled"]);
+});
 
-    await enableConsumer(stack.db, qn);
-    const enabled = await getConsumerState(stack.db, qn);
-    expect(enabled?.status).toBe("idle");
+describe("skipPoisonEvent", () => {
+  test("moves the cursor past the failed event, later ones are delivered", async () => {
+    consumer.poison.add("poison");
+    await stage.appendWidgets("before", "poison", "after");
+    await exhaustAttempts();
+    expect(await state()).toMatchObject({ status: "dead", lastProcessedEventId: 1n });
 
-    await stack.eventDispatcher?.runOnce();
-    expect(observed.map((o) => o.name)).toEqual(["first", "while-disabled"]);
+    expect(await skipPoisonEvent(stage.db, consumer.name)).toMatchObject({
+      status: "idle",
+      attempts: 0,
+      skippedEventId: 2n,
+      lastProcessedEventId: 2n,
+    });
+
+    await pass();
+    expect(consumer.seen).toEqual(["before", "after"]);
   });
 
-  test("enable on a non-disabled consumer throws (prevents accidental state reset)", async () => {
-    await appendWidget("healthy");
-    await stack.eventDispatcher?.runOnce();
-    await expect(enableConsumer(stack.db, qn)).rejects.toThrow(/not disabled/);
+  test("keeps ids between the cursor and the failed event as a pending gap", async () => {
+    await stage.appendWidgets("one", "two", "three");
+    // As after a halt at event 3 whose predecessor 2 was not visible during that pass.
+    await stage.setState(consumer, {
+      lastProcessedEventId: 1n,
+      status: "dead",
+      lastFailedEventId: 3n,
+      pendingGaps: [],
+    });
+
+    expect(await skipPoisonEvent(stage.db, consumer.name)).toMatchObject({
+      skippedEventId: 3n,
+      lastProcessedEventId: 3n,
+    });
+
+    await pass();
+    expect(consumer.seen).toEqual(["two"]);
+  });
+
+  test("skips nothing when the cursor is at the newest event", async () => {
+    await stage.appendWidget("only-one");
+    await pass();
+    expect((await state())?.lastProcessedEventId).toBe(1n);
+
+    expect(await skipPoisonEvent(stage.db, consumer.name)).toMatchObject({
+      skippedEventId: null,
+      lastProcessedEventId: 1n,
+    });
   });
 });
 
-describe("E.9 — skipPoisonEvent", () => {
-  test("skips past a poisoned event, advances cursor, subsequent events deliver", async () => {
-    await appendWidget("before-poison");
-    await poisonNames.add("the-poison");
-    await appendWidget("the-poison");
-    poisonNames.delete("the-poison"); // no-op for current state; only matters for later retries
-    await appendWidget("after-poison");
+describe("a dead consumer re-arms itself after the cooldown", () => {
+  test("not before the cooldown is over", async () => {
+    await dieOn("poison");
+    expect(await state()).toMatchObject({ status: "dead", rearmCount: 0 });
 
-    // Restore throw-on: the handler keeps throwing on the poison name
-    // until we explicitly skip it. Re-add.
-    poisonNames.add("the-poison");
-    await driveUntilDead();
-
-    const beforeSkip = await getConsumerState(stack.db, qn);
-    expect(beforeSkip?.status).toBe("dead");
-    // "before-poison" was delivered successfully, so cursor sits at event 1.
-    expect(beforeSkip?.lastProcessedEventId).toBe(1n);
-
-    const skipResult = await skipPoisonEvent(stack.db, qn);
-    expect(skipResult.status).toBe("idle");
-    expect(skipResult.attempts).toBe(0);
-    expect(skipResult.skippedEventId).toBe(2n);
-    expect(skipResult.lastProcessedEventId).toBe(2n);
-
-    // Now the dispatcher should pick up event 3 ("after-poison").
-    await stack.eventDispatcher?.runOnce();
-    expect(observed.map((o) => o.name)).toEqual(["before-poison", "after-poison"]);
+    await pass();
+    expect(await state()).toMatchObject({ status: "dead", rearmCount: 0 });
   });
 
-  test("keeps ids between the cursor and the failed id as a pending gap instead of jumping over them", async () => {
-    await appendWidget("one");
-    await appendWidget("two");
-    await appendWidget("three");
-    await stack.eventDispatcher?.runOnce();
-    observed = [];
-    // Simulate a halt at event 3 whose predecessor 2 was not visible during that pass.
-    await asRawClient(stack.db).unsafe(
-      `UPDATE "kumiko_event_consumers" SET "last_processed_event_id" = 1, "status" = 'dead',
-         "last_failed_event_id" = 3, "pending_gaps" = '[]'::jsonb WHERE "name" = $1`,
-      [qn],
-    );
+  test("then it retries the event in the same pass and dies again on it", async () => {
+    await dieOn("poison");
+    await cooldownElapses();
 
-    const skipResult = await skipPoisonEvent(stack.db, qn);
-    expect(skipResult.skippedEventId).toBe(3n);
-    expect(skipResult.lastProcessedEventId).toBe(3n);
+    // Re-installs the global if the runtime took it away, so the pass must not rely on it.
+    await withoutAmbientTemporal(pass);
+    expect(await state()).toMatchObject({ status: "idle", rearmCount: 1, attempts: 1 });
 
-    await stack.eventDispatcher?.runOnce();
-    expect(observed.map((o) => o.name)).toEqual(["two"]);
+    await exhaustAttempts();
+    expect(await state()).toMatchObject({ status: "dead", rearmCount: 1 });
   });
 
-  test("no-op when cursor is already at events head", async () => {
-    await appendWidget("only-one");
-    await stack.eventDispatcher?.runOnce();
-    const caught = await getConsumerState(stack.db, qn);
-    expect(caught?.lastProcessedEventId).toBe(1n);
+  test("a delivery after the re-arm gives the next poison event a budget of its own", async () => {
+    await dieOn("poison");
+    consumer.poison.clear();
+    await cooldownElapses();
+    await pass();
+    expect(await state()).toMatchObject({ status: "idle", rearmCount: 0 });
+    expect(consumer.seen).toEqual(["poison"]);
 
-    const skipResult = await skipPoisonEvent(stack.db, qn);
-    expect(skipResult.skippedEventId).toBeNull();
-    // Cursor did not move.
-    expect(skipResult.lastProcessedEventId).toBe(1n);
+    await dieOn("later-poison");
+    expect(await state()).toMatchObject({ status: "dead", rearmCount: 0 });
+  });
+
+  test("three times at most, then it stays dead", async () => {
+    await dieOn("poison");
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      await cooldownElapses();
+      await pass();
+      expect((await state())?.rearmCount).toBe(cycle);
+      await exhaustAttempts();
+    }
+    expect(await state()).toMatchObject({ status: "dead", rearmCount: 3 });
+
+    await cooldownElapses();
+    await pass();
+    expect(await state()).toMatchObject({ status: "dead", rearmCount: 3 });
+  });
+
+  test("a dead consumer is counted once, not on every pass that finds it dead", async () => {
+    const reported = () => stage.metric("kumiko_event_consumer_rearm_exhausted_total");
+    const once = [{ type: "counter.inc", labels: { consumer: consumer.name } }];
+    await dieOn("poison");
+    await pass();
+    expect(reported()).toMatchObject(once);
+    await passes(stage.dispatcher, 5);
+    expect(reported()).toMatchObject(once);
   });
 });
