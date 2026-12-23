@@ -123,7 +123,9 @@ let kms: FlakyKmsAdapter;
 
 type EventPayloadRow = { id: string; aggregate_id: string; payload: Record<string, unknown> };
 
-const stack = setupTestStackForSuite(() => ({ features: [featureV2] }));
+// Each parallel backfill holds a lock connection while it works on another one, and here the simulated
+// replicas share one pool.
+const stack = setupTestStackForSuite(() => ({ features: [featureV2], dbPoolMax: 10 }));
 
 beforeAll(async () => {
   registryV2 = stack.registry;
