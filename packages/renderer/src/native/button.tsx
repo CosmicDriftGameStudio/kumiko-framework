@@ -1,13 +1,5 @@
 import { type ReactNode, useContext } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  type StyleProp,
-  StyleSheet,
-  Text,
-  type TextStyle,
-  type ViewStyle,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, type TextStyle } from "react-native";
 import type { ButtonProps } from "../primitives.tsx";
 import {
   ActionRowLookContext,
@@ -98,15 +90,15 @@ const MIN_TAP_HEIGHT = 44;
 const SYSTEM_FULL_HEIGHT = 50;
 const CAPSULE_VARIANTS: readonly Variant[] = ["primary", "secondary", "danger"];
 const VISIBLE_HEIGHT = { md: 36, sm: 32, icon: 36 } as const;
-// Link and plain buttons are as high as their text line.
+// These are as high as their text line.
+const TEXT_LINE_VARIANTS: readonly Variant[] = ["link", "plain"];
 const TEXT_LINE_HEIGHT = 20;
 
 function hitSlopFor(
   variant: Variant,
   size: keyof typeof VISIBLE_HEIGHT,
 ): { top: number; bottom: number } {
-  const height =
-    variant === "link" || variant === "plain" ? TEXT_LINE_HEIGHT : VISIBLE_HEIGHT[size];
+  const height = TEXT_LINE_VARIANTS.includes(variant) ? TEXT_LINE_HEIGHT : VISIBLE_HEIGHT[size];
   const reach = Math.ceil((MIN_TAP_HEIGHT - height) / 2);
   return { top: reach, bottom: reach };
 }
@@ -157,63 +149,6 @@ function useSurroundingLook(
   };
 }
 
-type ButtonTheme = ReturnType<(typeof buttonStyles)["create"]>;
-type SurroundingLook = ReturnType<typeof useSurroundingLook>;
-
-function ButtonContent({
-  children,
-  labelStyle,
-}: {
-  readonly children: ReactNode;
-  readonly labelStyle: TextStyle;
-}): ReactNode {
-  // No native icon set yet: icons are not rendered.
-  if (typeof children === "string" || typeof children === "number") {
-    return <Text style={labelStyle}>{children}</Text>;
-  }
-  return children;
-}
-
-function sizedStyleOf(
-  theme: ButtonTheme,
-  look: SurroundingLook,
-  size: keyof typeof VISIBLE_HEIGHT,
-): ViewStyle | undefined {
-  if (look.keepsOwnSize || look.variant === "link" || look.variant === "plain") return undefined;
-  return theme.styles[size];
-}
-
-function pressableStyleOf(
-  theme: ButtonTheme,
-  look: SurroundingLook,
-  sized: ViewStyle | undefined,
-  state: {
-    readonly pressed: boolean;
-    readonly pill: boolean;
-    readonly full: boolean;
-    readonly blocked: boolean;
-  },
-): StyleProp<ViewStyle> {
-  const { styles, variantStyle } = theme;
-  const capsule = theme.system && !look.keepsOwnSize && CAPSULE_VARIANTS.includes(look.variant);
-  return [
-    styles.base,
-    sized,
-    variantStyle[look.variant],
-    state.pressed ? styles.pressedTint : undefined,
-    state.full ? styles.full : undefined,
-    capsule ? (state.full ? styles.capsuleFull : styles.capsule) : undefined,
-    capsule && look.variant === "secondary" ? styles.capsuleSecondary : undefined,
-    state.pill && sized !== undefined ? styles.pill : undefined,
-    look.buttonStyle,
-    state.blocked ? styles.dim : undefined,
-  ];
-}
-
-function systemLabelOf(styles: ButtonTheme["styles"], variant: Variant): TextStyle {
-  return CAPSULE_VARIANTS.includes(variant) ? styles.systemLabel : styles.systemTextLabel;
-}
-
 function PlainButton({
   onClick,
   type,
@@ -228,11 +163,10 @@ function PlainButton({
   children,
   testId,
 }: ButtonProps): ReactNode {
-  const theme = useThemedStyles(buttonStyles);
-  const { styles, labelColor } = theme;
+  const { styles, variantStyle, labelColor, system } = useThemedStyles(buttonStyles);
   const colors = useNativeTheme();
   const look = useSurroundingLook(declaredVariant, styles);
-  const { variant } = look;
+  const { variant, keepsOwnSize } = look;
   const submitForm = useContext(FormSubmitContext);
   const pill = useContext(PillButtonLookContext);
   const blocked = disabled === true || loading === true;
@@ -241,14 +175,17 @@ function PlainButton({
     if (type === "submit") submitForm?.();
     return result;
   };
+  const full = width === "full";
+  const isCapsuleVariant = CAPSULE_VARIANTS.includes(variant);
+  const capsule = system && !keepsOwnSize && isCapsuleVariant;
+  const sized = keepsOwnSize || TEXT_LINE_VARIANTS.includes(variant) ? undefined : styles[size];
   const labelStyle: TextStyle = {
     ...styles.label,
     color: pressed === true ? colors.primary : labelColor[variant],
-    ...(variant === "link" && !theme.system ? styles.underline : {}),
-    ...(theme.system ? systemLabelOf(styles, variant) : {}),
+    ...(variant === "link" && !system && styles.underline),
+    ...(system && (isCapsuleVariant ? styles.systemLabel : styles.systemTextLabel)),
     ...look.labelStyle,
   };
-  const sized = sizedStyleOf(theme, look, size);
   return (
     <Pressable
       role="button"
@@ -258,15 +195,26 @@ function PlainButton({
       accessibilityState={{ disabled: blocked, busy: loading === true, expanded, checked: pressed }}
       testID={testId}
       hitSlop={hitSlopFor(variant, size)}
-      style={pressableStyleOf(theme, look, sized, {
-        pressed: pressed === true,
-        pill,
-        full: width === "full",
-        blocked,
-      })}
+      style={[
+        styles.base,
+        sized,
+        variantStyle[variant],
+        pressed === true ? styles.pressedTint : undefined,
+        full ? styles.full : undefined,
+        capsule ? (full ? styles.capsuleFull : styles.capsule) : undefined,
+        capsule && variant === "secondary" ? styles.capsuleSecondary : undefined,
+        pill && sized !== undefined ? styles.pill : undefined,
+        look.buttonStyle,
+        blocked ? styles.dim : undefined,
+      ]}
     >
       {loading === true ? <ActivityIndicator size="small" color={labelColor[variant]} /> : null}
-      <ButtonContent labelStyle={labelStyle}>{children}</ButtonContent>
+      {/* No native icon set yet: icons are not rendered. */}
+      {typeof children === "string" || typeof children === "number" ? (
+        <Text style={labelStyle}>{children}</Text>
+      ) : (
+        children
+      )}
     </Pressable>
   );
 }

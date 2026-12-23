@@ -34,6 +34,21 @@ const MAIL_TEXT_INSET = ROW_CONTENT_INSET + AVATAR_SIZE + AVATAR_GAP;
 
 const cellStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
+  const cell = {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: ROW_CONTENT_INSET,
+  } as const;
+  const runningText = {
+    paddingHorizontal: ROW_CONTENT_INSET,
+    paddingVertical: TEXT_CELL_PADDING,
+    fontSize: 17,
+    lineHeight: TEXT_LINE_HEIGHT,
+    color: colors.foreground,
+    ...font,
+  };
   return StyleSheet.create({
     footer: {
       paddingHorizontal: 32,
@@ -42,14 +57,7 @@ const cellStyles = createThemedStyles((colors) => {
       color: colors.mutedForeground,
       ...font,
     },
-    valueCell: {
-      minHeight: 48,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingHorizontal: ROW_CONTENT_INSET,
-      paddingVertical: 8,
-    },
+    valueCell: { ...cell, paddingVertical: 8 },
     valueLabel: {
       flexShrink: 1,
       maxWidth: "60%",
@@ -65,33 +73,12 @@ const cellStyles = createThemedStyles((colors) => {
       ...font,
     },
     disabled: { opacity: 0.4 },
-    textInput: {
-      paddingHorizontal: ROW_CONTENT_INSET,
-      paddingVertical: TEXT_CELL_PADDING,
-      fontSize: 17,
-      lineHeight: TEXT_LINE_HEIGHT,
-      color: colors.foreground,
-      ...font,
-    },
-    paragraph: {
-      paddingHorizontal: ROW_CONTENT_INSET,
-      paddingVertical: TEXT_CELL_PADDING,
-      fontSize: 17,
-      lineHeight: TEXT_LINE_HEIGHT,
-      color: colors.foreground,
-      ...font,
-    },
+    textInput: runningText,
+    paragraph: runningText,
     paragraphMeasure: { position: "absolute", left: 0, right: 0, opacity: 0 },
     paragraphMuted: { color: colors.mutedForeground },
     paragraphFootnote: { fontSize: 13, lineHeight: 18, color: colors.mutedForeground },
-    statusCell: {
-      minHeight: 48,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingHorizontal: ROW_CONTENT_INSET,
-      paddingVertical: 10,
-    },
+    statusCell: { ...cell, paddingVertical: 10 },
     statusBody: { flex: 1, gap: 2 },
     statusText: { fontSize: 17, color: colors.foreground, ...font },
     statusSubtitle: { fontSize: 13, color: colors.mutedForeground, ...font },
@@ -216,18 +203,6 @@ export type NativeCellProps = {
   readonly testID?: string;
 };
 
-function CellLeading({
-  symbol,
-  tone,
-}: {
-  readonly symbol: string;
-  readonly tone: NativeCellTone | undefined;
-}): ReactNode {
-  const theme = useNativeTheme();
-  const color = tone === undefined ? theme.primary : toneColors(theme, tone).text;
-  return <ControlSymbol name={symbol} size={22} color={color} />;
-}
-
 /** A row that opens a page or runs something. */
 export function NativeCell({
   title,
@@ -243,9 +218,14 @@ export function NativeCell({
   testID,
 }: NativeCellProps): ReactNode {
   const styles = useThemedStyles(homeStyles);
+  const theme = useNativeTheme();
   const ruled = useRuledInGroup();
+  const symbolColor = tone === undefined ? theme.primary : toneColors(theme, tone).text;
   const figure = value ?? (count === undefined ? undefined : String(count));
-  const leading = symbol === undefined ? undefined : <CellLeading symbol={symbol} tone={tone} />;
+  const leading =
+    symbol === undefined ? undefined : (
+      <ControlSymbol name={symbol} size={22} color={symbolColor} />
+    );
   return (
     <Row
       testID={testID ?? `cell-${title}`}

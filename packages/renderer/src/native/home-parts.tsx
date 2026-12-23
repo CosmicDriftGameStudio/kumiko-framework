@@ -1,21 +1,5 @@
-import {
-  createContext,
-  type ReactNode,
-  type RefObject,
-  useContext,
-  useEffect,
-  useRef,
-} from "react";
-import {
-  type HostInstance,
-  Platform,
-  Pressable,
-  type StyleProp,
-  StyleSheet,
-  Text,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
+import { type HostInstance, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useListTotalQuery } from "../app/use-list-total.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import { lastSegment, useTranslation } from "../index.ts";
@@ -121,205 +105,7 @@ const SelectedRowContext = createContext(false);
 /** Set by a scrolling list: a selected row hands itself over so the list can bring it into view. */
 export const RevealRowContext = createContext<((row: HostInstance) => void) | undefined>(undefined);
 
-type HomeTheme = ReturnType<(typeof homeStyles)["create"]>;
-
-function rowStyleOf(
-  styles: HomeTheme,
-  state: { readonly sidebar: boolean; readonly selected: boolean },
-): StyleProp<ViewStyle> {
-  const { sidebar, selected } = state;
-  return [
-    styles.row,
-    sidebar && styles.sidebarRow,
-    selected && (sidebar ? styles.sidebarRowSelected : styles.rowSelected),
-  ];
-}
-
-function RowTile({
-  icon,
-  onAccent,
-}: {
-  readonly icon: string | undefined;
-  readonly onAccent: boolean;
-}): ReactNode {
-  const styles = useThemedStyles(homeStyles);
-  const { Symbol: SymbolControl } = useSystemControls();
-  const theme = useNativeTheme();
-  if (icon === undefined || SymbolControl === undefined) return null;
-  return (
-    <View style={[styles.tile, onAccent && styles.sidebarTileSelected]}>
-      <ControlSymbol
-        name={icon}
-        size={18}
-        color={onAccent ? theme.primaryForeground : mainButtonColors(theme).label}
-      />
-    </View>
-  );
-}
-
-function CurrentChoiceCheck(): ReactNode {
-  return <ControlSymbol name="check" size={18} color={useNativeTheme().primary} />;
-}
-
-function RowLabel({
-  label,
-  singleLine,
-  selected,
-  onAccent,
-  destructive,
-  accent = false,
-  stacked = false,
-}: {
-  readonly label: string;
-  readonly singleLine: boolean;
-  readonly selected: boolean;
-  readonly onAccent: boolean;
-  readonly destructive: boolean;
-  readonly stacked?: boolean;
-  readonly accent?: boolean;
-}): ReactNode {
-  const styles = useThemedStyles(homeStyles);
-  const sidebar = useContext(SidebarLookContext);
-  // A sidebar row is one line like Apple's: wrapping breaks a long compound word mid-word.
-  const lines = singleLine
-    ? { numberOfLines: 1, ellipsizeMode: "middle" as const }
-    : sidebar
-      ? { numberOfLines: 1, ellipsizeMode: "tail" as const }
-      : undefined;
-  return (
-    <Text
-      {...lines}
-      style={[
-        styles.label,
-        selected && styles.labelSelected,
-        destructive && styles.labelDestructive,
-        onAccent && styles.onAccent,
-        accent && styles.labelAccent,
-        stacked && styles.labelStacked,
-      ]}
-    >
-      {label}
-    </Text>
-  );
-}
-
-function RowText({
-  label,
-  hint,
-  hintAttention,
-  hintNote,
-  singleLine,
-  selected,
-  onAccent,
-  destructive,
-  accent,
-}: {
-  readonly label: string;
-  readonly hint: string | undefined;
-  readonly hintAttention: boolean;
-  readonly hintNote: string | undefined;
-  readonly singleLine: boolean;
-  readonly selected: boolean;
-  readonly onAccent: boolean;
-  readonly destructive: boolean;
-  readonly accent: boolean;
-}): ReactNode {
-  const styles = useThemedStyles(homeStyles);
-  if (hint === undefined || hint === "") {
-    return (
-      <RowLabel
-        label={label}
-        singleLine={singleLine}
-        selected={selected}
-        onAccent={onAccent}
-        destructive={destructive}
-        accent={accent}
-      />
-    );
-  }
-  return (
-    <View style={styles.labelBlock}>
-      <RowLabel
-        label={label}
-        singleLine={singleLine}
-        selected={selected}
-        onAccent={onAccent}
-        destructive={destructive}
-        accent={accent}
-        stacked
-      />
-      <Text style={[styles.hint, hintAttention && styles.hintAttention]}>{hint}</Text>
-      {hintNote === undefined ? null : <Text style={styles.hint}>{hintNote}</Text>}
-    </View>
-  );
-}
-
-function RowEnd({
-  checked,
-  chevron,
-}: {
-  readonly checked: boolean;
-  readonly chevron: boolean;
-}): ReactNode {
-  return (
-    <>
-      {checked ? <CurrentChoiceCheck /> : null}
-      {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
-    </>
-  );
-}
-
-function rowAccessProps(state: {
-  readonly holdsControl: boolean;
-  readonly pressable: boolean;
-  readonly accessibilityLabel: string | undefined;
-  readonly disabled: boolean;
-}): {
-  readonly accessible?: false;
-  readonly role?: "button";
-  readonly accessibilityLabel?: string;
-  readonly accessibilityState?: { readonly disabled: true };
-} {
-  if (state.holdsControl) return { accessible: false };
-  return {
-    ...(state.pressable && { role: "button" as const }),
-    ...(state.disabled && { accessibilityState: { disabled: true as const } }),
-    ...(state.accessibilityLabel !== undefined && {
-      accessibilityLabel: state.accessibilityLabel,
-    }),
-  };
-}
-
-/** Scrolls the selected row into view once; the row ref stays with the caller. */
-function useRevealSelected(selected: boolean | undefined): RefObject<HostInstance | null> {
-  const reveal = useContext(RevealRowContext);
-  const rowRef = useRef<HostInstance>(null);
-  useEffect(() => {
-    if (selected === true && rowRef.current !== null) reveal?.(rowRef.current);
-  }, [selected, reveal]);
-  return rowRef;
-}
-
-export function Row({
-  label,
-  icon,
-  testID,
-  selected,
-  ruled,
-  onPress,
-  chevron = true,
-  trailing,
-  singleLine = false,
-  destructive = false,
-  hint,
-  hintAttention = false,
-  hintNote,
-  accent = false,
-  holdsControl = false,
-  leading,
-  accessibilityLabel,
-  disabled = false,
-}: {
+type RowProps = {
   readonly label: string;
   readonly icon?: string | undefined;
   /** A drawn mark in place of the icon tile: a bare symbol or dot that keeps the tile's width, so the rule and the text line up. */
@@ -348,51 +134,127 @@ export function Row({
   readonly accent?: boolean;
   /** The trailing control (a switch) is the one element screen readers find; a tap on the row still acts on it. */
   readonly holdsControl?: boolean;
-}): ReactNode {
+};
+
+function RowText({
+  label,
+  hint,
+  hintAttention,
+  hintNote,
+  singleLine,
+  destructive,
+  accent,
+  highlighted,
+  onAccent,
+}: Pick<
+  RowProps,
+  "label" | "hint" | "hintAttention" | "hintNote" | "singleLine" | "destructive" | "accent"
+> & { readonly highlighted: boolean; readonly onAccent: boolean }): ReactNode {
   const styles = useThemedStyles(homeStyles);
   const sidebar = useContext(SidebarLookContext);
-  const onAccent = sidebar && selected === true;
+  const stacked = hint !== undefined && hint !== "";
+  // A sidebar row is one line like Apple's: wrapping breaks a long compound word mid-word.
+  const lines = (singleLine === true || sidebar) && {
+    numberOfLines: 1,
+    ellipsizeMode: singleLine === true ? ("middle" as const) : ("tail" as const),
+  };
+  const labelText = (
+    <Text
+      {...lines}
+      style={[
+        styles.label,
+        highlighted && styles.labelSelected,
+        destructive && styles.labelDestructive,
+        onAccent && styles.onAccent,
+        accent && styles.labelAccent,
+        stacked && styles.labelStacked,
+      ]}
+    >
+      {label}
+    </Text>
+  );
+  if (!stacked) return labelText;
+  return (
+    <View style={styles.labelBlock}>
+      {labelText}
+      <Text style={[styles.hint, hintAttention && styles.hintAttention]}>{hint}</Text>
+      {hintNote === undefined ? null : <Text style={styles.hint}>{hintNote}</Text>}
+    </View>
+  );
+}
+
+function rowAccessProps({
+  holdsControl,
+  onPress,
+  disabled,
+  accessibilityLabel,
+}: Pick<RowProps, "holdsControl" | "onPress" | "disabled" | "accessibilityLabel">) {
+  if (holdsControl === true) return { accessible: false };
+  return {
+    ...(onPress !== undefined && { role: "button" as const }),
+    ...(disabled === true && { accessibilityState: { disabled: true } }),
+    ...(accessibilityLabel !== undefined && { accessibilityLabel }),
+  };
+}
+
+export function Row({
+  icon,
+  leading,
+  testID,
+  selected = false,
+  ruled,
+  onPress,
+  accessibilityLabel,
+  disabled = false,
+  chevron = true,
+  trailing,
+  holdsControl,
+  ...text
+}: RowProps): ReactNode {
+  const styles = useThemedStyles(homeStyles);
+  const theme = useNativeTheme();
+  const sidebar = useContext(SidebarLookContext);
+  const onAccent = sidebar && selected;
   // In a list of choices iOS marks the current one with a check mark and leaves the row as it is.
-  const checked = selected === true && !sidebar && Platform.OS === "ios";
-  const highlighted = selected === true && !checked;
-  const symbolDrawn = useSystemControls().Symbol !== undefined && icon !== undefined;
-  const tileDrawn = leading !== undefined || symbolDrawn;
+  const checked = selected && !sidebar && Platform.OS === "ios";
+  const highlighted = selected && !checked;
+  const tileIcon = useSystemControls().Symbol === undefined ? undefined : icon;
+  const tileDrawn = leading !== undefined || tileIcon !== undefined;
   const textInset = tileDrawn ? ROW_CONTENT_INSET + TILE_SIZE + ROW_GAP : ROW_CONTENT_INSET;
-  const rowRef = useRevealSelected(selected);
+  const reveal = useContext(RevealRowContext);
+  const rowRef = useRef<HostInstance>(null);
+  useEffect(() => {
+    if (selected && rowRef.current !== null) reveal?.(rowRef.current);
+  }, [selected, reveal]);
   return (
     <Pressable
       ref={rowRef}
-      {...rowAccessProps({
-        holdsControl,
-        pressable: onPress !== undefined,
-        accessibilityLabel,
-        disabled,
-      })}
+      {...rowAccessProps({ holdsControl, onPress, disabled, accessibilityLabel })}
       testID={testID}
-      aria-selected={selected === true}
-      style={rowStyleOf(styles, { sidebar, selected: highlighted })}
+      aria-selected={selected}
+      style={[
+        styles.row,
+        sidebar && styles.sidebarRow,
+        highlighted && (sidebar ? styles.sidebarRowSelected : styles.rowSelected),
+      ]}
       disabled={disabled}
       {...(onPress !== undefined && { onPress })}
     >
       {ruled && !sidebar ? <RowRule inset={textInset} /> : null}
-      {leading === undefined ? (
-        <RowTile icon={icon} onAccent={onAccent} />
-      ) : (
-        <View style={styles.leading}>{leading}</View>
+      {leading === undefined ? null : <View style={styles.leading}>{leading}</View>}
+      {leading !== undefined || tileIcon === undefined ? null : (
+        <View style={[styles.tile, onAccent && styles.sidebarTileSelected]}>
+          <ControlSymbol
+            name={tileIcon}
+            size={18}
+            color={onAccent ? theme.primaryForeground : mainButtonColors(theme).label}
+          />
+        </View>
       )}
-      <RowText
-        label={label}
-        hint={hint}
-        hintAttention={hintAttention}
-        hintNote={hintNote}
-        singleLine={singleLine}
-        selected={highlighted}
-        onAccent={onAccent}
-        destructive={destructive}
-        accent={accent}
-      />
+      <RowText {...text} highlighted={highlighted} onAccent={onAccent} />
       <SelectedRowContext value={onAccent}>{trailing}</SelectedRowContext>
-      <RowEnd checked={checked} chevron={chevron} />
+      {checked ? <ControlSymbol name="check" size={18} color={theme.primary} /> : null}
+      {chevron && Platform.OS !== "android" ? <DisclosureChevron /> : null}
     </Pressable>
   );
 }

@@ -84,28 +84,23 @@ export function SelectionMarker({
 }): ReactNode {
   const styles = useThemedStyles(choiceListStyles);
   const theme = useNativeTheme();
-  const testID = selected ? "choice-marker-on" : "choice-marker-off";
-  if (kind === "radio") {
-    return (
-      <View
-        style={[styles.marker, styles.markerRound, selected ? styles.markerOn : undefined]}
-        testID={testID}
-      >
-        {selected ? <View style={styles.markerDot} /> : null}
-      </View>
+  const mark =
+    kind === "radio" ? (
+      <View style={styles.markerDot} />
+    ) : (
+      <ControlSymbol name="check" size={14} color={theme.primaryForeground} />
     );
-  }
   return (
     <View
       style={[
         styles.marker,
-        styles.markerSquare,
+        kind === "radio" ? styles.markerRound : styles.markerSquare,
         selected ? styles.markerOn : undefined,
-        selected ? styles.markerFilled : undefined,
+        selected && kind === "checkbox" ? styles.markerFilled : undefined,
       ]}
-      testID={testID}
+      testID={selected ? "choice-marker-on" : "choice-marker-off"}
     >
-      {selected ? <ControlSymbol name="check" size={14} color={theme.primaryForeground} /> : null}
+      {selected ? mark : null}
     </View>
   );
 }
@@ -134,48 +129,6 @@ export function HighlightedLabel({
   );
 }
 
-function ChoiceRow({
-  option,
-  selected,
-  ruled,
-  marker,
-  highlight,
-  onPick,
-}: {
-  readonly option: ChoiceOption;
-  readonly selected: boolean;
-  readonly ruled: boolean;
-  readonly marker: ChoiceMarker;
-  readonly highlight: string;
-  readonly onPick: (option: ChoiceOption) => void;
-}): ReactNode {
-  const styles = useThemedStyles(choiceListStyles);
-  const theme = useNativeTheme();
-  const blocked = option.disabled === true;
-  return (
-    <Pressable
-      role="option"
-      aria-selected={selected}
-      accessibilityState={{ disabled: blocked, selected }}
-      disabled={blocked}
-      onPress={() => onPick(option)}
-      style={[styles.row, blocked ? styles.rowDim : undefined]}
-    >
-      {ruled ? <RowRule /> : null}
-      {marker === "check" ? null : <SelectionMarker kind={marker} selected={selected} />}
-      <View style={styles.texts}>
-        <HighlightedLabel label={option.label} query={highlight} />
-        {option.description === undefined ? null : (
-          <Text style={styles.description}>{option.description}</Text>
-        )}
-      </View>
-      {selected && marker === "check" ? (
-        <ControlSymbol name="check" size={FIELD_FONT_SIZE + 4} color={theme.primary} />
-      ) : null}
-    </Pressable>
-  );
-}
-
 export function ChoiceList({
   options,
   isSelected,
@@ -190,6 +143,7 @@ export function ChoiceList({
   readonly highlight?: string;
 }): ReactNode {
   const styles = useThemedStyles(choiceListStyles);
+  const theme = useNativeTheme();
   return (
     <View style={styles.section}>
       {groupOptions(options).map((section) => (
@@ -200,17 +154,35 @@ export function ChoiceList({
             </Text>
           )}
           <View style={styles.group}>
-            {section.options.map((option, index) => (
-              <ChoiceRow
-                key={option.value}
-                option={option}
-                selected={isSelected(option)}
-                ruled={index > 0}
-                marker={marker}
-                highlight={highlight}
-                onPick={onPick}
-              />
-            ))}
+            {section.options.map((option, index) => {
+              const selected = isSelected(option);
+              const blocked = option.disabled === true;
+              return (
+                <Pressable
+                  key={option.value}
+                  role="option"
+                  aria-selected={selected}
+                  accessibilityState={{ disabled: blocked, selected }}
+                  disabled={blocked}
+                  onPress={() => onPick(option)}
+                  style={[styles.row, blocked ? styles.rowDim : undefined]}
+                >
+                  {index > 0 ? <RowRule /> : null}
+                  {marker === "check" ? null : (
+                    <SelectionMarker kind={marker} selected={selected} />
+                  )}
+                  <View style={styles.texts}>
+                    <HighlightedLabel label={option.label} query={highlight} />
+                    {option.description === undefined ? null : (
+                      <Text style={styles.description}>{option.description}</Text>
+                    )}
+                  </View>
+                  {selected && marker === "check" ? (
+                    <ControlSymbol name="check" size={FIELD_FONT_SIZE + 4} color={theme.primary} />
+                  ) : null}
+                </Pressable>
+              );
+            })}
           </View>
         </View>
       ))}

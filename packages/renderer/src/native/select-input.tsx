@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useState } from "react";
+import { type ComponentProps, type ReactNode, useContext, useState } from "react";
 import { Platform } from "react-native";
 import { withEmptyOption } from "../headless/with-empty-option.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -23,44 +23,21 @@ const noop = (): void => {};
 
 type SelectProps = Extract<InputProps, { kind: "select" }>;
 
-type ChoicePickerSurfaceProps = {
-  readonly open: boolean;
-  readonly title: string;
-  readonly options: readonly ChoiceOption[];
-  readonly isSelected: (option: ChoiceOption) => boolean;
-  readonly onPick: (option: ChoiceOption) => void;
-  readonly onClose: () => void;
-};
-
-export function ChoicePickerSurface({
-  open,
-  title,
-  options,
-  isSelected,
-  onPick,
-  onClose,
-}: ChoicePickerSurfaceProps): ReactNode {
-  if (Platform.OS === "android" && options.length <= ANDROID_DIALOG_MAX_OPTIONS) {
-    return (
-      <AndroidChoiceDialog
-        visible={open}
-        title={title}
-        options={options}
-        isSelected={isSelected}
-        onPick={onPick}
-        onClose={onClose}
-      />
-    );
+export function ChoicePickerSurface(props: ComponentProps<typeof AndroidChoiceDialog>): ReactNode {
+  const { open, title, options, isSelected, onPick, onClose } = props;
+  const onAndroid = Platform.OS === "android";
+  if (onAndroid && options.length <= ANDROID_DIALOG_MAX_OPTIONS) {
+    return <AndroidChoiceDialog {...props} />;
   }
   const choices = (
     <ChoiceList
       options={options}
-      marker={Platform.OS === "android" ? "radio" : "check"}
+      marker={onAndroid ? "radio" : "check"}
       isSelected={isSelected}
       onPick={onPick}
     />
   );
-  if (Platform.OS === "android") {
+  if (onAndroid) {
     return (
       <AndroidPage visible={open} title={title} onClose={onClose}>
         {choices}
@@ -134,10 +111,6 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       }
     />
   );
-  const pick = (option: ChoiceOption): void => {
-    props.onChange(option.value);
-    setOpen(false);
-  };
   return (
     <>
       {Menu !== undefined && opensMenu && props.disabled !== true ? (
@@ -160,7 +133,10 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
         title={fieldLabel ?? ""}
         options={options}
         isSelected={(option) => option.value === props.value}
-        onPick={pick}
+        onPick={(option) => {
+          props.onChange(option.value);
+          setOpen(false);
+        }}
         onClose={() => setOpen(false)}
       />
     </>

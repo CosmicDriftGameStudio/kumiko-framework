@@ -51,7 +51,7 @@ import { useSystemControls } from "./system-controls.ts";
 import { useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 // The sidebar column shows what lies behind it (system glass or the drawn column tone), so its list paints no page background.
-const sidebarFill = { flex: 1 } as const;
+const fillWithoutBackground = { flex: 1 } as const;
 
 // The system search field and the plus belong to the navigation header, so the screen hands them over like a list does.
 // With `inList` the sidebar draws both itself and the header only keeps its large title.
@@ -93,10 +93,7 @@ function useMenuLists(
   nodes: readonly NavNode[],
   features: AppSchema["features"],
   hiddenQualifiedName: string | undefined,
-): {
-  readonly lists: readonly HomeListTarget[];
-  readonly targets: ReadonlyMap<string, HomeListTarget>;
-} {
+) {
   const t = useTranslation();
   const userRoles = useUserRoles();
   const lists = useMemo(
@@ -151,7 +148,7 @@ function HomeFrame({
 }): ReactNode {
   if (Platform.OS !== "android") return children;
   return (
-    <View style={homeFrameStyle}>
+    <View style={fillWithoutBackground}>
       {children}
       {createButton === undefined ? null : (
         <NativeFab label={createButton.label} targets={createFabTargetsOf(createButton)} />
@@ -159,8 +156,6 @@ function HomeFrame({
     </View>
   );
 }
-
-const homeFrameStyle = { flex: 1 } as const;
 
 const belowFabStyle = { paddingBottom: FAB_CLEARANCE } as const;
 
@@ -185,44 +180,6 @@ function useOpeners(
     [nav, onSelect, features],
   );
   return { openScreen, openTarget };
-}
-
-function useHomeSearch(args: {
-  readonly nodes: readonly NavNode[];
-  readonly lists: ReturnType<typeof useMenuLists>["lists"];
-  readonly createButton: ReturnType<typeof createMenuButtonOf>;
-  readonly homeDashboard: HomeDashboard | undefined;
-  readonly hiddenQualifiedName: string | undefined;
-  readonly sidebar: SidebarSelection | undefined;
-}) {
-  const { nodes, lists, createButton, homeDashboard, hiddenQualifiedName, sidebar } = args;
-  const t = useTranslation();
-  const inSidebar = sidebar !== undefined;
-  // Android draws the search as a pill above the cards, like the system settings.
-  const searchInList = sidebar?.searchInList === true || Platform.OS === "android";
-  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
-  const [listQuery, setListQuery] = useState("");
-  const query = searchInList ? listQuery : headerQuery;
-  const searching = query.trim() !== "";
-  const groups = useMemo(
-    () =>
-      inSidebar
-        ? sidebarGroupsOf(nodes, t, query, homeDashboard)
-        : homeGroupsOf(nodes, t, query, hiddenQualifiedName),
-    [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
-  );
-  const { pending, hits } = useCrossListSearch(lists, query);
-  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
-  return { searchInList, setListQuery, searching, groups, hits, nothingFound };
-}
-
-// In the sidebar the search sits on top (stacked), so no capsule floats over the list.
-function searchFloatsOverList(searchInList: boolean, inSidebar: boolean): boolean {
-  return !searchInList && !inSidebar;
-}
-
-function belowFabStyleOf(createButton: unknown): typeof belowFabStyle | undefined {
-  return Platform.OS === "android" && createButton !== undefined ? belowFabStyle : undefined;
 }
 
 export function HomeList({
@@ -251,14 +208,12 @@ export function HomeList({
   const onSelect = sidebar?.onSelect;
   const inSidebar = sidebar !== undefined;
   const { openScreen, openTarget } = useOpeners(nav, onSelect, features);
-  const cappedEntities = lists.flatMap((list) =>
-    list.entityName !== undefined && list.creates.some((create) => create.createCap !== undefined)
-      ? [list.entityName]
-      : [],
+  const cappedLists = lists.filter((list) =>
+    list.creates.some((create) => create.createCap !== undefined),
   );
   const capUsage = useCapUsage(
-    lists.some((list) => list.creates.some((create) => create.createCap !== undefined)),
-    cappedEntities,
+    cappedLists.length > 0,
+    cappedLists.flatMap((list) => list.entityName ?? []),
   );
   const capReachedLabel = t("kumiko.list.createCapReached");
   const userRoles = useUserRoles();
@@ -298,19 +253,29 @@ export function HomeList({
   const collapsingTitle = useCollapsingTitle(!inSidebar);
   const HomeNotice = useContext(HomeNoticeContext);
   const { searchPageOpen, openSearchPage, closeSearchPage } = useSearchPageState(inSidebar);
-  const { searchInList, setListQuery, searching, groups, hits, nothingFound } = useHomeSearch({
-    nodes,
-    lists,
-    createButton,
-    homeDashboard,
-    hiddenQualifiedName,
-    sidebar,
-  });
-  const searchInset = useSearchCapsuleContentInset(searchFloatsOverList(searchInList, inSidebar));
+  // Android draws the search as a pill above the cards, like the system settings.
+  const searchInList = sidebar?.searchInList === true || Platform.OS === "android";
+  const headerQuery = useStartPageHeader(createButton, inSidebar, searchInList);
+  const [listQuery, setListQuery] = useState("");
+  const query = searchInList ? listQuery : headerQuery;
+  const searching = query.trim() !== "";
+  const groups = useMemo(
+    () =>
+      inSidebar
+        ? sidebarGroupsOf(nodes, t, query, homeDashboard)
+        : homeGroupsOf(nodes, t, query, hiddenQualifiedName),
+    [nodes, t, query, hiddenQualifiedName, inSidebar, homeDashboard],
+  );
+  const { pending, hits } = useCrossListSearch(lists, query);
+  const nothingFound = searching && !pending && hits.length === 0 && groups.length === 0;
+  // In the sidebar the search sits on top (stacked), so no capsule floats over the list.
+  const searchInset = useSearchCapsuleContentInset(!searchInList && !inSidebar);
   const { scrollRef, viewport, revealRow } = useScrollReveal();
   const refresh = useScreenRefresh(true);
   // An app with its own look leads with its state; the account moves to the end like a settings entry.
   const accountLast = useNativeTheme().brandLook === true && !inSidebar;
+  const accountRow = <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />;
+  const hasFab = Platform.OS === "android" && createButton !== undefined;
   return (
     <GapCollectorProvider collector={useGapBoard().collectorFor(HOME_SCREEN_ID)}>
       <ScreenRefreshContext value={refresh.registry}>
@@ -329,8 +294,8 @@ export function HomeList({
                 }}
                 testID="nav-list"
                 refreshControl={refresh.pullToRefresh}
-                style={inSidebar ? sidebarFill : styles.fill}
-                contentContainerStyle={belowFabStyleOf(createButton)}
+                style={inSidebar ? fillWithoutBackground : styles.fill}
+                contentContainerStyle={hasFab ? belowFabStyle : undefined}
                 contentInsetAdjustmentBehavior="automatic"
                 contentInset={searchInset}
                 keyboardShouldPersistTaps="handled"
@@ -346,9 +311,7 @@ export function HomeList({
                       onOpen={openSearchPage}
                     />
                   ) : null}
-                  {(searching && inSidebar) || accountLast ? null : (
-                    <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
-                  )}
+                  {(searching && inSidebar) || accountLast ? null : accountRow}
                   <HomeSections
                     dashboard={searching || inSidebar ? undefined : homeDashboard}
                     groups={groups}
@@ -361,9 +324,7 @@ export function HomeList({
                   {nothingFound ? (
                     <SearchEmpty label={t("kumiko.native.home.searchEmpty")} />
                   ) : null}
-                  {accountLast && !searching ? (
-                    <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />
-                  ) : null}
+                  {accountLast && !searching ? accountRow : null}
                   <View style={home.bottom} />
                 </OfflineNoticeProvider>
               </ScrollView>

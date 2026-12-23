@@ -1,4 +1,3 @@
-import type { FieldIconKey } from "@cosmicdrift/kumiko-framework/ui-types";
 import {
   type ComponentRef,
   type ReactNode,
@@ -34,7 +33,12 @@ import {
   NativeTzInput,
 } from "./date-time-input.tsx";
 import { FIELD_FONT_SIZE, FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
-import { FieldBlurContext, FieldFocusRefContext, FieldLabelContext } from "./field-context.ts";
+import {
+  FieldBlurContext,
+  FieldFocusRefContext,
+  FieldLabelContext,
+  type FieldShape,
+} from "./field-context.ts";
 import { Frame } from "./field-frame.tsx";
 import { FieldRow, LockedFieldRow, useFieldChrome, useInputPlaceholder } from "./field-row.tsx";
 import { NativeFileKindInput } from "./file-input.tsx";
@@ -99,14 +103,11 @@ const inputStyles = createThemedStyles((colors) =>
   }),
 );
 
-type AutoComplete = NonNullable<TextInputProps["autoComplete"]>;
-type TextContentType = NonNullable<TextInputProps["textContentType"]>;
-type ContentHint = {
-  readonly autoComplete: AutoComplete;
-  readonly textContentType?: TextContentType;
-};
+type TextKindProps = Extract<InputProps, { kind: "text" }>;
 
-const CONTENT_HINTS: Readonly<Record<string, ContentHint>> = {
+const CONTENT_HINTS: Readonly<
+  Record<string, Pick<TextInputProps, "autoComplete" | "textContentType">>
+> = {
   email: { autoComplete: "email", textContentType: "emailAddress" },
   username: { autoComplete: "username", textContentType: "username" },
   "current-password": { autoComplete: "current-password", textContentType: "password" },
@@ -117,11 +118,6 @@ const CONTENT_HINTS: Readonly<Record<string, ContentHint>> = {
 };
 
 const IDENTITY_AUTO_COMPLETES: ReadonlySet<string | undefined> = new Set(["username", "email"]);
-
-function contentHintProps(autoComplete: string | undefined): Partial<TextInputProps> {
-  if (autoComplete === undefined) return {};
-  return CONTENT_HINTS[autoComplete] ?? {};
-}
 
 function FillButton({ fill }: { readonly fill: InputFillAction }): ReactNode {
   const styles = useThemedStyles(inputStyles);
@@ -142,59 +138,44 @@ function FillButton({ fill }: { readonly fill: InputFillAction }): ReactNode {
   );
 }
 
-type EndAction = Extract<InputProps, { kind: "text" }>["endAction"];
-
-function EndActionButton({ action }: { readonly action: NonNullable<EndAction> }): ReactNode {
-  const styles = useThemedStyles(inputStyles);
-  return (
-    <Pressable
-      role="button"
-      onPress={action.onClick}
-      accessibilityLabel={action.ariaLabel}
-      accessibilityState={{ selected: action.pressed }}
-      style={styles.action}
-    >
-      {action.icon ?? <Text style={styles.actionLabel}>{action.label}</Text>}
-    </Pressable>
-  );
-}
-
-type TextFieldProps = {
-  readonly id: string;
-  readonly value: string;
-  readonly onChange: (next: string) => void;
-  readonly disabled?: boolean | undefined;
-  readonly readOnly?: boolean | undefined;
-  readonly hasError?: boolean | undefined;
-  readonly required?: boolean | undefined;
-  readonly placeholder?: string | undefined;
-  readonly testId?: string | undefined;
-  readonly autoFocus?: boolean | undefined;
-  readonly autoComplete?: string | undefined;
-  readonly prefix?: string | undefined;
-  readonly suffix?: string | undefined;
-  readonly fill?: InputFillAction | undefined;
-  readonly endAction?: EndAction;
+type TextFieldProps = Omit<
+  TextKindProps,
+  "kind" | "name" | "format" | "dataAttributes" | "onKeyDown"
+> & {
   readonly multiline?: boolean;
   readonly rows?: number | undefined;
   readonly secure?: boolean;
   readonly keyboardType?: TextInputProps["keyboardType"];
   readonly autoCapitalize?: TextInputProps["autoCapitalize"];
   readonly submitOnReturn?: boolean;
-  readonly icon?: FieldIconKey | undefined;
 };
 
-function useShapedInput(explicitPlaceholder: string | undefined): {
-  readonly placeholder: string | undefined;
-  readonly shapeStyle: object | undefined;
-} {
+/** What every typed input has in common, and the style its row, outline or area needs. */
+function useShapedInput(
+  props: Pick<TextFieldProps, "id" | "testId" | "disabled"> & {
+    readonly placeholder?: string | undefined;
+  },
+) {
   const styles = useThemedStyles(inputStyles);
+  const colors = useNativeTheme();
   const chrome = useFieldChrome();
-  const placeholder = useInputPlaceholder(explicitPlaceholder);
-  if (chrome?.outlined === true) return { placeholder, shapeStyle: styles.fieldOutlined };
-  if (chrome?.shape === "line") return { placeholder, shapeStyle: styles.fieldLine };
-  if (chrome?.shape === "area") return { placeholder, shapeStyle: styles.fieldArea };
-  return { placeholder, shapeStyle: undefined };
+  const shapeStyles: Partial<Record<FieldShape, object>> = {
+    line: styles.fieldLine,
+    area: styles.fieldArea,
+  };
+  const inputProps = {
+    nativeID: props.id,
+    testID: props.testId,
+    "aria-disabled": props.disabled,
+    accessibilityLabel: useContext(FieldLabelContext),
+    placeholder: useInputPlaceholder(props.placeholder),
+    placeholderTextColor: colors.mutedForeground,
+    selectionColor: colors.primary,
+    keyboardAppearance: colors.dark ? "dark" : "light",
+  } satisfies TextInputProps;
+  const outlined = chrome?.outlined === true;
+  const shapeStyle = outlined ? styles.fieldOutlined : chrome && shapeStyles[chrome.shape];
+  return { inputProps, outlined, shapeStyle };
 }
 
 function NativeTextField(props: TextFieldProps): ReactNode {
@@ -208,12 +189,10 @@ function NativeTextField(props: TextFieldProps): ReactNode {
 
 function EditableTextField(props: TextFieldProps): ReactNode {
   const styles = useThemedStyles(inputStyles);
-  const { placeholder, shapeStyle } = useShapedInput(props.placeholder);
-  const colors = useNativeTheme();
-  const fieldLabel = useContext(FieldLabelContext);
+  const { inputProps, outlined, shapeStyle } = useShapedInput(props);
   const submitForm = useContext(FormSubmitContext);
   const onFieldBlur = useContext(FieldBlurContext);
-  const editable = props.disabled !== true && props.readOnly !== true;
+  const { endAction } = props;
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const controlFocus = useContext(FieldFocusRefContext);
   useEffect(() => {
@@ -223,7 +202,6 @@ function EditableTextField(props: TextFieldProps): ReactNode {
       controlFocus.current = null;
     };
   }, [controlFocus]);
-  const outlined = useFieldChrome()?.outlined === true;
   const multiline = props.multiline === true;
   const textHeight = (props.rows ?? DEFAULT_TEXTAREA_ROWS) * TEXTAREA_LINE_HEIGHT;
   const minHeight = multiline
@@ -241,28 +219,33 @@ function EditableTextField(props: TextFieldProps): ReactNode {
         prefix={props.prefix}
         suffix={props.suffix}
         trailing={
-          props.endAction === undefined ? undefined : <EndActionButton action={props.endAction} />
+          endAction === undefined ? undefined : (
+            <Pressable
+              role="button"
+              onPress={endAction.onClick}
+              accessibilityLabel={endAction.ariaLabel}
+              accessibilityState={{ selected: endAction.pressed }}
+              style={styles.action}
+            >
+              {endAction.icon ?? <Text style={styles.actionLabel}>{endAction.label}</Text>}
+            </Pressable>
+          )
         }
         onLabelPress={() => input.current?.focus()}
       >
         <OutlineAwareTextInput
+          {...inputProps}
           ref={input}
-          nativeID={props.id}
-          testID={props.testId}
           value={props.value}
           onChangeText={props.onChange}
           onBlur={onFieldBlur}
-          editable={editable}
-          aria-disabled={props.disabled}
-          accessibilityLabel={fieldLabel}
+          editable={props.disabled !== true && props.readOnly !== true}
           onSubmitEditing={
             props.submitOnReturn === true && submitForm !== undefined
               ? () => submitForm()
               : undefined
           }
           autoFocus={props.autoFocus}
-          placeholder={placeholder}
-          placeholderTextColor={colors.mutedForeground}
           secureTextEntry={props.secure}
           keyboardType={props.keyboardType}
           autoCapitalize={props.autoCapitalize}
@@ -274,9 +257,7 @@ function EditableTextField(props: TextFieldProps): ReactNode {
               : undefined
           }
           multiline={multiline}
-          selectionColor={colors.primary}
-          keyboardAppearance={colors.dark ? "dark" : "light"}
-          {...contentHintProps(props.autoComplete)}
+          {...(props.autoComplete !== undefined && CONTENT_HINTS[props.autoComplete])}
           style={[styles.field, multiline ? styles.fieldTop : undefined, shapeStyle, { minHeight }]}
         />
       </Frame>
@@ -290,17 +271,7 @@ type NumberFieldProps = Extract<InputProps, { kind: "number" }>;
 // The minus sign is only on the punctuation keyboard on iOS.
 const NUMBER_KEYBOARD = Platform.OS === "ios" ? "numbers-and-punctuation" : "numeric";
 
-type NumberDraft = {
-  readonly shownText: string;
-  /** What is typed is no number: nothing is submitted from the keyboard until it is. */
-  readonly unreadable: boolean;
-  readonly showsError: boolean;
-  readonly onChangeText: (raw: string) => void;
-  readonly onFocus: () => void;
-  readonly onBlur: () => void;
-};
-
-function useNumberDraft(props: NumberFieldProps): NumberDraft {
+function useNumberDraft(props: NumberFieldProps) {
   const { locale, grouping = true, integer = false, value, onChange } = props;
   const resolvedLocale = resolveSafeLocale(locale);
   const onFieldBlur = useContext(FieldBlurContext);
@@ -323,9 +294,10 @@ function useNumberDraft(props: NumberFieldProps): NumberDraft {
 
   return {
     shownText: focused ? (liveDraft ?? format(false)) : restingText,
+    /** What is typed is no number: nothing is submitted from the keyboard until it is. */
     unreadable: unreadableDraft !== undefined,
     showsError: unreadableDraft !== undefined && !focused,
-    onChangeText: (raw) => {
+    onChangeText: (raw: string) => {
       setDraft(raw);
       onChange(isBlankDraft(raw) ? undefined : parseNumberDraft(raw, rules));
     },
@@ -354,9 +326,7 @@ function UnreadableDraftNote(): ReactNode {
 function NativeNumberField(props: NumberFieldProps): ReactNode {
   const draft = useNumberDraft(props);
   const styles = useThemedStyles(inputStyles);
-  const { placeholder, shapeStyle } = useShapedInput(props.placeholder);
-  const colors = useNativeTheme();
-  const fieldLabel = useContext(FieldLabelContext);
+  const { inputProps, shapeStyle } = useShapedInput(props);
   const submitForm = useContext(FormSubmitContext);
   const submitsOnReturn = submitForm !== undefined && !draft.unreadable;
   const trailingText = [props.unit, props.suffix].filter((part) => part !== undefined).join(" ");
@@ -371,23 +341,16 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
         suffix={trailingText === "" ? undefined : trailingText}
       >
         <OutlineAwareTextInput
-          nativeID={props.id}
-          testID={props.testId}
+          {...inputProps}
           value={draft.shownText}
           onChangeText={draft.onChangeText}
           onFocus={draft.onFocus}
           onBlur={draft.onBlur}
           onSubmitEditing={submitsOnReturn ? () => submitForm() : undefined}
           editable={props.disabled !== true}
-          aria-disabled={props.disabled}
-          accessibilityLabel={fieldLabel}
-          placeholder={placeholder}
-          placeholderTextColor={colors.mutedForeground}
           keyboardType={NUMBER_KEYBOARD}
           selectTextOnFocus
           autoComplete="off"
-          selectionColor={colors.primary}
-          keyboardAppearance={colors.dark ? "dark" : "light"}
           style={[styles.field, shapeStyle, { fontVariant: ["tabular-nums"] }]}
         />
       </Frame>
@@ -397,9 +360,7 @@ function NativeNumberField(props: NumberFieldProps): ReactNode {
   );
 }
 
-type CodeFieldProps = Extract<InputProps, { kind: "code" }>;
-
-function NativeCodeField(props: CodeFieldProps): ReactNode {
+function NativeCodeField(props: Extract<InputProps, { kind: "code" }>): ReactNode {
   const { length, value, onChange, onComplete } = props;
   const handleChange = (raw: string): void => {
     const digits = raw.replace(/\D/g, "").slice(0, length);
@@ -408,14 +369,8 @@ function NativeCodeField(props: CodeFieldProps): ReactNode {
   };
   return (
     <NativeTextField
-      id={props.id}
-      value={value}
+      {...props}
       onChange={handleChange}
-      disabled={props.disabled}
-      hasError={props.hasError}
-      required={props.required}
-      testId={props.testId}
-      autoFocus={props.autoFocus}
       autoComplete={props.autoComplete ?? "one-time-code"}
       keyboardType="number-pad"
     />
@@ -430,6 +385,7 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   const inOptionGroup = useContext(ToggleInsideListContext);
   const { Switch: SystemSwitch } = useSystemControls();
   const asCheckbox = Platform.OS === "android" && inOptionGroup;
+  const toggle = (): void => props.onChange(!props.value);
   const control = asCheckbox ? (
     <Pressable
       nativeID={props.id}
@@ -438,7 +394,7 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
       accessibilityLabel={fieldLabel}
       accessibilityState={{ checked: props.value, disabled: props.disabled === true }}
       disabled={props.disabled}
-      onPress={() => props.onChange(!props.value)}
+      onPress={toggle}
     >
       <SelectionMarker kind="checkbox" selected={props.value} />
     </Pressable>
@@ -464,10 +420,7 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   if (chrome?.shape === "switch") {
     const togglesFromLabel = Platform.OS === "android" && props.disabled !== true;
     return (
-      <FieldRow
-        chrome={chrome}
-        onLabelPress={togglesFromLabel ? () => props.onChange(!props.value) : undefined}
-      >
+      <FieldRow chrome={chrome} onLabelPress={togglesFromLabel ? toggle : undefined}>
         {control}
       </FieldRow>
     );
@@ -475,56 +428,19 @@ function NativeSwitchField(props: Extract<InputProps, { kind: "boolean" }>): Rea
   return <View style={styles.switchBox}>{control}</View>;
 }
 
-type TextKindProps = Extract<InputProps, { kind: "text" }>;
-
 function TextKindInput(props: TextKindProps): ReactNode {
   const isUrl = props.format === "url";
+  const isIdentity = IDENTITY_AUTO_COMPLETES.has(props.autoComplete);
   return (
     <>
       {props.onKeyDown === undefined ? null : <ReportGap name="Input text onKeyDown" />}
       <NativeTextField
-        id={props.id}
-        value={props.value}
-        onChange={props.onChange}
-        disabled={props.disabled}
-        readOnly={props.readOnly}
-        hasError={props.hasError}
-        required={props.required}
-        placeholder={props.placeholder}
-        testId={props.testId}
-        autoFocus={props.autoFocus}
-        autoComplete={props.autoComplete}
-        icon={props.icon}
-        autoCapitalize={
-          isUrl || IDENTITY_AUTO_COMPLETES.has(props.autoComplete) ? "none" : undefined
-        }
-        {...(isUrl && { keyboardType: "url" as const })}
+        {...props}
+        autoCapitalize={isUrl || isIdentity ? "none" : undefined}
+        keyboardType={isUrl ? "url" : undefined}
         submitOnReturn
-        prefix={props.prefix}
-        suffix={props.suffix}
-        fill={props.fill}
-        endAction={props.endAction}
       />
     </>
-  );
-}
-
-function EmailKindInput(props: Extract<InputProps, { kind: "email" }>): ReactNode {
-  return (
-    <NativeTextField
-      id={props.id}
-      value={props.value}
-      onChange={props.onChange}
-      disabled={props.disabled}
-      hasError={props.hasError}
-      required={props.required}
-      placeholder={props.placeholder}
-      testId={props.testId}
-      autoComplete={props.autoComplete ?? "email"}
-      keyboardType="email-address"
-      autoCapitalize="none"
-      submitOnReturn
-    />
   );
 }
 
@@ -535,17 +451,8 @@ function PasswordKindInput(props: Extract<InputProps, { kind: "password" }>): Re
         <ReportGap name="Input password trailingAction" />
       )}
       <NativeTextField
-        id={props.id}
-        value={props.value}
-        onChange={props.onChange}
-        disabled={props.disabled}
-        hasError={props.hasError}
-        required={props.required}
-        placeholder={props.placeholder}
-        testId={props.testId}
+        {...props}
         autoComplete={props.autoComplete ?? "current-password"}
-        autoFocus={props.autoFocus}
-        icon={props.icon}
         secure
         autoCapitalize="none"
         submitOnReturn
@@ -561,30 +468,35 @@ function TextareaKindInput(props: Extract<InputProps, { kind: "textarea" }>): Re
       {props.onSubmitShortcut === undefined ? null : (
         <ReportGap name="Input textarea onSubmitShortcut" />
       )}
-      <NativeTextField
-        id={props.id}
-        value={props.value}
-        onChange={props.onChange}
-        disabled={props.disabled}
-        readOnly={props.readOnly}
-        hasError={props.hasError}
-        required={props.required}
-        placeholder={props.placeholder}
-        multiline
-        rows={props.rows}
-      />
+      <NativeTextField {...props} multiline />
     </>
   );
 }
 
-function NumberKindInput(props: NumberFieldProps): ReactNode {
-  return <NativeNumberField {...props} />;
-}
-
-type TypedKind = "text" | "email" | "password" | "textarea" | "number" | "code" | "boolean";
-
-function ValueKindInput(props: Exclude<InputProps, { kind: TypedKind }>): ReactNode {
+export function NativeInput(props: InputProps): ReactNode {
   switch (props.kind) {
+    case "text":
+      return <TextKindInput {...props} />;
+    case "email":
+      return (
+        <NativeTextField
+          {...props}
+          autoComplete={props.autoComplete ?? "email"}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          submitOnReturn
+        />
+      );
+    case "password":
+      return <PasswordKindInput {...props} />;
+    case "textarea":
+      return <TextareaKindInput {...props} />;
+    case "number":
+      return <NativeNumberField {...props} />;
+    case "code":
+      return <NativeCodeField {...props} />;
+    case "boolean":
+      return <NativeSwitchField {...props} />;
     case "select":
       return <NativeSelectInput {...props} />;
     case "combobox":
@@ -605,26 +517,5 @@ function ValueKindInput(props: Exclude<InputProps, { kind: TypedKind }>): ReactN
       return <NativeRangeInput {...props} />;
     default:
       return <NativeFileKindInput {...props} />;
-  }
-}
-
-export function NativeInput(props: InputProps): ReactNode {
-  switch (props.kind) {
-    case "text":
-      return <TextKindInput {...props} />;
-    case "email":
-      return <EmailKindInput {...props} />;
-    case "password":
-      return <PasswordKindInput {...props} />;
-    case "textarea":
-      return <TextareaKindInput {...props} />;
-    case "number":
-      return <NumberKindInput {...props} />;
-    case "code":
-      return <NativeCodeField {...props} />;
-    case "boolean":
-      return <NativeSwitchField {...props} />;
-    default:
-      return <ValueKindInput {...props} />;
   }
 }
