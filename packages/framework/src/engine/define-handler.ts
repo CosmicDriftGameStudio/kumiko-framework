@@ -17,13 +17,14 @@ import type { CrossTenantReads } from "@cosmicdrift/kumiko-types/tenant-db-types
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type * as z from "zod";
 import type { ZodType } from "zod";
-import { isAgentToolCallScope, isTokenBoundScope } from "../api/request-context-scopes.ts";
+import { isAgentToolCallScope } from "../api/request-context-scopes.ts";
 import { hasSystemDb } from "../db/tenant-db.ts";
 import { AccessDeniedError, FrameworkReasons, InternalError } from "../errors/index.ts";
 import { isMemberResolutionPrincipal } from "../pipeline/dispatch-context-helpers.ts";
 import type { ContainsSecret } from "../secrets/types.ts";
 import { bootRuleError } from "./boot-validator/boot-rule.ts";
 import { DEFINITION_HANDLER_RULES } from "./boot-validator/definition-handlers-rules.ts";
+import { isTokenSession } from "./cross-tenant.ts";
 import { httpEntryFlags } from "./handler-definition-slots.ts";
 import { runPipeline } from "./run-pipeline.ts";
 import type {
@@ -148,7 +149,7 @@ function crossTenantReadsContext<
       message: `Handler "${handlerName}" declares the crossTenantReads grant, which an agent tool call never receives.`,
     });
   }
-  if (isTokenBoundScope()) {
+  if (isTokenSession(ctx.user)) {
     throw new AccessDeniedError({
       message: `Handler "${handlerName}" declares the crossTenantReads grant, which a token session never receives.`,
       details: { reason: FrameworkReasons.tokenSessionTenantBound },
