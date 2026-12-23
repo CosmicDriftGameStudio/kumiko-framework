@@ -12,7 +12,7 @@ import {
   kumikoDefaultTranslations,
   LocaleProvider,
 } from "../../../index.ts";
-import { setViewportWidth } from "../../__tests__/test-utils.tsx";
+import { atViewportWidth, setViewportWidth } from "../../__tests__/test-utils.tsx";
 import { computeScrollAffordance, EmbeddedListInput } from "../embedded-list-input.tsx";
 
 function renderWithLocale(props: Partial<EmbeddedListInputProps>, locale?: string) {
@@ -107,15 +107,7 @@ function control(cellId: string, selector = "input"): HTMLElement {
 const pressKey = (element: HTMLElement, key: "Tab" | "Enter") =>
   fireEvent.keyDown(element, { key, code: key });
 
-function onMobile(run: () => void): void {
-  const originalWidth = window.innerWidth;
-  setViewportWidth(500);
-  try {
-    run();
-  } finally {
-    setViewportWidth(originalWidth);
-  }
-}
+const onMobile = (run: () => void) => atViewportWidth(500, run);
 
 describe("EmbeddedListInput — header + rows", () => {
   test("renders one header cell per column and one row per data row, with values", () => {

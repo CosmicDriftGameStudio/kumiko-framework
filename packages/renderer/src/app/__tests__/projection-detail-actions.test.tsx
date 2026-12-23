@@ -370,14 +370,13 @@ describe("projectionDetail default edit action", () => {
 
   const threeActions = [edit, duplicate, auditLog];
 
-  // Columns: declared screen, further screens, the one text button, hidden until opened, menu items.
-  test.each<[string, Screen, Screen[], TextAction, Action[], TextAction[]]>([
+  // Columns: declared screen, further screens, the one text button, menu items (hidden until opened).
+  test.each<[string, Screen, Screen[], TextAction, TextAction[]]>([
     [
       "three header actions → edit stays a text button, the rest collapse",
       detailScreen({ actions: threeActions }),
       [editScreen()],
       edit,
-      [duplicate, auditLog],
       [duplicate, auditLog],
     ],
     [
@@ -386,14 +385,12 @@ describe("projectionDetail default edit action", () => {
       [editScreen()],
       duplicate,
       [edit],
-      [edit],
     ],
     [
       "four header actions incl. edit → the other three only reachable via the menu",
       detailScreen({ actions: [...threeActions, archive] }),
       [editScreen()],
       edit,
-      [duplicate, auditLog, archive],
       [duplicate, auditLog, archive],
     ],
     [
@@ -402,13 +399,12 @@ describe("projectionDetail default edit action", () => {
       [],
       approve,
       [duplicate, auditLog],
-      [duplicate, auditLog],
     ],
-  ])("%s (fw bedienkonzept A7)", async (_name, detail, others, shown, hidden, inMenu) => {
+  ])("%s (fw bedienkonzept A7)", async (_name, detail, others, shown, inMenu) => {
     const view = await mountDetail([detail, ...others]);
 
     expect(view.getByTestId(buttonId(shown)).textContent).toBe(shown.label);
-    for (const action of hidden) expect(view.queryByTestId(buttonId(action))).toBeNull();
+    for (const action of inMenu) expect(view.queryByTestId(buttonId(action))).toBeNull();
 
     fireEvent.click(view.getByTestId(OVERFLOW));
     for (const action of inMenu) {

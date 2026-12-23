@@ -662,6 +662,7 @@ describe("RenderEdit wizard mode", () => {
   // Unmounting a passed step would drop its useExtensionFormSubmit registration, and Finish
   // would silently lose that step's write; steps have to stay mounted, only hidden.
   test("an extension section on an earlier step still submits on Finish", async () => {
+    extensionSubmit.mockClear();
     const screenDef = wizard("order-wizard-extension", [
       {
         kind: "extension",
@@ -693,6 +694,7 @@ describe("RenderEdit wizard mode", () => {
 
     await clickAndSettle("render-edit-submit");
 
+    expect(extensionSubmit).toHaveBeenCalledTimes(1);
     expect(extensionSubmit).toHaveBeenCalledWith({ entityId: "order-1", saveNow: false });
   });
 });

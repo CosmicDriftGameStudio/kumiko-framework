@@ -3,25 +3,27 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ComponentProps, type ReactElement, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import * as z from "zod";
 import { buildFormSchema } from "../../app/form-schema.ts";
 import type { SubmitResult } from "../../headless/index.ts";
 import {
-  DispatcherProvider,
   type ExtensionSectionProps,
-  ExtensionSectionsProvider,
   type ExtensionSubmitContext,
-  RenderEdit,
   type RenderEditChangeState,
   useExtensionFormSubmit,
 } from "../../index.ts";
-import { ScreenWidthProvider } from "../primitives/index.tsx";
 import {
   Button,
-  makeDispatcher,
+  type EditViewOptions,
+  editScreen,
+  editView,
+  fieldInput,
+  flush,
   makeScreen,
-  orderEntity,
+  okWrite,
+  submitButton,
+  submitForm,
   type TestValues,
 } from "./_render-edit-helpers.tsx";
 import {
@@ -35,49 +37,13 @@ import {
 } from "./test-utils.tsx";
 
 type Layout = EntityEditScreenDefinition["layout"];
-type ScreenWidth = ComponentProps<typeof ScreenWidthProvider>["width"];
-type MountOptions = {
-  write?: MockWriteHandler;
-  extensions?: ComponentProps<typeof ExtensionSectionsProvider>["value"];
-  width?: ScreenWidth;
-};
-
+type ScreenWidth = EditViewOptions["width"];
 const blank = { title: "", count: 0, isUrgent: false };
-
-function editView(
-  props: Partial<ComponentProps<typeof RenderEdit<TestValues>>> = {},
-  { write, extensions = {}, width }: MountOptions = {},
-): ReactElement {
-  return (
-    <ScreenWidthProvider width={width}>
-      <DispatcherProvider dispatcher={makeDispatcher(write)}>
-        <ExtensionSectionsProvider value={extensions}>
-          <RenderEdit<TestValues>
-            screen={makeScreen()}
-            entity={orderEntity}
-            featureName="orders"
-            initial={blank}
-            writeCommand="order:create"
-            {...props}
-          />
-        </ExtensionSectionsProvider>
-      </DispatcherProvider>
-    </ScreenWidthProvider>
-  );
-}
 
 const mount = (...args: Parameters<typeof editView>) => render(editView(...args));
 
-const editScreen = (
-  layout: Layout,
-  rest: Partial<EntityEditScreenDefinition> = {},
-): EntityEditScreenDefinition => ({
-  id: "orders:screen:order-edit",
-  type: "entityEdit",
-  entity: "order",
-  layout,
-  ...rest,
-});
+const orderEdit = (layout: Layout, rest: Partial<EntityEditScreenDefinition> = {}) =>
+  editScreen("order-edit", layout, rest);
 
 const entityWith = (fields: Record<string, unknown>) => ({ fields }) as unknown as EntityDefinition;
 
@@ -89,7 +55,7 @@ const emailProps = {
 // A tabs layout with its one section, the way the only real caller renders it.
 const tabbed = (section: Layout["sections"][number], rest = {}) => ({
   ...emailProps,
-  screen: editScreen({ mode: "tabs", sections: [section] }, rest),
+  screen: orderEdit({ mode: "tabs", sections: [section] }, rest),
   hideSectionTitles: true,
 });
 
@@ -98,9 +64,6 @@ const extensionSection = (title: string, component: string) => ({
   title,
   component: { react: { __component: component } },
 });
-
-const okWrite = (id = "1") =>
-  mock<MockWriteHandler>(async () => ({ isSuccess: true, data: { id } }));
 
 // The first write is rejected, every later one succeeds.
 function failingOnce(code: string, httpStatus: number, i18nKey: string, message: string) {
@@ -124,9 +87,6 @@ const payloadsOf = (write: MockWriteHandler) =>
     (call) => call[1],
   );
 
-const fieldInput = (field: string) =>
-  screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
-
 const typeInto = (field: string, value: string) =>
   fireEvent.change(fieldInput(field), { target: { value } });
 
@@ -135,17 +95,7 @@ const toggleUrgent = () =>
     screen.getByTestId("field-isUrgent").querySelector('[role="switch"]') as HTMLElement,
   );
 
-// `act` flushes the state updates React makes after the submit promise resolves.
-async function flush(interaction: () => void): Promise<void> {
-  await act(async () => {
-    interaction();
-    await Promise.resolve();
-  });
-}
-
-const submitForm = () => flush(() => fireEvent.submit(screen.getByTestId("render-edit-form")));
 const clickAndFlush = (testId: string) => flush(() => fireEvent.click(screen.getByTestId(testId)));
-const saveButton = () => screen.getByTestId("render-edit-submit") as HTMLButtonElement;
 const formShell = () => screen.getByTestId("render-edit-form").firstElementChild;
 
 const MyCustomFieldsForm = ({ entityName, entityId }: ExtensionSectionProps) => (
@@ -168,10 +118,10 @@ describe("RenderEdit", () => {
   // submitStyle "danger" of an actionForm marks a destructive handler (terminate, revoke).
   test("submitVariant='danger' renders the destructive submit button; default stays primary", () => {
     const { rerender } = mount({ submitVariant: "danger" });
-    expect(saveButton().getAttribute("data-variant")).toBe("destructive");
+    expect(submitButton().getAttribute("data-variant")).toBe("destructive");
 
     rerender(editView());
-    expect(saveButton().getAttribute("data-variant")).toBe("default");
+    expect(submitButton().getAttribute("data-variant")).toBe("default");
   });
 
   // A hidden field must not leave an empty grid cell behind.
@@ -191,7 +141,7 @@ describe("RenderEdit", () => {
 
   test("section.description renders as the section subtitle; field.icon renders a prefix icon", () => {
     mount({
-      screen: editScreen({
+      screen: orderEdit({
         sections: [
           {
             title: "Contact",
@@ -266,7 +216,7 @@ describe("RenderEdit", () => {
       utc: "2026-04-03T09:00:00Z",
     };
     mount({
-      screen: editScreen({ sections: [{ title: "When", columns: 1, fields: ["pickup"] }] }),
+      screen: orderEdit({ sections: [{ title: "When", columns: 1, fields: ["pickup"] }] }),
       entity: entityWith({ pickup: { type: "locatedTimestamp", required: true } }),
       initial: { pickup } as never,
     });
@@ -303,7 +253,7 @@ describe("RenderEdit", () => {
     ];
     mount(
       {
-        screen: editScreen({ sections: [{ groups: [{ title: "Details", fields }] }] }),
+        screen: orderEdit({ sections: [{ groups: [{ title: "Details", fields }] }] }),
         initial: { title: "Order", count: 0, isUrgent: false },
         schema: z.object({ title: z.string(), notes: z.string().min(1) }),
       },
@@ -334,7 +284,7 @@ describe("RenderEdit", () => {
     const write = okWrite();
     mount(
       {
-        screen: editScreen({
+        screen: orderEdit({
           sections: [{ fields: ["title", { field: "notes", submit: false }] }],
         }),
         initial: { title: "", notes: "display only" },
@@ -353,7 +303,7 @@ describe("RenderEdit", () => {
   });
 
   describe("writeExcludedFields", () => {
-    const excludedScreen = editScreen(
+    const excludedScreen = orderEdit(
       { sections: [{ fields: ["title", "notes"] }] },
       { writeExcludedFields: { create: ["notes"], update: ["notes"] } },
     );
@@ -396,7 +346,7 @@ describe("RenderEdit", () => {
         title: { type: "text", required: true },
         slug: { type: "text", required: true },
       });
-      const requiredScreen = editScreen(
+      const requiredScreen = orderEdit(
         { sections: [{ fields: ["title", "slug"] }] },
         { writeExcludedFields: { create: ["slug"] } },
       );
@@ -413,7 +363,7 @@ describe("RenderEdit", () => {
       );
       expect(screen.queryByTestId("field-slug")).toBeNull();
       typeInto("title", "Hello");
-      expect(saveButton().disabled).toBe(false);
+      expect(submitButton().disabled).toBe(false);
       await clickAndFlush("render-edit-submit");
       expect(write).toHaveBeenCalledTimes(1);
       const payload = payloadsOf(write)[0];
@@ -422,7 +372,7 @@ describe("RenderEdit", () => {
     });
   });
 
-  const titleOnly = editScreen({ sections: [{ fields: ["title"] }] });
+  const titleOnly = orderEdit({ sections: [{ fields: ["title"] }] });
   const footerActions = [{ id: "mark-urgent", label: "Mark urgent", patch: { isUrgent: true } }];
   const mountFooter = (props: Parameters<typeof mount>[0], write: MockWriteHandler) =>
     mount({ screen: titleOnly, footerActions, ...props }, { write });
@@ -595,7 +545,7 @@ describe("RenderEdit", () => {
   ])("%s", (_name, initial, idProps, expected) => {
     mount(
       {
-        screen: editScreen({
+        screen: orderEdit({
           sections: [basics, extensionSection("Custom Fields", "MyCustomFieldsForm")],
         }),
         initial,
@@ -611,7 +561,7 @@ describe("RenderEdit", () => {
 
   test("extension section without registered component shows the placeholder banner", () => {
     mount({
-      screen: editScreen({
+      screen: orderEdit({
         sections: [basics, extensionSection("Custom Fields", "UnregisteredComp")],
       }),
     });
@@ -653,7 +603,7 @@ describe("RenderEdit", () => {
     const write = okWrite();
     mount(
       {
-        screen: editScreen({
+        screen: orderEdit({
           sections: [
             { ...basics, fields: [...basics.fields, "notes"] },
             extensionSection("VIN Decode", "VinDecodeSection"),
@@ -749,7 +699,7 @@ describe("RenderEdit — composed extension save", () => {
     };
     mount(
       {
-        screen: editScreen({
+        screen: orderEdit({
           sections: [
             { title: "Basics", columns: 2, fields: [{ field: "title", span: 2 }] },
             { ...extensionSection("Custom Fields", "ComposedCF"), contributesToFormSubmit: true },
@@ -761,12 +711,12 @@ describe("RenderEdit — composed extension save", () => {
     );
 
     // The main form is unchanged and the section is not dirty, so Save is disabled.
-    expect(saveButton().disabled).toBe(true);
+    expect(submitButton().disabled).toBe(true);
 
     act(() => {
       fireEvent.click(screen.getByTestId("composed-touch"));
     });
-    expect(saveButton().disabled).toBe(false);
+    expect(submitButton().disabled).toBe(false);
 
     // The section handler receives entityId; the unchanged main form writes nothing.
     await clickAndFlush("render-edit-submit");
@@ -787,7 +737,7 @@ describe("RenderEdit — a self-saving extension without a host Save", () => {
   test("in view mode the section keeps its own save, since the host shows none", () => {
     mount(
       {
-        screen: editScreen({
+        screen: orderEdit({
           sections: [
             { title: "Basics", fields: ["title"] },
             extensionSection("Notes", "SelfSavingSection"),

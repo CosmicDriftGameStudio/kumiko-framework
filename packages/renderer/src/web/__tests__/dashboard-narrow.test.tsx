@@ -17,12 +17,18 @@ import {
 } from "../../index.ts";
 import { WebDashboardBody } from "../app/dashboard-body.tsx";
 import { useBrowserNavApi } from "../app/nav.tsx";
-import * as testUtils from "./test-utils.tsx";
+import {
+  cleanup,
+  createMockDispatcher,
+  fireEvent,
+  render,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+  waitFor,
+} from "./test-utils.tsx";
 
-const { cleanup, createMockDispatcher, fireEvent, render, screen, setViewportWidth, waitFor } =
-  testUtils;
-
-testUtils.restoreViewportWidthAfterEach();
+restoreViewportWidthAfterEach();
 
 type Panel = DashboardScreenDefinition["panels"][number];
 type Answers = Readonly<Record<string, unknown>>;

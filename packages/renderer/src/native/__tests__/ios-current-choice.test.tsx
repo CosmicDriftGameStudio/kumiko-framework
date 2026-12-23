@@ -1,23 +1,17 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { MultiSelectCount } from "../../components/multi-select-count.tsx";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { Platform } = await import("react-native");
+const { onPlatform } = await import("./native-test-utils.tsx");
 const { NativeField } = await import("../field.tsx");
 const { Row } = await import("../home-parts.tsx");
 const { NativeMetric } = await import("../metric.tsx");
 const { NativeMetricBand } = await import("../metric-band.tsx");
 const { SystemControlsContext } = await import("../system-controls.ts");
 
-const originalOs = Platform.OS;
-beforeEach(() => {
-  Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
-});
-afterEach(() => {
-  cleanup();
-  Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
-});
+afterEach(cleanup);
+onPlatform("ios");
 
 const SymbolName = ({ name }: { readonly name: string }) => <span data-testid={`symbol-${name}`} />;
 

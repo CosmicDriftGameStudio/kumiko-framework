@@ -11,19 +11,9 @@ import type {
 import userEvent from "@testing-library/user-event";
 import type { FeatureSchema, NavApi } from "../../index.ts";
 import {
-  createStaticLocaleResolver,
-  DispatcherProvider,
-  KumikoScreen,
-  kumikoDefaultTranslations,
-  LocaleProvider,
-  NavProvider,
-} from "../../index.ts";
-import { createStubNav } from "../../testing.ts";
-import {
-  createMockDispatcher,
   type MockQueryHandler,
   type MockWriteHandler,
-  render,
+  mountScreen,
   screen,
   waitFor,
   within,
@@ -43,17 +33,7 @@ const offerList: ProjectionListScreenDefinition = {
   type: "projectionList",
   query: "offers:query:offer:list",
   columns: [{ field: "title", label: "offers:col:title" }],
-  rowActions: [
-    {
-      kind: "drawer",
-      id: "open-offer",
-      label: "offers:action:open",
-      screen: "offer-detail",
-      rowClick: true,
-      inMenu: false,
-      width: "wide",
-    },
-  ],
+  rowActions: [{ ...drawerAction, width: "wide" as const }],
 };
 
 const addNoteAction = {
@@ -146,33 +126,22 @@ function mount(
     write,
     nav,
     translations,
-    screenId = "offer-list",
   }: {
     query?: MockQueryHandler;
     write?: Mock<MockWriteHandler>;
-    nav?: NavApi;
+    nav?: Partial<NavApi>;
     translations?: Translations;
-    screenId?: string;
   } = {},
 ): void {
-  const dispatcher = createMockDispatcher({ query, ...(write && { write }) });
-  let tree = (
-    <DispatcherProvider dispatcher={dispatcher}>
-      <KumikoScreen schema={schemaUnderTest} qn={`offers:screen:${screenId}`} />
-    </DispatcherProvider>
-  );
-  if (nav) tree = <NavProvider value={nav}>{tree}</NavProvider>;
-  if (translations) {
-    tree = (
-      <LocaleProvider
-        resolver={createStaticLocaleResolver()}
-        fallbackBundles={[kumikoDefaultTranslations, translations]}
-      >
-        {tree}
-      </LocaleProvider>
-    );
-  }
-  render(tree);
+  const [list, ...screens] = schemaUnderTest.screens;
+  if (list === undefined) throw new Error("expected the list screen first");
+  mountScreen(list, {
+    feature: { ...schemaUnderTest, screens },
+    server: { query, ...(write && { write }) },
+    ...(nav && { nav }),
+    ...(translations && { translations }),
+    appFeatures: [],
+  });
 }
 
 /** Server whose accept write changes the detail status, plus a stub nav on the list. */
@@ -184,7 +153,7 @@ function renderList(schemaUnderTest: FeatureSchema = schema, translations?: Tran
     return { isSuccess: true, data: {} };
   });
   const setSearchParams = mock<NavApi["setSearchParams"]>(() => {});
-  const nav = createStubNav({ route: { screenId: "offers:screen:offer-list" }, setSearchParams });
+  const nav = { route: { screenId: "offers:screen:offer-list" }, setSearchParams };
   mount(schemaUnderTest, {
     query: server.query,
     write,
@@ -565,8 +534,7 @@ describe("entityList row click opens the projectionDetail in a drawer", () => {
     const { query, queries } = makeServer();
     const navigate = mock<NavApi["navigate"]>(() => {});
     const route = { screenId: "offers:screen:offer-entity-list" };
-    const nav = createStubNav({ route, navigate });
-    mount(entitySchema, { query, nav, screenId: "offer-entity-list" });
+    mount(entitySchema, { query, nav: { route, navigate } });
     return { queries, navigate };
   }
 

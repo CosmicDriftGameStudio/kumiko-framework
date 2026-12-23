@@ -6,18 +6,26 @@ import type { ProjectionDetailScreenDefinition } from "@cosmicdrift/kumiko-frame
 import type { ReactNode } from "react";
 import { DispatcherProvider, KumikoScreen } from "../../index.ts";
 import { PageHeaderSlotProvider, usePageHeaderSlot } from "../layout/page-header-slot.tsx";
-import * as testUtils from "./test-utils.tsx";
+import {
+  createMockDispatcher,
+  fireEvent,
+  type MockQueryHandler,
+  type MockWriteHandler,
+  mountScreen,
+  render,
+  screen,
+  waitFor,
+} from "./test-utils.tsx";
 
-const { createMockDispatcher, fireEvent, mountScreen, render, screen, waitFor } = testUtils;
 type Section = ProjectionDetailScreenDefinition["layout"]["sections"][number];
 
 function renderScreen(
   definition: ProjectionDetailScreenDefinition,
   data: unknown,
-  write?: testUtils.MockWriteHandler,
+  write?: MockWriteHandler,
   besideScreen?: ReactNode,
 ): void {
-  const query: testUtils.MockQueryHandler = async () => ({ isSuccess: true, data });
+  const query: MockQueryHandler = async () => ({ isSuccess: true, data });
   render(
     <DispatcherProvider dispatcher={createMockDispatcher({ query, ...(write && { write }) })}>
       <PageHeaderSlotProvider>
@@ -68,7 +76,7 @@ const withSections = (...sections: Section[]): ProjectionDetailScreenDefinition 
 
 const record = { id: "r1", name: "Anna" };
 
-const okWrite = () => mock<testUtils.MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
+const okWrite = () => mock<MockWriteHandler>(async () => ({ isSuccess: true, data: {} }));
 const findTabs = () => screen.findByTestId("kumiko-screen-projection-detail-tabs");
 
 function typeReason(): void {

@@ -60,6 +60,8 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalEventSource = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
 const originalFetch = globalThis.fetch;
 let probedUrls: string[] = [];
+// Unsubscribing clears the channel's stall watchdog, a real 30 s timer.
+const unsubscribers: (() => void)[] = [];
 
 beforeEach(() => {
   FakeEventSource.instances.length = 0;
@@ -71,6 +73,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();
   globalThis.fetch = originalFetch;
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else delete (globalThis as { window?: unknown }).window;
@@ -116,6 +119,7 @@ function subscribeInvoice(options?: Options) {
   const liveEvents = createEventSourceLiveEvents(options);
   const events: LiveEvent[] = [];
   const unsubscribe = liveEvents("invoice", (e) => events.push(e));
+  unsubscribers.push(unsubscribe);
   return { liveEvents, events, unsubscribe, source: lastSource() };
 }
 
@@ -124,7 +128,7 @@ function collect(
   entity: string,
 ): LiveEvent[] {
   const events: LiveEvent[] = [];
-  liveEvents(entity, (e) => events.push(e));
+  unsubscribers.push(liveEvents(entity, (e) => events.push(e)));
   return events;
 }
 

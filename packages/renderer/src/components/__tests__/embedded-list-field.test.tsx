@@ -392,7 +392,9 @@ describe("EmbeddedListField — paste coercion", () => {
   test("paste beyond maxItems appends up to the cap and reports the dropped-row count", async () => {
     const changes = await mount(invoiceLinesField({ value: [pcsRow], embeddedListMaxItems: 2 }));
 
-    captured?.onPasteCells?.(0, 2, threeRows);
+    act(() => {
+      captured?.onPasteCells?.(0, 2, threeRows);
+    });
 
     expect(lastRows(changes).length).toBe(2);
     await waitFor(() => {
@@ -406,7 +408,9 @@ describe("EmbeddedListField — paste coercion", () => {
   ])("%s leaves the cell unchanged and surfaces a listIssue", async (_name, at, pasted) => {
     const changes = await mount(invoiceLinesField({ value: [pcsRow] }));
 
-    captured?.onPasteCells?.(0, at, [[pasted]]);
+    act(() => {
+      captured?.onPasteCells?.(0, at, [[pasted]]);
+    });
 
     expect(changes.at(-1)).toEqual([pcsRow]);
     await waitFor(() => {

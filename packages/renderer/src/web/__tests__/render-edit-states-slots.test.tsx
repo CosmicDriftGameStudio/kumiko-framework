@@ -11,16 +11,21 @@ import {
   createStaticLocaleResolver,
   DispatcherProvider,
   DraftStorageProvider,
-  ExtensionSectionsProvider,
   LocaleProvider,
   RenderEdit,
   type RenderEditChangeState,
   type RenderEditControls,
 } from "../../index.ts";
 import {
+  type EditViewOptions,
+  editScreen,
+  editView,
+  fieldInput,
   makeDispatcher,
-  makeScreen,
+  okWrite,
   orderEntity,
+  submitButton,
+  submitForm,
   type TestValues,
 } from "./_render-edit-helpers.tsx";
 import {
@@ -38,38 +43,12 @@ type Layout = EntityEditScreenDefinition["layout"];
 
 function renderEdit(
   overrides: Partial<RenderEditProps<TestValues>> = {},
-  options: {
-    readonly dispatcher?: Dispatcher;
-    readonly slots?: Parameters<typeof ExtensionSectionsProvider>[0]["value"];
-  } = {},
+  options: EditViewOptions = {},
 ) {
-  return render(
-    <DispatcherProvider dispatcher={options.dispatcher ?? makeDispatcher()}>
-      <ExtensionSectionsProvider value={options.slots ?? {}}>
-        <RenderEdit<TestValues>
-          screen={makeScreen()}
-          entity={orderEntity}
-          featureName="orders"
-          initial={{ title: "Acme", count: 1, isUrgent: false }}
-          {...(overrides.customSubmit === undefined && { writeCommand: "order:create" })}
-          {...overrides}
-        />
-      </ExtensionSectionsProvider>
-    </DispatcherProvider>,
-  );
+  const initial = { title: "Acme", count: 1, isUrgent: false };
+  return render(editView({ initial, ...overrides }, options));
 }
 
-const editScreen = (
-  id: string,
-  layout: Layout,
-  extra: Partial<EntityEditScreenDefinition> = {},
-): EntityEditScreenDefinition => ({
-  id: `orders:screen:${id}`,
-  type: "entityEdit",
-  entity: "order",
-  layout,
-  ...extra,
-});
 const section = (title: string, ...fields: string[]) => ({
   title,
   columns: 1 as const,
@@ -81,18 +60,9 @@ const wizardLayout: Layout = {
   sections: [section("Basics", "title"), section("Details", "count")],
 };
 
-const succeedingWrite = () => mock(async () => ({ isSuccess: true, data: { id: "1" } }) as never);
-const submitForm = () =>
-  act(async () => {
-    fireEvent.submit(screen.getByTestId("render-edit-form"));
-    await Promise.resolve();
-  });
-const inputOf = (field: string) =>
-  screen.getByTestId(`field-${field}`).querySelector("input") as HTMLInputElement;
 const switchOf = (field: string) =>
   screen.getByTestId(`field-${field}`).querySelector('[role="switch"]');
 const hiddenAncestor = (field: string) => screen.getByTestId(`field-${field}`).closest("[hidden]");
-const submitButton = () => screen.getByTestId("render-edit-submit") as HTMLButtonElement;
 const precedes = (first: HTMLElement, second: HTMLElement) =>
   Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
@@ -100,14 +70,14 @@ describe("RenderEdit locked state", () => {
   test("disabled renders every field inactive and the submit button inactive", () => {
     renderEdit({ disabled: true });
 
-    expect(inputOf("title").disabled).toBe(true);
-    expect(inputOf("count").disabled).toBe(true);
+    expect(fieldInput("title").disabled).toBe(true);
+    expect(fieldInput("count").disabled).toBe(true);
     expect((switchOf("isUrgent") as HTMLButtonElement).disabled).toBe(true);
     expect(submitButton().disabled).toBe(true);
   });
 
   test("disabled blocks the write even on a direct form submit (Enter key)", async () => {
-    const write = succeedingWrite();
+    const write = okWrite();
     renderEdit({ disabled: true }, { dispatcher: makeDispatcher(write) });
 
     await submitForm();
@@ -118,7 +88,7 @@ describe("RenderEdit locked state", () => {
   test("without disabled, fields and submit stay active (existing behaviour unchanged)", () => {
     renderEdit();
 
-    expect(inputOf("title").disabled).toBe(false);
+    expect(fieldInput("title").disabled).toBe(false);
   });
 
   test("disabled prevents the Delete button from invoking onDelete", async () => {
@@ -182,7 +152,7 @@ describe("RenderEdit locked state", () => {
     fireEvent.click(screen.getByTestId(`render-edit-draft-pick-${screenDef.id}:new:draft-2`));
 
     screen.getByTestId("render-edit-draft-picker");
-    expect(inputOf("title").value).toBe("");
+    expect(fieldInput("title").value).toBe("");
   });
 });
 
@@ -347,7 +317,7 @@ describe("RenderEdit fields filter", () => {
   });
   const titleAndNotes = z.object({ title: z.string().min(1), notes: z.string().min(1) });
 
-  function renderFiltered(fields: string[], title: string, write = succeedingWrite()) {
+  function renderFiltered(fields: string[], title: string, write = okWrite()) {
     renderEdit(
       {
         screen: twoSections,
@@ -430,7 +400,7 @@ describe("RenderEdit — slots.titleAction", () => {
       description: "Edit the order",
       slots: { titleAction: { react: { __component: "TitleChips" } } },
     });
-    renderEdit({ ...storedOrder, screen: screenDef, ...extra }, { slots: { TitleChips } });
+    renderEdit({ ...storedOrder, screen: screenDef, ...extra }, { extensions: { TitleChips } });
     const titleAction = screen.getByTestId("render-edit-form-title-action");
     const chips = screen.getByTestId("title-chips");
     expect(titleAction.contains(chips)).toBe(true);
@@ -480,7 +450,7 @@ describe("RenderEdit — slots.header", () => {
   const slots = { header: { react: { __component: "HeaderExtra" } } };
   const headerScreen = editScreen("order-edit-header", oneSection, { slots });
   const renderHeader = (props: Partial<RenderEditProps<TestValues>>) =>
-    renderEdit(props, { slots: { HeaderExtra } });
+    renderEdit(props, { extensions: { HeaderExtra } });
 
   test("header slot renders above the section content, not in the actions container", () => {
     renderHeader({ ...storedOrder, screen: headerScreen });
@@ -542,9 +512,9 @@ describe("RenderEdit — slots.footer", () => {
   const footerScreen = editScreen("order-edit-footer", oneSection, { slots });
   const wizardScreen = editScreen("order-wizard-footer", wizardLayout, { slots });
   const renderFooter = (props: Partial<RenderEditProps<TestValues>> = {}) =>
-    renderEdit({ ...storedOrder, screen: footerScreen, ...props }, { slots: { FooterExtra } });
+    renderEdit({ ...storedOrder, screen: footerScreen, ...props }, { extensions: { FooterExtra } });
   const renderWizard = (screenDef: EntityEditScreenDefinition) =>
-    renderEdit({ ...newOrder, screen: screenDef }, { slots: { FooterExtra } });
+    renderEdit({ ...newOrder, screen: screenDef }, { extensions: { FooterExtra } });
   const footerAttr = (name: string) => screen.getByTestId("footer-extra").getAttribute(name);
 
   // The wizard pins only its submit button above the mobile keyboard; a footer-slot mount has
@@ -591,7 +561,7 @@ describe("RenderEdit — slots.footer", () => {
     renderFooter();
 
     expect(footerAttr("data-dirty")).toBe("false");
-    fireEvent.change(inputOf("title"), { target: { value: "Acme Corp" } });
+    fireEvent.change(fieldInput("title"), { target: { value: "Acme Corp" } });
     expect(footerAttr("data-dirty")).toBe("true");
   });
 
@@ -621,7 +591,7 @@ describe("RenderEdit — slots.footer", () => {
   });
 
   test("a declared but unregistered footer slot renders nothing; submit stays", () => {
-    renderEdit({ ...storedOrder, screen: footerScreen }, { slots: {} });
+    renderEdit({ ...storedOrder, screen: footerScreen }, { extensions: {} });
 
     expect(screen.queryByTestId("footer-extra")).toBeNull();
     screen.getByTestId("render-edit-submit");
@@ -634,7 +604,7 @@ describe("RenderEdit — slots.footer", () => {
       fields: [{ field: "title", readOnly: true }],
     };
     const readOnly = { ...footerScreen, layout: { sections: [readOnlySection] } };
-    renderEdit({ ...storedOrder, screen: readOnly }, { slots: {} });
+    renderEdit({ ...storedOrder, screen: readOnly }, { extensions: {} });
 
     expect(screen.queryByTestId("render-edit-submit")).toBeNull();
     expect(screen.queryByTestId("render-edit-form-actions")).toBeNull();
@@ -708,7 +678,7 @@ describe("RenderEdit tabs mode", () => {
     test("update keeps the tab with the excluded field read-only", () => {
       renderExcluded("42");
       screen.getByTestId("render-edit-tabs-extra");
-      const notesInput = inputOf("notes");
+      const notesInput = fieldInput("notes");
       expect(notesInput.disabled || notesInput.readOnly).toBe(true);
     });
   });
@@ -785,9 +755,9 @@ describe("RenderEdit tabs mode", () => {
       }) as Dispatcher["write"]),
     );
 
-    fireEvent.change(inputOf("title"), { target: { value: "Acme" } });
+    fireEvent.change(fieldInput("title"), { target: { value: "Acme" } });
     selectTab("details");
-    fireEvent.change(inputOf("count"), { target: { value: "7" } });
+    fireEvent.change(fieldInput("count"), { target: { value: "7" } });
     // Submitting from "basics": "details" is hidden then, its value has to travel anyway.
     selectTab("basics");
     await submitForm();
@@ -883,7 +853,8 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
     });
   const changedMarker = () => document.querySelector("[data-testid$='-changed']");
   const unsaved = () => document.querySelector("[data-testid$='-unsaved']");
-  const changeTitle = (value: string) => fireEvent.change(inputOf("title"), { target: { value } });
+  const changeTitle = (value: string) =>
+    fireEvent.change(fieldInput("title"), { target: { value } });
 
   test("edit mode: changed marker only after a change; footer flips from clean to counted", () => {
     renderScreenForm({ entityId: "order-1" });
@@ -905,7 +876,7 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
     renderScreenForm({ entityId: "order-1" });
     changeTitle("Changed");
     fireEvent.click(screen.getByTestId("render-edit-discard"));
-    expect(inputOf("title").value).toBe("Existing");
+    expect(fieldInput("title").value).toBe("Existing");
     expect(screen.queryByTestId("render-edit-discard")).toBeNull();
     expect(unsaved()?.textContent).toContain("No unsaved changes");
   });
@@ -1006,8 +977,15 @@ describe("RenderEdit screen form (fillScreenHeight)", () => {
     expect(upNext.textContent).toContain("Count it");
   });
 
-  test("wizard: no up-next box on the last step or without aside", () => {
+  test("wizard: no up-next box without aside", () => {
     renderScreenForm({ screenDef: wizard() });
+    expect(screen.queryByTestId("render-edit-wizard-steps-up-next")).toBeNull();
+  });
+
+  test("wizard: no up-next box on the last step", async () => {
+    renderScreenForm({ screenDef: wizard({ wizard: { aside: { upNext: true } } }) });
+    await submitForm();
+    expect(stepCurrent(1)).toBe("step");
     expect(screen.queryByTestId("render-edit-wizard-steps-up-next")).toBeNull();
   });
 

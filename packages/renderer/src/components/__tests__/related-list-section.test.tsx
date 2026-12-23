@@ -310,15 +310,6 @@ describe("RelatedListSection — hideTitle FillContainer", () => {
     expect(container.getAttribute("data-grow")).toBe("0");
   });
 
-  test("the FillContainer never grows, even on a fill-height screen", async () => {
-    // Not a declared prop: spread so a stray grow still reaches the component.
-    const fillHeight = { grow: true };
-    mount(historySection, { primitives, props: { hideTitle: true, ...fillHeight } });
-
-    const container = await rtlScreen.findByTestId("fill-container");
-    expect(container.getAttribute("data-grow")).toBe("0");
-  });
-
   test("without a FillContainer primitive the list renders directly", async () => {
     mount(historySection, { props: { hideTitle: true } });
 

@@ -370,7 +370,8 @@ describe("RenderEdit — writeCommand path", () => {
 
     typeNameAndSave("Ada");
 
-    await waitFor(() => expect(rtlScreen.queryByTestId("render-edit-form-error")).toBeNull());
+    await waitFor(() => expect(rtlScreen.getAllByTestId(/^field-issue-/)).toHaveLength(1));
+    expect(rtlScreen.queryByTestId("render-edit-form-error")).toBeNull();
   });
 });
 

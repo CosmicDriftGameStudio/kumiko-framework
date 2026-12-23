@@ -87,7 +87,6 @@ function deferred<T>(): {
 
 const pickDocuments = async (): Promise<readonly DeviceFile[]> => [];
 
-/** Renders the m4a file field; `recording` is what a started recorder hands back. */
 function renderField({
   startAudioRecording,
   accept = ["m4a"],

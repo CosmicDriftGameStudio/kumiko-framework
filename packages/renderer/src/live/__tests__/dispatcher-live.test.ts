@@ -374,18 +374,23 @@ describe("createLiveDispatcher", () => {
   });
 
   test("subscribeStatus returns unsubscribe handle", async () => {
-    const disp = createLiveDispatcher({ fetch: failingFetch("boom"), readCsrf: () => "t" });
+    let failNext = true;
+    const fetch = fakeFetch(async () => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("boom");
+      }
+      return fakeResponse(200, { isSuccess: true, data: {} });
+    });
+    const disp = createLiveDispatcher({ fetch, readCsrf: () => "t" });
     const listener = mock();
     const unsub = disp.statusStore.subscribe(listener);
     await disp.write("x", {});
     expect(listener).toHaveBeenCalledTimes(1);
 
     unsub();
-    // A second dispatcher stays online (no transition), so the listener total stays at 1.
-    const { disp: disp2 } = live();
-    disp2.statusStore.subscribe(listener);
-    unsub(); // original unsub — no-op on disp2
-    await disp2.write("x", {});
+    await disp.write("x", {});
+    expect(disp.statusStore.getSnapshot()).toBe("online");
     expect(listener).toHaveBeenCalledTimes(1);
   });
 

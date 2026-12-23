@@ -153,8 +153,9 @@ describe("text panel with a query", () => {
   test.each<[string, Record<string, unknown>]>([
     ["answers no block", { "demo:query:tips": { blocks: [] } }],
     ["fails", {}],
-  ])("keeps the declared blocks when the query %s", (_name, answers) => {
+  ])("keeps the declared blocks when the query %s", async (_name, answers) => {
     showDashboard([textPanel], { answers });
+    await act(async () => {});
     expect(textOf("dashboard-panel-tips")).toContain("Declared tip");
   });
 });

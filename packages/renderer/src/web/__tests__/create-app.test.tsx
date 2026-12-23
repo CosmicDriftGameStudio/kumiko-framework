@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type {
   ActionFormScreenDefinition,
   DashboardScreenDefinition,
@@ -216,13 +216,11 @@ function ToggleableGate({ children }: { readonly children: ReactNode }): ReactNo
 
 describe("createKumikoApp", () => {
   // Unmount the React root so pending effects cannot leak into later tests.
-  const cleanup = () => {
+  afterEach(() => {
     window.history.replaceState(null, "", "/");
     unmountApp();
     document.body.replaceChildren();
-  };
-  afterEach(cleanup);
-  afterAll(cleanup);
+  });
 
   test("mounts into #root and renders the first screen by default", async () => {
     await boot({ schema: baseSchema });

@@ -3,6 +3,7 @@ import { sleep } from "@cosmicdrift/kumiko-testing/helpers";
 import type { ComponentProps, ReactNode } from "react";
 import type { Dispatcher, QueryResult } from "../../../headless/index.ts";
 import { isRecord } from "../../../headless/is-record.ts";
+import { LIVE_REFETCH_COALESCE_MS } from "../../../hooks/live-refetch-scheduler.ts";
 import {
   DispatcherProvider,
   type LiveEvent,
@@ -341,8 +342,8 @@ describe("InfinityList", () => {
 
       fake.inject(type, event("x1", aggregateType));
 
-      // Grace period for an unwanted extra refetch.
-      await sleep(20);
+      // An unwanted refetch only starts after the coalescing window.
+      await sleep(LIVE_REFETCH_COALESCE_MS + 50);
       expect(payloads.length).toBe(1);
     });
 

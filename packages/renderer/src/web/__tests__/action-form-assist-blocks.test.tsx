@@ -6,6 +6,7 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
   EntityListScreenDefinition,
+  FieldAiAssist,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,28 +48,27 @@ describe("actionForm infoBand and fieldBadges", () => {
 
 const askScreen = (
   id: string,
-  assist: Record<string, unknown>,
+  assist: Partial<FieldAiAssist>,
   before: readonly { field: string }[] = [{ field: "kinds" }],
-): EntityEditScreenDefinition =>
-  ({
-    id,
-    type: "entityEdit",
-    entity: "ask",
-    layout: {
-      sections: [
-        {
-          title: "Ask",
-          fields: [
-            ...before,
-            {
-              field: "note",
-              aiAssist: { query: "demo:query:draft", resultField: "message", ...assist },
-            },
-          ],
-        },
-      ],
-    },
-  }) as EntityEditScreenDefinition;
+): EntityEditScreenDefinition => ({
+  id,
+  type: "entityEdit",
+  entity: "ask",
+  layout: {
+    sections: [
+      {
+        title: "Ask",
+        fields: [
+          ...before,
+          {
+            field: "note",
+            aiAssist: { query: "demo:query:draft", resultField: "message", ...assist },
+          },
+        ],
+      },
+    ],
+  },
+});
 
 const shorterChips = [{ label: "Shorter", params: { style: "short" } }];
 

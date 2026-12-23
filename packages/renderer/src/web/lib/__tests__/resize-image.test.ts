@@ -43,7 +43,8 @@ describe("resizeImageBeforeUpload", () => {
     ["SVGs (the vector would be destroyed during re-encoding)", "logo.svg", "image/svg+xml"],
     ["GIFs (the animation would collapse to a single frame)", "anim.gif", "image/gif"],
   ])("leaves %s unchanged", async (_name, fileName, type) => {
-    const file = fileOf(fileName, type);
+    stubImageApis();
+    const file = largeFile(fileName, type);
     expect(await resizeImageBeforeUpload(file)).toBe(file);
   });
 

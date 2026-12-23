@@ -8,6 +8,7 @@ import { LINK_BUTTON_CLASS } from "../primitives/data-table-cell.tsx";
 import {
   chartScreen,
   DAY,
+  dashboard,
   day1,
   day2,
   day3,
@@ -24,11 +25,6 @@ import { act, fireEvent, screen, waitFor, within } from "./test-utils.tsx";
 type Panel = DashboardScreenDefinition["panels"][number];
 type PanelOf<K extends Panel["kind"]> = Extract<Panel, { kind: K }>;
 
-const dashboard = (id: string, ...panels: Panel[]): DashboardScreenDefinition => ({
-  id,
-  type: "dashboard",
-  panels,
-});
 const stat = (id: string, extra: Partial<PanelOf<"stat">> = {}) => ({
   kind: "stat" as const,
   id,
@@ -66,7 +62,8 @@ const progressList = (
   query: string,
   extra: Partial<PanelOf<"progress-list">> = {},
 ) => ({ kind: "progress-list" as const, id, label: `demo:${id}`, query, ...extra });
-const column = (field: string, extra: Record<string, unknown> = {}) => ({
+type ListColumn = Exclude<PanelOf<"list">["columns"][number], string>;
+const column = (field: string, extra: Partial<ListColumn> = {}): ListColumn => ({
   field,
   label: `demo:col-${field}`,
   ...extra,
@@ -226,7 +223,7 @@ describe("dashboard panel states", () => {
   });
 
   test("segment-bars loading skeleton is horizontal rows, not vertical bars", async () => {
-    renderDashboard(chartScreen("segment-bars"), { "demo:query:chart": never });
+    renderDashboard(chartScreen("segment-bars"), { "demo:query:metric:chart": never });
     const skeleton = screen.getByLabelText("Loading…");
     expect(skeleton.className).toContain("flex-col");
   });

@@ -219,9 +219,12 @@ describe("timeline screen", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const broken = { rows: [{ broken: true }] };
     const answers = { "plan:query:seasons": broken, "plan:query:events": broken };
-    renderTimeline({}, definition, { answers });
-    expect(await screen.findAllByText(INVALID)).toHaveLength(definition.lanes.length);
-    warn.mockRestore();
+    try {
+      renderTimeline({}, definition, { answers });
+      expect(await screen.findAllByText(INVALID)).toHaveLength(definition.lanes.length);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("the year view shows twelve month columns and does not scroll sideways", async () => {

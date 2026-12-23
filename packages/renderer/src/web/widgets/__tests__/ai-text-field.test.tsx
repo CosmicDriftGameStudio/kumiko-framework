@@ -4,14 +4,15 @@ import { DispatcherProvider } from "../../../index.ts";
 import {
   createMockDispatcher,
   fireEvent,
+  type MockQueryHandler,
   render,
   screen,
   waitFor,
 } from "../../__tests__/test-utils.tsx";
 import { AiTextArea, AiTextField, type AiTextFieldProps } from "../ai-text-field.tsx";
 
-function renderWithDispatcher(ui: ReactElement, query: () => Promise<unknown>) {
-  const dispatcher = createMockDispatcher({ query: query as never });
+function renderWithDispatcher(ui: ReactElement, query: MockQueryHandler) {
+  const dispatcher = createMockDispatcher({ query });
   return render(<DispatcherProvider dispatcher={dispatcher}>{ui}</DispatcherProvider>);
 }
 
@@ -41,7 +42,7 @@ function ControlledAiTextField(
 
 type FieldProps = Partial<Parameters<typeof ControlledAiTextField>[0]>;
 
-function renderField(props: FieldProps, query: () => Promise<unknown>) {
+function renderField(props: FieldProps, query: MockQueryHandler) {
   const onChangeSpy = mock((_v: string) => {});
   renderWithDispatcher(
     <ControlledAiTextField
@@ -59,10 +60,13 @@ function renderField(props: FieldProps, query: () => Promise<unknown>) {
 }
 
 const textReply = (text: string) => async () => ({
-  isSuccess: true,
+  isSuccess: true as const,
   data: { type: "text", text, usage: { inputTokens: 1, outputTokens: 1 } },
 });
-const failing = async () => ({ isSuccess: false });
+const failing = async () => ({
+  isSuccess: false as const,
+  error: { code: "internal", httpStatus: 500, i18nKey: "errors.internal", message: "kaputt" },
+});
 
 const input = () => screen.getByTestId("title-input") as HTMLInputElement;
 const type = (value: string) => fireEvent.change(input(), { target: { value } });
@@ -99,8 +103,13 @@ describe("AiTextField", () => {
 
   test("feature_disabled → toolbar hides, field stays usable (graceful degradation)", async () => {
     renderField({ completionDebounceMs: 5 }, async () => ({
-      isSuccess: false,
-      error: { code: "feature_disabled", message: "off", i18nKey: "errors.feature.disabled" },
+      isSuccess: false as const,
+      error: {
+        code: "feature_disabled",
+        httpStatus: 403,
+        message: "off",
+        i18nKey: "errors.feature.disabled",
+      },
     }));
     type("hi ");
     await waitFor(() => expect(screen.queryByRole("button")).toBeNull(), { timeout: 1000 });
@@ -108,7 +117,7 @@ describe("AiTextField", () => {
   });
 
   test("correct action: opens dialog, runs immediately, apply calls onChange with the result", async () => {
-    const query = async (_type?: string, payload?: unknown) => {
+    const query = async (_type: string, payload: unknown) => {
       const mode = (payload as { mode: string }).mode;
       if (mode !== "correct") throw new Error(`unexpected mode ${mode}`);
       return textReply("the cat sat")();

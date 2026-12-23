@@ -11,22 +11,15 @@ import {
   DashboardBodyProvider,
   DispatcherProvider,
   KumikoScreen,
-  NavProvider,
   UserRolesProvider,
 } from "../../index.ts";
 import { WebDashboardBody } from "../app/dashboard-body.tsx";
-import { useBrowserNavApi } from "../app/nav.tsx";
-import { failure, ok, renderDashboard } from "./_dashboard-test-helpers.tsx";
+import { BrowserNav, dashboard, failure, ok, renderDashboard } from "./_dashboard-test-helpers.tsx";
 import { act, createMockDispatcher, render, screen, within } from "./test-utils.tsx";
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
-
-function BrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
-  const nav = useBrowserNavApi({ hasWorkspaces: false });
-  return <NavProvider value={nav}>{children}</NavProvider>;
-}
 
 const feature = (featureName: string, ...screens: ScreenDefinition[]): FeatureSchema => ({
   featureName,
@@ -34,12 +27,6 @@ const feature = (featureName: string, ...screens: ScreenDefinition[]): FeatureSc
   screens,
 });
 type DashboardPanel = DashboardScreenDefinition["panels"][number];
-
-const dashboard = (id: string, ...panels: DashboardPanel[]): DashboardScreenDefinition => ({
-  id,
-  type: "dashboard",
-  panels,
-});
 
 const statusScreen = dashboard(
   "overview",
@@ -318,9 +305,9 @@ describe("KumikoScreen dashboard — neue Panel-Kinds", () => {
   });
 
   test("stat panel: missing deltaDirection suppresses the chip (no crash)", async () => {
-    renderRich({ kpi: { value: "92.753 €" } });
+    renderRich({ kpi: { value: "92.753 €", delta: "23 %" } });
     await screen.findByText("92.753 €");
-    expect(screen.queryByText("23 %")).toBeNull();
+    expect(screen.queryByText(/23 %/)).toBeNull();
   });
 
   test("Filter change refetches Stat AND Feed panels with a new payload", async () => {
