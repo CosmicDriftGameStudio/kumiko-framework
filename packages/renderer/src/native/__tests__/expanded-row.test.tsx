@@ -182,6 +182,17 @@ describe("an expandable native row", () => {
     expect(box === null ? "" : getComputedStyle(box).padding).toBe("16px");
   });
 
+  test("the inner list loads its next page through a button", async () => {
+    const onReachEnd = mock(() => {});
+    const { rerender } = render(
+      <NativeDataTable {...expandable(true, { onReachEnd, hasMore: true })} />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Load more" }));
+    expect(onReachEnd).toHaveBeenCalledTimes(1);
+    rerender(<NativeDataTable {...expandable(true, { onReachEnd, hasMore: false })} />);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
   test("the inner list draws a replacement body instead of its rows", () => {
     render(<NativeDataTable {...expandable(true, { bodyOverride: <span>Photos</span> })} />);
     screen.getByText("Photos");

@@ -22,6 +22,7 @@ import { pluralKey } from "../headless/plural-key.ts";
 import { useViewColumns } from "../hooks/use-view-columns.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
+import { NativeButton } from "./button.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmbeddedRows } from "./embedded-rows.tsx";
@@ -448,6 +449,7 @@ export function NativeDataTable(allColumnsProps: DataTableProps): ReactNode {
 }
 
 function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): ReactNode {
+  const t = useTranslation();
   const { toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice } = props;
   const controls = hasListControls(props, []);
   const hasToolbar =
@@ -469,7 +471,18 @@ function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): React
       }
     />
   ) : undefined;
-  return <EmbeddedRows props={props} toolbar={toolbar} footer={<ListFooter props={props} />} />;
+  // Nothing scrolls here that could reach an end, so the next page needs a button.
+  const footer = (
+    <>
+      {reachesEndOf(props) && (
+        <NativeButton size="sm" variant="secondary" onClick={() => props.onReachEnd?.()}>
+          {t("kumiko.list.group.load-more")}
+        </NativeButton>
+      )}
+      <ListFooter props={props} />
+    </>
+  );
+  return <EmbeddedRows props={props} toolbar={toolbar} footer={footer} />;
 }
 
 function StandaloneDataTable(props: DataTableProps): ReactNode {
