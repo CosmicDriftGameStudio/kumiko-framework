@@ -69,8 +69,6 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/custom-fields\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/field-access\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/inbound-mail-foundation\/__tests__\/inbound-mail-foundation\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/event-store-executor\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/db\/__tests__\/event-store-executor-write-verbs\.integration\.test\.ts$/,
   /^packages\/framework\/src\/event-store\/__tests__\/backfill-pii\.integration\.test\.ts$/,
   /^packages\/framework\/src\/search\/__tests__\/search-pii-derived-index\.integration\.test\.ts$/,
   // Seed an event-less legacy row that the code under test must adopt or upcast.
@@ -87,9 +85,7 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/bundled-features\/src\/crypto-shredding\/__tests__\/forget-subject-record\.integration\.test\.ts$/,
   // Rebuild scenarios wipe the projection while the events stay.
   /^packages\/bundled-features\/src\/jobs\/__tests__\/projection-rebuild-job\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/pipeline\/__tests__\/projection-rebuild\.integration\.test\.ts$/,
   // Deletes rows between pages or batches to simulate concurrent removal for the pager and reindex.
-  /^packages\/framework\/src\/db\/__tests__\/event-store-executor-list\.integration\.test\.ts$/,
   /^packages\/framework\/src\/search\/__tests__\/reindex-entity\.integration\.test\.ts$/,
   // Plants projection rows without events because detecting them is the behavior under test.
   /^packages\/framework\/src\/db\/__tests__\/assert-no-unreachable-live-rows\.integration\.test\.ts$/,

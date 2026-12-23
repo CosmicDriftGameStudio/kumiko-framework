@@ -1,12 +1,8 @@
-// Direct coverage for the executor.list extension:
-// offset, totalCount, and the "cursor wins over offset" behavior.
-// Before this suite, these three branches were covered only indirectly
-// through items-create.integration in the Showcase, which was insufficient
-// for framework code used by every app.
+// executor.list on one entity: paging by offset and by cursor, total, filters, text sort order and
+// the hand-over to a SearchAdapter.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
-import { asRawClient } from "../../db/query.ts";
+import { describe, expect, test } from "bun:test";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import {
   createDateField,
   createEntity,
@@ -15,16 +11,15 @@ import {
   SYSTEM_TENANT_ID,
 } from "../../engine/index.ts";
 import { UnprocessableError } from "../../errors/index.ts";
+import { createInMemorySearchAdapter, type SearchAdapter } from "../../search/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
-import { ensureTemporalPolyfill } from "../../time/polyfill.ts";
 import { encodeCursor } from "../cursor.ts";
-import { createEventStoreExecutor } from "../event-store-executor.ts";
-import { withEsMaintenance } from "../queries/es-maintenance.ts";
-import { buildEntityTable } from "../table-builder.ts";
-import { createTenantDb, type TenantDb } from "../tenant-db.ts";
-import { type BunTestDb, createTestDb } from "./query/bun-test-db.ts";
+import { asRawClient } from "../query.ts";
+import { outsideRowLevelSecurityScope } from "../row-level-security-scope.ts";
+import { createTenantDb } from "../tenant-db.ts";
+import { dbStage, entityStore, requiredText, tenantDbOf, written } from "./db-stage.ts";
 
-const entity = createEntity({
+const itemEntity = createEntity({
   name: "pagerItem",
   table: "read_pager_items",
   fields: {
@@ -38,299 +33,290 @@ const entity = createEntity({
     dueDate: createDateField({ sortable: true }),
   },
 });
-const table = buildEntityTable(entity);
 
-let testDb: BunTestDb;
-let tdb: TenantDb;
-const admin = TestUsers.admin;
-const exec = createEventStoreExecutor(table, entity, { entityName: "pagerItem" });
+const stage = dbStage({ entities: [itemEntity] });
+const items = entityStore(stage, itemEntity);
+const { admin } = TestUsers;
 
-beforeAll(async () => {
-  await ensureTemporalPolyfill();
-  testDb = await createTestDb();
-  await unsafeCreateEntityTable(testDb.db, entity, "pagerItem");
-  tdb = createTenantDb({ db: testDb.db, tenantId: admin.tenantId });
-});
+type ListQuery = Parameters<typeof items.list>[0];
+type ListRows = { readonly rows: readonly Record<string, unknown>[] };
 
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-beforeEach(async () => {
-  await withEsMaintenance(testDb.db, (tx) =>
-    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, read_pager_items RESTART IDENTITY CASCADE`),
-  );
-});
-
-type ListQuery = Parameters<typeof exec.list>[0];
-
-const list = (query: ListQuery) => exec.list(query, admin, tdb);
+const column = ({ rows }: ListRows, field: string) => rows.map((row) => row[field]);
 const listByRank = (query: ListQuery = {}) =>
-  list({ limit: 50, sort: "rank", sortDirection: "asc", ...query });
-const column = (res: { rows: ReadonlyArray<Record<string, unknown>> }, field: string) =>
-  res.rows.map((r) => r[field]);
-const idStrings = (res: { rows: ReadonlyArray<Record<string, unknown>> }) =>
-  res.rows.map((r) => r["id"] as string);
+  items.list({ limit: 50, sort: "rank", sortDirection: "asc", ...query });
 
-async function createId(fields: Record<string, unknown>): Promise<string> {
-  const created = await exec.create(fields, admin, tdb);
-  if (!created.isSuccess) throw new Error("create failed");
-  return String(created.data.id);
+/** Creates items with the ranks `from` up to `to - 1`. */
+async function seedRanks(to: number, from = 0): Promise<readonly string[]> {
+  const ranks = Array.from({ length: to - from }, (_, index) => from + index);
+  const rows = ranks.map((rank) => ({ title: `item-${rank}`, rank }));
+  return (await written(items.createMany(rows))).map(({ id }) => id);
 }
 
-// Creates item-<from> up to item-<to - 1>; rank is the index unless `rankOf` says otherwise.
-async function seed(to: number, from = 0, rankOf = (i: number) => i): Promise<void> {
-  for (let i = from; i < to; i++) {
-    await createId({ title: `item-${String(i).padStart(3, "0")}`, rank: rankOf(i) });
+/** Follows the cursor to the end; one page more than the `total` rows need is an endless loop. */
+async function sweep(query: ListQuery & { limit: number }, total: number, field = "id") {
+  const seen: unknown[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page <= Math.ceil(total / query.limit); page++) {
+    const result = await items.list({ ...query, cursor });
+    seen.push(...column(result, field));
+    if (result.nextCursor === null) return seen;
+    cursor = result.nextCursor;
   }
+  throw new Error(`no last page after ${seen.length} rows`);
 }
 
-describe("event-store-executor.list — offset + totalCount (Tier 2.6d)", () => {
-  test("without totalCount: response has NO total field (avoids extra COUNT)", async () => {
-    await seed(5);
-    const res = await list({ limit: 50 });
-    expect(res.rows).toHaveLength(5);
-    expect("total" in res).toBe(false);
+describe("offset and total", () => {
+  test("total is only counted on request", async () => {
+    expect(await items.list({ limit: 50, totalCount: true })).toMatchObject({ rows: [], total: 0 });
+    await seedRanks(5);
+
+    const uncounted = await items.list({ limit: 50 });
+
+    expect(uncounted.rows).toHaveLength(5);
+    expect("total" in uncounted).toBe(false);
+    const counted = await items.list({ limit: 2, totalCount: true });
+    expect(counted.rows).toHaveLength(2);
+    expect(counted.total).toBe(5);
   });
 
-  test("with totalCount=true: response has total = N", async () => {
-    await seed(7);
-    const res = await list({ limit: 50, totalCount: true });
-    expect(res.rows).toHaveLength(7);
-    expect(res.total).toBe(7);
-  });
+  test("offset picks the page and may lie behind the last row", async () => {
+    await seedRanks(10);
 
-  test("offset paginiert deterministisch (sort=rank asc + offset=2 → rows 3-5)", async () => {
-    await seed(10);
-    const res = await listByRank({ limit: 3, offset: 2, totalCount: true });
-    expect(column(res, "rank")).toEqual([2, 3, 4]);
-    expect(res.total).toBe(10);
-  });
+    const page = await listByRank({ limit: 3, offset: 2, totalCount: true });
+    expect({ ranks: column(page, "rank"), total: page.total }).toEqual({
+      ranks: [2, 3, 4],
+      total: 10,
+    });
 
-  test("offset >= total: empty rows, total remains correct", async () => {
-    await seed(3);
-    const res = await listByRank({ limit: 10, offset: 100, totalCount: true });
-    expect(res.rows).toHaveLength(0);
-    expect(res.total).toBe(3);
+    const behind = await listByRank({ limit: 10, offset: 100, totalCount: true });
+    expect({ rows: behind.rows, total: behind.total }).toEqual({ rows: [], total: 10 });
   });
 
   // A caller mixing cursor pagination with page numbers gets the database-stable cursor.
-  test("cursor wins over offset (combination is a caller bug, defensive)", async () => {
-    await seed(10);
+  test("a cursor wins over an offset", async () => {
+    await seedRanks(10);
     const first = await listByRank({ limit: 3 });
     expect(column(first, "rank")).toEqual([0, 1, 2]);
-    const cursor = first.nextCursor;
-    expect(cursor).not.toBeNull();
-    if (cursor === null) return;
-    // UUIDv7 ids of the same millisecond need not correlate with `rank`, so this only verifies
-    // that there is no offset:50 skip (which would be empty): the cursor filter returns rows.
-    const next = await listByRank({ limit: 3, cursor, offset: 50 });
-    expect(next.rows.length).toBeGreaterThan(0);
+
+    const next = await listByRank({ limit: 3, cursor: String(first.nextCursor), offset: 50 });
+
+    expect(column(next, "rank")).toEqual([3, 4, 5]);
   });
 
-  test("totalCount on empty result: total=0, rows=[]", async () => {
-    const res = await list({ limit: 50, totalCount: true });
-    expect(res.rows).toHaveLength(0);
-    expect(res.total).toBe(0);
+  // LIMIT queries use a Top-N heapsort that is not stable across ties, and each offset sorts a
+  // differently sized heap: without an id tie-breaker a row can surface on two pages while another
+  // is skipped. 10 rows / page 5 was too forgiving and stayed green without the fix.
+  test("rows with the same sort value are on exactly one offset page", async () => {
+    const rows = Array.from({ length: 25 }, (_, index) => ({ title: `tie-${index}`, rank: 1 }));
+    const ids = (await written(items.createMany(rows))).map(({ id }) => id);
+
+    const seen: unknown[] = [];
+    for (let offset = 0; offset < ids.length; offset += 3) {
+      seen.push(...column(await listByRank({ limit: 3, offset }), "id"));
+    }
+
+    expect(seen.sort()).toEqual([...ids].sort());
   });
 });
 
-describe("event-store-executor.list — stable order", () => {
-  test("offset paging with identical sort value: no row on both pages, union = all rows", async () => {
-    // LIMIT queries use a Top-N heapsort that is not stable across ties, and each offset sorts a
-    // differently sized heap: without an id tie-breaker a row can surface on two pages while
-    // another is skipped. 10 rows / page 5 was too forgiving and stayed green without the fix.
-    const total = 25;
-    const pageSize = 3;
-    await seed(total, 0, () => 1);
-    const page1 = await listByRank({ limit: pageSize, offset: 0 });
-    const page2 = await listByRank({ limit: pageSize, offset: pageSize });
-    const ids2 = column(page2, "id");
-    expect(column(page1, "id").filter((id) => ids2.includes(id))).toHaveLength(0);
+describe("cursor", () => {
+  // Sequential inserts keep heap order == uuidv7 id order, which hides a missing ORDER BY. Delete
+  // half, VACUUM, insert again: the higher ids land in reused earlier pages.
+  test("without a sort every row comes exactly once", async () => {
+    const ids = await seedRanks(100);
+    for (const id of ids.filter((_, rank) => rank % 2 === 1)) await written(items.forget({ id }));
+    await outsideRowLevelSecurityScope(() =>
+      asRawClient(stage.unscopedDb).unsafe(`VACUUM read_pager_items`),
+    );
+    await seedRanks(150, 100);
 
-    const allIds = new Set<unknown>();
-    for (let offset = 0; offset < total; offset += pageSize) {
-      const page = await listByRank({ limit: pageSize, offset });
-      for (const id of column(page, "id")) allIds.add(id);
-    }
-    expect(allIds.size).toBe(total);
+    const seen = await sweep({ limit: 3 }, 100);
+
+    expect(seen).toHaveLength(100);
+    expect(seen.sort()).toEqual((await items.rows()).map(({ id }) => id).sort());
   });
 
-  test("cursor paging without sort: each row exactly once", async () => {
-    // Sequential inserts keep heap order == uuidv7 id order, which hides a missing ORDER BY.
-    // Delete half, VACUUM, insert again: the higher ids land in reused earlier pages.
-    const client = asRawClient(testDb.db);
-    await seed(100);
-    await client.unsafe(`DELETE FROM read_pager_items WHERE rank::int % 2 = 1`);
-    await client.unsafe(`VACUUM read_pager_items`);
-    await seed(150, 100);
-    const countRow = await client.unsafe(`SELECT count(*)::int AS c FROM read_pager_items`);
-    const total = (countRow as unknown as Array<{ c: number }>)[0]?.c ?? 0;
+  test("with a sort page 2 continues behind page 1", async () => {
+    await items.add({ title: "re-1001", dueDate: "2026-01-15" });
+    await items.add({ title: "re-1002", dueDate: "2026-02-15" });
+    await items.add({ title: "re-1003", dueDate: "2026-03-15" });
+    const newestFirst: ListQuery = { limit: 2, sort: "dueDate", sortDirection: "desc" };
 
-    const seenIds: string[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < total + 5; page++) {
-      const res = await list({ limit: 3, cursor });
-      seenIds.push(...idStrings(res));
-      if (res.nextCursor === null) break;
-      cursor = res.nextCursor;
+    const page1 = await items.list(newestFirst);
+    expect(column(page1, "title")).toEqual(["re-1003", "re-1002"]);
+
+    const cursor = String(page1.nextCursor);
+    const page2 = await items.list({ ...newestFirst, cursor, totalCount: true });
+    expect(column(page2, "title")).toEqual(["re-1001"]);
+    // total reuses the page query's WHERE (cursor boundary included): pins that the boundary's
+    // extra param doesn't desync the shared `params` array between the two queries.
+    expect(page2.total).toBe(1);
+  });
+
+  // The dates alternate so that uuidv7 id order and dueDate order differ; grouped seeding would let
+  // an id-only cursor boundary pass by accident.
+  const tied = ["2026-01-10", "2026-02-10", "2026-03-10", "2026-04-10"];
+  const ties = [...tied, ...tied, ...tied];
+  const withoutDate = [
+    undefined,
+    "2026-01-05",
+    undefined,
+    "2026-02-05",
+    "2026-01-05",
+    undefined,
+    "2026-03-05",
+    undefined,
+    "2026-02-05",
+  ];
+
+  test.each([
+    ["ties, ascending", "asc", 5, ties],
+    ["ties, descending", "desc", 5, ties],
+    ["empty dates, ascending", "asc", 2, withoutDate],
+    ["empty dates, descending", "desc", 2, withoutDate],
+  ] as const)(
+    "all pages match the unpaged list: %s",
+    async (_label, sortDirection, limit, dates) => {
+      for (const dueDate of dates) await items.add({ title: "dated", dueDate });
+      const byDate = { sort: "dueDate", sortDirection };
+      const unpaged = column(await items.list({ ...byDate, limit: 50 }), "id");
+      expect(new Set(unpaged).size).toBe(dates.length);
+
+      expect(await sweep({ ...byDate, limit }, dates.length)).toEqual(unpaged);
+    },
+  );
+
+  test("a legacy cursor holding only an id still works with a sort", async () => {
+    const created: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      created.push(await items.add({ title: "legacy", dueDate: "2026-05-01" }));
     }
-    expect(seenIds).toHaveLength(total);
-    expect(new Set(seenIds).size).toBe(total);
+
+    const cursor = encodeCursor(String(created[0]));
+
+    expect(column(await items.list({ limit: 50, cursor, sort: "dueDate" }), "id")).toEqual(
+      created.slice(1),
+    );
+  });
+
+  test("text sorts without case and with umlauts at their base letter, across pages", async () => {
+    for (const title of ["alloq", "Wavect", "Ärger", "xmethod", "Zeta", "WZ-IT", "dreipol"]) {
+      await items.add({ title });
+    }
+    const ascending = ["alloq", "Ärger", "dreipol", "Wavect", "WZ-IT", "xmethod", "Zeta"];
+    const byTitle = { limit: 3, sort: "title" };
+
+    expect(await sweep({ ...byTitle, sortDirection: "asc" }, 7, "title")).toEqual(ascending);
+    expect(await sweep({ ...byTitle, sortDirection: "desc" }, 7, "title")).toEqual(
+      ascending.toReversed(),
+    );
   });
 });
 
-describe("event-store-executor.list — filter (Tier 2.7c)", () => {
-  const rank = (op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte", value: number) => ({
+describe("filter", () => {
+  const rank = (op: "eq" | "ne" | "lt" | "gt" | "lte" | "gte", value: number | null) => ({
     field: "rank",
     op,
     value,
   });
   const rankIn = (value: number[]) => ({ field: "rank", op: "in" as const, value });
 
-  const cases: Array<[string, number, ListQuery, number[]]> = [
-    ["filter eq: only the rank=5 row", 10, { filter: rank("eq", 5) }, [5]],
-    ["filter ne: all except rank=2", 5, { filter: rank("ne", 2) }, [0, 1, 3, 4]],
-    ["filter lt: rank < 3", 6, { filter: rank("lt", 3) }, [0, 1, 2]],
-    ["filter gt: rank > 7", 10, { filter: rank("gt", 7) }, [8, 9]],
-    ["filter lte: boundary included", 6, { filter: rank("lte", 3) }, [0, 1, 2, 3]],
-    ["filter gte: boundary included", 10, { filter: rank("gte", 7) }, [7, 8, 9]],
-    ["filter in: rank in [1,3,5]", 10, { filter: rankIn([1, 3, 5]) }, [1, 3, 5]],
-    ["filter in with empty array: no match-all trap", 5, { filter: rankIn([]) }, []],
+  const cases: [string, ListQuery, (number | null)[]][] = [
+    ["eq", { filter: rank("eq", 5) }, [5]],
+    ["ne", { filter: rank("ne", 2) }, [0, 1, 3, 4, 5, 6, 7, 8, 9]],
+    ["lt", { filter: rank("lt", 3) }, [0, 1, 2]],
+    ["gt", { filter: rank("gt", 7) }, [8, 9]],
+    ["lte includes its value", { filter: rank("lte", 3) }, [0, 1, 2, 3]],
+    ["gte includes its value", { filter: rank("gte", 7) }, [7, 8, 9]],
+    ["in", { filter: rankIn([1, 3, 5]) }, [1, 3, 5]],
+    ["in with an empty list matches nothing", { filter: rankIn([]) }, []],
+    // `ne` used to compile to `rank <> NULL`, which never matches in SQL.
+    ["ne null: the field is set", { filter: rank("ne", null) }, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]],
+    ["eq null: the field is not set", { filter: rank("eq", null) }, [null]],
     // The boot validator normally prevents this; returning all rows beats a crash loop.
     [
-      "filter unknown-field: silent skip, all rows returned",
-      3,
+      "an unknown field is skipped",
       { filter: { field: "doesNotExist", op: "eq", value: 1 } },
-      [0, 1, 2],
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, null],
     ],
+    ["filters combine with AND", { filters: [rank("gt", 2), rank("lt", 6)] }, [3, 4, 5]],
+    ["filters with in", { filters: [rankIn([2, 4, 8])] }, [2, 4, 8]],
     [
-      "filters[] AND: two dynamic filters",
-      10,
-      { filters: [rank("gt", 2), rank("lt", 6)] },
-      [3, 4, 5],
-    ],
-    ["filters[] in: Faceted-Multi-Select", 10, { filters: [rankIn([2, 4, 8])] }, [2, 4, 8]],
-    [
-      "static filter AND dynamic filters[] (1 is excluded by gt:2)",
-      10,
+      "filter and filters combine with AND",
       { filter: rank("gt", 2), filters: [rankIn([1, 3, 5, 9])] },
       [3, 5, 9],
     ],
-    ["filters[] with empty in-array: no match-all", 5, { filters: [rankIn([])] }, []],
+    ["filters with an empty list match nothing", { filters: [rankIn([])] }, []],
   ];
 
-  test.each(cases)("%s", async (_name, count, query, expected) => {
-    await seed(count);
-    expect(column(await listByRank(query), "rank")).toEqual(expected);
-  });
+  test.each(cases)("%s", async (_label, query, expected) => {
+    await seedRanks(10);
+    await items.add({ title: "no-rank" });
 
-  test("filter lte on dueDate: boundary date included", async () => {
-    await createId({ title: "d-1", dueDate: "2026-01-10" });
-    await createId({ title: "d-2", dueDate: "2026-02-10" });
-    await createId({ title: "d-3", dueDate: "2026-03-10" });
-    const res = await list({
-      limit: 50,
-      sort: "dueDate",
-      sortDirection: "asc",
-      filter: { field: "dueDate", op: "lte", value: "2026-02-10" },
+    const result = await listByRank({ ...query, totalCount: true });
+
+    expect({ ranks: column(result, "rank"), total: result.total }).toEqual({
+      ranks: expected,
+      total: expected.length,
     });
-    expect(column(res, "title")).toEqual(["d-1", "d-2"]);
   });
 
-  test("filters[] gte+lte AND, combined with offset paging: second page is correct", async () => {
-    await seed(10);
-    const res = await listByRank({
-      limit: 2,
-      offset: 2,
-      totalCount: true,
-      filters: [rank("gte", 2), rank("lte", 7)],
-    });
-    // range gte:2/lte:7 → [2,3,4,5,6,7] (6 rows), page size 2 offset 2 → [4,5]
-    expect(column(res, "rank")).toEqual([4, 5]);
-    expect(res.total).toBe(6);
+  test("a date range includes its boundary", async () => {
+    for (const dueDate of ["2026-01-10", "2026-02-10", "2026-03-10"]) {
+      await items.add({ title: dueDate, dueDate });
+    }
+    const filter = { field: "dueDate", op: "lte", value: "2026-02-10" } as const;
+    const result = await items.list({ limit: 50, sort: "dueDate", sortDirection: "asc", filter });
+    expect(column(result, "title")).toEqual(["2026-01-10", "2026-02-10"]);
   });
 
-  // rank is optional: `ne` used to compile to `rank <> NULL`, which never matches in SQL.
-  test("filter ne with value null: matches rows with the field set", async () => {
-    await seed(3);
-    await createId({ title: "no-rank" });
-    const res = await listByRank({ filter: { field: "rank", op: "ne", value: null } });
-    expect(column(res, "rank")).toEqual([0, 1, 2]);
+  test("offset pages through the filtered rows only", async () => {
+    await seedRanks(10);
+    const filters = [rank("gte", 2), rank("lte", 7)];
+    const page = await listByRank({ limit: 2, offset: 2, totalCount: true, filters });
+    expect({ ranks: column(page, "rank"), total: page.total }).toEqual({ ranks: [4, 5], total: 6 });
   });
 
-  test("filter eq with value null: matches rows with the field unset", async () => {
-    await seed(3);
-    await createId({ title: "no-rank" });
-    const res = await list({ limit: 50, filter: { field: "rank", op: "eq", value: null } });
-    expect(column(res, "title")).toEqual(["no-rank"]);
-  });
+  test("containsIgnoreCase finds a literal part of a text field in any case", async () => {
+    for (const title of ["Alpha Invoice", "beta INVOICE", "Gamma", "100% done", "100 done", "a5"]) {
+      await items.add({ title, rank: 15 });
+    }
+    const matches = async (field: string, value: unknown) => {
+      const filter = { field, op: "containsIgnoreCase", value } as const;
+      return column(await items.list({ sort: "title", sortDirection: "asc", filter }), "title");
+    };
 
-  test("filter + totalCount: COUNT respektiert filter", async () => {
-    await seed(10);
-    const res = await list({ limit: 50, totalCount: true, filter: rank("lt", 4) });
-    expect(res.rows).toHaveLength(4);
-    expect(res.total).toBe(4);
+    expect(await matches("title", "invoice")).toEqual(["Alpha Invoice", "beta INVOICE"]);
+    expect(await matches("title", "100%")).toEqual(["100% done"]);
+    expect(await matches("title", "_amma")).toEqual([]);
+    expect(await matches("rank", "1")).toEqual([]);
+    expect(await matches("title", 5)).toEqual([]);
   });
 });
 
-// defaultEntityQueryHandler passes the searchAdapter through runtimeOptions, because the executor
-// has no context adapter available at definition time.
-describe("event-store-executor.list — runtime SearchAdapter", () => {
-  type Search = (
-    tenantId: string,
-    query: string,
-    options?: { limit?: number },
-  ) => Promise<Array<{ entityType: string; entityId: string }>>;
-
-  const noop = async () => {};
-  const adapterWith = (search: Search) =>
-    ({
-      configure: noop,
-      index: noop,
-      indexBatch: noop,
-      remove: noop,
-      search,
-      reset: noop,
-    }) as never;
-
-  const hit = (entityId: string) => ({ entityType: "pagerItem", entityId });
-
+// defaultEntityQueryHandler passes the adapter as an option of the call, because the executor has
+// no context adapter available at definition time.
+describe("search", () => {
+  const adapterWith = (search: SearchAdapter["search"]): SearchAdapter => ({
+    ...createInMemorySearchAdapter(),
+    search,
+  });
   // Mirrors Meilisearch: a search without an explicit limit returns only 50 hits, and no limit
-  // exceeds maxTotalHits.
-  const limitHonoringAdapter = (hits: readonly string[], maxTotalHits = Number.POSITIVE_INFINITY) =>
+  // exceeds maxTotalHits (1000).
+  const adapterFinding = (ids: readonly string[]) =>
     adapterWith(async (_tenantId, _query, options) =>
-      hits.slice(0, Math.min(options?.limit ?? 50, maxTotalHits)).map(hit),
+      ids
+        .slice(0, Math.min(options?.limit ?? 50, 1000))
+        .map((entityId) => ({ entityType: "pagerItem", entityId })),
     );
+  const searchFinding = (ids: readonly string[]) =>
+    items.list({ limit: 200, search: "x" }, { searchAdapter: adapterFinding(ids) });
 
-  type SearchList = (
-    query: { limit: number; search: string },
-    user: typeof admin,
-    db: TenantDb,
-    options: { searchAdapter: never },
-  ) => Promise<unknown>;
+  test("without an adapter it throws instead of silently finding everything", async () => {
+    const search = items.list({ limit: 50, search: "irgendwas" });
 
-  async function searchedTenant(
-    executor: { list: SearchList },
-    db: TenantDb,
-  ): Promise<string | undefined> {
-    let searched: string | undefined;
-    const searchAdapter = adapterWith(async (tenantId) => {
-      searched = tenantId;
-      return [];
-    });
-    await executor.list({ limit: 50, search: "x" }, admin, db, { searchAdapter });
-    return searched;
-  }
-
-  const search = (term: string, searchAdapter: never, limit = 50) =>
-    exec.list({ limit, search: term }, admin, tdb, { searchAdapter });
-
-  test("without searchAdapter: search parameter throws instead of silently doing nothing", async () => {
-    await seed(3);
-    const call = list({ limit: 50, search: "irgendwas" });
-    await expect(call).rejects.toThrow(UnprocessableError);
-    await expect(call.catch((e: unknown) => e)).resolves.toMatchObject({
+    await expect(search).rejects.toThrow(UnprocessableError);
+    await expect(search).rejects.toMatchObject({
       code: "unprocessable",
       httpStatus: 422,
       details: {
@@ -341,245 +327,53 @@ describe("event-store-executor.list — runtime SearchAdapter", () => {
     });
   });
 
-  test("with runtimeOptions.searchAdapter: search filters by returned IDs", async () => {
-    await seed(3);
-    const allRows = await list({ limit: 50 });
-    const matchedId = allRows.rows[1]?.["id"] as string;
-    expect(matchedId).toBeDefined();
+  test("lists exactly the hits, also more than the adapter's default page of 50", async () => {
+    const ids = await seedRanks(62);
+    const hits = ids.slice(0, 60);
 
-    const res = await search(
-      "x",
-      adapterWith(async () => [hit(matchedId)]),
-    );
-
-    expect(res.rows).toHaveLength(1);
-    expect(res.rows[0]?.["id"]).toBe(matchedId);
+    expect(column(await searchFinding(hits), "id").sort()).toEqual([...hits].sort());
+    expect((await searchFinding([])).rows).toEqual([]);
   });
 
-  test("search with more than 50 hits keeps every hit, not just the adapter's default page", async () => {
-    const ids: string[] = [];
-    for (let i = 0; i < 60; i++) ids.push(await createId({ title: `many-${i}`, rank: i }));
+  test("reaching the candidate cap is flagged as searchTruncated, below it is not", async () => {
+    const id = await items.add({ title: "capped" });
+    const unknownIds = Array.from({ length: 999 }, () => crypto.randomUUID());
 
-    const res = await search("many", limitHonoringAdapter(ids), 200);
-
-    expect(res.rows).toHaveLength(60);
-  });
-
-  test("search that reaches the candidate cap is flagged searchTruncated, below it is not", async () => {
-    const realId = await createId({ title: "capped", rank: 1 });
-    // Meilisearch caps a response at maxTotalHits (1000) however high the limit is asked.
-    const capped = Array.from({ length: 999 }, () => crypto.randomUUID());
-    const atCap = await search("everything", limitHonoringAdapter([...capped, realId], 1000));
+    const atCap = await searchFinding([...unknownIds, id]);
     expect(atCap.searchTruncated).toBe(true);
-    expect(column(atCap, "id")).toEqual([realId]);
+    expect(column(atCap, "id")).toEqual([id]);
 
-    const belowCap = await search(
-      "everything",
-      limitHonoringAdapter([...capped.slice(0, 998), realId], 1000),
-    );
+    const belowCap = await searchFinding([...unknownIds.slice(1), id]);
     expect(belowCap.searchTruncated).toBeUndefined();
+    expect(column(belowCap, "id")).toEqual([id]);
   });
 
-  test("with search without a match (adapter returns []): empty rows + no DB query", async () => {
-    await seed(3);
-    const res = await search(
-      "no-match",
-      adapterWith(async () => []),
-    );
-    expect(res.rows).toHaveLength(0);
-  });
-
-  // Non-systemStream entities are indexed under event.tenantId (= session), even when listed via
-  // r.systemScope(): db.mode must not redirect search.
-  test("system-mode list: search still uses session tenantId (streamTenantFor)", async () => {
-    const systemTdb = createTenantDb({
-      db: testDb.db,
+  // Rows are indexed under the tenant of their stream, even when listed via r.systemScope(): the
+  // mode of the db must not redirect the search.
+  test("searches the session's tenant, for a systemStream entity the system tenant", async () => {
+    const sharedEntity = createEntity({
+      name: "pagerSys",
+      systemStream: true,
+      fields: { title: requiredText },
+    });
+    const shared = entityStore(stage, sharedEntity);
+    await unsafePushTables(stage.unscopedDb, { shared: shared.table });
+    const searched: string[] = [];
+    const searchAdapter = adapterWith(async (tenantId) => {
+      searched.push(tenantId);
+      return [];
+    });
+    const systemDb = createTenantDb({
+      db: stage.db,
       tenantId: admin.tenantId,
       mode: "system",
       reason: "test lists rows across tenants through the executor",
     });
-    expect(await searchedTenant(exec, systemTdb)).toBe(admin.tenantId);
-  });
 
-  test("tenant-mode list: search still uses session tenantId", async () => {
-    expect(await searchedTenant(exec, tdb)).toBe(admin.tenantId);
-  });
+    await items.as(admin, tenantDbOf(stage.db, admin)).list({ search: "x" }, { searchAdapter });
+    await items.as(admin, systemDb).list({ search: "x" }, { searchAdapter });
+    await shared.list({ search: "x" }, { searchAdapter });
 
-  test("tenant-mode list: systemStream entity searches SYSTEM_TENANT_ID", async () => {
-    const sysEntity = createEntity({
-      name: "pagerSys",
-      table: "read_pager_sys",
-      systemStream: true,
-      fields: {
-        title: createTextField({ required: true, personal: false, reason: "test_fixture" }),
-      },
-    });
-    await unsafeCreateEntityTable(testDb.db, sysEntity, "pagerSys");
-    const sysExec = createEventStoreExecutor(buildEntityTable(sysEntity), sysEntity, {
-      entityName: "pagerSys",
-    });
-
-    expect(await searchedTenant(sysExec, tdb)).toBe(SYSTEM_TENANT_ID);
-  });
-});
-
-describe("event-store-executor.list — keyset cursor with custom sort", () => {
-  async function collectPages(
-    direction: "asc" | "desc",
-    pageSize: number,
-  ): Promise<{ ids: string[]; iterations: number }> {
-    const ids: string[] = [];
-    let cursor: string | undefined;
-    let iterations = 0;
-    while (iterations < 10) {
-      iterations++;
-      const res = await list({
-        limit: pageSize,
-        cursor,
-        sort: "dueDate",
-        sortDirection: direction,
-      });
-      ids.push(...idStrings(res));
-      if (res.nextCursor === null) break;
-      cursor = res.nextCursor;
-    }
-    return { ids, iterations };
-  }
-
-  async function expectSweepMatchesReference(
-    direction: "asc" | "desc",
-    pageSize: number,
-    count: number,
-  ): Promise<void> {
-    const reference = await list({ limit: 50, sort: "dueDate", sortDirection: direction });
-    const referenceIds = idStrings(reference);
-    expect(referenceIds).toHaveLength(count);
-
-    const { ids, iterations } = await collectPages(direction, pageSize);
-    expect(iterations).toBeLessThan(10);
-    expect(ids).toEqual(referenceIds);
-    expect(new Set(ids).size).toBe(count);
-  }
-
-  test("Page 2 no longer duplicates the last row of page 1 or skips the oldest", async () => {
-    await createId({ title: "re-1001", dueDate: "2026-01-15" });
-    await createId({ title: "re-1002", dueDate: "2026-02-15" });
-    await createId({ title: "re-1003", dueDate: "2026-03-15" });
-    const newestFirst: ListQuery = { limit: 2, sort: "dueDate", sortDirection: "desc" };
-
-    const page1 = await list(newestFirst);
-    expect(column(page1, "title")).toEqual(["re-1003", "re-1002"]);
-    expect(page1.nextCursor).not.toBeNull();
-
-    const page2 = await list({
-      ...newestFirst,
-      cursor: page1.nextCursor ?? undefined,
-      totalCount: true,
-    });
-    expect(column(page2, "title")).toEqual(["re-1001"]);
-    expect(column(page2, "title")).not.toContain("re-1003");
-    // total reuses the page query's WHERE (cursor boundary included): pins that the boundary's
-    // extra param doesn't desync the shared `params` array between the two queries.
-    expect(page2.total).toBe(1);
-  });
-
-  test.each(["asc", "desc"] as const)(
-    "Full sweep with ties (sort=dueDate, %s) exactly matches the reference query",
-    async (direction) => {
-      // Round-robin seeding decorrelates uuidv7 id order from dueDate order; grouped seeding would
-      // let the pre-fix id-only cursor boundary pass by accident.
-      const dueDates = ["2026-01-10", "2026-02-10", "2026-03-10", "2026-04-10"];
-      for (let i = 0; i < 3; i++) {
-        for (const dueDate of dueDates) await createId({ title: `tie-${dueDate}-${i}`, dueDate });
-      }
-
-      await expectSweepMatchesReference(direction, 5, 12);
-    },
-  );
-
-  test.each(["asc", "desc"] as const)(
-    "Full sweep with NULL dueDate (%s) exactly matches the reference query",
-    async (direction) => {
-      const seedPlan: Array<{ title: string; dueDate?: string }> = [
-        { title: "n-1" },
-        { title: "d-1", dueDate: "2026-01-05" },
-        { title: "n-2" },
-        { title: "d-2", dueDate: "2026-02-05" },
-        { title: "d-3", dueDate: "2026-01-05" },
-        { title: "n-3" },
-        { title: "d-4", dueDate: "2026-03-05" },
-        { title: "n-4" },
-        { title: "d-5", dueDate: "2026-02-05" },
-      ];
-      for (const row of seedPlan) await createId(row);
-
-      await expectSweepMatchesReference(direction, 2, 9);
-    },
-  );
-
-  test("Backward compatibility: legacy id-only cursor + custom sort does not throw and falls back to the id boundary", async () => {
-    const created: string[] = [];
-    for (let i = 0; i < 5; i++) {
-      created.push(await createId({ title: `legacy-${i}`, dueDate: "2026-05-01" }));
-    }
-    const legacyCursor = encodeCursor(created[0] as string);
-
-    const call = list({ limit: 50, cursor: legacyCursor, sort: "dueDate" });
-    await expect(call).resolves.toBeDefined();
-
-    const returnedIds = idStrings(await call);
-    expect(returnedIds).not.toContain(created[0]);
-    expect(returnedIds).toEqual(created.slice(1));
-  });
-});
-
-describe("event-store-executor.list — containsIgnoreCase filter", () => {
-  async function titlesMatching(field: string, value: unknown): Promise<string[]> {
-    const res = await list({
-      limit: 50,
-      sort: "title",
-      sortDirection: "asc",
-      filter: { field, op: "containsIgnoreCase", value },
-    });
-    return res.rows.map((r) => String(r["title"]));
-  }
-
-  test("matches a substring regardless of case and treats LIKE wildcards literally", async () => {
-    for (const title of ["Alpha Invoice", "beta INVOICE", "Gamma", "100% done", "100 done"]) {
-      await createId({ title, rank: 1 });
-    }
-    expect(await titlesMatching("title", "invoice")).toEqual(["Alpha Invoice", "beta INVOICE"]);
-    expect(await titlesMatching("title", "100%")).toEqual(["100% done"]);
-    expect(await titlesMatching("title", "_amma")).toEqual([]);
-  });
-
-  test("matches nothing on a non-text field or a non-string needle", async () => {
-    await createId({ title: "Alpha", rank: 15 });
-    expect(await titlesMatching("rank", "1")).toEqual([]);
-    expect(await titlesMatching("title", 5)).toEqual([]);
-  });
-});
-
-describe("event-store-executor.list — text sort order", () => {
-  const exec = createEventStoreExecutor(table, entity, { entityName: "pagerItem" });
-  const titles = ["alloq", "Wavect", "Ärger", "xmethod", "Zeta", "WZ-IT", "dreipol"];
-  const expectedAscending = ["alloq", "Ärger", "dreipol", "Wavect", "WZ-IT", "xmethod", "Zeta"];
-
-  async function pageTitles(sortDirection: "asc" | "desc"): Promise<string[]> {
-    const seen: string[] = [];
-    let cursor: string | undefined;
-    for (let guard = 0; guard < 10; guard++) {
-      const res = await exec.list({ limit: 3, sort: "title", sortDirection, cursor }, admin, tdb);
-      for (const row of res.rows) seen.push(String(row["title"]));
-      if (res.nextCursor === null) break;
-      cursor = res.nextCursor;
-    }
-    return seen;
-  }
-
-  test("ignores case and files umlauts under their base letter, across keyset pages", async () => {
-    for (const title of titles) await exec.create({ title, rank: 1 }, admin, tdb);
-    expect(await pageTitles("asc")).toEqual(expectedAscending);
-    expect(await pageTitles("desc")).toEqual([...expectedAscending].reverse());
+    expect(searched).toEqual([admin.tenantId, admin.tenantId, SYSTEM_TENANT_ID]);
   });
 });

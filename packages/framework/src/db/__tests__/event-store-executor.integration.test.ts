@@ -1,963 +1,298 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+// The executor's verbs on plain and on encrypted fields: what the row holds, what the event log
+// keeps and what the caller gets back. Subject keys: event-store-executor-pii.
+
+import { describe, expect, test } from "bun:test";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  createTestDb,
-  type TestDb,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
-import {
-  InMemoryKmsAdapter,
-  PII_CIPHERTEXT_PREFIX,
-  PII_ERASED_SENTINEL,
-} from "../../crypto/index.ts";
-import { asRawClient } from "../../db/query.ts";
 import { createBooleanField, createEntity, createTextField } from "../../engine/index.ts";
-import { FrameworkReasons } from "../../errors/index.ts";
-import { loadEventsAfterVersion } from "../../event-store/event-store.ts";
 import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
-import { applyEntityEvent } from "../apply-entity-event.ts";
-import { resetEntityFieldEncryptionCacheForTests } from "../entity-field-encryption.ts";
-import { createEventStoreExecutor, WritePurposes } from "../event-store-executor.ts";
-import { buildExecutorContext } from "../event-store-executor-context.ts";
-import { withEsMaintenance } from "../queries/es-maintenance.ts";
-import { buildEntityTable } from "../table-builder.ts";
-import { createTenantDb, type TenantDb, withExecutorManagedWrites } from "../tenant-db.ts";
+import {
+  dbStage,
+  encryptedText,
+  entityStore,
+  plainText,
+  refused,
+  requiredText,
+  tenantDbOf,
+  written,
+} from "./db-stage.ts";
 
-const plainText = () => createTextField({ personal: false, reason: "test_fixture" });
-const requiredEmail = () =>
-  createTextField({ required: true, personal: false, reason: "test_fixture" });
-const encryptedText = () =>
-  createTextField({ personal: false, reason: "test_fixture", encrypted: true });
-
-const entity = createEntity({
+const userEntity = createEntity({
   name: "esExecUser",
-  table: "read_es_exec_users",
   fields: {
-    email: createTextField({
-      required: true,
-      searchable: true,
-      personal: false,
-      reason: "test_fixture",
-    }),
-    firstName: plainText(),
+    email: requiredText,
+    firstName: plainText,
     isEnabled: createBooleanField({ default: true }),
   },
   softDelete: true,
 });
-const table = buildEntityTable(entity);
-
-let testDb: TestDb;
-let tdb: TenantDb;
-const adminUser = TestUsers.admin;
-
-beforeAll(async () => {
-  testDb = await createTestDb();
-  await unsafeCreateEntityTable(testDb.db, entity, "esExecUser");
-  tdb = createTenantDb({ db: testDb.db, tenantId: adminUser.tenantId });
+const secretText = createTextField({
+  personal: false,
+  reason: "test_fixture",
+  sensitive: true,
+  encrypted: true,
 });
-
-afterAll(async () => {
-  await testDb.cleanup();
-});
-
-async function truncate(tables: string): Promise<void> {
-  await withEsMaintenance(testDb.db, (tx) =>
-    asRawClient(tx).unsafe(`TRUNCATE kumiko_events, ${tables} RESTART IDENTITY CASCADE`),
-  );
-}
-
-beforeEach(async () => {
-  await truncate("read_es_exec_users");
-});
-
-async function query<TRow>(sql: string): Promise<TRow[]> {
-  return (await asRawClient(testDb.db).unsafe(sql)) as TRow[];
-}
-
-async function latestPayload<TPayload>(type: string): Promise<TPayload | undefined> {
-  const rows = await query<{ payload: TPayload }>(
-    `SELECT payload FROM kumiko_events WHERE type = '${type}' ORDER BY id DESC LIMIT 1`,
-  );
-  return rows[0]?.payload;
-}
-
-function unwrap<T>(result: { isSuccess: true; data: T } | { isSuccess: false }): T {
-  if (!result.isSuccess) throw new Error(`write failed: ${Bun.inspect(result)}`);
-  return result.data;
-}
-
-describe("event-store-executor", () => {
-  const crud = createEventStoreExecutor(table, entity, { entityName: "esExecUser" });
-  const createUser = async (email: string) => unwrap(await crud.create({ email }, adminUser, tdb));
-
-  test("create appends event v1 + inserts projection row", async () => {
-    const created = unwrap(
-      await crud.create({ email: "test@test.de", firstName: "Test" }, adminUser, tdb),
-    );
-    expect(created.isNew).toBe(true);
-    expect(typeof created.id).toBe("string");
-    expect(created.data["email"]).toBe("test@test.de");
-    expect(created.data["tenantId"]).toBe(testTenantId(1));
-    expect(created.data["version"]).toBe(1);
-  });
-
-  test("update increments version + appends event", async () => {
-    const { id } = await createUser("u@test.de");
-
-    const updated = unwrap(
-      await crud.update({ id, version: 1, changes: { firstName: "Updated" } }, adminUser, tdb),
-    );
-
-    expect(updated.data["version"]).toBe(2);
-    expect(updated.data["firstName"]).toBe("Updated");
-  });
-
-  test("stale version → version_conflict", async () => {
-    const { id } = await createUser("v@test.de");
-
-    await crud.update({ id, version: 1, changes: { firstName: "First" } }, adminUser, tdb);
-    const stale = await crud.update(
-      { id, version: 1, changes: { firstName: "Stale" } },
-      adminUser,
-      tdb,
-    );
-
-    expect(stale.isSuccess).toBe(false);
-    if (stale.isSuccess) return;
-    expect(stale.error.code).toBe("version_conflict");
-  });
-
-  test("delete soft-deletes + appends event", async () => {
-    const { id } = await createUser("d@test.de");
-
-    unwrap(await crud.delete({ id }, adminUser, tdb));
-
-    expect(await crud.detail({ id }, adminUser, tdb)).toBeNull();
-  });
-
-  test("list hides soft-deleted rows; includeDeleted returns them (trash query)", async () => {
-    const { id } = await createUser("trash@test.de");
-    await crud.delete({ id }, adminUser, tdb);
-
-    const live = await crud.list({}, adminUser, tdb);
-    expect(live.rows.find((r) => r["id"] === id)).toBeUndefined();
-
-    const trash = await crud.list({}, adminUser, tdb, { includeDeleted: true });
-    const row = trash.rows.find((r) => r["id"] === id);
-    expect(row).toBeDefined();
-    expect(row?.["isDeleted"]).toBe(true);
-  });
-});
-
-// Sensitive fields must be ciphertext at rest (boot validates sensitive ⇒ pii | encrypted). The
-// event log carries the table ciphertext, so replay reproduces the row byte-identically; the
-// caller-facing event echo strips the field entirely.
-const SENSITIVE_TEST_KEY = Buffer.from("s3nS!t1vE.kP9xQ2@wN!vL$hR5yT8eU0").toString("base64");
-const secretText = () =>
-  createTextField({ personal: false, reason: "test_fixture", sensitive: true, encrypted: true });
 const sensitiveEntity = createEntity({
   name: "esExecSensitive",
-  table: "read_es_exec_sensitive",
-  fields: { email: requiredEmail(), passwordHash: secretText(), apiToken: secretText() },
+  fields: { email: requiredText, passwordHash: secretText, apiToken: secretText },
   softDelete: true,
 });
-const sensitiveTable = buildEntityTable(sensitiveEntity);
+const noteEntity = createEntity({
+  name: "esExecEncrypted",
+  fields: { email: requiredText, secretNote: encryptedText },
+  softDelete: true,
+});
 
-type SecretPayload = { email?: string; passwordHash?: string; apiToken?: string };
+const stage = dbStage({ entities: [userEntity, sensitiveEntity, noteEntity] });
+const encryption = createTestEnvelopeCipher();
+const users = entityStore(stage, userEntity);
+const secrets = entityStore(stage, sensitiveEntity, { encryption });
+const notes = entityStore(stage, noteEntity, { encryption });
 
-describe("event-store-executor — sensitive fields", () => {
-  const crud = createEventStoreExecutor(sensitiveTable, sensitiveEntity, {
-    entityName: "esExecSensitive",
-    encryption: createTestEnvelopeCipher(SENSITIVE_TEST_KEY),
-  });
-  // The lean-previous checks need a plain text column, which only the esExecUser entity has.
-  const userCrud = createEventStoreExecutor(table, entity, { entityName: "esExecUser" });
+const { admin } = TestUsers;
 
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, sensitiveEntity, "esExecSensitive");
-  });
+/** The only event of that verb, as stored. */
+async function storedPayload(store: Pick<typeof users, "events">, type: string) {
+  const [event, ...others] = await store.events({ type });
+  if (!event || others.length > 0) throw new Error(`expected exactly one ${type} event`);
+  return event.payload;
+}
 
-  beforeEach(async () => {
-    await truncate("read_es_exec_sensitive");
-  });
+describe("plain fields", () => {
+  test("create answers with the new row at version 1", async () => {
+    const created = await written(users.create({ email: "test@test.de", firstName: "Test" }));
 
-  async function lastEvent<TPayload = Record<string, unknown>>(): Promise<{
-    type: string;
-    payload: TPayload;
-  }> {
-    const rows = await query<{ type: string; payload: unknown }>(
-      `SELECT type, payload FROM kumiko_events ORDER BY id DESC LIMIT 1`,
-    );
-    const row = rows[0];
-    if (!row) throw new Error("no events in store");
-    return {
-      type: row["type"],
-      payload: (typeof row["payload"] === "string"
-        ? JSON.parse(row["payload"])
-        : row["payload"]) as TPayload,
-    };
-  }
-
-  const createSecret = async (email: string, passwordHash: string, apiToken: string) =>
-    unwrap(await crud.create({ email, passwordHash, apiToken }, adminUser, tdb));
-
-  test("create event payload carries sensitive fields as table ciphertext; echo strips them", async () => {
-    const created = await createSecret("s@test.de", "pw-hash-123", "tok-abc");
-    // Caller-facing row: plaintext preserved.
-    expect(created.data["passwordHash"]).toBe("pw-hash-123");
-    expect(created.data["apiToken"]).toBe("tok-abc");
-
-    const event = await lastEvent();
-    expect(event.type).toBe("esExecSensitive.created");
-    expect(event.payload["email"]).toBe("s@test.de");
-    expect(event.payload["passwordHash"]).toBeDefined();
-    expect(event.payload["passwordHash"]).not.toBe("pw-hash-123");
-    const rawRows = await query<{ password_hash: string }>(
-      `SELECT password_hash FROM read_es_exec_sensitive WHERE email = 's@test.de' LIMIT 1`,
-    );
-    expect(event.payload["passwordHash"]).toBe(rawRows[0]!.password_hash);
-
-    if (!created.event) throw new Error("no event echo");
-    expect(created.event.payload["passwordHash"]).toBeUndefined();
-    expect(created.event.payload["apiToken"]).toBeUndefined();
+    expect(typeof created.id).toBe("string");
+    expect(created).toMatchObject({
+      isNew: true,
+      data: { email: "test@test.de", tenantId: testTenantId(1), version: 1 },
+    });
+    expect(await users.rows()).toMatchObject([{ id: created.id, email: "test@test.de" }]);
+    expect(await users.events()).toMatchObject([
+      { type: "esExecUser.created", aggregateId: created.id, version: 1 },
+    ]);
   });
 
-  test("update event carries ciphertext in changes; previous holds changed plain keys but no sensitive one", async () => {
-    const { id } = await createSecret("u@test.de", "old-hash", "old-tok");
+  test("update moves the version and stores old and new of the changed key only", async () => {
+    // The long text would bloat every event if unchanged keys went into the stored previous.
+    const firstName = "long-unchanged-text ".repeat(200);
+    const id = await users.add({ email: "old@test.de", firstName });
 
-    const updated = unwrap(
-      await crud.update(
-        { id, version: 1, changes: { passwordHash: "new-hash", email: "u2@test.de" } },
-        adminUser,
-        tdb,
-      ),
+    const updated = await written(
+      users.update({ id, version: 1, changes: { email: "new@test.de" } }),
     );
 
-    const event = await lastEvent<{ changes: SecretPayload; previous: SecretPayload }>();
-    expect(event.type).toBe("esExecSensitive.updated");
-    expect(event.payload.changes.email).toBe("u2@test.de");
-    expect(event.payload.changes.passwordHash).toBeDefined();
-    expect(event.payload.changes.passwordHash).not.toBe("new-hash");
-    // Previous holds the old value of the changed plain key only; the replaced secret is gone.
-    expect(event.payload.previous.email).toBe("u@test.de");
-    expect(event.payload.previous).not.toHaveProperty("passwordHash");
-    expect(event.payload.previous).not.toHaveProperty("apiToken");
-
-    if (!updated.event) throw new Error("no event echo");
-    const echoPayload = updated.event.payload as {
-      changes: Record<string, unknown>;
-      previous: Record<string, unknown>;
-    };
-    expect(echoPayload.changes["passwordHash"]).toBeUndefined();
-    expect(echoPayload.previous["passwordHash"]).toBeUndefined();
-    expect(echoPayload.previous["apiToken"]).toBeUndefined();
+    expect(updated.data).toMatchObject({ version: 2, email: "new@test.de" });
+    expect(updated.previous["firstName"]).toBe(firstName);
+    const { changes, previous } = await storedPayload(users, "esExecUser.updated");
+    expect({ changes, previous }).toEqual({
+      changes: { email: "new@test.de" },
+      previous: { email: "old@test.de" },
+    });
   });
 
-  test("update leaves an unchanged long text out of the stored previous", async () => {
-    const longText = "long-unchanged-text ".repeat(200);
-    const { id } = unwrap(
-      await userCrud.create({ email: "long@test.de", firstName: longText }, adminUser, tdb),
-    );
+  test("a stale version is a version_conflict and changes nothing", async () => {
+    const id = await users.add({ email: "v@test.de" });
+    await written(users.update({ id, version: 1, changes: { firstName: "First" } }));
 
-    const updated = unwrap(
-      await userCrud.update(
-        { id, version: 1, changes: { email: "long2@test.de" } },
-        adminUser,
-        tdb,
-      ),
-    );
+    const stale = users.update({ id, version: 1, changes: { firstName: "Stale" } });
 
-    const event = await lastEvent<{ previous: Record<string, unknown> }>();
-    expect(event.type).toBe("esExecUser.updated");
-    expect(event.payload.previous).toEqual({ email: "long@test.de" });
-    expect(updated.previous["firstName"]).toBe(longText);
+    expect((await refused(stale)).code).toBe("version_conflict");
+    expect(await users.rows()).toMatchObject([{ firstName: "First", version: 2 }]);
   });
 
-  test("update stores the old value of a moved key in previous so a projection can undo it", async () => {
-    const { id } = unwrap(
-      await userCrud.create({ email: "move@test.de", firstName: "old-parent" }, adminUser, tdb),
-    );
+  test("a soft-deleted row is gone from detail and list, includeDeleted lists it", async () => {
+    const id = await users.add({ email: "trash@test.de" });
+    const kept = await users.add({ email: "kept@test.de" });
+    await written(users.delete({ id }));
 
-    unwrap(
-      await userCrud.update(
-        { id, version: 1, changes: { firstName: "new-parent" } },
-        adminUser,
-        tdb,
-      ),
-    );
-
-    const event = await lastEvent<{
-      changes: Record<string, unknown>;
-      previous: Record<string, unknown>;
-    }>();
-    expect(event.payload.changes).toEqual({ firstName: "new-parent" });
-    expect(event.payload.previous).toEqual({ firstName: "old-parent" });
-  });
-
-  test("delete event keeps plaintext columns and drops sensitive ones from previous", async () => {
-    const { id } = await createSecret("d@test.de", "pw", "tk");
-
-    await crud.delete({ id }, adminUser, tdb);
-
-    const event = await lastEvent<{ previous: SecretPayload }>();
-    expect(event.type).toBe("esExecSensitive.deleted");
-    expect(event.payload.previous.email).toBe("d@test.de");
-    expect(event.payload.previous).not.toHaveProperty("passwordHash");
-    expect(event.payload.previous).not.toHaveProperty("apiToken");
-    expect(event.payload.previous).toMatchObject({ id });
-  });
-
-  test("restore event keeps the row in previous but drops sensitive fields", async () => {
-    const { id } = await createSecret("r@test.de", "pw", "tk");
-    await crud.delete({ id }, adminUser, tdb);
-
-    await crud.restore({ id }, adminUser, tdb);
-
-    const event = await lastEvent<{ previous: SecretPayload }>();
-    expect(event.type).toBe("esExecSensitive.restored");
-    expect(event.payload.previous.email).toBe("r@test.de");
-    expect(event.payload.previous).not.toHaveProperty("passwordHash");
-    expect(event.payload.previous).not.toHaveProperty("apiToken");
+    expect(await users.detail({ id })).toBeNull();
+    expect((await users.list({})).rows).toMatchObject([{ id: kept }]);
+    const trash = await users.list({}, { includeDeleted: true });
+    expect(trash.rows.find((row) => row.id === id)).toMatchObject({ isDeleted: true });
   });
 });
 
-describe("event-store-executor — detail and list read one consistent row", () => {
-  const crud = createEventStoreExecutor(table, entity, { entityName: "esExecUser" });
+// The log carries the table ciphertext, so a replay reproduces the row byte for byte; the event the
+// caller gets back drops sensitive fields entirely.
+describe("sensitive fields", () => {
+  const addSecret = async () =>
+    written(
+      secrets.create({ email: "s@test.de", passwordHash: "pw-hash-123", apiToken: "tok-abc" }),
+    );
 
-  // A TenantDb that runs `hook.next` once, right after its next SQL statement.
-  function hookedTenantDb() {
-    const hook: { next?: () => Promise<void> } = {};
-    const db = new Proxy(testDb.db, {
+  test("create stores the table ciphertext in the event and hides it from the caller", async () => {
+    const created = await addSecret();
+
+    expect(created.data).toMatchObject({ passwordHash: "pw-hash-123", apiToken: "tok-abc" });
+    const [row] = await secrets.rows();
+    expect(row?.["passwordHash"]).toEqual(expect.any(String));
+    expect(row?.["passwordHash"]).not.toBe("pw-hash-123");
+    const { email, passwordHash } = await storedPayload(secrets, "esExecSensitive.created");
+    expect({ email, passwordHash }).toEqual({
+      email: "s@test.de",
+      passwordHash: row?.["passwordHash"],
+    });
+    expect(created.event?.payload).toMatchObject({ email: "s@test.de" });
+    expect(created.event?.payload).not.toHaveProperty("passwordHash");
+    expect(created.event?.payload).not.toHaveProperty("apiToken");
+  });
+
+  test("update keeps the replaced secret out of previous", async () => {
+    const { id } = await addSecret();
+    const changes = { passwordHash: "new-hash", email: "s2@test.de" };
+
+    const updated = await written(secrets.update({ id, version: 1, changes }));
+
+    const [row] = await secrets.rows();
+    const stored = await storedPayload(secrets, "esExecSensitive.updated");
+    expect(row?.["passwordHash"]).toEqual(expect.any(String));
+    expect(row?.["passwordHash"]).not.toBe("new-hash");
+    expect(stored["changes"]).toEqual({ email: "s2@test.de", passwordHash: row?.["passwordHash"] });
+    expect(stored["previous"]).toEqual({ email: "s@test.de" });
+    expect(updated.event?.payload).toMatchObject({ changes: { email: "s2@test.de" } });
+    const answered = JSON.stringify(updated.event?.payload);
+    expect(answered).not.toContain("passwordHash");
+    expect(answered).not.toContain("apiToken");
+  });
+
+  test("delete and restore events keep the row in previous without its secrets", async () => {
+    const { id } = await addSecret();
+    await written(secrets.delete({ id }));
+    await written(secrets.restore({ id }));
+
+    for (const verb of ["deleted", "restored"]) {
+      const { previous } = await storedPayload(secrets, `esExecSensitive.${verb}`);
+      expect(previous).toMatchObject({ id, email: "s@test.de" });
+      expect(previous).not.toHaveProperty("passwordHash");
+      expect(previous).not.toHaveProperty("apiToken");
+    }
+  });
+});
+
+describe("encrypted fields", () => {
+  const storedNote = async () => (await notes.rows())[0]?.["secretNote"];
+
+  test("the row holds ciphertext, create, detail and list answer in plaintext", async () => {
+    const plain = { email: "enc@test.de", secretNote: "super-secret-note" };
+    const { id, data } = await written(notes.create(plain));
+
+    expect(await storedNote()).toEqual(expect.any(String));
+    expect(await storedNote()).not.toBe(plain.secretNote);
+    expect(data).toMatchObject(plain);
+    expect(await notes.detail({ id })).toMatchObject(plain);
+    // list once decrypted before the snake_case keys were camelCased and leaked the ciphertext.
+    expect((await notes.list({})).rows).toMatchObject([plain]);
+  });
+
+  test("update answers in plaintext and stores the replaced value as ciphertext", async () => {
+    const id = await notes.add({ email: "enc@test.de", secretNote: "old-note" });
+    const before = await storedNote();
+    expect(before).toEqual(expect.any(String));
+
+    const updated = await written(
+      notes.update({ id, version: 1, changes: { secretNote: "new-note" } }),
+    );
+
+    expect(updated.data["secretNote"]).toBe("new-note");
+    const payload = await storedPayload(notes, "esExecEncrypted.updated");
+    expect(payload["previous"]).toEqual({ secretNote: expect.any(String) });
+    expect(JSON.stringify(payload)).not.toContain("old-note");
+    expect(JSON.stringify(payload)).not.toContain("new-note");
+  });
+
+  // auth-mfa's KEK rotation and the user-data-rights backfill resubmit the current value on purpose
+  // to land an event with fresh ciphertext; a blanket value diff would silently break both.
+  test("an unchanged value is encrypted anew", async () => {
+    const id = await notes.add({ email: "enc@test.de", secretNote: "same-note" });
+    const before = await storedNote();
+
+    await written(notes.update({ id, version: 1, changes: { secretNote: "same-note" } }));
+
+    expect(await storedNote()).toEqual(expect.any(String));
+    expect(await storedNote()).not.toBe(before);
+  });
+
+  test.each([
+    ["with skipUnchanged and the same value", { secretNote: "same-note" }, { skipUnchanged: true }],
+    ["when it is not in the changes", {}, {}],
+  ])("%s the column and the event stay untouched", async (_, resubmitted, options) => {
+    const id = await notes.add({ email: "enc@test.de", secretNote: "same-note" });
+    const before = await storedNote();
+
+    const changes = { email: "enc2@test.de", ...resubmitted };
+    await written(notes.update({ id, version: 1, changes }, options));
+
+    expect(await notes.rows()).toMatchObject([{ email: "enc2@test.de", secretNote: before }]);
+    const stored = await storedPayload(notes, "esExecEncrypted.updated");
+    expect(stored["changes"]).toEqual({ email: "enc2@test.de" });
+    expect(stored["previous"]).toEqual({ email: "enc@test.de" });
+  });
+
+  test("delete keeps it out of the event, restore answers in plaintext", async () => {
+    const plain = { email: "enc@test.de", secretNote: "restored-note" };
+    const id = await notes.add(plain);
+    await written(notes.delete({ id }));
+
+    const deleted = await storedPayload(notes, "esExecEncrypted.deleted");
+    expect(deleted["previous"]).toMatchObject({ email: "enc@test.de" });
+    expect(deleted["previous"]).not.toHaveProperty("secretNote");
+    expect(JSON.stringify(deleted)).not.toContain("restored-note");
+
+    const restored = await written(notes.restore({ id }));
+    expect(restored.data).toMatchObject(plain);
+    expect(restored.previous).toMatchObject(plain);
+  });
+});
+
+// A reads a row, B commits an update right after A's statement. A version read by a second
+// statement would pair the old row with the new version and let A overwrite B unnoticed.
+describe("detail and list read row and version in one statement", () => {
+  /** The store as A sees it: `next` runs once, right after the next SQL statement. */
+  function readerRacedBy(next: () => Promise<unknown>) {
+    let pending: typeof next | undefined = next;
+    const db = new Proxy(stage.unscopedDb, {
       get(target, prop) {
         const value = Reflect.get(target, prop, target);
         if (typeof value !== "function") return value;
         if (prop !== "unsafe") return value.bind(target);
         return async (...args: unknown[]) => {
           const result = await value.apply(target, args);
-          const next = hook.next;
-          hook.next = undefined;
-          if (next) await next();
+          const race = pending;
+          pending = undefined;
+          await race?.();
           return result;
         };
       },
     });
-    return { hook, tdbA: createTenantDb({ db, tenantId: adminUser.tenantId }) };
+    return {
+      reader: users.as(admin, tenantDbOf(db, admin)),
+      hasRaced: () => pending === undefined,
+    };
   }
-
-  const createRaced = async (email: string) =>
-    unwrap(await crud.create({ email, firstName: "orig" }, adminUser, tdb)).id;
   const updateAsB = async (id: EntityId) =>
-    unwrap(await crud.update({ id, version: 1, changes: { firstName: "B" } }, adminUser, tdb));
+    written(users.update({ id, version: 1, changes: { firstName: "B" } }));
 
-  // A's detail() reads row and stream version; B commits an update in between the two reads of the
-  // old implementation. (old row, new version) would let A pass the optimistic lock and drop B.
-  test("concurrent update during detail(): A's update on detail.version conflicts, B's write survives", async () => {
-    const id = await createRaced("race@test.de");
-    const { hook, tdbA } = hookedTenantDb();
+  test("A's update on the version from detail conflicts, B's write survives", async () => {
+    const id = await users.add({ email: "race@test.de", firstName: "orig" });
+    const { reader, hasRaced } = readerRacedBy(() => updateAsB(id));
 
-    hook.next = async () => {
-      expect((await updateAsB(id)).data["version"]).toBe(2);
-    };
-    const detailA = await crud.detail({ id }, adminUser, tdbA);
-    expect(hook.next).toBeUndefined();
-    expect(detailA).not.toBeNull();
+    const seen = await reader.detail({ id });
+    expect(hasRaced()).toBe(true);
+    expect(seen).toMatchObject({ firstName: "orig", version: 1 });
 
-    const updateA = await crud.update(
-      { id, version: Number(detailA?.["version"]), changes: { firstName: "A" } },
-      adminUser,
-      tdb,
-    );
-    expect(updateA.isSuccess).toBe(false);
-    if (updateA.isSuccess) return;
-    expect(updateA.error.code).toBe("version_conflict");
-
-    const after = await crud.detail({ id }, adminUser, tdb);
-    expect(after?.["firstName"]).toBe("B");
+    const update = users.update({ id, version: seen?.version, changes: { firstName: "A" } });
+    expect((await refused(update)).code).toBe("version_conflict");
+    expect(await users.detail({ id })).toMatchObject({ firstName: "B", version: 2 });
   });
 
-  test("concurrent update during list(): row and version come from the same snapshot", async () => {
-    const id = await createRaced("list-race@test.de");
-    const { hook, tdbA } = hookedTenantDb();
+  test("list answers with row and version of the same moment", async () => {
+    const id = await users.add({ email: "race@test.de", firstName: "orig" });
+    const { reader, hasRaced } = readerRacedBy(() => updateAsB(id));
 
-    hook.next = async () => {
-      await updateAsB(id);
-    };
-    const listed = await crud.list({ limit: 10 }, adminUser, tdbA);
+    const { rows } = await reader.list({ limit: 10 });
 
-    expect(hook.next).toBeUndefined();
-    expect(listed.rows.map((r) => [r["firstName"], r["version"]])).toEqual([["orig", 1]]);
+    expect(hasRaced()).toBe(true);
+    expect(rows.map((row) => [row.firstName, row.version])).toEqual([["orig", 1]]);
   });
-});
-
-const ENCRYPTION_TEST_KEY = Buffer.from("a]bJm#kP9xQ2@wN!vL$hR5yT8eU0iO3f").toString("base64");
-const encryptedEntity = createEntity({
-  name: "esExecEncrypted",
-  table: "read_es_exec_encrypted",
-  fields: { email: requiredEmail(), secretNote: encryptedText() },
-});
-const encryptedTable = buildEntityTable(encryptedEntity);
-
-const encryptedSoftDeleteEntity = createEntity({
-  name: "esExecEncSoft",
-  table: "read_es_exec_enc_soft",
-  fields: { email: requiredEmail(), secretNote: encryptedText() },
-  softDelete: true,
-});
-const encryptedSoftDeleteTable = buildEntityTable(encryptedSoftDeleteEntity);
-
-describe("event-store-executor — encrypted fields", () => {
-  const encryption = createTestEnvelopeCipher(ENCRYPTION_TEST_KEY);
-  const crud = createEventStoreExecutor(encryptedTable, encryptedEntity, {
-    entityName: "esExecEncrypted",
-    encryption,
-  });
-
-  const softDeleteCrud = createEventStoreExecutor(
-    encryptedSoftDeleteTable,
-    encryptedSoftDeleteEntity,
-    { entityName: "esExecEncSoft", encryption },
-  );
-
-  beforeAll(async () => {
-    resetEntityFieldEncryptionCacheForTests();
-    await unsafeCreateEntityTable(testDb.db, encryptedEntity, "esExecEncrypted");
-    await unsafeCreateEntityTable(testDb.db, encryptedSoftDeleteEntity, "esExecEncSoft");
-  });
-
-  beforeEach(async () => {
-    await truncate("read_es_exec_encrypted, read_es_exec_enc_soft");
-  });
-
-  const createNote = async (email: string, secretNote: string) =>
-    unwrap(await crud.create({ email, secretNote }, adminUser, tdb));
-
-  async function storedNote(email: string): Promise<string | undefined> {
-    const rows = await query<{ secret_note: string }>(
-      `SELECT secret_note FROM read_es_exec_encrypted WHERE email = '${email}' LIMIT 1`,
-    );
-    return rows[0]?.secret_note;
-  }
-
-  test("stores ciphertext in DB and returns plaintext on read", async () => {
-    const plaintext = "super-secret-note";
-    const created = await createNote("enc@test.de", plaintext);
-    expect(created.data["secretNote"]).toBe(plaintext);
-
-    const raw = await storedNote("enc@test.de");
-    expect(raw).toBeDefined();
-    expect(raw).not.toBe(plaintext);
-
-    const detail = await crud.detail({ id: created.id }, adminUser, tdb);
-    expect(detail?.["secretNote"]).toBe(plaintext);
-  });
-
-  test("update encrypts changed encrypted field", async () => {
-    const { id } = await createNote("upd-enc@test.de", "old-note");
-
-    const updated = unwrap(
-      await crud.update({ id, version: 1, changes: { secretNote: "new-note" } }, adminUser, tdb),
-    );
-
-    expect(updated.data["secretNote"]).toBe("new-note");
-  });
-
-  test("update WITHOUT skipUnchanged still re-encrypts a resubmitted-but-unchanged encrypted field (KEK-rotation/backfill contract)", async () => {
-    // Regression guard: auth-mfa's KEK-rotation job (reencrypt.job.ts) and the user-data-rights
-    // backfill resubmit the CURRENT value on purpose to land a real event and a fresh ciphertext.
-    // A blanket value-diff here would silently break both.
-    const { id } = await createNote("force-enc@test.de", "same-note");
-    const before = await storedNote("force-enc@test.de");
-
-    unwrap(
-      await crud.update({ id, version: 1, changes: { secretNote: "same-note" } }, adminUser, tdb),
-    );
-
-    // Fresh AEAD nonce per encrypt call: byte-identical would mean the write was skipped.
-    const after = await storedNote("force-enc@test.de");
-    expect(after).toBeDefined();
-    expect(after).not.toBe(before);
-  });
-
-  test("update with skipUnchanged: true omits a resubmitted-but-unchanged encrypted field — no phantom re-encrypt", async () => {
-    const { id } = await createNote("noop-enc@test.de", "same-note");
-    const before = await storedNote("noop-enc@test.de");
-
-    unwrap(
-      await crud.update(
-        { id, version: 1, changes: { secretNote: "same-note", email: "noop-enc-2@test.de" } },
-        adminUser,
-        tdb,
-        { skipUnchanged: true },
-      ),
-    );
-
-    // Byte-identical ciphertext proves the column was never touched by this update.
-    expect(await storedNote("noop-enc-2@test.de")).toBe(before);
-
-    const payload = await latestPayload<{ changes?: Record<string, unknown> }>(
-      "esExecEncrypted.updated",
-    );
-    expect(payload?.changes).not.toHaveProperty("secretNote");
-  });
-
-  test("update's persisted event carries ciphertext (not plaintext) for a changed encrypted field in `previous`", async () => {
-    // Regression: `previous` came from loadById(), which decrypts, and would have put the
-    // plaintext into the immutable kumiko_events log although the row holds ciphertext.
-    const { id } = await createNote("prev-enc@test.de", "old-plaintext-note");
-
-    unwrap(
-      await crud.update(
-        { id, version: 1, changes: { secretNote: "new-plaintext-note" } },
-        adminUser,
-        tdb,
-      ),
-    );
-
-    const payload = await latestPayload<{ previous?: { secretNote?: string } }>(
-      "esExecEncrypted.updated",
-    );
-    const storedPrevious = payload?.previous?.secretNote;
-    expect(storedPrevious).toBeDefined();
-    expect(storedPrevious).not.toBe("old-plaintext-note");
-  });
-
-  test("update of an unrelated field leaves the encrypted field out of previous", async () => {
-    const { id } = await createNote("prev-unrelated@test.de", "kept-note");
-
-    unwrap(
-      await crud.update(
-        { id, version: 1, changes: { email: "prev-unrelated-2@test.de" } },
-        adminUser,
-        tdb,
-      ),
-    );
-
-    const payload = await latestPayload<{ previous?: Record<string, unknown> }>(
-      "esExecEncrypted.updated",
-    );
-    expect(payload?.previous).not.toHaveProperty("secretNote");
-  });
-
-  test("delete's persisted event leaves an encrypted field out of `previous`", async () => {
-    const { id } = await createNote("del-enc@test.de", "delete-plaintext-note");
-
-    unwrap(await crud.delete({ id }, adminUser, tdb));
-
-    const payload = await latestPayload<{ previous?: Record<string, unknown> }>(
-      "esExecEncrypted.deleted",
-    );
-    expect(payload?.previous).toBeDefined();
-    expect(payload?.previous?.["email"]).toBe("del-enc@test.de");
-    expect(payload?.previous).not.toHaveProperty("secretNote");
-    expect(JSON.stringify(payload)).not.toContain("delete-plaintext-note");
-  });
-
-  test("restore returns plaintext (data + previous) for an encrypted field, not ciphertext (725/2)", async () => {
-    // Regression: restore() returned ciphertext rows without decryptForRead.
-    const { id } = unwrap(
-      await softDeleteCrud.create(
-        { email: "restore-enc@test.de", secretNote: "restore-plaintext-note" },
-        adminUser,
-        tdb,
-      ),
-    );
-    unwrap(await softDeleteCrud.delete({ id }, adminUser, tdb));
-
-    const restored = unwrap(await softDeleteCrud.restore({ id }, adminUser, tdb));
-
-    expect(restored.data["secretNote"]).toBe("restore-plaintext-note");
-    expect(restored.previous?.["secretNote"]).toBe("restore-plaintext-note");
-  });
-
-  // list decrypted BEFORE the snake→camel coercion, so multi-word encrypted/pii fields
-  // (secret_note vs secretNote) came back as raw ciphertext.
-  test("list() returns plaintext for camelCase encrypted fields", async () => {
-    const { id } = await createNote("list-enc@test.de", "list-plaintext-note");
-
-    const list = await crud.list({}, adminUser, tdb);
-    const listed = list.rows.find((r) => r["id"] === id);
-    expect(listed?.["secretNote"]).toBe("list-plaintext-note");
-  });
-});
-
-// PII subject encryption (crypto-shredding): pii/userOwned/tenantOwned fields are encrypted with
-// the erase subject's DEK in event payload AND projection row (live == rebuild); erasing the key
-// renders every value as the [[erased]] sentinel without touching the immutable log.
-const piiEntity = createEntity({
-  name: "esExecPii",
-  table: "read_es_exec_pii",
-  fields: {
-    email: createTextField({ required: true, personal: "self", find: "none" }),
-    note: createTextField({ personal: { of: "authorId", whenAbsent: "tenant" }, find: "none" }),
-    authorId: plainText(),
-    plain: plainText(),
-  },
-});
-const piiTable = buildEntityTable(piiEntity);
-
-describe("event-store-executor — pii subject encryption", () => {
-  const kms = new InMemoryKmsAdapter();
-  const crud = createEventStoreExecutor(piiTable, piiEntity, { entityName: "esExecPii", kms });
-
-  beforeAll(async () => {
-    await unsafeCreateEntityTable(testDb.db, piiEntity, "esExecPii");
-  });
-
-  beforeEach(async () => {
-    await truncate("read_es_exec_pii");
-  });
-
-  const createPii = async (email: string) => unwrap(await crud.create({ email }, adminUser, tdb));
-  const storedRow = async (columns: string) => {
-    const rows = await query<Record<string, string>>(
-      `SELECT ${columns} FROM read_es_exec_pii LIMIT 1`,
-    );
-    return rows[0]!;
-  };
-  const createdPayload = () => latestPayload<{ email?: string }>("esExecPii.created");
-
-  test("create: projection row + event payload are ciphertext, API reads plaintext", async () => {
-    const created = unwrap(
-      await crud.create({ email: "pii@test.de", plain: "visible" }, adminUser, tdb),
-    );
-    expect(created.data["email"]).toBe("pii@test.de");
-
-    const raw = await storedRow("email, plain");
-    expect(raw["email"]).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${created.id}:`);
-    expect(raw["plain"]).toBe("visible");
-
-    expect((await createdPayload())?.email).toStartWith(PII_CIPHERTEXT_PREFIX);
-
-    const detail = await crud.detail({ id: created.id }, adminUser, tdb);
-    expect(detail?.["email"]).toBe("pii@test.de");
-    const list = await crud.list({}, adminUser, tdb);
-    expect(list.rows[0]?.["email"]).toBe("pii@test.de");
-  });
-
-  test("userOwned update without ownerField in changes resolves via the merged row", async () => {
-    const { id } = unwrap(
-      await crud.create(
-        { email: "owner@test.de", note: "v1", authorId: TestUsers.admin.id },
-        adminUser,
-        tdb,
-      ),
-    );
-
-    const updated = unwrap(
-      await crud.update({ id, version: 1, changes: { note: "v2" } }, adminUser, tdb),
-    );
-
-    expect(updated.data["note"]).toBe("v2");
-    const raw = await storedRow("note");
-    expect(raw["note"]).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${TestUsers.admin.id}:`);
-  });
-
-  test("eraseKey: detail renders the sentinel, stored events stay byte-identical", async () => {
-    const { id } = await createPii("forget@test.de");
-    const before = await createdPayload();
-
-    await kms.eraseKey({ kind: "user", userId: String(id) });
-
-    const detail = await crud.detail({ id }, adminUser, tdb);
-    expect(detail?.["email"]).toBe(PII_ERASED_SENTINEL);
-    expect((await createdPayload())?.email).toBe(before!.email!);
-  });
-
-  test("rebuild after erase resurrects no plaintext (replay writes ciphertext, reads render sentinel)", async () => {
-    const created = await createPii("rebuild@test.de");
-    await kms.eraseKey({ kind: "user", userId: String(created.id) });
-
-    // Same path as rebuildProjection: applyEntityEvent on the PERSISTED event. The response echo
-    // carries the plaintext payload and must not be used as a replay source.
-    const responseEvent = created.event as { payload: Record<string, unknown> } | undefined;
-    expect(responseEvent?.payload["email"]).toBe("rebuild@test.de");
-    await query(`TRUNCATE read_es_exec_pii RESTART IDENTITY CASCADE`);
-    const [storedEvent] = await loadEventsAfterVersion(
-      testDb.db,
-      String(created.id),
-      adminUser.tenantId,
-      0,
-    );
-    if (!storedEvent) throw new Error("no persisted event for the aggregate");
-    const applied = await applyEntityEvent(
-      storedEvent,
-      piiTable,
-      piiEntity,
-      withExecutorManagedWrites(testDb.db),
-    );
-    expect(applied.kind).toBe("applied");
-
-    const raw = await storedRow("email");
-    expect(raw["email"]).toStartWith(PII_CIPHERTEXT_PREFIX);
-    expect(raw["email"]).not.toContain("rebuild@test.de");
-
-    const detail = await crud.detail({ id: created.id }, adminUser, tdb);
-    expect(detail?.["email"]).toBe(PII_ERASED_SENTINEL);
-  });
-
-  test("without a kms adapter the engine is off: plaintext row", async () => {
-    const plainCrud = createEventStoreExecutor(piiTable, piiEntity, { entityName: "esExecPii" });
-
-    unwrap(await plainCrud.create({ email: "off@test.de" }, adminUser, tdb));
-
-    expect((await storedRow("email"))["email"]).toBe("off@test.de");
-  });
-});
-
-const piiSoftEntity = createEntity({
-  name: "esExecPiiSoft",
-  table: "read_es_exec_pii_soft",
-  fields: {
-    email: createTextField({ required: true, personal: "self", find: "none" }),
-    secretNote: encryptedText(),
-    ownerId: plainText(),
-    ownerSecret: createTextField({ encrypted: true, personal: { of: "ownerId" }, find: "none" }),
-  },
-  softDelete: true,
-});
-const piiSoftTable = buildEntityTable(piiSoftEntity);
-
-type KeyState = "existing-key" | "never-keyed";
-const KEY_STATES: KeyState[] = ["existing-key", "never-keyed"];
-
-describe("event-store-executor — restore re-encrypts pii in previous", () => {
-  const encryption = createTestEnvelopeCipher(ENCRYPTION_TEST_KEY);
-  const kms = new InMemoryKmsAdapter();
-  const options = { entityName: "esExecPiiSoft", encryption };
-  const plainCrud = createEventStoreExecutor(piiSoftTable, piiSoftEntity, options);
-  const kmsCrud = createEventStoreExecutor(piiSoftTable, piiSoftEntity, { ...options, kms });
-  const readContext = buildExecutorContext(piiSoftTable, piiSoftEntity, { ...options, kms });
-
-  beforeAll(async () => {
-    resetEntityFieldEncryptionCacheForTests();
-    await unsafeCreateEntityTable(testDb.db, piiSoftEntity, "esExecPiiSoft");
-  });
-
-  beforeEach(async () => {
-    await truncate("read_es_exec_pii_soft");
-  });
-
-  const allSecrets = (prefix: string) => ({
-    email: `${prefix}@test.de`,
-    secretNote: `${prefix}-note`,
-    ownerId: adminUser.id,
-    ownerSecret: `${prefix}-owner-secret`,
-  });
-
-  async function createRow(crud: typeof kmsCrud, fields: Record<string, unknown>) {
-    return unwrap(await crud.create(fields, adminUser, tdb)).id;
-  }
-
-  async function createDeletedRow(crud: typeof kmsCrud, fields: Record<string, unknown>) {
-    const id = await createRow(crud, fields);
-    unwrap(await crud.delete({ id }, adminUser, tdb));
-    return id;
-  }
-
-  async function loadStoredRestoredPrevious(): Promise<Record<string, unknown>> {
-    const payload = await latestPayload<{ previous: Record<string, unknown> }>(
-      "esExecPiiSoft.restored",
-    );
-    if (!payload) throw new Error("no restored event stored");
-    const serialized = JSON.stringify(payload);
-    for (const leaked of ["prekms@test.de", "prekms-note", "prekms-owner-secret"]) {
-      expect(serialized).not.toContain(leaked);
-    }
-    for (const leaked of ["kms@test.de", "kms-note", "kms-owner-secret"]) {
-      expect(serialized).not.toContain(leaked);
-    }
-    return payload.previous;
-  }
-
-  test("pre-KMS row: restored event previous carries ciphertext", async () => {
-    const id = await createDeletedRow(plainCrud, allSecrets("prekms"));
-
-    const restored = unwrap(await kmsCrud.restore({ id }, adminUser, tdb));
-    expect(restored.data["email"]).toBe("prekms@test.de");
-    expect(restored.previous?.["email"]).toBe("prekms@test.de");
-    expect(restored.previous?.["secretNote"]).toBe("prekms-note");
-
-    const storedPrevious = await loadStoredRestoredPrevious();
-    expect(String(storedPrevious["email"])).toStartWith(PII_CIPHERTEXT_PREFIX);
-    expect(String(storedPrevious["ownerSecret"])).toStartWith(PII_CIPHERTEXT_PREFIX);
-
-    const decrypted = await readContext.decryptForRead(storedPrevious);
-    expect(decrypted["email"]).toBe("prekms@test.de");
-    expect(decrypted["secretNote"]).toBe("prekms-note");
-    expect(decrypted["ownerSecret"]).toBe("prekms-owner-secret");
-  });
-
-  test("KMS row: restored previous decrypts back without double-wrapping", async () => {
-    const id = await createDeletedRow(kmsCrud, allSecrets("kms"));
-    unwrap(await kmsCrud.restore({ id }, adminUser, tdb));
-
-    const storedPrevious = await loadStoredRestoredPrevious();
-    expect(String(storedPrevious["email"])).toStartWith(PII_CIPHERTEXT_PREFIX);
-
-    const decrypted = await readContext.decryptForRead(storedPrevious);
-    expect(decrypted["email"]).toBe("kms@test.de");
-    expect(decrypted["secretNote"]).toBe("kms-note");
-    expect(decrypted["ownerSecret"]).toBe("kms-owner-secret");
-  });
-
-  async function expectRestoreRefusedAndNothingStored(id: EntityId): Promise<void> {
-    const result = await kmsCrud.restore({ id }, adminUser, tdb);
-
-    expect(result.isSuccess).toBe(false);
-    if (result.isSuccess) return;
-    expect(result.error.details).toMatchObject({ reason: FrameworkReasons.subjectErased });
-    const rows = await query<{ is_deleted: boolean }>(
-      `SELECT is_deleted FROM read_es_exec_pii_soft WHERE id = '${id}'`,
-    );
-    expect(rows[0]?.is_deleted).toBe(true);
-    const restoredEvents = await query<{ id: unknown }>(
-      `SELECT id FROM kumiko_events WHERE type = 'esExecPiiSoft.restored' AND aggregate_id = '${id}'`,
-    );
-    expect(restoredEvents).toHaveLength(0);
-  }
-
-  async function eraseSubjectKey(id: EntityId, keyState: KeyState): Promise<void> {
-    const subject = { kind: "user", userId: String(id) } as const;
-    if (keyState === "existing-key") await kms.createKey(subject);
-    await kms.eraseKey(subject);
-  }
-
-  const preKmsFields = { email: "prekms@test.de", ownerId: adminUser.id };
-  const kmsFields = { email: "kms@test.de", ownerId: adminUser.id };
-
-  test.each(KEY_STATES)(
-    "erased subject key (%s): restore of a pre-KMS plaintext row fails with subject-erased and stores nothing",
-    async (keyState) => {
-      const id = await createDeletedRow(plainCrud, preKmsFields);
-      await eraseSubjectKey(id, keyState);
-
-      await expectRestoreRefusedAndNothingStored(id);
-    },
-  );
-
-  test("erased subject: restore of a KMS row succeeds and stores the sentinel in previous", async () => {
-    const id = await createDeletedRow(kmsCrud, kmsFields);
-    await kms.eraseKey({ kind: "user", userId: String(id) });
-
-    const restored = await kmsCrud.restore({ id }, adminUser, tdb);
-
-    expect(restored.isSuccess).toBe(true);
-    const storedPrevious = await loadStoredRestoredPrevious();
-    expect(storedPrevious["email"]).toBe(PII_ERASED_SENTINEL);
-  });
-
-  async function createPreKmsRowWithErasedSubject(keyState: KeyState): Promise<EntityId> {
-    const id = await createRow(plainCrud, preKmsFields);
-    await eraseSubjectKey(id, keyState);
-    return id;
-  }
-
-  async function loadStoredPrevious(type: string, id: EntityId): Promise<Record<string, unknown>> {
-    const rows = await query<{ payload: { previous: Record<string, unknown> } }>(
-      `SELECT payload FROM kumiko_events WHERE type = '${type}' AND aggregate_id = '${id}' ORDER BY id DESC LIMIT 1`,
-    );
-    const payload = rows[0]?.payload;
-    if (!payload) throw new Error(`no ${type} event stored`);
-    expect(JSON.stringify(payload)).not.toContain("prekms@test.de");
-    return payload.previous;
-  }
-
-  test.each(KEY_STATES)(
-    "erased subject (%s): update fails without a writePurpose, erasure update stores the sentinel in previous",
-    async (keyState) => {
-      const id = await createPreKmsRowWithErasedSubject(keyState);
-      const changes = { email: "after-erasure@test.de" };
-
-      await expect(
-        kmsCrud.update({ id, changes }, adminUser, tdb, { skipOptimisticLock: true }),
-      ).rejects.toMatchObject({ details: { reason: FrameworkReasons.subjectErased } });
-
-      const updated = await kmsCrud.update({ id, changes }, adminUser, tdb, {
-        skipOptimisticLock: true,
-        writePurpose: WritePurposes.erasure,
-      });
-
-      expect(updated.isSuccess).toBe(true);
-      const previous = await loadStoredPrevious("esExecPiiSoft.updated", id);
-      expect(previous["email"]).toBe(PII_ERASED_SENTINEL);
-    },
-  );
-
-  test.each(KEY_STATES)(
-    "erased subject (%s): erasure update leaves other subjects' fields encrypted",
-    async (keyState) => {
-      const id = await createPreKmsRowWithErasedSubject(keyState);
-
-      const updated = await kmsCrud.update(
-        { id, changes: { ownerSecret: "owner-secret-after" } },
-        adminUser,
-        tdb,
-        { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },
-      );
-
-      expect(updated.isSuccess).toBe(true);
-      const rows = await query<{ payload: { changes: Record<string, unknown> } }>(
-        `SELECT payload FROM kumiko_events WHERE type = 'esExecPiiSoft.updated' AND aggregate_id = '${id}'`,
-      );
-      expect(String(rows[0]?.payload.changes["ownerSecret"])).toStartWith(PII_CIPHERTEXT_PREFIX);
-    },
-  );
-
-  test.each(KEY_STATES)(
-    "erased subject (%s): forget succeeds on a pre-KMS plaintext row, removes it and stores no personal field",
-    async (keyState) => {
-      const id = await createPreKmsRowWithErasedSubject(keyState);
-
-      const forgotten = await kmsCrud.forget({ id }, adminUser, tdb);
-
-      expect(forgotten.isSuccess).toBe(true);
-      const rows = await query(`SELECT id FROM read_es_exec_pii_soft WHERE id = '${id}'`);
-      expect(rows).toHaveLength(0);
-      const previous = await loadStoredPrevious("esExecPiiSoft.forgotten", id);
-      expect(previous).not.toHaveProperty("email");
-    },
-  );
-
-  test.each(KEY_STATES)(
-    "erased subject (%s): delete without a writePurpose succeeds and stores no personal field",
-    async (keyState) => {
-      const id = await createPreKmsRowWithErasedSubject(keyState);
-
-      const deleted = await kmsCrud.delete({ id }, adminUser, tdb);
-
-      expect(deleted.isSuccess).toBe(true);
-      const previous = await loadStoredPrevious("esExecPiiSoft.deleted", id);
-      expect(previous).not.toHaveProperty("email");
-      await expectRestoreRefusedAndNothingStored(id);
-    },
-  );
-
-  test("forget of a KMS row stores no personal field and no ciphertext in previous", async () => {
-    const id = await createRow(kmsCrud, allSecrets("forget-kms"));
-
-    unwrap(await kmsCrud.forget({ id }, adminUser, tdb));
-
-    const previous = await loadStoredPrevious("esExecPiiSoft.forgotten", id);
-    expect(previous).not.toHaveProperty("email");
-    expect(previous).not.toHaveProperty("secretNote");
-    expect(previous).not.toHaveProperty("ownerSecret");
-    expect(previous).toHaveProperty("id");
-    expect(previous).toHaveProperty("isDeleted");
-    expect(JSON.stringify(previous)).not.toContain(PII_CIPHERTEXT_PREFIX);
-  });
-
-  test.each(KEY_STATES)(
-    "erased subject (%s): after an erasure delete, restore stays refused",
-    async (keyState) => {
-      const id = await createPreKmsRowWithErasedSubject(keyState);
-
-      const deleted = await kmsCrud.delete({ id }, adminUser, tdb, {
-        writePurpose: WritePurposes.erasure,
-      });
-
-      expect(deleted.isSuccess).toBe(true);
-      await expectRestoreRefusedAndNothingStored(id);
-    },
-  );
 });
