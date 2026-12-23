@@ -52,6 +52,18 @@ jobs:
           exec 3>&-
           reply=${reply%$'\r'}
           [ "$reply" = "+PONG" ] || { echo "::error::redis PING answered '$reply'"; exit 1; }
+          # The exported URLs carry the bridge address or the published port; either must answer.
+          database_address=${DATABASE_URL#*@}
+          database_address=${database_address%%/*}
+          exec 4<>"/dev/tcp/${database_address%:*}/${database_address##*:}"
+          exec 4>&-
+          redis_address=${REDIS_URL#redis://}
+          exec 3<>"/dev/tcp/${redis_address%:*}/${redis_address##*:}"
+          printf 'PING\r\n' >&3
+          read -r -t 3 reply <&3 || true
+          exec 3>&-
+          reply=${reply%$'\r'}
+          [ "$reply" = "+PONG" ] || { echo "::error::redis at $redis_address answered '$reply'"; exit 1; }
           if [ "$REDIS_URL" != "$OUT_REDIS_URL" ] || [ "$DATABASE_URL" != "$OUT_DATABASE_URL" ]; then
             echo "::error::exported env does not match the action outputs"
             exit 1
