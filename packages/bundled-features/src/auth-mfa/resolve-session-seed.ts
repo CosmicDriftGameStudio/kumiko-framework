@@ -17,7 +17,7 @@ export type SessionSeed = {
 };
 
 type SeedRow = {
-  readonly roles: string | null;
+  readonly roles: readonly string[];
   readonly status: string | undefined;
   readonly timezone: string | null | undefined;
   readonly locale: string | null | undefined;
@@ -32,7 +32,7 @@ function readSeedRow(raw: unknown): SeedRow | null {
   if (!isPlainObject(raw)) return null;
   const status = raw["status"];
   return {
-    roles: stringOrNull(raw["roles"]) ?? null,
+    roles: parseRoles(raw["roles"]),
     status: typeof status === "string" ? status : undefined,
     timezone: stringOrNull(raw["timezone"]),
     locale: stringOrNull(raw["locale"]),
@@ -60,7 +60,7 @@ export async function resolveSessionSeed(
   return {
     userId,
     tenantId,
-    roles: buildSessionRoles(parseRoles(userRow.roles), active.membership.roles),
+    roles: buildSessionRoles(userRow.roles, active.membership.roles),
     timezone: userRow.timezone,
     locale: userRow.locale,
   };

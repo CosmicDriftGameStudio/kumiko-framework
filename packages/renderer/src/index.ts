@@ -249,6 +249,8 @@ export type { UseMutationResult } from "./hooks/use-mutation.ts";
 export { useMutation } from "./hooks/use-mutation.ts";
 export { useNow } from "./hooks/use-now.ts";
 export { useOnKeyChange } from "./hooks/use-on-key-change.ts";
+export type { PreferenceNotice } from "./hooks/use-preference-save.ts";
+export { preferenceCellKey, usePreferenceSave } from "./hooks/use-preference-save.ts";
 export type { UseQueryOptions, UseQueryResult } from "./hooks/use-query.ts";
 export { entityFromQueryType, useQuery } from "./hooks/use-query.ts";
 export { useReloadQueries } from "./hooks/use-reload-queries.ts";

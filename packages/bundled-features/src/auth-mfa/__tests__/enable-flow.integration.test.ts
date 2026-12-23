@@ -228,29 +228,21 @@ describe("enable-confirm burns the setup token on first success", () => {
     expectErrorIncludes(await confirmErr(secondStart, user), "mfa_already_enabled");
   });
 
-  // Not part of the mfa_already_enabled coverage above — this documents a
-  // separate gap: when both enable-confirms are truly
-  // concurrent, findUserMfaRow's existing-row check can't see the other
-  // request's uncommitted row, so the DB's userId+tenantId unique index
-  // rejects the loser with a raw `unique_violation` instead of the
-  // friendly mfaAlreadyEnabled() error. No duplicate row is ever created
-  // (the invariant this test asserts), but the error surfaced to the
-  // client leaks a DB-internal code. The gap is not fixed here.
-  test("two concurrent enable-confirms for the same user never create two rows, 20x", async () => {
-    for (let i = 0; i < 20; i++) {
-      const user = newUser(`concurrent-enable-${i}`);
-      const startOne = () => enableStart(user, `concurrent-${i}@example.com`);
-      const [startA, startB] = await Promise.all([startOne(), startOne()]);
-      const confirm = (start: Started) =>
-        stack.http.write(AuthMfaHandlers.enableConfirm, confirmPayload(start), user);
-      const [resA, resB] = await Promise.all([confirm(startA), confirm(startB)]);
-      const bodies = (await Promise.all([resA.json(), resB.json()])) as Array<{
-        isSuccess?: boolean;
-        error?: { code?: string };
-      }>;
+  // Neither confirm sees the other's uncommitted row, so the unique index picks the winner.
+  test("two concurrent enable-confirms for the same user create one row, the loser gets mfa_already_enabled", async () => {
+    const user = newUser("concurrent-enable");
+    // One after the other: two tokens of the same millisecond share one burn key.
+    const startA = await enableStart(user, "concurrent@example.com");
+    const startB = await enableStart(user, "concurrent@example.com");
+    const confirm = (start: Started) =>
+      stack.http.write(AuthMfaHandlers.enableConfirm, confirmPayload(start), user);
+    const [resA, resB] = await Promise.all([confirm(startA), confirm(startB)]);
+    const bodies = (await Promise.all([resA.json(), resB.json()])) as Array<{
+      isSuccess?: boolean;
+      error?: { details?: { reason?: string } };
+    }>;
 
-      expect(bodies.filter((b) => b.isSuccess === true).length).toBe(1);
-      expect(bodies.filter((b) => b.isSuccess !== true).length).toBe(1);
-    }
+    const losers = bodies.filter((b) => b.isSuccess !== true);
+    expect(losers.map((b) => b.error?.details?.reason)).toEqual(["mfa_already_enabled"]);
   });
 });

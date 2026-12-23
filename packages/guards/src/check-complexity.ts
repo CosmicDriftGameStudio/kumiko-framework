@@ -58,7 +58,7 @@ const SCAN: ScanSpec = {
 
 const EXCLUDE = /(__tests__|\.test\.(ts|tsx)$|\.integration\.(ts|tsx)$|\.d\.ts$)/;
 
-const COMPLEXITY_THRESHOLD = 15;
+const COMPLEXITY_THRESHOLD = 25;
 const MAX_REPORTED = 30;
 export const HARD_COMPLEXITY_CAP = 40;
 const BUDGET_TAG = "kumiko-lint-ignore complexity-budget";

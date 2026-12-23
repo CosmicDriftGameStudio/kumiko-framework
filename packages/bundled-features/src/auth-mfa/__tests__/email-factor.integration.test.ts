@@ -98,6 +98,7 @@ const stack = setupTestStackForSuite(() => {
     authConfig: {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
+      mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
     },
   };
 });
@@ -121,10 +122,18 @@ beforeEach(async () => {
   mailTransport.sent.length = 0;
 });
 
-async function seedUser(email: string): Promise<{ id: string; session: SessionUser }> {
+async function seedUser(
+  email: string,
+  globalRoles: readonly string[] = [],
+): Promise<{ id: string; session: SessionUser }> {
   const created = await stack.http.writeOk<{ id: string }>(
     UserHandlers.create,
-    { email, passwordHash: await hashPassword(PASSWORD), displayName: "Mail Factor" },
+    {
+      email,
+      passwordHash: await hashPassword(PASSWORD),
+      displayName: "Mail Factor",
+      roles: globalRoles,
+    },
     TestUsers.systemAdmin,
   );
   await seedTenantMembership(stack.db, {
@@ -356,8 +365,8 @@ describe("sign-in challenge", () => {
 });
 
 describe("required two-factor enrollment by mailed code", () => {
-  test("a blocked login starts e-mail enrollment anonymously through /api/write and gets the mail", async () => {
-    await seedUser("required@example.com");
+  async function blockedLogin(email: string, globalRoles?: readonly string[]): Promise<string> {
+    await seedUser(email, globalRoles);
     expectSuccess(
       await stack.dispatcher.write(
         ConfigHandlers.set,
@@ -365,21 +374,66 @@ describe("required two-factor enrollment by mailed code", () => {
         createSystemUser(TENANT_ID),
       ),
     );
-    const login = await stack.http.raw("POST", "/api/auth/login", {
-      email: "required@example.com",
-      password: PASSWORD,
-    });
+    const login = await stack.http.raw("POST", "/api/auth/login", { email, password: PASSWORD });
     const { preauthSetupToken } = (await login.json()) as { preauthSetupToken?: string };
     if (!preauthSetupToken) throw new Error("login did not return a preauth setup token");
     mailTransport.sent.length = 0;
+    return preauthSetupToken;
+  }
 
-    const res = await postAnonymousWrite(AuthMfaHandlers.enableEmailStartPreauth, {
-      preauthSetupToken,
-    });
+  const startPreauth = (preauthSetupToken: string) =>
+    postAnonymousWrite(AuthMfaHandlers.enableEmailStartPreauth, { preauthSetupToken });
+
+  test("a blocked login starts e-mail enrollment anonymously through /api/write and gets the mail", async () => {
+    const res = await startPreauth(await blockedLogin("required@example.com"));
 
     expect(res.status).toBe(200);
     expect(mailTransport.sent).toHaveLength(1);
     expect(lastMailedCode()).toMatch(/^\d{6}$/);
+  });
+
+  test("two confirms at the same time store one factor, the loser gets mfa_already_enabled", async () => {
+    const preauthSetupToken = await blockedLogin("concurrent@example.com");
+    const started = async () => {
+      const res = await startPreauth(preauthSetupToken);
+      const { data } = (await res.json()) as { data: { setupToken: string } };
+      return { setupToken: data.setupToken, code: lastMailedCode() };
+    };
+    const payloads = [await started(), await started()];
+
+    const answers = await Promise.all(
+      payloads.map(async (payload) => {
+        const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", payload);
+        return (await res.json()) as {
+          isSuccess?: boolean;
+          error?: { code?: string; details?: { reason?: string } };
+        };
+      }),
+    );
+
+    const losers = answers.filter((answer) => answer.isSuccess !== true);
+    expect(losers.map((answer) => answer.error?.details?.reason ?? answer.error)).toEqual([
+      "mfa_already_enabled",
+    ]);
+  });
+
+  test("a system admin keeps the global role through enrollment and through the next sign-in", async () => {
+    const start = await startPreauth(await blockedLogin("root@example.com", ["SystemAdmin"]));
+    const { data } = (await start.json()) as { data: { setupToken: string } };
+    const confirm = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+      setupToken: data.setupToken,
+      code: lastMailedCode(),
+    });
+    const enrolled = (await confirm.json()) as { user: { roles: string[] } };
+    expect(enrolled.user.roles.sort()).toEqual(["SystemAdmin", "User"]);
+
+    const challengeToken = await loginForChallenge("root@example.com");
+    const verified = await stack.http.writeOk<{ session: SessionUser }>(
+      AuthMfaHandlers.verify,
+      { challengeToken, code: lastMailedCode() },
+      GUEST,
+    );
+    expect([...verified.session.roles].sort()).toEqual(["SystemAdmin", "User"]);
   });
 });
 

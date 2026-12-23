@@ -174,73 +174,27 @@ function StatDeltaChip({
   );
 }
 
-function StatCardHeader({
-  icon,
-  label,
-  tone,
-  accentColor,
-  delta,
-  reserveArrowSpace,
-}: {
-  readonly icon: ReactNode | undefined;
-  readonly label: string;
-  readonly tone: StatTone;
-  readonly accentColor: string | undefined;
-  readonly delta: StatDelta | undefined;
-  readonly reserveArrowSpace: boolean;
-}): ReactNode {
-  return (
-    <div
-      className={cn(
-        "flex flex-wrap items-start justify-between gap-x-2 gap-y-1",
-        reserveArrowSpace && "pr-5",
-      )}
-    >
-      <div className="flex min-w-0 flex-1 basis-[7rem] items-center gap-2 text-muted-foreground">
-        {icon !== undefined && <StatIconChip icon={icon} tone={tone} accentColor={accentColor} />}
-        <span title={label} className="min-w-0 line-clamp-2 text-xs font-medium">
-          {label}
-        </span>
-      </div>
-      {delta !== undefined && <StatDeltaChip delta={delta} tone={tone} />}
-    </div>
-  );
-}
-
-function StatCardValueRow({
-  value,
-  sub,
-  subTone,
-  tone,
-  boardPadding,
-}: {
-  readonly value: string;
-  readonly sub: string | undefined;
-  readonly subTone: StatTone | undefined;
-  readonly tone: StatTone;
-  readonly boardPadding: boolean;
-}): ReactNode {
-  return (
-    <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2">
-      <span
-        className={cn(
-          // A long single word (a process name in a preview tile) wraps instead of being clipped by the card.
-          "min-w-0 hyphens-auto break-words text-xl font-semibold tabular-nums",
-          boardPadding && "max-sm:text-[17px]",
-          TONE_VALUE[tone],
-        )}
-      >
-        {value}
-      </span>
-      {sub !== undefined && <span className={cn("text-xs", subToneClass(subTone))}>{sub}</span>}
-    </div>
-  );
-}
-
 function statTileSurface(inset: boolean, boardPadding: boolean): string {
   if (inset) return "bg-background px-3 py-2.5 shadow-none";
   return boardPadding ? "px-3.5 py-3 max-sm:px-3 max-sm:py-2.5" : "p-4";
 }
+
+type StatTileProps = {
+  /** Chip before the label, colored by `accentColor` or the tone. */
+  readonly icon?: ReactNode;
+  readonly label: string;
+  readonly value: string;
+  /** Small text: StatCard puts it on the value's baseline, StatStripCell on its own line. */
+  readonly sub?: string;
+  /** Color of the `sub` line; default muted. */
+  readonly subTone?: StatTone;
+  readonly tone?: StatTone;
+  readonly accentColor?: string;
+  readonly delta?: StatDelta;
+  readonly spark?: readonly number[];
+  readonly testId?: string;
+  readonly link?: StatLink;
+};
 
 /** Icon-bearing metric tile with an optional delta chip, trend line,
  *  and sparkline. `icon` is a ready-made node (the app supplies its SVG). */
@@ -263,21 +217,8 @@ export function StatCard({
   boardPadding = false,
   emphasize = false,
   children,
-}: {
-  readonly icon?: ReactNode;
-  readonly label: string;
-  readonly value: string;
-  /** Small text on the baseline right behind the value. */
-  readonly sub?: string;
-  /** Color of the `sub` line; default muted. */
-  readonly subTone?: StatTone;
-  readonly tone?: StatTone;
-  readonly accentColor?: string;
-  readonly delta?: StatDelta;
+}: StatTileProps & {
   readonly trend?: string;
-  readonly spark?: readonly number[];
-  readonly testId?: string;
-  readonly link?: StatLink;
   /** Draws a small arrow top right: the tile leads somewhere. Implied by `link`. */
   readonly navigable?: boolean;
   /** Tile inside a panel: page-coloured fill, no shadow, tighter padding (dashboard board look). */
@@ -318,21 +259,35 @@ export function StatCard({
           data-kumiko-layout="stat-card-arrow"
         />
       )}
-      <StatCardHeader
-        icon={icon}
-        label={label}
-        tone={tone}
-        accentColor={accentColor}
-        delta={delta}
-        reserveArrowSpace={leadsSomewhere}
-      />
-      <StatCardValueRow
-        value={value}
-        sub={subBelow ? undefined : sub}
-        subTone={subTone}
-        tone={tone}
-        boardPadding={boardPadding}
-      />
+      <div
+        className={cn(
+          "flex flex-wrap items-start justify-between gap-x-2 gap-y-1",
+          leadsSomewhere && "pr-5",
+        )}
+      >
+        <div className="flex min-w-0 flex-1 basis-[7rem] items-center gap-2 text-muted-foreground">
+          {icon !== undefined && <StatIconChip icon={icon} tone={tone} accentColor={accentColor} />}
+          <span title={label} className="min-w-0 line-clamp-2 text-xs font-medium">
+            {label}
+          </span>
+        </div>
+        {delta !== undefined && <StatDeltaChip delta={delta} tone={tone} />}
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2">
+        <span
+          className={cn(
+            // A long single word (a process name in a preview tile) wraps instead of being clipped by the card.
+            "min-w-0 hyphens-auto break-words text-xl font-semibold tabular-nums",
+            boardPadding && "max-sm:text-[17px]",
+            TONE_VALUE[tone],
+          )}
+        >
+          {value}
+        </span>
+        {sub !== undefined && !subBelow && (
+          <span className={cn("text-xs", subToneClass(subTone))}>{sub}</span>
+        )}
+      </div>
       {sub !== undefined && subBelow && (
         <div
           data-kumiko-layout="stat-card-sub"
@@ -371,20 +326,7 @@ export function StatStripCell({
   spark,
   testId,
   link,
-}: {
-  /** Chip before the label, colored like StatCard's (`accentColor` or the tone). */
-  readonly icon?: ReactNode;
-  readonly label: string;
-  readonly value: string;
-  readonly sub?: string;
-  readonly subTone?: StatTone;
-  readonly tone?: StatTone;
-  readonly accentColor?: string;
-  readonly delta?: StatDelta;
-  readonly spark?: readonly number[];
-  readonly testId?: string;
-  readonly link?: StatLink;
-}): ReactNode {
+}: StatTileProps): ReactNode {
   return (
     <StatLinkFrame link={link} testId={testId}>
       <div data-testid={testId} className="flex min-w-0 flex-col gap-1 px-4 py-3">
@@ -395,17 +337,7 @@ export function StatStripCell({
             )}
             <span>{label}</span>
           </span>
-          {delta !== undefined && (
-            <span
-              className={cn(
-                "inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums",
-                TONE_CHIP[delta.tone ?? tone],
-              )}
-            >
-              {delta.direction === "up" ? "↑" : "↓"}
-              {delta.value}
-            </span>
-          )}
+          {delta !== undefined && <StatDeltaChip delta={delta} tone={tone} />}
         </div>
         <div className="flex shrink-0 items-center gap-3">
           <span className={cn("text-xl font-semibold tabular-nums", TONE_VALUE[tone])}>

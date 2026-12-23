@@ -10,6 +10,7 @@ import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { buildChannelContext } from "../channel-context.ts";
 import { collectChannels, createDeliveryService } from "../delivery-service.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import {
   mailHooks,
   mailsSent,
@@ -98,6 +99,38 @@ describe("withdrawing while notify() is still sending", () => {
 
     expect(mailsSent).toEqual([`${first}@mail.test`, `${second}@mail.test`]);
     expect((await inboxOf(second)).map((row) => row.resolvedAt)).toEqual([null]);
+  });
+
+  test("a direct route is logged as withdrawn and without its address", async () => {
+    // The kill switch is asked right before the withdrawal check.
+    const service = createDeliveryService({
+      db: outage.stack.db,
+      registry: outage.stack.registry,
+      channels: collectChannels(outage.stack.registry),
+      addressCipher: outageCipher,
+      isChannelKilled: async () => {
+        await withdraw("mid-send-route");
+        return false;
+      },
+    });
+
+    const result = await service.notify(
+      OUTAGE,
+      { route: { email: "direct@mail.test" }, subjectKey: "mid-send-route", data },
+      createSystemUser(tenantId),
+      tenantId,
+    );
+
+    expect(mailsSent).toEqual([]);
+    expect(result.deliveries.map(({ status, error }) => [status, error])).toEqual([
+      ["skipped", "withdrawn"],
+    ]);
+    const attempts = await selectMany<{ recipientAddress: string | null }>(
+      outage.stack.db,
+      deliveryAttemptsTable,
+      { tenantId, id: result.deliveries[0]?.deliveryAttemptId ?? "" },
+    );
+    expect(attempts.map((row) => row.recipientAddress)).toEqual([null]);
   });
 
   test("an in-app row written after the withdrawal is stored as done", async () => {

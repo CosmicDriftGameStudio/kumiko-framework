@@ -263,19 +263,21 @@ function navigationRowActionBase(
   };
 }
 
+function rowVisibility(visible: RowAction["visible"]): Pick<DataTableRowAction, "isVisible"> {
+  if (visible === undefined) return {};
+  return { isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values) };
+}
+
 function buildNavigateRowAction(
   action: RowActionNavigate,
   translate: Translate,
   nav: NavApi,
   host: ReturnHost | undefined,
 ): DataTableRowAction {
-  const { visible } = action;
   return {
     ...navigationRowActionBase(action, translate),
     onTrigger: (row: ListRowViewModel) => runProjectionRowNavigate(nav, action, row, host),
-    ...(visible !== undefined && {
-      isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
-    }),
+    ...rowVisibility(action.visible),
     ...rowDisabledPredicate(action, translate),
   };
 }
@@ -356,13 +358,10 @@ export function buildDrawerRowAction(
   translate: Translate,
   openDrawer: OpenDrawer,
 ): DataTableRowAction {
-  const { visible } = action;
   return {
     ...navigationRowActionBase(action, translate),
     onTrigger: (row: ListRowViewModel) => runDrawerRowAction(action, openDrawer, row),
-    ...(visible !== undefined && {
-      isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
-    }),
+    ...rowVisibility(action.visible),
     ...rowDisabledPredicate(action, translate),
     ...rowActivePredicate(action.active),
   };
@@ -393,14 +392,10 @@ export function writeRowAction(
   return dispatcher.write(action.handler, payload);
 }
 
-export function buildWriteHandlerRowAction(
-  action: RowActionWriteHandler,
+function confirmableRowAction(
+  action: RowActionWriteHandler | RowActionClientAction,
   translate: Translate,
-  refetch: () => Promise<unknown>,
-  dispatcher: Dispatcher,
-  notify?: ActionNotifier,
-): DataTableRowAction {
-  const writeVisible = action.visible;
+) {
   return {
     id: action.id,
     label: resolveRowText(action.label, translate, {}),
@@ -408,12 +403,22 @@ export function buildWriteHandlerRowAction(
     ...(action.display !== undefined && { display: action.display }),
     icon: resolveActionIcon(action.id, action.icon),
     ...(action.confirm !== undefined && { confirm: rowText(action.confirm, translate) }),
-    ...(action.confirmLabel !== undefined && {
-      confirmLabel: translate(action.confirmLabel),
-    }),
+    ...(action.confirmLabel !== undefined && { confirmLabel: translate(action.confirmLabel) }),
     ...(action.confirmTitle !== undefined && {
       confirmTitle: rowText(action.confirmTitle, translate),
     }),
+  };
+}
+
+export function buildWriteHandlerRowAction(
+  action: RowActionWriteHandler,
+  translate: Translate,
+  refetch: () => Promise<unknown>,
+  dispatcher: Dispatcher,
+  notify?: ActionNotifier,
+): DataTableRowAction {
+  return {
+    ...confirmableRowAction(action, translate),
     onTrigger: async (row: ListRowViewModel) => {
       const result = await writeRowAction(action, row, dispatcher);
       // write() does not throw: an unthrown failure would close the confirm dialog silently.
@@ -429,9 +434,7 @@ export function buildWriteHandlerRowAction(
       }
       await refetchAfterWrite(refetch);
     },
-    ...(writeVisible !== undefined && {
-      isVisible: (row: ListRowViewModel) => evalFieldCondition(writeVisible, row.values),
-    }),
+    ...rowVisibility(action.visible),
     ...rowDisabledPredicate(action, translate),
     ...rowTypeToConfirm(action.typeToConfirm),
     ...rowActivePredicate(action.active),
@@ -454,18 +457,8 @@ export function buildClientActionRowAction(
   runtime: ClientActionRuntime | undefined,
   refetch: () => Promise<unknown>,
 ): DataTableRowAction {
-  const { visible } = action;
   return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, {}),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    icon: resolveActionIcon(action.id, action.icon),
-    ...(action.confirm !== undefined && { confirm: rowText(action.confirm, translate) }),
-    ...(action.confirmLabel !== undefined && { confirmLabel: translate(action.confirmLabel) }),
-    ...(action.confirmTitle !== undefined && {
-      confirmTitle: rowText(action.confirmTitle, translate),
-    }),
+    ...confirmableRowAction(action, translate),
     onTrigger: async (row: ListRowViewModel) => {
       const succeeded = await runClientAction({
         action,
@@ -475,9 +468,7 @@ export function buildClientActionRowAction(
       });
       if (succeeded) await refetchAfterWrite(refetch);
     },
-    ...(visible !== undefined && {
-      isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
-    }),
+    ...rowVisibility(action.visible),
     ...rowDisabledPredicate(action, translate),
     ...rowTypeToConfirm(action.typeToConfirm),
   };
@@ -490,7 +481,6 @@ export function buildDownloadRowAction(
   dispatcher: Dispatcher,
   downloadUrl: UrlDownloader,
 ): DataTableRowAction {
-  const { visible } = action;
   return {
     id: action.id,
     label: resolveRowText(action.label, translate, {}),
@@ -507,9 +497,7 @@ export function buildDownloadRowAction(
         translate,
         downloadUrl,
       ),
-    ...(visible !== undefined && {
-      isVisible: (row: ListRowViewModel) => evalFieldCondition(visible, row.values),
-    }),
+    ...rowVisibility(action.visible),
     ...rowDisabledPredicate(action, translate),
   };
 }
@@ -586,95 +574,62 @@ export function buildProjectionRowActions(options: {
   return out.length > 0 ? out : undefined;
 }
 
-type NavigateRecordOptions = {
-  readonly record: Readonly<Record<string, unknown>>;
-  readonly translate: Translate;
-  readonly nav: NavApi;
-  readonly host: ReturnHost | undefined;
-  readonly actionIcon: IconKey | undefined;
-  readonly defaultScreenTargetEntityId: string | undefined;
-  readonly sameEntityScreenId: ((targetScreen: string) => string | undefined) | undefined;
+export type DiscardChanges = {
+  readonly confirm: string;
+  readonly confirmLabel: string;
 };
 
-function navigateActionBase(
-  action: RowActionNavigate,
-  translate: Translate,
+function recordActionBase(
+  action: RowAction,
+  options: RecordActionOptions,
   actionIcon: IconKey | undefined,
-  record: Readonly<Record<string, unknown>>,
-): Omit<RenderEditAction, "onPress"> {
+) {
   return {
     id: action.id,
-    label: resolveRowText(action.label, translate, record),
+    label: resolveRowText(action.label, options.translate, options.record),
     ...(action.style !== undefined && { style: action.style }),
     ...(action.display !== undefined && { display: action.display }),
-    confirmRequired: false,
     ...(actionIcon !== undefined && { icon: actionIcon }),
-  };
-}
-
-function buildNavigateEntityAction(
-  action: RowActionNavigate,
-  targetEntity: string,
-  options: NavigateRecordOptions,
-): RenderEditAction {
-  const { record, translate, nav, host, actionIcon } = options;
-  const id = action.entityId !== undefined ? String(record[action.entityId] ?? "") : "";
-  return {
-    ...navigateActionBase(action, translate, actionIcon, record),
-    onPress: () => {
-      // No entityId on record (id === "") → nothing to navigate to.
-      if (id !== "") {
-        const params = navigateActionSearchParams(action, record);
-        navigateWithReturnTo(nav, { entity: targetEntity, id }, host, params);
-      }
-    },
-  };
-}
-
-function buildNavigateScreenAction(
-  action: RowActionNavigate,
-  targetScreen: string,
-  options: NavigateRecordOptions,
-): RenderEditAction {
-  const {
-    record,
-    translate,
-    nav,
-    host,
-    actionIcon,
-    defaultScreenTargetEntityId,
-    sameEntityScreenId,
-  } = options;
-  const explicit =
-    action.entityId !== undefined ? String(record[action.entityId] ?? "") : undefined;
-  const fallback = sameEntityScreenId?.(targetScreen) ?? defaultScreenTargetEntityId;
-  const navEntityId = explicit ?? fallback;
-  return {
-    ...navigateActionBase(action, translate, actionIcon, record),
-    onPress: () => {
-      const target: ScreenTarget = {
-        screenId: targetScreen,
-        ...(navEntityId !== undefined && navEntityId !== "" && { entityId: navEntityId }),
-      };
-      const params = navigateActionSearchParams(action, record);
-      navigateWithReturnTo(nav, target, host, params);
-    },
   };
 }
 
 function buildNavigateRecordAction(
   action: RowActionNavigate,
-  options: NavigateRecordOptions,
+  options: RecordActionOptions,
+  actionIcon: IconKey | undefined,
 ): RenderEditAction | undefined {
-  if (action.entity !== undefined) return buildNavigateEntityAction(action, action.entity, options);
-  if (action.screen !== undefined) return buildNavigateScreenAction(action, action.screen, options);
-  return undefined;
+  const { record, nav, host } = options;
+  const { entity, screen } = action;
+  const ownEntityId =
+    action.entityId !== undefined ? String(record[action.entityId] ?? "") : undefined;
+  const base = () => ({
+    ...recordActionBase(action, options, actionIcon),
+    confirmRequired: false,
+  });
+  const navigateTo = (target: Parameters<typeof navigateWithReturnTo>[1]): void =>
+    navigateWithReturnTo(nav, target, host, navigateActionSearchParams(action, record));
+  if (entity !== undefined) {
+    const id = ownEntityId ?? "";
+    return {
+      ...base(),
+      onPress: () => {
+        // No entityId on record (id === "") → nothing to navigate to.
+        if (id !== "") navigateTo({ entity, id });
+      },
+    };
+  }
+  if (screen === undefined) return undefined;
+  const fallback = options.sameEntityScreenId?.(screen) ?? options.defaultScreenTargetEntityId;
+  const navEntityId = ownEntityId ?? fallback;
+  return {
+    ...base(),
+    onPress: () =>
+      navigateTo({
+        screenId: screen,
+        ...(navEntityId !== undefined && navEntityId !== "" && { entityId: navEntityId }),
+      }),
+  };
 }
-
-export type DiscardChanges = {
-  readonly confirm: string;
-  readonly confirmLabel: string;
-};
 
 // The action's own confirm text stays first; the discard hint follows after a
 // blank line so both show in the single confirm dialog.
@@ -690,18 +645,11 @@ function withDiscardHint(
 
 function buildDrawerRecordAction(
   action: RowActionDrawer,
-  options: {
-    readonly record: Readonly<Record<string, unknown>>;
-    readonly translate: Translate;
-    readonly actionIcon: IconKey | undefined;
-    readonly openDrawer: OpenDrawer;
-    readonly discardChanges: DiscardChanges | undefined;
-    readonly writeForms: WriteFormRegistry | undefined;
-    readonly dirtyWriteForms: ReadonlySet<string> | undefined;
-    readonly footerActionIds: ReadonlySet<string> | undefined;
-  },
+  options: RecordActionOptions,
+  actionIcon: IconKey | undefined,
 ): RenderEditAction {
-  const { record, translate, actionIcon, openDrawer, writeForms, dirtyWriteForms } = options;
+  const { record, writeForms, dirtyWriteForms } = options;
+  const openDrawer: OpenDrawer = options.openDrawer;
   const takesFooterValues = options.footerActionIds?.has(action.id) === true;
   // The opened form carries the footer's typed input, so only other unsent input is at risk.
   const discardChanges =
@@ -710,16 +658,12 @@ function buildDrawerRecordAction(
       ? undefined
       : options.discardChanges;
   return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, record),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
+    ...recordActionBase(action, options, actionIcon),
     confirmRequired: false,
     ...(discardChanges !== undefined && {
       confirm: discardChanges.confirm,
       confirmLabel: discardChanges.confirmLabel,
     }),
-    ...(actionIcon !== undefined && { icon: actionIcon }),
     onPress: () => {
       const ownValues =
         action.params !== undefined ? evalRowExtractor(action.params, record) : undefined;
@@ -733,11 +677,11 @@ function buildDrawerRecordAction(
 
 function confirmablePressAction(
   action: RowActionClientAction | RowActionWriteHandler,
-  translate: Translate,
+  options: RecordActionOptions,
   actionIcon: IconKey | undefined,
   discardChanges: DiscardChanges | undefined,
-  record: Readonly<Record<string, unknown>>,
 ) {
+  const { record, translate } = options;
   const confirm = withDiscardHint(
     action.confirm !== undefined ? resolveRowText(action.confirm, translate, record) : undefined,
     discardChanges,
@@ -747,11 +691,7 @@ function confirmablePressAction(
     discardChanges?.confirmLabel ??
     (action.confirmLabel !== undefined ? translate(action.confirmLabel) : undefined);
   return {
-    id: action.id,
-    label: resolveRowText(action.label, translate, record),
-    ...(action.style !== undefined && { style: action.style }),
-    ...(action.display !== undefined && { display: action.display }),
-    ...(actionIcon !== undefined && { icon: actionIcon }),
+    ...recordActionBase(action, options, actionIcon),
     ...(confirm !== undefined && { confirm }),
     ...(confirmLabel !== undefined && { confirmLabel }),
     ...(action.confirmTitle !== undefined && {
@@ -763,69 +703,26 @@ function confirmablePressAction(
   };
 }
 
-function buildClientActionRecordAction(
-  action: RowActionClientAction,
-  options: {
-    readonly record: Readonly<Record<string, unknown>>;
-    readonly translate: Translate;
-    readonly actionIcon: IconKey | undefined;
-    readonly runtime: ClientActionRuntime | undefined;
-    readonly onWriteSuccess: () => void | Promise<void>;
-    readonly defaultWritePayloadId: string | undefined;
-    readonly discardChanges: DiscardChanges | undefined;
-  },
-): RenderEditAction {
-  const {
-    record,
-    translate,
-    actionIcon,
-    runtime,
-    onWriteSuccess,
-    defaultWritePayloadId,
-    discardChanges,
-  } = options;
-  return {
-    ...confirmablePressAction(action, translate, actionIcon, discardChanges, record),
-    onPress: async () => {
-      const succeeded = await runClientAction({
-        action,
-        payload: clientActionPayload(action, record, defaultWritePayloadId ?? record["id"]),
-        runtime,
-        translate,
-      });
-      if (succeeded) await onWriteSuccess();
-    },
-  };
-}
-
-function pushDownloadRecordAction(
+function buildDownloadRecordAction(
   action: RowActionDownload,
-  options: {
-    readonly record: Readonly<Record<string, unknown>>;
-    readonly translate: Translate;
-    readonly actionIcon: IconKey | undefined;
-    readonly dispatcher: Dispatcher | undefined;
-    readonly downloadUrl: UrlDownloader | undefined;
-    readonly defaultWritePayloadId: string | undefined;
-    readonly push: (built: RenderEditAction) => void;
-  },
-): void {
-  const { record, translate, actionIcon, dispatcher, downloadUrl, defaultWritePayloadId, push } =
-    options;
+  options: RecordActionOptions,
+  actionIcon: IconKey | undefined,
+): RenderEditAction | undefined {
+  const { record, translate, dispatcher, downloadUrl } = options;
   // Without a browser download (native) or a dispatcher the action is not shown.
-  if (dispatcher === undefined || downloadUrl === undefined) return;
+  if (dispatcher === undefined || downloadUrl === undefined) return undefined;
   const payload =
     action.payload !== undefined
       ? evalRowExtractor(action.payload, record)
-      : { id: defaultWritePayloadId ?? record["id"] };
-  push({
+      : { id: options.defaultWritePayloadId ?? record["id"] };
+  return {
     id: action.id,
     label: resolveRowText(action.label, translate, record),
     ...(action.style !== undefined && { style: action.style }),
     confirmRequired: false,
     icon: actionIcon ?? "download",
     onPress: () => runDownloadQuery(dispatcher, action.query, payload, translate, downloadUrl),
-  });
+  };
 }
 
 // Entity delete handler QN: `<feature>:write:<entity>:delete` (see
@@ -846,36 +743,21 @@ export function deletesShownRecord(
 
 function buildWriteHandlerRecordAction(
   action: RowActionWriteHandler,
-  options: {
-    readonly record: Readonly<Record<string, unknown>>;
-    readonly translate: Translate;
-    readonly actionIcon: IconKey | undefined;
-    readonly dispatcher: Dispatcher;
-    readonly onWriteSuccess: () => void | Promise<void>;
-    readonly defaultWritePayloadId: string | undefined;
-    readonly onRecordLeft: RecordLeftHandler | undefined;
-    readonly discardChanges: DiscardChanges | undefined;
-    readonly writeForms: WriteFormRegistry | undefined;
-    readonly submitWithIds: ReadonlySet<string> | undefined;
-    readonly dirtyWriteForms: ReadonlySet<string> | undefined;
-    readonly footerActionIds: ReadonlySet<string> | undefined;
-    readonly notify: ActionNotifier | undefined;
-  },
+  options: RecordActionOptions,
+  dispatcher: Dispatcher,
+  actionIcon: IconKey | undefined,
 ): RenderEditAction {
   const {
     record,
     translate,
-    actionIcon,
-    dispatcher,
-    notify,
     onWriteSuccess,
-    defaultWritePayloadId,
     onRecordLeft,
     writeForms,
     submitWithIds,
     dirtyWriteForms,
     footerActionIds,
   } = options;
+  const notify = options.clientActions?.notify;
   // An action that submits a writeForm sends that form's typed input, so it asks only when another
   // writeForm on the page holds input the reload would drop.
   const ownDirtyKey =
@@ -884,9 +766,9 @@ function buildWriteHandlerRecordAction(
     submitWithIds?.has(action.id) === true &&
     [...(dirtyWriteForms ?? [])].every((formKey) => formKey === ownDirtyKey);
   const discardChanges = sendsAllDirtyInput ? undefined : options.discardChanges;
-  const shownRecordId = defaultWritePayloadId ?? record["id"];
+  const shownRecordId = options.defaultWritePayloadId ?? record["id"];
   return {
-    ...confirmablePressAction(action, translate, actionIcon, discardChanges, record),
+    ...confirmablePressAction(action, options, actionIcon, discardChanges),
     onPress: async () => {
       const ownPayload =
         action.payload !== undefined
@@ -936,13 +818,41 @@ export type RecordLeftHandler = (
   deletedShownRecord: boolean,
 ) => void;
 
-// Shared builder for a RowAction[] evaluated against one "record"
-// context (not a specific list row) — a head card's `screen.actions`, an
-// entityEdit's own `screen.actions`, and any section-level
-// `actions`/`emptyState.action` are all this same shape: a RowAction
-// resolved against the record currently being viewed/edited, independent of
-// any table row.
-export function buildRecordActions(options: {
+function buildRecordAction(
+  action: RowAction | RowActionDownload,
+  options: RecordActionOptions,
+  actionIcon: IconKey | undefined,
+): RenderEditAction | undefined {
+  if (action.kind === "navigate") return buildNavigateRecordAction(action, options, actionIcon);
+  if (action.kind === "drawer") return buildDrawerRecordAction(action, options, actionIcon);
+  if (action.kind === "download") return buildDownloadRecordAction(action, options, actionIcon);
+  if (action.kind === "clientAction") {
+    const {
+      record,
+      translate,
+      onWriteSuccess,
+      defaultWritePayloadId,
+      clientActions: runtime,
+    } = options;
+    return {
+      ...confirmablePressAction(action, options, actionIcon, options.discardChanges),
+      onPress: async () => {
+        const succeeded = await runClientAction({
+          action,
+          payload: clientActionPayload(action, record, defaultWritePayloadId ?? record["id"]),
+          runtime,
+          translate,
+        });
+        if (succeeded) await onWriteSuccess();
+      },
+    };
+  }
+  // writeHandler — skip without a dispatcher instead of crashing.
+  if (options.dispatcher === undefined) return undefined;
+  return buildWriteHandlerRecordAction(action, options, options.dispatcher, actionIcon);
+}
+
+type RecordActionOptions = {
   readonly actions: readonly (RowAction | RowActionDownload)[];
   readonly record: Readonly<Record<string, unknown>>;
   readonly translate: Translate;
@@ -991,112 +901,29 @@ export function buildRecordActions(options: {
   readonly footerActionIds?: ReadonlySet<string>;
   /** Buttons are text-only unless their action declares an icon: an id-derived glyph would be noise (a danger button, a value action). */
   readonly declaredIconsOnly?: boolean;
-}): readonly RenderEditAction[] | undefined {
-  const {
-    actions,
-    record,
-    translate,
-    nav,
-    host,
-    dispatcher,
-    openDrawer,
-    onWriteSuccess,
-    onRecordLeft,
-    defaultScreenTargetEntityId,
-    sameEntityScreenId,
-    defaultWritePayloadId,
-    discardChanges,
-    clientActions,
-    downloadUrl,
-    writeForms,
-    submitWithIds,
-    dirtyWriteForms,
-    footerActionIds,
-    declaredIconsOnly,
-  } = options;
+};
+
+// Shared builder for a RowAction[] evaluated against one "record"
+// context (not a specific list row) — a head card's `screen.actions`, an
+// entityEdit's own `screen.actions`, and any section-level
+// `actions`/`emptyState.action` are all this same shape: a RowAction
+// resolved against the record currently being viewed/edited, independent of
+// any table row.
+export function buildRecordActions(
+  options: RecordActionOptions,
+): readonly RenderEditAction[] | undefined {
+  const { record, translate, declaredIconsOnly } = options;
   const out: RenderEditAction[] = [];
-  for (const action of actions) {
+  for (const action of options.actions) {
     if (action.visible !== undefined && !evalFieldCondition(action.visible, record)) continue;
     const actionIcon =
       declaredIconsOnly === true && action.icon === undefined && action.display !== "icon"
         ? undefined
         : resolveActionIcon(action.id, action.icon);
-    const push = (built: RenderEditAction): void => {
+    const built = buildRecordAction(action, options, actionIcon);
+    if (built !== undefined) {
       out.push({ ...built, ...recordActionDisabled(action, record, translate) });
-    };
-    if (action.kind === "navigate") {
-      const built = buildNavigateRecordAction(action, {
-        record,
-        translate,
-        nav,
-        host,
-        actionIcon,
-        defaultScreenTargetEntityId,
-        sameEntityScreenId,
-      });
-      if (built !== undefined) push(built);
-      continue;
     }
-    if (action.kind === "drawer") {
-      push(
-        buildDrawerRecordAction(action, {
-          record,
-          translate,
-          actionIcon,
-          openDrawer,
-          discardChanges,
-          writeForms,
-          dirtyWriteForms,
-          footerActionIds,
-        }),
-      );
-      continue;
-    }
-    if (action.kind === "clientAction") {
-      push(
-        buildClientActionRecordAction(action, {
-          record,
-          translate,
-          actionIcon,
-          runtime: clientActions,
-          onWriteSuccess,
-          defaultWritePayloadId,
-          discardChanges,
-        }),
-      );
-      continue;
-    }
-    if (action.kind === "download") {
-      pushDownloadRecordAction(action, {
-        record,
-        translate,
-        actionIcon,
-        dispatcher,
-        downloadUrl,
-        defaultWritePayloadId,
-        push,
-      });
-      continue;
-    }
-    // writeHandler — skip without a dispatcher instead of crashing.
-    if (dispatcher === undefined) continue;
-    push(
-      buildWriteHandlerRecordAction(action, {
-        record,
-        translate,
-        actionIcon,
-        dispatcher,
-        onWriteSuccess,
-        defaultWritePayloadId,
-        onRecordLeft,
-        discardChanges,
-        writeForms,
-        submitWithIds,
-        dirtyWriteForms,
-        footerActionIds,
-        notify: clientActions?.notify,
-      }),
-    );
   }
   return out.length > 0 ? out : undefined;
 }

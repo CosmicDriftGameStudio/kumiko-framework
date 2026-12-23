@@ -2,14 +2,7 @@ import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
 import { readableAccountLabel } from "../../shared/index.ts";
 import { UserQueries } from "../../user/index.ts";
-import { base32Encode } from "../base32.ts";
-import { findUserMfaEmailRow, findUserMfaRow } from "../db/queries.ts";
-import { mfaAlreadyEnabled, mfaOtherFactorActive } from "../errors.ts";
-import { signMfaSetupToken } from "../mfa-setup-token.ts";
-import { buildOtpauthUri } from "../otpauth-uri.ts";
-import { generateRecoveryCodes, hashRecoveryCodes } from "../recovery-codes.ts";
-import { generateTotpSecret } from "../totp.ts";
-import { MFA_SETUP_TOKEN_TTL_MINUTES } from "../web/constants.ts";
+import { newTotpSetup, totpEnrollmentBlocked } from "../handler-steps.ts";
 
 export type EnableStartOptions = {
   readonly setupTokenSecret: string;
@@ -43,47 +36,19 @@ export function createEnableStartHandler(opts: EnableStartOptions) {
     // recovery codes — an agent turn would put all three in the LLM transcript.
     agent: { expose: false },
     handler: async (event, ctx) => {
-      const existing = await findUserMfaRow(ctx.db, event.user);
-      if (existing) return mfaAlreadyEnabled();
-      if (await findUserMfaEmailRow(ctx.db, event.user)) {
-        return mfaOtherFactorActive();
-      }
+      const blocked = await totpEnrollmentBlocked(ctx.db, event.user);
+      if (blocked) return blocked;
 
-      let accountLabel = event.payload.accountLabel;
-      if (!accountLabel) {
-        // The declarative secretMint screen has no client component left to
-        // read the session email off — derive the otpauth label server-side.
-        accountLabel = readableAccountLabel(
-          await ctx.dispatch.queryAs(event.user, UserQueries.me, {}),
-        );
-      }
-
-      const secret = generateTotpSecret();
-      const recoveryCodes = generateRecoveryCodes();
-      const recoveryCodeHashes = await hashRecoveryCodes(recoveryCodes);
-
-      const { token: setupToken } = signMfaSetupToken(
-        {
-          userId: event.user.id,
-          totpSecretBase32: base32Encode(secret),
-          recoveryCodeHashes,
-        },
-        MFA_SETUP_TOKEN_TTL_MINUTES,
-        opts.setupTokenSecret,
+      const accountLabel =
+        event.payload.accountLabel ||
+        readableAccountLabel(await ctx.dispatch.queryAs(event.user, UserQueries.me, {}));
+      const { totpSecret, setup } = await newTotpSetup(
+        { userId: event.user.id },
+        accountLabel,
+        opts,
       );
-
-      return {
-        isSuccess: true,
-        data: {
-          setupToken,
-          otpauthUri: buildOtpauthUri({ issuer: opts.issuer, accountLabel, secret }),
-          // The otpauth URI already carries this secret in its query string —
-          // surfaced separately for the reveal screen's manual-entry display.
-          totpSecret: base32Encode(secret),
-          // Plaintext — this is the one and only time these are shown.
-          recoveryCodes,
-        },
-      };
+      // The otpauth URI already carries this secret; the reveal screen shows it for manual entry.
+      return { isSuccess: true, data: { ...setup, totpSecret } };
     },
   });
 }

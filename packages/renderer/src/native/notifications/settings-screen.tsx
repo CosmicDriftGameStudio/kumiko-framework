@@ -118,7 +118,6 @@ function SettingsBody({
       ? { kind: "test", answered: answeredBefore }
       : { kind: "main" },
   );
-  const [pending, setPending] = useState<Readonly<Record<string, DeliveryMode>>>({});
   const { tenants } = data;
   const choiceCategory =
     page.kind === "choice"
@@ -131,12 +130,16 @@ function SettingsBody({
         ? undefined
         : t(choiceCategory.labelKey),
   );
-  const save = useSettingsSave({ data, refetch, setPending });
+  const { save, pending, takingBack } = useSettingsSave({ data, refetch });
 
   const cell = (category: SettingsCategory, channel: string) => {
     const key = cellKey(category.category, channel);
     const entries = withOptimisticMode(entriesOf(category, tenants, channel), pending[key]);
-    return { entries, view: viewOfCell(entries), busy: pending[key] !== undefined };
+    return {
+      entries,
+      view: viewOfCell(entries),
+      busy: pending[key] !== undefined || takingBack.has(key),
+    };
   };
 
   if (page.kind === "test") {
@@ -189,53 +192,41 @@ type CellOf = (
 ) => { readonly entries: readonly CellEntry[]; readonly view: CellView; readonly busy: boolean };
 type Save = (category: SettingsCategory, channel: string, mode: DeliveryMode) => Promise<void>;
 
-function PushSwitches({
-  categories,
-  hasAlarm,
+/** One category as a switch; the text below says what it is for, who fixed it, or where the administrations differ. */
+function CategorySwitch({
+  category,
+  channel,
+  hint,
+  ruled,
   cell,
   save,
 }: {
-  readonly categories: readonly SettingsCategory[];
-  readonly hasAlarm: boolean;
+  readonly category: SettingsCategory;
+  readonly channel: typeof CHANNEL_PUSH | typeof CHANNEL_EMAIL;
+  readonly hint: string;
+  readonly ruled: boolean;
   readonly cell: CellOf;
   readonly save: Save;
 }): ReactNode {
   const t = useTranslation();
   const onOffLabel = (mode: DeliveryMode): string =>
     t(isOn(mode) ? "delivery.settings.mode.on" : "delivery.settings.mode.off");
+  const { entries, view, busy } = cell(category, channel);
+  const fixedOn = view.floor !== null && view.floor !== "never";
+  const description =
+    view.mode === null
+      ? [t("delivery.settings.differs"), ...differenceLinesOf(entries, onOffLabel, t)]
+      : [hint, lockNoteOf(entries, onOffLabel, t)].filter((line) => line !== null);
   return (
-    <>
-      {categories.map((category, index) => {
-        const push = cell(category, CHANNEL_PUSH);
-        const fixedOn = push.view.floor !== null && push.view.floor !== "never";
-        return (
-          <SwitchRow
-            key={category.category}
-            testID={`notification-${category.category}-push`}
-            label={t(category.labelKey)}
-            description={
-              push.view.mode === null
-                ? [
-                    t("delivery.settings.differs"),
-                    ...differenceLinesOf(push.entries, onOffLabel, t),
-                  ].join("\n")
-                : [
-                    hasAlarm
-                      ? `${t(category.rings ? "kumiko.native.notifications.rings" : "kumiko.native.notifications.quiet")} ${t(category.hintKey)}`
-                      : t(category.hintKey),
-                    lockNoteOf(push.entries, onOffLabel, t),
-                  ]
-                    .filter((line) => line !== null)
-                    .join("\n")
-            }
-            value={fixedOn || isOn(push.view.mode)}
-            disabled={push.busy || fixedOn}
-            ruled={index > 0}
-            onChange={(on) => void save(category, CHANNEL_PUSH, on ? "immediate" : "never")}
-          />
-        );
-      })}
-    </>
+    <SwitchRow
+      testID={`notification-${category.category}-${channel}`}
+      label={t(category.labelKey)}
+      description={description.join("\n")}
+      value={fixedOn || isOn(view.mode)}
+      disabled={busy || fixedOn}
+      ruled={ruled}
+      onChange={(on) => void save(category, channel, on ? "immediate" : "never")}
+    />
   );
 }
 
@@ -256,8 +247,6 @@ function MailRows({
 }): ReactNode {
   const t = useTranslation();
   const modeLabel = (mode: DeliveryMode): string => t(MODE_LABEL_KEYS[mode]);
-  const onOffLabel = (mode: DeliveryMode): string =>
-    t(isOn(mode) ? "delivery.settings.mode.on" : "delivery.settings.mode.off");
   const isCollecting = (category: SettingsCategory): boolean =>
     cell(category, CHANNEL_EMAIL).entries.some((entry) => entry.state.effective === "collected");
   // The notes stand once, directly under the first category that is collected.
@@ -285,36 +274,21 @@ function MailRows({
           </Fragment>
         );
       })}
-      {switches.map((category, index) => {
-        const mail = cell(category, CHANNEL_EMAIL);
-        const fixedOn = mail.view.floor !== null && mail.view.floor !== "never";
-        const description =
-          mail.view.mode === null
-            ? [
-                t("delivery.settings.differs"),
-                ...differenceLinesOf(mail.entries, onOffLabel, t),
-              ].join("\n")
-            : [
-                category.kind === "marketing"
-                  ? `${t("delivery.settings.marketingNote")} ${t(category.hintKey)}`
-                  : t(category.hintKey),
-                lockNoteOf(mail.entries, onOffLabel, t),
-              ]
-                .filter((line) => line !== null)
-                .join("\n");
-        return (
-          <SwitchRow
-            key={category.category}
-            testID={`notification-${category.category}-email`}
-            label={t(category.labelKey)}
-            description={description}
-            value={fixedOn || isOn(mail.view.mode)}
-            disabled={mail.busy || fixedOn}
-            ruled={mailChoices.length + index > 0}
-            onChange={(on) => void save(category, CHANNEL_EMAIL, on ? "immediate" : "never")}
-          />
-        );
-      })}
+      {switches.map((category, index) => (
+        <CategorySwitch
+          key={category.category}
+          category={category}
+          channel={CHANNEL_EMAIL}
+          hint={
+            category.kind === "marketing"
+              ? `${t("delivery.settings.marketingNote")} ${t(category.hintKey)}`
+              : t(category.hintKey)
+          }
+          ruled={mailChoices.length + index > 0}
+          cell={cell}
+          save={save}
+        />
+      ))}
     </>
   );
 }
@@ -347,7 +321,21 @@ function PushGroup({
           : "kumiko.native.notifications.pushGroup",
       )}
     >
-      <PushSwitches categories={categories} hasAlarm={hasAlarm} cell={cell} save={save} />
+      {categories.map((category, index) => (
+        <CategorySwitch
+          key={category.category}
+          category={category}
+          channel={CHANNEL_PUSH}
+          hint={
+            hasAlarm
+              ? `${t(category.rings ? "kumiko.native.notifications.rings" : "kumiko.native.notifications.quiet")} ${t(category.hintKey)}`
+              : t(category.hintKey)
+          }
+          ruled={index > 0}
+          cell={cell}
+          save={save}
+        />
+      ))}
       {devices === null || phoneRows.length === 0 ? null : (
         <Row
           testID="notification-devices-row"

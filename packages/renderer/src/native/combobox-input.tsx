@@ -74,16 +74,13 @@ function fieldText(
 ): { readonly text: string; readonly showsPlaceholder: boolean } {
   const labelOf = (value: string): string | undefined =>
     options.find((option) => option.value === value)?.label;
-  if (props.multiple === true) {
-    const text = props.value.map((value) => labelOf(value) ?? value).join(", ");
-    return text === ""
-      ? { text: placeholder, showsPlaceholder: true }
-      : { text, showsPlaceholder: false };
-  }
-  const label = labelOf(props.value);
-  return label === undefined || label === ""
+  const text =
+    props.multiple === true
+      ? props.value.map((value) => labelOf(value) ?? value).join(", ")
+      : (labelOf(props.value) ?? "");
+  return text === ""
     ? { text: placeholder, showsPlaceholder: true }
-    : { text: label, showsPlaceholder: false };
+    : { text, showsPlaceholder: false };
 }
 
 function useDebouncedSearch(query: string, onSearchChange: ComboboxProps["onSearchChange"]): void {
@@ -102,27 +99,6 @@ function visibleOptions(
   if (isRemote || query === "") return options;
   const needle = query.toLowerCase();
   return options.filter((option) => option.label.toLowerCase().includes(needle));
-}
-
-function ListNote({
-  loading,
-  empty,
-  emptyText,
-}: {
-  readonly loading: boolean;
-  readonly empty: boolean;
-  readonly emptyText: string;
-}): ReactNode {
-  const styles = useThemedStyles(comboboxStyles);
-  const colors = useNativeTheme();
-  const t = useTranslation();
-  if (!loading && !empty) return null;
-  return (
-    <View style={styles.note}>
-      {loading ? <ActivityIndicator size="small" color={colors.mutedForeground} /> : null}
-      <Text style={styles.noteText}>{loading ? t("kumiko.combobox.loading") : emptyText}</Text>
-    </View>
-  );
 }
 
 function CreateRow({
@@ -169,110 +145,68 @@ function useCreateOffer(
     : { addAction: undefined, createRow: <CreateRow label={label} onCreate={createAndClose} /> };
 }
 
-type PickerProps = {
-  readonly combobox: ComboboxProps;
+function ComboboxSurface({
+  open,
+  onClose,
+  title,
+  query,
+  onQueryChange,
+  showsSearch,
+  searchPlaceholder,
+  addAction,
+  children,
+}: {
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly title: string;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
   readonly showsSearch: boolean;
-  readonly shown: readonly ChoiceOption[];
-  readonly selected: readonly string[];
-  readonly onPick: (option: ChoiceOption) => void;
-  readonly createRow: ReactNode;
+  readonly searchPlaceholder: string;
   readonly addAction: SheetProps["addAction"];
-};
-
-function ComboboxList(picker: PickerProps): ReactNode {
-  const t = useTranslation();
-  const onAndroid = Platform.OS === "android";
-  return (
-    <>
-      <ListNote
-        loading={picker.combobox.loading === true}
-        empty={picker.shown.length === 0}
-        emptyText={picker.combobox.emptyText ?? t("kumiko.combobox.empty")}
-      />
-      <ChoiceList
-        options={picker.shown}
-        marker={onAndroid && picker.combobox.multiple === true ? "checkbox" : "check"}
-        highlight={onAndroid ? picker.query : ""}
-        isSelected={(option) => picker.selected.includes(option.value)}
-        onPick={picker.onPick}
-      />
-      {picker.createRow}
-    </>
-  );
-}
-
-function AndroidComboboxPicker(picker: PickerProps): ReactNode {
-  const t = useTranslation();
-  const fieldLabel = useContext(FieldLabelContext);
-  const searchPlaceholder =
-    picker.combobox.searchPlaceholder ?? t("kumiko.combobox.search-placeholder");
-  return (
-    <AndroidPage
-      visible={picker.open}
-      onClose={picker.onClose}
-      title={picker.showsSearch ? undefined : (fieldLabel ?? "")}
-      bar={
-        picker.showsSearch ? (
-          <AndroidSearchBar
-            value={picker.query}
-            onChangeText={picker.onQueryChange}
-            placeholder={searchPlaceholder}
-          />
-        ) : undefined
-      }
-    >
-      <ComboboxList {...picker} />
-    </AndroidPage>
-  );
-}
-
-function SheetComboboxPicker(picker: PickerProps): ReactNode {
-  const t = useTranslation();
-  const fieldLabel = useContext(FieldLabelContext);
-  const searchPlaceholder =
-    picker.combobox.searchPlaceholder ?? t("kumiko.combobox.search-placeholder");
+  readonly children: ReactNode;
+}): ReactNode {
+  const searchField = { value: query, onChangeText: onQueryChange, placeholder: searchPlaceholder };
+  if (Platform.OS === "android") {
+    return (
+      <AndroidPage
+        visible={open}
+        onClose={onClose}
+        title={showsSearch ? undefined : title}
+        bar={showsSearch ? <AndroidSearchBar {...searchField} /> : undefined}
+      >
+        {children}
+      </AndroidPage>
+    );
+  }
   // The iPhone sheet has the system search field in its bar; the drawn one keeps a field in the content.
   const systemSearch = Platform.OS === "ios";
   return (
     <NativeSheet
-      visible={picker.open}
-      title={fieldLabel ?? ""}
-      onClose={picker.onClose}
+      visible={open}
+      title={title}
+      onClose={onClose}
       dismiss="back"
-      addAction={picker.addAction}
+      addAction={addAction}
       search={
-        picker.showsSearch && systemSearch
-          ? { placeholder: searchHintOf(searchPlaceholder), onChangeText: picker.onQueryChange }
+        showsSearch && systemSearch
+          ? { placeholder: searchHintOf(searchPlaceholder), onChangeText: onQueryChange }
           : undefined
       }
     >
-      {picker.showsSearch && !systemSearch && (
-        <SheetTextInput
-          value={picker.query}
-          onChangeText={picker.onQueryChange}
-          placeholder={searchPlaceholder}
-          accessibilityLabel={searchPlaceholder}
-        />
+      {showsSearch && !systemSearch && (
+        <SheetTextInput {...searchField} accessibilityLabel={searchPlaceholder} />
       )}
-      <ComboboxList {...picker} />
+      {children}
     </NativeSheet>
   );
 }
 
-function ComboboxPicker(picker: PickerProps): ReactNode {
-  return Platform.OS === "android" ? (
-    <AndroidComboboxPicker {...picker} />
-  ) : (
-    <SheetComboboxPicker {...picker} />
-  );
-}
-
 export function NativeComboboxInput(props: ComboboxProps): ReactNode {
+  const styles = useThemedStyles(comboboxStyles);
+  const colors = useNativeTheme();
   const t = useTranslation();
+  const fieldLabel = useContext(FieldLabelContext) ?? "";
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const isRemote = props.onSearchChange !== undefined;
@@ -300,12 +234,13 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
     close();
   };
   // A remote list shorter than the lookup limit is complete, so searching it would find nothing new.
-  const mayHaveMore = isRemote && options.length >= REFERENCE_COMBOBOX_LIMIT;
   const showsSearch = showsSearchField({
     optionCount: options.length,
     query,
-    loadsMore: mayHaveMore,
+    loadsMore: isRemote && options.length >= REFERENCE_COMBOBOX_LIMIT,
   });
+  const onAndroid = Platform.OS === "android";
+  const loading = props.loading === true;
   return (
     <>
       <ChoiceField
@@ -317,19 +252,35 @@ export function NativeComboboxInput(props: ComboboxProps): ReactNode {
         open={open}
         onPress={() => setOpen(true)}
       />
-      <ComboboxPicker
-        combobox={props}
+      <ComboboxSurface
         open={open}
         onClose={close}
+        title={fieldLabel}
         query={query}
         onQueryChange={setQuery}
         showsSearch={showsSearch}
-        shown={shown}
-        selected={selected}
-        onPick={pick}
-        createRow={createRow}
+        searchPlaceholder={props.searchPlaceholder ?? t("kumiko.combobox.search-placeholder")}
         addAction={addAction}
-      />
+      >
+        {loading || shown.length === 0 ? (
+          <View style={styles.note}>
+            {loading ? <ActivityIndicator size="small" color={colors.mutedForeground} /> : null}
+            <Text style={styles.noteText}>
+              {loading
+                ? t("kumiko.combobox.loading")
+                : (props.emptyText ?? t("kumiko.combobox.empty"))}
+            </Text>
+          </View>
+        ) : null}
+        <ChoiceList
+          options={shown}
+          marker={onAndroid && props.multiple === true ? "checkbox" : "check"}
+          highlight={onAndroid ? query : ""}
+          isSelected={(option) => selected.includes(option.value)}
+          onPick={pick}
+        />
+        {createRow}
+      </ComboboxSurface>
     </>
   );
 }

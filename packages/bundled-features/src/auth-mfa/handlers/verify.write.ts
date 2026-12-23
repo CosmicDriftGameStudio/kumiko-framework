@@ -1,6 +1,5 @@
 import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -12,14 +11,10 @@ import {
   invalidChallengeToken,
   invalidEmailCode,
   invalidTotpCode,
-  tooManyAttempts,
 } from "../errors.ts";
+import { lockoutFailure, redisMissing } from "../handler-steps.ts";
 import { verifyMfaChallengeToken } from "../mfa-challenge-token.ts";
-import {
-  clearMfaVerifyAttempts,
-  getMfaVerifyLockoutState,
-  recordFailedMfaVerifyAttempt,
-} from "../mfa-verify-attempts.ts";
+import { clearMfaVerifyAttempts, recordFailedMfaVerifyAttempt } from "../mfa-verify-attempts.ts";
 import { resolveSessionSeed } from "../resolve-session-seed.ts";
 import { encodeRecoveryCodes, userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
 import { userMfaEmailEntity, userMfaEmailTable } from "../schema/user-mfa-email.ts";
@@ -73,45 +68,23 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         opts.challengeTokenSecret,
       );
       if (!verified.ok) return invalidChallengeToken();
-      if (
-        await credentialsChangedSince(
-          ctx.services.redis,
-          verified.payload.userId,
-          verified.issuedAtMs,
-        )
-      ) {
+      const { redis } = ctx.services;
+      const { payload, issuedAtMs } = verified;
+      if (await credentialsChangedSince(redis, payload.userId, issuedAtMs)) {
         return invalidChallengeToken();
       }
-      const { userId, tenantId, signInMethod } = verified.payload;
+      const { userId, tenantId, signInMethod } = payload;
 
-      // Fail closed, matching enable-confirm-preauth.write.ts:
-      // this route sits behind a challenge token from a successful login,
-      // but its own secret is still just a short TOTP/recovery code —
-      // silently skipping the brute-force cap and single-use burn when
-      // ctx.services.redis is absent would let a stolen challenge token be guessed
-      // against unboundedly, and let a recovery code be replayed via a
-      // reissued challenge (mfa-verify-attempts.ts's counter is deliberately
-      // NOT reset by reissuance, precisely to survive this).
-      if (!ctx.services.redis) {
-        return writeFailure(
-          new InternalError({
-            message:
-              "verify (mfa) requires ctx.services.redis for the brute-force cap and single-use burn",
-          }),
+      // A login stands before this route, but its own secret is still a short code: without the cap
+      // and the burn a stolen challenge token could be guessed at, or a recovery code replayed.
+      if (!redis) {
+        return redisMissing(
+          "verify (mfa) requires ctx.services.redis for the brute-force cap and single-use burn",
         );
       }
 
-      // Per-account brute-force cap — survives challenge-token reissuance
-      // on purpose (see mfa-verify-attempts.ts header). Checked BEFORE the
-      // TOTP/recovery verify so a locked account can't be guessed against.
-      const state = await getMfaVerifyLockoutState(ctx.services.redis, userId);
-      if (state?.lockedUntil !== null && state?.lockedUntil !== undefined) {
-        const now = Date.now();
-        if (state.lockedUntil > now) {
-          const retryAfterSeconds = Math.max(1, Math.ceil((state.lockedUntil - now) / 1000));
-          return tooManyAttempts(retryAfterSeconds);
-        }
-      }
+      const locked = await lockoutFailure(redis, userId);
+      if (locked) return locked;
 
       // "system" mode: this handler runs with a guest identity whose own
       // tenantId is meaningless here — the challenge token is the source
@@ -123,7 +96,7 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         reason: "MFA challenge has no session, the tenant comes from the verified challenge token",
       });
       const scopedUser: SessionUser = { id: userId, tenantId, roles: ["User"] };
-      const isEmailChallenge = verified.payload.method === "email";
+      const isEmailChallenge = payload.method === "email";
       const row = isEmailChallenge ? null : await findUserMfaRow(scopedDb, scopedUser);
       const emailRow = isEmailChallenge ? await findUserMfaEmailRow(scopedDb, scopedUser) : null;
       // MFA got disabled between login and verify (race, or a stale
@@ -135,43 +108,26 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         ok: false,
       };
       if (row) {
-        verify = await verifyMfaFactor(row, event.payload.code, {
-          redis: ctx.services.redis,
-          userId,
-        });
-      } else if (verified.payload.requestId !== undefined) {
+        verify = await verifyMfaFactor(row, event.payload.code, { redis, userId });
+      } else if (payload.requestId !== undefined) {
         const mailed = await mfaEmailChallengeCodes.verify(
-          ctx.services.redis,
-          verified.payload.requestId,
+          redis,
+          payload.requestId,
           event.payload.code,
         );
         if (!mailed.ok && mailed.reason === "expired") return emailCodeExpired();
         if (mailed.ok && mailed.subject === userId) verify = { ok: true, method: "email" };
       }
       if (!verify.ok) {
-        await recordFailedMfaVerifyAttempt(ctx.services.redis, userId, maxAttempts, lockoutMinutes);
+        await recordFailedMfaVerifyAttempt(redis, userId, maxAttempts, lockoutMinutes);
         return isEmailChallenge ? invalidEmailCode() : invalidTotpCode();
       }
 
-      // Burn the challenge token only after a successful code check — a
-      // still-failing attempt (wrong code) must not consume it, so a
-      // fat-fingered retry on the same token still works. The TOTP-counter
-      // burn inside verifyMfaFactor already rejects an exact-duplicate
-      // replay (same token + same code) with invalid_totp_code before this
-      // is reached, so this burn only needs to guard a DIFFERENT code
-      // (recovery, or a still-valid-but-not-yet-burned TOTP step) reused
-      // against the same challenge token.
-      const burnResult = await burnToken(
-        ctx.services.redis,
-        "mfa-challenge",
-        userId,
-        verified.expiresAtMs,
-      );
+      // Only after a correct code, so a mistyped one can be retried on the same token.
+      const burnResult = await burnToken(redis, "mfa-challenge", userId, verified.expiresAtMs);
       if (burnResult === "already-used") return invalidChallengeToken();
 
-      // Recovery-code use consumes the code — persist the reduced hash-list
-      // immediately so it can't be replayed. Without this a recovery code
-      // would work forever instead of being single-use.
+      // A recovery code is single-use: store the list without it.
       if (verify.method === "recovery" && row) {
         const updateResult = await executor.update(
           {
@@ -198,13 +154,10 @@ export function createMfaVerifyHandler(opts: MfaVerifyOptions) {
         if (!touched.isSuccess) return touched;
       }
 
-      await clearMfaVerifyAttempts(ctx.services.redis, userId);
+      await clearMfaVerifyAttempts(redis, userId);
 
-      // Re-derive the full session the way login.write.ts would have, for
-      // the SAME tenant the challenge token already committed to (no
-      // "pick a tenant" step here — that already happened at login time).
-      // Status + membership re-check as in login.write.ts. Deliberately NOT
-      // re-checking strictEmailVerification: MfaVerifyOptions has no such flag.
+      // Account status and membership may have changed since the password step. Deliberately not
+      // re-checked: strictEmailVerification, MfaVerifyOptions has no such flag.
       const seed = await resolveSessionSeed(ctx, userId, tenantId);
       if (seed === null) return invalidChallengeToken();
       const session = await mintAuthSession(ctx, seed);

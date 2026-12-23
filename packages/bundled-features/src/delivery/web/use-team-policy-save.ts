@@ -35,6 +35,12 @@ export function useTeamPolicySave({
   const roleLabel = useRoleLabel();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
+  const announceFailure = (
+    titleKey: string,
+    error: Parameters<typeof dispatcherErrorText>[0],
+  ): void =>
+    toast({ title: t(titleKey), description: dispatcherErrorText(error, t), variant: "bad" });
+
   const write = (category: string, mode: DeliveryMode | null, locked: boolean) =>
     dispatcher.write(DeliveryHandlers.setPolicy, {
       category,
@@ -68,11 +74,7 @@ export function useTeamPolicySave({
       former?.locked ?? false,
     );
     if (!result.isSuccess) {
-      toast({
-        title: t("delivery.settings.undoFailedTitle"),
-        description: dispatcherErrorText(result.error, t),
-        variant: "bad",
-      });
+      announceFailure("delivery.settings.undoFailedTitle", result.error);
       return;
     }
     toast({ title: t("delivery.settings.undone") });
@@ -85,11 +87,7 @@ export function useTeamPolicySave({
   ): Promise<boolean> => {
     const result = await writeLocked(category.category, mode, locked);
     if (!result.isSuccess) {
-      toast({
-        title: t("delivery.settings.saveFailedTitle"),
-        description: dispatcherErrorText(result.error, t),
-        variant: "bad",
-      });
+      announceFailure("delivery.settings.saveFailedTitle", result.error);
       return false;
     }
     const params = {
@@ -117,11 +115,7 @@ export function useTeamPolicySave({
   const resetToAll = async (category: TeamSettingsCategory): Promise<boolean> => {
     const result = await writeLocked(category.category, null, false);
     if (!result.isSuccess) {
-      toast({
-        title: t("delivery.settings.saveFailedTitle"),
-        description: dispatcherErrorText(result.error, t),
-        variant: "bad",
-      });
+      announceFailure("delivery.settings.saveFailedTitle", result.error);
       return false;
     }
     toast({

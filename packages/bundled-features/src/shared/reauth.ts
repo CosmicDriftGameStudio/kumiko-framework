@@ -37,8 +37,6 @@ export type ReauthCodeVerifier = (
 
 export type ReauthFailure = "password" | "mfa" | "code";
 
-const NOT_ENROLLED = { enrolled: false, ok: false, method: undefined } as const;
-
 // A mailed code confirms when the account has no password and no second factor (the mailbox is the
 // only proof left), or when its second factor is the mail code itself.
 export async function needsMailCode(
@@ -47,36 +45,8 @@ export async function needsMailCode(
   account: ReauthAccount,
   mfaVerifier: ReauthMfaVerifier | undefined,
 ): Promise<boolean> {
-  const mfa = mfaVerifier
-    ? await mfaVerifier(ctx, user.id, user.tenantId, undefined)
-    : NOT_ENROLLED;
-  if (mfa.enrolled) return mfa.method === "email";
-  return account.passwordHash === null;
-}
-
-async function passwordFailure(
-  account: ReauthAccount,
-  input: ReauthInput,
-): Promise<ReauthFailure | null> {
-  if (account.passwordHash === null) return null;
-  const typed = input.currentPassword;
-  return typed !== undefined && (await verifyPassword(account.passwordHash, typed))
-    ? null
-    : "password";
-}
-
-async function mailCodeFailure(
-  ctx: HandlerContext,
-  user: ReauthUser,
-  input: ReauthInput,
-  codes: ReauthCodeVerifier | undefined,
-): Promise<ReauthFailure | null> {
-  const redis = ctx.services.redis;
-  if (!codes || !redis || input.emailRequestId === undefined || input.emailCode === undefined) {
-    return "code";
-  }
-  const verified = await codes(redis, input.emailRequestId, input.emailCode);
-  return verified.ok && verified.subject === user.id ? null : "code";
+  const mfa = await mfaVerifier?.(ctx, user.id, user.tenantId, undefined);
+  return mfa?.enrolled ? mfa.method === "email" : account.passwordHash === null;
 }
 
 // Password if the account has one, the second-factor code if one is enrolled (the mailed code for
@@ -91,12 +61,21 @@ export async function reauthFailure(args: {
   readonly codes?: ReauthCodeVerifier | undefined;
 }): Promise<ReauthFailure | null> {
   const { ctx, user, account, input, mfaVerifier, codes } = args;
-  const wrongPassword = await passwordFailure(account, input);
-  if (wrongPassword) return wrongPassword;
-  const mfa = mfaVerifier
-    ? await mfaVerifier(ctx, user.id, user.tenantId, input.mfaCode)
-    : NOT_ENROLLED;
-  if (mfa.enrolled && mfa.method !== "email" && !mfa.ok) return "mfa";
-  const mailCodeIsTheProof = mfa.enrolled ? mfa.method === "email" : account.passwordHash === null;
-  return mailCodeIsTheProof ? mailCodeFailure(ctx, user, input, codes) : null;
+  const { passwordHash } = account;
+  if (passwordHash !== null) {
+    const typed = input.currentPassword;
+    if (typed === undefined || !(await verifyPassword(passwordHash, typed))) return "password";
+  }
+
+  const mfa = await mfaVerifier?.(ctx, user.id, user.tenantId, input.mfaCode);
+  if (mfa?.enrolled && mfa.method !== "email" && !mfa.ok) return "mfa";
+  const mailCodeIsTheProof = mfa?.enrolled ? mfa.method === "email" : passwordHash === null;
+  if (!mailCodeIsTheProof) return null;
+
+  const { redis } = ctx.services;
+  if (!codes || !redis || input.emailRequestId === undefined || input.emailCode === undefined) {
+    return "code";
+  }
+  const verified = await codes(redis, input.emailRequestId, input.emailCode);
+  return verified.ok && verified.subject === user.id ? null : "code";
 }

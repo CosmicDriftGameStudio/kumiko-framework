@@ -1,4 +1,3 @@
-import type { FieldIssue } from "@cosmicdrift/kumiko-framework/errors";
 import {
   useDispatcher,
   useOnKeyChange,
@@ -13,38 +12,32 @@ import { type ReactNode, useState } from "react";
 import { AuthNotice, CODE_FIELD_WIDTH_CLASS } from "../../auth-email-password/web/index.ts";
 import { formatDeviceLabel, parseUserAgent } from "../../sessions/web/index.ts";
 import { AuthPasskeyErrorCodes, AuthPasskeyHandlers, AuthPasskeyQueries } from "./constants.ts";
-import { type PasskeyWriteClient, registerPasskey } from "./passkey-client.ts";
+import { registerPasskey } from "./passkey-client.ts";
 
 const CODE_LENGTH = 6;
 
+const FAILURE_TEXT: Readonly<Record<string, string>> = {
+  passkey_unsupported: "auth.passkey.add.unsupported",
+  [AuthPasskeyErrorCodes.reauthRequired]: "auth.passkey.errors.reauthRequired",
+  [AuthPasskeyErrorCodes.emailNotVerified]: "auth.passkey.errors.emailNotVerified",
+  [AuthPasskeyErrorCodes.codeInvalid]: "auth.passkey.errors.codeInvalid",
+};
+
+const FIELD_IDS = {
+  name: "passkey-add-name",
+  currentPassword: "passkey-add-password",
+  mfaCode: "passkey-add-mfa-code",
+  emailCode: "passkey-add-email-code",
+} as const;
+
+type FieldKey = keyof typeof FIELD_IDS;
+
+// In the order of the form: the first incomplete one gets the focus.
+const FIELD_KEYS: readonly FieldKey[] = ["name", "currentPassword", "mfaCode", "emailCode"];
+
 type PanelStatus =
-  | { readonly kind: "idle" }
-  | { readonly kind: "busy" }
-  | { readonly kind: "registering" }
+  | { readonly kind: "idle" | "busy" | "registering" }
   | { readonly kind: "error"; readonly messageKey: string };
-
-export function suggestPasskeyName(userAgent: string | null): string | null {
-  return formatDeviceLabel(parseUserAgent(userAgent));
-}
-
-function currentUserAgent(): string | null {
-  return typeof navigator === "undefined" ? null : navigator.userAgent;
-}
-
-function failureMessageKey(reason: string): string {
-  switch (reason) {
-    case "passkey_unsupported":
-      return "auth.passkey.add.unsupported";
-    case AuthPasskeyErrorCodes.reauthRequired:
-      return "auth.passkey.errors.reauthRequired";
-    case AuthPasskeyErrorCodes.emailNotVerified:
-      return "auth.passkey.errors.emailNotVerified";
-    case AuthPasskeyErrorCodes.codeInvalid:
-      return "auth.passkey.errors.codeInvalid";
-    default:
-      return "auth.passkey.add.failed";
-  }
-}
 
 type Confirmation = {
   readonly password: boolean;
@@ -52,52 +45,11 @@ type Confirmation = {
   readonly mailCode: boolean;
 };
 
-function statusAfter(result: Awaited<ReturnType<typeof registerPasskey>>): PanelStatus {
-  if (result.kind === "cancelled" || result.kind === "success") return { kind: "idle" };
-  return { kind: "error", messageKey: failureMessageKey(result.error.reason) };
+export function suggestPasskeyName(userAgent: string | null): string | null {
+  return formatDeviceLabel(parseUserAgent(userAgent));
 }
 
-function requestIdOf(data: unknown): string | null {
-  const requestId = propertyOf(data, "requestId");
-  return typeof requestId === "string" ? requestId : null;
-}
-
-const FIELD_IDS = {
-  name: "passkey-add-name",
-  password: "passkey-add-password",
-  mfaCode: "passkey-add-mfa-code",
-  emailCode: "passkey-add-email-code",
-} as const;
-
-type FieldId = (typeof FIELD_IDS)[keyof typeof FIELD_IDS];
-
-// Field id -> i18n key of what is missing there.
-type MissingInput = Partial<Record<FieldId, string>>;
-
-function issuesOf(missing: MissingInput, id: FieldId): readonly FieldIssue[] | undefined {
-  const i18nKey = missing[id];
-  return i18nKey === undefined ? undefined : [{ path: id, code: "incomplete", i18nKey }];
-}
-
-type ConfirmationFieldsProps = {
-  readonly asks: Asks;
-  readonly missing: MissingInput;
-  readonly values: {
-    readonly currentPassword: string;
-    readonly mfaCode: string;
-    readonly emailCode: string;
-  };
-  readonly onChange: {
-    readonly setCurrentPassword: (value: string) => void;
-    readonly setMfaCode: (value: string) => void;
-    readonly setEmailCode: (value: string) => void;
-  };
-  readonly mailCodeSent: boolean;
-  readonly busy: boolean;
-  readonly onSendCode: () => void;
-};
-
-function confirmationHintKey(asks: Asks): string | null {
+function confirmationHintKey(asks: Confirmation): string | null {
   if (asks.password && asks.mailCode) return "auth.passkey.add.confirmPasswordMail";
   if (asks.password && asks.mfa) return "auth.passkey.add.confirmPasswordMfa";
   if (asks.password) return "auth.passkey.add.confirmPassword";
@@ -106,158 +58,28 @@ function confirmationHintKey(asks: Asks): string | null {
   return null;
 }
 
-function ConfirmationFields({
-  asks,
-  missing,
-  values,
-  onChange,
-  mailCodeSent,
-  busy,
-  onSendCode,
-}: ConfirmationFieldsProps): ReactNode {
-  const t = useTranslation();
-  const { Field, Input, Button, Text } = usePrimitives();
-  const { currentPassword, mfaCode, emailCode } = values;
-  const hintKey = confirmationHintKey(asks);
-  const { setCurrentPassword, setMfaCode, setEmailCode } = onChange;
-  const asksPassword = asks.password;
-  const asksMfa = asks.mfa;
-  const asksMailCode = asks.mailCode;
-  return (
-    <>
-      {hintKey !== null && <Text variant="muted">{t(hintKey)}</Text>}
-      {asksPassword && (
-        <Field
-          id={FIELD_IDS.password}
-          label={t("auth.passkey.add.password")}
-          required
-          issues={issuesOf(missing, FIELD_IDS.password)}
-        >
-          <Input
-            kind="password"
-            id={FIELD_IDS.password}
-            name={FIELD_IDS.password}
-            hasError={missing[FIELD_IDS.password] !== undefined}
-            value={currentPassword}
-            onChange={setCurrentPassword}
-            disabled={busy}
-            required
-            autoComplete="current-password"
-          />
-        </Field>
-      )}
-      {asksMfa && (
-        <Field
-          id={FIELD_IDS.mfaCode}
-          label={t("auth.passkey.add.mfaCode")}
-          required
-          issues={issuesOf(missing, FIELD_IDS.mfaCode)}
-        >
-          <div className={CODE_FIELD_WIDTH_CLASS}>
-            <Input
-              kind="code"
-              length={CODE_LENGTH}
-              id={FIELD_IDS.mfaCode}
-              name={FIELD_IDS.mfaCode}
-              hasError={missing[FIELD_IDS.mfaCode] !== undefined}
-              value={mfaCode}
-              onChange={setMfaCode}
-              disabled={busy}
-              required
-              autoComplete="one-time-code"
-            />
-          </div>
-        </Field>
-      )}
-      {asksMailCode && !mailCodeSent && (
-        <div className="flex">
-          <Button type="button" variant="secondary" disabled={busy} onClick={onSendCode}>
-            {t("auth.passkey.add.sendCode")}
-          </Button>
-        </div>
-      )}
-      {asksMailCode && mailCodeSent && (
-        <>
-          <AuthNotice tone="info">{t("auth.passkey.add.codeSent")}</AuthNotice>
-          <Field
-            id={FIELD_IDS.emailCode}
-            label={t("auth.passkey.add.emailCode")}
-            required
-            issues={issuesOf(missing, FIELD_IDS.emailCode)}
-          >
-            <div className={CODE_FIELD_WIDTH_CLASS}>
-              <Input
-                kind="code"
-                length={CODE_LENGTH}
-                id={FIELD_IDS.emailCode}
-                name={FIELD_IDS.emailCode}
-                hasError={missing[FIELD_IDS.emailCode] !== undefined}
-                value={emailCode}
-                onChange={setEmailCode}
-                disabled={busy}
-                required
-                autoComplete="one-time-code"
-              />
-            </div>
-          </Field>
-        </>
-      )}
-    </>
-  );
-}
+// Field -> i18n key of what was missing there at the last click on "add".
+type MissingInput = Partial<Record<FieldKey, string>>;
 
-type Asks = { readonly password: boolean; readonly mfa: boolean; readonly mailCode: boolean };
-
-function asksFor(confirmation: Confirmation | null): Asks {
+function missingInput(
+  asks: Confirmation,
+  { name, currentPassword, mfaCode, emailCode }: Readonly<Record<FieldKey, string>>,
+  mailCodeSent: boolean,
+): MissingInput {
   return {
-    password: confirmation?.password === true,
-    mfa: confirmation?.mfa === true,
-    mailCode: confirmation?.mailCode === true,
-  };
-}
-
-type Entered = {
-  readonly currentPassword: string;
-  readonly mfaCode: string;
-  readonly emailRequestId: string | null;
-  readonly emailCode: string;
-};
-
-function missingInput(asks: Asks, name: string, entered: Entered): MissingInput {
-  return {
-    ...(name.trim() === "" && { [FIELD_IDS.name]: "auth.passkey.add.fieldRequired" }),
+    ...(name.trim() === "" && { name: "auth.passkey.add.fieldRequired" }),
     ...(asks.password &&
-      entered.currentPassword === "" && { [FIELD_IDS.password]: "auth.passkey.add.fieldRequired" }),
+      currentPassword === "" && { currentPassword: "auth.passkey.add.fieldRequired" }),
     ...(asks.mfa &&
-      entered.mfaCode.length !== CODE_LENGTH && {
-        [FIELD_IDS.mfaCode]: "auth.passkey.add.codeIncomplete",
-      }),
+      mfaCode.length !== CODE_LENGTH && { mfaCode: "auth.passkey.add.codeIncomplete" }),
     ...(asks.mailCode &&
-      entered.emailRequestId !== null &&
-      entered.emailCode.length !== CODE_LENGTH && {
-        [FIELD_IDS.emailCode]: "auth.passkey.add.codeIncomplete",
-      }),
+      mailCodeSent &&
+      emailCode.length !== CODE_LENGTH && { emailCode: "auth.passkey.add.codeIncomplete" }),
   };
 }
 
-const FIELD_ORDER: readonly FieldId[] = [
-  FIELD_IDS.name,
-  FIELD_IDS.password,
-  FIELD_IDS.mfaCode,
-  FIELD_IDS.emailCode,
-];
-
-async function requestMailCode(dispatcher: PasskeyWriteClient): Promise<string | null> {
-  const sent = await dispatcher.write(AuthPasskeyHandlers.registerCodeRequest, {});
-  return sent.isSuccess ? requestIdOf(sent.data) : null;
-}
-
-// The form is open for an account without passkeys (also after the last one was deleted) and folds away once there are some.
-function useAddFormOpen(): {
-  readonly loaded: boolean;
-  readonly open: boolean;
-  readonly setOpen: (open: boolean) => void;
-} {
+// Open for an account without passkeys, folded once there are some.
+function useAddFormOpen() {
   const list = useQuery<{ readonly rows: readonly unknown[] }>(AuthPasskeyQueries.list, {
     limit: 50,
   });
@@ -286,81 +108,69 @@ export function PasskeyAddPanel(): ReactNode {
   const { toast } = useToast();
   const reloadQueries = useReloadQueries();
   const confirmation = useQuery<Confirmation>(AuthPasskeyQueries.registerConfirmation, {});
-  const defaultName = suggestPasskeyName(currentUserAgent()) ?? t("auth.passkey.add.defaultName");
-  const [name, setName] = useState(defaultName);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
-  const [emailCode, setEmailCode] = useState("");
-  const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
+  const asks = confirmation.data ?? { password: false, mfa: false, mailCode: false };
   const addForm = useAddFormOpen();
-  const asks = asksFor(confirmation.data);
-  const [missing, setMissing] = useState<MissingInput>({});
-  const clearingMissing =
-    <Value,>(setter: (value: Value) => void) =>
-    (value: Value): void => {
-      setMissing({});
-      setter(value);
-    };
 
-  const onSendCode = (): void => {
-    void (async () => {
-      setStatus({ kind: "busy" });
-      const requestId = await requestMailCode(dispatcher);
-      setEmailRequestId(requestId);
-      setStatus(
-        requestId === null
-          ? { kind: "error", messageKey: "auth.passkey.add.failed" }
-          : { kind: "idle" },
-      );
-    })();
+  const userAgent = typeof navigator === "undefined" ? null : navigator.userAgent;
+  const untouched: Record<FieldKey, string> = {
+    name: suggestPasskeyName(userAgent) ?? t("auth.passkey.add.defaultName"),
+    currentPassword: "",
+    mfaCode: "",
+    emailCode: "",
+  };
+  const [values, setValues] = useState(untouched);
+  const [emailRequestId, setEmailRequestId] = useState<string | null>(null);
+  const [status, setStatus] = useState<PanelStatus>({ kind: "idle" });
+  const [missing, setMissing] = useState<MissingInput>({});
+
+  const sendCode = async (): Promise<void> => {
+    setStatus({ kind: "busy" });
+    const sent = await dispatcher.write(AuthPasskeyHandlers.registerCodeRequest, {});
+    const requestId = sent.isSuccess ? propertyOf(sent.data, "requestId") : undefined;
+    if (typeof requestId !== "string") {
+      setStatus({ kind: "error", messageKey: "auth.passkey.add.failed" });
+      return;
+    }
+    setEmailRequestId(requestId);
+    setStatus({ kind: "idle" });
   };
 
-  const onAdd = (): void => {
-    const stillMissing = missingInput(asks, name, {
-      currentPassword,
-      mfaCode,
-      emailRequestId,
-      emailCode,
-    });
-    const firstMissing = FIELD_ORDER.find((id) => stillMissing[id] !== undefined);
+  const add = async (): Promise<void> => {
+    const { name, ...proof } = values;
+    const stillMissing = missingInput(asks, values, emailRequestId !== null);
+    const firstMissing = FIELD_KEYS.find((key) => stillMissing[key] !== undefined);
     if (firstMissing !== undefined) {
       setMissing(stillMissing);
-      document.getElementById(firstMissing)?.focus();
+      document.getElementById(FIELD_IDS[firstMissing])?.focus();
       return;
     }
     if (asks.mailCode && emailRequestId === null) {
       setStatus({ kind: "error", messageKey: "auth.passkey.add.codeNotSent" });
       return;
     }
-    void (async () => {
-      setStatus({ kind: "registering" });
-      const result = await registerPasskey(dispatcher, name.trim(), {
-        currentPassword,
-        mfaCode,
-        ...(emailRequestId !== null && { emailRequestId, emailCode }),
-      });
-      if (result.kind === "success") {
-        setName(defaultName);
-        void reloadQueries(AuthPasskeyQueries.list);
-        toast({
-          title: t("auth.passkey.add.success"),
-          description: t("auth.passkey.add.addedHint"),
-          variant: "ok",
-        });
-        addForm.setOpen(false);
-        setCurrentPassword("");
-        setMfaCode("");
-        setEmailRequestId(null);
-        setEmailCode("");
-      }
-      setStatus(statusAfter(result));
-    })();
+    setStatus({ kind: "registering" });
+    const result = await registerPasskey(dispatcher, name.trim(), {
+      ...proof,
+      ...(emailRequestId !== null && { emailRequestId }),
+    });
+    if (result.kind === "failure") {
+      const messageKey = FAILURE_TEXT[result.error.reason] ?? "auth.passkey.add.failed";
+      setStatus({ kind: "error", messageKey });
+      return;
+    }
+    setStatus({ kind: "idle" });
+    if (result.kind === "cancelled") return;
+    void reloadQueries(AuthPasskeyQueries.list);
+    toast({
+      title: t("auth.passkey.add.success"),
+      description: t("auth.passkey.add.addedHint"),
+      variant: "ok",
+    });
+    addForm.setOpen(false);
+    setValues(untouched);
+    setEmailRequestId(null);
   };
 
-  const registering = status.kind === "registering";
-  const busy = status.kind === "busy" || registering;
-  const waiting = busy || confirmation.loading;
   if (!addForm.loaded) return null;
   if (!addForm.open) {
     return (
@@ -371,47 +181,91 @@ export function PasskeyAddPanel(): ReactNode {
       </div>
     );
   }
+
+  const registering = status.kind === "registering";
+  const busy = status.kind === "busy" || registering;
+  const hintKey = confirmationHintKey(asks);
+
+  const fieldProps = (key: FieldKey) => {
+    const id = FIELD_IDS[key];
+    const i18nKey = missing[key];
+    return {
+      id,
+      required: true,
+      issues: i18nKey === undefined ? undefined : [{ path: id, code: "incomplete", i18nKey }],
+    };
+  };
+  const inputProps = (key: FieldKey) => ({
+    id: FIELD_IDS[key],
+    name: FIELD_IDS[key],
+    value: values[key],
+    onChange: (value: string) => {
+      setMissing({});
+      setValues((current) => ({ ...current, [key]: value }));
+    },
+    hasError: missing[key] !== undefined,
+    required: true,
+  });
+  const codeField = (key: "mfaCode" | "emailCode", label: string) => (
+    <Field {...fieldProps(key)} label={label}>
+      <div className={CODE_FIELD_WIDTH_CLASS}>
+        <Input kind="code" length={CODE_LENGTH} {...inputProps(key)} disabled={busy} />
+      </div>
+    </Field>
+  );
+
   return (
     <Card slots={{ title: t("auth.passkey.add.title") }}>
       <Stack gap="md">
         <Field
-          id="passkey-add-name"
+          {...fieldProps("name")}
           label={t("auth.passkey.add.name")}
-          required
           appendixPlacement="below-control"
           fieldAppendix={<Text variant="muted">{t("auth.passkey.add.nameHelp")}</Text>}
-          issues={issuesOf(missing, FIELD_IDS.name)}
         >
-          <Input
-            kind="text"
-            id={FIELD_IDS.name}
-            name={FIELD_IDS.name}
-            placeholder={t("auth.passkey.add.nameHint")}
-            hasError={missing[FIELD_IDS.name] !== undefined}
-            value={name}
-            onChange={clearingMissing(setName)}
-            required
-          />
+          <Input kind="text" {...inputProps("name")} placeholder={t("auth.passkey.add.nameHint")} />
         </Field>
-        <ConfirmationFields
-          asks={asks}
-          missing={missing}
-          values={{ currentPassword, mfaCode, emailCode }}
-          onChange={{
-            setCurrentPassword: clearingMissing(setCurrentPassword),
-            setMfaCode: clearingMissing(setMfaCode),
-            setEmailCode: clearingMissing(setEmailCode),
-          }}
-          mailCodeSent={emailRequestId !== null}
-          busy={busy}
-          onSendCode={onSendCode}
-        />
+        {hintKey !== null && <Text variant="muted">{t(hintKey)}</Text>}
+        {asks.password && (
+          <Field {...fieldProps("currentPassword")} label={t("auth.passkey.add.password")}>
+            <Input
+              kind="password"
+              {...inputProps("currentPassword")}
+              disabled={busy}
+              autoComplete="current-password"
+            />
+          </Field>
+        )}
+        {asks.mfa && codeField("mfaCode", t("auth.passkey.add.mfaCode"))}
+        {asks.mailCode && emailRequestId === null && (
+          <div className="flex">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void sendCode()}
+            >
+              {t("auth.passkey.add.sendCode")}
+            </Button>
+          </div>
+        )}
+        {asks.mailCode && emailRequestId !== null && (
+          <>
+            <AuthNotice tone="info">{t("auth.passkey.add.codeSent")}</AuthNotice>
+            {codeField("emailCode", t("auth.passkey.add.emailCode"))}
+          </>
+        )}
         {status.kind === "error" && <AuthNotice tone="error">{t(status.messageKey)}</AuthNotice>}
         <div className="flex items-center justify-end gap-3">
           <Text variant="muted">
             {t(registering ? "auth.passkey.add.deviceHint" : "auth.passkey.add.nextHint")}
           </Text>
-          <Button type="button" loading={busy} disabled={waiting} onClick={onAdd}>
+          <Button
+            type="button"
+            loading={busy}
+            disabled={busy || confirmation.loading}
+            onClick={() => void add()}
+          >
             {t("auth.passkey.add.submit")}
           </Button>
         </div>

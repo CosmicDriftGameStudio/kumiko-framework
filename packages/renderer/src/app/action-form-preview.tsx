@@ -208,24 +208,15 @@ function previewFooterRows(
   }));
 }
 
-function useReportedSubmitGate(
-  gate: PreviewSubmitGate | undefined,
-  onSubmitGate: ((gate: PreviewSubmitGate | undefined) => void) | undefined,
+/** Hands a value to the host, and takes it back before the next one and on unmount. */
+function useReportedToHost<Value>(
+  value: Value | undefined,
+  report: ((value: Value | undefined) => void) | undefined,
 ): void {
   useEffect(() => {
-    onSubmitGate?.(gate);
-    return () => onSubmitGate?.(undefined);
-  }, [gate, onSubmitGate]);
-}
-
-function useReportedSubmitLabel(
-  label: string | undefined,
-  onSubmitLabel: ((label: string | undefined) => void) | undefined,
-): void {
-  useEffect(() => {
-    onSubmitLabel?.(label);
-    return () => onSubmitLabel?.(undefined);
-  }, [label, onSubmitLabel]);
+    report?.(value);
+    return () => report?.(undefined);
+  }, [value, report]);
 }
 
 /** Where the preview mounts in the form: after its named section, above all sections, or below them. */
@@ -248,43 +239,9 @@ export function previewSlotProps(
     : { belowSections: renderPreview };
 }
 
-function usePreviewSubmitLabel(input: {
-  readonly data: unknown;
-  readonly preview: ActionFormPreview;
-  readonly unavailable: boolean;
-  readonly translate: Translate;
-  readonly onSubmitLabel: ((label: string | undefined) => void) | undefined;
-}): void {
-  const { data, preview, unavailable, translate, onSubmitLabel } = input;
-  const dynamic = readText(data, preview.submitLabelField);
-  const label =
-    unavailable || dynamic === undefined
-      ? undefined
-      : serverText(translate, dynamic, dynamic, undefined);
-  useReportedSubmitLabel(label, onSubmitLabel);
-}
-
 export type SubmitStyle = NonNullable<ActionFormScreenDefinition["submitStyle"]>;
 
-function isSubmitStyle(value: unknown): value is SubmitStyle {
-  return value === "primary" || value === "danger";
-}
-
-function usePreviewSubmitStyle(input: {
-  readonly data: unknown;
-  readonly preview: ActionFormPreview;
-  readonly unavailable: boolean;
-  readonly onSubmitStyle: ((style: SubmitStyle | undefined) => void) | undefined;
-}): void {
-  const { data, preview, unavailable, onSubmitStyle } = input;
-  const raw =
-    preview.submitStyleField === undefined ? undefined : propertyOf(data, preview.submitStyleField);
-  const style = unavailable || !isSubmitStyle(raw) ? undefined : raw;
-  useEffect(() => {
-    onSubmitStyle?.(style);
-    return () => onSubmitStyle?.(undefined);
-  }, [style, onSubmitStyle]);
-}
+const SUBMIT_STYLES = ["primary", "danger"] as const satisfies readonly SubmitStyle[];
 
 function previewTitle(
   data: unknown,
@@ -587,20 +544,21 @@ export function ActionFormPreviewPanel({
     if (preview.submitDisabledField !== undefined && answerPending) return {};
     return readSubmitGate(query.data, preview);
   }, [incomplete, query.error, query.data, preview, answerPending]);
-  useReportedSubmitGate(gate, onSubmitGate);
-  usePreviewSubmitLabel({
-    data: query.data,
-    preview,
-    unavailable: incomplete || query.error !== null,
-    translate,
+  useReportedToHost(gate, onSubmitGate);
+  // An incomplete or failed preview reports neither a label nor a style.
+  const unavailable = incomplete || query.error !== null;
+  const dynamicLabel = unavailable ? undefined : readText(query.data, preview.submitLabelField);
+  useReportedToHost(
+    dynamicLabel === undefined
+      ? undefined
+      : serverText(translate, dynamicLabel, dynamicLabel, undefined),
     onSubmitLabel,
-  });
-  usePreviewSubmitStyle({
-    data: query.data,
-    preview,
-    unavailable: incomplete || query.error !== null,
-    onSubmitStyle,
-  });
+  );
+  const style =
+    unavailable || preview.submitStyleField === undefined
+      ? undefined
+      : propertyOf(query.data, preview.submitStyleField);
+  useReportedToHost(isOneOf(SUBMIT_STYLES, style) ? style : undefined, onSubmitStyle);
 
   if (concealed) return null;
   if (incomplete) {

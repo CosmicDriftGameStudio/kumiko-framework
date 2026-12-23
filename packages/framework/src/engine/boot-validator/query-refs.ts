@@ -82,14 +82,23 @@ function checkVisibleWhenQueryRef(
   });
 }
 
-function checkRowDownloadQueryRefs(
+function screenPrefix(featureName: string, screenId: string, screenType: string): string {
+  return `[Feature ${featureName}] Screen "${screenId}" (${screenType})`;
+}
+
+function checkDownloadQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   where: string,
-  rowActions: readonly ListRowAction[] | undefined,
+  actionNoun: "rowAction" | "action",
+  actions: readonly (ListRowAction | ProjectionDetailAction)[] | undefined,
 ): void {
-  for (const action of rowActions ?? []) {
+  for (const action of actions ?? []) {
     if (action.kind !== "download") continue;
-    checkQueryRef(queryHandlers, action.query, () => `${where} rowAction "${action.id}" download`);
+    checkQueryRef(
+      queryHandlers,
+      action.query,
+      () => `${where} ${actionNoun} "${action.id}" download`,
+    );
   }
 }
 
@@ -99,9 +108,7 @@ function checkRowDownloadQueryRefs(
 // types) keeps this collector correct if that restriction is ever lifted.
 function checkEditLayoutQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  screenType: string,
+  where: string,
   layout: EditLayout,
 ): void {
   for (const section of layout.sections) {
@@ -109,70 +116,48 @@ function checkEditLayoutQueryRefs(
       for (const fieldSpec of sectionFieldSpecs(section)) {
         const { field, fillAction, aiAssist } = normalizeEditField(fieldSpec);
         if (aiAssist !== undefined) {
-          checkQueryRef(
-            queryHandlers,
-            aiAssist.query,
-            () =>
-              `[Feature ${featureName}] Screen "${screenId}" (${screenType}) field "${field}" aiAssist`,
-          );
+          checkQueryRef(queryHandlers, aiAssist.query, () => `${where} field "${field}" aiAssist`);
         }
         if (fillAction === undefined) continue;
         checkQueryRef(
           queryHandlers,
           fillAction.query,
-          () =>
-            `[Feature ${featureName}] Screen "${screenId}" (${screenType}) field "${field}" fillAction`,
+          () => `${where} field "${field}" fillAction`,
         );
       }
     }
     if (section.kind !== "relatedList") continue;
-    checkQueryRef(
-      queryHandlers,
-      section.query,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList section "${section.title}"`,
-    );
-    checkRowDownloadQueryRefs(
-      queryHandlers,
-      `[Feature ${featureName}] Screen "${screenId}" (${screenType}) relatedList section "${section.title}"`,
-      section.rowActions,
-    );
+    const sectionWhere = `${where} relatedList section "${section.title}"`;
+    checkQueryRef(queryHandlers, section.query, () => sectionWhere);
+    checkDownloadQueryRefs(queryHandlers, sectionWhere, "rowAction", section.rowActions);
   }
 }
 
 function checkDashboardQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  where: string,
   screen: DashboardScreenDefinition,
 ): void {
   if (screen.record?.query !== undefined) {
-    checkQueryRef(
-      queryHandlers,
-      screen.record.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (dashboard) record`,
-    );
+    checkQueryRef(queryHandlers, screen.record.query, () => `${where} record`);
   }
   if (screen.headerSubtitle !== undefined) {
-    checkQueryRef(
-      queryHandlers,
-      screen.headerSubtitle.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerSubtitle`,
-    );
+    checkQueryRef(queryHandlers, screen.headerSubtitle.query, () => `${where} headerSubtitle`);
   }
   for (const action of screen.headerActions ?? []) {
-    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerActions "${action.id}"`;
-    checkQueryRef(queryHandlers, action.query, () => where);
-    checkActionGateQueryRefs(queryHandlers, action, where);
+    const actionWhere = `${where} headerActions "${action.id}"`;
+    checkQueryRef(queryHandlers, action.query, () => actionWhere);
+    checkActionGateQueryRefs(queryHandlers, action, actionWhere);
   }
-  checkDashboardHeaderNavigationQueryRefs(queryHandlers, featureName, screenId, screen);
-  checkDashboardPanelQueryRefs(queryHandlers, featureName, screenId, screen.panels, "dashboard");
+  for (const action of screen.headerNavigation ?? []) {
+    checkActionGateQueryRefs(queryHandlers, action, `${where} headerNavigation "${action.id}"`);
+  }
+  checkDashboardPanelQueryRefs(queryHandlers, where, screen.panels);
   if (screen.filter?.optionsQuery !== undefined) {
     checkQueryRef(
       queryHandlers,
       screen.filter.optionsQuery,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (dashboard) filter "${screen.filter?.id}"`,
+      () => `${where} filter "${screen.filter?.id}"`,
     );
   }
 }
@@ -190,24 +175,10 @@ function checkActionGateQueryRefs(
   }
 }
 
-function checkDashboardHeaderNavigationQueryRefs(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  screen: DashboardScreenDefinition,
-): void {
-  for (const action of screen.headerNavigation ?? []) {
-    const where = `[Feature ${featureName}] Screen "${screenId}" (dashboard) headerNavigation "${action.id}"`;
-    checkActionGateQueryRefs(queryHandlers, action, where);
-  }
-}
-
 function checkDashboardPanelQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
+  where: string,
   panels: readonly DashboardPanelDefinition[],
-  screenType: "dashboard" | "timeline",
 ): void {
   for (const panel of panels) {
     if (panel.visibleWhen !== undefined) {
@@ -215,7 +186,7 @@ function checkDashboardPanelQueryRefs(
         queryHandlers,
         panel.visibleWhen.query,
         () =>
-          `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}" visibleWhen`,
+          `${where} ${panel.kind === "screen" ? "screen-panel" : "panel"} "${panel.id}" visibleWhen`,
       );
     }
     if (panel.kind === "screen" || panel.kind === "custom") continue;
@@ -224,27 +195,20 @@ function checkDashboardPanelQueryRefs(
         checkQueryRef(
           queryHandlers,
           stat.query,
-          () =>
-            `[Feature ${featureName}] Screen "${screenId}" (${screenType}) stat-group "${panel.id}" child "${stat.id}"`,
+          () => `${where} stat-group "${panel.id}" child "${stat.id}"`,
         );
       }
       continue;
     }
     // skip: a text panel without a query shows only its static blocks
     if (panel.query === undefined) continue;
-    checkQueryRef(
-      queryHandlers,
-      panel.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (${screenType}) panel "${panel.id}"`,
-    );
+    checkQueryRef(queryHandlers, panel.query, () => `${where} panel "${panel.id}"`);
   }
 }
 
 function checkFormFieldQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  screenType: string,
+  where: string,
   fields: Readonly<Record<string, FieldDefinition>>,
 ): void {
   for (const [fieldName, field] of Object.entries(fields)) {
@@ -253,8 +217,7 @@ function checkFormFieldQueryRefs(
       assertNotDispatchOnlyQuery(
         queryHandlers.get(field.optionsQuery),
         field.optionsQuery,
-        () =>
-          `[Feature ${featureName}] Screen "${screenId}" (${screenType}) reference field "${fieldName}" optionsQuery`,
+        () => `${where} reference field "${fieldName}" optionsQuery`,
       );
     }
     if (field.type !== "select" && field.type !== "multiSelect") continue;
@@ -262,16 +225,14 @@ function checkFormFieldQueryRefs(
       checkQueryRef(
         queryHandlers,
         field.optionsQuery,
-        () =>
-          `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${field.type} field "${fieldName}" optionsQuery`,
+        () => `${where} ${field.type} field "${fieldName}" optionsQuery`,
       );
     }
     if (field.optionsAvailabilityQuery !== undefined) {
       checkQueryRef(
         queryHandlers,
         field.optionsAvailabilityQuery,
-        () =>
-          `[Feature ${featureName}] Screen "${screenId}" (${screenType}) ${field.type} field "${fieldName}" optionsAvailabilityQuery`,
+        () => `${where} ${field.type} field "${fieldName}" optionsAvailabilityQuery`,
       );
     }
   }
@@ -288,13 +249,10 @@ function checkEditFormScreenQueryRefs(
   screenId: string,
   screen: EditFormScreenDefinition,
 ): void {
-  checkEditLayoutQueryRefs(queryHandlers, featureName, screenId, screen.type, screen.layout);
+  const where = screenPrefix(featureName, screenId, screen.type);
+  checkEditLayoutQueryRefs(queryHandlers, where, screen.layout);
   if ((screen.type === "actionForm" || screen.type === "secretMint") && screen.load !== undefined) {
-    checkQueryRef(
-      queryHandlers,
-      screen.load.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) load`,
-    );
+    checkQueryRef(queryHandlers, screen.load.query, () => `${where} load`);
     // A singleton load sends no id, so a query that requires input would fail on every open.
     const loadHandler = queryHandlers.get(screen.load.query);
     if (
@@ -304,50 +262,41 @@ function checkEditFormScreenQueryRefs(
     ) {
       throw bootRuleError(QUERY_RULES.singletonLoadRequiresInput, {
         message:
-          `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) ${screen.type === "secretMint" ? "load" : "load.singleton"} query "${screen.load.query}" ` +
+          `${where} ${screen.type === "secretMint" ? "load" : "load.singleton"} query "${screen.load.query}" ` +
           "requires input; a singleton load runs with an empty payload. Make the query's input fields optional.",
       });
     }
   }
   if (screen.type === "actionForm" && screen.preview !== undefined) {
-    checkQueryRef(
-      queryHandlers,
-      screen.preview.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (actionForm) preview`,
-    );
+    checkQueryRef(queryHandlers, screen.preview.query, () => `${where} preview`);
   }
   if (screen.type === "entityEdit") {
     const detailQuery = `${toKebab(featureName)}:query:${toKebab(screen.entity)}:detail`;
-    assertNotDispatchOnlyQuery(
-      queryHandlers.get(detailQuery),
-      detailQuery,
-      () => `[Feature ${featureName}] Screen "${screenId}" (entityEdit)`,
-    );
+    assertNotDispatchOnlyQuery(queryHandlers.get(detailQuery), detailQuery, () => where);
   } else {
-    checkFormFieldQueryRefs(queryHandlers, featureName, screenId, screen.type, screen.fields);
+    checkFormFieldQueryRefs(queryHandlers, where, screen.fields);
   }
   if (screen.type === "secretMint" && screen.confirm !== undefined) {
-    checkFormFieldQueryRefs(
-      queryHandlers,
-      featureName,
-      screenId,
-      "secretMint confirm",
-      screen.confirm.fields,
-    );
+    const confirmWhere = screenPrefix(featureName, screenId, "secretMint confirm");
+    checkFormFieldQueryRefs(queryHandlers, confirmWhere, screen.confirm.fields);
   }
 }
+
+type ListScreenDefinition = Extract<
+  ScreenDefinition,
+  { readonly type: "projectionList" | "entityList" }
+>;
 
 // The list always sends `ids`; a closed input object without it would reject every decoration call.
 function checkRowDecorationQueryRef(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  screen: Extract<ScreenDefinition, { readonly type: "projectionList" | "entityList" }>,
+  where: string,
+  screen: ListScreenDefinition,
 ): void {
   const decoration = screen.rowDecoration;
   // skip: no rowDecoration declared
   if (decoration === undefined) return;
-  const prefix = `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) rowDecoration`;
+  const prefix = `${where} rowDecoration`;
   checkQueryRef(queryHandlers, decoration.query, () => prefix);
   const inputShape = getZodObjectShape(queryHandlers.get(decoration.query)?.schema);
   // skip: unregistered or non-introspectable input schema, nothing to pin
@@ -357,76 +306,40 @@ function checkRowDecorationQueryRef(
   });
 }
 
-function checkEmptyStateParamsQueryRefs(
+function checkListScreenQueryRefs(
   queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
   featureName: string,
-  screenId: string,
-  screen: Extract<ScreenDefinition, { readonly type: "projectionList" | "entityList" }>,
+  where: string,
+  screen: ListScreenDefinition,
 ): void {
+  if (screen.type === "projectionList") {
+    checkQueryRef(queryHandlers, screen.query, () => where);
+  } else {
+    // The renderer loads the entity's own list query; no registration rule exists for it yet.
+    const listQuery = `${toKebab(featureName)}:query:${toKebab(screen.entity)}:list`;
+    assertNotDispatchOnlyQuery(queryHandlers.get(listQuery), listQuery, () => where);
+  }
+  for (const action of screen.toolbarActions ?? []) {
+    const actionWhere = `${where} toolbarAction "${action.id}"`;
+    checkActionGateQueryRefs(queryHandlers, action, actionWhere);
+    if (action.kind === "exportCsv" || action.kind === "download") {
+      checkQueryRef(queryHandlers, action.query, () => `${actionWhere} ${action.kind}`);
+    }
+  }
+  checkDownloadQueryRefs(queryHandlers, where, "rowAction", screen.rowActions);
+  checkRowDecorationQueryRef(queryHandlers, where, screen);
   for (const ref of screen.namedFilters ?? []) {
     const query = ref.emptyState?.paramsQuery;
     if (query === undefined) continue;
     checkQueryRef(
       queryHandlers,
       query,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) namedFilters "${ref.id}" emptyState.paramsQuery`,
+      () => `${where} namedFilters "${ref.id}" emptyState.paramsQuery`,
     );
   }
-}
-
-function checkToolbarQueryRefs(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  screen: Extract<ScreenDefinition, { readonly type: "projectionList" | "entityList" }>,
-): void {
-  for (const action of screen.toolbarActions ?? []) {
-    const where = `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) toolbarAction "${action.id}"`;
-    checkActionGateQueryRefs(queryHandlers, action, where);
-    if (action.kind === "exportCsv" || action.kind === "download") {
-      checkQueryRef(queryHandlers, action.query, () => `${where} ${action.kind}`);
-    }
-  }
-}
-
-function checkScreenVisibleWhenQueryRef(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  screen: ScreenDefinition,
-): void {
-  if (screen.visibleWhen === undefined) return;
-  const { idParam } = screen.visibleWhen;
-  if (idParam !== undefined && screen.type !== "projectionDetail") {
-    throw bootRuleError(QUERY_RULES.visibleWhenIdParamUnsupported, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) visibleWhen.idParam is only supported on projectionDetail, ` +
-        "where the route always carries a record id. Remove idParam or use a projectionDetail screen.",
-    });
-  }
-  checkVisibleWhenQueryRef(
-    queryHandlers,
-    screen.visibleWhen.query,
-    () => `[Feature ${featureName}] Screen "${screenId}" (${screen.type}) visibleWhen`,
-    idParam,
-  );
-}
-
-function checkDetailDownloadQueryRefs(
-  queryHandlers: ReadonlyMap<string, QueryHandlerDef>,
-  featureName: string,
-  screenId: string,
-  actions: readonly ProjectionDetailAction[] | undefined,
-): void {
-  for (const action of actions ?? []) {
-    if (action.kind !== "download") continue;
-    checkQueryRef(
-      queryHandlers,
-      action.query,
-      () =>
-        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) action "${action.id}" download`,
-    );
+  if (screen.type === "entityList" && screen.expandableRow !== undefined) {
+    const { query, title } = screen.expandableRow;
+    checkQueryRef(queryHandlers, query, () => `${where} expandableRow "${title}"`);
   }
 }
 
@@ -436,59 +349,24 @@ function checkScreenQueryRefs(
   screenId: string,
   screen: ScreenDefinition,
 ): void {
-  checkScreenVisibleWhenQueryRef(queryHandlers, featureName, screenId, screen);
-  if (screen.type === "projectionList") {
-    checkQueryRef(
-      queryHandlers,
-      screen.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
-    );
-    checkToolbarQueryRefs(queryHandlers, featureName, screenId, screen);
-    checkRowDownloadQueryRefs(
-      queryHandlers,
-      `[Feature ${featureName}] Screen "${screenId}" (projectionList)`,
-      screen.rowActions,
-    );
-    checkRowDecorationQueryRef(queryHandlers, featureName, screenId, screen);
-    checkEmptyStateParamsQueryRefs(queryHandlers, featureName, screenId, screen);
-  } else if (screen.type === "entityList") {
-    // The renderer loads the entity's own list query; no registration rule exists for it yet.
-    const listQuery = `${toKebab(featureName)}:query:${toKebab(screen.entity)}:list`;
-    assertNotDispatchOnlyQuery(
-      queryHandlers.get(listQuery),
-      listQuery,
-      () => `[Feature ${featureName}] Screen "${screenId}" (entityList)`,
-    );
-    checkToolbarQueryRefs(queryHandlers, featureName, screenId, screen);
-    checkRowDownloadQueryRefs(
-      queryHandlers,
-      `[Feature ${featureName}] Screen "${screenId}" (entityList)`,
-      screen.rowActions,
-    );
-    checkRowDecorationQueryRef(queryHandlers, featureName, screenId, screen);
-    checkEmptyStateParamsQueryRefs(queryHandlers, featureName, screenId, screen);
-    if (screen.expandableRow !== undefined) {
-      checkQueryRef(
-        queryHandlers,
-        screen.expandableRow.query,
-        () =>
-          `[Feature ${featureName}] Screen "${screenId}" (entityList) expandableRow "${screen.expandableRow?.title}"`,
-      );
+  const where = screenPrefix(featureName, screenId, screen.type);
+  if (screen.visibleWhen !== undefined) {
+    const { query, idParam } = screen.visibleWhen;
+    if (idParam !== undefined && screen.type !== "projectionDetail") {
+      throw bootRuleError(QUERY_RULES.visibleWhenIdParamUnsupported, {
+        message:
+          `${where} visibleWhen.idParam is only supported on projectionDetail, ` +
+          "where the route always carries a record id. Remove idParam or use a projectionDetail screen.",
+      });
     }
+    checkVisibleWhenQueryRef(queryHandlers, query, () => `${where} visibleWhen`, idParam);
+  }
+  if (screen.type === "projectionList" || screen.type === "entityList") {
+    checkListScreenQueryRefs(queryHandlers, featureName, where, screen);
   } else if (screen.type === "projectionDetail") {
-    checkQueryRef(
-      queryHandlers,
-      screen.query,
-      () => `[Feature ${featureName}] Screen "${screenId}" (projectionDetail)`,
-    );
-    checkEditLayoutQueryRefs(
-      queryHandlers,
-      featureName,
-      screenId,
-      "projectionDetail",
-      screen.layout,
-    );
-    checkDetailDownloadQueryRefs(queryHandlers, featureName, screenId, screen.actions);
+    checkQueryRef(queryHandlers, screen.query, () => where);
+    checkEditLayoutQueryRefs(queryHandlers, where, screen.layout);
+    checkDownloadQueryRefs(queryHandlers, where, "action", screen.actions);
   } else if (
     screen.type === "entityEdit" ||
     screen.type === "actionForm" ||
@@ -497,28 +375,14 @@ function checkScreenQueryRefs(
   ) {
     checkEditFormScreenQueryRefs(queryHandlers, featureName, screenId, screen);
   } else if (screen.type === "dashboard") {
-    checkDashboardQueryRefs(queryHandlers, featureName, screenId, screen);
+    checkDashboardQueryRefs(queryHandlers, where, screen);
   } else if (screen.type === "timeline") {
     for (const lane of screen.lanes) {
-      checkQueryRef(
-        queryHandlers,
-        lane.query,
-        () => `[Feature ${featureName}] Screen "${screenId}" (timeline) lane "${lane.id}"`,
-      );
+      checkQueryRef(queryHandlers, lane.query, () => `${where} lane "${lane.id}"`);
     }
-    checkDashboardPanelQueryRefs(
-      queryHandlers,
-      featureName,
-      screenId,
-      screen.panels ?? [],
-      "timeline",
-    );
+    checkDashboardPanelQueryRefs(queryHandlers, where, screen.panels ?? []);
     if (screen.actionsRecordQuery !== undefined) {
-      checkQueryRef(
-        queryHandlers,
-        screen.actionsRecordQuery,
-        () => `[Feature ${featureName}] Screen "${screenId}" (timeline) actionsRecordQuery`,
-      );
+      checkQueryRef(queryHandlers, screen.actionsRecordQuery, () => `${where} actionsRecordQuery`);
     }
   }
 }

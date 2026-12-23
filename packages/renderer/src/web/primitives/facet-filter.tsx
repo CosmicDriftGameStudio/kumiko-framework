@@ -50,19 +50,17 @@ function nextChipSelection(
   return deselectable && sameValueSet(selected, chip.values) ? [] : chip.values;
 }
 
+type FacetValueProps = {
+  readonly facet: DataTableFacet;
+  readonly selected: readonly string[];
+  readonly onChange: (field: string, values: readonly string[]) => void;
+};
+
+type ChipRowProps = FacetValueProps & { readonly deselectable: boolean };
+
 // Single-choice chip row for a facet with `chips`: a chip is pressed while the
 // current selection equals its values, a click replaces the selection.
-function FacetChips({
-  facet,
-  selected,
-  onChange,
-  deselectable,
-}: {
-  facet: DataTableFacet;
-  selected: readonly string[];
-  onChange: (field: string, values: readonly string[]) => void;
-  deselectable: boolean;
-}): ReactNode {
+function FacetChips({ facet, selected, onChange, deselectable }: ChipRowProps): ReactNode {
   const chips = visibleChips(facet, selected);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a <fieldset> brings browser default borders/legend layout the chip row must not have
@@ -110,17 +108,7 @@ function ToneDot({ tone }: { readonly tone: ListBadgeTone }): ReactNode {
 }
 
 // Segment toggle: one button group, the selected segment takes its option's tone pill.
-function FacetSegment({
-  facet,
-  selected,
-  onChange,
-  deselectable,
-}: {
-  facet: DataTableFacet;
-  selected: readonly string[];
-  onChange: (field: string, values: readonly string[]) => void;
-  deselectable: boolean;
-}): ReactNode {
+function FacetSegment({ facet, selected, onChange, deselectable }: ChipRowProps): ReactNode {
   const chips = visibleChips(facet, selected);
   return (
     <fieldset
@@ -163,19 +151,14 @@ function FacetSelect({
   onChange,
   dense,
   pill,
-}: {
-  facet: DataTableFacet;
-  selected: readonly string[];
-  onChange: (field: string, values: readonly string[]) => void;
-  dense: boolean;
-  pill: boolean;
-}): ReactNode {
+}: FacetValueProps & { readonly dense: boolean; readonly pill: boolean }): ReactNode {
   const chips = visibleChips(facet, selected);
   const isFiltered = selected.length > 0;
   // A stale URL can name an entry the facet does not offer; showing "all" then would misstate the list.
   const active =
     chips.find((chip) => sameValueSet(selected, chip.values)) ??
     (isFiltered ? undefined : chips[0]);
+  const namedInTrigger = isFiltered ? active : undefined;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -192,14 +175,11 @@ function FacetSelect({
         >
           {/* Key grey, value in foreground; a set filter turns the value primary. */}
           <span className="text-muted-foreground">
-            {active === undefined || !isFiltered ? facet.label : `${facet.label}: `}
+            {namedInTrigger === undefined ? facet.label : `${facet.label}: `}
           </span>
-          {active !== undefined && isFiltered && (
-            <span
-              data-testid={`facet-${facet.field}-value`}
-              className={isFiltered ? "font-medium text-primary" : "text-foreground"}
-            >
-              {active.label}
+          {namedInTrigger !== undefined && (
+            <span data-testid={`facet-${facet.field}-value`} className="font-medium text-primary">
+              {namedInTrigger.label}
             </span>
           )}
           <ChevronDown className="text-muted-foreground" />
@@ -248,10 +228,7 @@ export function FacetFilter({
   deselectable = false,
   dense = false,
   pill = false,
-}: {
-  facet: DataTableFacet;
-  selected: readonly string[];
-  onChange: (field: string, values: readonly string[]) => void;
+}: FacetValueProps & {
   /** Chip and segment facets: pressing the active chip clears the selection (set when there is no "All" chip and no default). */
   deselectable?: boolean;
   /** Toolbar of a scrollBody table: h32 with the stronger border. */
@@ -259,48 +236,19 @@ export function FacetFilter({
   /** Compact pill trigger for the dropdown facets: rounded, auto width. */
   pill?: boolean;
 }): ReactNode {
-  const toggle = (value: string, checked: boolean): void => {
-    const next = checked ? [...selected, value] : selected.filter((v) => v !== value);
-    onChange(facet.field, next);
-  };
-  if (facet.chips !== undefined && facet.display === "segment") {
-    return (
-      <FacetSegment
-        facet={facet}
-        selected={selected}
-        onChange={onChange}
-        deselectable={deselectable}
-      />
-    );
-  }
-  if (facet.chips !== undefined && facet.display === "select") {
-    return (
-      <FacetSelect
-        facet={facet}
-        selected={selected}
-        onChange={onChange}
-        dense={dense}
-        pill={pill}
-      />
-    );
-  }
+  const common = { facet, selected, onChange };
   if (facet.chips !== undefined) {
-    return (
-      <FacetChips
-        facet={facet}
-        selected={selected}
-        onChange={onChange}
-        deselectable={deselectable}
-      />
-    );
+    if (facet.display === "segment") {
+      return <FacetSegment {...common} deselectable={deselectable} />;
+    }
+    if (facet.display === "select") return <FacetSelect {...common} dense={dense} pill={pill} />;
+    return <FacetChips {...common} deselectable={deselectable} />;
   }
   if (facet.onSearchChange !== undefined) {
     return (
       <FacetSearchFilter
-        facet={facet}
+        {...common}
         onSearchChange={facet.onSearchChange}
-        selected={selected}
-        onChange={onChange}
         dense={dense}
         pill={pill}
       />
@@ -334,7 +282,12 @@ export function FacetFilter({
           <DropdownMenuCheckboxItem
             key={opt.value}
             checked={selected.includes(opt.value)}
-            onCheckedChange={(checked: boolean) => toggle(opt.value, checked)}
+            onCheckedChange={(checked: boolean) =>
+              onChange(
+                facet.field,
+                checked ? [...selected, opt.value] : selected.filter((v) => v !== opt.value),
+              )
+            }
             onSelect={(e: Event) => e.preventDefault()}
             data-testid={`facet-${facet.field}-${opt.value}`}
           >

@@ -241,10 +241,11 @@ function validateSubmitWithSection(
   label: string,
   screen: ProjectionDetailScreenDefinition,
   section: EditWriteFormSection,
-  submitWith: string,
-  isTabs: boolean,
   submitWithIds: Set<string>,
 ): void {
+  const { submitWith } = section;
+  // skip: a form without submitWith submits itself
+  if (submitWith === undefined) return;
   const action = (screen.actions ?? []).find((a) => a.id === submitWith);
   if (
     action === undefined ||
@@ -265,7 +266,7 @@ function validateSubmitWithSection(
   submitWithIds.add(submitWith);
   // In tabs mode only the active tab's form is mounted, so the action must not show on any other tab.
   if (
-    isTabs &&
+    screen.layout.mode === "tabs" &&
     (section.id === undefined ||
       action.showOnTabs === undefined ||
       action.showOnTabs.length === 0 ||
@@ -310,27 +311,35 @@ function validateProjectionDetailPresentation(
     validateSectionPresentationFlags(where, label, section, isTabs, screen.layout.sectionStyle);
     validateSectionStacking(where, label, section, index, screen.layout.sectionStyle);
     validateRelatedListSectionOptions(where, label, section);
-    if (!isWriteFormEditSection(section) || section.submitWith === undefined) continue;
-    validateSubmitWithSection(
-      where,
-      label,
-      screen,
-      section,
-      section.submitWith,
-      isTabs,
-      submitWithIds,
-    );
+    if (isWriteFormEditSection(section)) {
+      validateSubmitWithSection(where, label, screen, section, submitWithIds);
+    }
   }
 }
 
-function validateProjectionDetailMetricNavigate(
+function validateProjectionDetailMetric(
   ctx: ScreenValidationContext,
   screenId: string,
   screen: ProjectionDetailScreenDefinition,
-  field: string,
-  navigate: NonNullable<MetricSpec["navigate"]>,
+  metric: MetricSpec,
 ): void {
   const featureName = ctx.feature.name;
+  const { field, navigate } = metric;
+  if (typeof metric.label !== "string" || metric.label.length === 0) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.metricLabelMissing, {
+      message:
+        `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) metric "${metric.field}" has ` +
+        `no "label" — every metric needs an i18n label key, ` +
+        `there is no fallback to the raw column name.`,
+    });
+  }
+  validateRelativeTimeFormat(
+    `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail)`,
+    `metric "${metric.field}"`,
+    metric.format,
+  );
+  // skip: a metric without navigate is not clickable
+  if (navigate === undefined) return;
   if (navigate.screen === undefined && navigate.entity === undefined) {
     const tabTarget =
       navigate.tab === undefined
@@ -365,68 +374,6 @@ function validateProjectionDetailMetricNavigate(
       ctx.screensByShortId,
       ctx.detailForScreens,
     );
-  }
-}
-
-function validateProjectionDetailMetric(
-  ctx: ScreenValidationContext,
-  screenId: string,
-  screen: ProjectionDetailScreenDefinition,
-  metric: MetricSpec,
-): void {
-  if (typeof metric.label !== "string" || metric.label.length === 0) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.metricLabelMissing, {
-      message:
-        `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail) metric "${metric.field}" has ` +
-        `no "label" — every metric needs an i18n label key, ` +
-        `there is no fallback to the raw column name.`,
-    });
-  }
-  validateRelativeTimeFormat(
-    `[Feature ${ctx.feature.name}] Screen "${screenId}" (projectionDetail)`,
-    `metric "${metric.field}"`,
-    metric.format,
-  );
-  if (metric.navigate !== undefined) {
-    validateProjectionDetailMetricNavigate(ctx, screenId, screen, metric.field, metric.navigate);
-  }
-}
-
-function validateProjectionDetailStatusTones(
-  featureName: string,
-  screenId: string,
-  screen: ProjectionDetailScreenDefinition,
-): void {
-  for (const [statusValue, tone] of Object.entries(screen.header?.statusTones ?? {})) {
-    if (tone !== "violet" && !isSelectOptionTone(tone)) {
-      throw bootRuleError(PROJECTION_DETAIL_RULES.statusToneInvalid, {
-        message:
-          `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) header.statusTones["${statusValue}"] ` +
-          `is "${String(tone)}" — expected one of ${[...SELECT_OPTION_TONES, "violet"].join(", ")}.`,
-      });
-    }
-  }
-}
-
-function validateProjectionDetailStatusFormat(
-  featureName: string,
-  screenId: string,
-  screen: ProjectionDetailScreenDefinition,
-): void {
-  const header = screen.header;
-  if (header?.statusFormat !== undefined && header.status === undefined) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) sets header.statusFormat ` +
-        `without header.status — there is no status badge to format. Set header.status or remove statusFormat.`,
-    });
-  }
-  if (header?.secondaryStatusFormat !== undefined && header.secondaryStatus === undefined) {
-    throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
-      message:
-        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) sets header.secondaryStatusFormat ` +
-        `without header.secondaryStatus — there is no second badge to format. Set header.secondaryStatus or remove secondaryStatusFormat.`,
-    });
   }
 }
 
@@ -478,12 +425,36 @@ function validateProjectionDetailSubtitleParts(
   }
 }
 
-function validateProjectionDetailSubtitle(
+function validateProjectionDetailHeader(
   ctx: ScreenValidationContext,
   screenId: string,
   screen: ProjectionDetailScreenDefinition,
 ): void {
+  const featureName = ctx.feature.name;
   const header = screen.header;
+  for (const [statusValue, tone] of Object.entries(header?.statusTones ?? {})) {
+    if (tone !== "violet" && !isSelectOptionTone(tone)) {
+      throw bootRuleError(PROJECTION_DETAIL_RULES.statusToneInvalid, {
+        message:
+          `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) header.statusTones["${statusValue}"] ` +
+          `is "${String(tone)}" — expected one of ${[...SELECT_OPTION_TONES, "violet"].join(", ")}.`,
+      });
+    }
+  }
+  if (header?.statusFormat !== undefined && header.status === undefined) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
+      message:
+        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) sets header.statusFormat ` +
+        `without header.status — there is no status badge to format. Set header.status or remove statusFormat.`,
+    });
+  }
+  if (header?.secondaryStatusFormat !== undefined && header.secondaryStatus === undefined) {
+    throw bootRuleError(PROJECTION_DETAIL_RULES.statusFormatWithoutStatus, {
+      message:
+        `[Feature ${featureName}] Screen "${screenId}" (projectionDetail) sets header.secondaryStatusFormat ` +
+        `without header.secondaryStatus — there is no second badge to format. Set header.secondaryStatus or remove secondaryStatusFormat.`,
+    });
+  }
   if (header !== undefined && Array.isArray(header.subtitle)) {
     validateProjectionDetailSubtitleParts(ctx, screenId, header.subtitleHref, header.subtitle);
   }
@@ -939,9 +910,7 @@ export function validateProjectionDetailScreen(
     );
   }
   validateShowOnTabs(featureName, screenId, screen, "summary", screen.summary?.showOnTabs);
-  validateProjectionDetailStatusTones(featureName, screenId, screen);
-  validateProjectionDetailStatusFormat(featureName, screenId, screen);
-  validateProjectionDetailSubtitle(ctx, screenId, screen);
+  validateProjectionDetailHeader(ctx, screenId, screen);
   for (const section of screen.layout.sections) {
     validateProjectionDetailSection(ctx, screenId, screen, section);
   }

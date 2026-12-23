@@ -43,124 +43,18 @@ export type MfaVerifyScreenProps = {
   readonly cancelLabel?: string;
 };
 
-type CodeEntryMode = "authenticator" | "recovery";
-
-function reasonToKey(reason: string): string {
-  switch (reason) {
-    case "invalid_totp_code":
-    case "invalid_recovery_code":
-    case "invalid_code":
-      return "auth.mfa.errors.invalidCode";
-    case "invalid_email_code":
-      return "auth.mfa.errors.invalidEmailCode";
-    case "email_code_expired":
-      return "auth.mfa.errors.emailCodeExpired";
-    case "resend_too_soon":
-      return "auth.mfa.errors.resendTooSoon";
-    case "challenge_expired":
-    case "invalid_challenge_token":
-      return "auth.mfa.errors.challengeExpired";
-    case "too_many_attempts":
-      return "auth.mfa.errors.tooManyAttempts";
-    case "rate_limited":
-      return "auth.errors.rateLimited";
-    default:
-      return "auth.mfa.errors.verifyFailed";
-  }
-}
-
-type Translate = ReturnType<typeof useTranslation>;
-
-function defaultVerifySubtitle(
-  t: Translate,
-  maskedEmail: string | null,
-  isRecovery: boolean,
-): ReactNode {
-  if (maskedEmail !== null) {
-    return textWithAddress(
-      t("auth.mfa.verify.emailSubtitle", { email: ADDRESS_MARKER }),
-      maskedEmail,
-    );
-  }
-  return isRecovery ? t("auth.mfa.verify.recoverySubtitle") : t("auth.mfa.verify.subtitle");
-}
-
-// The challenge token is replaced by every resend, so it lives with the mailed-code state.
-function useEmailChallenge(initialChallengeToken: string): {
-  readonly challengeToken: string;
-  readonly info: MfaChallengeInfo | null;
-  readonly resending: boolean;
-  readonly resent: boolean;
-  readonly resend: () => Promise<{ readonly failureReason: string | null }>;
-} {
-  const [challengeToken, setChallengeToken] = useState(initialChallengeToken);
-  const [info, setInfo] = useState<MfaChallengeInfo | null>(null);
-  const [resending, setResending] = useState(false);
-  const [resent, setResent] = useState(false);
-
-  useOnKeyChange(initialChallengeToken, (token) => {
-    void fetchMfaChallengeInfo(token).then((res) => {
-      setInfo(res.kind === "success" ? res.data : { method: "totp" });
-    });
-  });
-
-  const resend = async (): Promise<{ readonly failureReason: string | null }> => {
-    if (resending) return { failureReason: null };
-    setResending(true);
-    const res = await resendMfaEmailCode(challengeToken);
-    setResending(false);
-    if (res.kind === "success") {
-      setChallengeToken(res.data.challengeToken);
-      setInfo({ method: "email", maskedEmail: res.data.maskedEmail });
-      setResent(true);
-      return { failureReason: null };
-    }
-    setResent(false);
-    return { failureReason: res.error.reason };
-  };
-
-  return { challengeToken, info, resending, resent, resend };
-}
-
-function ResendEmailCodeAction({
-  resending,
-  disabled,
-  onResend,
-}: {
-  readonly resending: boolean;
-  readonly disabled: boolean;
-  readonly onResend: () => void;
-}): ReactNode {
-  const t = useTranslation();
-  const { Button } = usePrimitives();
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      onClick={onResend}
-      loading={resending}
-      disabled={disabled || resending}
-    >
-      {t("auth.mfa.verify.resend")}
-    </Button>
-  );
-}
-
-function VerifySubmit({
-  submitting,
-  submitLabel,
-}: {
-  readonly submitting: boolean;
-  readonly submitLabel: string | undefined;
-}): ReactNode {
-  const t = useTranslation();
-  const { Button } = usePrimitives();
-  return (
-    <Button type="submit" loading={submitting} disabled={submitting}>
-      {submitting ? t("auth.mfa.verify.submitting") : (submitLabel ?? t("auth.mfa.verify.submit"))}
-    </Button>
-  );
-}
+const ERROR_TEXT: Readonly<Record<string, string>> = {
+  invalid_totp_code: "auth.mfa.errors.invalidCode",
+  invalid_recovery_code: "auth.mfa.errors.invalidCode",
+  invalid_code: "auth.mfa.errors.invalidCode",
+  invalid_email_code: "auth.mfa.errors.invalidEmailCode",
+  email_code_expired: "auth.mfa.errors.emailCodeExpired",
+  resend_too_soon: "auth.mfa.errors.resendTooSoon",
+  challenge_expired: "auth.mfa.errors.challengeExpired",
+  invalid_challenge_token: "auth.mfa.errors.challengeExpired",
+  too_many_attempts: "auth.mfa.errors.tooManyAttempts",
+  rate_limited: "auth.errors.rateLimited",
+};
 
 export function MfaVerifyScreen({
   challengeToken: initialChallengeToken,
@@ -172,27 +66,39 @@ export function MfaVerifyScreen({
   cancelLabel,
 }: MfaVerifyScreenProps): ReactNode {
   const t = useTranslation();
-  const { Form } = usePrimitives();
+  const { Form, Button } = usePrimitives();
   const session = useSession();
-  const { challengeToken, info, resending, resent, resend } =
-    useEmailChallenge(initialChallengeToken);
-  const [mode, setMode] = useState<CodeEntryMode>("authenticator");
+  // Every resend replaces the challenge token.
+  const [challengeToken, setChallengeToken] = useState(initialChallengeToken);
+  const [info, setInfo] = useState<MfaChallengeInfo | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  const [isRecovery, setIsRecovery] = useState(false);
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const incompleteCode = useIncompleteCodeFeedback("auth.mfa.errors.codeIncomplete");
 
-  const maskedEmail = info?.method === "email" ? info.maskedEmail : null;
+  useOnKeyChange(initialChallengeToken, (token) => {
+    void fetchMfaChallengeInfo(token).then((res) => {
+      setInfo(res.kind === "success" ? res.data : { method: "totp" });
+    });
+  });
 
-  const onResend = async (): Promise<void> => {
+  const resend = async (): Promise<void> => {
     setError(null);
-    const { failureReason } = await resend();
-    if (failureReason === null) {
-      setCode("");
+    setResending(true);
+    const res = await resendMfaEmailCode(challengeToken);
+    setResending(false);
+    setResent(res.kind === "success");
+    if (res.kind === "failure") {
+      setError(res.error.reason);
       return;
     }
-    setError(failureReason);
+    setChallengeToken(res.data.challengeToken);
+    setInfo({ method: "email", maskedEmail: res.data.maskedEmail });
+    setCode("");
   };
 
   const doSubmit = async (submittedCode: string): Promise<void> => {
@@ -210,23 +116,19 @@ export function MfaVerifyScreen({
     setError(res.error.reason);
     // Remount: the input was disabled during submit and lost focus.
     setAttempt((n) => n + 1);
-    if (mode === "authenticator") setCode("");
+    if (!isRecovery) setCode("");
   };
 
   const onSubmit = (e?: FormEvent): void => {
     e?.preventDefault();
-    if (mode === "authenticator" && code.length !== MFA_CODE_LENGTH) {
+    if (!isRecovery && code.length !== MFA_CODE_LENGTH) {
       incompleteCode.report();
       return;
     }
     void doSubmit(code);
   };
 
-  const isRecovery = mode === "recovery";
-  const isEmail = maskedEmail !== null;
-  const fieldId = isRecovery ? "mfa-verify-recovery-code" : "mfa-verify-code";
   const cardTitle = title ?? t("auth.mfa.verify.title");
-
   if (info === null) {
     return (
       <AuthCard title={cardTitle} subtitle={subtitle}>
@@ -235,15 +137,20 @@ export function MfaVerifyScreen({
     );
   }
 
+  const isEmail = info.method === "email";
+  const defaultSubtitle = isEmail
+    ? textWithAddress(
+        t("auth.mfa.verify.emailSubtitle", { email: ADDRESS_MARKER }),
+        info.maskedEmail,
+      )
+    : t(isRecovery ? "auth.mfa.verify.recoverySubtitle" : "auth.mfa.verify.subtitle");
+  const fieldId = isRecovery ? "mfa-verify-recovery-code" : "mfa-verify-code";
   return (
-    <AuthCard
-      title={cardTitle}
-      subtitle={subtitle ?? defaultVerifySubtitle(t, maskedEmail, isRecovery)}
-    >
+    <AuthCard title={cardTitle} subtitle={subtitle ?? defaultSubtitle}>
       <Form onSubmit={onSubmit} focusFirstErrorKey={incompleteCode.focusKey}>
         <MfaCodeOrRecoveryField
           id={fieldId}
-          codeLabel={isEmail ? t("auth.mfa.verify.emailCode") : t("auth.mfa.verify.code")}
+          codeLabel={t(isEmail ? "auth.mfa.verify.emailCode" : "auth.mfa.verify.code")}
           code={code}
           onCodeChange={(next) => {
             incompleteCode.clear();
@@ -252,7 +159,7 @@ export function MfaVerifyScreen({
           issues={incompleteCode.issues}
           useRecovery={isRecovery}
           onUseRecoveryChange={(useRecovery) => {
-            setMode(useRecovery ? "recovery" : "authenticator");
+            setIsRecovery(useRecovery);
             setError(null);
             incompleteCode.clear();
           }}
@@ -260,21 +167,33 @@ export function MfaVerifyScreen({
           disabled={submitting}
           required
           hasError={error !== null || incompleteCode.issues !== undefined}
-          inputKey={`${mode}-${attempt}`}
+          inputKey={`${fieldId}-${attempt}`}
           onComplete={(next) => void doSubmit(next)}
         />
-        {error !== null ? <AuthNotice tone="error">{t(reasonToKey(error))}</AuthNotice> : null}
-        {isEmail && resent && error === null ? (
+        {error !== null && (
+          <AuthNotice tone="error">
+            {t(ERROR_TEXT[error] ?? "auth.mfa.errors.verifyFailed")}
+          </AuthNotice>
+        )}
+        {isEmail && resent && error === null && (
           <AuthNotice tone="success">{t("auth.mfa.verify.resent")}</AuthNotice>
-        ) : null}
-        <VerifySubmit submitting={submitting} submitLabel={submitLabel} />
-        {isEmail ? (
-          <ResendEmailCodeAction
-            resending={resending}
-            disabled={submitting}
-            onResend={() => void onResend()}
-          />
-        ) : null}
+        )}
+        <Button type="submit" loading={submitting} disabled={submitting}>
+          {submitting
+            ? t("auth.mfa.verify.submitting")
+            : (submitLabel ?? t("auth.mfa.verify.submit"))}
+        </Button>
+        {isEmail && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void resend()}
+            loading={resending}
+            disabled={submitting || resending}
+          >
+            {t("auth.mfa.verify.resend")}
+          </Button>
+        )}
         <MfaCancelAction onCancel={onCancel} label={cancelLabel} disabled={submitting} />
       </Form>
     </AuthCard>

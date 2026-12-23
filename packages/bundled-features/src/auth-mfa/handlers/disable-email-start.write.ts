@@ -1,12 +1,8 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
-import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import * as z from "zod";
-import { UserQueries } from "../../user/index.ts";
 import { findUserMfaEmailRow } from "../db/queries.ts";
-import { sendMfaEmailCode } from "../email-code-mail.ts";
-import { maskEmailAddress, mfaEmailDisableCodes } from "../email-factor.ts";
-import { mfaNotEnabled, noEmailAddress } from "../errors.ts";
+import { mfaNotEnabled } from "../errors.ts";
+import { mailCodeToOwnAddress, redisMissing } from "../handler-steps.ts";
 
 // Password alone must not turn the factor off, so disabling needs a fresh
 // mailed code, the same proof the factor itself asks for.
@@ -25,29 +21,11 @@ export function createDisableEmailStartHandler(opts: { readonly issuer: string }
       "Starts turning off the caller's e-mail code two-factor factor by mailing a fresh code to the account address and returning the requestId plus the masked address.",
     agent: { expose: false },
     handler: async (event, ctx) => {
-      if (!ctx.services.redis) {
-        return writeFailure(
-          new InternalError({ message: "disable-email-start requires ctx.services.redis" }),
-        );
-      }
+      const { redis } = ctx.services;
+      if (!redis) return redisMissing("disable-email-start requires ctx.services.redis");
       if (!(await findUserMfaEmailRow(ctx.db, event.user))) return mfaNotEnabled();
 
-      const me: unknown = await ctx.dispatch.queryAs(event.user, UserQueries.me, {});
-      const email = isPlainObject(me) ? me["email"] : undefined;
-      if (typeof email !== "string" || !email.includes("@")) return noEmailAddress();
-
-      const issued = await mfaEmailDisableCodes.issue(ctx.services.redis, event.user.id);
-      await sendMfaEmailCode(ctx, {
-        email,
-        code: issued.code,
-        appName: opts.issuer,
-        userLocale: event.user.locale,
-        purpose: "disable",
-      });
-      return {
-        isSuccess: true,
-        data: { requestId: issued.requestId, maskedEmail: maskEmailAddress(email) },
-      };
+      return mailCodeToOwnAddress(ctx, redis, event.user, "disable", opts.issuer);
     },
   });
 }

@@ -105,12 +105,13 @@ async function sessionStatus(sid: string, userId: string): Promise<string> {
 
 async function loginBlockedByEnforcement(
   email = "unenrolled@example.com",
+  globalRoles: readonly string[] = [],
 ): Promise<{ preauthSetupToken: string; userId: string; password: string }> {
   const password = "correct-horse-battery-2026";
   const hash = await hashPassword(password);
   const created = await stack.http.writeOk<{ id: string }>(
     UserHandlers.create,
-    { email, passwordHash: hash, displayName: "Unenrolled" },
+    { email, passwordHash: hash, displayName: "Unenrolled", roles: globalRoles },
     createTestUser({ id: 421, tenantId: TENANT_ID, roles: ["SystemAdmin"] }),
   );
   await seedTenantMembership(stack.db, {
@@ -174,6 +175,20 @@ describe("POST /auth/mfa/preauth-confirm", () => {
     // Positive control for the regression below — proves the credentialRevoker
     // really revokes the user's existing session.
     expect(await sessionStatus(existingSid, userId)).toBe("revoked");
+  });
+
+  test("a system admin keeps the global role in the session the enrollment opens", async () => {
+    const email = "root@example.com";
+    const { preauthSetupToken } = await loginBlockedByEnforcement(email, ["SystemAdmin"]);
+    const { setupToken, secret } = await startEnrollment(preauthSetupToken, email);
+
+    const res = await stack.http.raw("POST", "/api/auth/mfa/preauth-confirm", {
+      setupToken,
+      code: currentTotpCode(secret),
+    });
+
+    const body = (await res.json()) as { user: { roles: string[] } };
+    expect(body.user.roles.sort()).toEqual(["SystemAdmin", "User"]);
   });
 
   test("a stored user timezone survives the preauth-confirm login", async () => {
