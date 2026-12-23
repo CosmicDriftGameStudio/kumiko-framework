@@ -18,7 +18,7 @@ import {
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { reindexEntity, type SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import { expectSuccess, resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
@@ -100,65 +100,68 @@ function seedExecutor() {
   return createEventStoreExecutor(widgetTable, widgetEntity, { entityName: "widget" });
 }
 
-function tenantDb() {
+const contactExecutor = () =>
+  createEventStoreExecutor(contactTable, contactEntity, { entityName: "contact" });
+
+function tenantDb(db: TestStack["db"] = stack.db) {
   return createTenantDb({
-    db: stack.db,
+    db,
     tenantId: admin.tenantId,
     mode: "system",
     reason: "test reindex reads entity rows across tenants",
   });
 }
 
+async function seed(
+  executor: ReturnType<typeof seedExecutor> | ReturnType<typeof contactExecutor>,
+  payload: Record<string, unknown>,
+  db = tenantDb(),
+) {
+  const created = await executor.create(payload, admin, db);
+  expectSuccess(created);
+  return created.data.id;
+}
+
+async function deleteWidget(id: string | number): Promise<void> {
+  expectSuccess(await seedExecutor().delete({ id }, admin, tenantDb()));
+}
+
+type ReindexOptions = Parameters<typeof reindexEntity>[5];
+const reindex = (entity: string, options?: ReindexOptions, adapter = stack.search) =>
+  reindexEntity(stack.db, stack.registry, adapter, entity, admin.tenantId, options);
+
+const search = (term: string, filterType: string) =>
+  stack.search.search(admin.tenantId, term, { filterType });
+const widgetHits = async (term: string) => (await search(term, "widget")).map((h) => h.entityId);
+const contactHits = async (term: string) =>
+  (await search(term, "contact")).map((h) => String(h.entityId));
+
 describe("reindexEntity", () => {
   test("indexes rows that were never drained through the search consumer", async () => {
-    const executor = seedExecutor();
-    const created = await executor.create({ name: "Backfillable Widget" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("seed failed");
+    const id = await seed(seedExecutor(), { name: "Backfillable Widget" });
 
     // No stack.eventDispatcher.runOnce() call — simulates rows that existed
     // before search indexing ever ran for this entity.
-    const preResults = await stack.search.search(admin.tenantId, "backfillable", {
-      filterType: "widget",
-    });
-    expect(preResults).toHaveLength(0);
+    expect(await search("backfillable", "widget")).toHaveLength(0);
 
-    const result = await reindexEntity(
-      stack.db,
-      stack.registry,
-      stack.search,
-      "widget",
-      admin.tenantId,
-    );
+    const result = await reindex("widget");
     expect(result.indexedRows).toBe(1);
     expect(result.failures).toHaveLength(0);
 
-    const postResults = await stack.search.search(admin.tenantId, "backfillable", {
-      filterType: "widget",
-    });
-    expect(postResults.some((r) => r.entityId === created.data.id)).toBe(true);
+    expect(await widgetHits("backfillable")).toContain(id);
   });
 
   test("skips soft-deleted rows", async () => {
-    const executor = seedExecutor();
-    const created = await executor.create({ name: "Erased Widget" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("seed failed");
-    const deleted = await executor.delete({ id: created.data.id }, admin, tenantDb());
-    if (!deleted.isSuccess) throw new Error("delete failed");
+    const id = await seed(seedExecutor(), { name: "Erased Widget" });
+    await deleteWidget(id);
 
-    await reindexEntity(stack.db, stack.registry, stack.search, "widget", admin.tenantId);
+    await reindex("widget");
 
-    const postResults = await stack.search.search(admin.tenantId, "erased", {
-      filterType: "widget",
-    });
-    expect(postResults.some((r) => r.entityId === created.data.id)).toBe(false);
+    expect(await widgetHits("erased")).not.toContain(id);
   });
 
   test("rows deleted while the scan runs do not make it skip later rows", async () => {
-    const executor = seedExecutor();
-    for (let n = 1; n <= 5; n++) {
-      const created = await executor.create({ name: `Keyset Widget ${n}` }, admin, tenantDb());
-      if (!created.isSuccess) throw new Error("seed failed");
-    }
+    for (let n = 1; n <= 5; n++) await seed(seedExecutor(), { name: `Keyset Widget ${n}` });
     const client = asRawClient(stack.db);
     const [{ count } = { count: "0" }] = await client.unsafe<{ count: string }>(
       `SELECT count(*)::text AS count FROM "read_reindex_widgets" WHERE "tenant_id" = $1 AND "is_deleted" IS NOT TRUE`,
@@ -176,52 +179,28 @@ describe("reindexEntity", () => {
       },
     });
 
-    const result = await reindexEntity(
-      stack.db,
-      stack.registry,
-      deletingAdapter,
-      "widget",
-      admin.tenantId,
-      { batchSize: 2 },
-    );
+    const result = await reindex("widget", { batchSize: 2 }, deletingAdapter);
 
     expect(result.scannedRows).toBe(rowsBeforeScan);
     expect(result.failures).toHaveLength(0);
   });
 
   test("a row soft-deleted between the batch read and the write leaves nothing in the index", async () => {
-    const executor = seedExecutor();
-    const created = await executor.create({ name: "Racedelete Widget" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("seed failed");
+    const id = await seed(seedExecutor(), { name: "Racedelete Widget" });
 
-    const result = await reindexEntity(
-      stack.db,
-      stack.registry,
-      stack.search,
-      "widget",
-      admin.tenantId,
-      {
-        afterBatchRead: async () => {
-          const deleted = await executor.delete({ id: created.data.id }, admin, tenantDb());
-          if (!deleted.isSuccess) throw new Error("delete failed");
-        },
-      },
-    );
+    const result = await reindex("widget", { afterBatchRead: () => deleteWidget(id) });
 
     expect(result.failures).toHaveLength(0);
-    const hits = await stack.search.search(admin.tenantId, "racedelete", { filterType: "widget" });
-    expect(hits.some((hit) => hit.entityId === created.data.id)).toBe(false);
+    expect(await widgetHits("racedelete")).not.toContain(id);
   });
 
   test("a row edited between the batch read and the write is rewritten with the new text", async () => {
-    const executor = seedExecutor();
-    const created = await executor.create({ name: "Raceedit Before" }, admin, tenantDb());
-    if (!created.isSuccess) throw new Error("seed failed");
+    const id = await seed(seedExecutor(), { name: "Raceedit Before" });
 
-    await reindexEntity(stack.db, stack.registry, stack.search, "widget", admin.tenantId, {
+    await reindex("widget", {
       afterBatchRead: async () => {
-        const updated = await executor.update(
-          { id: created.data.id, changes: { name: "Raceedit After" } },
+        const updated = await seedExecutor().update(
+          { id, changes: { name: "Raceedit After" } },
           admin,
           tenantDb(),
           { skipOptimisticLock: true },
@@ -230,33 +209,18 @@ describe("reindexEntity", () => {
       },
     });
 
-    const find = async (term: string) =>
-      (await stack.search.search(admin.tenantId, term, { filterType: "widget" })).some(
-        (hit) => hit.entityId === created.data.id,
-      );
-    expect(await find("before")).toBe(false);
-    expect(await find("after")).toBe(true);
+    expect(await widgetHits("before")).not.toContain(id);
+    expect(await widgetHits("after")).toContain(id);
   });
 
   test("dryRun scans without writing to the index", async () => {
-    const executor = seedExecutor();
-    await executor.create({ name: "DryRun Widget" }, admin, tenantDb());
+    await seed(seedExecutor(), { name: "DryRun Widget" });
 
-    const result = await reindexEntity(
-      stack.db,
-      stack.registry,
-      stack.search,
-      "widget",
-      admin.tenantId,
-      { dryRun: true },
-    );
+    const result = await reindex("widget", { dryRun: true });
     expect(result.indexedRows).toBe(0);
     expect(result.wouldIndexRows).toBeGreaterThan(0);
 
-    const postResults = await stack.search.search(admin.tenantId, "dryrun", {
-      filterType: "widget",
-    });
-    expect(postResults).toHaveLength(0);
+    expect(await search("dryrun", "widget")).toHaveLength(0);
   });
 
   // a searchable field with no matching read-table
@@ -269,9 +233,7 @@ describe("reindexEntity", () => {
     await executor.create({ name: "Row B" }, admin, tenantDb());
 
     await asRawClient(stack.db).unsafe(`ALTER TABLE "read_reindex_gadgets" DROP COLUMN "name"`);
-    await expect(
-      reindexEntity(stack.db, stack.registry, stack.search, "gadget", admin.tenantId),
-    ).rejects.toThrow(/searchable field "name" is not mappable/);
+    await expect(reindex("gadget")).rejects.toThrow(/searchable field "name" is not mappable/);
   });
 
   // reindexEntity read the read-table row (ciphertext for pii+
@@ -279,112 +241,51 @@ describe("reindexEntity", () => {
   // decrypt step createSearchEventConsumer applies on the live path.
   test("decrypts pii+searchable fields before indexing — backfill is findable by plaintext, not ciphertext", async () => {
     const plain = "UniqueReindexPiiLabel1611";
-    const executor = createEventStoreExecutor(contactTable, contactEntity, {
-      entityName: "contact",
-    });
-    const created = await executor.create(
-      { label: plain },
-      admin,
-      createTenantDb({
-        db: stack.db,
-        tenantId: admin.tenantId,
-        mode: "system",
-        reason: "test reindex reads entity rows across tenants",
-      }),
-    );
-    if (!created.isSuccess) throw new Error("seed failed");
+    const id = await seed(contactExecutor(), { label: plain });
 
     // No dispatcher run — row exists only on the read-table, ciphertext.
     const row = (
       await asRawClient(stack.db).unsafe(
         `SELECT label FROM "read_reindex_contacts" WHERE id = $1`,
-        [created.data.id],
+        [id],
       )
     )[0] as { label: string };
     expect(isPiiCiphertext(row.label)).toBe(true);
 
-    const result = await reindexEntity(
-      stack.db,
-      stack.registry,
-      stack.search,
-      "contact",
-      admin.tenantId,
-    );
+    const result = await reindex("contact");
     expect(result.indexedRows).toBe(1);
     expect(result.failures).toHaveLength(0);
 
-    const hits = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(hits.some((h) => String(h.entityId) === String(created.data.id))).toBe(true);
+    expect(await contactHits(plain)).toContain(String(id));
   });
 
   test("skips a row whose subject key was already erased — reindex must not resurrect a crypto-shredded row", async () => {
     const plain = "ErasedReindexPiiLabel1611";
-    const executor = createEventStoreExecutor(contactTable, contactEntity, {
-      entityName: "contact",
-    });
-    const created = await executor.create(
-      { label: plain },
-      admin,
-      createTenantDb({
-        db: stack.db,
-        tenantId: admin.tenantId,
-        mode: "system",
-        reason: "test reindex reads entity rows across tenants",
-      }),
-    );
-    if (!created.isSuccess) throw new Error("seed failed");
+    const id = await seed(contactExecutor(), { label: plain });
 
     // pii: true → subject key is the entity id itself.
-    await kms.eraseKey({ kind: "user", userId: String(created.data.id) });
+    await kms.eraseKey({ kind: "user", userId: String(id) });
 
-    const result = await reindexEntity(
-      stack.db,
-      stack.registry,
-      stack.search,
-      "contact",
-      admin.tenantId,
-    );
+    const result = await reindex("contact");
     // Shares the tenant/table with the preceding test, so other rows may
     // also index here — what matters is that THIS erased row didn't.
     expect(result.failures).toHaveLength(0);
 
-    const hits = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(hits.some((h) => String(h.entityId) === String(created.data.id))).toBe(false);
+    expect(await contactHits(plain)).not.toContain(String(id));
   });
 
   test("a subject erased between the batch read and the write leaves nothing in the index", async () => {
     const plain = "RaceErasedPiiLabel1611";
-    const executor = createEventStoreExecutor(contactTable, contactEntity, {
-      entityName: "contact",
-    });
-    const created = await executor.create(
-      { label: plain },
-      admin,
-      createTenantDb({
-        db: stack.db,
-        tenantId: admin.tenantId,
-        mode: "system",
-        reason: "test reindex reads entity rows across tenants",
-      }),
-    );
-    if (!created.isSuccess) throw new Error("seed failed");
+    const id = await seed(contactExecutor(), { label: plain });
 
-    const result = await reindexEntity(
-      stack.db,
-      stack.registry,
-      stack.search,
-      "contact",
-      admin.tenantId,
-      {
-        afterBatchRead: async () => {
-          await kms.eraseKey({ kind: "user", userId: String(created.data.id) });
-        },
+    const result = await reindex("contact", {
+      afterBatchRead: async () => {
+        await kms.eraseKey({ kind: "user", userId: String(id) });
       },
-    );
+    });
     expect(result.failures).toHaveLength(0);
 
-    const hits = await stack.search.search(admin.tenantId, plain, { filterType: "contact" });
-    expect(hits.some((h) => String(h.entityId) === String(created.data.id))).toBe(false);
+    expect(await contactHits(plain)).not.toContain(String(id));
   });
 });
 
@@ -392,17 +293,7 @@ describe("reindexEntity connection lifecycle", () => {
   test("a reindex abandoned while its adapter stalls does not keep the database open after cleanup", async () => {
     const ownStack = await setupTestStack({ features: [widgetFeature] });
     try {
-      const created = await seedExecutor().create(
-        { name: "Stalled Widget" },
-        admin,
-        createTenantDb({
-          db: ownStack.db,
-          tenantId: admin.tenantId,
-          mode: "system",
-          reason: "test reindex reads entity rows across tenants",
-        }),
-      );
-      if (!created.isSuccess) throw new Error("seed failed");
+      await seed(seedExecutor(), { name: "Stalled Widget" }, tenantDb(ownStack.db));
 
       const indexBatchReached = Promise.withResolvers<void>();
       const stallingAdapter: SearchAdapter = {

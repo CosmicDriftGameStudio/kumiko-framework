@@ -6,17 +6,12 @@ import { testTenantId } from "../../seeding/seed-users.ts";
 import type { DbRunner } from "../connection.ts";
 import { createTenantDb, createUncheckedSystemDb, SYSTEM_SCOPE_CHECK_BRAND } from "../tenant-db.ts";
 
-function recordingReporter(): {
-  readonly report: EscapeHatchReporter;
-  readonly calls: Array<{ kind: string; reason: string; target: EscapeHatchTarget | undefined }>;
-} {
+function recordingReporter() {
   const calls: Array<{ kind: string; reason: string; target: EscapeHatchTarget | undefined }> = [];
-  return {
-    report: (kind, reason, target) => {
-      calls.push({ kind, reason, target });
-    },
-    calls,
+  const report: EscapeHatchReporter = (kind, reason, target) => {
+    calls.push({ kind, reason, target });
   };
+  return { report, calls };
 }
 
 // createUncheckedSystemDb wraps a "system"-mode TenantDb (r.systemScope())
@@ -37,53 +32,43 @@ function unusedRunner(): DbRunner {
 const own = testTenantId(1);
 const foreign = testTenantId(2);
 
+const buildSystemDb = () =>
+  createTenantDb({
+    db: unusedRunner(),
+    tenantId: own,
+    mode: "system",
+    reason: "test builds the system-mode source of the unchecked system db",
+  });
+
+const buildUnchecked = (report?: EscapeHatchReporter) =>
+  createUncheckedSystemDb(buildSystemDb(), undefined, report);
+
+function buildWithOutsideTx(report?: EscapeHatchReporter) {
+  const systemDb = buildSystemDb();
+  const outsideTxDb = buildSystemDb();
+  const unchecked = createUncheckedSystemDb(systemDb, outsideTxDb, report);
+  return { systemDb, outsideTxDb, unchecked };
+}
+
 describe("createUncheckedSystemDb", () => {
   test("carries the SYSTEM_SCOPE_CHECK_BRAND", () => {
-    const systemDb = createTenantDb({
-      db: unusedRunner(),
-      tenantId: own,
-      mode: "system",
-      reason: "test builds the system-mode source of the unchecked system db",
-    });
-    const unchecked = createUncheckedSystemDb(systemDb);
-
-    expect(unchecked[SYSTEM_SCOPE_CHECK_BRAND]).toBe(true);
+    expect(buildUnchecked()[SYSTEM_SCOPE_CHECK_BRAND]).toBe(true);
   });
 
   describe("assertTenantMatch", () => {
     test("returns the underlying TenantDb when the tenantId matches", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
+      const systemDb = buildSystemDb();
 
-      expect(unchecked.assertTenantMatch(own)).toBe(systemDb);
+      expect(createUncheckedSystemDb(systemDb).assertTenantMatch(own)).toBe(systemDb);
     });
 
     test("throws AccessDeniedError when the tenantId doesn't match", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
-
-      expect(() => unchecked.assertTenantMatch(foreign)).toThrow(/tenant self-check failed/);
+      expect(() => buildUnchecked().assertTenantMatch(foreign)).toThrow(/tenant self-check failed/);
     });
 
     test("does not report — it is a tenant-safe check", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
       const { report, calls } = recordingReporter();
-      const unchecked = createUncheckedSystemDb(systemDb, undefined, report);
+      const unchecked = buildUnchecked(report);
 
       unchecked.assertTenantMatch(own);
       expect(() => unchecked.assertTenantMatch(foreign)).toThrow();
@@ -112,8 +97,7 @@ describe("createUncheckedSystemDb", () => {
       const { report, calls } = recordingReporter();
       const scoped = uncheckedWithUnsafeRawGrant(report).scopedTo(own);
 
-      expect(scoped.mode).toBe("tenant");
-      expect(scoped.tenantId).toBe(own);
+      expect(scoped).toMatchObject({ mode: "tenant", tenantId: own });
       expect(calls).toEqual([]);
     });
 
@@ -132,198 +116,87 @@ describe("createUncheckedSystemDb", () => {
   });
 
   describe("assertRowsTenant", () => {
-    test("returns the rows unchanged when every row matches", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
+    test.each([
+      ["returns the rows unchanged when every row matches", own, "b"],
+      [
+        "accepts SYSTEM_TENANT_ID rows as reference data, mirroring tenant-mode readWhere",
+        SYSTEM_TENANT_ID,
+        "global-default",
+      ],
+    ])("%s", (_name, secondTenant, secondName) => {
       const rows = [
         { tenantId: own, name: "a" },
-        { tenantId: own, name: "b" },
+        { tenantId: secondTenant, name: secondName },
       ];
 
-      expect(unchecked.assertRowsTenant(rows, "tenantId")).toBe(rows);
+      expect(buildUnchecked().assertRowsTenant(rows, "tenantId")).toBe(rows);
     });
 
     test("throws AccessDeniedError on the first mismatched row instead of filtering", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
       const rows = [
         { tenantId: own, name: "a" },
         { tenantId: foreign, name: "b" },
       ];
 
-      expect(() => unchecked.assertRowsTenant(rows, "tenantId")).toThrow(
+      expect(() => buildUnchecked().assertRowsTenant(rows, "tenantId")).toThrow(
         /row tenant self-check failed/,
       );
     });
 
     test("an empty row array trivially passes", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
-
-      expect(unchecked.assertRowsTenant([], "tenantId")).toEqual([]);
-    });
-
-    test("accepts SYSTEM_TENANT_ID rows as reference data, mirroring tenant-mode readWhere", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
-      const rows = [
-        { tenantId: own, name: "a" },
-        { tenantId: SYSTEM_TENANT_ID, name: "global-default" },
-      ];
-
-      expect(unchecked.assertRowsTenant(rows, "tenantId")).toBe(rows);
+      expect(buildUnchecked().assertRowsTenant([], "tenantId")).toEqual([]);
     });
 
     test("does not report — it is a tenant-safe check", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
       const { report, calls } = recordingReporter();
-      const unchecked = createUncheckedSystemDb(systemDb, undefined, report);
-      const rows = [{ tenantId: own, name: "a" }];
 
-      unchecked.assertRowsTenant(rows, "tenantId");
+      buildUnchecked(report).assertRowsTenant([{ tenantId: own, name: "a" }], "tenantId");
       expect(calls).toEqual([]);
     });
   });
 
   describe("acknowledgeCrossTenant", () => {
+    const reason = "user feature is cross-tenant by design";
+
     test("returns the underlying TenantDb without comparing tenants when given a reason", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
+      const systemDb = buildSystemDb();
 
-      expect(unchecked.acknowledgeCrossTenant("user feature is cross-tenant by design")).toBe(
-        systemDb,
-      );
+      expect(createUncheckedSystemDb(systemDb).acknowledgeCrossTenant(reason)).toBe(systemDb);
     });
 
-    test("throws on an empty reason", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
-
-      expect(() => unchecked.acknowledgeCrossTenant("")).toThrow(/non-empty/);
-    });
-
-    test("throws on a placeholder reason", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
-
-      expect(() => unchecked.acknowledgeCrossTenant("todo")).toThrow(/placeholder/);
+    test.each([
+      ["an empty reason", "", /non-empty/],
+      ["a placeholder reason", "todo", /placeholder/],
+      ["a whitespace-only reason", "   ", /non-empty/],
+    ])("throws on %s", (_name, badReason, message) => {
+      expect(() => buildUnchecked().acknowledgeCrossTenant(badReason)).toThrow(message);
     });
 
     test("unsafeRaw throws on a placeholder reason", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
-
-      expect(() => unchecked.unsafeRaw("legacy")).toThrow(/placeholder/);
-    });
-
-    test("throws on a whitespace-only reason", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
-      const unchecked = createUncheckedSystemDb(systemDb);
-
-      expect(() => unchecked.acknowledgeCrossTenant("   ")).toThrow(/non-empty/);
+      expect(() => buildUnchecked().unsafeRaw("legacy")).toThrow(/placeholder/);
     });
 
     test("reports acknowledge-cross-tenant once with the reason", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
       const { report, calls } = recordingReporter();
-      const unchecked = createUncheckedSystemDb(systemDb, undefined, report);
 
-      unchecked.acknowledgeCrossTenant("user feature is cross-tenant by design");
-      expect(calls).toEqual([
-        {
-          kind: "acknowledge-cross-tenant",
-          reason: "user feature is cross-tenant by design",
-          target: undefined,
-        },
-      ]);
+      buildUnchecked(report).acknowledgeCrossTenant(reason);
+      expect(calls).toEqual([{ kind: "acknowledge-cross-tenant", reason, target: undefined }]);
     });
 
     test("an empty reason throws and does not report", () => {
-      const systemDb = createTenantDb({
-        db: unusedRunner(),
-        tenantId: own,
-        mode: "system",
-        reason: "test builds the system-mode source of the unchecked system db",
-      });
       const { report, calls } = recordingReporter();
-      const unchecked = createUncheckedSystemDb(systemDb, undefined, report);
 
-      expect(() => unchecked.acknowledgeCrossTenant("")).toThrow();
+      expect(() => buildUnchecked(report).acknowledgeCrossTenant("")).toThrow();
       expect(calls).toEqual([]);
     });
   });
 
   describe("outsideTransaction", () => {
+    const noSource = /no outside-transaction database source is configured/;
+
     describe("assertTenantMatch", () => {
-      test("returns the outside-transaction TenantDb, not the in-tx one, when the tenantId matches", () => {
-        const systemDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const outsideTxDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const unchecked = createUncheckedSystemDb(systemDb, outsideTxDb);
+      test("returns the outside-transaction TenantDb, not the in-tx one, on a match", () => {
+        const { systemDb, outsideTxDb, unchecked } = buildWithOutsideTx();
 
         const result = unchecked.outsideTransaction.assertTenantMatch(own);
         expect(result).toBe(outsideTxDb);
@@ -331,121 +204,46 @@ describe("createUncheckedSystemDb", () => {
       });
 
       test("throws AccessDeniedError when the tenantId doesn't match", () => {
-        const systemDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const outsideTxDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const unchecked = createUncheckedSystemDb(systemDb, outsideTxDb);
+        const { unchecked } = buildWithOutsideTx();
 
         expect(() => unchecked.outsideTransaction.assertTenantMatch(foreign)).toThrow(
           /outsideTransaction tenant self-check failed/,
         );
       });
 
-      test("throws when no outside-transaction db was configured, even for a matching tenantId", () => {
-        const systemDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const unchecked = createUncheckedSystemDb(systemDb);
-
-        expect(() => unchecked.outsideTransaction.assertTenantMatch(own)).toThrow(
-          /no outside-transaction database source is configured/,
-        );
+      test("throws when no outside-transaction db was configured, even for a matching id", () => {
+        expect(() => buildUnchecked().outsideTransaction.assertTenantMatch(own)).toThrow(noSource);
       });
     });
 
     describe("acknowledgeCrossTenant", () => {
-      test("returns the outside-transaction TenantDb without comparing tenants when given a reason", () => {
-        const systemDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const outsideTxDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const unchecked = createUncheckedSystemDb(systemDb, outsideTxDb);
+      const reason = "durability write is cross-tenant by design";
 
-        const result = unchecked.outsideTransaction.acknowledgeCrossTenant(
-          "durability write is cross-tenant by design",
-        );
+      test("returns the outside-transaction TenantDb without comparing tenants", () => {
+        const { systemDb, outsideTxDb, unchecked } = buildWithOutsideTx();
+
+        const result = unchecked.outsideTransaction.acknowledgeCrossTenant(reason);
         expect(result).toBe(outsideTxDb);
         expect(result).not.toBe(systemDb);
       });
 
       test("throws on an empty reason", () => {
-        const systemDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const outsideTxDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const unchecked = createUncheckedSystemDb(systemDb, outsideTxDb);
+        const { unchecked } = buildWithOutsideTx();
 
         expect(() => unchecked.outsideTransaction.acknowledgeCrossTenant("")).toThrow(/non-empty/);
       });
 
       test("throws when no outside-transaction db was configured, even with a valid reason", () => {
-        const systemDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const unchecked = createUncheckedSystemDb(systemDb);
-
-        expect(() => unchecked.outsideTransaction.acknowledgeCrossTenant("valid reason")).toThrow(
-          /no outside-transaction database source is configured/,
-        );
+        expect(() =>
+          buildUnchecked().outsideTransaction.acknowledgeCrossTenant("valid reason"),
+        ).toThrow(noSource);
       });
 
       test("reports acknowledge-cross-tenant once with the reason", () => {
-        const systemDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
-        const outsideTxDb = createTenantDb({
-          db: unusedRunner(),
-          tenantId: own,
-          mode: "system",
-          reason: "test builds the system-mode source of the unchecked system db",
-        });
         const { report, calls } = recordingReporter();
-        const unchecked = createUncheckedSystemDb(systemDb, outsideTxDb, report);
 
-        unchecked.outsideTransaction.acknowledgeCrossTenant(
-          "durability write is cross-tenant by design",
-        );
-        expect(calls).toEqual([
-          {
-            kind: "acknowledge-cross-tenant",
-            reason: "durability write is cross-tenant by design",
-            target: undefined,
-          },
-        ]);
+        buildWithOutsideTx(report).unchecked.outsideTransaction.acknowledgeCrossTenant(reason);
+        expect(calls).toEqual([{ kind: "acknowledge-cross-tenant", reason, target: undefined }]);
       });
     });
   });

@@ -18,18 +18,21 @@ function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
   );
 }
 
+function renderBar(usage: CapUsage, showLabel = true) {
+  return render(
+    <Wrapper>
+      <CapUsageBar usage={usage} showLabel={showLabel} />
+    </Wrapper>,
+  );
+}
+
 function fillClass(): string | undefined {
   return screen.getByTestId("cap-usage-bar").firstElementChild?.className;
 }
 
 describe("CapUsageBar", () => {
   test("renders the not-measured text instead of a bar when used is null", () => {
-    const usage: CapUsage = { used: null, limit: 100, fraction: 0 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} showLabel={false} />
-      </Wrapper>,
-    );
+    renderBar({ used: null, limit: 100, fraction: 0 }, false);
 
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
     expect(screen.getByTestId("cap-usage-not-measured").textContent).toBe(
@@ -37,97 +40,61 @@ describe("CapUsageBar", () => {
     );
   });
 
-  test("renders the danger fill class when usage is over the limit", () => {
-    const usage: CapUsage = { used: 120, limit: 100, fraction: 1.2 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} showLabel={false} />
-      </Wrapper>,
-    );
+  test.each<[string, CapUsage, string, readonly string[]]>([
+    [
+      "over the limit",
+      { used: 120, limit: 100, fraction: 1.2 },
+      "bg-status-critical",
+      ["bg-primary"],
+    ],
+    [
+      "exactly at the limit",
+      { used: 5, limit: 5, fraction: 1 },
+      "bg-status-warn",
+      ["bg-status-critical"],
+    ],
+    [
+      "well under the limit",
+      { used: 4, limit: 100, fraction: 0.04 },
+      "bg-primary",
+      ["bg-status-critical"],
+    ],
+    [
+      "in the warn zone",
+      { used: 85, limit: 100, fraction: 0.85 },
+      "bg-status-warn",
+      ["bg-primary", "bg-status-critical"],
+    ],
+  ])("usage %s picks the fill class", (_zone, usage, wanted, forbidden) => {
+    renderBar(usage, false);
 
-    expect(fillClass()).toContain("bg-status-critical");
-    expect(fillClass()).not.toContain("bg-primary");
-  });
-
-  test("renders the warn fill class, not critical, when usage is exactly at the limit", () => {
-    const usage: CapUsage = { used: 5, limit: 5, fraction: 1 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} showLabel={false} />
-      </Wrapper>,
-    );
-
-    expect(fillClass()).toContain("bg-status-warn");
-    expect(fillClass()).not.toContain("bg-status-critical");
-  });
-
-  test("renders the default fill class when usage is well under the limit", () => {
-    const usage: CapUsage = { used: 4, limit: 100, fraction: 0.04 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} showLabel={false} />
-      </Wrapper>,
-    );
-
-    expect(fillClass()).toContain("bg-primary");
-    expect(fillClass()).not.toContain("bg-status-critical");
-  });
-
-  test("renders the warn fill class when usage is in the warn zone", () => {
-    const usage: CapUsage = { used: 85, limit: 100, fraction: 0.85 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} showLabel={false} />
-      </Wrapper>,
-    );
-
-    expect(fillClass()).toContain("bg-status-warn");
-    expect(fillClass()).not.toContain("bg-primary");
-    expect(fillClass()).not.toContain("bg-status-critical");
+    expect(fillClass()).toContain(wanted);
+    for (const other of forbidden) expect(fillClass()).not.toContain(other);
   });
 
   test("renders the raw used count instead of a bar when limit is null (unlimited)", () => {
-    const usage: CapUsage = { used: 165, limit: null, fraction: 0 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} />
-      </Wrapper>,
-    );
+    renderBar({ used: 165, limit: null, fraction: 0 });
 
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
     expect(screen.getByTestId("cap-usage-unlimited").textContent).toBe("cap-overview.unlimited");
   });
 
   test("renders nothing for an unlimited cap when showLabel is false", () => {
-    const usage: CapUsage = { used: 165, limit: null, fraction: 0 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} showLabel={false} />
-      </Wrapper>,
-    );
+    renderBar({ used: 165, limit: null, fraction: 0 }, false);
 
     expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
     expect(screen.queryByTestId("cap-usage-unlimited")).toBeNull();
   });
 
   test("not-measured wins over unlimited when both used and limit are null", () => {
-    const usage: CapUsage = { used: null, limit: null, fraction: 0 };
-    render(
-      <Wrapper>
-        <CapUsageBar usage={usage} />
-      </Wrapper>,
-    );
+    renderBar({ used: null, limit: null, fraction: 0 });
 
     screen.getByTestId("cap-usage-not-measured");
     expect(screen.queryByTestId("cap-usage-unlimited")).toBeNull();
   });
 
   test("limit 0 with usage above zero shows the used amount next to not-included", () => {
-    render(
-      <Wrapper>
-        <CapUsageBar usage={{ used: 5, limit: 0, fraction: 0 }} />
-      </Wrapper>,
-    );
+    renderBar({ used: 5, limit: 0, fraction: 0 });
 
     expect(screen.getByTestId("cap-usage-not-included-used").textContent).toContain(
       "cap-overview.notIncludedButUsed",
@@ -135,38 +102,22 @@ describe("CapUsageBar", () => {
     expect(screen.queryByTestId("cap-usage-not-included")).toBeNull();
   });
 
-  test("limit 0 renders not-included, even when nothing is measured", () => {
-    for (const used of [null, 0]) {
-      const usage: CapUsage = { used, limit: 0, fraction: 0 };
-      const { unmount } = render(
-        <Wrapper>
-          <CapUsageBar usage={usage} />
-        </Wrapper>,
-      );
+  test.each([null, 0])("limit 0 with used %p renders not-included", (used) => {
+    renderBar({ used, limit: 0, fraction: 0 });
 
-      expect(screen.getByTestId("cap-usage-not-included").textContent).toBe(
-        "cap-overview.notIncluded",
-      );
-      expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
-      expect(screen.queryByTestId("cap-usage-not-measured")).toBeNull();
-      unmount();
-    }
+    expect(screen.getByTestId("cap-usage-not-included").textContent).toBe(
+      "cap-overview.notIncluded",
+    );
+    expect(screen.queryByTestId("cap-usage-bar")).toBeNull();
+    expect(screen.queryByTestId("cap-usage-not-measured")).toBeNull();
   });
 
   test("formats used and limit by unit and groups plain numbers", () => {
-    const { unmount } = render(
-      <Wrapper>
-        <CapUsageBar usage={{ used: 1536, limit: 102400, fraction: 0.015, unit: "mb" }} />
-      </Wrapper>,
-    );
+    const { unmount } = renderBar({ used: 1536, limit: 102400, fraction: 0.015, unit: "mb" });
     screen.getByText(/1\.5.GB \/ 100.GB/);
     unmount();
 
-    render(
-      <Wrapper>
-        <CapUsageBar usage={{ used: 1500, limit: 150000, fraction: 0.01, unit: "count" }} />
-      </Wrapper>,
-    );
+    renderBar({ used: 1500, limit: 150000, fraction: 0.01, unit: "count" });
     screen.getByText(/1,500 \/ 150,000/);
   });
 });

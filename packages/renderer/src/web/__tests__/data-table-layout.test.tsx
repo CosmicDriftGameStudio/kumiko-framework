@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import type { ComponentProps } from "react";
 import type { DataTableViewOptions } from "../../data-table-view-types.ts";
 import { DataTable } from "./_primitives-helpers.tsx";
 import { atViewportWidth, fireEvent, render, screen } from "./test-utils.tsx";
@@ -30,43 +31,46 @@ const sizing = {
   minWidths: { name: 120, city: 100, age: 80 },
 };
 
+const pinned = (pins: Record<string, "left" | "right">) => ({ pins, onPinsChange: () => {} });
+const resizable = (overrides: Partial<DataTableViewOptions> = {}) => ({
+  ...sizing,
+  onWidthChange: () => {},
+  ...overrides,
+});
+
+function renderTable(
+  viewOverrides: Partial<DataTableViewOptions> = {},
+  props: Partial<ComponentProps<typeof DataTable>> = {},
+) {
+  return render(
+    <DataTable columns={columns} rows={rows} testId="t" {...props} view={view(viewOverrides)} />,
+  );
+}
+
+const cell = (testId: string) => screen.getByTestId(testId);
+const classesOf = (testId: string) => cell(testId).className.split(/\s+/);
+
 describe("DataTable column pinning", () => {
   test("left pins move to the front, right pins behind the data columns, all sticky", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        rowActions={actions}
-        view={view({ pins: { age: "left", name: "right" }, onPinsChange: () => {} })}
-      />,
-    );
+    renderTable(pinned({ age: "left", name: "right" }), { rowActions: actions });
     expect(headerFields()).toEqual(["age", "city", "name", "actions"]);
-    expect(screen.getByTestId("column-age").style.position).toBe("sticky");
-    expect(screen.getByTestId("column-age").style.left).toBe("0px");
-    expect(screen.getByTestId("column-name").style.right).toBe("0px");
-    expect(screen.getByTestId("cell-r1-age").style.position).toBe("sticky");
-    expect(screen.getByTestId("column-city").style.position).toBe("");
+    expect(cell("column-age").style.position).toBe("sticky");
+    expect(cell("column-age").style.left).toBe("0px");
+    expect(cell("column-name").style.right).toBe("0px");
+    expect(cell("cell-r1-age").style.position).toBe("sticky");
+    expect(cell("column-city").style.position).toBe("");
   });
 
   test("header sits above pins, pins above the actions column", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        rowActions={actions}
-        view={view({ pins: { name: "left" }, onPinsChange: () => {} })}
-      />,
-    );
-    expect(screen.getByTestId("column-name").style.zIndex).toBe("40");
-    expect(screen.getByTestId("column-city").style.zIndex).toBe("30");
-    expect(screen.getByTestId("column-actions").style.zIndex).toBe("30");
-    expect(screen.getByTestId("cell-r1-name").style.zIndex).toBe("20");
+    renderTable(pinned({ name: "left" }), { rowActions: actions });
+    expect(cell("column-name").style.zIndex).toBe("40");
+    expect(cell("column-city").style.zIndex).toBe("30");
+    expect(cell("column-actions").style.zIndex).toBe("30");
+    expect(cell("cell-r1-name").style.zIndex).toBe("20");
   });
 
   test("without pins there are no sticky styles and no column-field attribute", () => {
-    render(<DataTable columns={columns} rows={rows} testId="t" view={view()} />);
+    renderTable();
     expect(document.querySelector("[data-column-field]")).toBeNull();
     expect(screen.getByTestId("column-name").getAttribute("style")).toBeNull();
     expect(screen.getByTestId("cell-r1-name").getAttribute("style")).toBeNull();
@@ -74,14 +78,7 @@ describe("DataTable column pinning", () => {
 
   test("the view menu pins a column and a second click on the same side releases it", () => {
     const onPinsChange = mock((_next: Record<string, string>) => {});
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        view={view({ pins: { city: "right" }, onPinsChange })}
-      />,
-    );
+    renderTable({ pins: { city: "right" }, onPinsChange });
     fireEvent.click(screen.getByTestId("list-view-menu"));
     fireEvent.click(screen.getByTestId("list-view-pin-name-left"));
     expect(onPinsChange).toHaveBeenLastCalledWith({ city: "right", name: "left" });
@@ -94,14 +91,7 @@ describe("DataTable column pinning", () => {
 
   test("below md pins have no effect", () => {
     atViewportWidth(500, () => {
-      render(
-        <DataTable
-          columns={columns}
-          rows={rows}
-          testId="t"
-          view={view({ pins: { age: "left" }, onPinsChange: () => {} })}
-        />,
-      );
+      renderTable(pinned({ age: "left" }));
       expect(document.querySelector("[style*='sticky']")).toBeNull();
     });
   });
@@ -109,17 +99,11 @@ describe("DataTable column pinning", () => {
 
 describe("DataTable totals row under pinned columns", () => {
   test("the leading select cell of the totals row sticks with the pinned select column", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        rowActions={actions}
-        bulk={{ actions: [], reload: async () => {} }}
-        totals={{ measures: [{ field: "age", kind: "sum", value: 106 }] }}
-        view={view({ pins: { name: "left" }, onPinsChange: () => {} })}
-      />,
-    );
+    renderTable(pinned({ name: "left" }), {
+      rowActions: actions,
+      bulk: { actions: [], reload: async () => {} },
+      totals: { measures: [{ field: "age", kind: "sum", value: 106 }] },
+    });
     const bodySelectCell = screen.getByTestId("row-r1-select").closest("td");
     const totalsSelectCell = screen.getByTestId("list-totals-__select");
     expect(bodySelectCell?.style.position).toBe("sticky");
@@ -141,15 +125,7 @@ describe("DataTable right pin next to the actions column", () => {
 
   test("the actions column stays outermost, the right pin sits beside it, layers stack header > pin > actions > cells", () => {
     measureHeaderWidths({ "column-actions": 90, "column-name": 200 });
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        rowActions={actions}
-        view={view({ pins: { age: "right" }, onPinsChange: () => {} })}
-      />,
-    );
+    renderTable(pinned({ age: "right" }), { rowActions: actions });
     const actionsHeader = screen.getByTestId("column-actions");
     const actionsCell = screen.getByTestId("cell-r1-actions");
     expect(actionsHeader.className).toContain("md:right-0");
@@ -168,42 +144,27 @@ describe("DataTable right pin next to the actions column", () => {
 
 describe("DataTable column resizing", () => {
   test("widths switch to a fixed layout with a colgroup, without widths the table stays auto", () => {
-    const { unmount } = render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        view={view({ ...sizing, onWidthChange: () => {} })}
-      />,
-    );
+    const { unmount } = renderTable(resizable());
     const table = screen.getByTestId("t");
     expect(table.style.tableLayout).toBe("fixed");
     expect(table.querySelectorAll("colgroup > col").length).toBe(3);
     unmount();
-    render(<DataTable columns={columns} rows={rows} testId="t" view={view()} />);
+    renderTable();
     expect(screen.getByTestId("t").querySelector("colgroup")).toBeNull();
     expect(screen.getByTestId("t").style.tableLayout).toBe("");
   });
 
   test("without a chosen width the table stays auto and sizes by content, the first column is wider and truncates", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        onRowClick={() => {}}
-        view={view({ widths: {}, minWidths: sizing.minWidths, onWidthChange: () => {} })}
-      />,
-    );
+    renderTable(resizable({ widths: {} }), { onRowClick: () => {} });
     const table = screen.getByTestId("t");
     expect(table.style.tableLayout).toBe("");
     expect(table.querySelector("colgroup")).toBeNull();
     screen.getByTestId("column-resize-name");
-    const firstCell = screen.getByTestId("cell-r1-name").className.split(/\s+/);
+    const firstCell = classesOf("cell-r1-name");
     expect(firstCell).toContain("max-w-md");
     expect(firstCell).toContain("truncate");
     expect(firstCell).not.toContain("max-w-xs");
-    expect(screen.getByTestId("cell-r1-city").className.split(/\s+/)).toContain("max-w-xs");
+    expect(classesOf("cell-r1-city")).toContain("max-w-xs");
     expect(screen.getByRole("button", { name: "Ada" }).className).not.toContain("truncate");
   });
 
@@ -222,24 +183,14 @@ describe("DataTable column resizing", () => {
     const datedRows = [
       { id: "r1", values: { ...rows[0]?.values, expiresAt: "2026-11-26T10:26:00Z" } },
     ];
-    const { unmount } = render(
-      <DataTable
-        columns={datedColumns}
-        rows={datedRows}
-        testId="t"
-        view={view({ widths: {}, minWidths: sizing.minWidths, onWidthChange: () => {} })}
-      />,
-    );
-    expect(screen.getByTestId("cell-r1-expiresAt").className.split(/\s+/)).toContain(
-      "whitespace-nowrap",
-    );
-    expect(screen.getByTestId("cell-r1-createdAt").className.split(/\s+/)).toContain(
-      "whitespace-nowrap",
-    );
+    const dated = { columns: datedColumns, rows: datedRows };
+    const { unmount } = renderTable(resizable({ widths: {} }), dated);
+    expect(classesOf("cell-r1-expiresAt")).toContain("whitespace-nowrap");
+    expect(classesOf("cell-r1-createdAt")).toContain("whitespace-nowrap");
     unmount();
-    render(<DataTable columns={datedColumns} rows={datedRows} testId="t" view={view()} />);
+    renderTable({}, dated);
     // `truncate` sets white-space: nowrap itself; tailwind-merge drops the separate class next to it.
-    const autoLayoutClasses = screen.getByTestId("cell-r1-expiresAt").className.split(/\s+/);
+    const autoLayoutClasses = classesOf("cell-r1-expiresAt");
     expect(
       autoLayoutClasses.includes("whitespace-nowrap") || autoLayoutClasses.includes("truncate"),
     ).toBe(true);
@@ -249,14 +200,7 @@ describe("DataTable column resizing", () => {
     const onWidthChange = mock(
       (_field: string, _width: number, _others?: Readonly<Record<string, number>>) => {},
     );
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        view={view({ widths: { age: 100 }, minWidths: sizing.minWidths, onWidthChange })}
-      />,
-    );
+    renderTable({ widths: { age: 100 }, minWidths: sizing.minWidths, onWidthChange });
     // happy-dom lays nothing out, so the displayed width falls back to the default start width.
     expect(screen.getByTestId("t").style.tableLayout).toBe("fixed");
     fireEvent.keyDown(screen.getByTestId("column-resize-name"), { key: "ArrowRight" });
@@ -265,14 +209,7 @@ describe("DataTable column resizing", () => {
 
   test("arrow keys on the handle resize by 16px and clamp at the minimum width", () => {
     const onWidthChange = mock((_field: string, _width: number) => {});
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        view={view({ ...sizing, onWidthChange })}
-      />,
-    );
+    renderTable(resizable({ onWidthChange }));
     const handle = screen.getByTestId("column-resize-name");
     fireEvent.keyDown(handle, { key: "ArrowRight" });
     expect(onWidthChange).toHaveBeenLastCalledWith("name", 216, {});
@@ -283,15 +220,7 @@ describe("DataTable column resizing", () => {
   });
 
   test("the handle is a focusable separator with a value range and sits beside the sort button", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        onSortChange={() => {}}
-        view={view({ ...sizing, onWidthChange: () => {} })}
-      />,
-    );
+    renderTable(resizable(), { onSortChange: () => {} });
     const handle = screen.getByTestId("column-resize-name");
     expect(handle.tagName).toBe("HR");
     expect(handle.tabIndex).toBe(0);
@@ -303,47 +232,21 @@ describe("DataTable column resizing", () => {
 
   test("the arrow keys stop at the maximum width", () => {
     const onWidthChange = mock((_field: string, _width: number) => {});
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        view={view({
-          widths: { ...sizing.widths, name: 1990 },
-          minWidths: sizing.minWidths,
-          onWidthChange,
-        })}
-      />,
-    );
+    renderTable(resizable({ widths: { ...sizing.widths, name: 1990 }, onWidthChange }));
     fireEvent.keyDown(screen.getByTestId("column-resize-name"), { key: "ArrowRight" });
     expect(onWidthChange).toHaveBeenLastCalledWith("name", 2000, {});
   });
 
   test("clicking the handle does not sort", () => {
     const onSortChange = mock(() => {});
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        onSortChange={onSortChange}
-        view={view({ ...sizing, onWidthChange: () => {} })}
-      />,
-    );
+    renderTable(resizable(), { onSortChange });
     fireEvent.click(screen.getByTestId("column-resize-name"));
     expect(onSortChange).not.toHaveBeenCalled();
   });
 
   test("below md there is no handle and no fixed layout", () => {
     atViewportWidth(500, () => {
-      render(
-        <DataTable
-          columns={columns}
-          rows={rows}
-          testId="t"
-          view={view({ ...sizing, onWidthChange: () => {} })}
-        />,
-      );
+      renderTable(resizable());
       expect(screen.queryByTestId("column-resize-name")).toBeNull();
     });
   });
@@ -355,15 +258,7 @@ describe("DataTable keyboard navigation", () => {
   }
 
   test("exactly one row is a tab stop; arrows, Home and End move focus and the tab stop", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        onRowClick={() => {}}
-        view={view({ keyboardNavigation: true })}
-      />,
-    );
+    renderTable({ keyboardNavigation: true }, { onRowClick: () => {} });
     expect(rowEl("r1").tabIndex).toBe(0);
     expect(rowEl("r2").tabIndex).toBe(-1);
     rowEl("r1").focus();
@@ -379,15 +274,7 @@ describe("DataTable keyboard navigation", () => {
 
   test("Enter opens a clickable row, Space is left alone, keys from a child are ignored", () => {
     const onRowClick = mock((_row: unknown) => {});
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        onRowClick={onRowClick}
-        view={view({ keyboardNavigation: true })}
-      />,
-    );
+    renderTable({ keyboardNavigation: true }, { onRowClick });
     rowEl("r1").focus();
     const space = fireEvent.keyDown(rowEl("r1"), { key: " " });
     expect(space).toBe(true);
@@ -398,19 +285,7 @@ describe("DataTable keyboard navigation", () => {
   });
 
   test("pinned and actions cells repeat the focus ring because they paint over the row outline", () => {
-    render(
-      <DataTable
-        columns={columns}
-        rows={rows}
-        testId="t"
-        rowActions={actions}
-        view={view({
-          keyboardNavigation: true,
-          pins: { name: "left" },
-          onPinsChange: () => {},
-        })}
-      />,
-    );
+    renderTable({ keyboardNavigation: true, ...pinned({ name: "left" }) }, { rowActions: actions });
     expect(rowEl("r1").className).toContain("group/row");
     for (const id of ["cell-r1-name", "cell-r1-actions"]) {
       expect(screen.getByTestId(id).className).toContain(
@@ -420,20 +295,11 @@ describe("DataTable keyboard navigation", () => {
   });
 
   test("without keyboardNavigation or below md rows carry no tabindex", () => {
-    const { unmount } = render(
-      <DataTable columns={columns} rows={rows} testId="t" view={view()} />,
-    );
+    const { unmount } = renderTable();
     expect(rowEl("r1").getAttribute("tabindex")).toBeNull();
     unmount();
     atViewportWidth(500, () => {
-      render(
-        <DataTable
-          columns={columns}
-          rows={rows}
-          testId="t"
-          view={view({ keyboardNavigation: true })}
-        />,
-      );
+      renderTable({ keyboardNavigation: true });
       expect(document.querySelector("[data-keyboard-row]")).toBeNull();
     });
   });

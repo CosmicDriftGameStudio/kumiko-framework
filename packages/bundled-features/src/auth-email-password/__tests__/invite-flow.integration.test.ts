@@ -1,27 +1,15 @@
 // Full-stack integration test for the three invite-accept branches via stack.http.
-//
-// Setup:
-//   - Tenant-A with Alice as an Admin member
-//   - Tenant-B with Bob as a member (Branch 1: Bob is logged in to Tenant-B and
-//     accepts a Tenant-A invite)
-//   - Carol does not exist (Branch 3: new email)
-//
-// Flow for each test:
-//   1. Admin invites an email via invite-create (Admin authentication)
-//   2. delivery sends the invite email through the in-memory transport
-//   3. Extract the token from the email HTML, not from the admin response
-//   4. Call the branch-specific accept endpoint
-//   5. Verify database state, membership, and cookies/JWT
+// Alice is an Admin in Tenant-A, Bob a member of Tenant-B (Branch 1: logged in there,
+// Branch 2: anonymous), Carol has no account (Branch 3). The invite token is always
+// extracted from the sent mail, never from the admin response.
 
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
-  createAnonymousUser,
   createSystemUser,
   defineFeature,
   EXT_ASSIGNABLE_ROLE,
   type SessionUser,
-  SYSTEM_TENANT_ID,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -64,9 +52,32 @@ const CAROL_EMAIL = "carol@example.com";
 const BOB_PASSWORD = "bob-existing-pw-1234";
 const CAROL_PASSWORD = "carol-new-pw-1234";
 
-// Invite mails now go through delivery (ctx.notify → channel-email). The
-// in-memory transport captures what would be sent; route:{email} delivers
-// directly (no jobRunner in the test stack → inline send).
+const AUTH_CONFIG = {
+  membershipQuery: "tenant:query:memberships",
+  loginHandler: AuthHandlers.login,
+  invite: {
+    acceptHandler: AuthHandlers.inviteAccept,
+    acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
+    signupCompleteHandler: AuthHandlers.inviteSignupComplete,
+    infoHandler: AuthQueries.inviteInfo,
+  },
+};
+
+// Invite mails go through delivery (ctx.notify → channel-email); without a
+// jobRunner the in-memory transport receives them inline.
+function mailFeatures(transport: ReturnType<typeof createInMemoryTransport>) {
+  return [
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    // resolveEmail is never hit by the invite flow (route:{email}), but the channel requires it.
+    createChannelEmailFeature({ transport, resolveEmail: async () => "unused@test.local" }),
+  ];
+}
+
+function deliveryContext(deps: Parameters<typeof createDeliveryTestContext>[0]) {
+  return { ...createDeliveryTestContext(deps), configResolver: createConfigResolver() };
+}
+
 const emailTransport = createInMemoryTransport();
 
 // Declares one role Admin may grant (default) and one only TenantAdmin may grant.
@@ -83,17 +94,14 @@ const claimsProbeFeature = defineFeature("claims-probe", (r) => {
 
 let aliceId: string;
 let bobId: string;
-// Use fresh tenant IDs for each test because the event-store stream would
-// otherwise raise version_conflict when cleanup is followed by re-seeding.
+// Fresh tenant IDs per test: re-seeding the same event stream after cleanup
+// would raise version_conflict.
 let TENANT_A_ID: TenantId;
 let TENANT_B_ID: TenantId;
 
-function newTenantId(_suffix: string): TenantId {
-  const rand = crypto.randomUUID();
-  return rand as TenantId;
+function newTenantId(): TenantId {
+  return crypto.randomUUID() as TenantId;
 }
-
-const GUEST: SessionUser = createAnonymousUser(SYSTEM_TENANT_ID);
 
 function extractTokenFromMail(text: string): string {
   const match = text.match(/[?&]token=([^&"'<\s\]]+)/);
@@ -108,34 +116,15 @@ const stack = setupTestStackForSuite(() => ({
     createTenantFeature({
       assignableAppRoles: collectAssignableAppRoles([assignableRolesAppFeature]),
     }),
-    ...authMailRendererFeatures(),
-    createDeliveryFeature(),
-    createChannelEmailFeature({
-      transport: emailTransport,
-      // route:{email} delivers directly — resolveEmail (userId→address) is
-      // never hit by the invite flow, but the channel requires it.
-      resolveEmail: async () => "unused@test.local",
-    }),
+    ...mailFeatures(emailTransport),
     createAuthEmailPasswordFeature({
       invite: { tokenTtlMinutes: 60, appUrl: APP_ACCEPT_URL },
     }),
     assignableRolesAppFeature,
     claimsProbeFeature,
   ],
-  extraContext: (deps) => ({
-    ...createDeliveryTestContext(deps),
-    configResolver: createConfigResolver(),
-  }),
-  authConfig: {
-    membershipQuery: "tenant:query:memberships",
-    loginHandler: AuthHandlers.login,
-    invite: {
-      acceptHandler: AuthHandlers.inviteAccept,
-      acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-      signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-      infoHandler: AuthQueries.inviteInfo,
-    },
-  },
+  extraContext: deliveryContext,
+  authConfig: AUTH_CONFIG,
 }));
 
 beforeAll(async () => {
@@ -151,16 +140,14 @@ beforeEach(async () => {
     eventsTable,
   ]);
   emailTransport.sent.length = 0;
-  // Also clears rate-limit buckets: trustedProxyHops defaults to 0, so
-  // every call in this file shares one unknown-IP bucket per handler —
-  // without this, earlier invite-info calls would count toward the
-  // rate-limit test's own budget.
+  // Also clears rate-limit buckets: trustedProxyHops defaults to 0, so every
+  // call in this file shares one unknown-IP bucket per handler, and earlier
+  // invite-info calls would count toward the rate-limit test's own budget.
   await stack.redis.flushNamespace();
 
-  // Use fresh tenant IDs and tenant.key values for each test to avoid a
-  // unique-violation on read_tenants_key_unique during the second run.
-  TENANT_A_ID = newTenantId("a");
-  TENANT_B_ID = newTenantId("b");
+  // Fresh tenant.key values too, against read_tenants_key_unique.
+  TENANT_A_ID = newTenantId();
+  TENANT_B_ID = newTenantId();
   await seedTenant(stack.db, {
     id: TENANT_A_ID,
     key: `tenant-a-${TENANT_A_ID.slice(0, 8)}`,
@@ -190,43 +177,97 @@ beforeEach(async () => {
     passwordHash: await hashPassword(BOB_PASSWORD),
     emailVerified: true,
   }));
-  await seedTenantMembership(stack.db, {
-    userId: bobId,
-    tenantId: TENANT_B_ID,
-    roles: ["User"],
-  });
+  await seedTenantMembership(stack.db, { userId: bobId, tenantId: TENANT_B_ID, roles: ["User"] });
 });
 
-function aliceSession(): SessionUser {
-  return { id: aliceId, tenantId: TENANT_A_ID, roles: ["Admin"] };
+function aliceSession(roles: string[] = ["Admin"]): SessionUser {
+  return { id: aliceId, tenantId: TENANT_A_ID, roles };
 }
 
 function bobSession(): SessionUser {
   return { id: bobId, tenantId: TENANT_B_ID, roles: ["User"] };
 }
 
-async function authedRaw(
-  method: string,
-  path: string,
-  body: unknown,
-  user: SessionUser,
-): Promise<Response> {
-  const token = await stack.jwt.sign(user);
-  return stack.http.raw(method, path, body, { Authorization: `Bearer ${token}` });
+async function accept(token: string, user: SessionUser = bobSession()): Promise<Response> {
+  const jwt = await stack.jwt.sign(user);
+  return stack.http.raw(
+    "POST",
+    "/api/auth/invite-accept",
+    { token },
+    { Authorization: `Bearer ${jwt}` },
+  );
 }
 
-async function membershipRowOf(userId: string, tenantId: TenantId) {
-  const [row] = await selectMany(stack.db, tenantMembershipsTable, { userId, tenantId });
-  if (!row) throw new Error(`no membership for ${userId} in ${tenantId}`);
+function acceptWithLogin(token: string, password = BOB_PASSWORD, email = BOB_EMAIL) {
+  return stack.http.raw("POST", "/api/auth/invite-accept-with-login", { token, email, password });
+}
+
+function signupComplete(token: string, password = CAROL_PASSWORD) {
+  return stack.http.raw("POST", "/api/auth/invite-signup-complete", { token, password });
+}
+
+function inviteInfo(token: string) {
+  return stack.http.raw("POST", "/api/auth/invite-info", { token });
+}
+
+async function expectReason(res: Response, status: number, reason: string): Promise<void> {
+  expect(res.status).toBe(status);
+  const body = (await res.json()) as { error?: { details?: { reason?: string } } };
+  expect(body.error?.details?.reason).toBe(reason);
+}
+
+async function expectInvalidToken(res: Response): Promise<void> {
+  await expectReason(res, 422, AuthErrors.invalidInviteToken);
+}
+
+async function expectInvitationSuperseded(res: Response): Promise<void> {
+  await expectReason(res, 409, TenantErrors.invitationSuperseded);
+}
+
+// A bare 400 status would also pass for a bad token or email shape; the field-level
+// reason proves the breach-list rejection fired.
+async function expectBreachListRejection(res: Response): Promise<void> {
+  expect(res.status).toBe(400);
+  const body = (await res.json()) as {
+    error?: { details?: { fields?: ReadonlyArray<{ path?: string; code?: string }> } };
+  };
+  expect(body.error?.details?.fields).toContainEqual(
+    expect.objectContaining({ path: "password", code: "custom" }),
+  );
+}
+
+async function sessionPayload(res: Response) {
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { token?: string };
+  expect(body.token).toBeTypeOf("string");
+  if (!body.token) throw new Error("invite acceptance did not return a token");
+  return stack.jwt.verify(body.token);
+}
+
+function invitationRows(email: string) {
+  return selectMany(stack.db, tenantInvitationsTable, { email });
+}
+
+function membershipsOfBob() {
+  return selectMany(stack.db, tenantMembershipsTable, { userId: bobId });
+}
+
+function membershipsOfBobInTenantA() {
+  return selectMany(stack.db, tenantMembershipsTable, { userId: bobId, tenantId: TENANT_A_ID });
+}
+
+async function membershipRowOfBob() {
+  const [row] = await membershipsOfBobInTenantA();
+  if (!row) throw new Error(`no membership for ${bobId} in ${TENANT_A_ID}`);
   return row;
 }
 
-async function membershipRolesOf(userId: string, tenantId: TenantId): Promise<string[]> {
-  return [...parseRoles((await membershipRowOf(userId, tenantId))["roles"])].sort();
+async function bobRolesInTenantA(): Promise<string[]> {
+  return [...parseRoles((await membershipRowOfBob())["roles"])].sort();
 }
 
-async function membershipVersionOf(userId: string, tenantId: TenantId): Promise<unknown> {
-  return (await membershipRowOf(userId, tenantId))["version"];
+async function addBobToTenantA(roles: string[]): Promise<void> {
+  await seedTenantMembership(stack.db, { userId: bobId, tenantId: TENANT_A_ID, roles });
 }
 
 async function changeBobRolesInTenantA(roles: readonly string[]): Promise<void> {
@@ -237,35 +278,41 @@ async function changeBobRolesInTenantA(roles: readonly string[]): Promise<void> 
   );
 }
 
-async function expectInvitationSuperseded(res: Response): Promise<void> {
-  expect(res.status).toBe(409);
-  const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-  expect(body.error?.details?.reason).toBe(TenantErrors.invitationSuperseded);
-}
-
+// The token reaches the invitee only by mail, so it is read from the sent mail.
 async function inviteEmail(email: string, role: string): Promise<string> {
-  // invite-create uses /api/write with JWT authentication. The handler sends
-  // the invite through delivery, so the token reaches the invitee only by email;
-  // it is no longer included in the admin response.
   await stack.http.writeOk(AuthHandlers.inviteCreate, { email, role }, aliceSession());
   const sent = emailTransport.sent.at(-1);
   if (!sent) throw new Error("invite-create didn't send a mail");
   return extractTokenFromMail(sent.text ?? "");
 }
 
+// Bob is an Editor, gets invited as Admin, then his roles change to User.
+async function supersededInvite(): Promise<string> {
+  await addBobToTenantA(["Editor"]);
+  const token = await inviteEmail(BOB_EMAIL, "Admin");
+  await changeBobRolesInTenantA(["User"]);
+  return token;
+}
+
+async function plantSystemAdminRole(email: string): Promise<void> {
+  await asRawClient(stack.db).unsafe(
+    `UPDATE "${tenantInvitationsTable.tableName}" SET "role" = 'SystemAdmin' WHERE "email" = $1`,
+    [email],
+  );
+}
+
 describe("invite-create", () => {
   test("Admin invitet → invitation row + delivery sends mail with token URL", async () => {
-    const result = (await stack.http.writeOk(
+    const result = await stack.http.writeOk<{ email: string; role: string; token?: string }>(
       AuthHandlers.inviteCreate,
       { email: BOB_EMAIL, role: "Admin" },
       aliceSession(),
-    )) as { invitationId: string; email: string; role: string };
+    );
 
     expect(result.email).toBe(BOB_EMAIL);
     expect(result.role).toBe("Admin");
-    // The token is not returned to the admin, preventing the admin from
-    // impersonating the invitee; it is sent only to the invitee by email.
-    expect((result as { token?: string }).token).toBeUndefined();
+    // Returning the token would let the admin impersonate the invitee.
+    expect(result.token).toBeUndefined();
 
     expect(emailTransport.sent).toHaveLength(1);
     const sent = emailTransport.sent[0];
@@ -275,7 +322,7 @@ describe("invite-create", () => {
     expect(sent.html).toContain(`${APP_ACCEPT_URL}?token&#x3D;`);
     expect(sent.html).toContain("Admin");
 
-    const rows = await selectMany(stack.db, tenantInvitationsTable, { email: BOB_EMAIL });
+    const rows = await invitationRows(BOB_EMAIL);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["status"]).toBe("pending");
     expect(rows[0]?.["role"]).toBe("Admin");
@@ -289,35 +336,18 @@ describe("invite-create", () => {
     expect(secondToken).not.toBe(firstToken);
 
     // Same row, role updated
-    const rows = await selectMany(stack.db, tenantInvitationsTable, { email: BOB_EMAIL });
+    const rows = await invitationRows(BOB_EMAIL);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["role"]).toBe("Editor");
 
-    // inviteEmail() only reads emailTransport.sent.at(-1) — a silent second-
-    // dispatch failure would still leave sent.length===1, making the
-    // not-equal check above pass for the wrong reason. Assert an actual
-    // second dispatch happened.
+    // A silently failed second dispatch would make inviteEmail() return the first
+    // token twice, so assert that two mails went out.
     expect(emailTransport.sent).toHaveLength(2);
 
-    // The first mail's link must actually stop working (not just look
-    // different) — this is what catches a double-hash bug in invalidation.
-    const firstRes = await authedRaw(
-      "POST",
-      "/api/auth/invite-accept",
-      { token: firstToken },
-      bobSession(),
-    );
-    expect(firstRes.status).toBe(422);
-    const firstBody = (await firstRes.json()) as { error?: { details?: { reason?: string } } };
-    expect(firstBody.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
-
-    const secondRes = await authedRaw(
-      "POST",
-      "/api/auth/invite-accept",
-      { token: secondToken },
-      bobSession(),
-    );
-    expect(secondRes.status).toBe(200);
+    // The first mail's link must actually stop working, not just look different:
+    // this catches a double-hash bug in invalidation.
+    await expectInvalidToken(await accept(firstToken));
+    expect((await accept(secondToken)).status).toBe(200);
   });
 });
 
@@ -325,50 +355,37 @@ describe("invite-accept (Branch 1: logged-in)", () => {
   test("Bob (logged-in in Tenant-B) accepts Tenant-A invite → membership added", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Admin");
 
-    const result = (await stack.http.writeOk(
-      AuthHandlers.inviteAccept,
-      { token },
-      bobSession(),
-    )) as { tenantId: string; role: string; alreadyMember: boolean };
+    const result = await stack.http.writeOk<{
+      tenantId: string;
+      role: string;
+      alreadyMember: boolean;
+    }>(AuthHandlers.inviteAccept, { token }, bobSession());
 
     expect(result.tenantId).toBe(TENANT_A_ID);
     expect(result.role).toBe("Admin");
     expect(result.alreadyMember).toBe(false);
 
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, { userId: bobId });
+    const memberships = await membershipsOfBob();
     expect(memberships).toHaveLength(2);
     const tenantIds = memberships.map((m) => m["tenantId"]).sort();
     expect(tenantIds).toEqual([TENANT_A_ID, TENANT_B_ID].sort());
-
-    // Invitation status = accepted
-    const inv = await selectMany(stack.db, tenantInvitationsTable, { email: BOB_EMAIL });
-    expect(inv[0]?.["status"]).toBe("accepted");
+    expect((await invitationRows(BOB_EMAIL))[0]?.["status"]).toBe("accepted");
   });
 
   test("replaying an accepted invite token is rejected and changes no membership", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Admin");
     await stack.http.writeOk(AuthHandlers.inviteAccept, { token }, bobSession());
-    const membershipsBefore = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: bobId,
-    });
+    const membershipsBefore = await membershipsOfBob();
 
-    const replay = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-    const body = (await replay.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
+    await expectInvalidToken(await accept(token));
 
-    const membershipsAfter = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: bobId,
-    });
-    expect(membershipsAfter).toEqual(membershipsBefore);
+    expect(await membershipsOfBob()).toEqual(membershipsBefore);
   });
 
   test("Email-Mismatch: Bob klickt Carol's Invite-Link → inviteEmailMismatch", async () => {
     const token = await inviteEmail(CAROL_EMAIL, "Admin");
 
-    const res = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.inviteEmailMismatch);
+    await expectReason(await accept(token), 422, AuthErrors.inviteEmailMismatch);
   });
 
   test("Already-Member: Bob is already a member → invited role is added, existing role kept, alreadyMember=true", async () => {
@@ -378,139 +395,93 @@ describe("invite-accept (Branch 1: logged-in)", () => {
       roles: ["User"],
       by: createSystemUser(TENANT_A_ID),
     });
-
     const token = await inviteEmail(BOB_EMAIL, "Admin");
 
-    const result = (await stack.http.writeOk(
+    const result = await stack.http.writeOk<{ alreadyMember: boolean }>(
       AuthHandlers.inviteAccept,
       { token },
       bobSession(),
-    )) as { alreadyMember: boolean };
+    );
+
     expect(result.alreadyMember).toBe(true);
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Admin", "User"]);
+    expect(await bobRolesInTenantA()).toEqual(["Admin", "User"]);
   });
 
   test("bare member of the inviting tenant, logged in there, gets the invited role", async () => {
-    await seedTenantMembership(stack.db, { userId: bobId, tenantId: TENANT_A_ID, roles: [] });
+    await addBobToTenantA([]);
     const token = await inviteEmail(BOB_EMAIL, "Editor");
 
-    const result = (await stack.http.writeOk(
+    const result = await stack.http.writeOk<{ alreadyMember: boolean }>(
       AuthHandlers.inviteAccept,
       { token },
       { id: bobId, tenantId: TENANT_A_ID, roles: [] },
-    )) as { alreadyMember: boolean };
+    );
 
     expect(result.alreadyMember).toBe(true);
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Editor"]);
+    expect(await bobRolesInTenantA()).toEqual(["Editor"]);
   });
 
   test("member who already holds the invited role keeps an unchanged membership stream", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Admin"],
-    });
-    const versionBefore = await membershipVersionOf(bobId, TENANT_A_ID);
+    await addBobToTenantA(["Admin"]);
+    const versionBefore = (await membershipRowOfBob())["version"];
     const token = await inviteEmail(BOB_EMAIL, "Admin");
 
     await stack.http.writeOk(AuthHandlers.inviteAccept, { token }, bobSession());
 
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Admin"]);
-    expect(await membershipVersionOf(bobId, TENANT_A_ID)).toBe(versionBefore);
+    expect(await bobRolesInTenantA()).toEqual(["Admin"]);
+    expect((await membershipRowOfBob())["version"]).toBe(versionBefore);
   });
 
   test("roles changed after the invitation was issued → accept rejected, roles unchanged", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-    const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await changeBobRolesInTenantA(["User"]);
+    const token = await supersededInvite();
 
-    const res = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-
-    await expectInvitationSuperseded(res);
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["User"]);
+    await expectInvitationSuperseded(await accept(token));
+    expect(await bobRolesInTenantA()).toEqual(["User"]);
   });
 
   test("a superseded accept leaves the token unburned", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-    const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await changeBobRolesInTenantA(["User"]);
+    const token = await supersededInvite();
 
-    await expectInvitationSuperseded(
-      await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession()),
-    );
-
-    const retry = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-    await expectInvitationSuperseded(retry);
+    await expectInvitationSuperseded(await accept(token));
+    await expectInvitationSuperseded(await accept(token));
   });
 
   test("membership created only after the invitation was issued: accept adds the role", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
+    await addBobToTenantA(["User"]);
 
     await stack.http.writeOk(AuthHandlers.inviteAccept, { token }, bobSession());
 
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Admin", "User"]);
+    expect(await bobRolesInTenantA()).toEqual(["Admin", "User"]);
   });
 
   test("no membership at invite time: roles changed after it was added → accept rejected", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
+    await addBobToTenantA(["Editor"]);
     await changeBobRolesInTenantA(["User"]);
 
-    await expectInvitationSuperseded(
-      await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession()),
-    );
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["User"]);
+    await expectInvitationSuperseded(await accept(token));
+    expect(await bobRolesInTenantA()).toEqual(["User"]);
   });
 
   test("supersession is decided by membership version, not by timestamps", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-    const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await changeBobRolesInTenantA(["User"]);
+    const token = await supersededInvite();
     // Invitation stamped after the role change: a timestamp comparison would call it current.
     await asRawClient(stack.db).unsafe(
       `UPDATE "${tenantInvitationsTable.tableName}" SET modified_at = now() + interval '1 hour' WHERE email IS NOT NULL`,
     );
 
-    await expectInvitationSuperseded(
-      await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession()),
-    );
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["User"]);
+    await expectInvitationSuperseded(await accept(token));
+    expect(await bobRolesInTenantA()).toEqual(["User"]);
   });
 
   test("invitation re-issued after a role change is accepted again", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-    await inviteEmail(BOB_EMAIL, "Admin");
-    await changeBobRolesInTenantA(["User"]);
+    await supersededInvite();
     const reissuedToken = await inviteEmail(BOB_EMAIL, "Admin");
 
     await stack.http.writeOk(AuthHandlers.inviteAccept, { token: reissuedToken }, bobSession());
 
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Admin", "User"]);
+    expect(await bobRolesInTenantA()).toEqual(["Admin", "User"]);
   });
 
   // The tenant-admin path deliberately resets even an accepted invitation:
@@ -519,12 +490,12 @@ describe("invite-accept (Branch 1: logged-in)", () => {
   test("tenant admin re-inviting a member with an accepted invitation still grants the new role", async () => {
     const firstToken = await inviteEmail(BOB_EMAIL, "Editor");
     await stack.http.writeOk(AuthHandlers.inviteAccept, { token: firstToken }, bobSession());
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Editor"]);
+    expect(await bobRolesInTenantA()).toEqual(["Editor"]);
 
     const reissuedToken = await inviteEmail(BOB_EMAIL, "Admin");
     await stack.http.writeOk(AuthHandlers.inviteAccept, { token: reissuedToken }, bobSession());
 
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Admin", "Editor"]);
+    expect(await bobRolesInTenantA()).toEqual(["Admin", "Editor"]);
   });
 });
 
@@ -532,11 +503,7 @@ describe("invite-accept-with-login (Branch 2: anon + existing email)", () => {
   test("Bob (not logged in) accepts with email and password → JWT + membership", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Editor");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
+    const res = await acceptWithLogin(token);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       isSuccess: boolean;
@@ -548,15 +515,10 @@ describe("invite-accept-with-login (Branch 2: anon + existing email)", () => {
     expect(body.tenantId).toBe(TENANT_A_ID);
     expect(body.role).toBe("Editor");
     expect(body.token).toBeTruthy();
-    const setCookies = res.headers.get("set-cookie") ?? "";
-    expect(setCookies).toContain("kumiko_auth=");
+    expect(res.headers.get("set-cookie") ?? "").toContain("kumiko_auth=");
+    expect(await membershipsOfBob()).toHaveLength(2);
 
-    // Membership added
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, { userId: bobId });
-    expect(memberships).toHaveLength(2);
-
-    // Bob has no stored locale, so the JWT must carry no locale
-    // claim at all (not null, not "").
+    // Bob has no stored locale, so the JWT must carry no locale claim at all (not null, not "").
     const payload = await stack.jwt.verify(body.token as string);
     expect(payload.locale).toBeUndefined();
   });
@@ -564,203 +526,78 @@ describe("invite-accept-with-login (Branch 2: anon + existing email)", () => {
   test("invitee without an account → invalid_credentials, not invalid_invite_token", async () => {
     const token = await inviteEmail("no-account@example.com", "Editor");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: "no-account@example.com",
-      password: "some-password-123",
-    });
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidCredentials);
+    const res = await acceptWithLogin(token, "some-password-123", "no-account@example.com");
+
+    await expectReason(res, 422, AuthErrors.invalidCredentials);
   });
 
-  test("bare member of the inviting tenant accepts with login → membership and session carry the invited role", async () => {
-    await seedTenantMembership(stack.db, { userId: bobId, tenantId: TENANT_A_ID, roles: [] });
+  test.each<[string, string[], string[]]>([
+    ["a bare member gets the invited role in membership and session", [], ["Editor"]],
+    ["an Admin invited as Editor keeps Admin (never demotes)", ["Admin"], ["Admin", "Editor"]],
+  ])("accept with login: %s", async (_title, before, after) => {
+    await addBobToTenantA(before);
     const token = await inviteEmail(BOB_EMAIL, "Editor");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
+    const res = await acceptWithLogin(token);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { user: { roles: string[] } };
 
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Editor"]);
-    expect(body.user.roles).toContain("Editor");
-  });
-
-  test("an existing Admin invited as Editor keeps Admin (accepting never demotes)", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Admin"],
-    });
-    const token = await inviteEmail(BOB_EMAIL, "Editor");
-
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { user: { roles: string[] } };
-
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["Admin", "Editor"]);
-    expect(body.user.roles).toEqual(expect.arrayContaining(["Admin", "Editor"]));
+    expect(await bobRolesInTenantA()).toEqual(after);
+    expect(body.user.roles).toEqual(expect.arrayContaining(after));
   });
 
   test("roles changed after the invitation was issued → accept with login rejected, roles unchanged", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-    const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await changeBobRolesInTenantA(["User"]);
+    const token = await supersededInvite();
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-
-    await expectInvitationSuperseded(res);
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["User"]);
+    await expectInvitationSuperseded(await acceptWithLogin(token));
+    expect(await bobRolesInTenantA()).toEqual(["User"]);
   });
 
   test("a superseded accept leaves the token unburned (accept with login)", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
-    const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await changeBobRolesInTenantA(["User"]);
-    const body = { token, email: BOB_EMAIL, password: BOB_PASSWORD };
+    const token = await supersededInvite();
 
-    await expectInvitationSuperseded(
-      await stack.http.raw("POST", "/api/auth/invite-accept-with-login", body),
-    );
-
-    const retry = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", body);
-    await expectInvitationSuperseded(retry);
+    await expectInvitationSuperseded(await acceptWithLogin(token));
+    await expectInvitationSuperseded(await acceptWithLogin(token));
   });
 
-  test("Bob accepts with a locale → JWT retains the locale", async () => {
-    await updateUserViaEventStore(stack.db, bobId, { locale: "de-DE" });
-    try {
-      const token = await inviteEmail(BOB_EMAIL, "Editor");
+  test.each<[string, string]>([
+    ["locale", "de-DE"],
+    ["timezone", "Europe/Berlin"],
+  ])("Bob accepts with a %s → JWT retains it", async (field, value) => {
+    await updateUserViaEventStore(stack.db, bobId, { [field]: value });
+    const token = await inviteEmail(BOB_EMAIL, "Editor");
 
-      const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-        token,
-        email: BOB_EMAIL,
-        password: BOB_PASSWORD,
-      });
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { token?: string };
-      expect(body.token).toBeTypeOf("string");
-      if (!body.token) throw new Error("invite acceptance did not return a token");
+    const payload = await sessionPayload(await acceptWithLogin(token));
 
-      const payload = await stack.jwt.verify(body.token);
-      expect(payload.locale).toBe("de-DE");
-    } finally {
-      // Bob is shared across this describe block (other tests rely on his
-      // membership state persisting) — restore his locale so later tests
-      // don't silently inherit it.
-      await updateUserViaEventStore(stack.db, bobId, { locale: null });
-    }
+    expect(payload).toMatchObject({ [field]: value });
   });
 
   test("Bob accepts with login → JWT carries the app's auth claims for the invited tenant", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Editor");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { token?: string };
-    if (!body.token) throw new Error("invite acceptance did not return a token");
+    const payload = await sessionPayload(await acceptWithLogin(token));
 
-    const payload = await stack.jwt.verify(body.token);
     expect(payload.claims).toEqual({ "claims-probe:tenant": TENANT_A_ID });
-  });
-
-  test("Bob accepts with a timezone → JWT retains the timezone", async () => {
-    await updateUserViaEventStore(stack.db, bobId, { timezone: "Europe/Berlin" });
-    try {
-      const token = await inviteEmail(BOB_EMAIL, "Editor");
-
-      const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-        token,
-        email: BOB_EMAIL,
-        password: BOB_PASSWORD,
-      });
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { token?: string };
-      expect(body.token).toBeTypeOf("string");
-      if (!body.token) throw new Error("invite acceptance did not return a token");
-
-      const payload = await stack.jwt.verify(body.token);
-      expect(payload.timezone).toBe("Europe/Berlin");
-    } finally {
-      // Bob is shared across this describe block (other tests rely on his
-      // membership state persisting) — restore his timezone so later tests
-      // don't silently inherit it.
-      await updateUserViaEventStore(stack.db, bobId, { timezone: null });
-    }
   });
 
   test("Wrong password → 422 invalid_credentials, invite stays acceptable", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Editor");
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: "wrong-pw-1234",
-    });
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidCredentials);
 
-    // Token was released on failure (existing finally/unburn) — the same
-    // invite must still be acceptable with the correct password.
-    const retryRes = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-    expect(retryRes.status).toBe(200);
+    const res = await acceptWithLogin(token, "wrong-pw-1234");
+    await expectReason(res, 422, AuthErrors.invalidCredentials);
+
+    // Token was released on failure, so the same invite works with the correct password.
+    expect((await acceptWithLogin(token)).status).toBe(200);
   });
 
   test("common password → 400 (schema rejects breach-list password)", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Editor");
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: "password1",
-    });
-    expect(res.status).toBe(400);
-    // A 400 for a completely different reason (bad token format, email
-    // shape) would also pass a bare status assertion — pin the field-level
-    // reason so the test actually proves the breach-list rejection fired.
-    const body = (await res.json()) as {
-      error?: { details?: { fields?: ReadonlyArray<{ path?: string; code?: string }> } };
-    };
-    expect(body.error?.details?.fields).toContainEqual(
-      expect.objectContaining({ path: "password", code: "custom" }),
-    );
+
+    await expectBreachListRejection(await acceptWithLogin(token, "password1"));
   });
 });
 
 describe("an invitation into a tenant that was disabled afterwards", () => {
-  async function expectInvalidToken(res: Response): Promise<void> {
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
-  }
-
   async function setTenantA(handler: string): Promise<void> {
     await stack.http.writeOk(handler, { id: TENANT_A_ID }, TestUsers.systemAdmin);
   }
@@ -770,24 +607,13 @@ describe("an invitation into a tenant that was disabled afterwards", () => {
     const carolToken = await inviteEmail(CAROL_EMAIL, "Editor");
     await setTenantA(TenantHandlers.disable);
 
-    const withLogin = { token: bobToken, email: BOB_EMAIL, password: BOB_PASSWORD };
-    await expectInvalidToken(
-      await authedRaw("POST", "/api/auth/invite-accept", { token: bobToken }, bobSession()),
-    );
-    await expectInvalidToken(
-      await stack.http.raw("POST", "/api/auth/invite-accept-with-login", withLogin),
-    );
-    await expectInvalidToken(
-      await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-        token: carolToken,
-        password: CAROL_PASSWORD,
-      }),
-    );
+    await expectInvalidToken(await accept(bobToken));
+    await expectInvalidToken(await acceptWithLogin(bobToken));
+    await expectInvalidToken(await signupComplete(carolToken));
     expect(await selectMany(stack.db, userTable, { email: CAROL_EMAIL })).toHaveLength(0);
 
     await setTenantA(TenantHandlers.enable);
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", withLogin);
-    expect(res.status).toBe(200);
+    expect((await acceptWithLogin(bobToken)).status).toBe(200);
   });
 });
 
@@ -795,10 +621,7 @@ describe("invite-signup-complete (Branch 3: anon + new email)", () => {
   test("Carol (no account) accepts → user + membership entstehen, JWT", async () => {
     const token = await inviteEmail(CAROL_EMAIL, "Admin");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: CAROL_PASSWORD,
-    });
+    const res = await signupComplete(token);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       isSuccess: boolean;
@@ -810,13 +633,11 @@ describe("invite-signup-complete (Branch 3: anon + new email)", () => {
     expect(body.tenantId).toBe(TENANT_A_ID);
     expect(body.role).toBe("Admin");
 
-    // Carol entstanden in users
     const carolRows = await selectMany(stack.db, userTable, { email: CAROL_EMAIL });
     expect(carolRows).toHaveLength(1);
     expect(carolRows[0]?.["emailVerified"]).toBe(true);
     expect(carolRows[0]?.["id"]).toBe(body.user.id);
 
-    // Login funktioniert
     const loginRes = await stack.http.raw("POST", "/api/auth/login", {
       email: CAROL_EMAIL,
       password: CAROL_PASSWORD,
@@ -833,11 +654,8 @@ describe("invite-signup-complete (Branch 3: anon + new email)", () => {
       { token, password: CAROL_PASSWORD },
       { "x-locale": "de-DE" },
     );
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { token: string };
 
-    const payload = await stack.jwt.verify(body.token);
-    expect(payload.locale).toBe("de-DE");
+    expect((await sessionPayload(res)).locale).toBe("de-DE");
     const rows = await selectMany(stack.db, userTable, { email: "dora-locale@example.com" });
     expect(rows[0]?.["locale"]).toBe("de-DE");
   });
@@ -845,47 +663,22 @@ describe("invite-signup-complete (Branch 3: anon + new email)", () => {
   test("Carol registers → the first JWT carries the app's auth claims for the invited tenant", async () => {
     const token = await inviteEmail(CAROL_EMAIL, "Admin");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: CAROL_PASSWORD,
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { token?: string };
-    if (!body.token) throw new Error("invite signup did not return a token");
+    const payload = await sessionPayload(await signupComplete(token));
 
-    const payload = await stack.jwt.verify(body.token);
     expect(payload.claims).toEqual({ "claims-probe:tenant": TENANT_A_ID });
   });
 
   test("common password → 400 (schema rejects breach-list password)", async () => {
     const token = await inviteEmail(CAROL_EMAIL, "Editor");
-    const res = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: "password1",
-    });
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as {
-      error?: { details?: { fields?: ReadonlyArray<{ path?: string; code?: string }> } };
-    };
-    expect(body.error?.details?.fields).toContainEqual(
-      expect.objectContaining({ path: "password", code: "custom" }),
-    );
+
+    await expectBreachListRejection(await signupComplete(token, "password1"));
   });
 
   test("Existing email → invalid_invite_token (user should take branch 2)", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Admin");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: "new-pw-1234",
-    });
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
-
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, { userId: bobId });
-    expect(memberships).toHaveLength(1);
-    void GUEST;
+    await expectInvalidToken(await signupComplete(token, "new-pw-1234"));
+    expect(await membershipsOfBob()).toHaveLength(1);
   });
 });
 
@@ -893,25 +686,20 @@ describe("invite-info (anonymous, read-only lookup)", () => {
   test("open invite for an existing account → {email, hasAccount:true}, token stays acceptable afterwards", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Editor");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-info", { token });
+    const res = await inviteInfo(token);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { email?: string; hasAccount?: boolean };
     expect(body.email).toBe(BOB_EMAIL);
     expect(body.hasAccount).toBe(true);
 
-    // Token was never consumed — the same invite can still be accepted.
-    const acceptRes = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-    expect(acceptRes.status).toBe(200);
+    // Token was never consumed.
+    expect((await acceptWithLogin(token)).status).toBe(200);
   });
 
   test("open invite for a new email → hasAccount:false", async () => {
     const token = await inviteEmail(CAROL_EMAIL, "Admin");
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-info", { token });
+    const res = await inviteInfo(token);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { email?: string; hasAccount?: boolean };
     expect(body.email).toBe(CAROL_EMAIL);
@@ -919,23 +707,12 @@ describe("invite-info (anonymous, read-only lookup)", () => {
   });
 
   test("unknown token → 422 invalid_invite_token", async () => {
-    const res = await stack.http.raw("POST", "/api/auth/invite-info", {
-      token: "not-a-real-token",
-    });
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
+    await expectInvalidToken(await inviteInfo("not-a-real-token"));
   });
 
   test("error body has the same shape as the write routes' — invalid_invite_token sits at error.details.reason on both", async () => {
-    const infoRes = await stack.http.raw("POST", "/api/auth/invite-info", {
-      token: "not-a-real-token",
-    });
-    const writeRes = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token: "not-a-real-token",
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
+    const infoRes = await inviteInfo("not-a-real-token");
+    const writeRes = await acceptWithLogin("not-a-real-token");
     expect(infoRes.status).toBe(422);
     expect(writeRes.status).toBe(422);
     type ErrorBody = {
@@ -959,17 +736,9 @@ describe("invite-info (anonymous, read-only lookup)", () => {
 
   test("already-accepted invitation → 422 invalid_invite_token", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Editor");
-    const acceptRes = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-    expect(acceptRes.status).toBe(200);
+    expect((await acceptWithLogin(token)).status).toBe(200);
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-info", { token });
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
+    await expectInvalidToken(await inviteInfo(token));
   });
 
   test("token in the query string instead of the body → invalid_body", async () => {
@@ -987,20 +756,16 @@ describe("invite-info (anonymous, read-only lookup)", () => {
   test("rate limit: the 21st call in a window is rejected with 429", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Editor");
     for (let i = 0; i < 20; i++) {
-      const res = await stack.http.raw("POST", "/api/auth/invite-info", { token });
-      expect(res.status).toBe(200);
+      expect((await inviteInfo(token)).status).toBe(200);
     }
-    const limited = await stack.http.raw("POST", "/api/auth/invite-info", { token });
-    expect(limited.status).toBe(429);
+    expect((await inviteInfo(token)).status).toBe(429);
   });
 });
 
 describe("invite-accept defense-in-depth (assertAssignableMembershipRoles)", () => {
+  // invite-create already validates the role (see "privilege escalation"), so this
+  // depth layer only guards against a migration or direct write planting it.
   test("a forbidden role planted directly on the invitation row (bug/migration) is rejected, not silently granted", async () => {
-    // Simulates the ONE scenario this depth-layer exists for: a forbidden role
-    // reaching the invitation row through some path OTHER than invite-create
-    // (which already validates at request time — see "privilege escalation"
-    // below). A DB migration or direct write is the only realistic vector.
     const fakeInvitationId = crypto.randomUUID();
     await seedRowViaEventStore(stack.db, tenantInvitationsTable, {
       id: fakeInvitationId,
@@ -1018,14 +783,12 @@ describe("invite-accept defense-in-depth (assertAssignableMembershipRoles)", () 
       ttlSeconds: 3600,
     });
 
-    const res = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
+    const res = await accept(token);
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error?: { code?: string } };
     expect(body.error?.code).toBe("access_denied");
-
-    // No membership was granted.
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, { userId: bobId });
-    expect(memberships).toHaveLength(1); // only the seeded Tenant-B membership
+    // only the seeded Tenant-B membership
+    expect(await membershipsOfBob()).toHaveLength(1);
   });
 });
 
@@ -1033,62 +796,25 @@ describe("invite-accept-with-login/signup-complete defense-in-depth (637/1)", ()
   // The already-member path writes the invitation role too, so it needs the
   // create path's reserved-role guard, not just the session-mint strip.
   test("invite-accept-with-login: already-member path rejects a forbidden invitation role and leaves the membership untouched", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["User"],
-    });
-
-    // Create through the real command (valid role → real stream + version),
-    // then corrupt the row directly — the migration/DB-surgery scenario this
-    // depth-layer guards against, same framing as the Branch-1 test above.
+    await addBobToTenantA(["User"]);
+    // Real command first (valid role, real stream + version), then corrupt the row.
     const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await asRawClient(stack.db).unsafe(
-      `UPDATE "${tenantInvitationsTable.tableName}" SET "role" = 'SystemAdmin' WHERE "email" = $1`,
-      [BOB_EMAIL],
-    );
+    await plantSystemAdminRole(BOB_EMAIL);
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-accept-with-login", {
-      token,
-      email: BOB_EMAIL,
-      password: BOB_PASSWORD,
-    });
-    expect(res.status).toBe(403);
-    expect(await membershipRolesOf(bobId, TENANT_A_ID)).toEqual(["User"]);
+    expect((await acceptWithLogin(token)).status).toBe(403);
+    expect(await bobRolesInTenantA()).toEqual(["User"]);
   });
 
+  // A brand-new user is never "already a member", so seedTenantMembership's guard
+  // always runs; this catches a refactor that adds an alreadyMember-style skip.
   test("invite-signup-complete: a brand-new user always hits seedTenantMembership's guard — forbidden role rejected, not silently stripped", async () => {
-    // Unlike Branch 2, a brand-new user can never be "already a member" —
-    // seedTenantMembership (and its assertAssignableMembershipRoles guard)
-    // runs unconditionally. Pins that this branch is NOT exposed to the
-    // Branch-2 gap, so a future refactor that adds an alreadyMember-style
-    // skip here would be caught immediately.
     const daveEmail = "dave@example.com";
     const token = await inviteEmail(daveEmail, "Admin");
-    await asRawClient(stack.db).unsafe(
-      `UPDATE "${tenantInvitationsTable.tableName}" SET "role" = 'SystemAdmin' WHERE "email" = $1`,
-      [daveEmail],
-    );
+    await plantSystemAdminRole(daveEmail);
 
-    const res = await stack.http.raw("POST", "/api/auth/invite-signup-complete", {
-      token,
-      password: "dave-new-pw-1234",
-    });
-    expect(res.status).toBe(403);
-
-    // No user or membership was created — the whole write rolled back.
-    const daveRows = await selectMany(stack.db, userTable, { email: daveEmail });
-    expect(daveRows).toHaveLength(0);
-  });
-});
-
-describe("Single-Use-Burn (alle Branches)", () => {
-  test("second accept with same token → invalid", async () => {
-    const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await stack.http.writeOk(AuthHandlers.inviteAccept, { token }, bobSession());
-
-    const res = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-    expect(res.status).toBe(422);
+    expect((await signupComplete(token, "dave-new-pw-1234")).status).toBe(403);
+    // The whole write rolled back.
+    expect(await selectMany(stack.db, userTable, { email: daveEmail })).toHaveLength(0);
   });
 });
 
@@ -1110,51 +836,27 @@ describe("remove-member cancels the removed member's open invitations", () => {
   }
 
   test("removed member cannot rejoin via an invitation issued before removal", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
+    await addBobToTenantA(["Editor"]);
     const token = await inviteEmail(BOB_EMAIL, "Admin");
 
     await removeBobFromTenantA();
 
-    const res = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-    expect(res.status).toBe(422);
-    const body = (await res.json()) as { error?: { details?: { reason?: string } } };
-    expect(body.error?.details?.reason).toBe(AuthErrors.invalidInviteToken);
+    await expectInvalidToken(await accept(token));
     expect(await invitationStatusOf(BOB_EMAIL)).toBe(INVITATION_STATUS.cancelled);
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(memberships).toHaveLength(0);
+    expect(await membershipsOfBobInTenantA()).toHaveLength(0);
   });
 
   test("no membership at invite time: add, remove, accept does not re-grant", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Admin");
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
+    await addBobToTenantA(["Editor"]);
     await removeBobFromTenantA();
 
-    const res = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-    expect(res.status).toBe(422);
-    const memberships = await selectMany(stack.db, tenantMembershipsTable, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-    });
-    expect(memberships).toHaveLength(0);
+    expect((await accept(token)).status).toBe(422);
+    expect(await membershipsOfBobInTenantA()).toHaveLength(0);
   });
 
   test("invitations to other emails stay pending", async () => {
-    await seedTenantMembership(stack.db, {
-      userId: bobId,
-      tenantId: TENANT_A_ID,
-      roles: ["Editor"],
-    });
+    await addBobToTenantA(["Editor"]);
     await inviteEmail(CAROL_EMAIL, "Editor");
 
     await removeBobFromTenantA();
@@ -1166,19 +868,13 @@ describe("remove-member cancels the removed member's open invitations", () => {
 describe("cancel-invitation", () => {
   test("Admin cancels → status=cancelled + token gone, accept becomes invalid", async () => {
     const token = await inviteEmail(BOB_EMAIL, "Admin");
-
-    // Find invitationId
-    const rows = await selectMany(stack.db, tenantInvitationsTable, { email: BOB_EMAIL });
-    const invitationId = rows[0]?.["id"] as string;
+    const invitationId = (await invitationRows(BOB_EMAIL))[0]?.["id"] as string;
 
     await stack.http.writeOk("tenant:write:cancel-invitation", { invitationId }, aliceSession());
 
     const updated = await selectMany(stack.db, tenantInvitationsTable, { id: invitationId });
     expect(updated[0]?.["status"]).toBe("cancelled");
-
-    // Accepting the cancelled token must fail.
-    const res = await authedRaw("POST", "/api/auth/invite-accept", { token }, bobSession());
-    expect(res.status).toBe(422);
+    expect((await accept(token)).status).toBe(422);
   });
 });
 
@@ -1187,105 +883,86 @@ describe("invitations-query (pending list)", () => {
     await inviteEmail(BOB_EMAIL, "Admin");
     await inviteEmail(CAROL_EMAIL, "Editor");
 
-    const allRows = await selectMany(stack.db, tenantInvitationsTable);
-    const bobInv = allRows.find((r) => r["email"] === BOB_EMAIL);
-    if (!bobInv) throw new Error("bob invitation missing");
+    const [bobInvitation] = await invitationRows(BOB_EMAIL);
+    if (!bobInvitation) throw new Error("bob invitation missing");
     await stack.http.writeOk(
       "tenant:write:cancel-invitation",
-      { invitationId: bobInv["id"] },
+      { invitationId: bobInvitation["id"] },
       aliceSession(),
     );
 
-    const list = (await stack.http.queryOk(
+    const list = await stack.http.queryOk<Array<{ email: string; status: string }>>(
       "tenant:query:invitations",
       {},
       aliceSession(),
-    )) as Array<{ email: string; status: string }>;
+    );
     expect(list).toHaveLength(1);
     expect(list[0]?.email).toBe(CAROL_EMAIL);
     expect(list[0]?.status).toBe("pending");
   });
 });
 
-// Privilege-escalation regression: a Tenant-Admin must not be able to seed a
-// platform-global/reserved role (SystemAdmin, system, all, anonymous) into a
-// tenant membership via the invite flow — once it lands in membership.roles it
-// merges flat into the session and unlocks the SystemAdmin-gated cross-tenant
-// handler surface (hasAccess can't tell membership roles from global ones).
+// Privilege-escalation regression: a tenant invite must never carry a reserved or
+// global role. Membership roles merge flat into the session, so hasAccess could
+// not tell them from global ones and SystemAdmin-gated handlers would open up.
 describe("privilege escalation via invite role", () => {
-  // Reserved / global roles: must NEVER reach a tenant invitation. hasAccess
-  // is flat, so a tenant-member invite for SystemAdmin would escalate on
-  // login/switch without any cross-tenant check.
-  const FORBIDDEN_ROLES = ["SystemAdmin", "system", "all", "anonymous"];
-
-  test("invite-create rejects reserved/global roles — no invitation persisted, no mail", async () => {
-    for (const role of FORBIDDEN_ROLES) {
-      const err = await stack.http.writeErr(
-        AuthHandlers.inviteCreate,
-        { email: CAROL_EMAIL, role },
-        aliceSession(),
-      );
-      expect(err.details).toMatchObject({ reason: "reserved_membership_role", role });
-      const rows = await selectMany(stack.db, tenantInvitationsTable, { email: CAROL_EMAIL });
-      expect(rows).toHaveLength(0);
-      expect(emailTransport.sent).toHaveLength(0);
-    }
-  });
-
-  test("system-invite-create over HTTP is rejected with 403 for a tenant admin", async () => {
+  test.each<[string, string, string]>([
+    ["Admin", "SystemAdmin", "reserved_membership_role"],
+    ["Admin", "system", "reserved_membership_role"],
+    ["Admin", "all", "reserved_membership_role"],
+    ["Admin", "anonymous", "reserved_membership_role"],
+    ["TenantAdmin", "SystemAdmin", "reserved_membership_role"],
+    ["Admin", "TenantAdmin", "unassignable_membership_role"],
+    ["Admin", "CustomRole", "unassignable_membership_role"],
+  ])("%s inviting %s → %s, no invitation, no mail", async (inviterRole, role, reason) => {
     const err = await stack.http.writeErr(
-      AuthHandlers.systemInviteCreate,
-      { email: CAROL_EMAIL, role: "User" },
-      aliceSession(),
-    );
-    expect(err.httpStatus).toBe(403);
-    expect(await selectMany(stack.db, tenantInvitationsTable, { email: CAROL_EMAIL })).toEqual([]);
-    expect(emailTransport.sent).toHaveLength(0);
-  });
-
-  test("a SystemAdmin session cannot call system-invite-create either (403)", async () => {
-    const err = await stack.http.writeErr(
-      AuthHandlers.systemInviteCreate,
-      { email: CAROL_EMAIL, role: "User" },
-      { id: aliceId, tenantId: TENANT_A_ID, roles: ["SystemAdmin", "Admin"] },
-    );
-    expect(err.httpStatus).toBe(403);
-    expect(await selectMany(stack.db, tenantInvitationsTable, { email: CAROL_EMAIL })).toEqual([]);
-    expect(emailTransport.sent).toHaveLength(0);
-  });
-
-  test("legitimate tenant role still issues an invitation", async () => {
-    const result = (await stack.http.writeOk(
       AuthHandlers.inviteCreate,
-      { email: CAROL_EMAIL, role: "Admin" },
-      aliceSession(),
-    )) as { role: string };
-    expect(result.role).toBe("Admin");
+      { email: CAROL_EMAIL, role },
+      aliceSession([inviterRole]),
+    );
+
+    expect(err.details).toMatchObject({ reason, role });
+    expect(await invitationRows(CAROL_EMAIL)).toHaveLength(0);
+    expect(emailTransport.sent).toHaveLength(0);
   });
 
-  test("TenantAdmin can invite TenantAdmin, Admin, Editor, and User", async () => {
-    const tenantAdminSession: SessionUser = {
-      id: aliceId,
-      tenantId: TENANT_A_ID,
-      roles: ["TenantAdmin"],
-    };
-    for (const role of ["TenantAdmin", "Admin", "Editor", "User"]) {
-      const email = `target-${role.toLowerCase()}@example.com`;
-      const result = (await stack.http.writeOk(
-        AuthHandlers.inviteCreate,
-        { email, role },
-        tenantAdminSession,
-      )) as { role: string };
-      expect(result.role).toBe(role);
-    }
+  test.each<[string, string[]]>([
+    ["a tenant admin", ["Admin"]],
+    ["a SystemAdmin session", ["SystemAdmin", "Admin"]],
+  ])("system-invite-create over HTTP is rejected with 403 for %s", async (_who, roles) => {
+    const err = await stack.http.writeErr(
+      AuthHandlers.systemInviteCreate,
+      { email: CAROL_EMAIL, role: "User" },
+      aliceSession(roles),
+    );
+
+    expect(err.httpStatus).toBe(403);
+    expect(await invitationRows(CAROL_EMAIL)).toEqual([]);
+    expect(emailTransport.sent).toHaveLength(0);
+  });
+
+  test.each<[string, string]>([
+    ["Admin", "Admin"],
+    ["TenantAdmin", "TenantAdmin"],
+    ["TenantAdmin", "Admin"],
+    ["TenantAdmin", "Editor"],
+    ["TenantAdmin", "User"],
+  ])("%s can invite %s", async (inviterRole, role) => {
+    const result = await stack.http.writeOk<{ role: string }>(
+      AuthHandlers.inviteCreate,
+      { email: CAROL_EMAIL, role },
+      aliceSession([inviterRole]),
+    );
+
+    expect(result.role).toBe(role);
   });
 
   test("app roles declared via EXT_ASSIGNABLE_ROLE follow their assignableFrom", async () => {
-    const result = (await stack.http.writeOk(
+    const result = await stack.http.writeOk<{ role: string }>(
       AuthHandlers.inviteCreate,
       { email: "property-manager@example.com", role: "PropertyManager" },
-      aliceSession(), // roles: ["Admin"]
-    )) as { role: string };
+      aliceSession(),
+    );
     expect(result.role).toBe("PropertyManager");
 
     const err = await stack.http.writeErr(
@@ -1302,56 +979,6 @@ describe("privilege escalation via invite role", () => {
     );
     expect(undeclared.details).toMatchObject({ reason: "unassignable_membership_role" });
   });
-
-  test("Admin cannot invite TenantAdmin (elevation guard default)", async () => {
-    const err = await stack.http.writeErr(
-      AuthHandlers.inviteCreate,
-      { email: "elevate-target@example.com", role: "TenantAdmin" },
-      aliceSession(), // roles: ["Admin"]
-    );
-    expect(err.details).toMatchObject({
-      reason: "unassignable_membership_role",
-      role: "TenantAdmin",
-    });
-    const rows = await selectMany(stack.db, tenantInvitationsTable, {
-      email: "elevate-target@example.com",
-    });
-    expect(rows).toHaveLength(0);
-    expect(emailTransport.sent).toHaveLength(0);
-  });
-
-  test("TenantAdmin cannot invite SystemAdmin (rejected by reserved role guard)", async () => {
-    const tenantAdminSession: SessionUser = {
-      id: aliceId,
-      tenantId: TENANT_A_ID,
-      roles: ["TenantAdmin"],
-    };
-    const err = await stack.http.writeErr(
-      AuthHandlers.inviteCreate,
-      { email: "sysadmin-target@example.com", role: "SystemAdmin" },
-      tenantAdminSession,
-    );
-    expect(err.details).toMatchObject({
-      reason: "reserved_membership_role",
-      role: "SystemAdmin",
-    });
-    const rows = await selectMany(stack.db, tenantInvitationsTable, {
-      email: "sysadmin-target@example.com",
-    });
-    expect(rows).toHaveLength(0);
-  });
-
-  test("rejects unknown/unranked roles fail-closed", async () => {
-    const err = await stack.http.writeErr(
-      AuthHandlers.inviteCreate,
-      { email: "unknown-role@example.com", role: "CustomRole" },
-      aliceSession(),
-    );
-    expect(err.details).toMatchObject({
-      reason: "unassignable_membership_role",
-      role: "CustomRole",
-    });
-  });
 });
 
 // canAssignRole further restricts ranked roles after the default elevation
@@ -1361,19 +988,14 @@ describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
   let gateTenantId: TenantId;
   const gateTransport = createInMemoryTransport();
 
-  function gateAliceSession(roles: readonly string[] = ["TenantAdmin"]): SessionUser {
-    return { id: gateAliceId, tenantId: gateTenantId, roles: [...roles] };
+  function gateAliceSession(roles: string[] = ["TenantAdmin"]): SessionUser {
+    return { id: gateAliceId, tenantId: gateTenantId, roles };
   }
 
   const gateStack = setupTestStackForSuite(() => ({
     features: [
       ...identityFeatures(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: gateTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
+      ...mailFeatures(gateTransport),
       createAuthEmailPasswordFeature({
         invite: {
           tokenTtlMinutes: 60,
@@ -1384,25 +1006,14 @@ describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
         },
       }),
     ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver: createConfigResolver(),
-    }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      invite: {
-        acceptHandler: AuthHandlers.inviteAccept,
-        acceptWithLoginHandler: AuthHandlers.inviteAcceptWithLogin,
-        signupCompleteHandler: AuthHandlers.inviteSignupComplete,
-      },
-    },
+    extraContext: deliveryContext,
+    authConfig: AUTH_CONFIG,
   }));
 
   beforeAll(async () => {
     await seedAuthMailTemplates(gateStack);
 
-    gateTenantId = newTenantId("gate");
+    gateTenantId = newTenantId();
     await seedTenant(gateStack.db, {
       id: gateTenantId,
       key: `tenant-gate-${gateTenantId.slice(0, 8)}`,
@@ -1421,9 +1032,9 @@ describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
     });
   });
 
+  // TenantAdmin clears the handler's access gate and the default elevation guard
+  // for "Admin"; only the hook (requires SpecialAdmin) blocks it.
   test("canAssignRole → false blocks invite-create with a role-hierarchy error, no invitation persisted", async () => {
-    // TenantAdmin clears the handler's own access.admin gate and default elevation
-    // guard for "Admin", but canAssignRole blocks "Admin" because Alice lacks "SpecialAdmin".
     const err = await gateStack.http.writeErr(
       AuthHandlers.inviteCreate,
       { email: "blocked-target@example.com", role: "Admin" },
@@ -1438,12 +1049,11 @@ describe("invite-create role-hierarchy gate (opt-in canAssignRole)", () => {
   });
 
   test("canAssignRole → true allows invite-create through", async () => {
-    // Elevation alone would allow TenantAdmin → Admin; hook requires SpecialAdmin.
-    const result = (await gateStack.http.writeOk(
+    const result = await gateStack.http.writeOk<{ role: string }>(
       AuthHandlers.inviteCreate,
       { email: "allowed-target@example.com", role: "Admin" },
       gateAliceSession(["TenantAdmin", "SpecialAdmin"]),
-    )) as { role: string };
+    );
     expect(result.role).toBe("Admin");
   });
 });

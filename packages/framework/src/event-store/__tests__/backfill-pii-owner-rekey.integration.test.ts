@@ -53,24 +53,6 @@ let testDb: TestDb;
 let registry: Registry;
 let kms: InMemoryKmsAdapter;
 
-async function appendPlain(
-  aggregateId: string,
-  aggregateType: string,
-  type: string,
-  payload: Record<string, unknown>,
-  expectedVersion = 0,
-): Promise<void> {
-  await append(testDb.db, {
-    aggregateId,
-    aggregateType,
-    tenantId: TENANT,
-    expectedVersion,
-    type,
-    payload,
-    metadata: { userId: "system" },
-  });
-}
-
 beforeAll(async () => {
   testDb = await createTestDb();
   registry = createRegistry([notesFeature]);
@@ -95,13 +77,46 @@ afterEach(() => {
   resetBlindIndexKeyForTests();
 });
 
+// Appends the raw memo.created event; returns the new memo id.
+async function appendCreated(
+  data: Record<string, unknown>,
+  memoId: string = generateId(),
+): Promise<string> {
+  await append(testDb.db, {
+    aggregateId: memoId,
+    aggregateType: "memo",
+    tenantId: TENANT,
+    expectedVersion: 0,
+    type: "memo.created",
+    payload: { id: memoId, ...data },
+    metadata: { userId: "system" },
+  });
+  return memoId;
+}
+
+async function appendUpdated(
+  memoId: string,
+  expectedVersion: number,
+  changes: Record<string, unknown>,
+  previous: Record<string, unknown>,
+): Promise<void> {
+  await append(testDb.db, {
+    aggregateId: memoId,
+    aggregateType: "memo",
+    tenantId: TENANT,
+    expectedVersion,
+    type: "memo.updated",
+    payload: { changes, previous },
+    metadata: { userId: "system" },
+  });
+}
+
 // append() does not project, and the owner stages read the current owner from the projection,
 // so the row stands in for the projection state each scenario needs.
 async function seedMemoProjection(
   id: string,
-  tenantId: TenantId,
   ownerId: string | null,
-  body: string | null,
+  { tenantId = TENANT, body = "projection-row-body" as string | null } = {},
 ): Promise<void> {
   await seedRow(
     testDb.db,
@@ -116,27 +131,53 @@ function armKms(): void {
   configurePiiSubjectKms(kms);
 }
 
+const backfill = (options?: Parameters<typeof backfillEventPiiEncryption>[2]) =>
+  backfillEventPiiEncryption(testDb.db, registry, options);
+
+async function createdField(memoId: string, field: "body" | "answers"): Promise<unknown> {
+  const events = await loadAggregate(testDb.db, memoId, TENANT);
+  return (events[0]?.payload as Record<string, unknown> | undefined)?.[field];
+}
+
+const createdBody = async (memoId: string): Promise<string> =>
+  String(await createdField(memoId, "body"));
+
+const createdAnswers = (memoId: string): Promise<unknown> => createdField(memoId, "answers");
+
+const decryptBody = (value: string) =>
+  decryptPiiValueForSubject(kms, value, { requestId: "test" }, "body");
+
+async function decryptedAnswers(stored: unknown): Promise<unknown> {
+  const decrypted = await decryptPiiFieldValues({ answers: stored }, ["answers"], kms, {
+    requestId: "test",
+  });
+  return decrypted["answers"];
+}
+
+const encryptBody = (subject: Parameters<typeof encryptPiiValueForSubject>[1], value: string) =>
+  encryptPiiValueForSubject(kms, subject, value, { requestId: "test" }, "body");
+
+const eraseUser = (userId: string) => kms.eraseKey({ kind: "user", userId });
+
+const userPrefix = (userId: string) => `${PII_CIPHERTEXT_PREFIX}user:${userId}:`;
+const userJsonPrefix = (userId: string) => `${PII_CIPHERTEXT_PREFIX_JSON}user:${userId}:`;
+
 describe("backfillEventPiiEncryption: owner re-key", () => {
   const REKEY = { resolveOwnerFromProjection: true, rekeyTenantKeyedOwnerFields: true } as const;
   const OTHER_TENANT = "00000000-0000-4000-8000-0000000000aa" as TenantId;
-
-  async function createdBody(id: string): Promise<string> {
-    const events = await loadAggregate(testDb.db, id, TENANT);
-    return String((events[0]?.payload as Record<string, unknown> | undefined)?.["body"]);
-  }
+  const answers = { question: "Alice?", nested: { yes: true, n: [1, 2] } };
 
   // The state this stage exists for: created while ownerless (tenant key), owner known later.
   async function seedTenantKeyedMemo(
     projectionOwner: string | null,
     projectionTenant: TenantId = TENANT,
   ): Promise<string> {
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, body: "Alice" });
+    const memoId = await appendCreated({ body: "Alice" });
     armKms();
-    const first = await backfillEventPiiEncryption(testDb.db, registry);
+    const first = await backfill();
     expect(first.failures).toEqual([]);
     expect(await createdBody(memoId)).toContain(`tenant:${TENANT}`);
-    await seedMemoProjection(memoId, projectionTenant, projectionOwner, "projection-row-body");
+    await seedMemoProjection(memoId, projectionOwner, { tenantId: projectionTenant });
     return memoId;
   }
 
@@ -144,42 +185,36 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
     const user = generateId();
     const memoId = await seedTenantKeyedMemo(user);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(1);
     expect(result.updatedEvents).toBe(1);
     const body = await createdBody(memoId);
-    expect(body).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${user}:`);
-    expect(await decryptPiiValueForSubject(kms, body, { requestId: "test" }, "body")).toBe("Alice");
+    expect(body).toStartWith(userPrefix(user));
+    expect(await decryptBody(body)).toBe("Alice");
   });
 
   test("tenant-keyed jsonb value moves under the projection owner and still decrypts to the same object", async () => {
     const user = generateId();
-    const memoId = generateId();
-    const answers = { question: "Alice?", nested: { yes: true, n: [1, 2] } };
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, answers });
+    const memoId = await appendCreated({ answers });
     armKms();
-    expect((await backfillEventPiiEncryption(testDb.db, registry)).failures).toEqual([]);
-    await seedMemoProjection(memoId, TENANT, user, "projection-row-body");
+    expect((await backfill()).failures).toEqual([]);
+    await seedMemoProjection(memoId, user);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(1);
-    const events = await loadAggregate(testDb.db, memoId, TENANT);
-    const stored = (events[0]?.payload as Record<string, unknown> | undefined)?.["answers"];
-    expect(stored).toStartWith(`${PII_CIPHERTEXT_PREFIX_JSON}user:${user}:`);
-    const decrypted = await decryptPiiFieldValues({ answers: stored }, ["answers"], kms, {
-      requestId: "test",
-    });
-    expect(decrypted["answers"]).toEqual(answers);
+    const stored = await createdAnswers(memoId);
+    expect(stored).toStartWith(userJsonPrefix(user));
+    expect(await decryptedAnswers(stored)).toEqual(answers);
   });
 
   test("projection owner null: the value stays tenant-keyed", async () => {
     const memoId = await seedTenantKeyedMemo(null);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.rekeyedFields).toBe(0);
     expect(await createdBody(memoId)).toContain(`tenant:${TENANT}`);
@@ -188,7 +223,7 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
   test("a projection row of another tenant with the same id names no owner", async () => {
     const memoId = await seedTenantKeyedMemo(generateId(), OTHER_TENANT);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.rekeyedFields).toBe(0);
     expect(await createdBody(memoId)).toContain(`tenant:${TENANT}`);
@@ -196,19 +231,11 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
 
   test("ciphertext keyed under another tenant is untouched", async () => {
     armKms();
-    const user = generateId();
-    const memoId = generateId();
-    const foreign = await encryptPiiValueForSubject(
-      kms,
-      { kind: "tenant", tenantId: OTHER_TENANT },
-      "Alice",
-      { requestId: "test" },
-      "body",
-    );
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, body: foreign });
-    await seedMemoProjection(memoId, TENANT, user, "projection-row-body");
+    const foreign = await encryptBody({ kind: "tenant", tenantId: OTHER_TENANT }, "Alice");
+    const memoId = await appendCreated({ body: foreign });
+    await seedMemoProjection(memoId, generateId());
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.rekeyedFields).toBe(0);
     expect(await createdBody(memoId)).toBe(foreign);
@@ -218,9 +245,9 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
     const user = generateId();
     const memoId = await seedTenantKeyedMemo(user);
     await kms.createKey({ kind: "user", userId: user });
-    await kms.eraseKey({ kind: "user", userId: user });
+    await eraseUser(user);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(0);
@@ -229,14 +256,10 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
   });
 
   test("dryRun predicts the re-key and writes nothing", async () => {
-    const user = generateId();
-    const memoId = await seedTenantKeyedMemo(user);
+    const memoId = await seedTenantKeyedMemo(generateId());
     const before = await createdBody(memoId);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      ...REKEY,
-      dryRun: true,
-    });
+    const result = await backfill({ ...REKEY, dryRun: true });
 
     expect(result.rekeyedFields).toBe(1);
     expect(await createdBody(memoId)).toBe(before);
@@ -246,9 +269,7 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
     const memoId = await seedTenantKeyedMemo(generateId());
     const before = await createdBody(memoId);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      resolveOwnerFromProjection: true,
-    });
+    const result = await backfill({ resolveOwnerFromProjection: true });
 
     expect(result.rekeyedFields).toBe(0);
     expect(result.updatedEvents).toBe(0);
@@ -257,10 +278,10 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
 
   test("a second run changes nothing", async () => {
     const memoId = await seedTenantKeyedMemo(generateId());
-    await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    await backfill(REKEY);
     const afterFirst = await createdBody(memoId);
 
-    const second = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const second = await backfill(REKEY);
 
     expect(second.updatedEvents).toBe(0);
     expect(second.rekeyedFields).toBe(0);
@@ -270,157 +291,100 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
   test("owner changed X to Y before owner transitions re-keyed: the value moves under Y, Y's forget erases it", async () => {
     const userX = generateId();
     const userY = generateId();
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", {
-      id: memoId,
-      ownerId: userX,
-      body: "Alice",
-    });
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: userY }, previous: { id: memoId, ownerId: userX } },
-      1,
-    );
-    await seedMemoProjection(memoId, TENANT, userY, "projection-row-body");
+    const memoId = await appendCreated({ ownerId: userX, body: "Alice" });
+    await appendUpdated(memoId, 1, { ownerId: userY }, { id: memoId, ownerId: userX });
+    await seedMemoProjection(memoId, userY);
     armKms();
-    const first = await backfillEventPiiEncryption(testDb.db, registry, {
-      resolveOwnerFromProjection: true,
-    });
+    const first = await backfill({ resolveOwnerFromProjection: true });
     expect(first.failures).toEqual([]);
-    expect(await createdBody(memoId)).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${userX}:`);
+    expect(await createdBody(memoId)).toStartWith(userPrefix(userX));
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(1);
     const body = await createdBody(memoId);
-    expect(body).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${userY}:`);
-    expect(await decryptPiiValueForSubject(kms, body, { requestId: "test" }, "body")).toBe("Alice");
-    await kms.eraseKey({ kind: "user", userId: userY });
-    expect(await decryptPiiValueForSubject(kms, body, { requestId: "test" }, "body")).toBe(
-      PII_ERASED_SENTINEL,
-    );
+    expect(body).toStartWith(userPrefix(userY));
+    expect(await decryptBody(body)).toBe("Alice");
+    await eraseUser(userY);
+    expect(await decryptBody(body)).toBe(PII_ERASED_SENTINEL);
   });
 
   test("owner changed X to Y by the live path (newer event holds a Y copy): the older X value stays X-keyed, X's forget erases it", async () => {
     const userX = generateId();
     const userY = generateId();
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", {
-      id: memoId,
-      ownerId: userX,
-      body: "Alice",
-    });
+    const memoId = await appendCreated({ ownerId: userX, body: "Alice" });
     armKms();
-    await backfillEventPiiEncryption(testDb.db, registry);
-    const copyUnderY = await encryptPiiValueForSubject(
-      kms,
-      { kind: "user", userId: userY },
-      "Alice",
-      { requestId: "test" },
-      "body",
-    );
-    await appendPlain(
+    await backfill();
+    const copyUnderY = await encryptBody({ kind: "user", userId: userY }, "Alice");
+    await appendUpdated(
       memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: userY, body: copyUnderY }, previous: { id: memoId, ownerId: userX } },
       1,
+      { ownerId: userY, body: copyUnderY },
+      { id: memoId, ownerId: userX },
     );
-    await seedMemoProjection(memoId, TENANT, userY, "projection-row-body");
+    await seedMemoProjection(memoId, userY);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(0);
     const body = await createdBody(memoId);
-    expect(body).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${userX}:`);
-    await kms.eraseKey({ kind: "user", userId: userX });
-    expect(await decryptPiiValueForSubject(kms, body, { requestId: "test" }, "body")).toBe(
-      PII_ERASED_SENTINEL,
-    );
+    expect(body).toStartWith(userPrefix(userX));
+    await eraseUser(userX);
+    expect(await decryptBody(body)).toBe(PII_ERASED_SENTINEL);
   });
 
   test("owner changed X to Y and a newer event cleared the field to null: the older X value is not re-keyed onto Y", async () => {
     const userX = generateId();
     const userY = generateId();
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", {
-      id: memoId,
-      ownerId: userX,
-      body: "Alice",
-    });
+    const memoId = await appendCreated({ ownerId: userX, body: "Alice" });
     armKms();
-    await backfillEventPiiEncryption(testDb.db, registry);
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: userY, body: null }, previous: { id: memoId, ownerId: userX } },
-      1,
-    );
-    await seedMemoProjection(memoId, TENANT, userY, null);
+    await backfill();
+    await appendUpdated(memoId, 1, { ownerId: userY, body: null }, { id: memoId, ownerId: userX });
+    await seedMemoProjection(memoId, userY, { body: null });
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(0);
-    expect(await createdBody(memoId)).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${userX}:`);
+    expect(await createdBody(memoId)).toStartWith(userPrefix(userX));
   });
-
-  async function createdAnswers(id: string): Promise<unknown> {
-    const events = await loadAggregate(testDb.db, id, TENANT);
-    return (events[0]?.payload as Record<string, unknown> | undefined)?.["answers"];
-  }
-
-  async function decryptedAnswers(stored: unknown): Promise<unknown> {
-    const decrypted = await decryptPiiFieldValues({ answers: stored }, ["answers"], kms, {
-      requestId: "test",
-    });
-    return decrypted["answers"];
-  }
 
   test("user-keyed jsonb value moves under the new projection owner and still decrypts to the same object", async () => {
     const userA = generateId();
     const userB = generateId();
-    const memoId = generateId();
-    const answers = { question: "Alice?", nested: { yes: true, n: [1, 2] } };
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, ownerId: userA, answers });
+    const memoId = await appendCreated({ ownerId: userA, answers });
     armKms();
-    expect((await backfillEventPiiEncryption(testDb.db, registry)).failures).toEqual([]);
-    expect(await createdAnswers(memoId)).toStartWith(`${PII_CIPHERTEXT_PREFIX_JSON}user:${userA}:`);
-    await seedMemoProjection(memoId, TENANT, userB, "projection-row-body");
+    expect((await backfill()).failures).toEqual([]);
+    expect(await createdAnswers(memoId)).toStartWith(userJsonPrefix(userA));
+    await seedMemoProjection(memoId, userB);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(1);
     const stored = await createdAnswers(memoId);
-    expect(stored).toStartWith(`${PII_CIPHERTEXT_PREFIX_JSON}user:${userB}:`);
+    expect(stored).toStartWith(userJsonPrefix(userB));
     expect(await decryptedAnswers(stored)).toEqual(answers);
   });
 
   test("user-keyed jsonb value of superseded history stays under its old owner unchanged", async () => {
     const userA = generateId();
     const userB = generateId();
-    const memoId = generateId();
-    const answers = { question: "Alice?", nested: { yes: true } };
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, ownerId: userA, answers });
+    const memoId = await appendCreated({ ownerId: userA, answers });
     armKms();
-    await backfillEventPiiEncryption(testDb.db, registry);
+    await backfill();
     const before = await createdAnswers(memoId);
-    await appendPlain(
+    await appendUpdated(
       memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: userB, answers: null }, previous: { id: memoId, ownerId: userA } },
       1,
+      { ownerId: userB, answers: null },
+      { id: memoId, ownerId: userA },
     );
-    await seedMemoProjection(memoId, TENANT, userB, "projection-row-body");
+    await seedMemoProjection(memoId, userB);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(0);
@@ -431,18 +395,13 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
 
   test("user-keyed value whose key is already erased becomes the erased sentinel", async () => {
     const userX = generateId();
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", {
-      id: memoId,
-      ownerId: userX,
-      body: "Alice",
-    });
-    await seedMemoProjection(memoId, TENANT, generateId(), "projection-row-body");
+    const memoId = await appendCreated({ ownerId: userX, body: "Alice" });
+    await seedMemoProjection(memoId, generateId());
     armKms();
-    await backfillEventPiiEncryption(testDb.db, registry);
-    await kms.eraseKey({ kind: "user", userId: userX });
+    await backfill();
+    await eraseUser(userX);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(0);
@@ -452,26 +411,13 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
 
   test("ownerless, then owned, then ownerless again: stays tenant-keyed (the live path would keep the last owner)", async () => {
     const userX = generateId();
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, body: "Alice" });
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: userX }, previous: { id: memoId } },
-      1,
-    );
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: null }, previous: { id: memoId, ownerId: userX } },
-      2,
-    );
-    await seedMemoProjection(memoId, TENANT, null, "projection-row-body");
+    const memoId = await appendCreated({ body: "Alice" });
+    await appendUpdated(memoId, 1, { ownerId: userX }, { id: memoId });
+    await appendUpdated(memoId, 2, { ownerId: null }, { id: memoId, ownerId: userX });
+    await seedMemoProjection(memoId, null);
     armKms();
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(0);
@@ -480,33 +426,14 @@ describe("backfillEventPiiEncryption: owner re-key", () => {
 
   test("follow-ups that omit the owner key (ownerless, owned, ownerless): the created value stays tenant-keyed", async () => {
     const userX = generateId();
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, body: "Alice" });
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { body: "Bob" }, previous: { id: memoId, body: "Alice" } },
-      1,
-    );
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: userX }, previous: { id: memoId, body: "Bob" } },
-      2,
-    );
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { body: "Carol" }, previous: { id: memoId, body: "Bob", ownerId: userX } },
-      3,
-    );
-    await seedMemoProjection(memoId, TENANT, null, "projection-row-body");
+    const memoId = await appendCreated({ body: "Alice" });
+    await appendUpdated(memoId, 1, { body: "Bob" }, { id: memoId, body: "Alice" });
+    await appendUpdated(memoId, 2, { ownerId: userX }, { id: memoId, body: "Bob" });
+    await appendUpdated(memoId, 3, { body: "Carol" }, { id: memoId, body: "Bob", ownerId: userX });
+    await seedMemoProjection(memoId, null);
     armKms();
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(0);
@@ -522,35 +449,14 @@ describe("backfillEventPiiEncryption: owner of a slim update is the stream's own
   test("values written under owner A stay under A after the owner moved to B", async () => {
     const ownerA = generateId();
     const ownerB = generateId();
-    const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, ownerId: ownerA, body: null });
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { body: "first note" }, previous: { body: null } },
-      1,
-    );
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { body: "second note" }, previous: { body: "first note" } },
-      2,
-    );
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      { changes: { ownerId: ownerB }, previous: { ownerId: ownerA } },
-      3,
-    );
-    await seedMemoProjection(memoId, TENANT, ownerB, "projection-row-body");
+    const memoId = await appendCreated({ ownerId: ownerA, body: null });
+    await appendUpdated(memoId, 1, { body: "first note" }, { body: null });
+    await appendUpdated(memoId, 2, { body: "second note" }, { body: "first note" });
+    await appendUpdated(memoId, 3, { ownerId: ownerB }, { ownerId: ownerA });
+    await seedMemoProjection(memoId, ownerB);
     armKms();
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      resolveOwnerFromProjection: true,
-    });
+    const result = await backfill({ resolveOwnerFromProjection: true });
 
     expect(result.failures).toEqual([]);
     expect(result.ownerFromProjection).toBe(0);
@@ -563,17 +469,13 @@ describe("backfillEventPiiEncryption: owner of a slim update is the stream's own
     };
     const values = [bodyOf(2, "changes"), bodyOf(3, "changes"), bodyOf(3, "previous")];
     for (const value of values) {
-      expect(value).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${ownerA}:`);
+      expect(value).toStartWith(userPrefix(ownerA));
     }
-    await kms.eraseKey({ kind: "user", userId: ownerB });
-    expect(
-      await decryptPiiValueForSubject(kms, values[0] ?? "", { requestId: "test" }, "body"),
-    ).toBe("first note");
-    await kms.eraseKey({ kind: "user", userId: ownerA });
+    await eraseUser(ownerB);
+    expect(await decryptBody(values[0] ?? "")).toBe("first note");
+    await eraseUser(ownerA);
     for (const value of values) {
-      expect(await decryptPiiValueForSubject(kms, value, { requestId: "test" }, "body")).toBe(
-        PII_ERASED_SENTINEL,
-      );
+      expect(await decryptBody(value)).toBe(PII_ERASED_SENTINEL);
     }
   });
 });

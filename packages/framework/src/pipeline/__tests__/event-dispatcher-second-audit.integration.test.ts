@@ -87,6 +87,50 @@ async function seedOldWidgetEvent(createdAt: Temporal.Instant): Promise<void> {
   );
 }
 
+async function withRunningDispatcher(
+  dispatcherStack: Pick<typeof stack, "eventDispatcher">,
+  run: () => Promise<void>,
+): Promise<void> {
+  await dispatcherStack.eventDispatcher?.start();
+  try {
+    await run();
+  } finally {
+    await dispatcherStack.eventDispatcher?.stop();
+  }
+}
+
+async function withRecordingStack(
+  run: (
+    recStack: Awaited<ReturnType<typeof setupTestStack>>,
+    listenGauges: () => MetricEvent[],
+  ) => Promise<void>,
+): Promise<void> {
+  const metricEvents: MetricEvent[] = [];
+  const recordingProvider: ObservabilityProvider = {
+    name: "recording",
+    meter: new RecordingMeter((e) => metricEvents.push(e)),
+    tracer: new RecordingTracer({
+      sensitiveConfig: DEFAULT_SENSITIVE_CONFIG,
+      onSpanEnd: () => {},
+    }),
+    shutdown: async () => {},
+  };
+  const recStack = await setupTestStack({
+    features: [auditFeature],
+    systemHooks: [],
+    observability: recordingProvider,
+  });
+  try {
+    await run(recStack, () =>
+      metricEvents.filter(
+        (e) => e.type === "gauge.set" && e.name === "kumiko_event_dispatcher_listen_connected",
+      ),
+    );
+  } finally {
+    await recStack.cleanup();
+  }
+}
+
 // --- Fix #1 — Prune-vs-new-consumer race (pre-registration) ---
 
 describe("Second audit — consumer pre-registration on start()", () => {
@@ -96,8 +140,7 @@ describe("Second audit — consumer pre-registration on start()", () => {
     // separate service) could prune past a consumer that hadn't run yet.
     // Pre-registration closes that window: start() inserts, prune sees
     // every consumer at cursor=0, refuses to prune past them.
-    await stack.eventDispatcher?.start();
-    try {
+    await withRunningDispatcher(stack, async () => {
       const rows = await selectMany<ConsumerStateRow>(stack.db, eventConsumerStateTable);
       const names = new Set(rows.map((r) => r.name));
 
@@ -111,9 +154,7 @@ describe("Second audit — consumer pre-registration on start()", () => {
         expect(row.lastProcessedEventId).toBe(0n);
         expect(row.status).toBe("idle");
       }
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
+    });
   });
 
   test("pre-registered consumer blocks prune via ConsumerLagError", async () => {
@@ -123,14 +164,11 @@ describe("Second audit — consumer pre-registration on start()", () => {
     // invariant the fix guarantees.
     await seedOldWidgetEvent(Temporal.Now.instant().subtract({ hours: 240 }));
 
-    await stack.eventDispatcher?.start();
-    try {
+    await withRunningDispatcher(stack, async () => {
       await expect(
         pruneEvents(stack.db, { olderThanDays: 1, aggregateTypes: ["widget"] }),
       ).rejects.toBeInstanceOf(ConsumerLagError);
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
+    });
   });
 
   test("start() is idempotent — two starts don't duplicate state rows", async () => {
@@ -149,15 +187,12 @@ describe("Second audit — consumer pre-registration on start()", () => {
       { name: "audit:projection:default-scope" },
     );
 
-    await stack.eventDispatcher?.start();
-    try {
+    await withRunningDispatcher(stack, async () => {
       const [row] = await selectMany<ConsumerStateRow>(stack.db, eventConsumerStateTable, {
         name: "audit:projection:default-scope",
       });
       expect(row?.lastProcessedEventId).toBe(42n);
-    } finally {
-      await stack.eventDispatcher?.stop();
-    }
+    });
   });
 });
 
@@ -165,73 +200,25 @@ describe("Second audit — consumer pre-registration on start()", () => {
 
 describe("Second audit — LISTEN gauge", () => {
   test("kumiko_event_dispatcher_listen_connected is 1 after start() with pgClient", async () => {
-    const metricEvents: MetricEvent[] = [];
-    const meter = new RecordingMeter((e) => metricEvents.push(e));
-    const tracer = new RecordingTracer({
-      sensitiveConfig: DEFAULT_SENSITIVE_CONFIG,
-      onSpanEnd: () => {},
-    });
-    const recordingProvider: ObservabilityProvider = {
-      name: "recording",
-      meter,
-      tracer,
-      shutdown: async () => {},
-    };
-
-    const recStack = await setupTestStack({
-      features: [auditFeature],
-      systemHooks: [],
-      observability: recordingProvider,
-    });
-    try {
-      await recStack.eventDispatcher?.start();
-      try {
-        // Filter for gauge.set events on the LISTEN metric. Expect the
-        // sequence: 0 (start() resets) → 1 (onlisten callback fires).
-        const gauges = metricEvents.filter(
-          (e) => e.type === "gauge.set" && e.name === "kumiko_event_dispatcher_listen_connected",
-        );
+    await withRecordingStack(async (recStack, listenGauges) => {
+      await withRunningDispatcher(recStack, async () => {
+        // Expect the sequence: 0 (start() resets) → 1 (onlisten callback fires).
+        const gauges = listenGauges();
         expect(gauges.length).toBeGreaterThanOrEqual(2);
         expect(gauges[0]?.value).toBe(0);
-        expect(gauges[gauges.length - 1]?.value).toBe(1);
-      } finally {
-        await recStack.eventDispatcher?.stop();
-      }
+        expect(gauges.at(-1)?.value).toBe(1);
+      });
 
       // After stop(), the gauge must flip back to 0 so ops can tell the
       // subscription was deliberately torn down (vs. silently dropped).
-      const postStop = metricEvents
-        .filter(
-          (e) => e.type === "gauge.set" && e.name === "kumiko_event_dispatcher_listen_connected",
-        )
-        .pop();
-      expect(postStop?.value).toBe(0);
-    } finally {
-      await recStack.cleanup();
-    }
+      expect(listenGauges().at(-1)?.value).toBe(0);
+    });
   });
 
   test("a non-connection pre-check failure leaves the LISTEN gauge at 1", async () => {
-    const metricEvents: MetricEvent[] = [];
-    const meter = new RecordingMeter((e) => metricEvents.push(e));
-    const recordingProvider: ObservabilityProvider = {
-      name: "recording",
-      meter,
-      tracer: new RecordingTracer({
-        sensitiveConfig: DEFAULT_SENSITIVE_CONFIG,
-        onSpanEnd: () => {},
-      }),
-      shutdown: async () => {},
-    };
-    const recStack = await setupTestStack({
-      features: [auditFeature],
-      systemHooks: [],
-      observability: recordingProvider,
-    });
-    const raw = asRawClient(recStack.db);
-    try {
-      await recStack.eventDispatcher?.start();
-      try {
+    await withRecordingStack(async (recStack, listenGauges) => {
+      const raw = asRawClient(recStack.db);
+      await withRunningDispatcher(recStack, async () => {
         // undefined_table (42P01): the pre-check fails, the LISTEN connection is untouched.
         await raw.unsafe(
           `ALTER TABLE "kumiko_event_consumers" RENAME TO "kumiko_event_consumers_x"`,
@@ -243,16 +230,9 @@ describe("Second audit — LISTEN gauge", () => {
             `ALTER TABLE "kumiko_event_consumers_x" RENAME TO "kumiko_event_consumers"`,
           );
         }
-        const gauges = metricEvents.filter(
-          (e) => e.type === "gauge.set" && e.name === "kumiko_event_dispatcher_listen_connected",
-        );
-        expect(gauges[gauges.length - 1]?.value).toBe(1);
-      } finally {
-        await recStack.eventDispatcher?.stop();
-      }
-    } finally {
-      await recStack.cleanup();
-    }
+        expect(listenGauges().at(-1)?.value).toBe(1);
+      });
+    });
   });
 
   test("onlisten fires again on silent reconnect — gauge flips to 1 a second time", async () => {
@@ -261,34 +241,10 @@ describe("Second audit — LISTEN gauge", () => {
     // re-subscribes automatically and invokes onlisten again, and ops
     // needs to see the recovery window. Proved here by killing the
     // LISTEN backend and observing a second gauge.set(1).
-    const metricEvents: MetricEvent[] = [];
-    const meter = new RecordingMeter((e) => metricEvents.push(e));
-    const tracer = new RecordingTracer({
-      sensitiveConfig: DEFAULT_SENSITIVE_CONFIG,
-      onSpanEnd: () => {},
-    });
-    const recordingProvider: ObservabilityProvider = {
-      name: "recording",
-      meter,
-      tracer,
-      shutdown: async () => {},
-    };
-
-    const recStack = await setupTestStack({
-      features: [auditFeature],
-      systemHooks: [],
-      observability: recordingProvider,
-    });
-    try {
-      await recStack.eventDispatcher?.start();
-      try {
+    await withRecordingStack(async (recStack, listenGauges) => {
+      await withRunningDispatcher(recStack, async () => {
         const connectsWithValue1 = (): number =>
-          metricEvents.filter(
-            (e) =>
-              e.type === "gauge.set" &&
-              e.name === "kumiko_event_dispatcher_listen_connected" &&
-              e.value === 1,
-          ).length;
+          listenGauges().filter((e) => e.type === "gauge.set" && e.value === 1).length;
 
         // Wait for the initial onlisten (gauge.set 1) to land.
         await waitFor(() => connectsWithValue1() >= 1, { delays: Array(40).fill(50) });
@@ -314,12 +270,8 @@ describe("Second audit — LISTEN gauge", () => {
           delays: Array(50).fill(200),
         });
         expect(connectsWithValue1()).toBeGreaterThan(initialConnects);
-      } finally {
-        await recStack.eventDispatcher?.stop();
-      }
-    } finally {
-      await recStack.cleanup();
-    }
+      });
+    });
   });
 });
 

@@ -18,6 +18,19 @@ import { makeSessionApi, renderWithProviders } from "./test-utils.tsx";
 
 const resolver = createStaticLocaleResolver({ locale: "en" });
 
+type ScreenProps = Parameters<typeof InviteAcceptScreen>[0];
+type LoggedInHref = ScreenProps["loggedInHref"];
+
+function answer(response: () => Response) {
+  const fetchMock = mock(async () => response());
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+function answerJson(body: unknown) {
+  return answer(() => new Response(JSON.stringify(body), { status: 200 }));
+}
+
 function errorResponse(status: number, reason: string): Response {
   return new Response(
     JSON.stringify({ isSuccess: false, error: { code: "unprocessable", details: { reason } } }),
@@ -25,33 +38,61 @@ function errorResponse(status: number, reason: string): Response {
   );
 }
 
-function submitAnonExisting(password: string): void {
-  fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "a@example.com" } });
+function submitPassword(password: string): void {
   fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: password } });
   fireEvent.click(screen.getByRole("button", { name: "Accept + sign in" }));
 }
 
-function renderWithoutSessionProvider(token: string) {
+function submitAnonExisting(password: string): void {
+  fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "a@example.com" } });
+  submitPassword(password);
+}
+
+function switchToSignup(): void {
+  fireEvent.click(screen.getByRole("button", { name: "I don't have an account yet" }));
+}
+
+function renderWithoutSessionProvider(token: string, props: Omit<ScreenProps, "token"> = {}) {
   return render(
     <PrimitivesProvider value={defaultPrimitives}>
       <LocaleProvider resolver={resolver} fallbackBundles={[defaultTranslations]}>
-        <InviteAcceptScreen token={token} />
+        <InviteAcceptScreen token={token} {...props} />
       </LocaleProvider>
     </PrimitivesProvider>,
   );
 }
 
+function renderAuthenticated(token = "tok-123", loggedInHref?: LoggedInHref) {
+  renderWithProviders(<InviteAcceptScreen token={token} loggedInHref={loggedInHref} />, {
+    session: makeSessionApi({ status: "authenticated" }),
+  });
+}
+
+async function expectAlert(text: string): Promise<void> {
+  await waitFor(() => {
+    expect(screen.getByRole("alert").textContent).toContain(text);
+  });
+}
+
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
-  globalThis.fetch = mock(
-    async () => new Response(JSON.stringify({ tenantId: "tenant-new" }), { status: 200 }),
-  ) as unknown as typeof fetch;
+  answerJson({ tenantId: "tenant-new" });
 });
 
 // Capture once — afterEach must restore the real Location, not `{...location}`
 // (plain objects break `new URL(window.location.href)` in useUrlToken → ResetPasswordScreen).
 const originalLocation = window.location;
+
+function stubLocationAssign() {
+  const assign = mock<(url: string) => void>();
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    writable: true,
+    value: { href: originalLocation.href, search: originalLocation.search, assign },
+  });
+  return assign;
+}
 
 afterEach(() => {
   Object.defineProperty(window, "location", {
@@ -80,126 +121,67 @@ describe("InviteAcceptScreen — no <SessionProvider> ancestor (632/1)", () => {
 
 describe("InviteAcceptScreen — logged-in branch", () => {
   test("authenticated session shows 1-click accept form", () => {
-    renderWithProviders(<InviteAcceptScreen token="tok-123" />, {
-      session: makeSessionApi({ status: "authenticated" }),
-    });
+    renderAuthenticated();
     screen.getByText(/user@example.com/);
     screen.getByRole("button", { name: "Accept" });
     expect(screen.queryByLabelText(/^Email/)).toBeNull();
   });
 
-  test("accept logged-in success redirects via loggedInHref function", async () => {
-    const assign = mock<(url: string) => void>();
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      writable: true,
-      value: { href: originalLocation.href, search: originalLocation.search, assign },
-    });
-    renderWithProviders(
-      <InviteAcceptScreen token="tok-123" loggedInHref={({ tenantId }) => `/${tenantId}/home`} />,
-      { session: makeSessionApi({ status: "authenticated" }) },
-    );
+  test.each<[string, Record<string, unknown>, LoggedInHref, string]>([
+    [
+      "accept success redirects via loggedInHref function",
+      { tenantId: "tenant-new" },
+      ({ tenantId }) => `/${tenantId}/home`,
+      "/tenant-new/home",
+    ],
+    [
+      "loggedInHref function receives the role from the invite-accept response",
+      { tenantId: "tenant-new", role: "Dealer", alreadyMember: false },
+      ({ tenantId, roles }) =>
+        roles.includes("SystemAdmin") ? "/a/waitlist-list" : `/${tenantId}/vehicle-start`,
+      "/tenant-new/vehicle-start",
+    ],
+    [
+      "server landingPath takes precedence over loggedInHref",
+      {
+        tenantId: "tenant-new",
+        role: "Dealer",
+        alreadyMember: false,
+        landingPath: "/a/vehicle-create",
+      },
+      ({ tenantId }) => `/${tenantId}/home`,
+      "/a/vehicle-create",
+    ],
+    [
+      "String form remains valid unchanged",
+      { tenantId: "tenant-new" },
+      "/fixed-landing",
+      "/fixed-landing",
+    ],
+  ])("%s", async (_case, response, loggedInHref, target) => {
+    answerJson(response);
+    const assign = stubLocationAssign();
+    renderAuthenticated("tok-123", loggedInHref);
+
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
     await waitFor(() => {
-      expect(assign).toHaveBeenCalledWith("/tenant-new/home");
-    });
-  });
-
-  test("loggedInHref function receives the role from the invite-accept response", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({ tenantId: "tenant-new", role: "Dealer", alreadyMember: false }),
-          { status: 200 },
-        ),
-    ) as unknown as typeof fetch;
-    const assign = mock<(url: string) => void>();
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      writable: true,
-      value: { href: originalLocation.href, search: originalLocation.search, assign },
-    });
-
-    renderWithProviders(
-      <InviteAcceptScreen
-        token="tok-123"
-        loggedInHref={({ tenantId, roles }) =>
-          roles.includes("SystemAdmin") ? "/a/waitlist-list" : `/${tenantId}/vehicle-start`
-        }
-      />,
-      { session: makeSessionApi({ status: "authenticated" }) },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-    await waitFor(() => {
-      expect(assign).toHaveBeenCalledWith("/tenant-new/vehicle-start");
-    });
-  });
-
-  test("server landingPath takes precedence over loggedInHref", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            tenantId: "tenant-new",
-            role: "Dealer",
-            alreadyMember: false,
-            landingPath: "/a/vehicle-create",
-          }),
-          { status: 200 },
-        ),
-    ) as unknown as typeof fetch;
-    const assign = mock<(url: string) => void>();
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      writable: true,
-      value: { href: originalLocation.href, search: originalLocation.search, assign },
-    });
-
-    renderWithProviders(
-      <InviteAcceptScreen token="tok-123" loggedInHref={({ tenantId }) => `/${tenantId}/home`} />,
-      { session: makeSessionApi({ status: "authenticated" }) },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-    await waitFor(() => {
-      expect(assign).toHaveBeenCalledWith("/a/vehicle-create");
-    });
-  });
-
-  test("String form remains valid unchanged", async () => {
-    const assign = mock<(url: string) => void>();
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      writable: true,
-      value: { href: originalLocation.href, search: originalLocation.search, assign },
-    });
-
-    renderWithProviders(<InviteAcceptScreen token="tok-123" loggedInHref="/fixed-landing" />, {
-      session: makeSessionApi({ status: "authenticated" }),
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-    await waitFor(() => {
-      expect(assign).toHaveBeenCalledWith("/fixed-landing");
+      expect(assign).toHaveBeenCalledWith(target);
     });
   });
 
   test("accept logged-in failure with invalid_invite_token shows the translated banner", async () => {
-    globalThis.fetch = mock(async () =>
-      errorResponse(422, "invalid_invite_token"),
-    ) as unknown as typeof fetch;
-    renderWithProviders(<InviteAcceptScreen token="bad" />, {
-      session: makeSessionApi({ status: "authenticated" }),
-    });
+    answer(() => errorResponse(422, "invalid_invite_token"));
+    renderAuthenticated("bad");
+
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("invitation link is invalid");
-    });
+
+    await expectAlert("invitation link is invalid");
     expect(document.body.textContent).not.toContain("auth.errors.");
   });
 
   test("use other account switches to anon-existing form", () => {
-    renderWithProviders(<InviteAcceptScreen token="tok-123" />, {
-      session: makeSessionApi({ status: "authenticated" }),
-    });
+    renderAuthenticated();
     fireEvent.click(screen.getByRole("button", { name: "Sign in with a different account" }));
     screen.getByLabelText(/^Email/);
   });
@@ -207,14 +189,11 @@ describe("InviteAcceptScreen — logged-in branch", () => {
 
 describe("InviteAcceptScreen — anonymous branches", () => {
   test("anon-existing submit posts invite-accept-with-login", async () => {
-    const fetchMock = mock(
-      async () => new Response(JSON.stringify({ tenantId: "t1" }), { status: 200 }),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = answerJson({ tenantId: "t1" });
     renderWithoutSessionProvider("tok-123");
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "a@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "secret123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept + sign in" }));
+
+    submitAnonExisting("secret123");
+
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/auth/invite-accept-with-login",
@@ -227,15 +206,13 @@ describe("InviteAcceptScreen — anonymous branches", () => {
   });
 
   test("toggle to anon-new hides email and posts invite-signup-complete", async () => {
-    const fetchMock = mock(
-      async () => new Response(JSON.stringify({ tenantId: "t1" }), { status: 200 }),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = answerJson({ tenantId: "t1" });
     renderWithoutSessionProvider("tok-123");
-    fireEvent.click(screen.getByRole("button", { name: "I don't have an account yet" }));
+    switchToSignup();
     expect(screen.queryByLabelText(/^Email/)).toBeNull();
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "newpass123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept + sign in" }));
+
+    submitPassword("newpass123");
+
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/auth/invite-signup-complete",
@@ -247,142 +224,93 @@ describe("InviteAcceptScreen — anonymous branches", () => {
   });
 
   test("Session roles from user.roles take precedence over the invitation role", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            token: "jwt",
-            user: { id: "u1", tenantId: "t1", roles: ["Dealer"] },
-            tenantId: "t1",
-            role: "SystemAdmin",
-          }),
-          { status: 200 },
-        ),
-    ) as unknown as typeof fetch;
-    const assign = mock<(url: string) => void>();
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      writable: true,
-      value: { href: originalLocation.href, search: originalLocation.search, assign },
+    answerJson({
+      token: "jwt",
+      user: { id: "u1", tenantId: "t1", roles: ["Dealer"] },
+      tenantId: "t1",
+      role: "SystemAdmin",
+    });
+    const assign = stubLocationAssign();
+    renderWithoutSessionProvider("tok-123", {
+      loggedInHref: ({ tenantId, roles }) => `/${tenantId}/${roles.join("+")}`,
     });
 
-    render(
-      <PrimitivesProvider value={defaultPrimitives}>
-        <LocaleProvider resolver={resolver} fallbackBundles={[defaultTranslations]}>
-          <InviteAcceptScreen
-            token="tok-123"
-            loggedInHref={({ tenantId, roles }) => `/${tenantId}/${roles.join("+")}`}
-          />
-        </LocaleProvider>
-      </PrimitivesProvider>,
-    );
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "a@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "secret123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept + sign in" }));
+    submitAnonExisting("secret123");
+
     await waitFor(() => {
       expect(assign).toHaveBeenCalledWith("/t1/Dealer");
     });
   });
 
   test("MFA challenge (200 without session) redirects to the login screen, not a tenant URL", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(JSON.stringify({ mfaRequired: true, challengeToken: "ch" }), { status: 200 }),
-    ) as unknown as typeof fetch;
-    const assign = mock<(url: string) => void>();
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      writable: true,
-      value: { href: originalLocation.href, search: originalLocation.search, assign },
-    });
+    answerJson({ mfaRequired: true, challengeToken: "ch" });
+    const assign = stubLocationAssign();
     const loggedInHref = mock(() => "/tenant-url");
+    renderWithoutSessionProvider("tok-123", { loggedInHref, loginHref: "/login" });
 
-    render(
-      <PrimitivesProvider value={defaultPrimitives}>
-        <LocaleProvider resolver={resolver} fallbackBundles={[defaultTranslations]}>
-          <InviteAcceptScreen token="tok-123" loggedInHref={loggedInHref} loginHref="/login" />
-        </LocaleProvider>
-      </PrimitivesProvider>,
-    );
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "a@example.com" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "secret123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept + sign in" }));
+    submitAnonExisting("secret123");
+
     await waitFor(() => {
       expect(assign).toHaveBeenCalledWith("/login");
     });
     expect(loggedInHref).not.toHaveBeenCalled();
   });
 
-  test("anon invalid_credentials shows the invalidCredentials text, not the invite-token error", async () => {
-    globalThis.fetch = mock(async () =>
-      errorResponse(422, "invalid_credentials"),
-    ) as unknown as typeof fetch;
+  test.each<[string, () => Response, string, string]>([
+    [
+      "invalid_credentials → that text, not the invite-token error",
+      () => errorResponse(422, "invalid_credentials"),
+      "wrongpass1",
+      "Invalid email or password.",
+    ],
+    [
+      "429 → rate-limit text",
+      () => new Response(null, { status: 429 }),
+      "secret123",
+      "Too many login attempts",
+    ],
+    [
+      "unreadable error body → generic error, never invalidInviteToken",
+      () => new Response("oops", { status: 500 }),
+      "secret123",
+      "Something went wrong",
+    ],
+    [
+      "invite_email_mismatch is translated",
+      () => errorResponse(422, "invite_email_mismatch"),
+      "secret123",
+      "different email address",
+    ],
+  ])("%s", async (_case, response, password, text) => {
+    answer(response);
     renderWithoutSessionProvider("tok-123");
-    submitAnonExisting("wrongpass1");
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("Invalid email or password.");
-    });
+
+    submitAnonExisting(password);
+
+    await expectAlert(text);
     expect(document.body.textContent).not.toContain("auth.errors.");
-  });
-
-  test("429 shows the rate-limit text", async () => {
-    globalThis.fetch = mock(
-      async () => new Response(null, { status: 429 }),
-    ) as unknown as typeof fetch;
-    renderWithoutSessionProvider("tok-123");
-    submitAnonExisting("secret123");
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("Too many login attempts");
-    });
-  });
-
-  test("unreadable error body falls back to the generic error, never invalidInviteToken", async () => {
-    globalThis.fetch = mock(
-      async () => new Response("oops", { status: 500 }),
-    ) as unknown as typeof fetch;
-    renderWithoutSessionProvider("tok-123");
-    submitAnonExisting("secret123");
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("Something went wrong");
-    });
-  });
-
-  test("invite_email_mismatch and validation_error are translated", async () => {
-    globalThis.fetch = mock(async () =>
-      errorResponse(422, "invite_email_mismatch"),
-    ) as unknown as typeof fetch;
-    renderWithoutSessionProvider("tok-123");
-    submitAnonExisting("secret123");
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("different email address");
-    });
   });
 });
 
 describe("InviteAcceptScreen — validation_error mapping", () => {
   test("login path: validation_error is generic invalid input, not a password rejection", async () => {
-    globalThis.fetch = mock(async () =>
-      errorResponse(422, "validation_error"),
-    ) as unknown as typeof fetch;
+    answer(() => errorResponse(422, "validation_error"));
     renderWithoutSessionProvider("tok-123");
+
     submitAnonExisting("secret123");
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("Invalid input.");
-    });
+
+    await expectAlert("Invalid input.");
     expect(document.body.textContent).not.toContain("password was rejected");
   });
 
   test("signup path: validation_error means the new password was rejected", async () => {
-    globalThis.fetch = mock(async () =>
-      errorResponse(422, "validation_error"),
-    ) as unknown as typeof fetch;
+    answer(() => errorResponse(422, "validation_error"));
     renderWithoutSessionProvider("tok-123");
-    fireEvent.click(screen.getByRole("button", { name: "I don't have an account yet" }));
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "weak" } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept + sign in" }));
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("password was rejected");
-    });
+    switchToSignup();
+
+    submitPassword("weak");
+
+    await expectAlert("password was rejected");
   });
 });
 
@@ -404,56 +332,45 @@ describe("InviteAcceptScreen — invite-info lookup", () => {
       },
     }) as const;
 
-  test("hasAccount=false selects signup mode and shows the invited email locked", async () => {
+  function renderLookup(result: ReturnType<typeof infoOk> | ReturnType<typeof infoError>) {
     renderWithProviders(<InviteAcceptScreen token="tok-123" />, {
       session: makeSessionApi({ status: "unauthenticated", user: null }),
-      dispatcher: inviteInfoDispatcher(infoOk("new@example.com", false)),
+      dispatcher: inviteInfoDispatcher(result),
     });
+  }
+  const emailValue = () => (screen.getByLabelText(/^Email/) as HTMLInputElement).value;
+  const buttonType = (name: string) => screen.getByRole("button", { name }).getAttribute("type");
+
+  test("hasAccount=false selects signup mode and shows the invited email locked", async () => {
+    renderLookup(infoOk("new@example.com", false));
     await waitFor(() => {
       expect(screen.getByLabelText(/^Email/).hasAttribute("disabled")).toBe(true);
     });
-    expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe("new@example.com");
-    expect(
-      screen.getByRole("button", { name: "I already have an account" }).getAttribute("type"),
-    ).toBe("button");
+    expect(emailValue()).toBe("new@example.com");
+    expect(buttonType("I already have an account")).toBe("button");
     expect(screen.getByLabelText(/^Password/).getAttribute("autocomplete")).toBe("new-password");
   });
 
   test("hasAccount=true keeps login mode with the invited email prefilled", async () => {
-    renderWithProviders(<InviteAcceptScreen token="tok-123" />, {
-      session: makeSessionApi({ status: "unauthenticated", user: null }),
-      dispatcher: inviteInfoDispatcher(infoOk("old@example.com", true)),
-    });
+    renderLookup(infoOk("old@example.com", true));
     await waitFor(() => {
-      expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe("old@example.com");
+      expect(emailValue()).toBe("old@example.com");
     });
-    expect(
-      screen.getByRole("button", { name: "I don't have an account yet" }).getAttribute("type"),
-    ).toBe("button");
+    expect(buttonType("I don't have an account yet")).toBe("button");
   });
 
   test("invalid_invite_token shows an error card instead of the form", async () => {
-    renderWithProviders(<InviteAcceptScreen token="tok-123" />, {
-      session: makeSessionApi({ status: "unauthenticated", user: null }),
-      dispatcher: inviteInfoDispatcher(infoError(422, "invalid_invite_token")),
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("invitation link is invalid");
-    });
+    renderLookup(infoError(422, "invalid_invite_token"));
+    await expectAlert("invitation link is invalid");
     expect(screen.queryByLabelText(/^Password/)).toBeNull();
     expect(document.body.textContent).not.toContain("auth.errors.");
   });
 
   test("other lookup failures keep the default form", async () => {
-    renderWithProviders(<InviteAcceptScreen token="tok-123" />, {
-      session: makeSessionApi({ status: "unauthenticated", user: null }),
-      dispatcher: inviteInfoDispatcher(infoError(429, "rate_limited")),
-    });
+    renderLookup(infoError(429, "rate_limited"));
     await waitFor(() => {
       expect(screen.getByLabelText(/^Password/).getAttribute("type")).toBe("password");
     });
-    expect(
-      screen.getByRole("button", { name: "I don't have an account yet" }).getAttribute("type"),
-    ).toBe("button");
+    expect(buttonType("I don't have an account yet")).toBe("button");
   });
 });

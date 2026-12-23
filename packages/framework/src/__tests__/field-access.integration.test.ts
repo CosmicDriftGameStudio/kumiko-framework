@@ -38,6 +38,9 @@ const employeeEntity = createEntity({
 });
 
 const employeeTable = buildEntityTable(employeeEntity);
+const employees = createEventStoreExecutor(employeeTable, employeeEntity, {
+  entityName: "employee",
+});
 
 // --- Test infra ---
 
@@ -58,6 +61,7 @@ beforeAll(async () => {
 
   await unsafeCreateEntityTable(testDb.db, employeeEntity);
 
+  const access = { roles: ["Admin", "Accounting", "Employee"] };
   const feature = defineFeature("employees", (r) => {
     r.entity(employeeEntity);
 
@@ -69,16 +73,9 @@ beforeAll(async () => {
         salary: z.number().optional(),
         notes: z.string().optional(),
       }),
-      handler: async (event, ctx) => {
-        const db = ctx.db;
-        const crud = createEventStoreExecutor(employeeTable, employeeEntity, {
-          entityName: "employee",
-        });
-        return crud.create(event.payload, event.user, db);
-      },
-      access: { roles: ["Admin", "Accounting", "Employee"] },
+      handler: async (event, ctx) => employees.create(event.payload, event.user, ctx.db),
+      access,
     });
-
     r.writeHandler({
       name: "employee:update",
       schema: z.object({
@@ -86,27 +83,14 @@ beforeAll(async () => {
         version: z.number().optional(),
         changes: z.record(z.string(), z.unknown()),
       }),
-      handler: async (event, ctx) => {
-        const db = ctx.db;
-        const crud = createEventStoreExecutor(employeeTable, employeeEntity, {
-          entityName: "employee",
-        });
-        return crud.update(event.payload, event.user, db);
-      },
-      access: { roles: ["Admin", "Accounting", "Employee"] },
+      handler: async (event, ctx) => employees.update(event.payload, event.user, ctx.db),
+      access,
     });
-
     r.queryHandler({
       name: "employee:detail",
       schema: z.object({ id: z.uuid() }),
-      handler: async (query, ctx) => {
-        const db = ctx.db;
-        const crud = createEventStoreExecutor(employeeTable, employeeEntity, {
-          entityName: "employee",
-        });
-        return crud.detail(query.payload, query.user, db);
-      },
-      access: { roles: ["Admin", "Accounting", "Employee"] },
+      handler: async (query, ctx) => employees.detail(query.payload, query.user, ctx.db),
+      access,
     });
   });
 
@@ -135,20 +119,24 @@ async function req(method: string, path: string, user: SessionUser, body?: unkno
   return app.request(path, init);
 }
 
-// Seed a record as Admin (has all field access)
-async function seedEmployee(): Promise<number> {
-  const res = await (
-    await req("POST", "/api/write", adminUser, {
-      type: "employees:write:employee:create",
-      payload: { email: "test@test.de", firstName: "Test", salary: 75000, notes: "Internal note" },
-    })
-  ).json();
-  return res.data.id;
+async function write(user: SessionUser, verb: "create" | "update", payload: object) {
+  const type = `employees:write:employee:${verb}`;
+  return (await req("POST", "/api/write", user, { type, payload })).json();
 }
 
-// =============================================================================
-// READ: field filtering based on role
-// =============================================================================
+const update = (user: SessionUser, id: number, changes: object) =>
+  write(user, "update", { id, changes, version: 1 });
+
+// Seed a record as Admin (has all field access)
+async function seedEmployee(): Promise<number> {
+  const res = await write(adminUser, "create", {
+    email: "test@test.de",
+    firstName: "Test",
+    salary: 75000,
+    notes: "Internal note",
+  });
+  return res.data.id;
+}
 
 describe("field-level read access", () => {
   let employeeId: number;
@@ -157,37 +145,13 @@ describe("field-level read access", () => {
     employeeId = await seedEmployee();
   });
 
-  test("Admin sees all fields", async () => {
+  test.each<[string, SessionUser, number | undefined, string | undefined]>([
+    ["Admin sees all fields", adminUser, 75000, "Internal note"],
+    ["Accounting sees salary but not notes", accountingUser, 75000, undefined],
+    ["Employee sees neither salary nor notes", employeeUser, undefined, undefined],
+  ])("%s", async (_name, user, salary, notes) => {
     const res = await (
-      await req("POST", "/api/query", adminUser, {
-        type: "employees:query:employee:detail",
-        payload: { id: employeeId },
-      })
-    ).json();
-
-    expect(res.data["email"]).toBe("test@test.de");
-    expect(res.data["salary"]).toBe(75000);
-    expect(res.data["notes"]).toBe("Internal note");
-    expect(res.data["firstName"]).toBe("Test");
-  });
-
-  test("Accounting sees salary but not notes", async () => {
-    const res = await (
-      await req("POST", "/api/query", accountingUser, {
-        type: "employees:query:employee:detail",
-        payload: { id: employeeId },
-      })
-    ).json();
-
-    expect(res.data["email"]).toBe("test@test.de");
-    expect(res.data["salary"]).toBe(75000);
-    expect(res.data["notes"]).toBeUndefined();
-    expect(res.data["firstName"]).toBe("Test");
-  });
-
-  test("Employee sees neither salary nor notes", async () => {
-    const res = await (
-      await req("POST", "/api/query", employeeUser, {
+      await req("POST", "/api/query", user, {
         type: "employees:query:employee:detail",
         payload: { id: employeeId },
       })
@@ -195,79 +159,41 @@ describe("field-level read access", () => {
 
     expect(res.data["email"]).toBe("test@test.de");
     expect(res.data["firstName"]).toBe("Test");
-    expect(res.data["salary"]).toBeUndefined();
-    expect(res.data["notes"]).toBeUndefined();
+    expect(res.data["salary"]).toBe(salary);
+    expect(res.data["notes"]).toBe(notes);
   });
 });
 
-// =============================================================================
-// WRITE: reject forbidden field changes
-// =============================================================================
+function expectSalaryDenied(res: { isSuccess?: boolean; error?: Record<string, unknown> }) {
+  expect(res.isSuccess).toBe(false);
+  expect(res.error?.["code"]).toBe("access_denied");
+  expect(res.error?.["details"]).toMatchObject({
+    reason: "field_access_denied",
+    field: "salary",
+  });
+}
 
 describe("field-level write access", () => {
   test("Admin can update salary", async () => {
-    const id = await seedEmployee();
-    const res = await (
-      await req("POST", "/api/write", adminUser, {
-        type: "employees:write:employee:update",
-        payload: { id, changes: { salary: 80000 }, version: 1 },
-      })
-    ).json();
-
+    const res = await update(adminUser, await seedEmployee(), { salary: 80000 });
     expect(res.isSuccess).toBe(true);
   });
 
-  test("Employee cannot update salary — error", async () => {
-    const id = await seedEmployee();
-    const res = await (
-      await req("POST", "/api/write", employeeUser, {
-        type: "employees:write:employee:update",
-        payload: { id, changes: { salary: 999999 }, version: 1 },
-      })
-    ).json();
-
-    expect(res.isSuccess).toBe(false);
-    expect(res.error.code).toBe("access_denied");
-    expect(res.error.details).toMatchObject({ reason: "field_access_denied", field: "salary" });
-  });
-
   test("Employee can update firstName", async () => {
-    const id = await seedEmployee();
-    const res = await (
-      await req("POST", "/api/write", employeeUser, {
-        type: "employees:write:employee:update",
-        payload: { id, changes: { firstName: "Updated" }, version: 1 },
-      })
-    ).json();
-
+    const res = await update(employeeUser, await seedEmployee(), { firstName: "Updated" });
     expect(res.isSuccess).toBe(true);
     expect(res.data.data["firstName"]).toBe("Updated");
   });
 
-  test("Employee cannot create with salary — error", async () => {
-    const res = await (
-      await req("POST", "/api/write", employeeUser, {
-        type: "employees:write:employee:create",
-        payload: { email: "new@test.de", salary: 50000 },
-      })
-    ).json();
-
-    expect(res.isSuccess).toBe(false);
-    expect(res.error.code).toBe("access_denied");
-    expect(res.error.details).toMatchObject({ reason: "field_access_denied", field: "salary" });
+  test.each<[string, SessionUser, number]>([
+    ["Employee cannot update salary — error", employeeUser, 999999],
+    ["Accounting cannot update salary (only read)", accountingUser, 60000],
+  ])("%s", async (_name, user, salary) => {
+    expectSalaryDenied(await update(user, await seedEmployee(), { salary }));
   });
 
-  test("Accounting cannot update salary (only read)", async () => {
-    const id = await seedEmployee();
-    const res = await (
-      await req("POST", "/api/write", accountingUser, {
-        type: "employees:write:employee:update",
-        payload: { id, changes: { salary: 60000 }, version: 1 },
-      })
-    ).json();
-
-    expect(res.isSuccess).toBe(false);
-    expect(res.error.code).toBe("access_denied");
-    expect(res.error.details).toMatchObject({ reason: "field_access_denied", field: "salary" });
+  test("Employee cannot create with salary — error", async () => {
+    const payload = { email: "new@test.de", salary: 50000 };
+    expectSalaryDenied(await write(employeeUser, "create", payload));
   });
 });

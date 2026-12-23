@@ -33,88 +33,84 @@ type Blocks = { base: BaseRef; status: string; meta: Record<string, unknown> };
 type Variant = { slug: string; title: string | null; scope: string; locale: string };
 type PublishResult = { published: unknown[]; failed: { slug: string; reason: string }[] };
 
+const pdf = (slug: string) => ({ slug, kind: "document-pdf" as const, locale: LOCALE });
+const html = (slug: string) => ({
+  ...pdf(slug),
+  content: BASE_CONTENT,
+  contentFormat: "html" as const,
+  variableSchema: VARIABLE_SCHEMA,
+});
+
+// Both suites set this in their own beforeAll; bun runs them one after the other.
+let stack: TestStack;
+
 async function boot(tenantEditable: Parameters<typeof createTemplateResolverFeature>[0]) {
-  const stack = await setupTestStack({
+  stack = await setupTestStack({
     features: [...identityFeatures(), createTemplateResolverFeature(tenantEditable)],
     extraContext: () => ({ configResolver: createConfigResolver() }),
   });
   for (const slug of [BASE, PLAIN_BASE]) {
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,
-      {
-        slug,
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: BASE_CONTENT,
-        contentFormat: "html",
-        variableSchema: VARIABLE_SCHEMA,
-        linkedResources: {},
-      },
+      { ...html(slug), linkedResources: {} },
       TestUsers.systemAdmin,
     );
   }
   await seedSystemTemplate(stack.db, {
-    slug: IMAGED_BASE,
-    kind: "document-pdf",
-    locale: LOCALE,
-    content: BASE_CONTENT,
-    contentFormat: "html",
-    variableSchema: VARIABLE_SCHEMA,
+    ...html(IMAGED_BASE),
     linkedResources: { logo: LOGO_FILE_REF },
   });
   await seedSystemTemplate(stack.db, {
-    slug: SYSTEM_VARIANT,
+    ...html(SYSTEM_VARIANT),
     variantOf: BASE,
-    kind: "document-pdf",
-    locale: LOCALE,
-    content: BASE_CONTENT,
-    contentFormat: "html",
-    variableSchema: VARIABLE_SCHEMA,
     title: "Gewerbe",
   });
-  return stack;
 }
 
-const variantsOf = (stack: TestStack, user: typeof admin) =>
-  stack.http.queryOk<Variant[]>(
-    TemplateResolverQueries.variants,
-    { baseSlug: BASE, locale: LOCALE },
-    user,
+const variantsOf = (user: typeof admin, locale = LOCALE) =>
+  stack.http.queryOk<Variant[]>(TemplateResolverQueries.variants, { baseSlug: BASE, locale }, user);
+const variantSlugs = async (user: typeof admin) =>
+  (await variantsOf(user)).map((variant) => variant.slug);
+const createVariant = (input: object) =>
+  stack.http.writeOk<Created>(TemplateResolverHandlers.createVariant, input, admin);
+const createVariantErr = (input: object, user = admin) =>
+  stack.http.writeErr(TemplateResolverHandlers.createVariant, input, user);
+const upsertTenantErr = (input: object) =>
+  stack.http.writeErr(TemplateResolverHandlers.upsertTenant, input, admin);
+const publish = (slug: string) =>
+  stack.http.writeOk<PublishResult>(
+    TemplateResolverHandlers.publishTemplates,
+    { templates: [pdf(slug)] },
+    admin,
   );
-
-const blocksOf = (stack: TestStack, slug: string, user: typeof admin) =>
-  stack.http.queryOk<Blocks>(
-    TemplateResolverQueries.documentBlocks,
-    { slug, kind: "document-pdf", locale: LOCALE },
-    user,
+const replaceBody = (created: Created, blocks: readonly object[]) =>
+  stack.http.writeOk(
+    TemplateResolverHandlers.patchDraft,
+    { ...pdf(created.slug), base: created.base, ops: [{ op: "replaceBody", blocks }] },
+    admin,
   );
+const storedRow = (slug: string) =>
+  fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
+    tenantId: admin.tenantId,
+    ...pdf(slug),
+  });
+const resolveFor = (tenantId: typeof admin.tenantId, slug: string) =>
+  createTemplateResolverApi(stack.db, stack.registry).resolveTemplate({ tenantId, ...pdf(slug) });
+const editable = (slug: string) => ({
+  kind: "document-pdf" as const,
+  slug,
+  access: { roles: ["TenantAdmin"] },
+});
 
 describe("template-resolver :: variants", () => {
-  let stack: TestStack;
-
   beforeAll(async () => {
-    stack = await boot({
+    await boot({
       tenantEditable: [
-        { kind: "document-pdf", slug: BASE, access: { roles: ["TenantAdmin"] }, variants: true },
-        { kind: "document-pdf", slug: PLAIN_BASE, access: { roles: ["TenantAdmin"] } },
-        {
-          kind: "document-pdf",
-          slug: SERVED_BASE,
-          access: { roles: ["TenantAdmin"] },
-          variants: true,
-        },
-        {
-          kind: "document-pdf",
-          slug: LONG_BASE,
-          access: { roles: ["TenantAdmin"] },
-          variants: true,
-        },
-        {
-          kind: "document-pdf",
-          slug: IMAGED_BASE,
-          access: { roles: ["TenantAdmin"] },
-          variants: true,
-        },
+        { ...editable(BASE), variants: true },
+        editable(PLAIN_BASE),
+        { ...editable(SERVED_BASE), variants: true },
+        { ...editable(LONG_BASE), variants: true },
+        { ...editable(IMAGED_BASE), variants: true },
       ],
     });
   });
@@ -124,11 +120,12 @@ describe("template-resolver :: variants", () => {
   });
 
   test("create-variant copies the base as a tenant draft, patch-draft edits it, publish makes it listed for its tenant only", async () => {
-    const created = await stack.http.writeOk<Created>(
-      TemplateResolverHandlers.createVariant,
-      { baseSlug: BASE, name: "furnished", title: "Möbliert", locale: LOCALE },
-      admin,
-    );
+    const created = await createVariant({
+      baseSlug: BASE,
+      name: "furnished",
+      title: "Möbliert",
+      locale: LOCALE,
+    });
     expect(created).toMatchObject({
       slug: `${BASE}:furnished`,
       kind: "document-pdf",
@@ -136,85 +133,55 @@ describe("template-resolver :: variants", () => {
       base: { scope: "tenant" },
     });
 
-    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-      tenantId: admin.tenantId,
-      slug: created.slug,
-      kind: "document-pdf",
-    });
+    const row = await storedRow(created.slug);
     expect(row?.status).toBe("draft");
     expect(row?.title).toBe("Möbliert");
     expect(JSON.parse(row?.variableSchema ?? "{}")).toEqual(VARIABLE_SCHEMA);
     expect(JSON.parse(row?.meta ?? "{}")).toMatchObject({ variantOf: BASE });
     expect(row?.content).toContain("Vertrag");
 
-    expect((await variantsOf(stack, admin)).map((variant) => variant.slug)).toEqual([
-      SYSTEM_VARIANT,
-    ]);
+    expect(await variantSlugs(admin)).toEqual([SYSTEM_VARIANT]);
 
-    await stack.http.writeOk(
-      TemplateResolverHandlers.patchDraft,
-      {
-        slug: created.slug,
-        kind: "document-pdf",
-        locale: LOCALE,
-        base: created.base,
-        ops: [
-          {
-            op: "replaceBody",
-            blocks: [
-              { type: "heading", level: 1, text: "Möblierter Mietvertrag" },
-              { type: "paragraph", text: "Kunde {{customer}}" },
-            ],
-          },
-        ],
-      },
+    await replaceBody(created, [
+      { type: "heading", level: 1, text: "Möblierter Mietvertrag" },
+      { type: "paragraph", text: "Kunde {{customer}}" },
+    ]);
+    const afterPatch = await stack.http.queryOk<Blocks>(
+      TemplateResolverQueries.documentBlocks,
+      pdf(created.slug),
       admin,
     );
-    const afterPatch = await blocksOf(stack, created.slug, admin);
     expect(afterPatch.status).toBe("draft");
     expect(afterPatch.meta["variantOf"]).toBe(BASE);
   });
 
   test("a variant without the required placeholder cannot be published, with it it can", async () => {
-    const created = await stack.http.writeOk<Created>(
-      TemplateResolverHandlers.createVariant,
-      { baseSlug: BASE, name: "garage", title: "Garage", locale: LOCALE },
-      admin,
-    );
-    const ref = { slug: created.slug, kind: "document-pdf", locale: LOCALE };
-    const published = await stack.http.writeOk<PublishResult>(
-      TemplateResolverHandlers.publishTemplates,
-      { templates: [ref] },
-      admin,
-    );
-    expect(published.published).toHaveLength(1);
+    const created = await createVariant({
+      baseSlug: BASE,
+      name: "garage",
+      title: "Garage",
+      locale: LOCALE,
+    });
+    expect((await publish(created.slug)).published).toHaveLength(1);
 
     const withoutPlaceholder = await stack.http.writeOk<{ id: string }>(
       TemplateResolverHandlers.upsertTenant,
       {
-        slug: `${BASE}:empty`,
-        kind: "document-pdf",
-        locale: LOCALE,
+        ...html(`${BASE}:empty`),
         content: "<p>Kein Platzhalter</p>",
-        contentFormat: "html",
         meta: { variantOf: BASE },
-        variableSchema: VARIABLE_SCHEMA,
         status: "draft",
       },
       admin,
     );
     expect(withoutPlaceholder.id).toBeTruthy();
-    const blocked = await stack.http.writeOk<PublishResult>(
-      TemplateResolverHandlers.publishTemplates,
-      { templates: [{ slug: `${BASE}:empty`, kind: "document-pdf", locale: LOCALE }] },
-      admin,
-    );
+    const blocked = await publish(`${BASE}:empty`);
     expect(blocked.published).toHaveLength(0);
     expect(blocked.failed.map((failure) => failure.slug)).toEqual([`${BASE}:empty`]);
   });
 
   test("the variants query lists system and own active variants, separated per tenant", async () => {
-    const own = await variantsOf(stack, admin);
+    const own = await variantsOf(admin);
     expect(own).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ slug: SYSTEM_VARIANT, scope: "system", title: "Gewerbe" }),
@@ -224,209 +191,152 @@ describe("template-resolver :: variants", () => {
     expect(own.map((variant) => variant.slug)).not.toContain(`${BASE}:furnished`);
     expect(own.map((variant) => variant.slug)).not.toContain(`${BASE}:empty`);
 
-    expect((await variantsOf(stack, otherAdmin)).map((variant) => variant.slug)).toEqual([
-      SYSTEM_VARIANT,
-    ]);
+    expect(await variantSlugs(otherAdmin)).toEqual([SYSTEM_VARIANT]);
   });
 
   test("the variants query is open to a user with an app-owned role, scoped to their own tenant", async () => {
-    const propertyManager = createTestUser({
-      id: 3,
-      roles: ["propertyManager"],
-      tenantId: admin.tenantId,
-    });
-    const slugs = (await variantsOf(stack, propertyManager)).map((variant) => variant.slug);
+    const manager = (id: number, tenantId: typeof admin.tenantId) =>
+      createTestUser({ id, roles: ["propertyManager"], tenantId });
+    const slugs = await variantSlugs(manager(3, admin.tenantId));
     expect(slugs).toEqual(expect.arrayContaining([SYSTEM_VARIANT, `${BASE}:garage`]));
-
-    const foreignManager = createTestUser({
-      id: 4,
-      roles: ["propertyManager"],
-      tenantId: otherAdmin.tenantId,
-    });
-    expect((await variantsOf(stack, foreignManager)).map((variant) => variant.slug)).toEqual([
-      SYSTEM_VARIANT,
-    ]);
+    expect(await variantSlugs(manager(4, otherAdmin.tenantId))).toEqual([SYSTEM_VARIANT]);
   });
 
   test("the resolver serves the published tenant variant to its tenant only", async () => {
-    const api = createTemplateResolverApi(stack.db, stack.registry);
-    const request = { slug: `${BASE}:garage`, kind: "document-pdf" as const, locale: LOCALE };
-    const own = await api.resolveTemplate({ tenantId: admin.tenantId, ...request });
+    const own = await resolveFor(admin.tenantId, `${BASE}:garage`);
     expect(own.scope).toBe("tenant");
-    await expect(
-      api.resolveTemplate({ tenantId: otherAdmin.tenantId, ...request }),
-    ).rejects.toThrow();
+    await expect(resolveFor(otherAdmin.tenantId, `${BASE}:garage`)).rejects.toThrow();
   });
 
-  test("setVariable on a variant is refused and its variables stay the base's", async () => {
+  test.each<[string, object, string]>([
+    [
+      "setVariable on a variant is refused and its variables stay the base's",
+      { op: "setVariable", name: "extra", definition: { type: "text" } },
+      "variables_inherited_from_base",
+    ],
+    [
+      "setMeta cannot move or drop variantOf",
+      { op: "setMeta", meta: { variantOf: null } },
+      "variant_of_immutable",
+    ],
+  ])("%s", async (_name, op, code) => {
     const slug = `${BASE}:garage`;
-    const current = await blocksOf(stack, slug, admin);
-    const error = await stack.http.writeErr(
-      TemplateResolverHandlers.patchDraft,
-      {
-        slug,
-        kind: "document-pdf",
-        locale: LOCALE,
-        base: current.base,
-        ops: [{ op: "setVariable", name: "extra", definition: { type: "text" } }],
-      },
+    const current = await stack.http.queryOk<Blocks>(
+      TemplateResolverQueries.documentBlocks,
+      pdf(slug),
       admin,
     );
-    expectErrorIncludes(error, "variables_inherited_from_base");
-  });
-
-  test("setMeta cannot move or drop variantOf", async () => {
-    const slug = `${BASE}:garage`;
-    const current = await blocksOf(stack, slug, admin);
     const error = await stack.http.writeErr(
       TemplateResolverHandlers.patchDraft,
-      {
-        slug,
-        kind: "document-pdf",
-        locale: LOCALE,
-        base: current.base,
-        ops: [{ op: "setMeta", meta: { variantOf: null } }],
-      },
+      { ...pdf(slug), base: current.base, ops: [op] },
       admin,
     );
-    expectErrorIncludes(error, "variant_of_immutable");
+    expectErrorIncludes(error, code);
   });
 
-  test("create-variant is refused for a base without variants, also for a TenantAdmin and a SystemAdmin", async () => {
-    for (const user of [admin, TestUsers.systemAdmin]) {
-      const error = await stack.http.writeErr(
-        TemplateResolverHandlers.createVariant,
-        { baseSlug: PLAIN_BASE, name: "x", title: "X", locale: LOCALE },
-        user,
-      );
-      expectErrorIncludes(error, "variants_not_enabled");
-    }
+  const plainBaseCopy = { baseSlug: PLAIN_BASE, name: "x", title: "X", locale: LOCALE };
+  test.each<[string, object, typeof admin, string]>([
+    [
+      "create-variant is refused for a base without variants, also for a TenantAdmin",
+      plainBaseCopy,
+      admin,
+      "variants_not_enabled",
+    ],
+    [
+      "create-variant is refused for a base without variants, also for a SystemAdmin",
+      plainBaseCopy,
+      TestUsers.systemAdmin,
+      "variants_not_enabled",
+    ],
+    [
+      "create-variant is refused for a base the app does not list",
+      { baseSlug: "unlisted-doc", name: "x", title: "X", locale: LOCALE },
+      admin,
+      "template_not_tenant_editable",
+    ],
+    [
+      "create-variant refuses a name that makes the variant slug longer than a slug may be",
+      { baseSlug: LONG_BASE, name: "abcdefghijklmnopqrst", title: "Lang", locale: LOCALE },
+      admin,
+      "variant_name_invalid",
+    ],
+  ])("%s", async (_name, input, user, code) => {
+    expectErrorIncludes(await createVariantErr(input, user), code);
   });
 
   test("create-variant carries the base's linked images into the variant", async () => {
-    const created = await stack.http.writeOk<Created>(
-      TemplateResolverHandlers.createVariant,
-      { baseSlug: IMAGED_BASE, name: "copy", title: "Kopie", locale: LOCALE },
-      admin,
-    );
-    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-      tenantId: admin.tenantId,
-      slug: created.slug,
-      kind: "document-pdf",
+    const created = await createVariant({
+      baseSlug: IMAGED_BASE,
+      name: "copy",
+      title: "Kopie",
+      locale: LOCALE,
     });
+    const row = await storedRow(created.slug);
     expect(JSON.parse(row?.linkedResources ?? "{}")).toEqual({ logo: LOGO_FILE_REF });
   });
 
-  test("a write of a variant row with another variable schema than its base is refused", async () => {
-    const error = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertTenant,
+  const driftSchema = { customer: { type: "text", required: true }, extra: { type: "text" } };
+  test.each<[string, object, string]>([
+    [
+      "a write of a variant row with another variable schema than its base is refused",
+      { ...html(`${BASE}:drift`), meta: { variantOf: BASE }, variableSchema: driftSchema },
+      "variables_inherited_from_base",
+    ],
+    [
+      "a variant in a locale the base does not exist in still inherits the base's fallback-locale schema",
       {
-        slug: `${BASE}:drift`,
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: BASE_CONTENT,
-        contentFormat: "html",
-        meta: { variantOf: BASE },
-        variableSchema: { customer: { type: "text", required: true }, extra: { type: "text" } },
-      },
-      admin,
-    );
-    expectErrorIncludes(error, "variables_inherited_from_base");
-  });
-
-  test("a variant in a locale the base does not exist in still inherits the base's fallback-locale schema", async () => {
-    const error = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertTenant,
-      {
-        slug: `${BASE}:drift-en`,
-        kind: "document-pdf",
+        ...html(`${BASE}:drift-en`),
         locale: "en",
-        content: BASE_CONTENT,
-        contentFormat: "html",
         meta: { variantOf: BASE },
-        variableSchema: { customer: { type: "text", required: true }, extra: { type: "text" } },
+        variableSchema: driftSchema,
       },
-      admin,
-    );
-    expectErrorIncludes(error, "variables_inherited_from_base");
+      "variables_inherited_from_base",
+    ],
+    [
+      "a tenant write under <base>:<name> without meta.variantOf is refused",
+      html(`${BASE}:x`),
+      "invalid_variant_of",
+    ],
+  ])("%s", async (_name, input, code) => {
+    expectErrorIncludes(await upsertTenantErr(input), code);
   });
 
   test("a regional locale lists the variant of its language before the fallback locale", async () => {
     const slug = `${BASE}:regional`;
     for (const locale of ["en", LOCALE]) {
-      await seedSystemTemplate(stack.db, {
-        slug,
-        kind: "document-pdf",
-        locale,
-        content: BASE_CONTENT,
-        contentFormat: "html",
-        meta: { variantOf: BASE },
-        variableSchema: VARIABLE_SCHEMA,
-      });
+      await seedSystemTemplate(stack.db, { ...html(slug), locale, meta: { variantOf: BASE } });
     }
     const localeFor = async (locale: string) =>
-      (
-        await stack.http.queryOk<Variant[]>(
-          TemplateResolverQueries.variants,
-          { baseSlug: BASE, locale },
-          admin,
-        )
-      ).find((variant) => variant.slug === slug)?.locale;
+      (await variantsOf(admin, locale)).find((variant) => variant.slug === slug)?.locale;
     expect(await localeFor("en-US")).toBe("en");
     expect(await localeFor("fr-FR")).toBe(LOCALE);
   });
 
   test("a variant follows a base that gains a required variable: patch-draft re-syncs, publish gates on it", async () => {
-    const created = await stack.http.writeOk<Created>(
-      TemplateResolverHandlers.createVariant,
-      { baseSlug: IMAGED_BASE, name: "follow", title: "Follow", locale: LOCALE },
-      admin,
-    );
+    const created = await createVariant({
+      baseSlug: IMAGED_BASE,
+      name: "follow",
+      title: "Follow",
+      locale: LOCALE,
+    });
     const grownSchema = { ...VARIABLE_SCHEMA, contact: { type: "text", required: true } };
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,
       {
-        slug: IMAGED_BASE,
-        kind: "document-pdf",
-        locale: LOCALE,
+        ...html(IMAGED_BASE),
         content:
           '<p><span data-variable="customer"></span><span data-variable="contact"></span></p>',
-        contentFormat: "html",
         variableSchema: grownSchema,
         linkedResources: { logo: LOGO_FILE_REF },
       },
       TestUsers.systemAdmin,
     );
 
-    await stack.http.writeOk(
-      TemplateResolverHandlers.patchDraft,
-      {
-        slug: created.slug,
-        kind: "document-pdf",
-        locale: LOCALE,
-        base: created.base,
-        ops: [
-          {
-            op: "replaceBody",
-            blocks: [{ type: "paragraph", text: "Kunde {{customer}}" }],
-          },
-        ],
-      },
-      admin,
-    );
-    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-      tenantId: admin.tenantId,
-      slug: created.slug,
-      kind: "document-pdf",
-      locale: LOCALE,
-    });
+    await replaceBody(created, [{ type: "paragraph", text: "Kunde {{customer}}" }]);
+    const row = await storedRow(created.slug);
     expect(JSON.parse(row?.variableSchema ?? "{}")).toEqual(grownSchema);
 
-    const published = await stack.http.writeOk<PublishResult>(
-      TemplateResolverHandlers.publishTemplates,
-      { templates: [{ slug: created.slug, kind: "document-pdf", locale: LOCALE }] },
-      admin,
-    );
+    const published = await publish(created.slug);
     expect(published.published).toHaveLength(0);
     expect(published.failed.map((failure) => failure.slug)).toEqual([created.slug]);
   });
@@ -434,61 +344,25 @@ describe("template-resolver :: variants", () => {
   test("a published variant takes the delivered base's variables, not the base draft's or an archived own base's", async () => {
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,
-      {
-        slug: SERVED_BASE,
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: BASE_CONTENT,
-        contentFormat: "html",
-        variableSchema: VARIABLE_SCHEMA,
-        linkedResources: {},
-      },
+      { ...html(SERVED_BASE), linkedResources: {} },
       TestUsers.systemAdmin,
     );
     const saveOwnBase = (variableSchema: object, content: string, status: "active" | "draft") =>
       stack.http.writeOk<{ id: string }>(
         TemplateResolverHandlers.upsertTenant,
-        {
-          slug: SERVED_BASE,
-          kind: "document-pdf",
-          locale: LOCALE,
-          content,
-          contentFormat: "html",
-          variableSchema,
-          status,
-        },
+        { ...html(SERVED_BASE), content, variableSchema, status },
         admin,
       );
     const publishedVariantSchema = async (name: string) => {
-      const created = await stack.http.writeOk<Created>(
-        TemplateResolverHandlers.createVariant,
-        { baseSlug: SERVED_BASE, name, title: name, locale: LOCALE },
-        admin,
-      );
-      await stack.http.writeOk(
-        TemplateResolverHandlers.patchDraft,
-        {
-          slug: created.slug,
-          kind: "document-pdf",
-          locale: LOCALE,
-          base: created.base,
-          ops: [{ op: "replaceBody", blocks: [{ type: "paragraph", text: "Kunde {{customer}}" }] }],
-        },
-        admin,
-      );
-      const published = await stack.http.writeOk<PublishResult>(
-        TemplateResolverHandlers.publishTemplates,
-        { templates: [{ slug: created.slug, kind: "document-pdf", locale: LOCALE }] },
-        admin,
-      );
-      expect(published.published).toHaveLength(1);
-      const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
-        tenantId: admin.tenantId,
-        slug: created.slug,
-        kind: "document-pdf",
+      const created = await createVariant({
+        baseSlug: SERVED_BASE,
+        name,
+        title: name,
         locale: LOCALE,
       });
-      return JSON.parse(row?.variableSchema ?? "{}");
+      await replaceBody(created, [{ type: "paragraph", text: "Kunde {{customer}}" }]);
+      expect((await publish(created.slug)).published).toHaveLength(1);
+      return JSON.parse((await storedRow(created.slug))?.variableSchema ?? "{}");
     };
 
     const deliveredSchema = { ...VARIABLE_SCHEMA, note: { type: "text", required: false } };
@@ -504,113 +378,31 @@ describe("template-resolver :: variants", () => {
     expect(await publishedVariantSchema("system")).toEqual(VARIABLE_SCHEMA);
   });
 
-  test("create-variant is refused for a base the app does not list", async () => {
-    const error = await stack.http.writeErr(
-      TemplateResolverHandlers.createVariant,
-      { baseSlug: "unlisted-doc", name: "x", title: "X", locale: LOCALE },
-      admin,
-    );
-    expectErrorIncludes(error, "template_not_tenant_editable");
-  });
-
   test("create-variant refuses an existing slug and a name that is not one kebab segment", async () => {
-    expectErrorIncludes(
-      await stack.http.writeErr(
-        TemplateResolverHandlers.createVariant,
-        { baseSlug: BASE, name: "garage", title: "Garage", locale: LOCALE },
-        admin,
-      ),
-      "variant_exists",
-    );
+    const garage = { baseSlug: BASE, name: "garage", title: "Garage", locale: LOCALE };
+    expectErrorIncludes(await createVariantErr(garage), "variant_exists");
     for (const name of ["a:b", "Garage", "x".repeat(41)]) {
-      const error = await stack.http.writeErr(
-        TemplateResolverHandlers.createVariant,
-        { baseSlug: BASE, name, title: "X", locale: LOCALE },
-        admin,
-      );
+      const error = await createVariantErr({ baseSlug: BASE, name, title: "X", locale: LOCALE });
       expect(error.httpStatus).toBe(400);
     }
   });
 
   test("create-variant builds the name from the title when none is given and defaults the locale", async () => {
-    const created = await stack.http.writeOk<Created>(
-      TemplateResolverHandlers.createVariant,
-      { baseSlug: BASE, name: "", title: "Gewerbe-Mietvertrag Süd" },
-      admin,
-    );
+    const title = "Gewerbe-Mietvertrag Süd";
+    const created = await createVariant({ baseSlug: BASE, name: "", title });
     expect(created.slug).toBe(`${BASE}:gewerbe-mietvertrag-sued`);
     expect(created.locale).toBe(LOCALE);
 
-    expectErrorIncludes(
-      await stack.http.writeErr(
-        TemplateResolverHandlers.createVariant,
-        { baseSlug: BASE, title: "!!!" },
-        admin,
-      ),
-      "variant_name_invalid",
-    );
-  });
-
-  test("create-variant refuses a name that makes the variant slug longer than a slug may be", async () => {
-    expectErrorIncludes(
-      await stack.http.writeErr(
-        TemplateResolverHandlers.createVariant,
-        { baseSlug: LONG_BASE, name: "abcdefghijklmnopqrst", title: "Lang", locale: LOCALE },
-        admin,
-      ),
-      "variant_name_invalid",
-    );
-  });
-
-  test("a tenant write under <base>:<name> without meta.variantOf is refused", async () => {
-    const error = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertTenant,
-      {
-        slug: `${BASE}:x`,
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: BASE_CONTENT,
-        contentFormat: "html",
-        variableSchema: VARIABLE_SCHEMA,
-      },
-      admin,
-    );
-    expectErrorIncludes(error, "invalid_variant_of");
+    const error = await createVariantErr({ baseSlug: BASE, title: "!!!" });
+    expectErrorIncludes(error, "variant_name_invalid");
   });
 
   test("a system template that only has the slug shape of a variant is not overridable by the tenant", async () => {
     const standalone = `${BASE}:standalone`;
-    await seedSystemTemplate(stack.db, {
-      slug: standalone,
-      kind: "document-pdf",
-      locale: LOCALE,
-      content: BASE_CONTENT,
-      contentFormat: "html",
-      variableSchema: VARIABLE_SCHEMA,
-    });
-    const error = await stack.http.writeErr(
-      TemplateResolverHandlers.upsertTenant,
-      {
-        slug: standalone,
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: BASE_CONTENT,
-        contentFormat: "html",
-        variableSchema: VARIABLE_SCHEMA,
-      },
-      admin,
-    );
-    expectErrorIncludes(error, "invalid_variant_of");
-    const resolved = await createTemplateResolverApi(stack.db, stack.registry).resolveTemplate({
-      tenantId: admin.tenantId,
-      slug: standalone,
-      kind: "document-pdf",
-      locale: LOCALE,
-    });
-    expect(resolved.scope).toBe("system");
-    expect((await variantsOf(stack, admin)).map((variant) => variant.slug)).not.toContain(
-      standalone,
-    );
+    await seedSystemTemplate(stack.db, html(standalone));
+    expectErrorIncludes(await upsertTenantErr(html(standalone)), "invalid_variant_of");
+    expect((await resolveFor(admin.tenantId, standalone)).scope).toBe("system");
+    expect(await variantSlugs(admin)).not.toContain(standalone);
   });
 
   test("the overview flags a base that allows variants and lists its variants right after it", async () => {
@@ -651,12 +443,8 @@ describe("template-resolver :: variants", () => {
       rows: { id: string; slug: string; kind: string; variantOf: string | null }[];
       total: number;
     }>(TemplateResolverQueries.overview, {}, TestUsers.systemAdmin);
-    expect(
-      rows
-        .filter((row) => row.slug === BASE)
-        .map((row) => row.kind)
-        .toSorted(),
-    ).toEqual(["document-pdf", "mail"]);
+    const kinds = rows.filter((row) => row.slug === BASE).map((row) => row.kind);
+    expect(kinds.toSorted()).toEqual(["document-pdf", "mail"]);
     expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
     expect(rows.length).toBe(total);
     const pdfBaseAt = rows.findIndex((row) => row.slug === BASE && row.kind === "document-pdf");
@@ -665,24 +453,13 @@ describe("template-resolver :: variants", () => {
 });
 
 describe("template-resolver :: variants follow the base entry", () => {
-  let stack: TestStack;
-
   beforeAll(async () => {
-    stack = await boot({
-      tenantEditable: [
-        { kind: "document-pdf", slug: PLAIN_BASE, access: { roles: ["TenantAdmin"] } },
-      ],
-    });
+    await boot({ tenantEditable: [editable(PLAIN_BASE)] });
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertTenant,
       {
-        slug: `${BASE}:locked`,
-        kind: "document-pdf",
-        locale: LOCALE,
-        content: BASE_CONTENT,
-        contentFormat: "html",
+        ...html(`${BASE}:locked`),
         meta: { variantOf: BASE },
-        variableSchema: VARIABLE_SCHEMA,
         tenantIdOverride: admin.tenantId,
         status: "active",
         title: "Gesperrt",
@@ -696,29 +473,13 @@ describe("template-resolver :: variants follow the base entry", () => {
   });
 
   test("a tenant variant of a base that is not tenantEditable is not listed or served", async () => {
-    expect((await variantsOf(stack, admin)).map((variant) => variant.slug)).toEqual([
-      SYSTEM_VARIANT,
-    ]);
-    const api = createTemplateResolverApi(stack.db, stack.registry);
-    const resolved = await api
-      .resolveTemplate({
-        tenantId: admin.tenantId,
-        slug: `${BASE}:locked`,
-        kind: "document-pdf",
-        locale: LOCALE,
-      })
-      .catch(() => null);
+    expect(await variantSlugs(admin)).toEqual([SYSTEM_VARIANT]);
+    const resolved = await resolveFor(admin.tenantId, `${BASE}:locked`).catch(() => null);
     expect(resolved).toBeNull();
   });
 
   test("a TenantAdmin cannot create a variant or edit one of a locked base", async () => {
-    expectErrorIncludes(
-      await stack.http.writeErr(
-        TemplateResolverHandlers.createVariant,
-        { baseSlug: BASE, name: "x", title: "X", locale: LOCALE },
-        admin,
-      ),
-      "template_not_tenant_editable",
-    );
+    const error = await createVariantErr({ baseSlug: BASE, name: "x", title: "X", locale: LOCALE });
+    expectErrorIncludes(error, "template_not_tenant_editable");
   });
 });

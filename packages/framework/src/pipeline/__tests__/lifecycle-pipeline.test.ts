@@ -8,14 +8,17 @@ import {
   createTextField,
   type DeleteContext,
   defineFeature,
-  type PostSaveHookFn,
+  type FeatureRegistrar,
   type PreSaveHookFn,
   type SaveContext,
 } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
 import { buildEventId, createLifecycleHooks, type SystemHooks } from "../lifecycle-pipeline.ts";
 
-function makeRegistry(hooks?: { preSave?: PreSaveHookFn[]; postSave?: PostSaveHookFn[] }) {
+const access = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+
+// The "user" handler only exists so that hook targets pass boot validation.
+function userRegistry(registerHooks: (r: FeatureRegistrar<"test">) => void = () => {}) {
   const feature = defineFeature("test", (r) => {
     r.entity(
       createEntity({
@@ -24,21 +27,48 @@ function makeRegistry(hooks?: { preSave?: PreSaveHookFn[]; postSave?: PostSaveHo
         fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
       }),
     );
-    // Dummy handler so hook targets resolve (boot validation requires it)
     r.writeHandler({
       name: "user",
       schema: z.object({}),
       handler: async () => ({ isSuccess: true as const, data: null }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      access,
     });
-    if (hooks?.preSave) {
-      for (const h of hooks.preSave) r.hook({ type: "preSave", target: "user", handler: h });
-    }
-    if (hooks?.postSave) {
-      for (const h of hooks.postSave) r.hook({ type: "postSave", target: "user", handler: h });
-    }
+    registerHooks(r);
   });
   return createRegistry([feature]);
+}
+
+const record = (calls: string[], label: string) => async () => {
+  calls.push(label);
+};
+
+const recordPreSave =
+  (calls: string[], label: string): PreSaveHookFn =>
+  async (changes) => {
+    calls.push(label);
+    return changes;
+  };
+
+const fails = (message: string) => async (): Promise<never> => {
+  throw new Error(message);
+};
+
+function systemHook<Fn>(
+  name: string,
+  priority: number,
+  fn: Fn,
+  options: { phase?: "inTransaction" | "afterCommit" } = {},
+) {
+  return { name, priority, fn, ...options };
+}
+
+async function withMutedConsoleError(run: (errorSpy: () => void) => Promise<void>) {
+  const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await run(errorSpy);
+  } finally {
+    errorSpy.mockRestore();
+  }
 }
 
 const savectx: SaveContext = {
@@ -51,38 +81,63 @@ const savectx: SaveContext = {
   isNew: true,
 };
 
-// --- PreSave pipeline ---
+const deletectx: DeleteContext = {
+  kind: "delete",
+  event: createTestStoredEvent(),
+  id: 1,
+  data: { email: "test@test.de" },
+  entityName: "user",
+};
 
 describe("runPreSave", () => {
-  test("runs feature hooks in order", async () => {
-    const calls: string[] = [];
-    const registry = makeRegistry({
-      preSave: [
-        async (changes) => {
-          calls.push("a");
-          return changes;
-        },
-        async (changes) => {
-          calls.push("b");
-          return changes;
-        },
+  test.each([
+    ["feature hooks run in registration order", ["a", "b"], [], ["a", "b"]],
+    [
+      "system hooks run after feature hooks",
+      ["feature"],
+      [["system", 1000]],
+      ["feature", "system"],
+    ],
+    [
+      "system hooks are sorted by priority",
+      [],
+      [
+        ["b", 2000],
+        ["a", 1000],
       ],
-    });
-
-    const pipeline = createLifecycleHooks(registry);
-    await pipeline.runPreSave("test:write:user", { email: "x" }, {}, true, stubHandlerContext());
-    expect(calls).toEqual(["a", "b"]);
-  });
+      ["a", "b"],
+    ],
+  ] satisfies [string, string[], [string, number][], string[]][])(
+    "%s",
+    async (_title, featureHooks, systemPreSave, expected) => {
+      const calls: string[] = [];
+      const registry = userRegistry((r) => {
+        for (const label of featureHooks) {
+          r.hook({ type: "preSave", target: "user", handler: recordPreSave(calls, label) });
+        }
+      });
+      const pipeline = createLifecycleHooks(registry, {
+        preSave: systemPreSave.map(([label, priority]) =>
+          systemHook(label, priority, recordPreSave(calls, label)),
+        ),
+      });
+      await pipeline.runPreSave("test:write:user", {}, {}, true, stubHandlerContext());
+      expect(calls).toEqual(expected);
+    },
+  );
 
   test("feature hooks can modify changes", async () => {
-    const registry = makeRegistry({
-      preSave: [
-        async (changes) => ({ ...changes, email: (changes["email"] as string).toLowerCase() }),
-      ],
+    const registry = userRegistry((r) => {
+      r.hook({
+        type: "preSave",
+        target: "user",
+        handler: async (changes) => ({
+          ...changes,
+          email: (changes["email"] as string).toLowerCase(),
+        }),
+      });
     });
-
-    const pipeline = createLifecycleHooks(registry);
-    const result = await pipeline.runPreSave(
+    const result = await createLifecycleHooks(registry).runPreSave(
       "test:write:user",
       { email: "MARC@TEST.DE" },
       {},
@@ -92,371 +147,171 @@ describe("runPreSave", () => {
     expect(result["email"]).toBe("marc@test.de");
   });
 
-  test("system hooks run after feature hooks", async () => {
-    const calls: string[] = [];
-    const registry = makeRegistry({
-      preSave: [
-        async (changes) => {
-          calls.push("feature");
-          return changes;
-        },
-      ],
-    });
-
-    const systemHooks: SystemHooks = {
-      preSave: [
-        {
-          name: "sys",
-          priority: 1000,
-          fn: async (changes) => {
-            calls.push("system");
-            return changes;
-          },
-        },
-      ],
-    };
-
-    const pipeline = createLifecycleHooks(registry, systemHooks);
-    await pipeline.runPreSave("test:write:user", {}, {}, true, stubHandlerContext());
-    expect(calls).toEqual(["feature", "system"]);
-  });
-
-  test("system hooks sorted by priority", async () => {
-    const calls: string[] = [];
-    const registry = makeRegistry();
-
-    const systemHooks: SystemHooks = {
-      preSave: [
-        {
-          name: "b",
-          priority: 2000,
-          fn: async (changes) => {
-            calls.push("b");
-            return changes;
-          },
-        },
-        {
-          name: "a",
-          priority: 1000,
-          fn: async (changes) => {
-            calls.push("a");
-            return changes;
-          },
-        },
-      ],
-    };
-
-    const pipeline = createLifecycleHooks(registry, systemHooks);
-    await pipeline.runPreSave("test:write:user", {}, {}, true, stubHandlerContext());
-    expect(calls).toEqual(["a", "b"]);
-  });
-
   test("preSave abort stops pipeline", async () => {
-    const registry = makeRegistry({
-      preSave: [
-        async () => {
-          throw new Error("blocked");
-        },
-      ],
+    const registry = userRegistry((r) => {
+      r.hook({ type: "preSave", target: "user", handler: fails("blocked") });
     });
-
-    const pipeline = createLifecycleHooks(registry);
     await expect(
-      pipeline.runPreSave("test:write:user", {}, {}, true, stubHandlerContext()),
+      createLifecycleHooks(registry).runPreSave(
+        "test:write:user",
+        {},
+        {},
+        true,
+        stubHandlerContext(),
+      ),
     ).rejects.toThrow("blocked");
   });
 });
 
-// --- PostSave pipeline ---
-
 describe("runPostSave", () => {
   test("runs feature hooks then system hooks", async () => {
     const calls: string[] = [];
-    const registry = makeRegistry({
+    const registry = userRegistry((r) => {
+      r.hook({ type: "postSave", target: "user", handler: record(calls, "feature") });
+    });
+    const pipeline = createLifecycleHooks(registry, {
       postSave: [
-        async () => {
-          calls.push("feature");
-        },
+        systemHook("search", 1000, record(calls, "search")),
+        systemHook("sse", 1001, record(calls, "sse")),
+        systemHook("audit", 1002, record(calls, "audit")),
       ],
     });
-
-    const systemHooks: SystemHooks = {
-      postSave: [
-        {
-          name: "search",
-          priority: 1000,
-          fn: async () => {
-            calls.push("search");
-          },
-        },
-        {
-          name: "sse",
-          priority: 1001,
-          fn: async () => {
-            calls.push("sse");
-          },
-        },
-        {
-          name: "audit",
-          priority: 1002,
-          fn: async () => {
-            calls.push("audit");
-          },
-        },
-      ],
-    };
-
-    const pipeline = createLifecycleHooks(registry, systemHooks);
     await pipeline.runPostSave("test:write:user", savectx, stubHandlerContext());
     expect(calls).toEqual(["feature", "search", "sse", "audit"]);
   });
 
   test("postSave errors don't throw — logged and continued", async () => {
-    const calls: string[] = [];
-    const consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const registry = makeRegistry({
-        postSave: [
-          async () => {
-            throw new Error("feature-fail");
-          },
-        ],
+    await withMutedConsoleError(async (errorSpy) => {
+      const calls: string[] = [];
+      const registry = userRegistry((r) => {
+        r.hook({ type: "postSave", target: "user", handler: fails("feature-fail") });
       });
-
-      const systemHooks: SystemHooks = {
-        postSave: [
-          {
-            name: "search",
-            priority: 1000,
-            fn: async () => {
-              calls.push("search-ran");
-            },
-          },
-        ],
-      };
-
-      const pipeline = createLifecycleHooks(registry, systemHooks);
-      // Should not throw
+      const pipeline = createLifecycleHooks(registry, {
+        postSave: [systemHook("search", 1000, record(calls, "search-ran"))],
+      });
       await pipeline.runPostSave("test:write:user", savectx, stubHandlerContext());
 
-      // System hook still ran despite feature hook failure
       expect(calls).toContain("search-ran");
-      expect(consoleSpy).toHaveBeenCalled();
-    } finally {
-      consoleSpy.mockRestore();
-    }
+      expect(errorSpy).toHaveBeenCalled();
+    });
   });
 
   test("system hook failure doesn't block other system hooks", async () => {
-    const calls: string[] = [];
-    const consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const registry = makeRegistry();
-
-      const systemHooks: SystemHooks = {
+    await withMutedConsoleError(async () => {
+      const calls: string[] = [];
+      const pipeline = createLifecycleHooks(userRegistry(), {
         postSave: [
-          {
-            name: "search",
-            priority: 1000,
-            fn: async () => {
-              throw new Error("meili-down");
-            },
-          },
-          {
-            name: "sse",
-            priority: 1001,
-            fn: async () => {
-              calls.push("sse-ran");
-            },
-          },
-          {
-            name: "audit",
-            priority: 1002,
-            fn: async () => {
-              calls.push("audit-ran");
-            },
-          },
+          systemHook("search", 1000, fails("meili-down")),
+          systemHook("sse", 1001, record(calls, "sse-ran")),
+          systemHook("audit", 1002, record(calls, "audit-ran")),
         ],
-      };
-
-      const pipeline = createLifecycleHooks(registry, systemHooks);
+      });
       await pipeline.runPostSave("test:write:user", savectx, stubHandlerContext());
-
       expect(calls).toEqual(["sse-ran", "audit-ran"]);
-    } finally {
-      consoleSpy.mockRestore();
-    }
+    });
   });
 });
 
-// --- Phase routing ---
-//
-// runPostSave takes a phase parameter and fires ONLY hooks matching that phase.
-// Error semantics also differ per phase:
-//   - inTransaction hooks throw on error (to roll back the transaction)
-//   - afterCommit hooks are best-effort (errors are logged, never thrown)
-
+// inTransaction hooks throw on error (to roll the transaction back); afterCommit
+// hooks are best-effort: errors are logged, never thrown.
 describe("runPostSave phase routing", () => {
   test("runs only hooks matching the given phase", async () => {
     const calls: string[] = [];
-    const feature = defineFeature("phases", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+    const registry = userRegistry((r) => {
       r.hook({
         type: "postSave",
         target: "user",
-        handler: async () => {
-          calls.push("inTx");
-        },
+        handler: record(calls, "inTx"),
         phase: "inTransaction",
       });
-      r.hook({
-        type: "postSave",
-        target: "user",
-        handler: async () => {
-          calls.push("afterCommit");
-        },
-      });
+      // No phase: defaults to afterCommit.
+      r.hook({ type: "postSave", target: "user", handler: record(calls, "afterCommit") });
     });
-    const registry = createRegistry([feature]);
     const pipeline = createLifecycleHooks(registry);
 
-    await pipeline.runPostSave("phases:write:user", savectx, stubHandlerContext(), "inTransaction");
+    await pipeline.runPostSave("test:write:user", savectx, stubHandlerContext(), "inTransaction");
     expect(calls).toEqual(["inTx"]);
 
     calls.length = 0;
-    await pipeline.runPostSave("phases:write:user", savectx, stubHandlerContext(), "afterCommit");
+    await pipeline.runPostSave("test:write:user", savectx, stubHandlerContext(), "afterCommit");
     expect(calls).toEqual(["afterCommit"]);
   });
 
   test("inTransaction phase: hook errors throw (to roll back)", async () => {
-    const feature = defineFeature("phases", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+    const registry = userRegistry((r) => {
       r.hook({
         type: "postSave",
         target: "user",
-        handler: async () => {
-          throw new Error("inTx-hook-boom");
-        },
+        handler: fails("inTx-hook-boom"),
         phase: "inTransaction",
       });
     });
-    const registry = createRegistry([feature]);
-    const pipeline = createLifecycleHooks(registry);
-
     await expect(
-      pipeline.runPostSave("phases:write:user", savectx, stubHandlerContext(), "inTransaction"),
+      createLifecycleHooks(registry).runPostSave(
+        "test:write:user",
+        savectx,
+        stubHandlerContext(),
+        "inTransaction",
+      ),
     ).rejects.toThrow("inTx-hook-boom");
   });
 
-  test("afterCommit phase: hook errors are logged, never thrown", async () => {
-    const consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const afterRan: string[] = [];
-      const feature = defineFeature("phases", (r) => {
-        r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-        r.writeHandler({
-          name: "user",
-          schema: z.object({}),
-          handler: async () => ({ isSuccess: true, data: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.hook({
-          type: "postSave",
-          target: "user",
-          handler: async () => {
-            throw new Error("afterCommit-boom");
-          },
-        });
-        r.hook({
-          type: "postSave",
-          target: "user",
-          handler: async () => {
-            afterRan.push("second");
-          },
-        });
+  test("afterCommit phase: a failing hook is logged and the next one still fires", async () => {
+    await withMutedConsoleError(async (errorSpy) => {
+      const calls: string[] = [];
+      const registry = userRegistry((r) => {
+        r.hook({ type: "postSave", target: "user", handler: fails("afterCommit-boom") });
+        r.hook({ type: "postSave", target: "user", handler: record(calls, "second") });
       });
-      const registry = createRegistry([feature]);
-      const pipeline = createLifecycleHooks(registry);
+      await createLifecycleHooks(registry).runPostSave(
+        "test:write:user",
+        savectx,
+        stubHandlerContext(),
+        "afterCommit",
+      );
 
-      // Must not throw — errors are swallowed + logged
-      await pipeline.runPostSave("phases:write:user", savectx, stubHandlerContext(), "afterCommit");
-
-      // Subsequent hooks still fire (failure in one hook doesn't block the rest)
-      expect(afterRan).toEqual(["second"]);
-      expect(consoleSpy).toHaveBeenCalled();
-    } finally {
-      consoleSpy.mockRestore();
-    }
+      expect(calls).toEqual(["second"]);
+      expect(errorSpy).toHaveBeenCalled();
+    });
   });
 
   test("system hooks respect their phase setting", async () => {
-    const feature = defineFeature("phases", (r) => {
-      r.entity(createEntity({ name: "user", table: "Users", fields: {} }));
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-    });
-    const registry = createRegistry([feature]);
-
     const calls: string[] = [];
-    const systemHooks: SystemHooks = {
+    const pipeline = createLifecycleHooks(userRegistry(), {
       postSave: [
-        {
-          name: "audit",
-          priority: 1002,
-          phase: "inTransaction",
-          fn: async () => {
-            calls.push("audit");
-          },
-        },
-        {
-          name: "sse",
-          priority: 1001,
-          phase: "afterCommit",
-          fn: async () => {
-            calls.push("sse");
-          },
-        },
+        systemHook("audit", 1002, record(calls, "audit"), { phase: "inTransaction" }),
+        systemHook("sse", 1001, record(calls, "sse"), { phase: "afterCommit" }),
       ],
-    };
-    const pipeline = createLifecycleHooks(registry, systemHooks);
+    });
 
-    await pipeline.runPostSave("phases:write:user", savectx, stubHandlerContext(), "inTransaction");
+    await pipeline.runPostSave("test:write:user", savectx, stubHandlerContext(), "inTransaction");
     expect(calls).toEqual(["audit"]);
 
     calls.length = 0;
-    await pipeline.runPostSave("phases:write:user", savectx, stubHandlerContext(), "afterCommit");
+    await pipeline.runPostSave("test:write:user", savectx, stubHandlerContext(), "afterCommit");
     expect(calls).toEqual(["sse"]);
   });
 });
 
-// =============================================================================
-// Per-tenant entity-hook filter
-// =============================================================================
-//
-// Setup: Feature A owns the entity. Feature B registers an entity-hook
-// on A's entity (cross-feature pattern). lifecycle-pipeline must filter
-// B's hook based on the active tenant's effectiveFeatures-set.
-
+// Feature A owns the entity, feature B hooks it from outside; B's hook must be
+// filtered by the active tenant's effectiveFeatures set.
 describe("per-tenant entity-hook filter", () => {
+  const tenantA = "00000000-0000-4000-8000-0000000000a1" as TenantId;
+  const tenantB = "00000000-0000-4000-8000-0000000000b2" as TenantId;
+
+  const widgetSaveCtx: SaveContext = {
+    kind: "save",
+    event: createTestStoredEvent(),
+    id: 1,
+    data: { name: "x", tenantId: tenantA },
+    changes: { name: "x" },
+    previous: {},
+    isNew: true,
+    entityName: "widget",
+  };
+
   function setupTwoFeatures() {
     const calls: Array<{ tenant: string }> = [];
-
     const featureA = defineFeature("feat-a", (r) => {
       r.entity(
         createEntity({
@@ -469,10 +324,9 @@ describe("per-tenant entity-hook filter", () => {
         name: "widget:create",
         schema: z.object({ name: z.string() }),
         handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+        access,
       });
     });
-
     const featureB = defineFeature("feat-b", (r) => {
       r.hook({
         type: "postSave",
@@ -482,76 +336,42 @@ describe("per-tenant entity-hook filter", () => {
         },
       });
     });
-
-    return { registry: createRegistry([featureA, featureB]), calls };
+    const pipeline = createLifecycleHooks(createRegistry([featureA, featureB]));
+    const createWidget = (ctx: Parameters<typeof stubHandlerContext>[0]) =>
+      pipeline.runPostSave("feat-a:write:widget:create", widgetSaveCtx, stubHandlerContext(ctx));
+    return { calls, createWidget };
   }
 
-  const tenantA = "00000000-0000-4000-8000-0000000000a1" as TenantId;
-  const tenantB = "00000000-0000-4000-8000-0000000000b2" as TenantId;
-
-  const baseSaveCtx: SaveContext = {
-    kind: "save",
-    event: createTestStoredEvent(),
-    id: 1,
-    data: { name: "x", tenantId: tenantA },
-    changes: { name: "x" },
-    previous: {},
-    isNew: true,
-    entityName: "widget",
-  };
-
-  test("Tenant A (feat-b enabled) → hook fires; Tenant B (feat-b disabled) → hook skipped", async () => {
-    const { registry, calls } = setupTwoFeatures();
-    const pipeline = createLifecycleHooks(registry);
+  test("Tenant A (feat-b enabled) → hook fires; Tenant B (feat-b disabled) → skipped", async () => {
+    const { calls, createWidget } = setupTwoFeatures();
     const effectiveFeatures = (tenantId: TenantId) =>
       tenantId === tenantA ? new Set(["feat-a", "feat-b"]) : new Set(["feat-a"]);
 
-    await pipeline.runPostSave(
-      "feat-a:write:widget:create",
-      baseSaveCtx,
-      stubHandlerContext({ tenantId: tenantA, effectiveFeatures }),
-    );
-    await pipeline.runPostSave(
-      "feat-a:write:widget:create",
-      baseSaveCtx,
-      stubHandlerContext({ tenantId: tenantB, effectiveFeatures }),
-    );
+    await createWidget({ tenantId: tenantA, effectiveFeatures });
+    await createWidget({ tenantId: tenantB, effectiveFeatures });
 
     expect(calls).toEqual([{ tenant: tenantA }]);
   });
 
-  test("ctx without an effectiveFeatures resolver → hook fires (undefined = skip filter)", async () => {
-    // Apps and boot-time pipeline calls without toggles wire no resolver.
-    // currentEffectiveFeatures returns undefined; registry filterByPhase
-    // treats undefined as "skip filter" → all hooks fire.
-    const { registry, calls } = setupTwoFeatures();
-    const pipeline = createLifecycleHooks(registry);
+  // Apps and boot-time pipeline calls without toggles wire no resolver; the
+  // registry treats undefined as "skip filter".
+  test("ctx without an effectiveFeatures resolver → hook fires", async () => {
+    const { calls, createWidget } = setupTwoFeatures();
 
-    await pipeline.runPostSave("feat-a:write:widget:create", baseSaveCtx, stubHandlerContext());
+    await createWidget(undefined);
 
     expect(calls).toHaveLength(1);
   });
 
-  test("effectiveFeatures is consulted on every call (no stale cache between runPostSave calls)", async () => {
-    // Pin: currentEffectiveFeatures calls effectiveFeatures for every call;
-    // the pipeline does not memoize it internally. Toggle changes take effect
-    // immediately rather than after a pipeline restart.
-    const { registry, calls } = setupTwoFeatures();
-    const pipeline = createLifecycleHooks(registry);
+  // The pipeline must not memoize the set: toggle changes take effect without a restart.
+  test("effectiveFeatures is consulted on every call (no stale cache)", async () => {
+    const { calls, createWidget } = setupTwoFeatures();
     const enabled = new Set<string>(["feat-a", "feat-b"]);
-    const effectiveFeatures = (_tenantId: TenantId) => enabled;
+    const effectiveFeatures = () => enabled;
 
-    await pipeline.runPostSave(
-      "feat-a:write:widget:create",
-      baseSaveCtx,
-      stubHandlerContext({ tenantId: tenantA, effectiveFeatures }),
-    );
+    await createWidget({ tenantId: tenantA, effectiveFeatures });
     enabled.delete("feat-b");
-    await pipeline.runPostSave(
-      "feat-a:write:widget:create",
-      baseSaveCtx,
-      stubHandlerContext({ tenantId: tenantA, effectiveFeatures }),
-    );
+    await createWidget({ tenantId: tenantA, effectiveFeatures });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.tenant).toBe(tenantA);
@@ -567,131 +387,56 @@ describe("buildEventId — dedup key construction", () => {
   });
 
   test("falls back to version 0 when payload has no data.version", () => {
-    const payload = { id: 42 };
-    expect(buildEventId("handler", payload, "phase")).toBe("handler:42:0:phase");
+    expect(buildEventId("handler", { id: 42 }, "phase")).toBe("handler:42:0:phase");
   });
 
-  test("returns null when payload is not an object (no dedup possible)", () => {
-    expect(buildEventId("handler", null, "phase")).toBeNull();
-    expect(buildEventId("handler", undefined, "phase")).toBeNull();
-    expect(buildEventId("handler", "string", "phase")).toBeNull();
-    expect(buildEventId("handler", 123, "phase")).toBeNull();
-  });
-
-  test("returns null when payload has no id — triggers the warn-log path in runHookSet", () => {
-    expect(buildEventId("handler", {}, "phase")).toBeNull();
-    expect(buildEventId("handler", { data: { version: 5 } }, "phase")).toBeNull();
-    // id=0 is also treated as absent: serial PKs start at 1, so 0 means
-    // "never inserted" — safer to skip dedup than to collide on a sentinel.
-    expect(buildEventId("handler", { id: 0 }, "phase")).toBeNull();
+  // Without an id, runHookSet takes its warn-log path. id=0 counts as absent:
+  // serial PKs start at 1, so skipping dedup beats colliding on a sentinel.
+  test.each([
+    ["null payload", null],
+    ["undefined payload", undefined],
+    ["string payload", "string"],
+    ["number payload", 123],
+    ["payload without id", {}],
+    ["payload with version but no id", { data: { version: 5 } }],
+    ["payload with id 0", { id: 0 }],
+  ])("returns null for %s", (_title, payload) => {
+    expect(buildEventId("handler", payload, "phase")).toBeNull();
   });
 });
 
-// --- PreDelete / PostDelete pipeline ---
-
-const deletectx: DeleteContext = {
-  kind: "delete",
-  event: createTestStoredEvent(),
-  id: 1,
-  data: { email: "test@test.de" },
-  entityName: "user",
-};
-
 describe("runPreDelete", () => {
-  test("runs feature + entity + system hooks, all inTransaction (throw on error)", async () => {
+  test("runs feature, entity and system hooks in that order", async () => {
     const calls: string[] = [];
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.hook({
-        type: "preDelete",
-        target: "user",
-        handler: async () => {
-          calls.push("handler");
-        },
-      });
-      r.hook({
-        type: "preDelete",
-        target: { allOf: "user" },
-        handler: async () => {
-          calls.push("entity");
-        },
-      });
+    const registry = userRegistry((r) => {
+      r.hook({ type: "preDelete", target: "user", handler: record(calls, "handler") });
+      r.hook({ type: "preDelete", target: { allOf: "user" }, handler: record(calls, "entity") });
     });
-    const registry = createRegistry([feature]);
-    const systemHooks: SystemHooks = {
-      preDelete: [
-        {
-          name: "sys",
-          priority: 1000,
-          fn: async () => {
-            calls.push("system");
-          },
-        },
-      ],
-    };
-    const pipeline = createLifecycleHooks(registry, systemHooks);
+    const pipeline = createLifecycleHooks(registry, {
+      preDelete: [systemHook("sys", 1000, record(calls, "system"))],
+    });
     await pipeline.runPreDelete("test:write:user", deletectx, stubHandlerContext());
     expect(calls).toEqual(["handler", "entity", "system"]);
   });
 
   test("a hook throwing aborts the delete (rejects, not swallowed)", async () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.hook({
-        type: "preDelete",
-        target: "user",
-        handler: async () => {
-          throw new Error("blocked-delete");
-        },
-      });
+    const registry = userRegistry((r) => {
+      r.hook({ type: "preDelete", target: "user", handler: fails("blocked-delete") });
     });
-    const registry = createRegistry([feature]);
-    const pipeline = createLifecycleHooks(registry);
     await expect(
-      pipeline.runPreDelete("test:write:user", deletectx, stubHandlerContext()),
+      createLifecycleHooks(registry).runPreDelete(
+        "test:write:user",
+        deletectx,
+        stubHandlerContext(),
+      ),
     ).rejects.toThrow("blocked-delete");
   });
 
   test("system hook with a non-inTransaction phase is skipped", async () => {
-    const registry = makeRegistry();
     const calls: string[] = [];
-    const systemHooks: SystemHooks = {
-      preDelete: [
-        {
-          name: "sys",
-          priority: 1000,
-          phase: "afterCommit",
-          fn: async () => {
-            calls.push("system");
-          },
-        },
-      ],
-    };
-    const pipeline = createLifecycleHooks(registry, systemHooks);
+    const pipeline = createLifecycleHooks(userRegistry(), {
+      preDelete: [systemHook("sys", 1000, record(calls, "system"), { phase: "afterCommit" })],
+    });
     await pipeline.runPreDelete("test:write:user", deletectx, stubHandlerContext());
     expect(calls).toEqual([]);
   });
@@ -700,123 +445,67 @@ describe("runPreDelete", () => {
 describe("runPostDelete", () => {
   test("runs feature then system hooks (best-effort by default phase)", async () => {
     const calls: string[] = [];
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.hook({
-        type: "postDelete",
-        target: "user",
-        handler: async () => {
-          calls.push("feature");
-        },
-      });
+    const registry = userRegistry((r) => {
+      r.hook({ type: "postDelete", target: "user", handler: record(calls, "feature") });
     });
-    const registry = createRegistry([feature]);
-    const systemHooks: SystemHooks = {
-      postDelete: [
-        {
-          name: "sys",
-          priority: 1000,
-          fn: async () => {
-            calls.push("system");
-          },
-        },
-      ],
-    };
-    const pipeline = createLifecycleHooks(registry, systemHooks);
+    const pipeline = createLifecycleHooks(registry, {
+      postDelete: [systemHook("sys", 1000, record(calls, "system"))],
+    });
     await pipeline.runPostDelete("test:write:user", deletectx, stubHandlerContext());
     expect(calls).toEqual(["feature", "system"]);
   });
 
   test("inTransaction phase: hook errors throw", async () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          table: "Users",
-          fields: { email: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.writeHandler({
-        name: "user",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+    const registry = userRegistry((r) => {
       r.hook({
         type: "postDelete",
         target: "user",
-        handler: async () => {
-          throw new Error("postDelete-inTx-boom");
-        },
+        handler: fails("postDelete-inTx-boom"),
         phase: "inTransaction",
       });
     });
-    const registry = createRegistry([feature]);
-    const pipeline = createLifecycleHooks(registry);
     await expect(
-      pipeline.runPostDelete("test:write:user", deletectx, stubHandlerContext(), "inTransaction"),
+      createLifecycleHooks(registry).runPostDelete(
+        "test:write:user",
+        deletectx,
+        stubHandlerContext(),
+        "inTransaction",
+      ),
     ).rejects.toThrow("postDelete-inTx-boom");
   });
 });
 
-// --- Batch hooks ---
-
 describe("runPostSaveBatch / runPostDeleteBatch", () => {
   test("no batch hooks registered → resolves without throwing", async () => {
-    const pipeline = createLifecycleHooks(makeRegistry());
+    const pipeline = createLifecycleHooks(userRegistry());
     await expect(
       pipeline.runPostSaveBatch([savectx], stubHandlerContext()),
     ).resolves.toBeUndefined();
     await expect(
       pipeline.runPostDeleteBatch([deletectx], stubHandlerContext()),
     ).resolves.toBeUndefined();
-    // Should not throw — nothing registered.
   });
 
-  test("runPostSaveBatch runs all system hooks concurrently with the batch payload", async () => {
+  test("runPostSaveBatch runs system hooks with the batch payload", async () => {
     const seen: (readonly SaveContext[])[] = [];
-    const systemHooks: SystemHooks = {
-      postSaveBatch: [
-        {
-          name: "a",
-          priority: 1000,
-          fn: async (results) => {
-            seen.push(results);
-          },
-        },
-      ],
+    const collect = async (results: readonly SaveContext[]) => {
+      seen.push(results);
     };
-    const pipeline = createLifecycleHooks(makeRegistry(), systemHooks);
+    const pipeline = createLifecycleHooks(userRegistry(), {
+      postSaveBatch: [systemHook("a", 1000, collect)],
+    });
     await pipeline.runPostSaveBatch([savectx], stubHandlerContext());
     expect(seen).toEqual([[savectx]]);
   });
 
-  test("runPostDeleteBatch runs all system hooks with the batch payload", async () => {
+  test("runPostDeleteBatch runs system hooks with the batch payload", async () => {
     const seen: (readonly DeleteContext[])[] = [];
-    const systemHooks: SystemHooks = {
-      postDeleteBatch: [
-        {
-          name: "a",
-          priority: 1000,
-          fn: async (payloads) => {
-            seen.push(payloads);
-          },
-        },
-      ],
+    const collect = async (payloads: readonly DeleteContext[]) => {
+      seen.push(payloads);
     };
-    const pipeline = createLifecycleHooks(makeRegistry(), systemHooks);
+    const pipeline = createLifecycleHooks(userRegistry(), {
+      postDeleteBatch: [systemHook("a", 1000, collect)],
+    });
     await pipeline.runPostDeleteBatch([deletectx], stubHandlerContext());
     expect(seen).toEqual([[deletectx]]);
   });
@@ -824,48 +513,26 @@ describe("runPostSaveBatch / runPostDeleteBatch", () => {
   test.each([
     [
       "postSaveBatch",
-      (hooks: { name: string; priority: number; fn: () => Promise<void> }[]) =>
-        ({ postSaveBatch: hooks }) satisfies SystemHooks,
       (pipeline: ReturnType<typeof createLifecycleHooks>) =>
         pipeline.runPostSaveBatch([savectx], stubHandlerContext()),
     ],
     [
       "postDeleteBatch",
-      (hooks: { name: string; priority: number; fn: () => Promise<void> }[]) =>
-        ({ postDeleteBatch: hooks }) satisfies SystemHooks,
       (pipeline: ReturnType<typeof createLifecycleHooks>) =>
         pipeline.runPostDeleteBatch([deletectx], stubHandlerContext()),
     ],
-  ])(
-    "one %s hook throwing doesn't stop the others (Promise.allSettled) — logged, never thrown",
-    async (_name, buildHooks, run) => {
-      const consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const calls: string[] = [];
-        const systemHooks = buildHooks([
-          {
-            name: "failing",
-            priority: 1000,
-            fn: async () => {
-              throw new Error("batch-hook-boom");
-            },
-          },
-          {
-            name: "ok",
-            priority: 1001,
-            fn: async () => {
-              calls.push("ok-ran");
-            },
-          },
-        ]);
-        const pipeline = createLifecycleHooks(makeRegistry(), systemHooks);
-        // Must not throw.
-        await run(pipeline);
-        expect(calls).toEqual(["ok-ran"]);
-        expect(consoleSpy).toHaveBeenCalled();
-      } finally {
-        consoleSpy.mockRestore();
-      }
-    },
-  );
+  ])("one %s hook throwing doesn't stop the others — logged, never thrown", async (_name, run) => {
+    await withMutedConsoleError(async (errorSpy) => {
+      const calls: string[] = [];
+      const hooks = [
+        systemHook("failing", 1000, fails("batch-hook-boom")),
+        systemHook("ok", 1001, record(calls, "ok-ran")),
+      ];
+      // Both slots filled: running the wrong slot on top would record "ok-ran" twice.
+      const systemHooks: SystemHooks = { postSaveBatch: hooks, postDeleteBatch: hooks };
+      await run(createLifecycleHooks(userRegistry(), systemHooks));
+      expect(calls).toEqual(["ok-ran"]);
+      expect(errorSpy).toHaveBeenCalled();
+    });
+  });
 });

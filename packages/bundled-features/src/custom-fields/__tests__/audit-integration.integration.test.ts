@@ -88,32 +88,53 @@ type AuditRow = {
 };
 type AuditResponse = { rows: AuditRow[]; nextBefore: string | null };
 
-async function listAudit(filter: { eventType?: string; aggregateType?: string } = {}) {
-  return stack.http.queryOk<AuditResponse>(AuditQueries.list, filter, adminWithAudit);
+async function listAudit(aggregateType: string, user = adminWithAudit) {
+  return stack.http.queryOk<AuditResponse>(AuditQueries.list, { aggregateType }, user);
+}
+
+async function auditRowOfType(aggregateType: string, type: string): Promise<AuditRow | undefined> {
+  const res = await listAudit(aggregateType);
+  return res.rows.find((r) => r.type === type);
+}
+
+async function defineField(fieldKey: string, type = "text", user = adminWithAudit) {
+  await stack.http.writeOk(
+    "custom-fields:write:define-tenant-field",
+    {
+      entityName: "property",
+      fieldKey,
+      serializedField: { type },
+      required: false,
+      searchable: false,
+      displayOrder: 0,
+    },
+    user,
+  );
+}
+
+async function createPropertyWithValue(
+  id: string,
+  name: string,
+  fieldKey: string,
+  value: string | boolean,
+) {
+  await stack.http.writeOk("property-t15a:write:property:create", { id, name }, adminWithAudit);
+  await stack.http.writeOk(
+    "custom-fields:write:set-custom-field",
+    { entityName: "property", entityId: id, fieldKey, value },
+    adminWithAudit,
+  );
 }
 
 describe("T1.5a: custom-fields events are visible in the audit log", () => {
   test("define-tenant-field emits an event the audit query returns", async () => {
-    await stack.http.writeOk(
-      "custom-fields:write:define-tenant-field",
-      {
-        entityName: "property",
-        fieldKey: "internalNumber",
-        serializedField: { type: "text" },
-        required: false,
-        searchable: false,
-        displayOrder: 0,
-      },
-      adminWithAudit,
-    );
-
-    const res = await listAudit({ aggregateType: "field-definition" });
+    await defineField("internalNumber");
 
     // The fieldDefinition is created via r.crud, so the event-type
     // follows the entity-CRUD convention `<entity>.created` (with a dot),
     // not the feature-emit-via-defineEvent convention used by set/cleared
     // (`custom-fields:event:<short>`).
-    const created = res.rows.find((r) => r.type === "field-definition.created");
+    const created = await auditRowOfType("field-definition", "field-definition.created");
     expect(created).toBeDefined();
     expect(created?.createdBy).toBe(String(adminWithAudit.id));
     expect(created?.payload["fieldKey"]).toBe("internalNumber");
@@ -121,33 +142,10 @@ describe("T1.5a: custom-fields events are visible in the audit log", () => {
 
   test("set-custom-field emits a customField.set event on the host-aggregate stream", async () => {
     const propertyId = "11111111-1111-4000-8000-000000000001";
+    await defineField("internalNumber");
+    await createPropertyWithValue(propertyId, "Hofgarten 12", "internalNumber", "X-42");
 
-    await stack.http.writeOk(
-      "custom-fields:write:define-tenant-field",
-      {
-        entityName: "property",
-        fieldKey: "internalNumber",
-        serializedField: { type: "text" },
-        required: false,
-        searchable: false,
-        displayOrder: 0,
-      },
-      adminWithAudit,
-    );
-    await stack.http.writeOk(
-      "property-t15a:write:property:create",
-      { id: propertyId, name: "Hofgarten 12" },
-      adminWithAudit,
-    );
-    await stack.http.writeOk(
-      "custom-fields:write:set-custom-field",
-      { entityName: "property", entityId: propertyId, fieldKey: "internalNumber", value: "X-42" },
-      adminWithAudit,
-    );
-
-    const res = await listAudit({ aggregateType: "property" });
-
-    const setEvent = res.rows.find((r) => r.type === "custom-fields:event:custom-field-set");
+    const setEvent = await auditRowOfType("property", "custom-fields:event:custom-field-set");
     expect(setEvent).toBeDefined();
     expect(setEvent?.aggregateId).toBe(propertyId);
     expect(setEvent?.payload["fieldKey"]).toBe("internalNumber");
@@ -157,131 +155,54 @@ describe("T1.5a: custom-fields events are visible in the audit log", () => {
 
   test("clear-custom-field emits a customField.cleared event with the fieldKey", async () => {
     const propertyId = "22222222-2222-4000-8000-000000000002";
-
-    await stack.http.writeOk(
-      "custom-fields:write:define-tenant-field",
-      {
-        entityName: "property",
-        fieldKey: "vipFlag",
-        serializedField: { type: "boolean" },
-        required: false,
-        searchable: false,
-        displayOrder: 0,
-      },
-      adminWithAudit,
-    );
-    await stack.http.writeOk(
-      "property-t15a:write:property:create",
-      { id: propertyId, name: "BookStore" },
-      adminWithAudit,
-    );
-    await stack.http.writeOk(
-      "custom-fields:write:set-custom-field",
-      { entityName: "property", entityId: propertyId, fieldKey: "vipFlag", value: true },
-      adminWithAudit,
-    );
+    await defineField("vipFlag", "boolean");
+    await createPropertyWithValue(propertyId, "BookStore", "vipFlag", true);
     await stack.http.writeOk(
       "custom-fields:write:clear-custom-field",
       { entityName: "property", entityId: propertyId, fieldKey: "vipFlag" },
       adminWithAudit,
     );
 
-    const res = await listAudit({ aggregateType: "property" });
-
-    const clearedEvent = res.rows.find(
-      (r) => r.type === "custom-fields:event:custom-field-cleared",
-    );
-    expect(clearedEvent).toBeDefined();
-    expect(clearedEvent?.aggregateId).toBe(propertyId);
-    expect(clearedEvent?.payload["fieldKey"]).toBe("vipFlag");
+    const cleared = await auditRowOfType("property", "custom-fields:event:custom-field-cleared");
+    expect(cleared).toBeDefined();
+    expect(cleared?.aggregateId).toBe(propertyId);
+    expect(cleared?.payload["fieldKey"]).toBe("vipFlag");
   });
 
   test("delete-tenant-field emits a fieldDefinition.deleted event", async () => {
-    await stack.http.writeOk(
-      "custom-fields:write:define-tenant-field",
-      {
-        entityName: "property",
-        fieldKey: "ephemeral",
-        serializedField: { type: "text" },
-        required: false,
-        searchable: false,
-        displayOrder: 0,
-      },
-      adminWithAudit,
-    );
+    await defineField("ephemeral");
     await stack.http.writeOk(
       "custom-fields:write:delete-tenant-field",
       { entityName: "property", fieldKey: "ephemeral" },
       adminWithAudit,
     );
 
-    const res = await listAudit({ aggregateType: "field-definition" });
-
-    const deletedEvent = res.rows.find(
-      (r) => r.type === "custom-fields:event:field-definition-deleted",
+    const deleted = await auditRowOfType(
+      "field-definition",
+      "custom-fields:event:field-definition-deleted",
     );
-    expect(deletedEvent).toBeDefined();
-    expect(deletedEvent?.payload["fieldKey"]).toBe("ephemeral");
-    expect(deletedEvent?.payload["entityName"]).toBe("property");
+    expect(deleted).toBeDefined();
+    expect(deleted?.payload["fieldKey"]).toBe("ephemeral");
+    expect(deleted?.payload["entityName"]).toBe("property");
   });
 
   test("tenant isolation: audit list never returns custom-field events from other tenants", async () => {
-    // adminWithAudit is on testTenantId(1), otherTenantAdmin is on
-    // testTenantId(2). The field define lands on tenant-1; querying audit
-    // as tenant-2's admin must surface zero rows for it. Proves that the
-    // existing tenant-isolation in the audit query
-    // (`eq(eventsTable.tenantId, query.user.tenantId)`) covers custom-field
-    // events too — no extra wiring required.
     expect(adminWithAudit.tenantId).not.toBe(otherTenantAdmin.tenantId);
+    await defineField("leakyField");
 
-    await stack.http.writeOk(
-      "custom-fields:write:define-tenant-field",
-      {
-        entityName: "property",
-        fieldKey: "leakyField",
-        serializedField: { type: "text" },
-        required: false,
-        searchable: false,
-        displayOrder: 0,
-      },
-      adminWithAudit,
-    );
-
-    // Tenant-2 defines its OWN field. Without this, an audit query that
-    // returned zero rows for ANY reason (e.g. a broken filter) would still
-    // pass the "doesn't see leakyField" assertion — a false-positive that
-    // reads "isolated" but actually means "blind". Asserting tenant-2 sees its
-    // own event proves the query genuinely returns tenant-2's data.
-    // It also queries the audit log: field-definition payloads are visible only to roles that may list them.
+    // Tenant-2 defines its OWN field: without it a blind query returning zero rows would pass
+    // as "isolated". Its user also lists field definitions, else payloads would be hidden.
     const otherTenantDefiner = createTestUser({
       id: 11,
       roles: ["TenantAdmin", "Admin"],
       tenantId: otherTenantAdmin.tenantId,
     });
-    await stack.http.writeOk(
-      "custom-fields:write:define-tenant-field",
-      {
-        entityName: "property",
-        fieldKey: "ownField",
-        serializedField: { type: "text" },
-        required: false,
-        searchable: false,
-        displayOrder: 0,
-      },
-      otherTenantDefiner,
-    );
+    await defineField("ownField", "text", otherTenantDefiner);
 
-    const res = await stack.http.queryOk<AuditResponse>(
-      AuditQueries.list,
-      { aggregateType: "field-definition" },
-      otherTenantDefiner,
-    );
+    const res = await listAudit("field-definition", otherTenantDefiner);
     expect(res.rows.every((r) => r.payload !== null)).toBe(true);
-
-    // Tenant-2 sees its own event ...
     const own = res.rows.find((r) => r.payload["fieldKey"] === "ownField");
     expect(own).toBeDefined();
-    // ... but never tenant-1's.
     const leak = res.rows.find((r) => r.payload["fieldKey"] === "leakyField");
     expect(leak).toBeUndefined();
   });

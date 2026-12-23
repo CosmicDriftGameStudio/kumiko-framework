@@ -143,42 +143,54 @@ const jobContext = (tenant: TenantId = tenantId): JobContext =>
     },
   );
 
-async function member(
-  mode: "collected" | "immediate" | "when-unread" | undefined = "collected",
+const asUser = (id: string, inTenant: TenantId = tenantId) =>
+  createTestUser({ id, tenantId: inTenant });
+const staff = (id: number, roles: string[]) => createTestUser({ id, roles, tenantId });
+const operator = createTestUser({ roles: ["SystemAdmin"], tenantId: SYSTEM_TENANT_ID });
+
+type Mode = "collected" | "immediate" | "when-unread" | "never";
+
+const setMode = (
+  userId: string,
+  mode: Mode,
+  notificationType: string = DEADLINE,
   inTenant: TenantId = tenantId,
-): Promise<string> {
+) =>
+  stack.http.writeOk(
+    "delivery:write:set-preference",
+    { notificationType, channel: "email", mode },
+    asUser(userId, inTenant),
+  );
+
+const tryCollected = (userId: string, notificationType: string) =>
+  stack.http.write(
+    "delivery:write:set-preference",
+    { notificationType, channel: "email", mode: "collected" },
+    asUser(userId),
+  );
+
+async function createPerson(name: string, roles: string[], inTenant: TenantId): Promise<string> {
   counter += 1;
   const { id } = await seedUser(stack.db, {
     email: `collected-${counter}@example.com`,
-    displayName: `Collected ${counter}`,
+    displayName: `${name} ${counter}`,
     passwordHash: "x",
     emailVerified: true,
   });
-  await seedTenantMembership(stack.db, { userId: id, tenantId: inTenant, roles: ["Member"] });
-  if (mode !== undefined) {
-    for (const notificationType of [DEADLINE, REPORT, OWN_TEMPLATES, NO_TITLE]) {
-      await stack.http.writeOk(
-        "delivery:write:set-preference",
-        { notificationType, channel: "email", mode },
-        createTestUser({ id, tenantId: inTenant }),
-      );
-    }
+  await seedTenantMembership(stack.db, { userId: id, tenantId: inTenant, roles });
+  return id;
+}
+
+async function member(mode: Mode = "collected", inTenant: TenantId = tenantId): Promise<string> {
+  const id = await createPerson("Collected", ["Member"], inTenant);
+  for (const notificationType of [DEADLINE, REPORT, OWN_TEMPLATES, NO_TITLE]) {
+    await setMode(id, mode, notificationType, inTenant);
   }
   return id;
 }
 
-// No own choice stored: `member(undefined)` would fall back to the "collected" default parameter.
-async function withRoles(roles: string[]): Promise<string> {
-  counter += 1;
-  const { id } = await seedUser(stack.db, {
-    email: `collected-${counter}@example.com`,
-    displayName: `Person ${counter}`,
-    passwordHash: "x",
-    emailVerified: true,
-  });
-  await seedTenantMembership(stack.db, { userId: id, tenantId, roles });
-  return id;
-}
+// No own choice stored.
+const withRoles = (roles: string[]) => createPerson("Person", roles, tenantId);
 
 type Item = {
   readonly type?: string;
@@ -212,11 +224,32 @@ async function queueItem(userId: string, item: Item = {}): Promise<void> {
     createSystemUser(inTenant),
     inTenant,
   );
-  for (const job of queued.filter(
-    (entry) => entry.name === DeliveryJobs.send && entry.payload["channelName"] === "email",
-  )) {
+  await sendQueued(inTenant, "email");
+}
+
+async function memberWithItem(item: Item = {}): Promise<string> {
+  const userId = await member();
+  await queueItem(userId, item);
+  return userId;
+}
+
+const patchWaiting = (userId: string, values: Record<string, unknown>, projectionOnly: string) =>
+  updateRows(
+    stack.db,
+    deliveryCollectedItemsTable,
+    values,
+    { recipientId: userId },
+    { projectionOnly },
+  );
+
+const sendJobs = () => queued.filter((entry) => entry.name === DeliveryJobs.send);
+
+async function sendQueued(inTenant: TenantId = tenantId, channel?: "email"): Promise<number> {
+  const jobs = sendJobs().filter((job) => !channel || job.payload["channelName"] === channel);
+  for (const job of jobs) {
     await deliverySendJob(job.payload, jobContext(inTenant));
   }
+  return jobs.length;
 }
 
 async function runCollection(
@@ -227,10 +260,12 @@ async function runCollection(
   setSystemTime(at);
   queued.length = 0;
   await collectedMailJob(jobContext(inTenant), DEFAULT_COLLECTED_MAIL_HOURS, linkFor);
-  for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
-    await deliverySendJob(job.payload, jobContext(inTenant));
-    mailJobsRun += 1;
-  }
+  mailJobsRun += await sendQueued(inTenant);
+}
+
+async function collectFresh(...args: Parameters<typeof runCollection>): Promise<void> {
+  transport.sent.length = 0;
+  await runCollection(...args);
 }
 
 const mailsTo = (userId: string) => transport.sent.filter((m) => m.to === `${userId}@mail.test`);
@@ -249,25 +284,92 @@ const attemptsOf = (userId: string, notificationType: string) =>
     { recipientId: userId, notificationType, channel: "email" },
     { orderBy: { col: "createdAt", direction: "asc" } },
   );
+const htmlTo = (userId: string) => mailsTo(userId)[0]?.html ?? "";
+
+/** `status:error` of the person's oldest email attempt of that type. */
+async function outcomeOf(userId: string, notificationType: string = DEADLINE): Promise<string> {
+  const [row] = await attemptsOf(userId, notificationType);
+  return `${row?.status}:${row?.error}`;
+}
+
+async function expectDropped(userId: string, reason: string): Promise<void> {
+  expect(mailsTo(userId)).toHaveLength(0);
+  expect(await waiting(userId)).toHaveLength(0);
+  expect(await outcomeOf(userId)).toBe(`skipped:${reason}`);
+}
+
+async function markRead(userId: string): Promise<void> {
+  const [message] = await selectMany<{ id: number }>(stack.db, inAppMessagesTable, { userId });
+  await stack.http.writeOk(InAppHandlers.markRead, { id: message?.id }, asUser(userId));
+}
+
+const leaveTenant = (userId: string, projectionOnly: string) =>
+  deleteRows(stack.db, tenantMembershipsTable, { userId, tenantId }, { projectionOnly });
+
+const seedInTenant = (
+  table: Parameters<typeof seedRow>[1],
+  values: Record<string, unknown>,
+  projectionOnly: string,
+) => seedRow(stack.db, table, { id: crypto.randomUUID(), tenantId, ...values }, { projectionOnly });
+
+const optOut = (address: string, why: string) =>
+  seedInTenant(
+    notificationAddressOptOutsTable,
+    {
+      addressHash: hashUnsubscribeAddress(address),
+      notificationType: DEADLINE,
+      channel: "email",
+    },
+    why,
+  );
+
+// Puts a waiting item back, as if the removal after the mail had never happened.
+async function requeue(userId: string, item: Record<string, unknown> | undefined): Promise<void> {
+  if (item === undefined) throw new Error("no waiting item");
+  await queueCollectedItem(stack.db, {
+    tenantId,
+    recipientId: userId,
+    deliveryAttemptId: String(item["deliveryAttemptId"]),
+    notificationType: DEADLINE,
+    priority: "normal",
+    notifyCallId: undefined,
+    subjectKey: undefined,
+    queuedAtEpochMs: QUEUED_AT.getTime(),
+    sealedContent: String(item["content"]),
+  });
+}
+
+async function logRows(adminId: number) {
+  const log = await stack.http.queryOk<{ rows: readonly Record<string, unknown>[] }>(
+    "delivery:query:log",
+    {},
+    staff(adminId, ["TenantAdmin"]),
+  );
+  return log.rows;
+}
+
+const holdOn = (body: Record<string, unknown>) =>
+  stack.http.writeOk<{ id: string }>(
+    DeliveryHandlers.holdDelivery,
+    { reason: "Provider incident", heldTenantId: tenantId, ...body },
+    operator,
+  );
+const release = (id: string, mode: "send" | "discard") =>
+  stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode }, operator);
 
 describe("collecting instead of sending", () => {
   test("an item waits, the person gets nothing yet, and the log says why", async () => {
-    const userId = await member();
-    await queueItem(userId);
+    const userId = await memberWithItem();
     expect(mailsTo(userId)).toHaveLength(0);
     expect(await waiting(userId)).toHaveLength(1);
-    const [attempt] = await attemptsOf(userId, DEADLINE);
-    expect(attempt?.status).toBe("queued");
-    expect(attempt?.error).toBe("collected");
+    expect(await outcomeOf(userId)).toBe("queued:collected");
   });
 
   test("one mail per person with count and tenant in the subject, items by importance and kind", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Low one", priority: "low", type: REPORT });
+    const userId = await memberWithItem({ title: "Low one", priority: "low", type: REPORT });
     await queueItem(userId, { title: "Budget", url: "https://app.test/budget/1" });
     await queueItem(userId, { title: "Quarter report", type: REPORT, body: "Ready to read" });
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
 
     const mails = mailsTo(userId);
     expect(mails).toHaveLength(1);
@@ -292,28 +394,22 @@ describe("collecting instead of sending", () => {
   });
 
   test("a single item says 1 new notification, and the tenant name is the right one", async () => {
-    const userId = await member(undefined);
+    const userId = await member();
     await seedTenantMembership(stack.db, {
       userId,
       tenantId: otherTenantId,
       roles: ["Member"],
     });
     for (const inTenant of [tenantId, otherTenantId]) {
-      await stack.http.writeOk(
-        "delivery:write:set-preference",
-        { notificationType: DEADLINE, channel: "email", mode: "collected" },
-        createTestUser({ id: userId, tenantId: inTenant }),
-      );
+      await setMode(userId, "collected", DEADLINE, inTenant);
     }
     await queueItem(userId, { inTenant: otherTenantId });
-    transport.sent.length = 0;
-    await runCollection(AFTER_NINE, otherTenantId);
+    await collectFresh(AFTER_NINE, otherTenantId);
     expect(mailsTo(userId).map((m) => m.subject)).toEqual(["1 new notification in Beta"]);
   });
 
   test("the log keeps each row and links it to the collected mail with its status", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "One" });
+    const userId = await memberWithItem({ title: "One" });
     await queueItem(userId, { title: "Two" });
     await runCollection();
     const rows = await attemptsOf(userId, DEADLINE);
@@ -325,12 +421,9 @@ describe("collecting instead of sending", () => {
       expect(row.error).toBe("collected_into");
       expect(row.collectedIntoAttemptId).toBe(mailAttempt?.id ?? null);
     }
-    const log = await stack.http.queryOk<{ rows: readonly Record<string, unknown>[] }>(
-      "delivery:query:log",
-      {},
-      createTestUser({ id: 9001, roles: ["TenantAdmin"], tenantId }),
+    const linked = (await logRows(9001)).filter(
+      (row) => row["collectedIntoAttemptId"] === mailAttempt?.id,
     );
-    const linked = log.rows.filter((row) => row["collectedIntoAttemptId"] === mailAttempt?.id);
     expect(linked.length).toBeGreaterThanOrEqual(2);
     expect(linked[0]?.["collectedInto"]).toMatchObject({ id: mailAttempt?.id });
   });
@@ -338,30 +431,23 @@ describe("collecting instead of sending", () => {
 
 describe("what is not collected", () => {
   test("critical priority goes out at once and alone", async () => {
-    const userId = await member();
-    await queueItem(userId, { priority: "critical", title: "Server on fire" });
+    const userId = await memberWithItem({ priority: "critical", title: "Server on fire" });
     expect(await waiting(userId)).toHaveLength(0);
     expect(mailsTo(userId).filter((m) => m.subject.includes("Server on fire"))).toHaveLength(1);
   });
 
-  for (const [label, type] of [
+  test.each([
     ["a security notification", LOGIN],
     ["an alarm", FIRE],
-  ] as const) {
-    test(`${label} is never collected and cannot be set to collected`, async () => {
-      const userId = await member();
-      const refused = await stack.http.write(
-        "delivery:write:set-preference",
-        { notificationType: type, channel: "email", mode: "collected" },
-        createTestUser({ id: userId, tenantId }),
-      );
-      expect(refused.ok).toBe(false);
-      transport.sent.length = 0;
-      await queueItem(userId, { type, title: `Urgent ${label}` });
-      expect(await waiting(userId)).toHaveLength(0);
-      expect(mailsTo(userId).filter((m) => m.subject.includes(`Urgent ${label}`))).toHaveLength(1);
-    });
-  }
+  ])("%s is never collected and cannot be set to collected", async (label, type) => {
+    const userId = await member();
+    const refused = await tryCollected(userId, type);
+    expect(refused.ok).toBe(false);
+    transport.sent.length = 0;
+    await queueItem(userId, { type, title: `Urgent ${label}` });
+    expect(await waiting(userId)).toHaveLength(0);
+    expect(mailsTo(userId).filter((m) => m.subject.includes(`Urgent ${label}`))).toHaveLength(1);
+  });
 
   test("a person on immediate gets the mail at once and nothing waits", async () => {
     const userId = await member("immediate");
@@ -375,7 +461,7 @@ describe("what is not collected", () => {
     const refused = await stack.http.write(
       "delivery:write:set-policy",
       { category: "logins", channel: "email", mode: "collected", locked: false },
-      createTestUser({ id: 9002, roles: ["TenantAdmin"], tenantId }),
+      staff(9002, ["TenantAdmin"]),
     );
     expect(refused.ok).toBe(false);
   });
@@ -398,7 +484,7 @@ describe("what is not collected", () => {
         locked: false,
         role: "Praktikum",
       },
-      createTestUser({ id: 9007, roles: ["TenantAdmin"], tenantId }),
+      staff(9007, ["TenantAdmin"]),
     );
     expect(set.ok).toBe(true);
     transport.sent.length = 0;
@@ -416,11 +502,10 @@ describe("what is not collected", () => {
 
 describe("the re-check before the mail", () => {
   async function onlyFirstSurvives(
-    spoil: (userId: string) => Promise<void>,
+    spoil: (userId: string) => Promise<unknown>,
     reason: string,
   ): Promise<void> {
-    const userId = await member();
-    await queueItem(userId, { title: "Spoiled" });
+    const userId = await memberWithItem({ title: "Spoiled" });
     await spoil(userId);
     transport.sent.length = 0;
     const before = mailJobsRun;
@@ -428,51 +513,29 @@ describe("the re-check before the mail", () => {
     expect(mailsTo(userId)).toHaveLength(0);
     expect(mailJobsRun).toBe(before);
     expect(await waiting(userId)).toHaveLength(0);
-    const [row] = await attemptsOf(userId, DEADLINE);
-    expect(`${row?.status}:${row?.error}`).toBe(`skipped:${reason}`);
+    expect(await outcomeOf(userId)).toBe(`skipped:${reason}`);
   }
 
   test("read in the app: not in the mail, and no empty mail", async () => {
-    await onlyFirstSurvives(async (userId) => {
-      const [message] = await selectMany<{ id: number }>(stack.db, inAppMessagesTable, { userId });
-      await stack.http.writeOk(
-        InAppHandlers.markRead,
-        { id: message?.id },
-        createTestUser({ id: userId, tenantId }),
-      );
-    }, "already_read");
+    await onlyFirstSurvives(markRead, "already_read");
   });
 
   test("no longer a member: not in the mail", async () => {
-    await onlyFirstSurvives(async (userId) => {
-      await deleteRows(
-        stack.db,
-        tenantMembershipsTable,
-        { userId, tenantId },
-        { projectionOnly: "test removes the membership between queueing and collecting" },
-      );
-    }, "not_a_member");
+    await onlyFirstSurvives(
+      (userId) =>
+        leaveTenant(userId, "test removes the membership between queueing and collecting"),
+      "not_a_member",
+    );
   });
 
   test("switched to never: not in the mail", async () => {
-    await onlyFirstSurvives(async (userId) => {
-      await stack.http.writeOk(
-        "delivery:write:set-preference",
-        { notificationType: DEADLINE, channel: "email", mode: "never" },
-        createTestUser({ id: userId, tenantId }),
-      );
-    }, "preference_disabled");
+    await onlyFirstSurvives((userId) => setMode(userId, "never"), "preference_disabled");
   });
 
   test("two types of one person are each judged by their own setting", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Kept line" });
+    const userId = await memberWithItem({ title: "Kept line" });
     await queueItem(userId, { title: "Dropped line", type: REPORT });
-    await stack.http.writeOk(
-      "delivery:write:set-preference",
-      { notificationType: REPORT, channel: "email", mode: "never" },
-      createTestUser({ id: userId, tenantId }),
-    );
+    await setMode(userId, "never", REPORT);
     transport.sent.length = 0;
 
     await runCollection();
@@ -481,19 +544,16 @@ describe("the re-check before the mail", () => {
     expect(mailsTo(userId)).toHaveLength(1);
     expect(mails).toContain("Kept line");
     expect(mails).not.toContain("Dropped line");
-    const [dropped] = await attemptsOf(userId, REPORT);
-    expect(`${dropped?.status}:${dropped?.error}`).toBe("skipped:preference_disabled");
+    expect(await outcomeOf(userId, REPORT)).toBe("skipped:preference_disabled");
   });
 
   test("expired while waiting: not in the mail", async () => {
-    const userId = await member();
-    await queueItem(userId);
+    const userId = await memberWithItem();
     transport.sent.length = 0;
     // 24h lifetime: the run is two days later
     await runCollection(new Date("2026-06-12T07:30:00Z"));
     expect(mailsTo(userId)).toHaveLength(0);
-    const [row] = await attemptsOf(userId, DEADLINE);
-    expect(`${row?.status}:${row?.error}`).toBe("skipped:expired");
+    expect(await outcomeOf(userId)).toBe("skipped:expired");
   });
 
   test("withdrawn while waiting: not in the mail", async () => {
@@ -505,30 +565,20 @@ describe("the re-check before the mail", () => {
       createSystemUser(tenantId),
       tenantId,
     );
-    for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
-      if (job.payload["channelName"] === "email") {
-        await deliverySendJob(job.payload, jobContext());
-      }
-    }
+    await sendQueued(tenantId, "email");
     await stack.http.writeOk(
       "collected-probe:write:resolve",
       { subjectKey: "case-1" },
-      createTestUser({ id: 9003, roles: ["User"], tenantId }),
+      staff(9003, ["User"]),
     );
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(userId)).toHaveLength(0);
     expect(await waiting(userId)).toHaveLength(0);
   });
 
   test("switched back to immediate: the waiting item still goes out with the next collected mail", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Waiting one" });
-    await stack.http.writeOk(
-      "delivery:write:set-preference",
-      { notificationType: DEADLINE, channel: "email", mode: "immediate" },
-      createTestUser({ id: userId, tenantId }),
-    );
+    const userId = await memberWithItem({ title: "Waiting one" });
+    await setMode(userId, "immediate");
     transport.sent.length = 0;
     await queueItem(userId, { title: "New one" });
     expect(mailsTo(userId).map((m) => m.subject)).toEqual(["New one"]);
@@ -552,15 +602,12 @@ describe("no empty and no double mail", () => {
     setSystemTime(new Date("2026-06-10T08:00:00Z"));
     await queueItem(userId);
     // queueItem moves the clock to QUEUED_AT, so place the item later by hand
-    await updateRows(
-      stack.db,
-      deliveryCollectedItemsTable,
+    await patchWaiting(
+      userId,
       { queuedAt: Temporal.Instant.from("2026-06-10T08:00:00Z") },
-      { recipientId: userId },
-      { projectionOnly: "test places the waiting item after the collection time" },
+      "test places the waiting item after the collection time",
     );
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(userId)).toHaveLength(0);
     expect(await waiting(userId)).toHaveLength(1);
     await runCollection(new Date("2026-06-10T14:00:00Z"));
@@ -568,34 +615,18 @@ describe("no empty and no double mail", () => {
   });
 
   test("running the job again after it finished sends nothing more", async () => {
-    const userId = await member();
-    await queueItem(userId);
-    transport.sent.length = 0;
-    await runCollection();
+    const userId = await memberWithItem();
+    await collectFresh();
     await runCollection(new Date("2026-06-10T07:45:00Z"));
     expect(mailsTo(userId)).toHaveLength(1);
   });
 
   test("a crash after the mail was queued but before the items were removed repeats nothing", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Crash one" });
+    const userId = await memberWithItem({ title: "Crash one" });
     const [item] = await waiting(userId);
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(userId)).toHaveLength(1);
-    // the item is back, as if the removal after the mail had never happened
-    if (item === undefined) throw new Error("no waiting item");
-    await queueCollectedItem(stack.db, {
-      tenantId,
-      recipientId: userId,
-      deliveryAttemptId: String(item["deliveryAttemptId"]),
-      notificationType: DEADLINE,
-      priority: "normal",
-      notifyCallId: undefined,
-      subjectKey: undefined,
-      queuedAtEpochMs: QUEUED_AT.getTime(),
-      sealedContent: String(item["content"]),
-    });
+    await requeue(userId, item);
     await runCollection(new Date("2026-06-10T07:45:00Z"));
     expect(mailsTo(userId)).toHaveLength(1);
     expect(await waiting(userId)).toHaveLength(0);
@@ -604,16 +635,14 @@ describe("no empty and no double mail", () => {
 
 describe("deletion", () => {
   test("removing the waiting items of a person leaves no mail for them", async () => {
-    const userId = await member();
-    await queueItem(userId);
+    const userId = await memberWithItem();
     await deleteRows(
       stack.db,
       deliveryCollectedItemsTable,
       { recipientId: userId },
       { projectionOnly: "test removes the waiting item like the person deletion does" },
     );
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(userId)).toHaveLength(0);
   });
 
@@ -641,31 +670,22 @@ describe("deletion", () => {
 
 describe("a mail that is turned down", () => {
   test("for good (blocked address): the items end with that reason and nothing waits on", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Blocked one" });
-    await seedRow(
-      stack.db,
+    const userId = await memberWithItem({ title: "Blocked one" });
+    await seedInTenant(
       notificationAddressBlocksTable,
       {
-        id: crypto.randomUUID(),
-        tenantId,
         addressHash: hashUnsubscribeAddress(`${userId}@mail.test`),
         reason: "undeliverable",
         active: true,
       },
-      { projectionOnly: "test blocks the address like a bounce would" },
+      "test blocks the address like a bounce would",
     );
-    transport.sent.length = 0;
-    await runCollection();
-    expect(mailsTo(userId)).toHaveLength(0);
-    expect(await waiting(userId)).toHaveLength(0);
-    const [row] = await attemptsOf(userId, DEADLINE);
-    expect(`${row?.status}:${row?.error}`).toBe("skipped:address_blocked");
+    await collectFresh();
+    await expectDropped(userId, "address_blocked");
   });
 
   test("for now (channel paused): the items keep waiting and go out once it runs again", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Paused one" });
+    const userId = await memberWithItem({ title: "Paused one" });
     transport.sent.length = 0;
     emailChannelStopped = true;
     await runCollection();
@@ -673,15 +693,13 @@ describe("a mail that is turned down", () => {
     expect(await waiting(userId)).toHaveLength(1);
     // Nothing was built for the stopped channel, so no attempt of the collected mail exists either.
     expect(await attemptsOf(userId, COLLECTED_MAIL_NOTIFICATION)).toHaveLength(0);
-    const [waitingRow] = await attemptsOf(userId, DEADLINE);
-    expect(`${waitingRow?.status}:${waitingRow?.error}`).toBe("queued:collected");
+    expect(await outcomeOf(userId)).toBe("queued:collected");
 
     emailChannelStopped = false;
     await runCollection(new Date("2026-06-10T07:45:00Z"));
     expect(mailsTo(userId)).toHaveLength(1);
     expect(await waiting(userId)).toHaveLength(0);
-    const [sentRow] = await attemptsOf(userId, DEADLINE);
-    expect(`${sentRow?.status}:${sentRow?.error}`).toBe("skipped:collected_into");
+    expect(await outcomeOf(userId)).toBe("skipped:collected_into");
   });
 });
 
@@ -691,30 +709,24 @@ describe("the link of a line", () => {
     args.tenantId === tenantId ? `https://app.test/cases/${found.entityId}` : undefined;
 
   test("comes from the app's option when the notification only names a target", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Case seven", target });
-    transport.sent.length = 0;
-    await runCollection(AFTER_NINE, tenantId, linkFor);
+    const userId = await memberWithItem({ title: "Case seven", target });
+    await collectFresh(AFTER_NINE, tenantId, linkFor);
     expect(mailsTo(userId)[0]?.html.replaceAll("&#x3D;", "=")).toContain(
       `href="https://app.test/cases/7?notificationTenant=${tenantId}"`,
     );
   });
 
   test("a url of the notification wins over the option", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Own url", target, url: "https://app.test/own" });
-    transport.sent.length = 0;
-    await runCollection(AFTER_NINE, tenantId, linkFor);
-    const html = mailsTo(userId)[0]?.html ?? "";
+    const userId = await memberWithItem({ title: "Own url", target, url: "https://app.test/own" });
+    await collectFresh(AFTER_NINE, tenantId, linkFor);
+    const html = htmlTo(userId);
     expect(html).toContain('href="https://app.test/own"');
     expect(html).not.toContain("/cases/7");
   });
 
   test("an option that throws costs the line its link, not the mail", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Case eight", target });
-    transport.sent.length = 0;
-    await runCollection(AFTER_NINE, tenantId, () => {
+    const userId = await memberWithItem({ title: "Case eight", target });
+    await collectFresh(AFTER_NINE, tenantId, () => {
       throw new Error("mapping broke");
     });
     const mails = mailsTo(userId);
@@ -733,17 +745,15 @@ describe("what the settings screens learn about the collected mail", () => {
     readonly timeZone?: string;
   };
   async function setTenantZone(inTenant: TenantId, zone: string): Promise<void> {
-    await seedRow(
-      stack.db,
+    await seedInTenant(
       configValuesTable,
       {
-        id: crypto.randomUUID(),
         tenantId: inTenant,
         key: "tenant:config:timezone",
         value: JSON.stringify(zone),
         userId: null,
       },
-      { projectionOnly: "test gives the tenant its own time zone" },
+      "test gives the tenant its own time zone",
     );
   }
   const clearTenantZone = (inTenant: TenantId) =>
@@ -754,7 +764,7 @@ describe("what the settings screens learn about the collected mail", () => {
       { projectionOnly: "test removes the time zone it gave the tenant" },
     );
   // The real write also drops the cached zone of the running stack.
-  const admin = createTestUser({ id: 9006, roles: ["Admin"], tenantId });
+  const admin = staff(9006, ["Admin"]);
   beforeAll(async () => {
     await stack.http.writeOk(
       "config:write:set",
@@ -765,7 +775,7 @@ describe("what the settings screens learn about the collected mail", () => {
   const inZone = (iso: string, zone: string) => Temporal.Instant.from(iso).toZonedDateTimeISO(zone);
 
   test("the person's settings carry the hours, the next time and the zone of each own tenant", async () => {
-    const userId = await member(undefined);
+    const userId = await member();
     await seedTenantMembership(stack.db, { userId, tenantId: otherTenantId, roles: ["Member"] });
     await setTenantZone(otherTenantId, "Asia/Tokyo");
     try {
@@ -773,7 +783,7 @@ describe("what the settings screens learn about the collected mail", () => {
       const result = await stack.http.queryOk<{ collectedMail: CollectedMailView }>(
         "delivery:query:notification-settings",
         {},
-        createTestUser({ id: userId, tenantId }),
+        asUser(userId),
       );
       const view = result.collectedMail;
       expect(view.hours).toEqual([9, 15]);
@@ -796,7 +806,7 @@ describe("what the settings screens learn about the collected mail", () => {
     const result = await stack.http.queryOk<{ collectedMail: CollectedMailView }>(
       "delivery:query:team-notification-settings",
       {},
-      createTestUser({ id: 9004, roles: ["TenantAdmin"], tenantId }),
+      staff(9004, ["TenantAdmin"]),
     );
     const view = result.collectedMail;
     expect(view.hours).toEqual([9, 15]);
@@ -808,21 +818,14 @@ describe("what the settings screens learn about the collected mail", () => {
 
 describe("the log shows how the collected mail itself fared", () => {
   test("collectedInto carries the sender's feedback", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Feedback one" });
+    const userId = await memberWithItem({ title: "Feedback one" });
     await runCollection();
     const mailAttempt = (await attemptsOf(userId, COLLECTED_MAIL_NOTIFICATION)).at(-1);
     expect(mailAttempt).toBeDefined();
-    const collectedIntoOf = async () => {
-      const log = await stack.http.queryOk<{ rows: readonly Record<string, unknown>[] }>(
-        "delivery:query:log",
-        {},
-        createTestUser({ id: 9005, roles: ["TenantAdmin"], tenantId }),
-      );
-      return log.rows.find((row) => row["collectedIntoAttemptId"] === mailAttempt?.id)?.[
+    const collectedIntoOf = async () =>
+      (await logRows(9005)).find((row) => row["collectedIntoAttemptId"] === mailAttempt?.id)?.[
         "collectedInto"
       ];
-    };
     expect(await collectedIntoOf()).toMatchObject({ confirmed: null });
     await updateRows(
       stack.db,
@@ -855,33 +858,20 @@ describe("forgetting a person", () => {
     expect(ended.map((a) => [a.status, a.error])).toEqual([["skipped", "recipient_deleted"]]);
     expect(await waiting(gone)).toHaveLength(0);
     expect(await waiting(stays)).toHaveLength(1);
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(gone)).toHaveLength(0);
     expect(mailsTo(stays)).toHaveLength(1);
   });
 });
 
-const operator = createTestUser({ roles: ["SystemAdmin"], tenantId: SYSTEM_TENANT_ID });
-
 describe("an operator hold stops the collected items too", () => {
-  const holdOn = (body: Record<string, unknown>) =>
-    stack.http.writeOk<{ id: string }>(
-      DeliveryHandlers.holdDelivery,
-      { reason: "Provider incident", heldTenantId: tenantId, ...body },
-      operator,
-    );
-  const release = (id: string, mode: "send" | "discard") =>
-    stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode }, operator);
-
   test.each([
     ["the notification type", { notificationType: DEADLINE }],
     ["the channel", { channel: "email" }],
   ])(
     "a hold on %s keeps the item waiting, and release with send puts it in the next mail",
     async (_name, scope) => {
-      const userId = await member();
-      await queueItem(userId, { title: "Held one" });
+      const userId = await memberWithItem({ title: "Held one" });
       transport.sent.length = 0;
       const { id } = await holdOn(scope);
       await runCollection();
@@ -907,27 +897,20 @@ describe("an operator hold stops the collected items too", () => {
     const { id } = await holdOn({ heldTenantId: otherTenantId, channel: "email" });
     await release(id, "discard");
     await runCollection(new Date("2026-06-10T07:45:00Z"), otherTenantId);
-    expect(mailsTo(userId)).toHaveLength(0);
-    expect(await waiting(userId)).toHaveLength(0);
-    const [row] = await attemptsOf(userId, DEADLINE);
-    expect(`${row?.status}:${row?.error}`).toBe("skipped:held");
+    await expectDropped(userId, "held");
   });
 });
 
 describe("one broken item does not block the person", () => {
   test("the broken one fails in the log, the good one arrives", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Broken one" });
-    await updateRows(
-      stack.db,
-      deliveryCollectedItemsTable,
+    const userId = await memberWithItem({ title: "Broken one" });
+    await patchWaiting(
+      userId,
       { content: "not-a-sealed-value" },
-      { recipientId: userId },
-      { projectionOnly: "test spoils the sealed content of the first waiting item" },
+      "test spoils the sealed content of the first waiting item",
     );
     await queueItem(userId, { title: "Good one" });
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(userId)).toHaveLength(1);
     expect(mailsTo(userId)[0]?.html).toContain("Good one");
     expect(await waiting(userId)).toHaveLength(0);
@@ -941,12 +924,10 @@ describe("one broken item does not block the person", () => {
 
 describe("a run that stopped halfway", () => {
   test("the second run closes the leftover against the mail that exists, without a second mail", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "First" });
+    const userId = await memberWithItem({ title: "First" });
     await queueItem(userId, { title: "Second" });
     const rows = await waiting(userId);
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(userId)).toHaveLength(1);
 
     // the second item survives an abort that came after the mail was queued
@@ -955,24 +936,11 @@ describe("a run that stopped halfway", () => {
     const [keyed] = await selectMany<{ idempotencyKey: string }>(stack.db, deliveryAttemptsTable, {
       id: mail?.id,
     });
-    if (second === undefined) throw new Error("no waiting item");
-    await queueCollectedItem(stack.db, {
-      tenantId,
-      recipientId: userId,
-      deliveryAttemptId: String(second["deliveryAttemptId"]),
-      notificationType: DEADLINE,
-      priority: "normal",
-      notifyCallId: undefined,
-      subjectKey: undefined,
-      queuedAtEpochMs: QUEUED_AT.getTime(),
-      sealedContent: String(second["content"]),
-    });
-    await updateRows(
-      stack.db,
-      deliveryCollectedItemsTable,
+    await requeue(userId, second);
+    await patchWaiting(
+      userId,
       { mailKey: keyed?.idempotencyKey },
-      { recipientId: userId },
-      { projectionOnly: "test restores the leftover row with the key of the mail that exists" },
+      "test restores the leftover row with the key of the mail that exists",
     );
     await runCollection(new Date("2026-06-10T07:45:00Z"));
     expect(mailsTo(userId)).toHaveLength(1);
@@ -981,63 +949,40 @@ describe("a run that stopped halfway", () => {
 
   describe("a key without a mail behind it", () => {
     const tieToOrphanKey = (userId: string) =>
-      updateRows(
-        stack.db,
-        deliveryCollectedItemsTable,
+      patchWaiting(
+        userId,
         { mailKey: "collected-mail:orphan-key" },
-        { recipientId: userId },
-        { projectionOnly: "test leaves a key that no mail was ever queued under" },
+        "test leaves a key that no mail was ever queued under",
       );
 
     test("read in the app meanwhile: checked again, not in the mail", async () => {
-      const userId = await member();
-      await queueItem(userId, { title: "Read meanwhile" });
+      const userId = await memberWithItem({ title: "Read meanwhile" });
       await tieToOrphanKey(userId);
-      const [message] = await selectMany<{ id: number }>(stack.db, inAppMessagesTable, { userId });
-      await stack.http.writeOk(
-        InAppHandlers.markRead,
-        { id: message?.id },
-        createTestUser({ id: userId, tenantId }),
-      );
-      transport.sent.length = 0;
-      await runCollection();
-      expect(mailsTo(userId)).toHaveLength(0);
-      expect(await waiting(userId)).toHaveLength(0);
-      const [row] = await attemptsOf(userId, DEADLINE);
-      expect(`${row?.status}:${row?.error}`).toBe("skipped:already_read");
+      await markRead(userId);
+      await collectFresh();
+      await expectDropped(userId, "already_read");
     });
 
     test("no longer a member meanwhile: checked again, not in the mail", async () => {
-      const userId = await member();
-      await queueItem(userId, { title: "Left meanwhile" });
+      const userId = await memberWithItem({ title: "Left meanwhile" });
       await tieToOrphanKey(userId);
-      await deleteRows(
-        stack.db,
-        tenantMembershipsTable,
-        { userId, tenantId },
-        { projectionOnly: "test removes the membership while the key had no mail" },
-      );
-      transport.sent.length = 0;
-      await runCollection();
+      await leaveTenant(userId, "test removes the membership while the key had no mail");
+      await collectFresh();
       expect(mailsTo(userId)).toHaveLength(0);
-      const [row] = await attemptsOf(userId, DEADLINE);
-      expect(`${row?.status}:${row?.error}`).toBe("skipped:not_a_member");
+      expect(await outcomeOf(userId)).toBe("skipped:not_a_member");
     });
 
     test("still wanted: goes out under a new key in the same run", async () => {
-      const userId = await member();
-      await queueItem(userId, { title: "Still wanted one" });
+      const userId = await memberWithItem({ title: "Still wanted one" });
       await tieToOrphanKey(userId);
-      transport.sent.length = 0;
-      await runCollection();
+      await collectFresh();
       expect(mailsTo(userId)).toHaveLength(1);
       expect(await waiting(userId)).toHaveLength(0);
     });
   });
 
   test("an item the mail could not take yet loses its key and is judged again by the next run", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Paused again" });
+    const userId = await memberWithItem({ title: "Paused again" });
     emailChannelStopped = true;
     await runCollection();
     const [row] = await waiting(userId);
@@ -1045,18 +990,13 @@ describe("a run that stopped halfway", () => {
 
     emailChannelStopped = false;
     setSystemTime(new Date("2026-06-10T07:40:00Z"));
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      DeliveryHandlers.holdDelivery,
-      { reason: "Provider incident", heldTenantId: tenantId, notificationType: DEADLINE },
-      operator,
-    );
+    const { id } = await holdOn({ notificationType: DEADLINE });
     try {
-      transport.sent.length = 0;
-      await runCollection(new Date("2026-06-10T07:45:00Z"));
+      await collectFresh(new Date("2026-06-10T07:45:00Z"));
       expect(mailsTo(userId)).toHaveLength(0);
       expect(await waiting(userId)).toHaveLength(1);
     } finally {
-      await stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode: "send" }, operator);
+      await release(id, "send");
     }
   });
 });
@@ -1067,32 +1007,19 @@ describe("between queueing and sending the collected mail", () => {
     queued.length = 0;
     await collectedMailJob(jobContext(), DEFAULT_COLLECTED_MAIL_HOURS);
   }
-  async function sendQueued(): Promise<void> {
-    for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
-      await deliverySendJob(job.payload, jobContext());
-    }
-  }
-  const mailAttemptOf = async (userId: string) => {
-    const [mail] = await attemptsOf(userId, COLLECTED_MAIL_NOTIFICATION);
-    return `${mail?.status}:${mail?.error}`;
-  };
+  const mailAttemptOf = (userId: string) => outcomeOf(userId, COLLECTED_MAIL_NOTIFICATION);
 
   test("a hold meeting the queued mail ends it as held, and a release does not bring it back", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Caught by hold" });
+    const userId = await memberWithItem({ title: "Caught by hold" });
     transport.sent.length = 0;
     await collectOnly();
     expect(await waiting(userId)).toHaveLength(1);
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      DeliveryHandlers.holdDelivery,
-      { reason: "Provider incident", heldTenantId: tenantId, channel: "email" },
-      operator,
-    );
+    const { id } = await holdOn({ channel: "email" });
     await sendQueued();
     expect(mailsTo(userId)).toHaveLength(0);
     expect(await mailAttemptOf(userId)).toBe("skipped:held");
 
-    await stack.http.writeOk(DeliveryHandlers.releaseHold, { id, mode: "send" }, operator);
+    await release(id, "send");
     await runCollection(new Date("2026-06-10T07:45:00Z"));
     expect(mailsTo(userId)).toHaveLength(0);
     const [row] = await attemptsOf(userId, DEADLINE);
@@ -1102,12 +1029,11 @@ describe("between queueing and sending the collected mail", () => {
   });
 
   test("a mail that finally failed leaves the notices for the next collected mail", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Survives the outage" });
+    const userId = await memberWithItem({ title: "Survives the outage" });
     transport.sent.length = 0;
     await collectOnly();
     transport.failNext = { message: "smtp down" };
-    for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
+    for (const job of sendJobs()) {
       await expect(
         deliverySendJob(job.payload, { ...jobContext(), finalAttempt: true }),
       ).rejects.toThrow();
@@ -1122,8 +1048,7 @@ describe("between queueing and sending the collected mail", () => {
   });
 
   test("a mail whose job got lost is failed after a day and sent again", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Lost job" });
+    const userId = await memberWithItem({ title: "Lost job" });
     transport.sent.length = 0;
     await collectOnly();
     await updateRows(
@@ -1141,16 +1066,10 @@ describe("between queueing and sending the collected mail", () => {
   });
 
   test("a person who left meanwhile gets nothing", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Left before sending" });
+    const userId = await memberWithItem({ title: "Left before sending" });
     transport.sent.length = 0;
     await collectOnly();
-    await deleteRows(
-      stack.db,
-      tenantMembershipsTable,
-      { userId, tenantId },
-      { projectionOnly: "test removes the membership between queueing and sending the mail" },
-    );
+    await leaveTenant(userId, "test removes the membership between queueing and sending the mail");
     await sendQueued();
     expect(mailsTo(userId)).toHaveLength(0);
     expect(await mailAttemptOf(userId)).toBe("skipped:not_a_member");
@@ -1160,33 +1079,22 @@ describe("between queueing and sending the collected mail", () => {
 describe("an old switch-off of all mail", () => {
   test("does not stop the collected mail", async () => {
     const userId = await member();
-    await seedRow(
-      stack.db,
+    await seedInTenant(
       notificationPreferencesTable,
-      {
-        id: crypto.randomUUID(),
-        tenantId,
-        userId,
-        notificationType: "*",
-        channel: "email",
-        enabled: false,
-      },
-      { projectionOnly: "test gives the person the old all-mail-off switch" },
+      { userId, notificationType: "*", channel: "email", enabled: false },
+      "test gives the person the old all-mail-off switch",
     );
     await queueItem(userId, { title: "Still wanted" });
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
     expect(mailsTo(userId)).toHaveLength(1);
   });
 });
 
 describe("a notification without a title of its own", () => {
   test("shows a readable name, never the technical type", async () => {
-    const userId = await member();
-    await queueItem(userId, { untitled: true, body: "Details here" });
-    transport.sent.length = 0;
-    await runCollection();
-    const html = mailsTo(userId)[0]?.html ?? "";
+    const userId = await memberWithItem({ untitled: true, body: "Details here" });
+    await collectFresh();
+    const html = htmlTo(userId);
     expect(html).toContain("Deadlines");
     expect(html).toContain("Details here");
     expect(html).not.toContain(DEADLINE);
@@ -1195,11 +1103,9 @@ describe("a notification without a title of its own", () => {
 
 describe("the mail layout", () => {
   test("title in bold, arrival small, link below", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Styled", url: "https://app.test/x" });
-    transport.sent.length = 0;
-    await runCollection();
-    const html = mailsTo(userId)[0]?.html ?? "";
+    const userId = await memberWithItem({ title: "Styled", url: "https://app.test/x" });
+    await collectFresh();
+    const html = htmlTo(userId);
     expect(html).toMatch(/<strong>\s*Styled\s*<\/strong>/);
     expect(html.indexOf("Styled")).toBeLessThan(html.indexOf("Open"));
   });
@@ -1207,33 +1113,16 @@ describe("the mail layout", () => {
 
 describe("an address that unsubscribed while the item waited", () => {
   test("the item ends as unsubscribed and no mail goes out", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Unwanted now" });
-    await seedRow(
-      stack.db,
-      notificationAddressOptOutsTable,
-      {
-        id: crypto.randomUUID(),
-        tenantId,
-        addressHash: hashUnsubscribeAddress(`${userId}@mail.test`),
-        notificationType: DEADLINE,
-        channel: "email",
-      },
-      { projectionOnly: "test unsubscribes the address like the mail link would" },
-    );
-    transport.sent.length = 0;
-    await runCollection();
-    expect(mailsTo(userId)).toHaveLength(0);
-    expect(await waiting(userId)).toHaveLength(0);
-    const [row] = await attemptsOf(userId, DEADLINE);
-    expect(`${row?.status}:${row?.error}`).toBe("skipped:unsubscribed");
+    const userId = await memberWithItem({ title: "Unwanted now" });
+    await optOut(`${userId}@mail.test`, "test unsubscribes the address like the mail link would");
+    await collectFresh();
+    await expectDropped(userId, "unsubscribed");
   });
 });
 
 describe("the address in the log", () => {
   test("stays while the item waits", async () => {
-    const userId = await member();
-    await queueItem(userId);
+    const userId = await memberWithItem();
     const [row] = await selectMany<{ recipientAddress: string | null }>(
       stack.db,
       deliveryAttemptsTable,
@@ -1259,13 +1148,9 @@ describe("what can be collected", () => {
   });
 
   test("a choice for them is refused", async () => {
-    const userId = await member(undefined);
+    const userId = await member();
     for (const notificationType of [PROMO, MAIL_ONLY]) {
-      const refused = await stack.http.write(
-        "delivery:write:set-preference",
-        { notificationType, channel: "email", mode: "collected" },
-        createTestUser({ id: userId, tenantId }),
-      );
+      const refused = await tryCollected(userId, notificationType);
       expect(refused.ok).toBe(false);
     }
   });
@@ -1273,11 +1158,7 @@ describe("what can be collected", () => {
   test("a notification of the category that never goes by mail does not block the choice", async () => {
     const userId = await withRoles(["Member"]);
     for (const mode of ["when-unread", "collected"] as const) {
-      await stack.http.writeOk(
-        "delivery:write:set-preference",
-        { notificationType: "category:deadlines", channel: "email", mode },
-        createTestUser({ id: userId, tenantId }),
-      );
+      await setMode(userId, mode, "category:deadlines");
     }
     await queueItem(userId);
     expect(await waiting(userId)).toHaveLength(1);
@@ -1313,16 +1194,14 @@ describe("a zone with a half-hour offset", () => {
       },
       DEFAULT_COLLECTED_MAIL_HOURS,
     );
-    for (const job of queued.filter((entry) => entry.name === DeliveryJobs.send)) {
-      await deliverySendJob(job.payload, jobContext());
-    }
+    await sendQueued();
     expect(mailsTo(userId)).toHaveLength(1);
   });
 });
 
 describe("the sender of the collected mail", () => {
   test("carries the name and reply address the Verwaltung saved", async () => {
-    const lead = createTestUser({ id: 9008, roles: ["TenantAdmin"], tenantId });
+    const lead = staff(9008, ["TenantAdmin"]);
     await stack.http.writeOk(
       "config:write:set",
       { key: "delivery:config:sender-name", value: "Hausverwaltung Berger", scope: "tenant" },
@@ -1333,10 +1212,8 @@ describe("the sender of the collected mail", () => {
       { key: "delivery:config:reply-to", value: "post@berger.example", scope: "tenant" },
       lead,
     );
-    const userId = await member();
-    await queueItem(userId);
-    transport.sent.length = 0;
-    await runCollection();
+    const userId = await memberWithItem();
+    await collectFresh();
     expect(mailsTo(userId)[0]).toMatchObject({
       fromName: "Hausverwaltung Berger",
       replyTo: "post@berger.example",
@@ -1348,24 +1225,20 @@ describe("the footer of the collected mail", () => {
   const reason = "arrive together at fixed times of the day";
 
   test("carries the reason and the settings link when the app names its settings address", async () => {
-    const userId = await member();
-    await queueItem(userId);
-    transport.sent.length = 0;
-    await runCollection();
-    const html = mailsTo(userId)[0]?.html ?? "";
+    const userId = await memberWithItem();
+    await collectFresh();
+    const html = htmlTo(userId);
     expect(html).toContain(reason);
     expect(html).toContain("Change notification settings");
     expect(html).toContain('href="https://app.test/settings/notifications"');
   });
 
   test("carries only the reason without that address", async () => {
-    const userId = await member();
-    await queueItem(userId);
+    const userId = await memberWithItem();
     settingsUrlForMails = undefined;
     await queueItem(userId, { title: "Second" });
-    transport.sent.length = 0;
-    await runCollection();
-    const html = mailsTo(userId)[0]?.html ?? "";
+    await collectFresh();
+    const html = htmlTo(userId);
     expect(html).toContain(reason);
     expect(html).not.toContain("Change notification settings");
   });
@@ -1376,9 +1249,8 @@ describe("a type with its own email template", () => {
     const userId = await member();
     const target = { screenId: "contracts:screen:detail", entityId: "7" };
     await queueItem(userId, { type, title, ...(body !== undefined && { body }), target });
-    transport.sent.length = 0;
-    await runCollection(AFTER_NINE, tenantId, (t) => `https://app.test/${t.screenId}`);
-    const html = mailsTo(userId)[0]?.html ?? "";
+    await collectFresh(AFTER_NINE, tenantId, (t) => `https://app.test/${t.screenId}`);
+    const html = htmlTo(userId);
     expect(html.replaceAll("&#x3D;", "=")).toContain(
       `href="https://app.test/contracts:screen:detail?notificationTenant=${tenantId}"`,
     );
@@ -1426,23 +1298,18 @@ describe("a substitution while the copy waits", () => {
       userId: anna,
     });
     await stack.http.writeOk(DeliveryHandlers.endAbsence, { id: absence?.id }, leader());
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
 
-    expect(mailsTo(ben)).toHaveLength(0);
-    expect(await waiting(ben)).toHaveLength(0);
-    const [row] = await attemptsOf(ben, DEADLINE);
-    expect(`${row?.status}:${row?.error}`).toBe("skipped:withdrawn");
+    await expectDropped(ben, "withdrawn");
     expect(mailsTo(anna)).toHaveLength(1);
   });
 
   test("a mail template without a title still tells the substitute who the copy is for", async () => {
     const { anna, ben } = await substituteOf();
     await queueItem(anna, { type: NO_TITLE });
-    transport.sent.length = 0;
-    await runCollection();
+    await collectFresh();
 
-    const html = mailsTo(ben)[0]?.html ?? "";
+    const html = htmlTo(ben);
     expect(html).toContain("Substitute for Collected");
     expect(html).toContain(": Deadlines");
   });
@@ -1450,28 +1317,12 @@ describe("a substitution while the copy waits", () => {
 
 describe("an address change while the item waited", () => {
   test("the new address, unsubscribed for the type, keeps the item out of the mail", async () => {
-    const userId = await member();
-    await queueItem(userId, { title: "Old address" });
+    const userId = await memberWithItem({ title: "Old address" });
     // The mail goes to `${userId}@mail.test` (sealed), the account itself holds another address:
     // the person's current one, which is the one that is unsubscribed here.
     const current = `collected-${counter}@example.com`;
-    await seedRow(
-      stack.db,
-      notificationAddressOptOutsTable,
-      {
-        id: crypto.randomUUID(),
-        tenantId,
-        addressHash: hashUnsubscribeAddress(current),
-        notificationType: DEADLINE,
-        channel: "email",
-      },
-      { projectionOnly: "test unsubscribes the address the person has now" },
-    );
-    transport.sent.length = 0;
-    await runCollection();
-    expect(mailsTo(userId)).toHaveLength(0);
-    expect(await waiting(userId)).toHaveLength(0);
-    const [row] = await attemptsOf(userId, DEADLINE);
-    expect(`${row?.status}:${row?.error}`).toBe("skipped:unsubscribed");
+    await optOut(current, "test unsubscribes the address the person has now");
+    await collectFresh();
+    await expectDropped(userId, "unsubscribed");
   });
 });

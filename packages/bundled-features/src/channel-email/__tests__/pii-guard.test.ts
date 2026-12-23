@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { guardEmailMessage, withPiiCiphertextGuard } from "../pii-guard.ts";
-import { createInMemoryTransport } from "../types.ts";
+import { createInMemoryTransport, type EmailMessage } from "../types.ts";
 
 const CIPHERTEXT = "kumiko-pii:v1:user:6b2f4a0e-1c9d-4f3a-9d2e-00000000000a:8e2Rkjj+ww==";
 const originalNodeEnv = process.env["NODE_ENV"];
@@ -24,37 +24,25 @@ describe("guardEmailMessage", () => {
   });
 
   test("a ciphertext attachment file name or cid is refused", () => {
-    const base = { to: "marc@example.com", subject: "Hi", html: "x" };
-    const content = new Uint8Array([1]);
-    expect(() =>
-      guardEmailMessage({
-        ...base,
-        attachments: [
-          {
-            kind: "file",
-            fileRefId: "id",
-            fileName: CIPHERTEXT,
-            content,
-            contentType: "text/plain",
-          },
-        ],
-      }),
-    ).toThrow(/attachment file name is a PII ciphertext/);
-    expect(() =>
-      guardEmailMessage({
-        ...base,
-        attachments: [
-          {
-            kind: "inline",
-            cid: CIPHERTEXT,
-            fileRefId: "id",
-            fileName: "a.png",
-            content,
-            contentType: "image/png",
-          },
-        ],
-      }),
-    ).toThrow(/attachment file name is a PII ciphertext/);
+    const file = { fileRefId: "id", content: new Uint8Array([1]) };
+    const refuse = (attachment: NonNullable<EmailMessage["attachments"]>[number]) =>
+      expect(() =>
+        guardEmailMessage({
+          to: "marc@example.com",
+          subject: "Hi",
+          html: "x",
+          attachments: [attachment],
+        }),
+      ).toThrow(/attachment file name is a PII ciphertext/);
+
+    refuse({ ...file, kind: "file", fileName: CIPHERTEXT, contentType: "text/plain" });
+    refuse({
+      ...file,
+      kind: "inline",
+      cid: CIPHERTEXT,
+      fileName: "a.png",
+      contentType: "image/png",
+    });
   });
 
   test("ciphertext in body fails loud outside production", () => {
@@ -95,33 +83,19 @@ describe("guardEmailMessage", () => {
     });
     expect(out.text).toBe("Hi [pii-redacted]");
   });
-  test("ciphertext From is refused like a ciphertext recipient", () => {
+  test.each([
+    ["From", { from: CIPHERTEXT }, /from address is a PII ciphertext/],
+    ["From-Name", { fromName: CIPHERTEXT }, /from name is a PII ciphertext/],
+    [
+      "a custom header",
+      { headers: { "In-Reply-To": CIPHERTEXT } },
+      /header "In-Reply-To" is a PII ciphertext/,
+    ],
+    ["Reply-To", { replyTo: CIPHERTEXT }, /reply-to address is a PII ciphertext/],
+  ])("ciphertext in %s is refused", (_, envelope, error) => {
     expect(() =>
-      guardEmailMessage({ to: "ok@example.com", from: CIPHERTEXT, subject: "Hi", html: "x" }),
-    ).toThrow(/from address is a PII ciphertext/);
-  });
-
-  test("ciphertext From-Name is refused", () => {
-    expect(() =>
-      guardEmailMessage({ to: "ok@example.com", fromName: CIPHERTEXT, subject: "Hi", html: "x" }),
-    ).toThrow(/from name is a PII ciphertext/);
-  });
-
-  test("ciphertext in a custom header is refused", () => {
-    expect(() =>
-      guardEmailMessage({
-        to: "ok@example.com",
-        headers: { "In-Reply-To": CIPHERTEXT },
-        subject: "Hi",
-        html: "x",
-      }),
-    ).toThrow(/header "In-Reply-To" is a PII ciphertext/);
-  });
-
-  test("ciphertext Reply-To is refused", () => {
-    expect(() =>
-      guardEmailMessage({ to: "ok@example.com", replyTo: CIPHERTEXT, subject: "Hi", html: "x" }),
-    ).toThrow(/reply-to address is a PII ciphertext/);
+      guardEmailMessage({ to: "ok@example.com", ...envelope, subject: "Hi", html: "x" }),
+    ).toThrow(error);
   });
 
   test("clean message with an envelope passes through untouched", () => {

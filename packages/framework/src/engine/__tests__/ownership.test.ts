@@ -10,10 +10,11 @@ import {
 } from "../ownership.ts";
 import type { SessionUser } from "../types/index.ts";
 
+type UserOverrides = Partial<SessionUser> & { claims?: Record<string, unknown> };
+type Row = Record<string, unknown>;
+
 // Helper — builds SessionUser with optional claims.
-function mkUser(
-  overrides: Partial<SessionUser> & { claims?: Record<string, unknown> } = {},
-): SessionUser {
+function mkUser(overrides: UserOverrides = {}): SessionUser {
   return {
     id: overrides.id ?? "11111111-0000-4000-8000-000000000001",
     tenantId: overrides.tenantId ?? "22222222-0000-4000-8000-000000000001",
@@ -22,178 +23,123 @@ function mkUser(
   };
 }
 
+const ENG_CLAIM = { "teams:teamId": "eng" };
+const TEAM_RULE = from("claim:teams:teamId");
+const TEAM_LIST_RULE = from("claim:teams:teamIds", "teamId");
+const ASSIGNEE_RULE = from("user:id", "assigneeId");
+const WHERE_RULE: OwnershipMap[string] = {
+  kind: "where",
+  where: () => ({ sqlText: "1=1", params: [] }),
+};
+const TEAM_ACCESS: OwnershipMap = { Admin: "all", TeamMember: TEAM_RULE };
+const engMember: UserOverrides = { roles: ["TeamMember"], claims: ENG_CLAIM };
+const teamList: UserOverrides = { claims: { "teams:teamIds": ["eng", "ops"] } };
+
 // --- from() parser ---
 
 describe("from() — ref parsing", () => {
-  test("user:id + explicit column", () => {
-    const r = from("user:id", "assigneeId");
-    expect(r).toEqual({
-      kind: "from",
-      refKind: "user",
-      refPath: "id",
-      column: "assigneeId",
-    });
+  test.each<[string, string, string | undefined, "user" | "claim", string, string]>([
+    ["user:id + explicit column", "user:id", "assigneeId", "user", "id", "assigneeId"],
+    [
+      "user:tenantId + explicit column",
+      "user:tenantId",
+      "tenantId",
+      "user",
+      "tenantId",
+      "tenantId",
+    ],
+    // the default column is the claim's second segment
+    [
+      "claim-ref: default column",
+      "claim:teams:teamId",
+      undefined,
+      "claim",
+      "teams:teamId",
+      "teamId",
+    ],
+    // the full qualified name stays preserved
+    [
+      "claim-ref: column override",
+      "claim:teams:teamId",
+      "teamIdFk",
+      "claim",
+      "teams:teamId",
+      "teamIdFk",
+    ],
+  ])("%s", (_name, ref, columnArg, refKind, refPath, column) => {
+    expect(from(ref, columnArg)).toEqual({ kind: "from", refKind, refPath, column });
   });
 
-  test("user:tenantId + explicit column", () => {
-    const r = from("user:tenantId", "tenantId");
-    expect(r.refKind).toBe("user");
-    expect(r.refPath).toBe("tenantId");
-  });
-
-  test("user-ref without column throws (column required for user-refs)", () => {
-    expect(() => from("user:id")).toThrow(/require an explicit column/);
-  });
-
-  test("unknown user-ref throws", () => {
-    expect(() => from("user:email", "email")).toThrow(/supports only "user:id" or "user:tenantId"/);
-  });
-
-  test("claim-ref: default column = claim shortName", () => {
-    const r = from("claim:teams:teamId");
-    expect(r).toEqual({
-      kind: "from",
-      refKind: "claim",
-      refPath: "teams:teamId",
-      column: "teamId", // second segment, auto-derived
-    });
-  });
-
-  test("claim-ref: explicit column override", () => {
-    const r = from("claim:teams:teamId", "teamIdFk");
-    expect(r.column).toBe("teamIdFk");
-    expect(r.refPath).toBe("teams:teamId"); // full QN still preserved
-  });
-
-  test("claim-ref without 2 segments throws", () => {
-    expect(() => from("claim:teams")).toThrow(/must be "claim:<featureName>:<shortName>"/);
-  });
-
-  test("unknown prefix throws", () => {
-    expect(() => from("group:admins")).toThrow(/unsupported ref prefix "group"/);
-  });
-
-  test("no colon throws", () => {
-    expect(() => from("teamId")).toThrow(/no colon found/);
+  test.each<[string, string, string | undefined, RegExp]>([
+    ["user-ref without column", "user:id", undefined, /require an explicit column/],
+    ["unknown user-ref", "user:email", "email", /supports only "user:id" or "user:tenantId"/],
+    [
+      "claim-ref without 2 segments",
+      "claim:teams",
+      undefined,
+      /must be "claim:<featureName>:<shortName>"/,
+    ],
+    ["unknown prefix", "group:admins", undefined, /unsupported ref prefix "group"/],
+    ["no colon", "teamId", undefined, /no colon found/],
+  ])("%s throws", (_name, ref, column, message) => {
+    expect(() => from(ref, column)).toThrow(message);
   });
 });
 
 // --- matchesRule() — row-level evaluation ---
 
-describe("matchesRule() — claim scalar", () => {
-  test("user claim matches row column → true", () => {
-    const rule = from("claim:teams:teamId");
-    const user = mkUser({ claims: { "teams:teamId": "eng" } });
-    expect(matchesRule(rule, user, { teamId: "eng" })).toBe(true);
-  });
-
-  test("user claim mismatches row column → false", () => {
-    const rule = from("claim:teams:teamId");
-    const user = mkUser({ claims: { "teams:teamId": "eng" } });
-    expect(matchesRule(rule, user, { teamId: "ops" })).toBe(false);
-  });
-
-  test("user has no claim → false (never match)", () => {
-    const rule = from("claim:teams:teamId");
-    const user = mkUser({ claims: {} });
-    expect(matchesRule(rule, user, { teamId: "eng" })).toBe(false);
-  });
-
-  test("row column is null → false (safer default than null-match)", () => {
-    const rule = from("claim:teams:teamId");
-    const user = mkUser({ claims: { "teams:teamId": "eng" } });
-    expect(matchesRule(rule, user, { teamId: null })).toBe(false);
-  });
-});
-
-describe("matchesRule() — claim array (inArray semantics)", () => {
-  test("row value IN user's array → true", () => {
-    const rule = from("claim:teams:teamIds", "teamId");
-    const user = mkUser({ claims: { "teams:teamIds": ["eng", "ops"] } });
-    expect(matchesRule(rule, user, { teamId: "eng" })).toBe(true);
-    expect(matchesRule(rule, user, { teamId: "ops" })).toBe(true);
-  });
-
-  test("row value NOT in user's array → false", () => {
-    const rule = from("claim:teams:teamIds", "teamId");
-    const user = mkUser({ claims: { "teams:teamIds": ["eng", "ops"] } });
-    expect(matchesRule(rule, user, { teamId: "sales" })).toBe(false);
-  });
-
-  test("empty user array → false for any row", () => {
-    const rule = from("claim:teams:teamIds", "teamId");
-    const user = mkUser({ claims: { "teams:teamIds": [] } });
-    expect(matchesRule(rule, user, { teamId: "eng" })).toBe(false);
-  });
-});
-
-describe("matchesRule() — user:id", () => {
-  test("row column equals user.id → true", () => {
-    const rule = from("user:id", "assigneeId");
-    const user = mkUser({ id: "u-42" });
-    expect(matchesRule(rule, user, { assigneeId: "u-42" })).toBe(true);
-  });
-
-  test("row column differs from user.id → false", () => {
-    const rule = from("user:id", "assigneeId");
-    const user = mkUser({ id: "u-42" });
-    expect(matchesRule(rule, user, { assigneeId: "u-7" })).toBe(false);
-  });
-});
-
-describe("matchesRule() — 'all'", () => {
-  test("always passes", () => {
-    const user = mkUser();
-    expect(matchesRule("all", user, { whatever: "anything" })).toBe(true);
-    expect(matchesRule("all", user, {})).toBe(true);
+describe("matchesRule()", () => {
+  test.each<[string, OwnershipMap[string], UserOverrides, Row, boolean]>([
+    ["claim matches row column", TEAM_RULE, { claims: ENG_CLAIM }, { teamId: "eng" }, true],
+    ["claim mismatches row column", TEAM_RULE, { claims: ENG_CLAIM }, { teamId: "ops" }, false],
+    ["user has no claim (never match)", TEAM_RULE, { claims: {} }, { teamId: "eng" }, false],
+    // safer default than a null-match
+    ["row column is null", TEAM_RULE, { claims: ENG_CLAIM }, { teamId: null }, false],
+    ["first value of the user's array", TEAM_LIST_RULE, teamList, { teamId: "eng" }, true],
+    ["second value of the user's array", TEAM_LIST_RULE, teamList, { teamId: "ops" }, true],
+    ["row value not in the user's array", TEAM_LIST_RULE, teamList, { teamId: "sales" }, false],
+    [
+      "empty user array",
+      TEAM_LIST_RULE,
+      { claims: { "teams:teamIds": [] } },
+      { teamId: "eng" },
+      false,
+    ],
+    ["row column equals user.id", ASSIGNEE_RULE, { id: "u-42" }, { assigneeId: "u-42" }, true],
+    [
+      "row column differs from user.id",
+      ASSIGNEE_RULE,
+      { id: "u-42" },
+      { assigneeId: "u-7" },
+      false,
+    ],
+    ["'all' with any row", "all", {}, { whatever: "anything" }, true],
+    ["'all' with an empty row", "all", {}, {}, true],
+  ])("%s", (_name, rule, user, row, expected) => {
+    expect(matchesRule(rule, mkUser(user), row)).toBe(expected);
   });
 });
 
 // --- userCanReadFieldRow() — multi-role, per-role OR ---
 
 describe("userCanReadFieldRow() — multi-role OR", () => {
-  const accessMap: OwnershipMap = {
-    Admin: "all",
-    TeamMember: from("claim:teams:teamId"),
-  };
-
-  test("Admin passes regardless of row ('all')", () => {
-    const user = mkUser({ roles: ["Admin"] });
-    expect(userCanReadFieldRow(user, accessMap, { teamId: "ops" })).toBe(true);
-  });
-
-  test("TeamMember passes when claim matches", () => {
-    const user = mkUser({ roles: ["TeamMember"], claims: { "teams:teamId": "eng" } });
-    expect(userCanReadFieldRow(user, accessMap, { teamId: "eng" })).toBe(true);
-  });
-
-  test("TeamMember blocked when claim mismatches", () => {
-    const user = mkUser({ roles: ["TeamMember"], claims: { "teams:teamId": "eng" } });
-    expect(userCanReadFieldRow(user, accessMap, { teamId: "ops" })).toBe(false);
-  });
-
-  test("user with role NOT in map → blocked", () => {
-    const user = mkUser({ roles: ["Guest"] });
-    expect(userCanReadFieldRow(user, accessMap, { teamId: "eng" })).toBe(false);
-  });
-
-  test("undefined access map → public (always read)", () => {
-    const user = mkUser({ roles: [] });
-    expect(userCanReadFieldRow(user, undefined, { teamId: "eng" })).toBe(true);
-  });
-
-  test("empty access map → public (no rules = no restriction)", () => {
-    const user = mkUser({ roles: ["Admin"] });
-    expect(userCanReadFieldRow(user, {}, { teamId: "eng" })).toBe(true);
-  });
-
-  test("multi-role: user has Admin AND TeamMember → Admin wins (short-circuit on 'all')", () => {
-    const user = mkUser({
-      roles: ["TeamMember", "Admin"],
-      claims: { "teams:teamId": "eng" },
-    });
-    // row with mismatched teamId — TeamMember would fail, Admin passes
-    expect(userCanReadFieldRow(user, accessMap, { teamId: "ops" })).toBe(true);
+  test.each<[string, UserOverrides, OwnershipMap | undefined, string, boolean]>([
+    ["Admin passes regardless of row ('all')", { roles: ["Admin"] }, TEAM_ACCESS, "ops", true],
+    ["TeamMember passes when claim matches", engMember, TEAM_ACCESS, "eng", true],
+    ["TeamMember blocked when claim mismatches", engMember, TEAM_ACCESS, "ops", false],
+    ["user with role NOT in map → blocked", { roles: ["Guest"] }, TEAM_ACCESS, "eng", false],
+    ["undefined access map → public", { roles: [] }, undefined, "eng", true],
+    ["empty access map → public", { roles: ["Admin"] }, {}, "eng", true],
+    // TeamMember would fail on the mismatched row, Admin passes
+    [
+      "multi-role: Admin wins (short-circuit on 'all')",
+      { roles: ["TeamMember", "Admin"], claims: ENG_CLAIM },
+      TEAM_ACCESS,
+      "ops",
+      true,
+    ],
+  ])("%s", (_name, user, map, teamId, expected) => {
+    expect(userCanReadFieldRow(mkUser(user), map, { teamId })).toBe(expected);
   });
 
   // matchesRule() throws on a where-rule (SQL-layer only, can't
@@ -201,19 +147,14 @@ describe("userCanReadFieldRow() — multi-role OR", () => {
   // on the SQL path (buildOwnershipClause) — so an in-memory read check must
   // fail closed (deny, no throw) instead of crashing the caller with a 500.
   test("role backed by a where-rule → fails closed (deny), does not throw", () => {
-    const whereMap: OwnershipMap = {
-      Support: { kind: "where", where: () => ({ sqlText: "1=1", params: [] }) },
-    };
+    const whereMap: OwnershipMap = { Support: WHERE_RULE };
     const user = mkUser({ roles: ["Support"] });
     expect(() => userCanReadFieldRow(user, whereMap, { teamId: "ops" })).not.toThrow();
     expect(userCanReadFieldRow(user, whereMap, { teamId: "ops" })).toBe(false);
   });
 
   test("where-rule role does not block a later 'all' role in the same access map", () => {
-    const mixedMap: OwnershipMap = {
-      Support: { kind: "where", where: () => ({ sqlText: "1=1", params: [] }) },
-      Admin: "all",
-    };
+    const mixedMap: OwnershipMap = { Support: WHERE_RULE, Admin: "all" };
     const user = mkUser({ roles: ["Support", "Admin"] });
     expect(userCanReadFieldRow(user, mixedMap, { teamId: "ops" })).toBe(true);
   });
@@ -227,60 +168,50 @@ describe("userCanWriteFieldRow() — Straddle-attack prevention", () => {
   // (any-role passes old) AND (any-role passes new) would wrongly allow.
   // The correct atomic check requires ONE role whose rule passes BOTH.
 
-  const accessMap: OwnershipMap = {
-    Driver: from("user:id", "assigneeId"),
-    Manager: from("claim:teams:teamId"),
-  };
+  const accessMap: OwnershipMap = { Driver: ASSIGNEE_RULE, Manager: TEAM_RULE };
+  const driver: UserOverrides = { roles: ["Driver"], id: "me" };
+  const mine = { assigneeId: "me" };
+  const foreign = { assigneeId: "other" };
 
-  test("SECURITY: user with [Driver, Manager], old matches only Driver, new matches only Manager → BLOCKED", () => {
-    const user = mkUser({
-      id: "me",
-      roles: ["Driver", "Manager"],
-      claims: { "teams:teamId": "myTeam" },
-    });
-    const oldRow = { assigneeId: "me", teamId: "otherTeam" }; // Driver ✓, Manager ✗
-    const newRow = { assigneeId: "other", teamId: "myTeam" }; // Driver ✗, Manager ✓
-    // Per-role atomic: no single role passes both → BLOCKED
-    expect(userCanWriteFieldRow(user, accessMap, oldRow, newRow)).toBe(false);
-  });
-
-  test("single role passing both old AND new → allowed", () => {
-    const user = mkUser({ roles: ["Driver"], id: "me" });
-    const oldRow = { assigneeId: "me", teamId: "any" };
-    const newRow = { assigneeId: "me", teamId: "any2" }; // still me, just a different team
-    expect(userCanWriteFieldRow(user, accessMap, oldRow, newRow)).toBe(true);
-  });
-
-  test("role passes old but not new → blocked (attempted row-grab via column change)", () => {
-    const user = mkUser({ roles: ["Driver"], id: "me" });
-    const oldRow = { assigneeId: "me" };
-    const newRow = { assigneeId: "other" }; // tried to reassign to someone else
-    expect(userCanWriteFieldRow(user, accessMap, oldRow, newRow)).toBe(false);
-  });
-
-  test("role passes new but not old → blocked (attempted grab of foreign row)", () => {
-    const user = mkUser({ roles: ["Driver"], id: "me" });
-    const oldRow = { assigneeId: "other" }; // this is not my row
-    const newRow = { assigneeId: "me" }; // I set it to mine
-    expect(userCanWriteFieldRow(user, accessMap, oldRow, newRow)).toBe(false);
-  });
-
-  test("'all' rule skips row-check entirely", () => {
-    const user = mkUser({ roles: ["Admin"] });
-    const map: OwnershipMap = { Admin: "all" };
-    expect(userCanWriteFieldRow(user, map, { any: "old" }, { any: "new" })).toBe(true);
-  });
-
-  test("user with role NOT in map → blocked", () => {
-    const user = mkUser({ roles: ["Guest"] });
-    expect(userCanWriteFieldRow(user, accessMap, { assigneeId: "me" }, { assigneeId: "me" })).toBe(
+  test.each<[string, UserOverrides, OwnershipMap | undefined, Row, Row, boolean]>([
+    // old row matches only Driver, new row only Manager: no single role passes both
+    [
+      "SECURITY: [Driver, Manager] straddling old and new → blocked",
+      { id: "me", roles: ["Driver", "Manager"], claims: { "teams:teamId": "myTeam" } },
+      accessMap,
+      { assigneeId: "me", teamId: "otherTeam" },
+      { assigneeId: "other", teamId: "myTeam" },
       false,
-    );
-  });
-
-  test("undefined access map → public (always write)", () => {
-    const user = mkUser();
-    expect(userCanWriteFieldRow(user, undefined, {}, {})).toBe(true);
+    ],
+    [
+      "single role passing both old AND new → allowed",
+      driver,
+      accessMap,
+      { assigneeId: "me", teamId: "any" },
+      { assigneeId: "me", teamId: "any2" },
+      true,
+    ],
+    [
+      "passes old but not new (row-grab via column change)",
+      driver,
+      accessMap,
+      mine,
+      foreign,
+      false,
+    ],
+    ["passes new but not old (grab of a foreign row)", driver, accessMap, foreign, mine, false],
+    [
+      "'all' rule skips row-check entirely",
+      { roles: ["Admin"] },
+      { Admin: "all" },
+      { any: "old" },
+      { any: "new" },
+      true,
+    ],
+    ["user with role NOT in map → blocked", { roles: ["Guest"] }, accessMap, mine, mine, false],
+    ["undefined access map → public (always write)", {}, undefined, {}, {}, true],
+  ])("%s", (_name, user, map, oldRow, newRow, expected) => {
+    expect(userCanWriteFieldRow(mkUser(user), map, oldRow, newRow)).toBe(expected);
   });
 
   // The write path never reaches SQL, so a where-rule there can only
@@ -288,15 +219,11 @@ describe("userCanWriteFieldRow() — Straddle-attack prevention", () => {
   // maps assembled outside validateBoot.
   test("role backed by a where-rule → fails closed (deny), does not throw", () => {
     const user = mkUser({ roles: ["Support"] });
-    const whereMap: OwnershipMap = {
-      Support: { kind: "where", where: () => ({ sqlText: "1=1", params: [] }) },
-    };
+    const whereMap: OwnershipMap = { Support: WHERE_RULE };
     expect(() => userCanWriteFieldRow(user, whereMap, { a: 1 }, { a: 2 })).not.toThrow();
     expect(userCanWriteFieldRow(user, whereMap, { a: 1 }, { a: 2 })).toBe(false);
   });
 });
-
-// --- userCanCreateFieldRow() ---
 
 // --- buildOwnershipClause() — SQL WHERE builder ---
 
@@ -310,146 +237,66 @@ describe("buildOwnershipClause() — SQL WHERE builder", () => {
     assigneeId: { name: "assignee_id" },
     tenantId: { name: "tenant_id" },
   };
-
-  test("undefined access map → pass (public entity)", () => {
-    const user = mkUser();
-    expect(buildOwnershipClause(user, undefined, fakeTable).kind).toBe("pass");
+  const member = (claims?: Record<string, unknown>): UserOverrides => ({
+    roles: ["TeamMember"],
+    claims,
   });
 
-  test("empty access map → pass (no rules = no restriction)", () => {
-    const user = mkUser();
-    expect(buildOwnershipClause(user, {}, fakeTable).kind).toBe("pass");
-  });
-
-  test("user role with 'all' → pass (unrestricted, short-circuit)", () => {
-    const user = mkUser({ roles: ["Admin"] });
-    const map: OwnershipMap = { Admin: "all" };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("pass");
-  });
-
-  test("multi-role: any role with 'all' short-circuits to pass", () => {
-    const user = mkUser({ roles: ["TeamMember", "Admin"] });
-    const map: OwnershipMap = {
-      Admin: "all",
-      TeamMember: from("claim:teams:teamId"),
-    };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("pass");
-  });
-
-  test("user has no matching role in map → empty (0 rows returned)", () => {
-    const user = mkUser({ roles: ["Guest"] });
-    const map: OwnershipMap = { Admin: "all", TeamMember: from("claim:teams:teamId") };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("empty");
-  });
-
-  test("claim-rule with matching claim → sql-clause", () => {
-    const user = mkUser({
-      roles: ["TeamMember"],
-      claims: { "teams:teamId": "eng" },
-    });
-    const map: OwnershipMap = { TeamMember: from("claim:teams:teamId") };
-    const clause = buildOwnershipClause(user, map, fakeTable);
-    expect(clause.kind).toBe("sql");
-  });
-
-  test("array claim with values → sql-clause (inArray)", () => {
-    const user = mkUser({
-      roles: ["TeamMember"],
-      claims: { "teams:teamIds": ["eng", "ops"] },
-    });
-    const map: OwnershipMap = { TeamMember: from("claim:teams:teamIds", "teamId") };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("sql");
-  });
-
-  test("empty array claim → empty (no rows match an empty set)", () => {
-    const user = mkUser({
-      roles: ["TeamMember"],
-      claims: { "teams:teamIds": [] },
-    });
-    const map: OwnershipMap = { TeamMember: from("claim:teams:teamIds", "teamId") };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("empty");
-  });
-
-  test("missing claim → empty (user has role but no claim value)", () => {
-    const user = mkUser({ roles: ["TeamMember"], claims: {} });
-    const map: OwnershipMap = { TeamMember: from("claim:teams:teamId") };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("empty");
-  });
-
-  test("multi-role with mixed claims: one role has claim, other doesn't → sql (OR of passing branches)", () => {
-    // Driver-rule always passes against a row where assigneeId exists.
-    // Manager-rule collapses to empty (no teamId claim). Result: sql-clause
-    // for Driver only, since the Manager branch dropped out.
-    const user = mkUser({
-      id: "me",
-      roles: ["Driver", "Manager"],
-      claims: {},
-    });
-    const map: OwnershipMap = {
-      Driver: from("user:id", "assigneeId"),
-      Manager: from("claim:teams:teamId"),
-    };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("sql");
-  });
-
-  test("multi-role all-collapsed-to-empty → empty (every rule dropped)", () => {
-    // User has TeamMember + Viewer. Both rules need claims the user doesn't have.
-    const user = mkUser({ roles: ["TeamMember", "Viewer"], claims: {} });
-    const map: OwnershipMap = {
-      TeamMember: from("claim:teams:teamId"),
-      Viewer: from("claim:scopes:region"),
-    };
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("empty");
-  });
-
-  test("where-rule escape hatch: caller's SQL passed through", () => {
-    const user = mkUser({ roles: ["Auditor"] });
-    const map: OwnershipMap = {
-      Auditor: { kind: "where", where: () => ({ sqlText: "custom_expr_42 = 1", params: [] }) },
-    };
-    const clause = buildOwnershipClause(user, map, fakeTable);
-    expect(clause.kind).toBe("sql");
-  });
-
-  test("unknown column (boot-validator would have caught) → empty fail-closed", () => {
-    const user = mkUser({
-      roles: ["TeamMember"],
-      claims: { "teams:teamId": "eng" },
-    });
-    const map: OwnershipMap = {
-      TeamMember: from("claim:teams:teamId", "nonExistentColumn"),
-    };
-    // Column not on fakeTable — builder returns empty rather than passing
-    // the request through as unrestricted.
-    expect(buildOwnershipClause(user, map, fakeTable).kind).toBe("empty");
+  test.each<[string, UserOverrides, OwnershipMap | undefined, "pass" | "empty" | "sql"]>([
+    ["undefined access map (public entity)", {}, undefined, "pass"],
+    ["empty access map (no rules = no restriction)", {}, {}, "pass"],
+    ["user role with 'all' (short-circuit)", { roles: ["Admin"] }, { Admin: "all" }, "pass"],
+    ["multi-role: any role with 'all'", { roles: ["TeamMember", "Admin"] }, TEAM_ACCESS, "pass"],
+    ["user has no matching role in map", { roles: ["Guest"] }, TEAM_ACCESS, "empty"],
+    ["claim-rule with matching claim", engMember, { TeamMember: TEAM_RULE }, "sql"],
+    [
+      "array claim with values (inArray)",
+      member({ "teams:teamIds": ["eng", "ops"] }),
+      { TeamMember: TEAM_LIST_RULE },
+      "sql",
+    ],
+    ["empty array claim", member({ "teams:teamIds": [] }), { TeamMember: TEAM_LIST_RULE }, "empty"],
+    ["user has role but no claim value", member({}), { TeamMember: TEAM_RULE }, "empty"],
+    // the Manager branch drops out without a teamId claim, the Driver branch remains
+    [
+      "multi-role: one role has its claim, the other not",
+      { id: "me", roles: ["Driver", "Manager"], claims: {} },
+      { Driver: ASSIGNEE_RULE, Manager: TEAM_RULE },
+      "sql",
+    ],
+    [
+      "multi-role: every rule dropped",
+      { roles: ["TeamMember", "Viewer"], claims: {} },
+      { TeamMember: TEAM_RULE, Viewer: from("claim:scopes:region") },
+      "empty",
+    ],
+    [
+      "where-rule escape hatch: caller's SQL passed through",
+      { roles: ["Auditor"] },
+      { Auditor: { kind: "where", where: () => ({ sqlText: "custom_expr_42 = 1", params: [] }) } },
+      "sql",
+    ],
+    // the boot validator would have caught it; never pass the request through unrestricted
+    [
+      "unknown column (fail-closed)",
+      engMember,
+      { TeamMember: from("claim:teams:teamId", "nonExistentColumn") },
+      "empty",
+    ],
+  ])("%s", (_name, user, map, kind) => {
+    expect(buildOwnershipClause(mkUser(user), map, fakeTable).kind).toBe(kind);
   });
 });
 
+// --- userCanCreateFieldRow() ---
+
 describe("userCanCreateFieldRow() — create case (no old row)", () => {
-  const accessMap: OwnershipMap = {
-    Admin: "all",
-    TeamMember: from("claim:teams:teamId"),
-  };
-
-  test("TeamMember creating row with matching teamId → allowed", () => {
-    const user = mkUser({
-      roles: ["TeamMember"],
-      claims: { "teams:teamId": "eng" },
-    });
-    expect(userCanCreateFieldRow(user, accessMap, { teamId: "eng" })).toBe(true);
-  });
-
-  test("TeamMember creating row with foreign teamId → blocked", () => {
-    const user = mkUser({
-      roles: ["TeamMember"],
-      claims: { "teams:teamId": "eng" },
-    });
-    expect(userCanCreateFieldRow(user, accessMap, { teamId: "ops" })).toBe(false);
-  });
-
-  test("Admin 'all' creates anything", () => {
-    const user = mkUser({ roles: ["Admin"] });
-    expect(userCanCreateFieldRow(user, accessMap, { teamId: "ops" })).toBe(true);
+  test.each<[string, UserOverrides, string, boolean]>([
+    ["TeamMember creating row with matching teamId → allowed", engMember, "eng", true],
+    ["TeamMember creating row with foreign teamId → blocked", engMember, "ops", false],
+    ["Admin 'all' creates anything", { roles: ["Admin"] }, "ops", true],
+  ])("%s", (_name, user, teamId, expected) => {
+    expect(userCanCreateFieldRow(mkUser(user), TEAM_ACCESS, { teamId })).toBe(expected);
   });
 
   // Create used to hand a where-rule to matchesRule(), which throws —
@@ -457,19 +304,14 @@ describe("userCanCreateFieldRow() — create case (no old row)", () => {
   // like userCanWriteFieldRow does for update/delete.
   test("role backed by a where-rule → fails closed (deny), does not throw", () => {
     const user = mkUser({ roles: ["Support"] });
-    const whereMap: OwnershipMap = {
-      Support: { kind: "where", where: () => ({ sqlText: "1=1", params: [] }) },
-    };
+    const whereMap: OwnershipMap = { Support: WHERE_RULE };
     expect(() => userCanCreateFieldRow(user, whereMap, { teamId: "ops" })).not.toThrow();
     expect(userCanCreateFieldRow(user, whereMap, { teamId: "ops" })).toBe(false);
   });
 
   test("where-rule role does not block a later 'all' role in the same access map", () => {
     const user = mkUser({ roles: ["Support", "Admin"] });
-    const mixedMap: OwnershipMap = {
-      Support: { kind: "where", where: () => ({ sqlText: "1=1", params: [] }) },
-      Admin: "all",
-    };
+    const mixedMap: OwnershipMap = { Support: WHERE_RULE, Admin: "all" };
     expect(userCanCreateFieldRow(user, mixedMap, { teamId: "ops" })).toBe(true);
   });
 });

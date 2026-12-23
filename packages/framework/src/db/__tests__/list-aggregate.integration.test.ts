@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { EntityId } from "@cosmicdrift/kumiko-types/identifiers";
 
+import type { SessionUser } from "../../engine/index.ts";
 import { eventsTable } from "../../event-store/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import {
@@ -15,9 +16,11 @@ import {
   LIST_ORDERS,
 } from "./list-aggregate-fixture.ts";
 
-function eur(value: number): { currency: string; value: number } {
-  return { currency: "EUR", value };
-}
+const eur = (value: number) => ({ currency: "EUR", value });
+const usd = (value: number) => ({ currency: "USD", value });
+// Money as an order takes it, in minor units; `eur`/`usd` are how aggregates answer it.
+const price = (amount: number, currency = "EUR") => ({ amount, currency });
+const measure = (field: string, ...kinds: string[]) => kinds.map((kind) => ({ field, kind }));
 
 type ListResult = { readonly rows: readonly { readonly id: string }[]; readonly total?: number };
 
@@ -39,25 +42,17 @@ describe("list aggregate", () => {
     return res.id;
   }
 
+  const queryList = (payload: Record<string, unknown>, user: SessionUser = admin) =>
+    stack.http.queryOk<ListResult>(LIST_ORDERS, payload, user);
+  const queryAgg = (payload: Record<string, unknown>, user: SessionUser = admin) =>
+    stack.http.queryOk<AggResult>(LIST_ORDERS, payload, user);
+  const createAcme = () =>
+    stack.http.writeOk<{ id: string }>(CREATE_CUSTOMER, { name: "Acme" }, admin);
+
   async function seedMixed(): Promise<void> {
-    await order({
-      title: "alpha",
-      status: "open",
-      qty: 2,
-      amount: { amount: 1050, currency: "EUR" },
-    });
-    await order({
-      title: "alpha two",
-      status: "open",
-      qty: 4,
-      amount: { amount: 2000, currency: "EUR" },
-    });
-    await order({
-      title: "beta",
-      status: "paid",
-      qty: 10,
-      amount: { amount: 125, currency: "EUR" },
-    });
+    await order({ title: "alpha", status: "open", qty: 2, amount: price(1050) });
+    await order({ title: "alpha two", status: "open", qty: 4, amount: price(2000) });
+    await order({ title: "beta", status: "paid", qty: 10, amount: price(125) });
     await order({ title: "no status", qty: 1 });
   }
 
@@ -65,27 +60,14 @@ describe("list aggregate", () => {
     await seedMixed();
     const filter = { field: "qty", op: "gte", value: 2 };
 
-    const list = await stack.http.queryOk<ListResult>(
-      LIST_ORDERS,
-      { limit: 50, totalCount: true, filter },
-      admin,
-    );
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      {
-        filter,
-        aggregate: {
-          groupBy: "status",
-          measures: [
-            { field: "qty", kind: "sum" },
-            { field: "qty", kind: "avg" },
-            { field: "amount", kind: "sum" },
-            { field: "amount", kind: "max" },
-          ],
-        },
+    const list = await queryList({ limit: 50, totalCount: true, filter });
+    const agg = await queryAgg({
+      filter,
+      aggregate: {
+        groupBy: "status",
+        measures: [...measure("qty", "sum", "avg"), ...measure("amount", "sum", "max")],
       },
-      admin,
-    );
+    });
 
     expect(agg.groups.reduce((n, g) => n + g.count, 0)).toBe(list.total ?? -1);
     expect(agg.groups).toEqual([
@@ -96,46 +78,29 @@ describe("list aggregate", () => {
 
   test("without groupBy the answer is one summary group with a null key", async () => {
     await seedMixed();
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { aggregate: { measures: [{ field: "qty", kind: "sum" }] } },
-      admin,
-    );
+    const agg = await queryAgg({ aggregate: { measures: measure("qty", "sum") } });
     expect(agg.groups).toEqual([{ key: null, count: 4, measures: [17] }]);
   });
 
   test("an empty result set gives no groups, or a zero summary group when ungrouped", async () => {
     const none = { filter: { field: "qty", op: "gt", value: 999 } };
-    const grouped = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { ...none, aggregate: { groupBy: "status", measures: [{ field: "qty", kind: "sum" }] } },
-      admin,
-    );
-    const ungrouped = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      {
-        ...none,
-        aggregate: {
-          measures: [
-            { field: "qty", kind: "sum" },
-            { field: "qty", kind: "count" },
-            { field: "qty", kind: "min" },
-          ],
-        },
+    const grouped = await queryAgg({
+      ...none,
+      aggregate: { groupBy: "status", measures: measure("qty", "sum") },
+    });
+    const ungrouped = await queryAgg({
+      ...none,
+      aggregate: {
+        measures: measure("qty", "sum", "count", "min"),
       },
-      admin,
-    );
+    });
     expect(grouped.groups).toEqual([]);
     expect(ungrouped.groups).toEqual([{ key: null, count: 0, measures: [0, 0, null] }]);
   });
 
   test("a row without a value forms the null group, sorted last", async () => {
     await seedMixed();
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { aggregate: { groupBy: "status", measures: [] } },
-      admin,
-    );
+    const agg = await queryAgg({ aggregate: { groupBy: "status", measures: [] } });
     expect(agg.groups.map((g) => g.key)).toEqual(["open", "paid", null]);
   });
 
@@ -155,37 +120,23 @@ describe("list aggregate", () => {
       });
     }
     const search = "alpha";
-    const list = await stack.http.queryOk<ListResult>(
-      LIST_ORDERS,
-      { search, totalCount: true },
-      admin,
-    );
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { search, aggregate: { measures: [] } },
-      admin,
-    );
+    const list = await queryList({ search, totalCount: true });
+    const agg = await queryAgg({ search, aggregate: { measures: [] } });
     expect(list.total).toBe(2);
     expect(agg.groups).toEqual([{ key: null, count: 2, measures: [] }]);
-    const miss = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { search: "zzz-nothing", aggregate: { groupBy: "status", measures: [] } },
-      admin,
-    );
+    const miss = await queryAgg({
+      search: "zzz-nothing",
+      aggregate: { groupBy: "status", measures: [] },
+    });
     expect(miss.groups).toEqual([]);
   });
 
   test("the entity read ownership applies to groups exactly as to rows", async () => {
     await order({ title: "mine", status: "open", qty: 5 }, TestUsers.user.id);
     await order({ title: "theirs", status: "open", qty: 7 });
-    const list = await stack.http.queryOk<ListResult>(
-      LIST_ORDERS,
-      { totalCount: true },
-      TestUsers.user,
-    );
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { aggregate: { groupBy: "status", measures: [{ field: "qty", kind: "sum" }] } },
+    const list = await queryList({ totalCount: true }, TestUsers.user);
+    const agg = await queryAgg(
+      { aggregate: { groupBy: "status", measures: measure("qty", "sum") } },
       TestUsers.user,
     );
     expect(list.total).toBe(1);
@@ -197,30 +148,23 @@ describe("list aggregate", () => {
       title: "a",
       placedAt: "2026-03-01T10:00:00Z",
       dueOn: "2026-04-02",
-      amount: { amount: 1234, currency: "EUR" },
+      amount: price(1234),
     });
     await order({
       title: "b",
       placedAt: "2026-05-09T08:30:00.250Z",
       dueOn: "2026-01-15",
-      amount: { amount: 9900, currency: "EUR" },
+      amount: price(9900),
     });
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      {
-        aggregate: {
-          measures: [
-            { field: "placedAt", kind: "min" },
-            { field: "placedAt", kind: "max" },
-            { field: "dueOn", kind: "min" },
-            { field: "dueOn", kind: "max" },
-            { field: "amount", kind: "min" },
-            { field: "amount", kind: "avg" },
-          ],
-        },
+    const agg = await queryAgg({
+      aggregate: {
+        measures: [
+          ...measure("placedAt", "min", "max"),
+          ...measure("dueOn", "min", "max"),
+          ...measure("amount", "min", "avg"),
+        ],
       },
-      admin,
-    );
+    });
     expect(agg.groups[0]?.measures).toEqual([
       "2026-03-01T10:00:00.000Z",
       "2026-05-09T08:30:00.250Z",
@@ -232,59 +176,41 @@ describe("list aggregate", () => {
   });
 
   test("money measures answer one value per currency and never add across currencies", async () => {
-    await order({ title: "a", status: "open", amount: { amount: 1000, currency: "EUR" } });
-    await order({ title: "b", status: "open", amount: { amount: 500, currency: "USD" } });
-    await order({ title: "c", status: "open", amount: { amount: 250, currency: "EUR" } });
-    await order({ title: "d", status: "paid", amount: { amount: 700, currency: "USD" } });
+    await order({ title: "a", status: "open", amount: price(1000) });
+    await order({ title: "b", status: "open", amount: price(500, "USD") });
+    await order({ title: "c", status: "open", amount: price(250) });
+    await order({ title: "d", status: "paid", amount: price(700, "USD") });
     await order({ title: "e", status: "paid" });
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      {
-        aggregate: {
-          groupBy: "status",
-          measures: [
-            { field: "amount", kind: "sum" },
-            { field: "amount", kind: "avg" },
-            { field: "amount", kind: "count" },
-          ],
-        },
+    const agg = await queryAgg({
+      aggregate: {
+        groupBy: "status",
+        measures: measure("amount", "sum", "avg", "count"),
       },
-      admin,
-    );
+    });
     expect(agg.groups).toEqual([
       {
         key: "open",
         count: 3,
-        measures: [
-          [eur(1250), { currency: "USD", value: 500 }],
-          [eur(625), { currency: "USD", value: 500 }],
-          3,
-        ],
+        measures: [[eur(1250), usd(500)], [eur(625), usd(500)], 3],
       },
       {
         key: "paid",
         count: 2,
-        measures: [[{ currency: "USD", value: 700 }], [{ currency: "USD", value: 700 }], 1],
+        measures: [[usd(700)], [usd(700)], 1],
       },
     ]);
-    const filtered = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      {
-        filters: [{ field: "status", op: "eq", value: "paid" }],
-        aggregate: { measures: [{ field: "amount", kind: "sum" }] },
-      },
-      admin,
-    );
-    expect(filtered.groups).toEqual([
-      { key: null, count: 2, measures: [[{ currency: "USD", value: 700 }]] },
-    ]);
+    const filtered = await queryAgg({
+      filters: [{ field: "status", op: "eq", value: "paid" }],
+      aggregate: { measures: measure("amount", "sum") },
+    });
+    expect(filtered.groups).toEqual([{ key: null, count: 2, measures: [[usd(700)]] }]);
   });
 
   test("a money range filter in minor units narrows the rows and the sum alike", async () => {
-    await order({ title: "low", status: "open", amount: { amount: 5000, currency: "EUR" } });
-    await order({ title: "mid", status: "open", amount: { amount: 10000, currency: "EUR" } });
-    await order({ title: "high", status: "open", amount: { amount: 15000, currency: "EUR" } });
-    await order({ title: "top", status: "open", amount: { amount: 20000, currency: "EUR" } });
+    await order({ title: "low", status: "open", amount: price(5000) });
+    await order({ title: "mid", status: "open", amount: price(10000) });
+    await order({ title: "high", status: "open", amount: price(15000) });
+    await order({ title: "top", status: "open", amount: price(20000) });
     const filters = [
       { field: "amount", op: "gte", value: 10000 },
       { field: "amount", op: "lte", value: 15000 },
@@ -295,31 +221,22 @@ describe("list aggregate", () => {
     }>(LIST_ORDERS, { filters, sort: "title", totalCount: true }, admin);
     expect(list.rows.map((row) => row.title)).toEqual(["high", "mid"]);
     expect(list.total).toBe(2);
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { filters, aggregate: { measures: [{ field: "amount", kind: "sum" }] } },
-      admin,
-    );
+    const agg = await queryAgg({ filters, aggregate: { measures: measure("amount", "sum") } });
     expect(agg.groups).toEqual([{ key: null, count: 2, measures: [[eur(25000)]] }]);
   });
 
   test("each group key filters the list back to exactly that group's rows", async () => {
-    const acme = await stack.http.writeOk<{ id: string }>(CREATE_CUSTOMER, { name: "Acme" }, admin);
+    const acme = await createAcme();
     await order({ title: "a", rush: true, dueOn: "2026-04-02", customerId: acme.id, qty: 1 });
     await order({ title: "b", rush: false, dueOn: "2026-04-02", qty: 2 });
     await order({ title: "c", dueOn: "2026-05-01", customerId: acme.id, qty: 3 });
     for (const groupBy of ["rush", "dueOn", "customerId", "placedAt"]) {
-      const agg = await stack.http.queryOk<AggResult>(
-        LIST_ORDERS,
-        { aggregate: { groupBy, measures: [] } },
-        admin,
-      );
+      const agg = await queryAgg({ aggregate: { groupBy, measures: [] } });
       for (const group of agg.groups) {
-        const list = await stack.http.queryOk<ListResult>(
-          LIST_ORDERS,
-          { totalCount: true, filters: [{ field: groupBy, op: "eq", value: group.key }] },
-          admin,
-        );
+        const list = await queryList({
+          totalCount: true,
+          filters: [{ field: groupBy, op: "eq", value: group.key }],
+        });
         expect({ groupBy, key: group.key, rows: list.total }).toEqual({
           groupBy,
           key: group.key,
@@ -330,15 +247,13 @@ describe("list aggregate", () => {
   });
 
   test("groupBy on a reference keys by id and labels by the target labelField", async () => {
-    const acme = await stack.http.writeOk<{ id: string }>(CREATE_CUSTOMER, { name: "Acme" }, admin);
+    const acme = await createAcme();
     await order({ title: "a", customerId: acme.id, qty: 1 });
     await order({ title: "b", customerId: acme.id, qty: 2 });
     await order({ title: "c", qty: 3 });
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { aggregate: { groupBy: "customerId", measures: [{ field: "qty", kind: "sum" }] } },
-      admin,
-    );
+    const agg = await queryAgg({
+      aggregate: { groupBy: "customerId", measures: measure("qty", "sum") },
+    });
     expect(agg.groups).toEqual([
       { key: acme.id, label: "Acme", count: 2, measures: [3] },
       { key: null, label: null, count: 1, measures: [3] },
@@ -354,11 +269,7 @@ describe("list aggregate", () => {
           .map((n) => order({ title: `t${n}`, category: `c${String(n).padStart(3, "0")}` })),
       );
     }
-    const agg = await stack.http.queryOk<AggResult>(
-      LIST_ORDERS,
-      { aggregate: { groupBy: "category", measures: [] } },
-      admin,
-    );
+    const agg = await queryAgg({ aggregate: { groupBy: "category", measures: [] } });
     expect(agg.groups).toHaveLength(200);
     expect(agg.truncated).toBe(true);
     expect(agg.groups[0]?.key).toBe("c000");

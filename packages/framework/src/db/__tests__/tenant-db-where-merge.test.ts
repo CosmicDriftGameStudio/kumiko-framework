@@ -36,12 +36,25 @@ function recordingDb(captured: Captured[]): DbRunner {
   } as DbRunner;
 }
 
+const SYSTEM = "00000000-0000-4000-8000-000000000000";
+
+function recordingTenantDb() {
+  const captured: Captured[] = [];
+  const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
+  return { tdb, captured };
+}
+
+type TenantDbUnderTest = ReturnType<typeof recordingTenantDb>["tdb"];
+
+async function selectWhere(where: Parameters<TenantDbUnderTest["selectMany"]>[1]) {
+  const { tdb, captured } = recordingTenantDb();
+  await tdb.selectMany(table, where);
+  return captured;
+}
+
 describe("tenant-db WHERE merge — caller cannot override tenant scope", () => {
   test("selectMany ignores a foreign where.tenantId and keeps the IN-scope filter", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: foreign });
+    const captured = await selectWhere({ tenantId: foreign });
 
     expect(captured).toHaveLength(1);
     // The enforced scope is an IN over [own, SYSTEM_TENANT_ID]; the foreign id
@@ -51,35 +64,22 @@ describe("tenant-db WHERE merge — caller cannot override tenant scope", () => 
     expect(captured[0]?.values).not.toContain(foreign);
   });
 
-  test("updateMany forces own tenantId even when where.tenantId is foreign", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
+  test.each<[string, RegExp, (tdb: TenantDbUnderTest) => Promise<unknown>]>([
+    ["updateMany", /UPDATE/i, (tdb) => tdb.updateMany(table, { name: "x" }, { tenantId: foreign })],
+    ["deleteMany", /DELETE/i, (tdb) => tdb.deleteMany(table, { tenantId: foreign })],
+  ])("%s forces own tenantId even when where.tenantId is foreign", async (_, verb, write) => {
+    const { tdb, captured } = recordingTenantDb();
 
-    await tdb.updateMany(table, { name: "x" }, { tenantId: foreign });
+    await write(tdb);
 
-    const update = captured.find((c) => /UPDATE/i.test(c.sql));
-    expect(update).toBeDefined();
-    expect(update?.values).toContain(own);
-    expect(update?.values).not.toContain(foreign);
-  });
-
-  test("deleteMany forces own tenantId even when where.tenantId is foreign", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.deleteMany(table, { tenantId: foreign });
-
-    const del = captured.find((c) => /DELETE/i.test(c.sql));
-    expect(del).toBeDefined();
-    expect(del?.values).toContain(own);
-    expect(del?.values).not.toContain(foreign);
+    const statement = captured.find((c) => verb.test(c.sql));
+    expect(statement).toBeDefined();
+    expect(statement?.values).toContain(own);
+    expect(statement?.values).not.toContain(foreign);
   });
 
   test("a non-tenantId where predicate is still applied alongside the scope", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { name: "needle" });
+    const captured = await selectWhere({ name: "needle" });
 
     expect(captured[0]?.sql).toMatch(/tenant_id" IN /i);
     expect(captured[0]?.values).toContain("needle");
@@ -88,99 +88,33 @@ describe("tenant-db WHERE merge — caller cannot override tenant scope", () => 
 });
 
 describe("tenant-db WHERE merge — narrowing within the enforced scope", () => {
-  const SYSTEM = "00000000-0000-4000-8000-000000000000";
+  test.each<[string, unknown, string[], string[]]>([
+    ["= own narrows to own only (excludes SYSTEM reference rows)", own, [own], [SYSTEM]],
+    ["= [own, SYSTEM] keeps both", [own, SYSTEM], [own, SYSTEM], []],
+    ["{ in: [own] } narrows to own only, like the plain list", { in: [own] }, [own], [SYSTEM]],
+    [
+      "{ in: [foreign] } falls back to the full scope without leaking",
+      { in: [foreign] },
+      [own, SYSTEM],
+      [foreign],
+    ],
+    ["{ eq: own } narrows to own only", { eq: own }, [own], [SYSTEM]],
+    ["{ ne: SYSTEM } keeps excluding SYSTEM", { ne: SYSTEM }, [own], [SYSTEM]],
+    ["{ notIn: [own] } never leaks own or foreign", { notIn: [own] }, [SYSTEM], [own, foreign]],
+    ["mixed [own, foreign] drops the foreign id", [own, foreign], [own], [foreign]],
+  ])("where.tenantId %s", async (_, tenantId, bound, absent) => {
+    const captured = await selectWhere({ tenantId });
 
-  test("where.tenantId = own narrows to own only (excludes SYSTEM reference rows)", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: own });
-
-    expect(captured[0]?.values).toContain(own);
-    expect(captured[0]?.values).not.toContain(SYSTEM);
-  });
-
-  test("where.tenantId = [own, SYSTEM] keeps both", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: [own, SYSTEM] });
-
-    expect(captured[0]?.values).toContain(own);
-    expect(captured[0]?.values).toContain(SYSTEM);
-  });
-
-  test("operator form { in: [own] } narrows to own only, like the plain list", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: { in: [own] } });
-
-    expect(captured[0]?.values).toContain(own);
-    expect(captured[0]?.values).not.toContain(SYSTEM);
-  });
-
-  test("operator form { in: [foreign] } falls back to the full scope without leaking", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: { in: [foreign] } });
-
-    expect(captured[0]?.values).toContain(own);
-    expect(captured[0]?.values).toContain(SYSTEM);
-    expect(captured[0]?.values).not.toContain(foreign);
-  });
-
-  test("operator form { eq: own } narrows to own only", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: { eq: own } });
-
-    expect(captured[0]?.values).toContain(own);
-    expect(captured[0]?.values).not.toContain(SYSTEM);
+    for (const id of bound) expect(captured[0]?.values).toContain(id);
+    for (const id of absent) expect(captured[0]?.values).not.toContain(id);
   });
 
   test("empty { in: [] } never widens to the full scope", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: { in: [] } });
+    const captured = await selectWhere({ tenantId: { in: [] } });
 
     expect(captured[0]?.values).not.toContain(own);
     expect(captured[0]?.values).not.toContain(SYSTEM);
     expect(captured[0]?.sql).toMatch(/FALSE|1 = 0|1=0|IN \(\)/i);
-  });
-
-  test("{ ne: SYSTEM } keeps excluding SYSTEM instead of re-adding it", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: { ne: SYSTEM } });
-
-    expect(captured[0]?.values).toContain(own);
-    expect(captured[0]?.values).not.toContain(SYSTEM);
-  });
-
-  test("{ notIn: [own] } keeps excluding own and never leaks foreign", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: { notIn: [own] } });
-
-    expect(captured[0]?.values).toContain(SYSTEM);
-    expect(captured[0]?.values).not.toContain(own);
-    expect(captured[0]?.values).not.toContain(foreign);
-  });
-
-  test("mixed [own, foreign] drops the foreign id, keeps own", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
-
-    await tdb.selectMany(table, { tenantId: [own, foreign] });
-
-    expect(captured[0]?.values).toContain(own);
-    expect(captured[0]?.values).not.toContain(foreign);
   });
 });
 
@@ -201,8 +135,7 @@ describe("tenant-db WHERE merge — unmanaged EntityTableMeta tables (deriveEnti
   const unmanagedTable = brandWritable(deriveEntityTableMeta(unmanagedEntity));
 
   test("selectMany still applies the tenant scope (pre-fix: no WHERE at all)", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
+    const { tdb, captured } = recordingTenantDb();
 
     // selectMany's Table param types the branded-EntityTable shape only;
     // EntityTableMeta reads work identically at runtime (both normalize via
@@ -215,8 +148,7 @@ describe("tenant-db WHERE merge — unmanaged EntityTableMeta tables (deriveEnti
   });
 
   test("updateMany still forces own tenantId (pre-fix: no scope on writes either)", async () => {
-    const captured: Captured[] = [];
-    const tdb = createTenantDb({ db: recordingDb(captured), tenantId: own });
+    const { tdb, captured } = recordingTenantDb();
 
     await tdb.updateMany(unmanagedTable, { name: "x" }, { tenantId: foreign });
 

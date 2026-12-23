@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { EntityDefinition } from "@cosmicdrift/kumiko-types/fields";
-import type { AccessRule, WriteHandlerDef } from "@cosmicdrift/kumiko-types/handlers";
+import type {
+  AccessRule,
+  QueryHandlerDef,
+  WriteHandlerDef,
+} from "@cosmicdrift/kumiko-types/handlers";
 import type { OwnershipMap } from "@cosmicdrift/kumiko-types/ownership";
 import * as z from "zod";
-import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
+import { stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { CODEMOD_PLACEHOLDER_REASON_MARKER } from "../../escape-hatch-reason.ts";
 import { createEntity, createTextField } from "../../factories.ts";
@@ -20,422 +24,15 @@ const noteEntity = createEntity({
   },
 });
 
-describe("validateAccessDeclarations", () => {
-  // 1. openToAll reason must be non-empty.
-  test("openToAll with an empty reason throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:create", {
-          schema: z.object({ title: z.string() }),
-          access: { openToAll: { reason: "" } },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:create"/);
-  });
-
-  test("openToAll with a placeholder reason throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:create", {
-          schema: z.object({ title: z.string() }),
-          access: { openToAll: { reason: "TODO" } },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:create".*placeholder/);
-  });
-
-  test("openToAll with a non-empty reason boots fine", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:create", {
-          schema: z.object({ title: z.string() }),
-          access: { openToAll: { reason: "internal signup form" } },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  // 1b. malformed openToAll (from untyped sources) counts as invalid, not a crash.
-  // `{ openToAll: true }` (deprecated) must fail boot too — it never grants access per isOpenToAllGranted.
-  test.each([{ openToAll: false }, { openToAll: {} }, { openToAll: true }])(
-    "malformed openToAll %p throws, naming the handler",
-    (access) => {
-      const feature = defineFeature("notes", (r) => {
-        r.entity(noteEntity);
-        r.writeHandler({
-          name: "note:create",
-          schema: z.object({ title: z.string() }),
-          handler: async () => ({
-            isSuccess: true as const,
-            data: {},
-          }), // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
-          access: access as unknown as AccessRule,
-        });
-      });
-      expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-      expect(() => validateAccessDeclarations(feature)).toThrow(/"note:create"/);
-    },
-  );
-
-  // 2. escapeHatch reason must be non-empty.
-  test("escapeHatch with an empty reason throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: {},
-        }),
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "", grants: ["globalWrites"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:create"/);
-  });
-
-  test("escapeHatch with a placeholder reason throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: {},
-        }),
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "legacy", grants: ["globalWrites"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:create".*placeholder/);
-  });
-
-  test("escapeHatch with a non-empty reason boots fine", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: {},
-        }),
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "cross-tenant note import job", grants: ["globalWrites"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  test("escapeHatch with an empty grants list throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler({
-        name: "note:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-        // @ts-expect-error deliberately empty: the boot check covers untyped sources
-        escapeHatch: { reason: "cross-tenant note lookup", grants: [] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:list".*grants/);
-  });
-
-  test("escapeHatch with an unknown grant throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler({
-        name: "note:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-        // @ts-expect-error deliberately outside EscapeHatchGrant
-        escapeHatch: { reason: "cross-tenant note lookup", grants: ["everything"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:list".*"everything"/);
-  });
-
-  test("escapeHatch with a valid grants subset boots fine", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler({
-        name: "note:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "cross-tenant note lookup", grants: ["unsafeRaw"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  // 2b. escapeHatch reason must be non-empty on a query handler too:
-  // query handlers can't reach db.global(), but they can still declare
-  // escapeHatch to switch identity to SYSTEM via ctx.dispatch.queryAs).
-  test("query handler escapeHatch with an empty reason throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler({
-        name: "note:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "", grants: ["systemIdentity"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:list"/);
-  });
-
-  test("query handler escapeHatch with the unedited codemod placeholder throws", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler({
-        name: "note:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-        escapeHatch: {
-          reason: `note:list reads note rows across every tenant (${CODEMOD_PLACEHOLDER_REASON_MARKER})`,
-          grants: ["systemIdentity"],
-        },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/replace the codemod placeholder/);
-  });
-
-  test("query handler escapeHatch with a non-empty reason boots fine", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler({
-        name: "note:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "cross-tenant note lookup for auth", grants: ["systemIdentity"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  // 2c. escapeHatch reason must be non-empty on a stream handler too — same
-  // contract as write/query: streams can't reach db.global(), but they can
-  // still declare escapeHatch to switch identity to SYSTEM via ctx.dispatch.queryAs.
-  test("stream handler escapeHatch with an empty reason throws, naming the handler", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.streamHandler({
-        name: "note:tail",
-        schema: z.object({}),
-        handler: async function* () {
-          yield {};
-        },
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "", grants: ["systemIdentity"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:tail"/);
-  });
-
-  test("stream handler escapeHatch with a non-empty reason boots fine", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.streamHandler({
-        name: "note:tail",
-        schema: z.object({}),
-        handler: async function* () {
-          yield {};
-        },
-        access: { roles: ["Admin"] },
-        escapeHatch: { reason: "cross-tenant note tail for auth", grants: ["systemIdentity"] },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  // 3. openToAll write handler accepting an unbound personal-data field needs personalData.
-  test("openToAll write handler accepting a personal-data field without personalData throws", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:create", {
-          schema: z.object({ email: z.string() }),
-          access: { openToAll: { reason: "members share contacts" } },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:create"/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"email"/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/personalData: "tenant-members"/);
-  });
-
-  test('openToAll write handler accepting a personal-data field WITH personalData: "tenant-members" boots fine', () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:create", {
-          schema: z.object({ email: z.string() }),
-          access: {
-            openToAll: { reason: "members share contacts", personalData: "tenant-members" },
-          },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  test("an unknown personalData value from an untyped source throws", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }), // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
-        access: {
-          openToAll: { reason: "signup", personalData: "public-intake" },
-        } as unknown as AccessRule,
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"public-intake"/);
-  });
-
-  test("the removed publicIntake flag no longer type-checks and no longer exempts", () => {
-    const access: AccessRule = {
-      openToAll: { reason: "members share contacts" },
-      // @ts-expect-error publicIntake was replaced by openToAll.personalData
-      publicIntake: true,
-    };
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(stubWrite("note:create", { schema: z.object({ email: z.string() }), access }));
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"email"/);
-  });
-
-  test("the deprecated openToAll: true form no longer type-checks against AccessRule", () => {
-    // @ts-expect-error `openToAll: true` was removed from AccessRule
-    const access: AccessRule = { openToAll: true };
-    expect(access).toBeDefined();
-  });
-
-  // 4. openToAll.personalData is only meaningful on a write handler.
-  test("openToAll personalData on a query handler throws", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler(
-        stubQuery("note:list", {
-          access: { openToAll: { reason: "member listing", personalData: "tenant-members" } },
-          result: [],
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:list"/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/only access\.personalData/);
-  });
-
-  test("query handler without personalData boots fine", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler(
-        stubQuery("note:list", { access: { openToAll: { reason: "member listing" } }, result: [] }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  test("personalData on a stream handler throws", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.streamHandler({
-        name: "note:watch",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { openToAll: { reason: "member stream", personalData: "tenant-members" } },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:watch"/);
-  });
-
-  test('personalData: "public-intake" on the roles form of a stream handler throws', () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.streamHandler({
-        name: "note:watch",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { roles: ["anonymous"], personalData: "public-intake" },
-        rateLimit: { per: "ip", limit: 5, windowSeconds: 60 },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/stream handler "note:watch"/);
-  });
-
-  test("stream handler without personalData boots fine", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.streamHandler({
-        name: "note:watch",
-        schema: z.object({}),
-        handler: async function* () {},
-        access: { openToAll: { reason: "member stream" } },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  function featureWithQueryAccess(access: AccessRule) {
-    return defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.queryHandler({
-        name: "note:public",
-        schema: z.object({}),
-        handler: async () => [],
-        access,
-        rateLimit: { per: "ip", limit: 5, windowSeconds: 60 },
-      });
-    });
-  }
-
-  test("anySignedIn next to the anonymous role boots fine", () => {
-    const feature = featureWithQueryAccess({ roles: ["anonymous"], anySignedIn: true });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
-  });
-
-  test("anySignedIn without the anonymous role throws and points at openToAll", () => {
-    const feature = featureWithQueryAccess({ roles: ["Admin"], anySignedIn: true });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:public".*openToAll/);
-  });
-
-  test("an anySignedIn value other than true from an untyped source throws", () => {
-    // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
-    const access = { roles: ["anonymous"], anySignedIn: "yes" } as unknown as AccessRule;
-    expect(() => validateAccessDeclarations(featureWithQueryAccess(access))).toThrow(
-      /only supported value is true/,
-    );
-  });
-});
-
 const openToAll = { openToAll: { reason: "any member may edit" } } as const;
+const titleSchema = z.object({ title: z.string() });
+const emailSchema = z.object({ email: z.string() });
+const ADMIN: AccessRule = { roles: ["Admin"] };
+const ACTIVE_RATE_LIMIT = { per: "ip", limit: 5, windowSeconds: 60 } as const;
 
 function featureWithWriteHandler(
   schema: z.ZodType,
-  options: Pick<WriteHandlerDef, "access" | "escapeHatch"> = { access: openToAll },
+  options: Pick<WriteHandlerDef, "access" | "escapeHatch" | "rateLimit"> = { access: openToAll },
   handlerName = "note:update",
   entity: EntityDefinition = noteEntity,
 ) {
@@ -450,10 +47,263 @@ function featureWithWriteHandler(
   });
 }
 
+type ReadHandlerOptions = Pick<QueryHandlerDef, "access" | "escapeHatch" | "rateLimit">;
+
+function featureWithQueryHandler(options: ReadHandlerOptions, name = "note:list") {
+  return defineFeature("notes", (r) => {
+    r.entity(noteEntity);
+    r.queryHandler({ name, schema: z.object({}), handler: async () => [], ...options });
+  });
+}
+
+function featureWithStreamHandler(options: ReadHandlerOptions, name = "note:watch") {
+  return defineFeature("notes", (r) => {
+    r.entity(noteEntity);
+    r.streamHandler({
+      name,
+      schema: z.object({}),
+      handler: async function* () {
+        yield {};
+      },
+      ...options,
+    });
+  });
+}
+
+type Feature = ReturnType<typeof defineFeature>;
+
+function expectRejected(feature: Feature, ...patterns: RegExp[]) {
+  for (const pattern of patterns) {
+    expect(() => validateAccessDeclarations(feature)).toThrow(pattern);
+  }
+}
+
+function expectAccepted(feature: Feature) {
+  expect(() => validateAccessDeclarations(feature)).not.toThrow();
+}
+
+describe("validateAccessDeclarations", () => {
+  const createNote = (access: AccessRule, schema: z.ZodType = titleSchema) =>
+    featureWithWriteHandler(schema, { access }, "note:create");
+  const createWithHatch = (reason: string) =>
+    featureWithWriteHandler(
+      titleSchema,
+      { access: ADMIN, escapeHatch: { reason, grants: ["globalWrites"] } },
+      "note:create",
+    );
+  const listWithHatch = (reason: string) =>
+    featureWithQueryHandler({
+      access: ADMIN,
+      escapeHatch: { reason, grants: ["systemIdentity"] },
+    });
+  const tailWithHatch = (reason: string) =>
+    featureWithStreamHandler(
+      { access: { roles: ["Admin"] }, escapeHatch: { reason, grants: ["systemIdentity"] } },
+      "note:tail",
+    );
+
+  // 1. openToAll reason must be non-empty.
+  // 2. escapeHatch reason must be non-empty on write, query and stream handlers: query and
+  //    stream can't reach db.global(), but escapeHatch lets them switch identity to SYSTEM.
+  test.each<[string, Feature, RegExp[]]>([
+    [
+      "openToAll with an empty reason",
+      createNote({ openToAll: { reason: "" } }),
+      [/Feature notes/, /"note:create"/],
+    ],
+    [
+      "openToAll with a placeholder reason",
+      createNote({ openToAll: { reason: "TODO" } }),
+      [/"note:create".*placeholder/],
+    ],
+    ["escapeHatch with an empty reason", createWithHatch(""), [/Feature notes/, /"note:create"/]],
+    [
+      "escapeHatch with a placeholder reason",
+      createWithHatch("legacy"),
+      [/"note:create".*placeholder/],
+    ],
+    [
+      "query handler escapeHatch with an empty reason",
+      listWithHatch(""),
+      [/Feature notes/, /"note:list"/],
+    ],
+    [
+      "query handler escapeHatch with the unedited codemod placeholder",
+      listWithHatch(
+        `note:list reads note rows across every tenant (${CODEMOD_PLACEHOLDER_REASON_MARKER})`,
+      ),
+      [/replace the codemod placeholder/],
+    ],
+    [
+      "stream handler escapeHatch with an empty reason",
+      tailWithHatch(""),
+      [/Feature notes/, /"note:tail"/],
+    ],
+  ])("%s throws, naming the handler", (_name, feature, patterns) => {
+    expectRejected(feature, ...patterns);
+  });
+
+  test.each<[string, Feature]>([
+    [
+      "openToAll with a non-empty reason",
+      createNote({ openToAll: { reason: "internal signup form" } }),
+    ],
+    ["escapeHatch with a non-empty reason", createWithHatch("cross-tenant note import job")],
+    [
+      "escapeHatch with a valid grants subset",
+      featureWithQueryHandler({
+        access: ADMIN,
+        escapeHatch: { reason: "cross-tenant note lookup", grants: ["unsafeRaw"] },
+      }),
+    ],
+    [
+      "query handler escapeHatch with a non-empty reason",
+      listWithHatch("cross-tenant note lookup for auth"),
+    ],
+    [
+      "stream handler escapeHatch with a non-empty reason",
+      tailWithHatch("cross-tenant note tail for auth"),
+    ],
+  ])("%s boots fine", (_name, feature) => {
+    expectAccepted(feature);
+  });
+
+  // 1b. malformed openToAll (from untyped sources) counts as invalid, not a crash.
+  // `{ openToAll: true }` (deprecated) must fail boot too — it never grants access per isOpenToAllGranted.
+  test.each([{ openToAll: false }, { openToAll: {} }, { openToAll: true }])(
+    "malformed openToAll %p throws, naming the handler",
+    (access) => {
+      // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
+      const feature = createNote(access as unknown as AccessRule);
+      expectRejected(feature, /Feature notes/, /"note:create"/);
+    },
+  );
+
+  test("escapeHatch with an empty grants list throws, naming the handler", () => {
+    const feature = featureWithQueryHandler({
+      access: ADMIN,
+      // @ts-expect-error deliberately empty: the boot check covers untyped sources
+      escapeHatch: { reason: "cross-tenant note lookup", grants: [] },
+    });
+    expectRejected(feature, /"note:list".*grants/);
+  });
+
+  test("escapeHatch with an unknown grant throws, naming the handler", () => {
+    const feature = featureWithQueryHandler({
+      access: ADMIN,
+      // @ts-expect-error deliberately outside EscapeHatchGrant
+      escapeHatch: { reason: "cross-tenant note lookup", grants: ["everything"] },
+    });
+    expectRejected(feature, /"note:list".*"everything"/);
+  });
+
+  // 3. openToAll write handler accepting an unbound personal-data field needs personalData.
+  test("openToAll write handler with a personal-data field without personalData throws", () => {
+    expectRejected(
+      createNote({ openToAll: { reason: "members share contacts" } }, emailSchema),
+      /Feature notes/,
+      /"note:create"/,
+      /"email"/,
+      /personalData: "tenant-members"/,
+    );
+  });
+
+  test('the same WITH personalData: "tenant-members" boots fine', () => {
+    const access: AccessRule = {
+      openToAll: { reason: "members share contacts", personalData: "tenant-members" },
+    };
+    expectAccepted(createNote(access, emailSchema));
+  });
+
+  test("an unknown personalData value from an untyped source throws", () => {
+    // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
+    const access = {
+      openToAll: { reason: "signup", personalData: "public-intake" },
+    } as unknown as AccessRule;
+    expectRejected(createNote(access), /"public-intake"/);
+  });
+
+  test("the removed publicIntake flag no longer type-checks and no longer exempts", () => {
+    const access: AccessRule = {
+      openToAll: { reason: "members share contacts" },
+      // @ts-expect-error publicIntake was replaced by openToAll.personalData
+      publicIntake: true,
+    };
+    expectRejected(createNote(access, emailSchema), /"email"/);
+  });
+
+  test("the deprecated openToAll: true form no longer type-checks against AccessRule", () => {
+    // @ts-expect-error `openToAll: true` was removed from AccessRule
+    const access: AccessRule = { openToAll: true };
+    expect(access).toBeDefined();
+  });
+
+  // 4. openToAll.personalData is only meaningful on a write handler.
+  test.each<[string, Feature, RegExp[]]>([
+    [
+      "openToAll personalData on a query handler",
+      featureWithQueryHandler({
+        access: { openToAll: { reason: "member listing", personalData: "tenant-members" } },
+      }),
+      [/Feature notes/, /"note:list"/, /only access\.personalData/],
+    ],
+    [
+      "personalData on a stream handler",
+      featureWithStreamHandler({
+        access: { openToAll: { reason: "member stream", personalData: "tenant-members" } },
+      }),
+      [/Feature notes/, /"note:watch"/],
+    ],
+    [
+      'personalData: "public-intake" on the roles form of a stream handler',
+      featureWithStreamHandler({
+        access: { roles: ["anonymous"], personalData: "public-intake" },
+        rateLimit: ACTIVE_RATE_LIMIT,
+      }),
+      [/stream handler "note:watch"/],
+    ],
+  ])("%s throws", (_name, feature, patterns) => {
+    expectRejected(feature, ...patterns);
+  });
+
+  test("query handler without personalData boots fine", () => {
+    expectAccepted(
+      featureWithQueryHandler({ access: { openToAll: { reason: "member listing" } } }),
+    );
+  });
+
+  test("stream handler without personalData boots fine", () => {
+    expectAccepted(
+      featureWithStreamHandler({ access: { openToAll: { reason: "member stream" } } }),
+    );
+  });
+
+  const publicQuery = (access: AccessRule) =>
+    featureWithQueryHandler({ access, rateLimit: ACTIVE_RATE_LIMIT }, "note:public");
+
+  test("anySignedIn next to the anonymous role boots fine", () => {
+    expectAccepted(publicQuery({ roles: ["anonymous"], anySignedIn: true }));
+  });
+
+  test("anySignedIn without the anonymous role throws and points at openToAll", () => {
+    const feature = publicQuery({ roles: ["Admin"], anySignedIn: true });
+    expectRejected(feature, /"note:public".*openToAll/);
+  });
+
+  test("an anySignedIn value other than true from an untyped source throws", () => {
+    // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
+    const access = { roles: ["anonymous"], anySignedIn: "yes" } as unknown as AccessRule;
+    expectRejected(publicQuery(access), /only supported value is true/);
+  });
+});
+
+const updateOn = (entity: EntityDefinition, schema: z.ZodType) =>
+  featureWithWriteHandler(schema, { access: openToAll }, "note:update", entity);
+
 describe("validateAccessDeclarations — personal-data fields beyond a top-level object", () => {
   test.each([
-    ["intersection", z.intersection(z.object({ email: z.string() }), z.object({ id: z.string() }))],
-    ["union", z.union([z.object({ email: z.string() }), z.object({ title: z.string() })])],
+    ["intersection", z.intersection(emailSchema, z.object({ id: z.string() }))],
+    ["union", z.union([emailSchema, titleSchema])],
     [
       "discriminated union",
       z.discriminatedUnion("kind", [
@@ -461,46 +311,34 @@ describe("validateAccessDeclarations — personal-data fields beyond a top-level
         z.object({ kind: z.literal("b"), title: z.string() }),
       ]),
     ],
-    ["transform", z.object({ email: z.string() }).transform((v) => v)],
-    ["preprocess", z.preprocess((v) => v, z.object({ email: z.string() }))],
-    ["pipe", z.unknown().pipe(z.object({ email: z.string() }))],
-    ["readonly", z.object({ email: z.string() }).readonly()],
-    ["catch", z.object({ email: z.string() }).catch({ email: "" })],
-    [
-      "wrapper around intersection",
-      z.intersection(z.object({ email: z.string() }), z.object({})).optional(),
-    ],
+    ["transform", emailSchema.transform((v) => v)],
+    ["preprocess", z.preprocess((v) => v, emailSchema)],
+    ["pipe", z.unknown().pipe(emailSchema)],
+    ["readonly", emailSchema.readonly()],
+    ["catch", emailSchema.catch({ email: "" })],
+    ["wrapper around intersection", z.intersection(emailSchema, z.object({})).optional()],
     [
       "nested update changes",
-      z.object({
-        id: z.string(),
-        version: z.number(),
-        changes: z.object({ email: z.string() }).partial(),
-      }),
+      z.object({ id: z.string(), version: z.number(), changes: emailSchema.partial() }),
     ],
-    ["array of objects", z.object({ entries: z.array(z.object({ email: z.string() })) })],
-    [
-      "record of objects",
-      z.object({ byId: z.record(z.string(), z.object({ email: z.string() })) }),
-    ],
-    ["map value", z.object({ byKey: z.map(z.string(), z.object({ email: z.string() })) })],
-    ["map key", z.object({ byKey: z.map(z.object({ email: z.string() }), z.string()) })],
-    ["set of objects", z.object({ items: z.set(z.object({ email: z.string() })) })],
-    ["xor", z.xor([z.object({ email: z.string() }), z.object({ title: z.string() })])],
-    ["tuple item", z.tuple([z.object({ email: z.string() })])],
-    ["tuple rest", z.tuple([z.string()], z.object({ email: z.string() }))],
-    ["prefault", z.object({ email: z.string() }).prefault({ email: "" })],
-    ["nonoptional", z.object({ email: z.string() }).optional().nonoptional()],
-    ["promise", z.promise(z.object({ email: z.string() }))],
-    ["catchall", z.object({ id: z.string() }).catchall(z.object({ email: z.string() }))],
+    ["array of objects", z.object({ entries: z.array(emailSchema) })],
+    ["record of objects", z.object({ byId: z.record(z.string(), emailSchema) })],
+    ["map value", z.object({ byKey: z.map(z.string(), emailSchema) })],
+    ["map key", z.object({ byKey: z.map(emailSchema, z.string()) })],
+    ["set of objects", z.object({ items: z.set(emailSchema) })],
+    ["xor", z.xor([emailSchema, titleSchema])],
+    ["tuple item", z.tuple([emailSchema])],
+    ["tuple rest", z.tuple([z.string()], emailSchema)],
+    ["prefault", emailSchema.prefault({ email: "" })],
+    ["nonoptional", emailSchema.optional().nonoptional()],
+    ["promise", z.promise(emailSchema)],
+    ["catchall", z.object({ id: z.string() }).catchall(emailSchema)],
     [
       "lazy",
       z.object({ inner: z.lazy(() => z.object({ email: z.string().nullable().default(null) })) }),
     ],
   ])("openToAll write handler with a personal-data field inside a %s throws", (_label, schema) => {
-    const feature = featureWithWriteHandler(schema);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:update"/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"email"/);
+    expectRejected(featureWithWriteHandler(schema), /"note:update"/, /"email"/);
   });
 
   test("recursive lazy schema terminates and still finds the field", () => {
@@ -508,12 +346,13 @@ describe("validateAccessDeclarations — personal-data fields beyond a top-level
     const tree: z.ZodType<Tree> = z.lazy(() =>
       z.object({ email: z.string().optional(), children: z.array(tree) }),
     );
-    expect(() => validateAccessDeclarations(featureWithWriteHandler(tree))).toThrow(/"email"/);
+    expectRejected(featureWithWriteHandler(tree), /"email"/);
   });
 
-  test("a lazy getter that builds a new schema on every call fails loudly instead of looping", () => {
+  test("a lazy getter building a new schema on every call fails loudly, no endless loop", () => {
     const endless = (): z.ZodType => z.object({ title: z.string(), next: z.lazy(endless) });
-    expect(() => validateAccessDeclarations(featureWithWriteHandler(endless()))).toThrow(
+    expectRejected(
+      featureWithWriteHandler(endless()),
       /\[Feature [^\]]+\] write handler "[^"]+": .*more than 10000 nodes/,
     );
   });
@@ -537,8 +376,7 @@ describe("validateAccessDeclarations — personal-data fields beyond a top-level
       changes: buildUpdateSchema(credit).omit({ ownerUserId: true }),
     });
     for (const schema of [intersectionUpdate, changesUpdate]) {
-      const feature = featureWithWriteHandler(schema, { access: openToAll }, "note:update", credit);
-      expect(() => validateAccessDeclarations(feature)).toThrow(/"name"/);
+      expectRejected(updateOn(credit, schema), /"name"/);
     }
   });
 });
@@ -568,21 +406,12 @@ describe("validateAccessDeclarations — owner-bound personal-data fields", () =
   test.each([
     ["create", createSchema],
     ["update", updateSchema],
-  ])(
-    "%s on an entity whose every write role is bound to the field's owner boots fine",
-    (_l, schema) => {
-      const multiRole: OwnershipMap = { ...ownerBound, Viewer: from("user:id", "ownerUserId") };
-      for (const map of [ownerBound, multiRole]) {
-        const feature = featureWithWriteHandler(
-          schema,
-          { access: openToAll },
-          "note:update",
-          ownedNoteEntity(map),
-        );
-        expect(() => validateAccessDeclarations(feature)).not.toThrow();
-      }
-    },
-  );
+  ])("%s with every write role bound to the field's owner boots fine", (_name, schema) => {
+    const multiRole: OwnershipMap = { ...ownerBound, Viewer: from("user:id", "ownerUserId") };
+    for (const map of [ownerBound, multiRole]) {
+      expectAccepted(updateOn(ownedNoteEntity(map), schema));
+    }
+  });
 
   test.each<[string, OwnershipMap | undefined]>([
     ["no access.write", undefined],
@@ -594,13 +423,7 @@ describe("validateAccessDeclarations — owner-bound personal-data fields", () =
     ["a claim rule on the owner column", { Member: from("claim:crm:ownerUserId", "ownerUserId") }],
     ["a where rule", { Member: { kind: "where", where: () => ({ sqlText: "TRUE", params: [] }) } }],
   ])("owner-annotated field on an entity with %s still throws", (_label, map) => {
-    const feature = featureWithWriteHandler(
-      createSchema,
-      { access: openToAll },
-      "note:update",
-      ownedNoteEntity(map),
-    );
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"name"/);
+    expectRejected(updateOn(ownedNoteEntity(map), createSchema), /"name"/);
   });
 
   test.each([
@@ -610,15 +433,10 @@ describe("validateAccessDeclarations — owner-bound personal-data fields", () =
     const entity = createEntity({
       name: "note",
       table: "fw_access_pii_mixed_notes",
-      fields: {
-        email: field,
-        ownerUserId: createTextField({ required: false, personal: "ref" }),
-      },
+      fields: { email: field, ownerUserId: createTextField({ required: false, personal: "ref" }) },
       access: { write: ownerBound },
     });
-    const schema = z.object({ email: z.string() });
-    const feature = featureWithWriteHandler(schema, { access: openToAll }, "note:update", entity);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"email"/);
+    expectRejected(updateOn(entity, emailSchema), /"email"/);
   });
 
   test("a handler with escapeHatch is not exempted — it can write around the executor", () => {
@@ -628,7 +446,7 @@ describe("validateAccessDeclarations — owner-bound personal-data fields", () =
       "note:update",
       ownedNoteEntity(ownerBound),
     );
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"name"/);
+    expectRejected(feature, /"name"/);
   });
 
   test("a handler not mapped to a single entity is not exempted (fail-closed)", () => {
@@ -638,14 +456,13 @@ describe("validateAccessDeclarations — owner-bound personal-data fields", () =
       r.writeHandler(stubWrite("submit", { schema: createSchema, access: openToAll }));
     });
     expect(feature.handlerEntityMappings["submit"]).toBeUndefined();
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"name"/);
+    expectRejected(feature, /"name"/);
   });
 
   test("an insert schema built from the owner-bound entity boots fine", () => {
     const entity = ownedNoteEntity(ownerBound);
     const schema = buildInsertSchema(entity).omit({ ownerUserId: true, assigneeId: true });
-    const feature = featureWithWriteHandler(schema, { access: openToAll }, "note:create", entity);
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
+    expectAccepted(featureWithWriteHandler(schema, { access: openToAll }, "note:create", entity));
   });
 });
 
@@ -670,16 +487,10 @@ describe("validateAccessDeclarations — self-bound personal-data fields", () =>
     changes: z.object({ displayName: z.string(), bio: z.string() }).partial(),
   });
 
-  test('self and record-owned fields on an entity whose every write role is from("user:id", "id") boot fine', () => {
+  test('self and record-owned fields with every write role from("user:id", "id") boot fine', () => {
     const multiRole: OwnershipMap = { ...selfBound, Viewer: from("user:id", "id") };
     for (const map of [selfBound, multiRole]) {
-      const feature = featureWithWriteHandler(
-        profileUpdate,
-        { access: openToAll },
-        "note:update",
-        profileEntity(map),
-      );
-      expect(() => validateAccessDeclarations(feature)).not.toThrow();
+      expectAccepted(updateOn(profileEntity(map), profileUpdate));
     }
   });
 
@@ -688,13 +499,7 @@ describe("validateAccessDeclarations — self-bound personal-data fields", () =>
     ["an owner rule on another column", { Member: from("user:id", "ownerUserId") }],
     ['a from("user:id", "id") rule plus an "all" role', { ...selfBound, TenantAdmin: "all" }],
   ])("a self field on an entity with %s still throws", (_label, map) => {
-    const feature = featureWithWriteHandler(
-      profileUpdate,
-      { access: openToAll },
-      "note:update",
-      profileEntity(map),
-    );
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"displayName"/);
+    expectRejected(updateOn(profileEntity(map), profileUpdate), /"displayName"/);
   });
 
   test("a self-bound entity in an r.systemScope() feature is not exempted", () => {
@@ -703,69 +508,44 @@ describe("validateAccessDeclarations — self-bound personal-data fields", () =>
       r.entity(profileEntity(selfBound));
       r.writeHandler(stubWrite("note:update", { schema: profileUpdate, access: openToAll }));
     });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"displayName"/);
+    expectRejected(feature, /"displayName"/);
   });
 });
 
 describe("validateAccessDeclarations — anonymous (roles-form) personal-data intake", () => {
-  test("an anonymous write handler accepting a personal-data field without personalData throws", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:signup", {
-          schema: z.object({ email: z.string() }),
-          access: { roles: ["anonymous"] },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/Feature notes/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:signup"/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"email"/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/personalData: "public-intake"/);
+  const signup = (access: AccessRule, rateLimit?: WriteHandlerDef["rateLimit"]) =>
+    featureWithWriteHandler(
+      emailSchema,
+      { access, ...(rateLimit && { rateLimit }) },
+      "note:signup",
+    );
+  const publicIntake: AccessRule = { roles: ["anonymous"], personalData: "public-intake" };
+
+  test("an anonymous write handler with a personal-data field without personalData throws", () => {
+    expectRejected(
+      signup({ roles: ["anonymous"] }),
+      /Feature notes/,
+      /"note:signup"/,
+      /"email"/,
+      /personalData: "public-intake"/,
+    );
   });
 
   test('the same handler WITH personalData: "public-intake" boots fine', () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:signup", {
-          schema: z.object({ email: z.string() }),
-          access: { roles: ["anonymous"], personalData: "public-intake" },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
+    expectAccepted(signup(publicIntake));
   });
 
   test('personalData: "public-intake" with rateLimit { disabled: true } throws', () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler({
-        name: "note:signup",
-        schema: z.object({ email: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { roles: ["anonymous"], personalData: "public-intake" },
-        rateLimit: { disabled: true, reason: "test" },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:signup".*rateLimit/);
+    const feature = signup(publicIntake, { disabled: true, reason: "test" });
+    expectRejected(feature, /"note:signup".*rateLimit/);
   });
 
   test('personalData: "public-intake" with an active ip rateLimit boots fine', () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler({
-        name: "note:signup",
-        schema: z.object({ email: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { roles: ["anonymous"], personalData: "public-intake" },
-        rateLimit: { per: "ip", limit: 5, windowSeconds: 60 },
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
+    expectAccepted(signup(publicIntake, ACTIVE_RATE_LIMIT));
   });
 
-  test('an owner-bound personal-data field is not exempted for an anonymous handler — anonymous callers share one user.id, so from("user:id", ...) binds no one', () => {
+  // Anonymous callers share one user.id, so from("user:id", ...) binds no one.
+  test("an owner-bound personal-data field is not exempted for an anonymous handler", () => {
     const ownedByCaller: OwnershipMap = { Member: from("user:id", "ownerUserId") };
     const entity = createEntity({
       name: "note",
@@ -776,115 +556,56 @@ describe("validateAccessDeclarations — anonymous (roles-form) personal-data in
       },
       access: { write: ownedByCaller },
     });
-    const schema = z.object({ name: z.string() });
-    const anonymousFeature = defineFeature("notes", (r) => {
-      r.entity(entity);
-      r.writeHandler(stubWrite("note:signup", { schema, access: { roles: ["anonymous"] } }));
-    });
+    const signupOwned = (access: AccessRule) =>
+      defineFeature("notes", (r) => {
+        r.entity(entity);
+        r.writeHandler(
+          stubWrite("note:signup", { schema: z.object({ name: z.string() }), access }),
+        );
+      });
+    const anonymousFeature = signupOwned({ roles: ["anonymous"] });
     expect(anonymousFeature.handlerEntityMappings["note:signup"]).toBe("note");
-    expect(() => validateAccessDeclarations(anonymousFeature)).toThrow(/"name"/);
+    expectRejected(anonymousFeature, /"name"/);
 
     // Control: the same owner-bound entity/schema via openToAll IS exempted, so the throw above is override-specific.
-    const openToAllFeature = defineFeature("notes", (r) => {
-      r.entity(entity);
-      r.writeHandler(
-        stubWrite("note:signup", {
-          schema,
-          access: { openToAll: { reason: "members share contacts" } },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(openToAllFeature)).not.toThrow();
+    expectAccepted(signupOwned({ openToAll: { reason: "members share contacts" } }));
   });
 
+  const createNote = (access: AccessRule) =>
+    featureWithWriteHandler(titleSchema, { access }, "note:create");
+
   test('personalData: "public-intake" on roles without "anonymous" throws', () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:create", {
-          schema: z.object({ title: z.string() }),
-          access: { roles: ["Admin"], personalData: "public-intake" },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"note:create"/);
-    expect(() => validateAccessDeclarations(feature)).toThrow(/anonymous/);
+    const feature = createNote({ roles: ["Admin"], personalData: "public-intake" });
+    expectRejected(feature, /"note:create"/, /anonymous/);
   });
 
   test('personalData: "tenant-members" on the roles form throws', () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }), // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
-        access: { roles: ["anonymous"], personalData: "tenant-members" } as unknown as AccessRule,
-      });
-    });
-    expect(() => validateAccessDeclarations(feature)).toThrow(/"tenant-members"/);
+    // @cast-boundary test — simulates JSON/Designer input that doesn't match the static union
+    const access = { roles: ["anonymous"], personalData: "tenant-members" };
+    expectRejected(createNote(access as unknown as AccessRule), /"tenant-members"/);
   });
 
   describe("query handlers", () => {
-    const ACTIVE_RATE_LIMIT = { per: "ip", limit: 5, windowSeconds: 60 } as const;
+    const probe = (access: AccessRule, rateLimit: ReadHandlerOptions["rateLimit"]) =>
+      featureWithQueryHandler({ access, rateLimit }, "note:probe");
 
-    test('personalData: "public-intake" with anonymous roles and an active rateLimit boots fine', () => {
-      const feature = defineFeature("notes", (r) => {
-        r.entity(noteEntity);
-        r.queryHandler({
-          name: "note:probe",
-          schema: z.object({}),
-          handler: async () => [],
-          access: { roles: ["anonymous"], personalData: "public-intake" },
-          rateLimit: ACTIVE_RATE_LIMIT,
-        });
-      });
-      expect(() => validateAccessDeclarations(feature)).not.toThrow();
+    test('"public-intake" with anonymous roles and an active rateLimit boots fine', () => {
+      expectAccepted(probe(publicIntake, ACTIVE_RATE_LIMIT));
     });
 
     test('personalData: "public-intake" without the anonymous role throws', () => {
-      const feature = defineFeature("notes", (r) => {
-        r.entity(noteEntity);
-        r.queryHandler({
-          name: "note:probe",
-          schema: z.object({}),
-          handler: async () => [],
-          access: { roles: ["Admin"], personalData: "public-intake" },
-          rateLimit: ACTIVE_RATE_LIMIT,
-        });
-      });
-      expect(() => validateAccessDeclarations(feature)).toThrow(
-        /query handler "note:probe".*anonymous/,
-      );
+      const access: AccessRule = { roles: ["Admin"], personalData: "public-intake" };
+      expectRejected(probe(access, ACTIVE_RATE_LIMIT), /query handler "note:probe".*anonymous/);
     });
 
     test('personalData: "public-intake" with rateLimit { disabled: true } throws', () => {
-      const feature = defineFeature("notes", (r) => {
-        r.entity(noteEntity);
-        r.queryHandler({
-          name: "note:probe",
-          schema: z.object({}),
-          handler: async () => [],
-          access: { roles: ["anonymous"], personalData: "public-intake" },
-          rateLimit: { disabled: true, reason: "test" },
-        });
-      });
-      expect(() => validateAccessDeclarations(feature)).toThrow(
-        /query handler "note:probe".*rateLimit/,
-      );
+      const feature = probe(publicIntake, { disabled: true, reason: "test" });
+      expectRejected(feature, /query handler "note:probe".*rateLimit/);
     });
   });
 
   test("a non-anonymous roles handler accepting a personal-data field does not throw", () => {
-    const feature = defineFeature("notes", (r) => {
-      r.entity(noteEntity);
-      r.writeHandler(
-        stubWrite("note:create", {
-          schema: z.object({ email: z.string() }),
-          access: { roles: ["Admin"] },
-        }),
-      );
-    });
-    expect(() => validateAccessDeclarations(feature)).not.toThrow();
+    expectAccepted(featureWithWriteHandler(emailSchema, { access: ADMIN }, "note:create"));
   });
 
   test('personalData: "tenant-members" no longer type-checks on the roles form', () => {

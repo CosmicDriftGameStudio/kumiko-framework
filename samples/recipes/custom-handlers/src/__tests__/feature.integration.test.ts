@@ -2,7 +2,7 @@
 // Proves: custom business logic in handlers, payload transformation, custom queries
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { SaveContext } from "@cosmicdrift/kumiko-framework/engine";
+import type { SaveContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
@@ -25,67 +25,48 @@ beforeEach(() => {
   stack.events.reset();
 });
 
+function createCounter(name: string, by: SessionUser = admin) {
+  return stack.http.writeOk<SaveContext>("counters:write:counter:create", { name }, by);
+}
+
+async function createCounterId(name: string) {
+  return String((await createCounter(name)).id);
+}
+
+function increment(id: SaveContext["id"], amount: number, by: SessionUser = user) {
+  return stack.http.writeOk<SaveContext>("counters:write:counter:increment", { id, amount }, by);
+}
+
+function queryActive(minCount: number, by: SessionUser) {
+  return stack.http.queryOk<{
+    rows: Record<string, unknown>[];
+    nextCursor: string | null;
+    total?: number;
+  }>("counters:query:counter:active", { minCount }, by);
+}
+
 describe("custom write handler: increment", () => {
   test("increment adds to existing count", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      {
-        name: "page-views",
-      },
-      admin,
-    );
+    const created = await createCounter("page-views");
     expect(created.data["count"]).toBe(0);
 
-    const incremented = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:increment",
-      {
-        id: created.id,
-        amount: 5,
-      },
-      user,
-    );
+    const incremented = await increment(created.id, 5);
 
     expect(incremented.data["count"]).toBe(5);
     expect(incremented.data["lastIncrementedBy"]).toBe(`user:${user.id}`);
   });
 
   test("multiple increments accumulate", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      {
-        name: "clicks",
-      },
-      admin,
-    );
+    const created = await createCounter("clicks");
 
-    await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:increment",
-      {
-        id: created.id,
-        amount: 3,
-      },
-      user,
-    );
-    const result = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:increment",
-      {
-        id: created.id,
-        amount: 7,
-      },
-      user,
-    );
+    await increment(created.id, 3);
+    const result = await increment(created.id, 7);
 
     expect(result.data["count"]).toBe(10);
   });
 
   test("increment validates max amount", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      {
-        name: "guarded",
-      },
-      admin,
-    );
+    const created = await createCounter("guarded");
 
     const error = await stack.http.writeErr(
       "counters:write:counter:increment",
@@ -152,22 +133,9 @@ describe("custom write handler: create-many", () => {
 
 describe("custom write handler: reset", () => {
   test("reset sets count back to zero", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      {
-        name: "resettable",
-      },
-      admin,
-    );
+    const created = await createCounter("resettable");
 
-    await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:increment",
-      {
-        id: created.id,
-        amount: 42,
-      },
-      user,
-    );
+    await increment(created.id, 42);
 
     const reset = await stack.http.writeOk<SaveContext>(
       "counters:write:counter:reset",
@@ -182,13 +150,7 @@ describe("custom write handler: reset", () => {
   });
 
   test("only Admin can reset", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      {
-        name: "admin-only-reset",
-      },
-      admin,
-    );
+    const created = await createCounter("admin-only-reset");
 
     const error = await stack.http.writeErr(
       "counters:write:counter:reset",
@@ -208,38 +170,14 @@ describe("custom query handler: active counters", () => {
   const otherAdmin = createTestUser({ roles: ["Admin"], tenantId: testTenantId(12) });
 
   test("filters counters by minimum count", async () => {
-    const c1 = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      { name: "active-a" },
-      activeAdmin,
-    );
-    const c2 = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      { name: "active-b" },
-      activeAdmin,
-    );
-    await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      { name: "inactive" },
-      activeAdmin,
-    );
+    const c1 = await createCounter("active-a", activeAdmin);
+    const c2 = await createCounter("active-b", activeAdmin);
+    await createCounter("inactive", activeAdmin);
 
-    await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:increment",
-      { id: c1.id, amount: 10 },
-      activeUser,
-    );
-    await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:increment",
-      { id: c2.id, amount: 5 },
-      activeUser,
-    );
+    await increment(c1.id, 10, activeUser);
+    await increment(c2.id, 5, activeUser);
 
-    const result = await stack.http.queryOk<{
-      rows: Record<string, unknown>[];
-      nextCursor: string | null;
-      total?: number;
-    }>("counters:query:counter:active", { minCount: 5 }, activeAdmin);
+    const result = await queryActive(5, activeAdmin);
 
     const names = result.rows.map((r) => r["name"]);
     expect(names).toContain("active-a");
@@ -250,28 +188,12 @@ describe("custom query handler: active counters", () => {
 
   test("total and nextCursor describe the full filtered set", async () => {
     for (const name of ["total-a", "total-b", "total-c"]) {
-      const created = await stack.http.writeOk<SaveContext>(
-        "counters:write:counter:create",
-        { name },
-        otherAdmin,
-      );
-      await stack.http.writeOk<SaveContext>(
-        "counters:write:counter:increment",
-        { id: created.id, amount: 1 },
-        otherAdmin,
-      );
+      const created = await createCounter(name, otherAdmin);
+      await increment(created.id, 1, otherAdmin);
     }
-    await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      { name: "total-untouched" },
-      otherAdmin,
-    );
+    await createCounter("total-untouched", otherAdmin);
 
-    const result = await stack.http.queryOk<{
-      rows: Record<string, unknown>[];
-      nextCursor: string | null;
-      total?: number;
-    }>("counters:query:counter:active", { minCount: 1 }, otherAdmin);
+    const result = await queryActive(1, otherAdmin);
 
     expect(result.rows).toHaveLength(3);
     expect(result.total).toBe(3);
@@ -282,15 +204,6 @@ describe("custom query handler: active counters", () => {
 describe("named verbs and history", () => {
   type HistoryEntry = { verb: string; at: string };
 
-  async function createCounter(name: string): Promise<string> {
-    const created = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      { name },
-      admin,
-    );
-    return String(created.id);
-  }
-
   function historyOf(id: string): Promise<HistoryEntry[] | null> {
     return stack.http.queryOk<HistoryEntry[] | null>(
       "counters:query:counter:history",
@@ -300,8 +213,8 @@ describe("named verbs and history", () => {
   }
 
   test("history lists lifecycle and verb events in order", async () => {
-    const id = await createCounter("verb-history");
-    await stack.http.writeOk("counters:write:counter:increment", { id, amount: 1 }, admin);
+    const id = await createCounterId("verb-history");
+    await increment(id, 1, admin);
     await stack.http.writeOk("counters:write:counter:archive", { id }, admin);
 
     expect((await historyOf(id))?.map((entry) => entry.verb)).toEqual([
@@ -312,7 +225,7 @@ describe("named verbs and history", () => {
   });
 
   test("archiving twice is an invalid transition", async () => {
-    const id = await createCounter("archive-twice");
+    const id = await createCounterId("archive-twice");
     await stack.http.writeOk("counters:write:counter:archive", { id }, admin);
 
     const error = await stack.http.writeErr("counters:write:counter:archive", { id }, admin);
@@ -321,15 +234,15 @@ describe("named verbs and history", () => {
   });
 
   test("reset writes the reset verb", async () => {
-    const id = await createCounter("verb-reset");
+    const id = await createCounterId("verb-reset");
     await stack.http.writeOk("counters:write:counter:reset", { id }, admin);
 
     expect((await historyOf(id))?.map((entry) => entry.verb)).toEqual(["created", "reset"]);
   });
 
   test("as-of the created event shows the counter as it was", async () => {
-    const id = await createCounter("as-of");
-    await stack.http.writeOk("counters:write:counter:increment", { id, amount: 7 }, admin);
+    const id = await createCounterId("as-of");
+    await increment(id, 7, admin);
     const createdAt = (await historyOf(id))?.find((entry) => entry.verb === "created")?.at;
     if (createdAt === undefined) throw new Error("expected a created entry");
 
@@ -346,17 +259,8 @@ describe("named verbs and history", () => {
 });
 
 describe("dispatchOnly query", () => {
-  async function createCounter(name: string): Promise<string> {
-    const created = await stack.http.writeOk<SaveContext>(
-      "counters:write:counter:create",
-      { name },
-      admin,
-    );
-    return String(created.id);
-  }
-
   test("/api/query answers 404 for the dispatchOnly query", async () => {
-    const id = await createCounter("dispatch-only-hidden");
+    const id = await createCounterId("dispatch-only-hidden");
 
     const error = await stack.http.queryErr(
       "counters:query:counter:last-incremented-by",
@@ -369,8 +273,8 @@ describe("dispatchOnly query", () => {
   });
 
   test("the calling handler reads it through ctx.dispatch.query", async () => {
-    const id = await createCounter("dispatch-only-caller");
-    await stack.http.writeOk("counters:write:counter:increment", { id, amount: 1 }, user);
+    const id = await createCounterId("dispatch-only-caller");
+    await increment(id, 1);
 
     const mine = await stack.http.queryOk<{ incrementedByMe: boolean }>(
       "counters:query:counter:incremented-by-me",

@@ -27,223 +27,127 @@ async function noopQueryHandler() {
   return {};
 }
 
+type Registrar = Parameters<Parameters<typeof defineFeature>[1]>[0];
+type Extra = { description?: string; agent?: { expose?: boolean; risk?: "high" } };
+
+const writeDef = (name: string, extra: Extra = {}) => ({
+  name,
+  schema: z.object({}),
+  handler: noopWriteHandler,
+  access: OPEN_ACCESS,
+  ...extra,
+});
+const queryDef = (name: string, extra: Extra = {}) => ({
+  name,
+  schema: z.object({}),
+  handler: noopQueryHandler,
+  access: OPEN_ACCESS,
+  ...extra,
+});
+const customScreen = (id: string, extra: Extra = {}) => ({
+  id,
+  type: "custom" as const,
+  renderer: { react: "stub" },
+  ...extra,
+});
+const demo = (register: (r: Registrar) => void) => defineFeature("doc-gap-demo", register);
+const qnAndKind = (feature: ReturnType<typeof demo>) =>
+  findAgentDocGaps([feature]).map((g) => [g.qn, g.kind]);
+
+const DO_A = "doc-gap-demo:write:do-a";
+const EDITOR = "doc-gap-demo:screen:widget-editor";
+
 describe("findAgentDocGaps", () => {
   test("exposed handler with a schema that has no JSON Schema form -> schema gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
+    const feature = demo((r) => {
       r.writeHandler({
-        name: "do-a",
+        ...writeDef("do-a", { description: "Does A." }),
         schema: z.object({ at: z.instanceof(Date) }),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Does A.",
       });
     });
 
-    const gaps = findAgentDocGaps([feature]);
-
-    expect(gaps.map((g) => [g.qn, g.kind])).toEqual([
-      ["doc-gap-demo:write:do-a", AgentDocGapKinds.handlerSchemaNotExpressible],
-    ]);
+    expect(qnAndKind(feature)).toEqual([[DO_A, AgentDocGapKinds.handlerSchemaNotExpressible]]);
   });
 
   test("R1: exactly three undescribed handlers -> exactly three gaps with the expected QNs", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.writeHandler({
-        name: "do-a",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-      });
-      r.writeHandler({
-        name: "do-b",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-      });
-      r.queryHandler({
-        name: "get-c",
-        schema: z.object({}),
-        handler: noopQueryHandler,
-        access: OPEN_ACCESS,
-      });
+    const feature = demo((r) => {
+      r.writeHandler(writeDef("do-a"));
+      r.writeHandler(writeDef("do-b"));
+      r.queryHandler(queryDef("get-c"));
     });
 
-    const gaps = findAgentDocGaps([feature]);
-
-    expect(gaps).toHaveLength(3);
-    expect(gaps.map((g) => g.qn)).toEqual([
+    expect(findAgentDocGaps([feature]).map((g) => g.qn)).toEqual([
       "doc-gap-demo:query:get-c",
-      "doc-gap-demo:write:do-a",
+      DO_A,
       "doc-gap-demo:write:do-b",
     ]);
   });
 
-  test("R1: handler exposed via agent.expose:true without description -> exposed-without-description gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.writeHandler({
-        name: "do-a",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        agent: { expose: true },
-      });
-    });
-
+  test("R1: agent.expose:true without description -> exposed-without-description gap", () => {
+    const feature = demo((r) => r.writeHandler(writeDef("do-a", { agent: { expose: true } })));
     const gaps = findAgentDocGaps([feature]);
 
     expect(gaps.map((g) => [g.qn, g.kind])).toEqual([
-      ["doc-gap-demo:write:do-a", AgentDocGapKinds.handlerWithoutDescription],
+      [DO_A, AgentDocGapKinds.handlerWithoutDescription],
     ]);
     expect(gaps[0]?.message).toContain("is exposed to the AI agent");
     expect(gaps[0]?.message).not.toContain("stays invisible");
   });
 
-  test("R1: blank description -> gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.writeHandler({
-        name: "do-a",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "   ",
-      });
-    });
+  test.each<[string, Extra, string[]]>([
+    ["blank description -> gap", { description: "   " }, [DO_A]],
+    ["handler with description -> no gap", { description: "Does A." }, []],
+    ["handler with agent.expose:false opt-out -> no gap", { agent: { expose: false } }, []],
+  ])("R1: %s", (_name, extra, expectedQns) => {
+    const feature = demo((r) => r.writeHandler(writeDef("do-a", extra)));
 
-    expect(findAgentDocGaps([feature]).map((g) => g.qn)).toEqual(["doc-gap-demo:write:do-a"]);
+    expect(findAgentDocGaps([feature]).map((g) => g.qn)).toEqual(expectedQns);
   });
 
-  test("R1: handler with description -> no gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.writeHandler({
-        name: "do-a",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Does A.",
-      });
-    });
-
-    expect(findAgentDocGaps([feature])).toHaveLength(0);
-  });
-
-  test("R1: handler with agent.expose:false opt-out -> no gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.writeHandler({
-        name: "do-a",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        agent: { expose: false },
-      });
-    });
-
-    expect(findAgentDocGaps([feature])).toHaveLength(0);
-  });
-
-  // defineWriteHandler rebuilds its return value from an explicit field
-  // whitelist, so a slot it forgets to copy is invisible here even though the
-  // author wrote it — that regression hid 37 bundled descriptions.
+  // defineWriteHandler rebuilds its return value from an explicit field whitelist, so a slot it
+  // forgets to copy is invisible here; that regression hid 37 bundled descriptions.
   test("R1: description authored through defineWriteHandler survives the def rebuild", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.writeHandler(
-        defineWriteHandler({
-          name: "do-a",
-          schema: z.object({}),
-          access: OPEN_ACCESS,
-          description: "Does A.",
-          handler: noopWriteHandler,
-        }),
-      );
+    const feature = demo((r) => {
+      r.writeHandler(defineWriteHandler(writeDef("do-a", { description: "Does A." })));
     });
 
     expect(findAgentDocGaps([feature])).toHaveLength(0);
   });
 
   test("R1: agent hints authored through defineWriteHandler reach the resolved exposure", () => {
-    const optedOut = defineWriteHandler({
-      name: "do-internal",
-      schema: z.object({}),
-      access: OPEN_ACCESS,
-      agent: { expose: false },
-      handler: noopWriteHandler,
-    });
-    const destructive = defineWriteHandler({
-      name: "do-destroy",
-      schema: z.object({}),
-      access: OPEN_ACCESS,
-      description: "Destroys the thing.",
-      agent: { risk: "high" },
-      handler: noopWriteHandler,
-    });
+    const optedOut = defineWriteHandler(writeDef("do-internal", { agent: { expose: false } }));
+    const destructive = defineWriteHandler(
+      writeDef("do-destroy", { description: "Destroys the thing.", agent: { risk: "high" } }),
+    );
 
     expect(resolveAgentExposure(optedOut, "write").expose).toBe(false);
     expect(resolveAgentExposure(destructive, "write").risk).toBe("high");
-    expect(
-      findAgentDocGaps([
-        defineFeature("doc-gap-demo", (r) => {
-          r.writeHandler(optedOut);
-          r.writeHandler(destructive);
-        }),
-      ]),
-    ).toHaveLength(0);
-  });
-
-  test("R2: custom screen without description -> exactly one gap with the correct QN", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.screen({ id: "widget-editor", type: "custom", renderer: { react: "stub" } });
+    const feature = demo((r) => {
+      r.writeHandler(optedOut);
+      r.writeHandler(destructive);
     });
-
-    const gaps = findAgentDocGaps([feature]);
-    expect(gaps).toHaveLength(1);
-    expect(gaps[0]?.qn).toBe("doc-gap-demo:screen:widget-editor");
-  });
-
-  test("R2: custom screen WITH description -> no gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.screen({
-        id: "widget-editor",
-        type: "custom",
-        renderer: { react: "stub" },
-        description: "Edits a widget.",
-      });
-    });
-
     expect(findAgentDocGaps([feature])).toHaveLength(0);
   });
 
-  test("R2: custom screen with agent.expose:false opt-out -> no gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.screen({
-        id: "sysadmin-secrets",
-        type: "custom",
-        renderer: { react: "stub" },
-        agent: { expose: false },
-      });
-    });
+  const missing = AgentDocGapKinds.customScreenWithoutDescription;
 
-    expect(findAgentDocGaps([feature])).toHaveLength(0);
-  });
+  test.each<[string, Extra, string[][]]>([
+    ["without description -> exactly one gap", {}, [[EDITOR, missing]]],
+    ["WITH description -> no gap", { description: "Edits a widget." }, []],
+    ["with agent.expose:false opt-out -> no gap", { agent: { expose: false } }, []],
+    [
+      "with agent.expose:true but no description -> still a gap",
+      { agent: { expose: true } },
+      [[EDITOR, missing]],
+    ],
+  ])("R2: custom screen %s", (_name, extra, expected) => {
+    const feature = demo((r) => r.screen(customScreen("widget-editor", extra)));
 
-  test("R2: custom screen with agent.expose:true but no description -> still a gap", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.screen({
-        id: "widget-editor",
-        type: "custom",
-        renderer: { react: "stub" },
-        agent: { expose: true },
-      });
-    });
-
-    const gaps = findAgentDocGaps([feature]);
-    expect(gaps).toHaveLength(1);
-    expect(gaps[0]?.qn).toBe("doc-gap-demo:screen:widget-editor");
-    expect(gaps[0]?.kind).toBe(AgentDocGapKinds.customScreenWithoutDescription);
+    expect(qnAndKind(feature)).toEqual(expected);
   });
 
   test("R2: the custom-screen gap message names both ways out", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.screen({ id: "widget-editor", type: "custom", renderer: { react: "stub" } });
-    });
+    const feature = demo((r) => r.screen(customScreen("widget-editor")));
 
     const gaps = findAgentDocGaps([feature]);
     expect(gaps).toHaveLength(1);
@@ -252,7 +156,7 @@ describe("findAgentDocGaps", () => {
   });
 
   test("R2: non-custom screen without description -> no gap (only custom screens are linted)", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
+    const feature = demo((r) => {
       r.entity({ name: "widget", fields: {}, description: "A widget." });
       r.screen({ id: "widget-list", type: "entityList", entity: "widget", columns: [] });
     });
@@ -260,90 +164,52 @@ describe("findAgentDocGaps", () => {
     expect(findAgentDocGaps([feature])).toHaveLength(0);
   });
 
-  test("R3: entity without description with two agent-visible handlers -> exactly one gap", () => {
+  const createWidget = (r: Registrar) =>
+    r.writeHandler(writeDef("widget:create", { description: "Creates a widget." }));
+
+  // Query handlers count too: handlerEntityMappings can't distinguish the namespaces.
+  test.each<[string, Extra, (r: Registrar) => void, number]>([
+    [
+      "without description and two agent-visible handlers -> exactly one gap",
+      {},
+      (r) => {
+        createWidget(r);
+        r.writeHandler(writeDef("widget:update", { description: "Updates a widget." }));
+      },
+      1,
+    ],
+    ["WITH description -> no entity gap", { description: "A widget." }, createWidget, 0],
+    [
+      "whose only mapped handler opts out via agent.expose:false -> no entity gap",
+      {},
+      (r) => r.writeHandler(writeDef("widget:create", { agent: { expose: false } })),
+      0,
+    ],
+    [
+      "with only an agent-visible QUERY handler -> gap",
+      {},
+      (r) => r.queryHandler(queryDef("widget:list", { description: "Lists widgets." })),
+      1,
+    ],
+  ])("R3: entity %s", (_name, entityExtra, register, expectedGaps) => {
     const feature = defineFeature("widgets", (r) => {
-      r.entity({ name: "widget", fields: {} });
-      r.writeHandler({
-        name: "widget:create",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Creates a widget.",
-      });
-      r.writeHandler({
-        name: "widget:update",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Updates a widget.",
-      });
+      r.entity({ name: "widget", fields: {}, ...entityExtra });
+      register(r);
     });
 
     const gaps = findAgentDocGaps([feature]);
-    const entityGaps = gaps.filter((g) => g.qn === "widgets:entity:widget");
-    expect(entityGaps).toHaveLength(1);
-  });
-
-  test("R3: entity WITH description -> no entity gap", () => {
-    const feature = defineFeature("widgets", (r) => {
-      r.entity({ name: "widget", fields: {}, description: "A widget." });
-      r.writeHandler({
-        name: "widget:create",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Creates a widget.",
-      });
-    });
-
-    expect(findAgentDocGaps([feature]).some((g) => g.qn === "widgets:entity:widget")).toBe(false);
-  });
-
-  test("R3: entity whose only mapped handler opts out via agent.expose:false -> no entity gap", () => {
-    const feature = defineFeature("widgets", (r) => {
-      r.entity({ name: "widget", fields: {} });
-      r.writeHandler({
-        name: "widget:create",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        agent: { expose: false },
-      });
-    });
-
-    expect(findAgentDocGaps([feature]).some((g) => g.qn === "widgets:entity:widget")).toBe(false);
-  });
-
-  test("R3: fires for an agent-visible QUERY handler too (handlerEntityMappings can't distinguish namespaces)", () => {
-    const feature = defineFeature("widgets", (r) => {
-      r.entity({ name: "widget", fields: {} });
-      r.queryHandler({
-        name: "widget:list",
-        schema: z.object({}),
-        handler: noopQueryHandler,
-        access: OPEN_ACCESS,
-        description: "Lists widgets.",
-      });
-    });
-
-    const gaps = findAgentDocGaps([feature]);
-    expect(gaps.filter((g) => g.qn === "widgets:entity:widget")).toHaveLength(1);
+    expect(gaps.filter((g) => g.qn === "widgets:entity:widget")).toHaveLength(expectedGaps);
   });
 
   test("R3: camelCase entity name -> qn keeps the raw name, not kebab-cased", () => {
     const feature = defineFeature("document-ingest", (r) => {
       r.entity({ name: "documentExtract", fields: {} });
-      r.writeHandler({
-        name: "documentExtract:create",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Creates a document extract.",
-      });
+      r.writeHandler(
+        writeDef("documentExtract:create", { description: "Creates a document extract." }),
+      );
     });
 
-    const gaps = findAgentDocGaps([feature]);
-    const entityGaps = gaps.filter(
+    const entityGaps = findAgentDocGaps([feature]).filter(
       (g) => g.kind === AgentDocGapKinds.exposedEntityWithoutDescription,
     );
     expect(entityGaps).toHaveLength(1);
@@ -353,39 +219,18 @@ describe("findAgentDocGaps", () => {
   test("clean registry (everything described) -> empty array", () => {
     const feature = defineFeature("widgets", (r) => {
       r.entity({ name: "widget", fields: {}, description: "A widget." });
-      r.writeHandler({
-        name: "widget:create",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Creates a widget.",
-      });
-      r.screen({
-        id: "widget-editor",
-        type: "custom",
-        renderer: { react: "stub" },
-        description: "Edits a widget.",
-      });
+      createWidget(r);
+      r.screen(customScreen("widget-editor", { description: "Edits a widget." }));
     });
 
     expect(findAgentDocGaps([feature])).toEqual([]);
   });
 
   test("result is sorted by qn", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.queryHandler({
-        name: "get-z",
-        schema: z.object({}),
-        handler: noopQueryHandler,
-        access: OPEN_ACCESS,
-      });
-      r.writeHandler({
-        name: "do-a",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-      });
-      r.screen({ id: "widget-editor", type: "custom", renderer: { react: "stub" } });
+    const feature = demo((r) => {
+      r.queryHandler(queryDef("get-z"));
+      r.writeHandler(writeDef("do-a"));
+      r.screen(customScreen("widget-editor"));
     });
 
     const qns = findAgentDocGaps([feature]).map((g) => g.qn);
@@ -393,16 +238,7 @@ describe("findAgentDocGaps", () => {
   });
 
   test("formatAgentDocGap includes the qn and the reason", () => {
-    const feature = defineFeature("doc-gap-demo", (r) => {
-      r.writeHandler({
-        name: "do-a",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-      });
-    });
-
-    const [gap] = findAgentDocGaps([feature]);
+    const [gap] = findAgentDocGaps([demo((r) => r.writeHandler(writeDef("do-a")))]);
     expect(gap).toBeDefined();
     const formatted = formatAgentDocGap(gap as NonNullable<typeof gap>);
     expect(formatted).toContain((gap as NonNullable<typeof gap>).qn);
@@ -410,30 +246,27 @@ describe("findAgentDocGaps", () => {
   });
 });
 
-describe("findAgentDocGaps — handler-without-translation", () => {
-  function translationGaps(features: Parameters<typeof findAgentDocGaps>[0]) {
-    return findHandlerTranslationGaps(features);
-  }
+type Keys = Record<string, { readonly en: string }>;
 
-  function exposedHandlerFeature(
-    translations: Record<string, { readonly en: string }>,
-    extra?: (r: Parameters<Parameters<typeof defineFeature>[1]>[0]) => void,
-  ) {
+const labelKeys = (prefix: string): Keys => ({
+  [`${prefix}:title`]: { en: "Do X" },
+  [`${prefix}:field:vehicleId`]: { en: "Vehicle" },
+});
+
+describe("findAgentDocGaps — handler-without-translation", () => {
+  function exposedHandlerFeature(translations: Keys, extra?: (r: Registrar) => void) {
     return defineFeature("tr-demo", (r) => {
       r.writeHandler({
-        name: "do-x",
+        ...writeDef("do-x", { description: "Does X." }),
         schema: z.object({ vehicleId: z.string() }),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Does X.",
       });
       if (Object.keys(translations).length > 0) r.translations({ keys: translations });
       extra?.(r);
     });
   }
 
-  test("exposed write handler without entity or keys -> one warning gap listing the missing keys", () => {
-    const gaps = translationGaps([exposedHandlerFeature({})]);
+  test("exposed write handler without entity or keys -> one gap listing the missing keys", () => {
+    const gaps = findHandlerTranslationGaps([exposedHandlerFeature({})]);
 
     expect(gaps).toHaveLength(1);
     expect(gaps[0]?.qn).toBe("tr-demo:write:do-x");
@@ -447,18 +280,8 @@ describe("findAgentDocGaps — handler-without-translation", () => {
     expect(gaps.some((g) => g.kind === AgentDocGapKinds.handlerWithoutTranslation)).toBe(false);
   });
 
-  test("fully spelled-out keys for title and all fields -> no gap", () => {
-    const gaps = translationGaps([
-      exposedHandlerFeature({
-        "tr-demo:write:do-x:title": { en: "Do X" },
-        "tr-demo:write:do-x:field:vehicleId": { en: "Vehicle" },
-      }),
-    ]);
-    expect(gaps).toEqual([]);
-  });
-
   test("only a missing field label is reported", () => {
-    const gaps = translationGaps([
+    const gaps = findHandlerTranslationGaps([
       exposedHandlerFeature({ "tr-demo:write:do-x:title": { en: "Do X" } }),
     ]);
     expect(gaps).toHaveLength(1);
@@ -466,55 +289,36 @@ describe("findAgentDocGaps — handler-without-translation", () => {
     expect(gaps[0]?.message).toContain("do-x:field:vehicleId");
   });
 
-  test("a local (unprefixed) key does not count because the client resolves keys verbatim", () => {
-    const gaps = translationGaps([
-      exposedHandlerFeature({
-        "write:do-x:title": { en: "Do X" },
-        "write:do-x:field:vehicleId": { en: "Vehicle" },
-      }),
-    ]);
-    expect(gaps).toHaveLength(1);
-  });
+  // The client resolves keys verbatim, so a local (unprefixed) key never counts.
+  const full = labelKeys("tr-demo:write:do-x");
+  const local = labelKeys("write:do-x");
+  const open = ["tr-demo:write:do-x"];
 
-  test("fully spelled-out keys from another feature close the gap, as on the client", () => {
-    const labels = defineFeature("app-labels", (r) => {
-      r.translations({
-        keys: {
-          "tr-demo:write:do-x:title": { en: "Do X" },
-          "tr-demo:write:do-x:field:vehicleId": { en: "Vehicle" },
-        },
-      });
-    });
-    expect(translationGaps([exposedHandlerFeature({}), labels])).toEqual([]);
-  });
+  test.each<[string, Keys, Keys | undefined, string[]]>([
+    ["fully spelled-out keys for title and all fields -> no gap", full, undefined, []],
+    ["a local (unprefixed) key does not count", local, undefined, open],
+    ["fully spelled-out keys from another feature close the gap", {}, full, []],
+    ["unprefixed keys from another feature do not count", {}, local, open],
+  ])("%s", (_name, own, fromOtherFeature, expectedQns) => {
+    const others = fromOtherFeature
+      ? [defineFeature("app-labels", (r) => r.translations({ keys: fromOtherFeature }))]
+      : [];
+    const gaps = findHandlerTranslationGaps([exposedHandlerFeature(own), ...others]);
 
-  test("unprefixed keys from another feature do not count", () => {
-    const labels = defineFeature("app-labels", (r) => {
-      r.translations({
-        keys: {
-          "write:do-x:title": { en: "Do X" },
-          "write:do-x:field:vehicleId": { en: "Vehicle" },
-        },
-      });
-    });
-    const gaps = translationGaps([exposedHandlerFeature({}), labels]);
-    expect(gaps.map((gap) => gap.qn)).toEqual(["tr-demo:write:do-x"]);
+    expect(gaps.map((gap) => gap.qn)).toEqual(expectedQns);
   });
 
   test("system-only input fields need no label", () => {
     const feature = defineFeature("tr-demo", (r) => {
       r.writeHandler({
-        name: "do-x",
+        ...writeDef("do-x", { description: "Does X." }),
         schema: z.object({
           tenantIdOverride: z.string().meta({ [SYSTEM_ONLY_JSON_SCHEMA_KEY]: true }),
         }),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Does X.",
       });
       r.translations({ keys: { "tr-demo:write:do-x:title": { en: "Do X" } } });
     });
-    expect(translationGaps([feature])).toEqual([]);
+    expect(findHandlerTranslationGaps([feature])).toEqual([]);
   });
 
   test("handler mapped to an entity -> no gap", () => {
@@ -529,16 +333,10 @@ describe("findAgentDocGaps — handler-without-translation", () => {
           },
         },
       });
-      r.writeHandler({
-        name: "vehicle:do-x",
-        schema: z.object({}),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Does X.",
-      });
+      r.writeHandler(writeDef("vehicle:do-x", { description: "Does X." }));
     });
     expect(feature.handlerEntityMappings?.["vehicle:do-x"]).toBeDefined();
-    expect(translationGaps([feature])).toEqual([]);
+    expect(findHandlerTranslationGaps([feature])).toEqual([]);
   });
 
   test("handler used by an actionForm screen -> no gap", () => {
@@ -551,21 +349,17 @@ describe("findAgentDocGaps — handler-without-translation", () => {
         layout: { sections: [] } as never,
       });
     });
-    expect(translationGaps([feature])).toEqual([]);
+    expect(findHandlerTranslationGaps([feature])).toEqual([]);
   });
 
   test("handler not exposed to the agent -> no gap", () => {
     const feature = defineFeature("tr-demo", (r) => {
       r.writeHandler({
-        name: "do-x",
+        ...writeDef("do-x", { description: "Does X.", agent: { expose: false } }),
         schema: z.object({ a: z.string() }),
-        handler: noopWriteHandler,
-        access: OPEN_ACCESS,
-        description: "Does X.",
-        agent: { expose: false },
       });
     });
-    expect(translationGaps([feature])).toEqual([]);
+    expect(findHandlerTranslationGaps([feature])).toEqual([]);
   });
 });
 
@@ -573,13 +367,7 @@ describe("findDescriptionTranslationGaps", () => {
   function registryWith(translations: Record<string, Record<string, string>>) {
     return createRegistry([
       defineFeature("desc-demo", (r) => {
-        r.writeHandler({
-          name: "do-x",
-          schema: z.object({}),
-          handler: noopWriteHandler,
-          access: OPEN_ACCESS,
-          description: "Does X.",
-        });
+        r.writeHandler(writeDef("do-x", { description: "Does X." }));
         if (Object.keys(translations).length > 0) r.translations({ keys: translations });
       }),
     ]);

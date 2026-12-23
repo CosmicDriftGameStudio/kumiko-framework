@@ -20,21 +20,9 @@ afterEach(() => {
   dirs.length = 0;
 });
 
-function fixture(): string {
+function fixture(files: Record<string, string>): string {
   const cwd = mkdtempSync(join(tmpdir(), "kumiko-upgrade-resolve-"));
   dirs.push(cwd);
-  const files: Record<string, string> = {
-    "packages/framework/src/changes.json": JSON.stringify([
-      { version: "0.312.0", type: "breaking", title: "single manual change" },
-    ]),
-    "packages/bundled-features/package.json": JSON.stringify({ version: "0.312.0" }),
-    ".kumiko/upgrade-state.json": JSON.stringify({
-      version: "0.312.0",
-      appliedAt: "2024-01-01T00:00:00Z",
-      codemods: [],
-      pendingManual: [withId(OPEN_FIRST), withId(OPEN_SECOND)],
-    }),
-  };
   for (const [relPath, content] of Object.entries(files)) {
     const full = join(cwd, relPath);
     mkdirSync(join(full, ".."), { recursive: true });
@@ -43,25 +31,43 @@ function fixture(): string {
   return cwd;
 }
 
+const state = (version: string, rest: object) =>
+  JSON.stringify({ version, appliedAt: "2024-01-01T00:00:00Z", codemods: [], ...rest });
+
+function repoFiles(changes: object[], stateJson: string): Record<string, string> {
+  return {
+    "packages/framework/src/changes.json": JSON.stringify(changes),
+    "packages/bundled-features/package.json": JSON.stringify({ version: "0.312.0" }),
+    ".kumiko/upgrade-state.json": stateJson,
+  };
+}
+
+async function runCli(argv: string[], cwd: string) {
+  const out = { log: () => {}, err: () => {} };
+  const exit = await runUpgradeCli(argv, cwd, out, { repoRoot: REAL_REPO_ROOT });
+  return { exit, changelog: readFileSync(join(cwd, "CHANGELOG.md"), "utf-8") };
+}
+
 test("--resolve updates the open line in CHANGELOG.md and leaves other entries open", async () => {
   const first = withId(OPEN_FIRST);
   const second = withId(OPEN_SECOND);
-  const cwd = fixture();
-  writeFileSync(
-    join(cwd, "CHANGELOG.md"),
-    `# Changelog\n\n## [0.312.0] - 2024-01-01\n\n### Manual migrations\n\n- [open] ${first.id} · 0.311.0 · first manual change\n- [open] ${second.id} · 0.311.0 · second manual change\n`,
-    "utf-8",
-  );
+  const openState = state("0.312.0", {
+    pendingManual: [withId(OPEN_FIRST), withId(OPEN_SECOND)],
+  });
+  const cwd = fixture({
+    ...repoFiles(
+      [{ version: "0.312.0", type: "breaking", title: "single manual change" }],
+      openState,
+    ),
+    "CHANGELOG.md": `# Changelog\n\n## [0.312.0] - 2024-01-01\n\n### Manual migrations\n\n- [open] ${first.id} · 0.311.0 · first manual change\n- [open] ${second.id} · 0.311.0 · second manual change\n`,
+  });
 
-  const exit = await runUpgradeCli(
+  const { exit, changelog } = await runCli(
     ["--resolve", first.id, "--reason", "done by hand"],
     cwd,
-    { log: () => {}, err: () => {} },
-    { repoRoot: REAL_REPO_ROOT },
   );
 
   expect(exit).toBe(0);
-  const changelog = readFileSync(join(cwd, "CHANGELOG.md"), "utf-8");
   expect(changelog).toContain(`- [migrated] ${first.id} · 0.311.0 · first manual change`);
   expect(changelog).toContain(`- [open] ${second.id} · 0.311.0 · second manual change`);
 });
@@ -86,70 +92,29 @@ const STALE_CHANGELOG = [
   "",
 ].join("\n");
 
-function staleFixture(extra: Record<string, string>): string {
-  const cwd = mkdtempSync(join(tmpdir(), "kumiko-upgrade-sync-"));
-  dirs.push(cwd);
-  const files: Record<string, string> = {
-    "CHANGELOG.md": STALE_CHANGELOG,
-    ...extra,
-  };
-  for (const [relPath, content] of Object.entries(files)) {
-    const full = join(cwd, relPath);
-    mkdirSync(join(full, ".."), { recursive: true });
-    writeFileSync(full, content, "utf-8");
-  }
-  return cwd;
-}
+const staleFixture = (changes: object[], stateJson: string) =>
+  fixture({ "CHANGELOG.md": STALE_CHANGELOG, ...repoFiles(changes, stateJson) });
 
 test("--resolve also heals a line the marker already lists as resolved", async () => {
-  const cwd = staleFixture({
-    "packages/framework/src/changes.json": "[]",
-    "packages/bundled-features/package.json": JSON.stringify({ version: "0.312.0" }),
-    ".kumiko/upgrade-state.json": JSON.stringify({
-      version: "0.312.0",
-      appliedAt: "2024-01-01T00:00:00Z",
-      codemods: [],
-      pendingManual: [{ id: "id-y", version: "0.300.0", title: "still pending" }],
-      resolvedManual: [RESOLVED_X],
-    }),
-  });
+  const pendingManual = [{ id: "id-y", version: "0.300.0", title: "still pending" }];
+  const cwd = staleFixture([], state("0.312.0", { pendingManual, resolvedManual: [RESOLVED_X] }));
 
-  const exit = await runUpgradeCli(
-    ["--resolve", "id-y", "--reason", "done by hand"],
-    cwd,
-    { log: () => {}, err: () => {} },
-    { repoRoot: REAL_REPO_ROOT },
-  );
+  const { exit, changelog } = await runCli(["--resolve", "id-y", "--reason", "done by hand"], cwd);
 
   expect(exit).toBe(0);
-  const changelog = readFileSync(join(cwd, "CHANGELOG.md"), "utf-8");
   expect(changelog).toContain("- [not-applicable] id-x · 0.300.0 · resolved by an older cli");
   expect(changelog).toContain("- [migrated] id-y · 0.300.0 · still pending");
 });
 
 test("--apply of a real bump heals stale open lines of resolved migrations in older sections", async () => {
-  const cwd = staleFixture({
-    "packages/framework/src/changes.json": JSON.stringify([
-      { version: "0.312.0", type: "improvement", title: "something new" },
-    ]),
-    "packages/bundled-features/package.json": JSON.stringify({ version: "0.312.0" }),
-    ".kumiko/upgrade-state.json": JSON.stringify({
-      version: "0.311.0",
-      appliedAt: "2024-01-01T00:00:00Z",
-      codemods: [],
-      resolvedManual: [RESOLVED_X],
-    }),
-  });
-
-  const exit = await runUpgradeCli(
-    ["--apply"],
-    cwd,
-    { log: () => {}, err: () => {} },
-    { repoRoot: REAL_REPO_ROOT },
+  const cwd = staleFixture(
+    [{ version: "0.312.0", type: "improvement", title: "something new" }],
+    state("0.311.0", { resolvedManual: [RESOLVED_X] }),
   );
 
+  const { exit, changelog } = await runCli(["--apply"], cwd);
+
   expect(exit).toBe(0);
-  const changelog = readFileSync(join(cwd, "CHANGELOG.md"), "utf-8");
   expect(changelog).toContain("## [0.312.0] - ");
   expect(changelog).toContain("- [not-applicable] id-x · 0.300.0 · resolved by an older cli");
   expect(changelog).toContain("- [open] id-y · 0.300.0 · still pending");

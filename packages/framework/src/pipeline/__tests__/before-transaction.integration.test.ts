@@ -32,24 +32,15 @@ const noteTable = buildEntityTable(noteEntity);
 const noteExecutor = createEventStoreExecutor(noteTable, noteEntity, { entityName: "note" });
 
 const FEATURE = "before-tx";
-const PREPARE_OK = `${FEATURE}:write:prepare-ok`;
-const PREPARE_REJECTED = `${FEATURE}:write:prepare-rejected`;
-const PREPARE_GUARDED = `${FEATURE}:write:prepare-guarded`;
-const PREPARE_WRITES = `${FEATURE}:write:prepare-writes`;
-const RESERVE_WRITES = `${FEATURE}:write:reserve-writes`;
-const RESERVE_APPENDS = `${FEATURE}:write:reserve-appends`;
-const RESERVE_OUTSIDE = `${FEATURE}:write:reserve-outside`;
-const RESERVE_OUTSIDE_WRITES = `${FEATURE}:write:reserve-outside-writes`;
-const RESERVE_DENIED = `${FEATURE}:write:reserve-denied`;
-const BEFORE_OUTSIDE_WRITES = `${FEATURE}:write:before-outside-writes`;
-const BEFORE_DB_WRITES = `${FEATURE}:write:before-db-writes`;
-const PREPARE_GENERATED = `${FEATURE}:write:prepare-generated`;
-const NESTED_OUTER = `${FEATURE}:write:nested-outer`;
-const PREPARE_FOR_TENANT = `${FEATURE}:write:prepare-for-tenant`;
+const command = (name: string) => `${FEATURE}:write:${name}`;
+const PREPARE_OK = command("prepare-ok");
 
 const beforeCalls: string[] = [];
 const generatedIds: { readonly phase: string; readonly handler: string }[] = [];
 const handlerCalls: string[] = [];
+const releaseCalls: string[] = [];
+const reservationOutsideHandles: boolean[] = [];
+const reservationOutsideReads: number[] = [];
 
 // The phase contexts no longer type these surfaces; the runtime still has to deny them, so the
 // probes reach them by path instead of through the type.
@@ -71,10 +62,6 @@ async function callAbsentSurface(
   }
   await surface.apply(owner, args);
 }
-const releaseCalls: string[] = [];
-const reservationOutsideHandles: boolean[] = [];
-const reservationOutsideReads: number[] = [];
-
 const DENIED_SURFACES = [
   "writeAs",
   "scheduleAfterCommit",
@@ -96,49 +83,54 @@ const notifyFactory: NotifyFactory = () => async () => ({ kind: "dispatched", de
 
 const titlePayload = z.object({ title: z.string(), failInHandler: z.boolean().optional() });
 const forTenantPayload = z.object({ targetTenant: z.number(), write: z.boolean() });
+const adminTitle = { schema: titlePayload, access: { roles: ["Admin"] } } as const;
+const ok = () => ({ isSuccess: true as const, data: {} });
+const phaseOk = async () => ({ isSuccess: true as const, data: undefined });
+const reject = (reason: string) => writeFailure(new UnprocessableError(reason));
+const recording = (name: string) => async () => {
+  handlerCalls.push(name);
+  return ok();
+};
+const recordingOrRejecting =
+  (name: string) => async (event: { payload: { failInHandler?: boolean | undefined } }) => {
+    handlerCalls.push(name);
+    return event.payload.failInHandler ? reject("handler_rejected") : ok();
+  };
 
 const beforeTxFeature = defineFeature(FEATURE, (r) => {
   r.entity(noteEntity);
 
-  r.writeHandler(
-    defineWriteHandler({
-      name: "plain-create",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      handler: async (event, ctx) => {
-        const created = await noteExecutor.create({ title: event.payload.title }, ctx.user, ctx.db);
-        return created.isSuccess ? { isSuccess: true as const, data: {} } : created;
-      },
-    }),
-  );
+  r.writeHandler({
+    name: "plain-create",
+    ...adminTitle,
+    handler: async (event, ctx) => {
+      const created = await noteExecutor.create({ title: event.payload.title }, ctx.user, ctx.db);
+      return created.isSuccess ? ok() : created;
+    },
+  });
 
   r.writeHandler(
     defineWriteHandler({
       name: "prepare-ok",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
+      ...adminTitle,
       beforeTransaction: async (event) => {
-        beforeCalls.push(event.payload.title);
+        const { title } = event.payload;
+        beforeCalls.push(title);
         return {
           isSuccess: true as const,
-          data: { token: `prepared-${event.payload.title}` },
+          data: { token: `prepared-${title}` },
           release: async () => {
-            releaseCalls.push(event.payload.title);
+            releaseCalls.push(title);
           },
         };
       },
       handler: async (event, ctx) => {
-        handlerCalls.push(event.prepared.token);
-        const created = await noteExecutor.create(
-          { title: event.prepared.token },
-          ctx.user,
-          ctx.db,
-        );
+        const { token } = event.prepared;
+        handlerCalls.push(token);
+        const created = await noteExecutor.create({ title: token }, ctx.user, ctx.db);
         if (!created.isSuccess) return created;
-        if (event.payload.failInHandler) {
-          return writeFailure(new UnprocessableError("handler_rejected"));
-        }
-        return { isSuccess: true as const, data: { token: event.prepared.token } };
+        if (event.payload.failInHandler) return reject("handler_rejected");
+        return { isSuccess: true as const, data: { token } };
       },
     }),
   );
@@ -161,208 +153,138 @@ const beforeTxFeature = defineFeature(FEATURE, (r) => {
     }),
   );
 
-  r.writeHandler(
-    defineWriteHandler({
-      name: "prepare-rejected",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      beforeTransaction: async () => writeFailure(new UnprocessableError("prepare_rejected")),
-      handler: async () => {
-        handlerCalls.push("prepare-rejected");
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
+  r.writeHandler({
+    name: "prepare-rejected",
+    ...adminTitle,
+    beforeTransaction: async () => reject("prepare_rejected"),
+    handler: recording("prepare-rejected"),
+  });
 
-  r.writeHandler(
-    defineWriteHandler({
-      name: "prepare-guarded",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      beforeTransaction: async (event) => {
-        beforeCalls.push(event.payload.title);
-        return { isSuccess: true as const, data: undefined };
-      },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    }),
-  );
+  r.writeHandler({
+    name: "prepare-guarded",
+    ...adminTitle,
+    beforeTransaction: async (event) => {
+      beforeCalls.push(event.payload.title);
+      return phaseOk();
+    },
+    handler: async () => ok(),
+  });
 
-  r.writeHandler(
-    defineWriteHandler({
-      name: "prepare-writes",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      beforeTransaction: async (event, ctx) => {
-        await callAbsentSurface(ctx, ["dispatch", "write"], `${FEATURE}:write:plain-create`, {
-          title: event.payload.title,
-        });
-        return { isSuccess: true as const, data: undefined };
-      },
-      handler: async () => {
-        handlerCalls.push("prepare-writes");
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
+  r.writeHandler({
+    name: "prepare-writes",
+    ...adminTitle,
+    beforeTransaction: async (event, ctx) => {
+      const { title } = event.payload;
+      await callAbsentSurface(ctx, ["dispatch", "write"], command("plain-create"), { title });
+      return phaseOk();
+    },
+    handler: recording("prepare-writes"),
+  });
 
-  r.writeHandler(
-    defineWriteHandler({
-      name: "before-outside-writes",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      beforeTransaction: async (event, ctx) => {
-        await runInOwnTransaction(requireOutsideTransactionDb(ctx), (txDb) =>
-          noteExecutor.create({ title: "recorded" }, event.user, txDb),
-        );
-        return { isSuccess: true as const, data: undefined };
-      },
-      handler: async (event) => {
-        handlerCalls.push("before-outside-writes");
-        if (event.payload.failInHandler) {
-          return writeFailure(new UnprocessableError("handler_rejected"));
+  r.writeHandler({
+    name: "before-outside-writes",
+    ...adminTitle,
+    beforeTransaction: async (event, ctx) => {
+      await runInOwnTransaction(requireOutsideTransactionDb(ctx), (txDb) =>
+        noteExecutor.create({ title: "recorded" }, event.user, txDb),
+      );
+      return phaseOk();
+    },
+    handler: recordingOrRejecting("before-outside-writes"),
+  });
+
+  r.writeHandler({
+    name: "before-db-writes",
+    ...adminTitle,
+    beforeTransaction: async (event, ctx) => {
+      await noteExecutor.create({ title: "through-db" }, event.user, ctx.db);
+      return phaseOk();
+    },
+    handler: recording("before-db-writes"),
+  });
+
+  r.writeHandler({
+    name: "reserve-writes",
+    ...adminTitle,
+    reserveBeforeTransaction: async (_event, ctx) => {
+      const payload = { title: "sneaky" };
+      await callAbsentSurface(ctx, ["dispatch", "write"], command("plain-create"), payload);
+      return undefined;
+    },
+    handler: recording("reserve-writes"),
+  });
+
+  r.writeHandler({
+    name: "reserve-appends",
+    ...adminTitle,
+    reserveBeforeTransaction: async (_event, ctx) => {
+      await callAbsentSurface(ctx, ["events", "unsafeAppend"], {
+        aggregateId: "00000000-0000-4000-8000-000000000001",
+        aggregateType: "note",
+        type: "note.created",
+        payload: { title: "sneaky" },
+      });
+      return undefined;
+    },
+    handler: recording("reserve-appends"),
+  });
+
+  r.writeHandler({
+    name: "reserve-outside",
+    ...adminTitle,
+    reserveBeforeTransaction: async (_event, ctx) => {
+      reservationOutsideHandles.push(hasOutsideTransactionDb(ctx));
+      const rows = await runInOwnTransaction(requireOutsideTransactionDb(ctx), (txDb) =>
+        selectMany<{ title: string }>(txDb, noteTable, {}),
+      );
+      reservationOutsideReads.push(rows.length);
+      return undefined;
+    },
+    handler: recording("reserve-outside"),
+  });
+
+  r.writeHandler({
+    name: "reserve-outside-writes",
+    ...adminTitle,
+    reserveBeforeTransaction: async (event, ctx) => {
+      await runInOwnTransaction(requireOutsideTransactionDb(ctx), (txDb) =>
+        noteExecutor.create({ title: "reserved" }, event.user, txDb),
+      );
+      return undefined;
+    },
+    handler: recordingOrRejecting("reserve-outside-writes"),
+  });
+
+  r.writeHandler({
+    name: "reserve-denied",
+    schema: deniedSurfacePayload,
+    access: { roles: ["Admin"] },
+    reserveBeforeTransaction: async (event, ctx) => {
+      switch (deniedSurfacePayload.parse(event.payload).surface) {
+        case "writeAs": {
+          const args = [event.user, command("plain-create"), { title: "sneaky" }] as const;
+          await callAbsentSurface(ctx, ["dispatch", "writeAs"], ...args);
+          break;
         }
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-
-  r.writeHandler(
-    defineWriteHandler({
-      name: "before-db-writes",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      beforeTransaction: async (event, ctx) => {
-        await noteExecutor.create({ title: "through-db" }, event.user, ctx.db);
-        return { isSuccess: true as const, data: undefined };
-      },
-      handler: async () => {
-        handlerCalls.push("before-db-writes");
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-
-  r.writeHandler(
-    defineWriteHandler({
-      name: "reserve-writes",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      reserveBeforeTransaction: async (_event, ctx) => {
-        await callAbsentSurface(ctx, ["dispatch", "write"], `${FEATURE}:write:plain-create`, {
-          title: "sneaky",
-        });
-        return undefined;
-      },
-      handler: async () => {
-        handlerCalls.push("reserve-writes");
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-
-  r.writeHandler(
-    defineWriteHandler({
-      name: "reserve-appends",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      reserveBeforeTransaction: async (_event, ctx) => {
-        await callAbsentSurface(ctx, ["events", "unsafeAppend"], {
-          aggregateId: "00000000-0000-4000-8000-000000000001",
-          aggregateType: "note",
-          type: "note.created",
-          payload: { title: "sneaky" },
-        });
-        return undefined;
-      },
-      handler: async () => {
-        handlerCalls.push("reserve-appends");
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-
-  r.writeHandler(
-    defineWriteHandler({
-      name: "reserve-outside",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      reserveBeforeTransaction: async (_event, ctx) => {
-        reservationOutsideHandles.push(hasOutsideTransactionDb(ctx));
-        const rows = await runInOwnTransaction(requireOutsideTransactionDb(ctx), (txDb) =>
-          selectMany<{ title: string }>(txDb, noteTable, {}),
-        );
-        reservationOutsideReads.push(rows.length);
-        return undefined;
-      },
-      handler: async () => {
-        handlerCalls.push("reserve-outside");
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-
-  r.writeHandler(
-    defineWriteHandler({
-      name: "reserve-outside-writes",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      reserveBeforeTransaction: async (event, ctx) => {
-        await runInOwnTransaction(requireOutsideTransactionDb(ctx), (txDb) =>
-          noteExecutor.create({ title: "reserved" }, event.user, txDb),
-        );
-        return undefined;
-      },
-      handler: async (event) => {
-        handlerCalls.push("reserve-outside-writes");
-        if (event.payload.failInHandler) {
-          return writeFailure(new UnprocessableError("handler_rejected"));
+        case "scheduleAfterCommit":
+          await callAbsentSurface(ctx, ["lifecycle", "afterCommit"], async () => {});
+          break;
+        case "scheduleAfterRollback":
+          await callAbsentSurface(ctx, ["lifecycle", "afterRollback"], async () => {});
+          break;
+        case "notify": {
+          const message = { route: { email: "probe@example.com" } };
+          await callAbsentSurface(ctx, ["notify"], "before-tx-probe", message);
+          break;
         }
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
-
-  r.writeHandler(
-    defineWriteHandler({
-      name: "reserve-denied",
-      schema: deniedSurfacePayload,
-      access: { roles: ["Admin"] },
-      reserveBeforeTransaction: async (event, ctx) => {
-        switch (deniedSurfacePayload.parse(event.payload).surface) {
-          case "writeAs":
-            await callAbsentSurface(
-              ctx,
-              ["dispatch", "writeAs"],
-              event.user,
-              `${FEATURE}:write:plain-create`,
-              {
-                title: "sneaky",
-              },
-            );
-            break;
-          case "scheduleAfterCommit":
-            await callAbsentSurface(ctx, ["lifecycle", "afterCommit"], async () => {});
-            break;
-          case "scheduleAfterRollback":
-            await callAbsentSurface(ctx, ["lifecycle", "afterRollback"], async () => {});
-            break;
-          case "notify":
-            await callAbsentSurface(ctx, ["notify"], "before-tx-probe", {
-              route: { email: "probe@example.com" },
-            });
-            break;
-          case "jobRunner":
-            await ctx.services.jobRunner?.dispatch?.(`${FEATURE}:job:probe`, {});
-            break;
-        }
-        return undefined;
-      },
-      handler: async () => {
-        handlerCalls.push("reserve-denied");
-        return { isSuccess: true as const, data: {} };
-      },
-    }),
-  );
+        case "jobRunner":
+          await ctx.services.jobRunner?.dispatch?.(`${FEATURE}:job:probe`, {});
+          break;
+      }
+      return undefined;
+    },
+    handler: recording("reserve-denied"),
+  });
 
   r.job({ name: "probe", trigger: { manual: true }, retries: 0, handler: async () => {} });
 
@@ -377,34 +299,30 @@ const beforeTxFeature = defineFeature(FEATURE, (r) => {
       }),
       handler: async (event) => {
         generatedIds.push({ phase: event.prepared.phaseId, handler: event.payload.id });
-        return { isSuccess: true as const, data: {} };
+        return ok();
       },
     }),
   );
 
-  r.writeHandler(
-    defineWriteHandler({
-      name: "nested-outer",
-      schema: titlePayload,
-      access: { roles: ["Admin"] },
-      handler: async (event, ctx) => {
-        const created = await noteExecutor.create({ title: event.payload.title }, ctx.user, ctx.db);
-        if (!created.isSuccess) return created;
-        return ctx.dispatch.write(PREPARE_OK, { title: event.payload.title });
-      },
-    }),
-  );
+  r.writeHandler({
+    name: "nested-outer",
+    ...adminTitle,
+    handler: async (event, ctx) => {
+      const { title } = event.payload;
+      const created = await noteExecutor.create({ title }, ctx.user, ctx.db);
+      if (!created.isSuccess) return created;
+      return ctx.dispatch.write(PREPARE_OK, { title });
+    },
+  });
 });
 
-const admin = createTestUser({ id: 1, tenantId: testTenantId(9501), roles: ["Admin"] });
-const viewer = createTestUser({ id: 2, tenantId: testTenantId(9501), roles: ["Viewer"] });
-const systemAdmin = createTestUser({
-  id: 3,
-  tenantId: testTenantId(9501),
-  roles: ["SystemAdmin"],
-});
-const foreignAdmin = createTestUser({ id: 4, tenantId: testTenantId(9502), roles: ["Admin"] });
+const userOf = (id: number, tenant: number, role: string) =>
+  createTestUser({ id, tenantId: testTenantId(tenant), roles: [role] });
+const admin = userOf(1, 9501, "Admin");
+const viewer = userOf(2, 9501, "Viewer");
+const systemAdmin = userOf(3, 9501, "SystemAdmin");
 const FOREIGN_TENANT = 9502;
+const foreignAdmin = userOf(4, FOREIGN_TENANT, "Admin");
 
 const stack = setupTestStackForSuite(() => ({
   features: [beforeTxFeature],
@@ -427,6 +345,9 @@ async function noteTitles(): Promise<string[]> {
   return rows.map((row) => row.title);
 }
 
+const writeError = (name: string, payload: object, user = admin) =>
+  stack.http.writeErr(command(name), payload, user);
+
 describe("beforeTransaction", () => {
   test("the prepared value reaches the handler, the write commits and nothing is released", async () => {
     const data = await stack.http.writeOk<{ token: string }>(PREPARE_OK, { title: "a" }, admin);
@@ -439,14 +360,14 @@ describe("beforeTransaction", () => {
   });
 
   test("a value the schema generates while parsing is the same in the phase and the handler", async () => {
-    await stack.http.writeOk(PREPARE_GENERATED, {}, admin);
+    await stack.http.writeOk(command("prepare-generated"), {}, admin);
 
     expect(generatedIds).toHaveLength(1);
     expect(generatedIds[0]?.handler).toBe(generatedIds[0]?.phase);
   });
 
   test("a failure result rejects the write: handler never runs, nothing is written", async () => {
-    const error = await stack.http.writeErr(PREPARE_REJECTED, { title: "x" }, admin);
+    const error = await writeError("prepare-rejected", { title: "x" });
 
     expect(error.details).toEqual({ reason: "prepare_rejected" });
     expect(handlerCalls).toEqual([]);
@@ -454,14 +375,14 @@ describe("beforeTransaction", () => {
   });
 
   test("a caller without access never reaches the phase", async () => {
-    const error = await stack.http.writeErr(PREPARE_GUARDED, { title: "denied" }, viewer);
+    const error = await writeError("prepare-guarded", { title: "denied" }, viewer);
 
     expect(error.httpStatus).toBe(403);
     expect(beforeCalls).toEqual([]);
   });
 
   test("a handler failure after the phase releases once and writes nothing", async () => {
-    const error = await stack.http.writeErr(PREPARE_OK, { title: "b", failInHandler: true }, admin);
+    const error = await writeError("prepare-ok", { title: "b", failInHandler: true });
 
     expect(error.details).toEqual({ reason: "handler_rejected" });
     expect(releaseCalls).toEqual(["b"]);
@@ -469,13 +390,11 @@ describe("beforeTransaction", () => {
   });
 
   test("a failing second command of a batch releases the first command's phase and writes nothing", async () => {
-    const res = await stack.http.batch(
-      [
-        { type: PREPARE_OK, payload: { title: "first" } },
-        { type: PREPARE_OK, payload: { title: "second", failInHandler: true } },
-      ],
-      admin,
-    );
+    const commands = [
+      { type: PREPARE_OK, payload: { title: "first" } },
+      { type: PREPARE_OK, payload: { title: "second", failInHandler: true } },
+    ];
+    const res = await stack.http.batch(commands, admin);
 
     expect(res.ok).toBe(false);
     expect(releaseCalls).toEqual(["second", "first"]);
@@ -483,7 +402,7 @@ describe("beforeTransaction", () => {
   });
 
   test("a nested ctx.dispatch.write to a handler with the phase is rejected and rolls the outer write back", async () => {
-    const error = await stack.http.writeErr(NESTED_OUTER, { title: "nested" }, admin);
+    const error = await writeError("nested-outer", { title: "nested" });
 
     expect(error.httpStatus).toBe(500);
     expect(error.message).toContain("has a pre-transaction phase");
@@ -491,8 +410,11 @@ describe("beforeTransaction", () => {
     expect(await noteTitles()).toEqual([]);
   });
 
-  test("ctx.dispatch.write inside the phase throws and rejects the write", async () => {
-    const error = await stack.http.writeErr(PREPARE_WRITES, { title: "sneaky" }, admin);
+  test.each<[string, string]>([
+    ["the phase", "prepare-writes"],
+    ["a reservation", "reserve-writes"],
+  ])("ctx.dispatch.write inside %s throws before the handler runs", async (_, name) => {
+    const error = await writeError(name, { title: "sneaky" });
 
     expect(error.httpStatus).toBe(500);
     expect(error.message).toContain("ctx.dispatch.write is not available before the transaction");
@@ -501,66 +423,35 @@ describe("beforeTransaction", () => {
   });
 
   test("a SystemAdmin reads a foreign tenant's rows through forTenant in the phase", async () => {
-    await stack.http.writeOk(
-      "before-tx:write:plain-create",
-      { title: "foreign-row" },
-      foreignAdmin,
-    );
+    await stack.http.writeOk(command("plain-create"), { title: "foreign-row" }, foreignAdmin);
 
-    const data = await stack.http.writeOk<{ titles: string[] }>(
-      PREPARE_FOR_TENANT,
-      { targetTenant: FOREIGN_TENANT, write: false },
-      systemAdmin,
-    );
+    const payload = { targetTenant: FOREIGN_TENANT, write: false };
+    const data = await stack.http.writeOk(command("prepare-for-tenant"), payload, systemAdmin);
 
-    expect(data.titles).toEqual(["foreign-row"]);
+    expect(data).toMatchObject({ titles: ["foreign-row"] });
   });
 
-  test("a write through the phase's forTenant db throws and persists nothing", async () => {
-    const error = await stack.http.writeErr(
-      PREPARE_FOR_TENANT,
-      { targetTenant: FOREIGN_TENANT, write: true },
-      systemAdmin,
-    );
+  test.each<[string, typeof admin, number]>([
+    ["a foreign tenant", systemAdmin, FOREIGN_TENANT],
+    ["the own tenant", admin, 9501],
+  ])("a write through the phase's forTenant db on %s throws", async (_, user, targetTenant) => {
+    const error = await writeError("prepare-for-tenant", { targetTenant, write: true }, user);
 
     expect(error.httpStatus).toBe(500);
-    expect(error.message).toContain("without an open transaction");
-    expect(await noteTitles()).toEqual([]);
-  });
-
-  test("a write through the phase's forTenant db on the own tenant throws too", async () => {
-    const error = await stack.http.writeErr(
-      PREPARE_FOR_TENANT,
-      { targetTenant: 9501, write: true },
-      admin,
-    );
-
     expect(error.message).toContain("without an open transaction");
     expect(await noteTitles()).toEqual([]);
   });
 
   test("a non-SystemAdmin cannot reach a foreign tenant through forTenant in the phase", async () => {
-    const error = await stack.http.writeErr(
-      PREPARE_FOR_TENANT,
-      { targetTenant: FOREIGN_TENANT, write: true },
-      admin,
-    );
+    const payload = { targetTenant: FOREIGN_TENANT, write: true };
+    const error = await writeError("prepare-for-tenant", payload);
 
     expect(error.httpStatus).toBe(403);
     expect(await noteTitles()).toEqual([]);
   });
 
-  test("ctx.dispatch.write inside a reservation throws before either handler runs", async () => {
-    const error = await stack.http.writeErr(RESERVE_WRITES, { title: "sneaky" }, admin);
-
-    expect(error.httpStatus).toBe(500);
-    expect(error.message).toContain("ctx.dispatch.write is not available before the transaction");
-    expect(handlerCalls).toEqual([]);
-    expect(await noteTitles()).toEqual([]);
-  });
-
   test("ctx.events.unsafeAppend inside a reservation throws and persists no event", async () => {
-    const error = await stack.http.writeErr(RESERVE_APPENDS, { title: "sneaky" }, admin);
+    const error = await writeError("reserve-appends", { title: "sneaky" });
 
     expect(error.httpStatus).toBe(500);
     expect(error.message).toContain(
@@ -573,7 +464,7 @@ describe("beforeTransaction", () => {
   test.each([...DENIED_SURFACES])(
     "ctx.%s inside a reservation throws before the handler runs",
     async (surface) => {
-      const error = await stack.http.writeErr(RESERVE_DENIED, { surface }, admin);
+      const error = await writeError("reserve-denied", { surface });
 
       expect(error.httpStatus).toBe(500);
       expect(error.message).toContain(
@@ -584,46 +475,33 @@ describe("beforeTransaction", () => {
   );
 
   test("a reservation write through the outside-transaction db commits with the request", async () => {
-    await stack.http.writeOk(RESERVE_OUTSIDE_WRITES, { title: "ok" }, admin);
+    await stack.http.writeOk(command("reserve-outside-writes"), { title: "ok" }, admin);
 
     expect(await noteTitles()).toEqual(["reserved"]);
     expect(handlerCalls).toEqual(["reserve-outside-writes"]);
   });
 
-  test("a reservation write through the outside-transaction db survives a failing handler", async () => {
-    const error = await stack.http.writeErr(
-      RESERVE_OUTSIDE_WRITES,
-      { title: "bad", failInHandler: true },
-      admin,
-    );
+  test.each<[string, string, string]>([
+    ["reservation", "reserve-outside-writes", "reserved"],
+    ["beforeTransaction", "before-outside-writes", "recorded"],
+  ])("a %s write through the outside db survives a failing handler", async (_, name, kept) => {
+    const error = await writeError(name, { title: "bad", failInHandler: true });
 
     expect(error.httpStatus).toBe(422);
-    expect(handlerCalls).toEqual(["reserve-outside-writes"]);
-    expect(await noteTitles()).toEqual(["reserved"]);
+    expect(handlerCalls).toEqual([name]);
+    expect(await noteTitles()).toEqual([kept]);
   });
 
   test("a reservation keeps the outside-transaction handles and can read through them", async () => {
-    await stack.http.writeOk(RESERVE_OUTSIDE, { title: "ok" }, admin);
+    await stack.http.writeOk(command("reserve-outside"), { title: "ok" }, admin);
 
     expect(reservationOutsideHandles).toEqual([true]);
     expect(reservationOutsideReads).toEqual([0]);
     expect(handlerCalls).toEqual(["reserve-outside"]);
   });
 
-  test("a beforeTransaction write through the outside-transaction db survives a failing handler", async () => {
-    const error = await stack.http.writeErr(
-      BEFORE_OUTSIDE_WRITES,
-      { title: "bad", failInHandler: true },
-      admin,
-    );
-
-    expect(error.httpStatus).toBe(422);
-    expect(handlerCalls).toEqual(["before-outside-writes"]);
-    expect(await noteTitles()).toEqual(["recorded"]);
-  });
-
   test("a beforeTransaction write through ctx.db still throws and persists nothing", async () => {
-    const error = await stack.http.writeErr(BEFORE_DB_WRITES, { title: "x" }, admin);
+    const error = await writeError("before-db-writes", { title: "x" });
 
     expect(error.httpStatus).toBe(500);
     expect(error.message).toContain("without an open transaction");

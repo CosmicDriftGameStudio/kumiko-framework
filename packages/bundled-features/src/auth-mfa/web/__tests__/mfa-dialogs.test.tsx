@@ -38,40 +38,61 @@ function renderWith(ui: ReactElement, dispatcher: Dispatcher): void {
   );
 }
 
-describe("MfaDisableDialog", () => {
-  test("Six digits do not trigger auto-submit; Confirm sends the code", async () => {
-    const calls: WriteCall[] = [];
-    renderWith(
-      <MfaDisableDialog open onOpenChange={() => {}} onDisabled={() => {}} onError={() => {}} />,
-      makeDispatcher(calls),
-    );
+const noop = () => {};
 
-    const input = screen.getByLabelText(/^Code from your authenticator app/);
+function disableDialog(): ReactElement {
+  return <MfaDisableDialog open onOpenChange={noop} onDisabled={noop} onError={noop} />;
+}
+
+function regenerateDialog(): ReactElement {
+  return (
+    <MfaRegenerateRecoveryDialog open onOpenChange={noop} onRegenerated={noop} onError={noop} />
+  );
+}
+
+const appCodeInput = () => screen.getByLabelText(/^Code from your authenticator app/);
+
+function click(name: string): void {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+async function expectSentCode(calls: readonly WriteCall[], code: string): Promise<void> {
+  await waitFor(() => {
+    expect(calls).toHaveLength(1);
+  });
+  expect(calls[0]?.payload).toEqual({ code });
+}
+
+describe("MFA code dialogs", () => {
+  test.each<[string, () => ReactElement, string]>([
+    ["MfaDisableDialog", disableDialog, "Disable"],
+    ["MfaRegenerateRecoveryDialog", regenerateDialog, "Generate new codes"],
+  ])("%s: code field focused, sends only after confirming", async (_name, dialog, confirm) => {
+    const calls: WriteCall[] = [];
+    renderWith(dialog(), makeDispatcher(calls));
+
+    const input = appCodeInput();
     expect(document.activeElement).toBe(input);
     fireEvent.change(input, { target: { value: "123456" } });
     expect(calls).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
-    await waitFor(() => {
-      expect(calls).toHaveLength(1);
-    });
-    expect(calls[0]?.payload).toEqual({ code: "123456" });
+    click(confirm);
+    await expectSentCode(calls, "123456");
   });
+});
 
+describe("MfaDisableDialog", () => {
   test("Toggle switches to a recovery-code text field and back", () => {
-    renderWith(
-      <MfaDisableDialog open onOpenChange={() => {}} onDisabled={() => {}} onError={() => {}} />,
-      makeDispatcher([]),
-    );
+    renderWith(disableDialog(), makeDispatcher([]));
 
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    click("Use a recovery code instead");
     const recovery = screen.getByLabelText(/^Recovery code/);
     expect(document.activeElement).toBe(recovery);
     fireEvent.change(recovery, { target: { value: "abcd-efgh" } });
     expect(recovery).toHaveProperty("value", "abcd-efgh");
 
-    fireEvent.click(screen.getByRole("button", { name: "Use the code from your app" }));
-    expect(screen.getByLabelText(/^Code from your authenticator app/)).toHaveProperty("value", "");
+    click("Use the code from your app");
+    expect(appCodeInput()).toHaveProperty("value", "");
   });
 });
 
@@ -82,12 +103,7 @@ function ReopenableDisableDialog(): ReactNode {
       <button type="button" onClick={() => setOpen(true)}>
         reopen
       </button>
-      <MfaDisableDialog
-        open={open}
-        onOpenChange={setOpen}
-        onDisabled={() => {}}
-        onError={() => {}}
-      />
+      <MfaDisableDialog open={open} onOpenChange={setOpen} onDisabled={noop} onError={noop} />
     </>
   );
 }
@@ -96,16 +112,16 @@ describe("MfaDisableDialog reopening", () => {
   test("After Cancel and reopening, code mode is active", async () => {
     renderWith(<ReopenableDisableDialog />, makeDispatcher([]));
 
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    click("Use a recovery code instead");
     screen.getByLabelText(/^Recovery code/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    click("Cancel");
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
-    fireEvent.click(screen.getByRole("button", { name: "reopen" }));
+    click("reopen");
 
-    screen.getByLabelText(/^Code from your authenticator app/);
+    appCodeInput();
     expect(screen.queryByLabelText(/^Recovery code/)).toBeNull();
   });
 });
@@ -113,47 +129,12 @@ describe("MfaDisableDialog reopening", () => {
 describe("MfaRegenerateRecoveryDialog", () => {
   test("Toggle: recovery code is sent unchanged", async () => {
     const calls: WriteCall[] = [];
-    renderWith(
-      <MfaRegenerateRecoveryDialog
-        open
-        onOpenChange={() => {}}
-        onRegenerated={() => {}}
-        onError={() => {}}
-      />,
-      makeDispatcher(calls),
-    );
+    renderWith(regenerateDialog(), makeDispatcher(calls));
 
-    fireEvent.click(screen.getByRole("button", { name: "Use a recovery code instead" }));
+    click("Use a recovery code instead");
     fireEvent.change(screen.getByLabelText(/^Recovery code/), { target: { value: "ABCD-EFGH" } });
-    fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
+    click("Generate new codes");
 
-    await waitFor(() => {
-      expect(calls).toHaveLength(1);
-    });
-    expect(calls[0]?.payload).toEqual({ code: "ABCD-EFGH" });
-  });
-
-  test("Code field is focused and sends only after confirming", async () => {
-    const calls: WriteCall[] = [];
-    renderWith(
-      <MfaRegenerateRecoveryDialog
-        open
-        onOpenChange={() => {}}
-        onRegenerated={() => {}}
-        onError={() => {}}
-      />,
-      makeDispatcher(calls),
-    );
-
-    const input = screen.getByLabelText(/^Code from your authenticator app/);
-    expect(document.activeElement).toBe(input);
-    fireEvent.change(input, { target: { value: "123456" } });
-    expect(calls).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
-    await waitFor(() => {
-      expect(calls).toHaveLength(1);
-    });
-    expect(calls[0]?.payload).toEqual({ code: "123456" });
+    await expectSentCode(calls, "ABCD-EFGH");
   });
 });

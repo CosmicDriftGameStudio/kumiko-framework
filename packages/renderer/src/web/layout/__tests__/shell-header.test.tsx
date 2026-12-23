@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import type { ReactNode } from "react";
 import type { AppSchema, FeatureSchema } from "../../../index.ts";
 import {
   createStaticLocaleResolver,
@@ -30,6 +31,34 @@ const routedSchema = {
 
 const routedNav = createStubNav({ route: { screenId: "orders" } });
 
+const itemsNav = { id: "item-list", label: "Items", screen: "item-list", order: 10 };
+const itemSchema = {
+  featureName: "showcase",
+  entities: {},
+  screens: [
+    { id: "item-list", type: "entityList", entity: "item", columns: [] },
+    { id: "item-edit", type: "entityEdit", entity: "item", listScreenId: "item-list" },
+  ],
+  navs: [itemsNav],
+} as unknown as FeatureSchema;
+const itemRecordRoute = { screenId: "item-edit", entityId: "item-1" };
+
+const renderRouted = (children: ReactNode, nav: ReturnType<typeof createStubNav> = routedNav) =>
+  renderWithSidebar(<NavProvider value={nav}>{children}</NavProvider>);
+const renderWithSlots = (children: ReactNode, nav = routedNav) =>
+  renderRouted(<PageHeaderSlotProvider>{children}</PageHeaderSlotProvider>, nav);
+
+const breadcrumbItems = () =>
+  Array.from(document.querySelectorAll("[data-slot='breadcrumb-item']"));
+const pageHeaderSlot = (name: "actions" | "status" | "inline") =>
+  document.querySelector(`[data-kumiko-layout='page-header-${name}']`);
+const h1 = () => screen.getByRole("heading", { level: 1 });
+const testButton = (label: string, testId: string) => (
+  <button type="button" data-testid={testId}>
+    {label}
+  </button>
+);
+
 describe("ShellHeader", () => {
   test("is 56px (h-14) and does not shrink with the icon rail", () => {
     renderWithSidebar(<ShellHeader schema={emptySchema} />);
@@ -45,42 +74,22 @@ describe("ShellHeader", () => {
   });
 
   test("the last crumb is the page h1", () => {
-    renderWithSidebar(
-      <NavProvider value={routedNav}>
-        <ShellHeader schema={routedSchema} />
-      </NavProvider>,
-    );
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Orders");
+    renderRouted(<ShellHeader schema={routedSchema} />);
+    expect(h1().textContent).toBe("Orders");
   });
 
   describe("edit screen that is also a nav entry", () => {
     const editSchema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "item-list", type: "entityList", entity: "item", columns: [] },
-        { id: "item-edit", type: "entityEdit", entity: "item", listScreenId: "item-list" },
-      ],
-      navs: [
-        { id: "item-list", label: "Items", screen: "item-list", order: 10 },
-        { id: "item-new", label: "New item", screen: "item-edit", order: 20 },
-      ],
+      ...itemSchema,
+      navs: [itemsNav, { id: "item-new", label: "New item", screen: "item-edit", order: 20 }],
     } as unknown as FeatureSchema;
 
     function crumbLabels(entityId: string | undefined): string[] {
-      renderWithSidebar(
-        <NavProvider
-          value={{
-            ...routedNav,
-            route: { screenId: "item-edit", ...(entityId !== undefined && { entityId }) },
-          }}
-        >
-          <ShellHeader schema={editSchema} />
-        </NavProvider>,
-      );
-      return Array.from(document.querySelectorAll("[data-slot='breadcrumb-item']")).map(
-        (item) => item.textContent ?? "",
-      );
+      renderRouted(<ShellHeader schema={editSchema} />, {
+        ...routedNav,
+        route: { screenId: "item-edit", ...(entityId !== undefined && { entityId }) },
+      });
+      return breadcrumbItems().map((item) => item.textContent ?? "");
     }
 
     test("create route keeps the nav label as the only crumb", () => {
@@ -128,7 +137,7 @@ describe("ShellHeader", () => {
           </NavProvider>
         </LocaleProvider>,
       );
-      return screen.getByRole("heading", { level: 1 }).textContent;
+      return h1().textContent;
     }
 
     test("opened without a record it reads as the create title", () => {
@@ -159,15 +168,14 @@ describe("ShellHeader", () => {
     };
 
     function crumbLabel(allowedNavQns: ReadonlySet<string> | undefined): string | null {
-      renderWithSidebar(
-        <NavProvider value={{ ...routedNav, route: { screenId: "my-caps" } }}>
-          <ShellHeader
-            schema={twoNavSchema}
-            {...(allowedNavQns !== undefined && { allowedNavQns })}
-          />
-        </NavProvider>,
+      renderRouted(
+        <ShellHeader
+          schema={twoNavSchema}
+          {...(allowedNavQns !== undefined && { allowedNavQns })}
+        />,
+        { ...routedNav, route: { screenId: "my-caps" } },
       );
-      return screen.getByRole("heading", { level: 1 }).textContent;
+      return h1().textContent;
     }
 
     test("the title follows the nav the sidebar shows", () => {
@@ -184,34 +192,17 @@ describe("ShellHeader", () => {
   });
 
   describe("bodyTitle: the screen's title block is the h1", () => {
-    const editSchema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "item-list", type: "entityList", entity: "item", columns: [] },
-        { id: "item-edit", type: "entityEdit", entity: "item", listScreenId: "item-list" },
-      ],
-      navs: [{ id: "item-list", label: "Items", screen: "item-list", order: 10 }],
-    } as unknown as FeatureSchema;
-
     function renderBodyTitle(withRecordTitle: boolean, navigate: (to: unknown) => void): void {
-      renderWithSidebar(
-        <NavProvider
-          value={{
-            ...routedNav,
-            navigate,
-            route: { screenId: "item-edit", entityId: "item-1" },
-          }}
-        >
-          <PageHeaderSlotProvider>
-            <ShellHeader schema={editSchema} />
-            <DefaultPageHeader
-              title="Edit vehicle"
-              bodyTitle
-              {...(withRecordTitle && { recordTitle: "VW Golf" })}
-            />
-          </PageHeaderSlotProvider>
-        </NavProvider>,
+      renderWithSlots(
+        <>
+          <ShellHeader schema={itemSchema} />
+          <DefaultPageHeader
+            title="Edit vehicle"
+            bodyTitle
+            {...(withRecordTitle && { recordTitle: "VW Golf" })}
+          />
+        </>,
+        { ...routedNav, navigate, route: itemRecordRoute },
       );
     }
 
@@ -228,7 +219,7 @@ describe("ShellHeader", () => {
     test("on a phone the record's short title wins over the parent link", () => {
       atViewportWidth(500, () => {
         renderBodyTitle(true, () => {});
-        const items = Array.from(document.querySelectorAll("[data-slot='breadcrumb-item']"));
+        const items = breadcrumbItems();
         expect(items).toHaveLength(1);
         expect(items[0]?.textContent).toBe("VW Golf");
         expect(screen.queryByRole("link", { name: /item-list/ })).toBeNull();
@@ -237,7 +228,7 @@ describe("ShellHeader", () => {
 
     test("on desktop the bar names the record as a plain crumb behind the parent, the body owns the h1", () => {
       renderBodyTitle(true, () => {});
-      const items = Array.from(document.querySelectorAll("[data-slot='breadcrumb-item']"));
+      const items = breadcrumbItems();
       expect(items).toHaveLength(2);
       expect(items[0]?.textContent).toContain("item-list");
       expect(items[1]?.textContent).toBe("VW Golf");
@@ -246,28 +237,18 @@ describe("ShellHeader", () => {
   });
 
   test("recordTitle from the PageHeader becomes the middle crumb between list and h1", () => {
-    const editSchema = {
-      featureName: "showcase",
-      entities: {},
-      screens: [
-        { id: "item-list", type: "entityList", entity: "item", columns: [] },
-        { id: "item-edit", type: "entityEdit", entity: "item", listScreenId: "item-list" },
-      ],
-      navs: [{ id: "item-list", label: "Items", screen: "item-list", order: 10 }],
-    } as unknown as FeatureSchema;
-    renderWithSidebar(
-      <NavProvider value={{ ...routedNav, route: { screenId: "item-edit", entityId: "item-1" } }}>
-        <PageHeaderSlotProvider>
-          <ShellHeader schema={editSchema} />
-          <DefaultPageHeader title="Edit vehicle" recordTitle="VW Golf" />
-        </PageHeaderSlotProvider>
-      </NavProvider>,
+    renderWithSlots(
+      <>
+        <ShellHeader schema={itemSchema} />
+        <DefaultPageHeader title="Edit vehicle" recordTitle="VW Golf" />
+      </>,
+      { ...routedNav, route: itemRecordRoute },
     );
-    const items = Array.from(document.querySelectorAll("[data-slot='breadcrumb-item']"));
+    const items = breadcrumbItems();
     expect(items).toHaveLength(3);
     expect(items[1]?.textContent).toBe("VW Golf");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Edit vehicle");
-    expect(items[2]?.contains(screen.getByRole("heading", { level: 1 }))).toBe(true);
+    expect(h1().textContent).toBe("Edit vehicle");
+    expect(items[2]?.contains(h1())).toBe(true);
     for (const parent of items.slice(0, 2)) {
       expect(parent.className).toContain("hidden");
       expect(parent.className).toContain("@xs:inline-flex");
@@ -276,28 +257,20 @@ describe("ShellHeader", () => {
   });
 
   test("buttons portalled into the header actions slot get the height of the shell header controls", () => {
-    renderWithSidebar(
-      <NavProvider value={routedNav}>
-        <PageHeaderSlotProvider>
-          <ShellHeader schema={routedSchema} />
-          <DefaultPageHeader actions={<button type="button">AI</button>} />
-        </PageHeaderSlotProvider>
-      </NavProvider>,
+    renderWithSlots(
+      <>
+        <ShellHeader schema={routedSchema} />
+        <DefaultPageHeader actions={<button type="button">AI</button>} />
+      </>,
     );
-    const actions = document.querySelector("[data-kumiko-layout='page-header-actions']");
+    const actions = pageHeaderSlot("actions");
     expect(actions?.className).toContain(SHELL_HEADER_CONTROLS_CLASSES);
     expect(actions?.textContent).toBe("AI");
   });
 
   test("below sm the actions container is capped at half the header so the h1 keeps its width", () => {
-    renderWithSidebar(
-      <NavProvider value={routedNav}>
-        <PageHeaderSlotProvider>
-          <ShellHeader schema={routedSchema} />
-        </PageHeaderSlotProvider>
-      </NavProvider>,
-    );
-    const actions = document.querySelector("[data-kumiko-layout='page-header-actions']");
+    renderWithSlots(<ShellHeader schema={routedSchema} />);
+    const actions = pageHeaderSlot("actions");
     const container = actions?.parentElement;
     expect(container?.className).toContain("max-w-[50%]");
     expect(container?.className).toContain("sm:max-w-none");
@@ -308,26 +281,23 @@ describe("ShellHeader", () => {
   test("phone: wide actions shrink inside a capped container, the h1 keeps truncating and the overflow trigger never shrinks", () => {
     // Compact set directly: the shared CI happy-dom does not reliably report
     // a resized viewport through matchMedia.
-    renderWithSidebar(
-      <NavProvider value={routedNav}>
-        <PageHeaderSlotProvider>
-          <PageHeaderCompactProvider value={true}>
-            <ShellHeader schema={routedSchema} headerActions={<span>app actions</span>} />
-          </PageHeaderCompactProvider>
-          <DefaultPageHeader
-            title="Order 17"
-            actions={
-              <button type="button" data-testid="wide-action">
-                A very long primary action label that would push the title out
-              </button>
-            }
-          />
-        </PageHeaderSlotProvider>
-      </NavProvider>,
+    renderWithSlots(
+      <>
+        <PageHeaderCompactProvider value={true}>
+          <ShellHeader schema={routedSchema} headerActions={<span>app actions</span>} />
+        </PageHeaderCompactProvider>
+        <DefaultPageHeader
+          title="Order 17"
+          actions={testButton(
+            "A very long primary action label that would push the title out",
+            "wide-action",
+          )}
+        />
+      </>,
     );
-    const heading = screen.getByRole("heading", { level: 1 });
+    const heading = h1();
     expect(heading.className).toContain("truncate");
-    const actions = document.querySelector("[data-kumiko-layout='page-header-actions']");
+    const actions = pageHeaderSlot("actions");
     expect(actions?.contains(screen.getByTestId("wide-action"))).toBe(true);
     expect(actions?.className).toContain("min-w-0");
     expect(actions?.className.split(" ")).toContain("overflow-hidden");
@@ -339,41 +309,31 @@ describe("ShellHeader", () => {
   });
 
   test("PageHeader portals status and actions into the header slots", () => {
-    renderWithSidebar(
-      <NavProvider value={routedNav}>
-        <PageHeaderSlotProvider>
-          <ShellHeader schema={routedSchema} />
-          <DefaultPageHeader
-            title="Order 17"
-            status={<span data-testid="st">open</span>}
-            actions={
-              <button type="button" data-testid="act">
-                Edit
-              </button>
-            }
-          />
-        </PageHeaderSlotProvider>
-      </NavProvider>,
+    renderWithSlots(
+      <>
+        <ShellHeader schema={routedSchema} />
+        <DefaultPageHeader
+          title="Order 17"
+          status={<span data-testid="st">open</span>}
+          actions={testButton("Edit", "act")}
+        />
+      </>,
     );
-    const status = document.querySelector("[data-kumiko-layout='page-header-status']");
-    const actions = document.querySelector("[data-kumiko-layout='page-header-actions']");
+    const status = pageHeaderSlot("status");
+    const actions = pageHeaderSlot("actions");
     expect(status?.contains(screen.getByTestId("st"))).toBe(true);
     expect(actions?.contains(screen.getByTestId("act"))).toBe(true);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Order 17");
+    expect(h1().textContent).toBe("Order 17");
   });
 
   test("without a shell the PageHeader keeps the inline placement", () => {
     render(
       <DefaultPageHeader
         status={<span data-testid="st">open</span>}
-        actions={
-          <button type="button" data-testid="act">
-            Edit
-          </button>
-        }
+        actions={testButton("Edit", "act")}
       />,
     );
-    const inline = document.querySelector("[data-kumiko-layout='page-header-inline']");
+    const inline = pageHeaderSlot("inline");
     expect(inline?.contains(screen.getByTestId("st"))).toBe(true);
     expect(inline?.contains(screen.getByTestId("act"))).toBe(true);
   });

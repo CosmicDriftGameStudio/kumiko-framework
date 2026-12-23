@@ -80,7 +80,7 @@ soft-delete + restore, and per-verb access boundaries (Editor vs Admin).
 // Proves: create, read, update, delete, soft delete, optimistic locking, sort
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { SaveContext } from "@cosmicdrift/kumiko-framework/engine";
+import type { SaveContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
@@ -103,18 +103,35 @@ beforeEach(() => {
   stack.events.reset();
 });
 
+function createTask(payload: { title: string } & Record<string, unknown>, by: SessionUser = admin) {
+  return stack.http.writeOk<SaveContext>("tasks:write:task:create", payload, by);
+}
+
+function updateTask(id: SaveContext["id"], title: string, by: SessionUser = admin) {
+  return stack.http.writeOk<SaveContext>(
+    "tasks:write:task:update",
+    { id, version: 1, changes: { title } },
+    by,
+  );
+}
+
+function deleteTask(id: SaveContext["id"]) {
+  return stack.http.writeOk<SaveContext>("tasks:write:task:delete", { id }, admin);
+}
+
+function listTasks(payload: Record<string, unknown> = {}) {
+  return stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
+    "tasks:query:task:list",
+    payload,
+    admin,
+  );
+}
+
 // --- Create + Read ---
 
 describe("create and read", () => {
   test("create returns SaveContext with isNew=true", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Buy milk",
-        description: "From the store",
-      },
-      admin,
-    );
+    const data = await createTask({ title: "Buy milk", description: "From the store" });
 
     expect(data.isNew).toBe(true);
     expect(data.id).toBeDefined();
@@ -123,13 +140,7 @@ describe("create and read", () => {
   });
 
   test("detail returns created record", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Read me back",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Read me back" });
 
     const detail = await stack.http.queryOk<Record<string, unknown>>(
       "tasks:query:task:detail",
@@ -142,13 +153,7 @@ describe("create and read", () => {
   });
 
   test("boolean default applied", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Defaults test",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Defaults test" });
 
     expect(created.data["isArchived"]).toBe(false);
   });
@@ -158,24 +163,9 @@ describe("create and read", () => {
 
 describe("update", () => {
   test("update returns changes and previous", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Before",
-        status: "todo",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Before", status: "todo" });
 
-    const updated = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:update",
-      {
-        id: created.id,
-        changes: { title: "After" },
-        version: 1,
-      },
-      user,
-    );
+    const updated = await updateTask(created.id, "After", user);
 
     expect(updated.isNew).toBe(false);
     expect(updated.changes).toEqual({ title: "After" });
@@ -185,23 +175,9 @@ describe("update", () => {
   });
 
   test("version increments on update", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Versioned",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Versioned" });
 
-    const updated = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:update",
-      {
-        id: created.id,
-        changes: { title: "V2" },
-        version: 1,
-      },
-      admin,
-    );
+    const updated = await updateTask(created.id, "V2");
 
     expect(updated.data["version"]).toBe(2);
   });
@@ -211,33 +187,15 @@ describe("update", () => {
 
 describe("optimistic locking", () => {
   test("stale version causes version_conflict", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Lock me",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Lock me" });
 
     // First update succeeds
-    await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:update",
-      {
-        id: created.id,
-        version: 1,
-        changes: { title: "V2" },
-      },
-      admin,
-    );
+    await updateTask(created.id, "V2");
 
     // Second update with stale version=1 fails
     const error = await stack.http.writeErr(
       "tasks:write:task:update",
-      {
-        id: created.id,
-        version: 1,
-        changes: { title: "Stale" },
-      },
+      { id: created.id, version: 1, changes: { title: "Stale" } },
       admin,
     );
 
@@ -249,15 +207,9 @@ describe("optimistic locking", () => {
 
 describe("soft delete", () => {
   test("deleted record disappears from detail", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Delete me",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Delete me" });
 
-    await stack.http.writeOk<SaveContext>("tasks:write:task:delete", { id: created.id }, admin);
+    await deleteTask(created.id);
 
     const detail = await stack.http.queryOk<null>(
       "tasks:query:task:detail",
@@ -268,21 +220,11 @@ describe("soft delete", () => {
   });
 
   test("deleted record disappears from list", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Unique-Del-List-Check",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Unique-Del-List-Check" });
 
-    await stack.http.writeOk<SaveContext>("tasks:write:task:delete", { id: created.id }, admin);
+    await deleteTask(created.id);
 
-    const list = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "tasks:query:task:list",
-      {},
-      admin,
-    );
+    const list = await listTasks();
     expect(list.rows.some((r) => r["title"] === "Unique-Del-List-Check")).toBe(false);
   });
 });
@@ -291,34 +233,18 @@ describe("soft delete", () => {
 
 describe("list and sort", () => {
   test("list returns rows", async () => {
-    await stack.http.writeOk<SaveContext>("tasks:write:task:create", { title: "List-A" }, admin);
-    await stack.http.writeOk<SaveContext>("tasks:write:task:create", { title: "List-B" }, admin);
+    await createTask({ title: "List-A" });
+    await createTask({ title: "List-B" });
 
-    const list = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "tasks:query:task:list",
-      {},
-      admin,
-    );
+    const list = await listTasks();
     expect(list.rows.length).toBeGreaterThanOrEqual(2);
   });
 
   test("sort by status ASC", async () => {
-    await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      { title: "Sort-Z", status: "z-last" },
-      admin,
-    );
-    await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      { title: "Sort-A", status: "a-first" },
-      admin,
-    );
+    await createTask({ title: "Sort-Z", status: "z-last" });
+    await createTask({ title: "Sort-A", status: "a-first" });
 
-    const list = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "tasks:query:task:list",
-      { sort: "status", sortDirection: "asc" },
-      admin,
-    );
+    const list = await listTasks({ sort: "status", sortDirection: "asc" });
 
     const statuses = list.rows.map((r) => r["status"]).filter(Boolean) as string[];
     const sorted = [...statuses].sort();
@@ -330,32 +256,14 @@ describe("list and sort", () => {
 
 describe("access control", () => {
   test("User role can create", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "User task",
-      },
-      user,
-    );
+    const data = await createTask({ title: "User task" }, user);
     expect(data.isNew).toBe(true);
   });
 
   test("User role cannot delete (Admin only)", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "tasks:write:task:create",
-      {
-        title: "Protected",
-      },
-      admin,
-    );
+    const created = await createTask({ title: "Protected" });
 
-    const error = await stack.http.writeErr(
-      "tasks:write:task:delete",
-      {
-        id: created.id,
-      },
-      user,
-    );
+    const error = await stack.http.writeErr("tasks:write:task:delete", { id: created.id }, user);
     expect(error.code).toBe("access_denied");
   });
 });

@@ -64,6 +64,12 @@ const entityMetaWidgetTable = defineUnmanagedTable({
 const UNSAFE_ALL_TENANTS_REASON = "fw#2913 test — cross-tenant widget sweep";
 const OBJECT_FORM_REASON = "object-form unsafeAllTenants test — cross-tenant widget sweep";
 
+const openAccess = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const openQuery = { schema: z.object({}), access: openAccess };
+const TENANT_COUNT = "qp:projection:widget-count-tenant";
+
+const labelOf = (event: { payload: unknown }) => (event.payload as { name?: string }).name ?? "?";
+
 const qpFeature = defineFeature("qp", (r) => {
   r.entity(widgetEntity);
 
@@ -73,12 +79,8 @@ const qpFeature = defineFeature("qp", (r) => {
     table: tenantScopedTable,
     apply: {
       "qp-widget.created": async (event, tx) => {
-        const p = event.payload as { name?: string };
-        await insertOne(tx, tenantScopedTable, {
-          widgetId: event.aggregateId,
-          tenantId: event.tenantId,
-          label: p.name ?? "?",
-        });
+        const { aggregateId: widgetId, tenantId } = event;
+        await insertOne(tx, tenantScopedTable, { widgetId, tenantId, label: labelOf(event) });
       },
     },
   });
@@ -89,11 +91,8 @@ const qpFeature = defineFeature("qp", (r) => {
     table: systemScopedTable,
     apply: {
       "qp-widget.created": async (event, tx) => {
-        const p = event.payload as { name?: string };
-        await insertOne(tx, systemScopedTable, {
-          widgetId: event.aggregateId,
-          label: p.name ?? "?",
-        });
+        const row = { widgetId: event.aggregateId, label: labelOf(event) };
+        await insertOne(tx, systemScopedTable, row);
       },
     },
   });
@@ -106,12 +105,8 @@ const qpFeature = defineFeature("qp", (r) => {
     table: entityMetaWidgetTable as unknown as ProjectionTable,
     apply: {
       "qp-widget.created": async (event, tx) => {
-        const p = event.payload as { name?: string };
-        await insertOne(tx, entityMetaWidgetTable, {
-          widgetId: event.aggregateId,
-          tenantId: event.tenantId,
-          label: p.name ?? "?",
-        });
+        const { aggregateId: widgetId, tenantId } = event;
+        await insertOne(tx, entityMetaWidgetTable, { widgetId, tenantId, label: labelOf(event) });
       },
     },
   });
@@ -129,10 +124,8 @@ const qpFeature = defineFeature("qp", (r) => {
 
   r.queryHandler({
     name: "widget:list-tenant",
-    schema: z.object({}),
-    handler: async (_query, ctx) =>
-      ctx.dispatch.queryProjection("qp:projection:widget-count-tenant"),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    ...openQuery,
+    handler: async (_query, ctx) => ctx.dispatch.queryProjection(TENANT_COUNT),
   });
 
   r.queryHandler({
@@ -142,50 +135,47 @@ const qpFeature = defineFeature("qp", (r) => {
       ctx.dispatch.queryProjection("qp:projection:widget-audit", {
         unsafeAllTenants: query.payload.unsafeAllTenants ?? false,
       }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    access: openAccess,
   });
 
   r.queryHandler({
     name: "widget:list-ghost",
-    schema: z.object({}),
+    ...openQuery,
     handler: async (_query, ctx) => ctx.dispatch.queryProjection("qp:projection:does-not-exist"),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
   });
 
   r.queryHandler({
     name: "widget:list-tenant-escape-hatch",
-    schema: z.object({}),
+    ...openQuery,
     handler: async (_query, ctx) =>
-      ctx.dispatch.queryProjection("qp:projection:widget-count-tenant", { unsafeAllTenants: true }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      ctx.dispatch.queryProjection(TENANT_COUNT, { unsafeAllTenants: true }),
     escapeHatch: { reason: UNSAFE_ALL_TENANTS_REASON, grants: ["systemIdentity"] },
   });
 
   r.queryHandler(
-    defineProjectionQueryHandler("widget:list-object-form", "qp:projection:widget-count-tenant", {
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    defineProjectionQueryHandler("widget:list-object-form", TENANT_COUNT, {
+      access: openAccess,
       unsafeAllTenants: { reason: OBJECT_FORM_REASON },
     }),
   );
 
   r.queryHandler({
     name: "widget:list-entitymeta",
-    schema: z.object({}),
+    ...openQuery,
     handler: async (_query, ctx) =>
       ctx.dispatch.queryProjection("qp:projection:widget-count-entitymeta"),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
   });
 
   r.queryHandler({
     name: "widget:list-tenant-untyped-payload",
     schema: z.object({ unsafeAllTenants: z.unknown() }),
     handler: async (query, ctx) =>
-      ctx.dispatch.queryProjection("qp:projection:widget-count-tenant", {
+      ctx.dispatch.queryProjection(TENANT_COUNT, {
         // @cast-boundary test-fixture — deliberately not the literal boolean `true`,
         // proving a truthy-but-not-strictly-true value still tenant-filters.
         unsafeAllTenants: query.payload.unsafeAllTenants as boolean,
       }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    access: openAccess,
   });
 });
 
@@ -194,10 +184,9 @@ const qpSystemFeature = defineFeature("qp-system", (r) => {
 
   r.queryHandler({
     name: "widget:list-tenant-systemscope",
-    schema: z.object({}),
+    ...openQuery,
     handler: async (_query, ctx) =>
-      ctx.dispatch.queryProjection("qp:projection:widget-count-tenant", { unsafeAllTenants: true }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      ctx.dispatch.queryProjection(TENANT_COUNT, { unsafeAllTenants: true }),
   });
 });
 
@@ -212,18 +201,16 @@ function errorReason(details: unknown): string | undefined {
   return typeof details.reason === "string" ? details.reason : undefined;
 }
 
-function recordingSink(events: EscapeHatchUseEvent[]) {
-  return async (event: EscapeHatchUseEvent) => {
-    events.push(event);
-  };
-}
-
 const escapeHatchEvents: EscapeHatchUseEvent[] = [];
 
 const stack = setupTestStackForSuite(() => ({
   features: [qpFeature, qpSystemFeature],
   systemHooks: [],
-  extraContext: { _escapeHatchAuditSink: recordingSink(escapeHatchEvents) },
+  extraContext: {
+    _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
+      escapeHatchEvents.push(event);
+    },
+  },
 }));
 
 afterEach(async () => {
@@ -236,66 +223,57 @@ afterEach(async () => {
   ]);
 });
 
+// One widget in the admin's tenant, one in the other tenant.
+async function createInBothTenants(own: string, foreign: string): Promise<void> {
+  await stack.http.writeOk("qp:write:widget:create", { name: own }, admin);
+  await stack.http.writeOk("qp:write:widget:create", { name: foreign }, otherTenantAdmin);
+}
+
+type Row = { label: string; tenantId: string };
+const list = (name: string, payload: object = {}, user = admin) =>
+  stack.http.queryOk<Row[]>(`qp:query:widget:${name}`, payload, user);
+const labels = (rows: Row[]) => rows.map((r) => r.label).sort();
+const allTenantsAudit = () => escapeHatchEvents.filter((e) => e.kind === "unsafe-all-tenants");
+const auditRecord = (handler: string, reason: string) => ({
+  handler,
+  kind: "unsafe-all-tenants" as const,
+  reason,
+  tenantId: admin.tenantId,
+  actor: admin.id,
+});
+
 describe("ctx.dispatch.queryProjection", () => {
   test("auto-filters by tenant_id on tenant-scoped projection", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "A-widget" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "B-widget" }, otherTenantAdmin);
+    await createInBothTenants("A-widget", "B-widget");
 
-    const forAdmin = await stack.http.queryOk<Array<{ label: string; tenantId: string }>>(
-      "qp:query:widget:list-tenant",
-      {},
-      admin,
-    );
+    const forAdmin = await list("list-tenant");
     expect(forAdmin).toHaveLength(1);
-    expect(forAdmin[0]?.label).toBe("A-widget");
-    expect(forAdmin[0]?.tenantId).toBe(admin.tenantId);
+    expect(forAdmin[0]).toMatchObject({ label: "A-widget", tenantId: admin.tenantId });
 
-    const forOther = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-tenant",
-      {},
-      otherTenantAdmin,
-    );
-    expect(forOther).toHaveLength(1);
-    expect(forOther[0]?.label).toBe("B-widget");
+    expect(labels(await list("list-tenant", {}, otherTenantAdmin))).toEqual(["B-widget"]);
   });
 
   test("projection without tenant_id column returns all rows", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "X" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "Y" }, otherTenantAdmin);
+    await createInBothTenants("X", "Y");
 
-    const rows = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-system",
-      {},
-      admin,
-    );
-    // No tenant_id column → auto-filter is a no-op and both rows come back.
-    expect(rows.map((r) => r.label).sort()).toEqual(["X", "Y"]);
+    expect(labels(await list("list-system"))).toEqual(["X", "Y"]);
   });
 
   test("unsafeAllTenants=true without a grant is denied — no cross-tenant read", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "AA" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "BB" }, otherTenantAdmin);
+    await createInBothTenants("AA", "BB");
 
-    const err = await stack.http.queryErr(
-      "qp:query:widget:list-tenant-untyped-payload",
-      { unsafeAllTenants: true },
-      admin,
-    );
+    const query = "qp:query:widget:list-tenant-untyped-payload";
+    const err = await stack.http.queryErr(query, { unsafeAllTenants: true }, admin);
     expect(err.httpStatus).toBe(403);
     expect(err.code).toBe("access_denied");
     expect(errorReason(err.details)).toBe("unsafe_all_tenants_denied");
   });
 
   test("unsafeAllTenants=true on a tenant-less projection needs no grant (flag is a no-op)", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "AA" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "BB" }, otherTenantAdmin);
+    await createInBothTenants("AA", "BB");
 
-    const rows = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-system",
-      { unsafeAllTenants: true },
-      admin,
-    );
-    expect(rows.map((r) => r.label).sort()).toEqual(["AA", "BB"]);
+    const rows = await list("list-system", { unsafeAllTenants: true });
+    expect(labels(rows)).toEqual(["AA", "BB"]);
   });
 
   test("unknown projection name throws with a helpful error", async () => {
@@ -306,94 +284,42 @@ describe("ctx.dispatch.queryProjection", () => {
   });
 
   test("escapeHatch grant lets unsafeAllTenants=true read cross-tenant, reporting exactly one unsafe-all-tenants event", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "AA" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "BB" }, otherTenantAdmin);
+    await createInBothTenants("AA", "BB");
 
-    const rows = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-tenant-escape-hatch",
-      {},
-      admin,
-    );
-    expect(rows.map((r) => r.label).sort()).toEqual(["AA", "BB"]);
+    expect(labels(await list("list-tenant-escape-hatch"))).toEqual(["AA", "BB"]);
 
-    const matches = escapeHatchEvents.filter((e) => e.kind === "unsafe-all-tenants");
-    expect(matches).toEqual([
-      {
-        handler: "qp:query:widget:list-tenant-escape-hatch",
-        kind: "unsafe-all-tenants",
-        reason: UNSAFE_ALL_TENANTS_REASON,
-        tenantId: admin.tenantId,
-        actor: admin.id,
-      },
-    ]);
+    const handler = "qp:query:widget:list-tenant-escape-hatch";
+    expect(allTenantsAudit()).toEqual([auditRecord(handler, UNSAFE_ALL_TENANTS_REASON)]);
   });
 
   test("defineProjectionQueryHandler unsafeAllTenants: { reason } grants the read and audits that reason", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "AA" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "BB" }, otherTenantAdmin);
+    await createInBothTenants("AA", "BB");
 
-    const rows = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-object-form",
-      {},
-      admin,
-    );
-    expect(rows.map((r) => r.label).sort()).toEqual(["AA", "BB"]);
-    expect(
-      escapeHatchEvents.filter((e) => e.kind === "unsafe-all-tenants").map((e) => e.reason),
-    ).toEqual([OBJECT_FORM_REASON]);
+    expect(labels(await list("list-object-form"))).toEqual(["AA", "BB"]);
+    expect(allTenantsAudit().map((e) => e.reason)).toEqual([OBJECT_FORM_REASON]);
   });
 
   test("r.systemScope() grants unsafeAllTenants=true without a declared escapeHatch", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "CC" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "DD" }, otherTenantAdmin);
+    await createInBothTenants("CC", "DD");
 
-    const rows = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp-system:query:widget:list-tenant-systemscope",
-      {},
-      admin,
-    );
-    expect(rows.map((r) => r.label).sort()).toEqual(["CC", "DD"]);
+    const query = "qp-system:query:widget:list-tenant-systemscope";
+    expect(labels(await stack.http.queryOk<Row[]>(query, {}, admin))).toEqual(["CC", "DD"]);
 
-    const matches = escapeHatchEvents.filter((e) => e.kind === "unsafe-all-tenants");
-    expect(matches).toEqual([
-      {
-        handler: "qp-system:query:widget:list-tenant-systemscope",
-        kind: "unsafe-all-tenants",
-        reason: 'r.systemScope() feature "qp-system"',
-        tenantId: admin.tenantId,
-        actor: admin.id,
-      },
-    ]);
+    const reason = 'r.systemScope() feature "qp-system"';
+    expect(allTenantsAudit()).toEqual([auditRecord(query, reason)]);
   });
 
   test("a plain EntityTableMeta projection table is tenant-filtered without unsafeAllTenants", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "EE" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "FF" }, otherTenantAdmin);
+    await createInBothTenants("EE", "FF");
 
-    const forAdmin = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-entitymeta",
-      {},
-      admin,
-    );
-    expect(forAdmin.map((r) => r.label)).toEqual(["EE"]);
-
-    const forOther = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-entitymeta",
-      {},
-      otherTenantAdmin,
-    );
-    expect(forOther.map((r) => r.label)).toEqual(["FF"]);
+    expect(labels(await list("list-entitymeta"))).toEqual(["EE"]);
+    expect(labels(await list("list-entitymeta", {}, otherTenantAdmin))).toEqual(["FF"]);
   });
 
   test("a truthy-but-not-true unsafeAllTenants payload still tenant-filters (no bypass, no grant)", async () => {
-    await stack.http.writeOk("qp:write:widget:create", { name: "GG" }, admin);
-    await stack.http.writeOk("qp:write:widget:create", { name: "HH" }, otherTenantAdmin);
+    await createInBothTenants("GG", "HH");
 
-    const rows = await stack.http.queryOk<Array<{ label: string }>>(
-      "qp:query:widget:list-tenant-untyped-payload",
-      { unsafeAllTenants: "yes" },
-      admin,
-    );
-    expect(rows.map((r) => r.label)).toEqual(["GG"]);
+    const rows = await list("list-tenant-untyped-payload", { unsafeAllTenants: "yes" });
+    expect(labels(rows)).toEqual(["GG"]);
   });
 });

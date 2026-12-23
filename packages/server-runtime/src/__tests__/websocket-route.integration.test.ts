@@ -245,12 +245,48 @@ async function startHarness(
   };
 }
 
-async function stopHarness(harness: Harness): Promise<void> {
-  await harness.server.stop(true);
-  await harness.stack.cleanup();
+// Boots one harness per describe block.
+function useHarness(...args: Parameters<typeof startHarness>): () => Harness {
+  let harness: Harness;
+  beforeAll(async () => {
+    harness = await startHarness(...args);
+  });
+  afterAll(async () => {
+    await harness.server.stop(true);
+    await harness.stack.cleanup();
+  });
+  return () => harness;
 }
 
-async function upgradeAttempt(
+type Session = { readonly sid?: string; readonly origin?: string };
+
+/** Valid session cookie plus Origin, by default the server's own. */
+async function sessionHeaders(
+  harness: Harness,
+  { sid, origin = harness.httpOrigin }: Session = {},
+): Promise<{ Cookie: string; Origin: string }> {
+  return { Cookie: await harness.cookie(sid), Origin: origin };
+}
+
+async function openSocket(harness: Harness, path: string, session?: Session) {
+  const socket = connectSocket(harness.url(path), await sessionHeaders(harness, session));
+  await socket.opened;
+  return socket;
+}
+
+/** The echo route greets on open; this consumes and returns that greeting. */
+async function openEcho(harness: Harness, session?: Session) {
+  const socket = await openSocket(harness, "/api/ws/echo", session);
+  const greeting: unknown = JSON.parse(String(await socket.next()));
+  return { socket, greeting };
+}
+
+async function closeSocket(socket: ClientSocket): Promise<void> {
+  socket.close();
+  await socket.closed;
+}
+
+function upgradeAttempt(
   harness: Harness,
   path: string,
   headers: Record<string, string>,
@@ -258,83 +294,80 @@ async function upgradeAttempt(
   return fetch(`${harness.httpOrigin}${path}`, { headers: upgradeHeaders(headers) });
 }
 
-describe("r.webSocketRoute (integration) — same-host origin, no allowlist", () => {
-  let harness: Harness;
-  let cookie: string;
+async function statusAndCode(res: Response) {
+  return { status: res.status, code: await errorCode(res) };
+}
 
-  beforeAll(async () => {
-    harness = await startHarness({ membershipQuery });
-    cookie = await harness.cookie();
-  });
-  afterAll(() => stopHarness(harness));
+const TAGS = ["a", "b", "c"];
+
+function sendTaggedFrames(socket: ClientSocket): void {
+  for (const tag of TAGS) socket.send(tag.repeat(OPEN_FRAME_BYTES));
+}
+
+async function nextTags(socket: ClientSocket): Promise<string[]> {
+  const tags: string[] = [];
+  for (const _ of TAGS) tags.push(String(await socket.next()).slice(0, 1));
+  return tags;
+}
+
+function sendPastBufferLimit(socket: ClientSocket): void {
+  const frameCount = WEBSOCKET_PENDING_BUFFER_LIMIT_BYTES / OPEN_FRAME_BYTES + 1;
+  for (let sent = 0; sent < frameCount; sent += 1) socket.send("x".repeat(OPEN_FRAME_BYTES));
+}
+
+const nextTick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+describe("r.webSocketRoute (integration) — same-host origin, no allowlist", () => {
+  const harness = useHarness({ membershipQuery });
 
   test("no session → 401", async () => {
-    const res = await upgradeAttempt(harness, "/api/ws/echo", { Origin: harness.httpOrigin });
-    expect(res.status).toBe(401);
-    expect(await errorCode(res)).toBe("unauthenticated");
+    const res = await upgradeAttempt(harness(), "/api/ws/echo", { Origin: harness().httpOrigin });
+    expect(await statusAndCode(res)).toEqual({ status: 401, code: "unauthenticated" });
   });
 
   test("valid cookie + foreign Origin → 403 origin_not_allowed", async () => {
-    const res = await upgradeAttempt(harness, "/api/ws/echo", {
-      Cookie: cookie,
-      Origin: EVIL_ORIGIN,
-    });
-    expect(res.status).toBe(403);
-    expect(await errorCode(res)).toBe("origin_not_allowed");
+    const headers = await sessionHeaders(harness(), { origin: EVIL_ORIGIN });
+    const res = await upgradeAttempt(harness(), "/api/ws/echo", headers);
+    expect(await statusAndCode(res)).toEqual({ status: 403, code: "origin_not_allowed" });
   });
 
   test("valid cookie + no Origin → 403 origin_not_allowed", async () => {
-    const res = await upgradeAttempt(harness, "/api/ws/echo", { Cookie: cookie });
-    expect(res.status).toBe(403);
-    expect(await errorCode(res)).toBe("origin_not_allowed");
+    const Cookie = await harness().cookie();
+    const res = await upgradeAttempt(harness(), "/api/ws/echo", { Cookie });
+    expect(await statusAndCode(res)).toEqual({ status: 403, code: "origin_not_allowed" });
   });
 
   test("plain GET (no upgrade headers) → 426", async () => {
-    const res = await fetch(`${harness.httpOrigin}/api/ws/echo`, {
-      headers: { Cookie: cookie, Origin: harness.httpOrigin },
-    });
-    expect(res.status).toBe(426);
-    expect(await errorCode(res)).toBe("websocket_upgrade_required");
+    const headers = await sessionHeaders(harness());
+    const res = await fetch(`${harness().httpOrigin}/api/ws/echo`, { headers });
+    expect(await statusAndCode(res)).toEqual({ status: 426, code: "websocket_upgrade_required" });
   });
 
   test("upgrade request on a server without the upgrade wiring → 501 websocket_upgrade_not_wired", async () => {
-    const res = await harness.stack.app.request(`${harness.httpOrigin}/api/ws/echo`, {
+    const { httpOrigin, stack } = harness();
+    const res = await stack.app.request(`${httpOrigin}/api/ws/echo`, {
       headers: upgradeHeaders({
-        Cookie: cookie,
-        Origin: harness.httpOrigin,
-        Host: new URL(harness.httpOrigin).host,
+        ...(await sessionHeaders(harness())),
+        Host: new URL(httpOrigin).host,
       }),
     });
-    expect(res.status).toBe(501);
-    expect(await errorCode(res)).toBe("websocket_upgrade_not_wired");
+    expect(await statusAndCode(res)).toEqual({ status: 501, code: "websocket_upgrade_not_wired" });
   });
 
   test("connect() returning a Response rejects the upgrade with it", async () => {
-    const res = await upgradeAttempt(harness, "/api/ws/rejected", {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
+    const headers = await sessionHeaders(harness());
+    const res = await upgradeAttempt(harness(), "/api/ws/rejected", headers);
     expect(res.status).toBe(409);
   });
 
   test("same-host Origin + valid cookie opens and greets with the user id", async () => {
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    expect(JSON.parse(String(await socket.next()))).toEqual({ userId: TestUsers.user.id });
-    socket.close();
-    await socket.closed;
+    const { socket, greeting } = await openEcho(harness());
+    expect(greeting).toEqual({ userId: TestUsers.user.id });
+    await closeSocket(socket);
   });
 
   test("echoes text and binary messages unchanged", async () => {
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    await socket.next();
+    const { socket } = await openEcho(harness());
 
     socket.send("hello ä");
     expect(await socket.next()).toBe("hello ä");
@@ -345,18 +378,13 @@ describe("r.webSocketRoute (integration) — same-host origin, no allowlist", ()
     if (!(echoed instanceof ArrayBuffer)) throw new Error("expected binary echo");
     expect(Array.from(new Uint8Array(echoed))).toEqual(Array.from(bytes));
 
-    socket.close();
-    await socket.closed;
+    await closeSocket(socket);
   });
 
   test("async handlers run in arrival order even when an earlier one is slower", async () => {
     orderedGate = deferred();
-    const socket = connectSocket(harness.url("/api/ws/ordered"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    const bothReceived = harness.nextMessages(2);
+    const socket = await openSocket(harness(), "/api/ws/ordered");
+    const bothReceived = harness().nextMessages(2);
     socket.send("slow");
     socket.send("fast");
     // Both frames reached the server; unserialized handlers would now answer "fast" first.
@@ -364,25 +392,19 @@ describe("r.webSocketRoute (integration) — same-host origin, no allowlist", ()
     orderedGate.resolve();
     expect(await socket.next()).toBe("slow");
     expect(await socket.next()).toBe("fast");
-    socket.close();
-    await socket.closed;
+    await closeSocket(socket);
   });
 
   test("onClose runs and the signal aborts while onMessage hangs; queued messages never start", async () => {
     hangingClosed = deferred();
     hangingStarted.length = 0;
     hangingSignal = undefined;
-    const socket = connectSocket(harness.url("/api/ws/hanging"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    const bothReceived = harness.nextMessages(2);
+    const socket = await openSocket(harness(), "/api/ws/hanging");
+    const bothReceived = harness().nextMessages(2);
     socket.send("hangs");
     socket.send("queued");
     await bothReceived;
-    socket.close();
-    await socket.closed;
+    await closeSocket(socket);
     await hangingClosed.promise;
     expect(heldSignal()?.aborted).toBe(true);
     expect(hangingStarted).toEqual(["hangs"]);
@@ -392,100 +414,62 @@ describe("r.webSocketRoute (integration) — same-host origin, no allowlist", ()
     openGate = deferred();
     openFinished = deferred();
     gatedOpenReceived.length = 0;
-    const socket = connectSocket(harness.url("/api/ws/slow-open"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    const allReceived = harness.nextMessages(3);
-    for (const tag of ["a", "b", "c"]) socket.send(tag.repeat(OPEN_FRAME_BYTES));
+    const socket = await openSocket(harness(), "/api/ws/slow-open");
+    const allReceived = harness().nextMessages(3);
+    sendTaggedFrames(socket);
     await allReceived;
     expect(gatedOpenReceived).toEqual([]);
     openGate.resolve();
-    for (const tag of ["a", "b", "c"]) {
-      expect(String(await socket.next()).slice(0, 1)).toBe(tag);
-    }
-    expect(gatedOpenReceived).toEqual(["a", "b", "c"]);
-    socket.close();
-    await socket.closed;
+    expect(await nextTags(socket)).toEqual(TAGS);
+    expect(gatedOpenReceived).toEqual(TAGS);
+    await closeSocket(socket);
   });
 
   test("frames over the limit behind a slow onOpen close with 1013 and never reach onMessage", async () => {
     openGate = deferred();
     openFinished = deferred();
     gatedOpenReceived.length = 0;
-    const socket = connectSocket(harness.url("/api/ws/slow-open"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    const frameCount = WEBSOCKET_PENDING_BUFFER_LIMIT_BYTES / OPEN_FRAME_BYTES + 1;
-    for (let sent = 0; sent < frameCount; sent += 1) {
-      socket.send("x".repeat(OPEN_FRAME_BYTES));
-    }
+    const socket = await openSocket(harness(), "/api/ws/slow-open");
+    sendPastBufferLimit(socket);
     expect((await socket.closed).code).toBe(1013);
     openGate.resolve();
     await openFinished.promise;
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTick();
     expect(gatedOpenReceived).toEqual([]);
   });
 
   test("frames queued behind a slow onMessage arrive in order once it finishes", async () => {
     messageGate = deferred();
     slowMessageStarted.length = 0;
-    const socket = connectSocket(harness.url("/api/ws/slow-message"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    const allReceived = harness.nextMessages(3);
-    for (const tag of ["a", "b", "c"]) socket.send(tag.repeat(OPEN_FRAME_BYTES));
+    const socket = await openSocket(harness(), "/api/ws/slow-message");
+    const allReceived = harness().nextMessages(3);
+    sendTaggedFrames(socket);
     await allReceived;
     messageGate.resolve();
-    for (const tag of ["a", "b", "c"]) {
-      expect(String(await socket.next()).slice(0, 1)).toBe(tag);
-    }
-    expect(slowMessageStarted).toEqual(["a", "b", "c"]);
-    socket.close();
-    await socket.closed;
+    expect(await nextTags(socket)).toEqual(TAGS);
+    expect(slowMessageStarted).toEqual(TAGS);
+    await closeSocket(socket);
   });
 
   test("frames over the limit behind a slow onMessage close with 1013 and never start", async () => {
     messageGate = deferred();
     slowMessageStarted.length = 0;
-    const socket = connectSocket(harness.url("/api/ws/slow-message"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    const frameCount = WEBSOCKET_PENDING_BUFFER_LIMIT_BYTES / OPEN_FRAME_BYTES + 1;
-    for (let sent = 0; sent < frameCount; sent += 1) {
-      socket.send("x".repeat(OPEN_FRAME_BYTES));
-    }
+    const socket = await openSocket(harness(), "/api/ws/slow-message");
+    sendPastBufferLimit(socket);
     expect((await socket.closed).code).toBe(1013);
     messageGate.resolve();
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTick();
     expect(slowMessageStarted).toEqual(["x"]);
   });
 
   test("a message above maxMessageBytes closes the socket with 1009", async () => {
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    await socket.next();
-
+    const { socket } = await openEcho(harness());
     socket.send("x".repeat(MAX_MESSAGE_BYTES * 2));
     expect((await socket.closed).code).toBe(1009);
   });
 
   test("a throwing handler closes the socket with 1011", async () => {
-    const socket = connectSocket(harness.url("/api/ws/explosive"), {
-      Cookie: cookie,
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
+    const socket = await openSocket(harness(), "/api/ws/explosive");
     socket.send("trigger");
     expect((await socket.closed).code).toBe(1011);
   });
@@ -493,112 +477,78 @@ describe("r.webSocketRoute (integration) — same-host origin, no allowlist", ()
 
 describe("r.webSocketRoute (integration) — origin allowlist and session checker", () => {
   const revokedSessions = new Set<string>();
-  let harness: Harness;
-
-  beforeAll(async () => {
-    harness = await startHarness({
-      membershipQuery,
-      allowedOrigins: [APP_ORIGIN],
-      sessionChecker: async (sid) => (revokedSessions.has(sid) ? "revoked" : "live"),
-    });
+  const harness = useHarness({
+    membershipQuery,
+    allowedOrigins: [APP_ORIGIN],
+    sessionChecker: async (sid) => (revokedSessions.has(sid) ? "revoked" : "live"),
   });
-  afterAll(() => stopHarness(harness));
 
   test("an allowlisted Origin opens", async () => {
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: await harness.cookie("sid-live"),
-      Origin: APP_ORIGIN,
-    });
-    await socket.opened;
-    expect(JSON.parse(String(await socket.next()))).toEqual({ userId: TestUsers.user.id });
-    socket.close();
-    await socket.closed;
+    const { socket, greeting } = await openEcho(harness(), { sid: "sid-live", origin: APP_ORIGIN });
+    expect(greeting).toEqual({ userId: TestUsers.user.id });
+    await closeSocket(socket);
   });
 
   test("the request's own host is NOT enough once an allowlist exists → 403", async () => {
-    const res = await upgradeAttempt(harness, "/api/ws/echo", {
-      Cookie: await harness.cookie("sid-live"),
-      Origin: harness.httpOrigin,
-    });
-    expect(res.status).toBe(403);
-    expect(await errorCode(res)).toBe("origin_not_allowed");
+    const headers = await sessionHeaders(harness(), { sid: "sid-live" });
+    const res = await upgradeAttempt(harness(), "/api/ws/echo", headers);
+    expect(await statusAndCode(res)).toEqual({ status: 403, code: "origin_not_allowed" });
   });
 
   test("a revoked session is rejected at the upgrade with 401", async () => {
     revokedSessions.add("sid-revoked");
-    const res = await upgradeAttempt(harness, "/api/ws/echo", {
-      Cookie: await harness.cookie("sid-revoked"),
-      Origin: APP_ORIGIN,
-    });
+    const headers = await sessionHeaders(harness(), { sid: "sid-revoked", origin: APP_ORIGIN });
+    const res = await upgradeAttempt(harness(), "/api/ws/echo", headers);
     expect(res.status).toBe(401);
   });
 });
 
 describe("r.webSocketRoute (integration) — tenant lifecycle", () => {
   const lifecycle = { status: "active" };
-  let harness: Harness;
-
-  beforeAll(async () => {
-    harness = await startHarness({
-      membershipQuery,
-      resolveTenantLifecycleStatus: async () => ({ status: lifecycle.status }),
-    });
+  const harness = useHarness({
+    membershipQuery,
+    resolveTenantLifecycleStatus: async () => ({ status: lifecycle.status }),
   });
-  afterAll(() => stopHarness(harness));
 
   test("a serving tenant opens", async () => {
     lifecycle.status = "active";
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: await harness.cookie(),
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    expect(JSON.parse(String(await socket.next()))).toEqual({ userId: TestUsers.user.id });
-    socket.close();
-    await socket.closed;
+    const { socket, greeting } = await openEcho(harness());
+    expect(greeting).toEqual({ userId: TestUsers.user.id });
+    await closeSocket(socket);
   });
 
   test("a tenant in teardown is rejected at the upgrade with 410, like HTTP", async () => {
     lifecycle.status = "destroying";
-    const res = await upgradeAttempt(harness, "/api/ws/echo", {
-      Cookie: await harness.cookie(),
-      Origin: harness.httpOrigin,
-    });
-    expect(res.status).toBe(410);
-    expect(await errorCode(res)).toBe("tenant_unavailable");
+    const headers = await sessionHeaders(harness());
+    const res = await upgradeAttempt(harness(), "/api/ws/echo", headers);
+    expect(await statusAndCode(res)).toEqual({ status: 410, code: "tenant_unavailable" });
   });
 });
 
 describe("r.webSocketRoute (integration) — per-user connection cap", () => {
-  let harness: Harness;
-  let cookie: string;
-
-  beforeAll(async () => {
-    harness = await startHarness({ membershipQuery });
-    cookie = await harness.cookie();
-  });
-  afterAll(() => stopHarness(harness));
+  const harness = useHarness({ membershipQuery });
 
   test("the third socket gets 429; closing one frees a slot", async () => {
     limitedClosed = deferred();
-    const headers = { Cookie: cookie, Origin: harness.httpOrigin };
-    const first = connectSocket(harness.url("/api/ws/limited"), headers);
-    const second = connectSocket(harness.url("/api/ws/limited"), headers);
+    const headers = await sessionHeaders(harness());
+    const first = connectSocket(harness().url("/api/ws/limited"), headers);
+    const second = connectSocket(harness().url("/api/ws/limited"), headers);
     await first.opened;
     await second.opened;
 
     limitedConnectCalls = 0;
-    const rejected = await upgradeAttempt(harness, "/api/ws/limited", headers);
-    expect(rejected.status).toBe(429);
-    expect(await errorCode(rejected)).toBe("websocket_connection_limit");
+    const rejected = await upgradeAttempt(harness(), "/api/ws/limited", headers);
+    expect(await statusAndCode(rejected)).toEqual({
+      status: 429,
+      code: "websocket_connection_limit",
+    });
     // The slot is taken before connect, so a refused attempt never runs it.
     expect(limitedConnectCalls).toBe(0);
 
     first.close();
     // The route's onClose runs after the slot is released.
     await limitedClosed.promise;
-    const third = connectSocket(harness.url("/api/ws/limited"), headers);
-    await third.opened;
+    const third = await openSocket(harness(), "/api/ws/limited");
 
     second.close();
     third.close();
@@ -607,27 +557,17 @@ describe("r.webSocketRoute (integration) — per-user connection cap", () => {
 });
 
 describe("r.webSocketRoute (integration) — connect rejection frees the slot", () => {
-  let harness: Harness;
-  let cookie: string;
-
-  beforeAll(async () => {
-    harness = await startHarness({ membershipQuery });
-    cookie = await harness.cookie();
-  });
-  afterAll(() => stopHarness(harness));
+  const harness = useHarness({ membershipQuery });
 
   test("a connect() Response does not leak the single slot", async () => {
-    const headers = { Cookie: cookie, Origin: harness.httpOrigin };
+    const headers = await sessionHeaders(harness());
     gatedRejects = true;
     // With a cap of 1, a leaked slot would turn the second refusal into a 429.
-    expect((await upgradeAttempt(harness, "/api/ws/gated", headers)).status).toBe(409);
-    expect((await upgradeAttempt(harness, "/api/ws/gated", headers)).status).toBe(409);
+    expect((await upgradeAttempt(harness(), "/api/ws/gated", headers)).status).toBe(409);
+    expect((await upgradeAttempt(harness(), "/api/ws/gated", headers)).status).toBe(409);
 
     gatedRejects = false;
-    const socket = connectSocket(harness.url("/api/ws/gated"), headers);
-    await socket.opened;
-    socket.close();
-    await socket.closed;
+    await closeSocket(await openSocket(harness(), "/api/ws/gated"));
   });
 });
 
@@ -636,32 +576,22 @@ describe("r.webSocketRoute (integration) — revalidation on an open socket", ()
   const revokedSessions = new Set<string>();
   const hangingSessions = new Set<string>();
   let currentRoles: readonly string[] = TestUsers.user.roles;
-  let harness: Harness;
-
-  beforeAll(async () => {
-    harness = await startHarness(
-      {
-        membershipQuery,
-        // In-memory checker: only a session listed in hangingSessions ever stalls.
-        sessionChecker: (sid) =>
-          hangingSessions.has(sid)
-            ? new Promise(() => {})
-            : Promise.resolve(
-                revokedSessions.has(sid) ? "revoked" : { status: "live", roles: currentRoles },
-              ),
-      },
-      HEARTBEAT_MS,
-    );
-  });
-  afterAll(() => stopHarness(harness));
+  const harness = useHarness(
+    {
+      membershipQuery,
+      // In-memory checker: only a session listed in hangingSessions ever stalls.
+      sessionChecker: (sid) =>
+        hangingSessions.has(sid)
+          ? new Promise(() => {})
+          : Promise.resolve(
+              revokedSessions.has(sid) ? "revoked" : { status: "live", roles: currentRoles },
+            ),
+    },
+    HEARTBEAT_MS,
+  );
 
   test("a session revoked while the socket is open closes it with 1008", async () => {
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: await harness.cookie("sid-revoked-live"),
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    await socket.next();
+    const { socket } = await openEcho(harness(), { sid: "sid-revoked-live" });
     revokedSessions.add("sid-revoked-live");
     const closed = await socket.closed;
     expect(closed.code).toBe(1008);
@@ -670,24 +600,14 @@ describe("r.webSocketRoute (integration) — revalidation on an open socket", ()
 
   test("changed roles close an open socket with 1008", async () => {
     currentRoles = TestUsers.user.roles;
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: await harness.cookie("sid-roles"),
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    await socket.next();
+    const { socket } = await openEcho(harness(), { sid: "sid-roles" });
     currentRoles = [...TestUsers.user.roles, "ExtraRole"];
     expect((await socket.closed).code).toBe(1008);
     currentRoles = TestUsers.user.roles;
   });
 
   test("a session store that stops answering closes the socket with 1013", async () => {
-    const socket = connectSocket(harness.url("/api/ws/echo"), {
-      Cookie: await harness.cookie("sid-hang"),
-      Origin: harness.httpOrigin,
-    });
-    await socket.opened;
-    await socket.next();
+    const { socket } = await openEcho(harness(), { sid: "sid-hang" });
     hangingSessions.add("sid-hang");
     const closed = await socket.closed;
     expect(closed.code).toBe(1013);

@@ -164,11 +164,18 @@ let testDb: TestDb;
 let registry: Registry;
 let kms: InMemoryKmsAdapter;
 
+const REKEY = { resolveOwnerFromProjection: true, rekeyTenantKeyedOwnerFields: true } as const;
+const kmsCtx = { requestId: "test" };
+const INVITER = "inviter-user-id";
+
+type Fields = Record<string, unknown>;
+type Diff = { changes: Fields; previous: Fields };
+
 async function appendPlain(
   aggregateId: string,
   aggregateType: string,
   type: string,
-  payload: Record<string, unknown>,
+  payload: Fields,
   expectedVersion = 0,
 ): Promise<void> {
   await append(testDb.db, {
@@ -181,6 +188,47 @@ async function appendPlain(
     metadata: { userId: "system" },
   });
 }
+
+const appendCreated = (id: string, entity: string, fields: Fields) =>
+  appendPlain(id, entity, `${entity}.created`, { id, ...fields });
+
+const appendUpdated = (id: string, entity: string, diff: Diff) =>
+  appendPlain(id, entity, `${entity}.updated`, diff, 1);
+
+const appendForgotten = (id: string, entity: string, previous: Fields) =>
+  appendPlain(id, entity, `${entity}.forgotten`, { previous: { id, ...previous } }, 1);
+
+const backfill = (options?: Parameters<typeof backfillEventPiiEncryption>[2]) =>
+  backfillEventPiiEncryption(testDb.db, registry, options);
+
+async function payloadOf(id: string, index = 0): Promise<Fields> {
+  const events = await loadAggregate(testDb.db, id, TENANT);
+  return events[index]?.payload as Fields;
+}
+
+const diffOf = async (id: string, index: number) => (await payloadOf(id, index)) as Diff;
+
+async function insertProjectionRow(
+  tableName: string,
+  columns: "author_id, body" | "owner_id, body" | "invited_by",
+  id: string,
+  ...values: string[]
+): Promise<void> {
+  const placeholders = ["$1", "$2", ...values.map((_, i) => `$${i + 3}`)].join(", ");
+  await asRawClient(testDb.db).unsafe(
+    `INSERT INTO "${tableName}" (id, tenant_id, ${columns}) VALUES (${placeholders})`,
+    [id, TENANT, ...values],
+  );
+}
+
+const insertNoteRow = (id: string, authorId: string) =>
+  insertProjectionRow(noteTable.tableName, "author_id, body", id, authorId, "projection-row-body");
+
+const insertMemoRow = (id: string, ownerId: string) =>
+  insertProjectionRow(memoTable.tableName, "owner_id, body", id, ownerId, "projection-row-body");
+
+const insertInviteRow = (id: string, invitedBy: string) =>
+  insertProjectionRow(inviteTable.tableName, "invited_by", id, invitedBy);
 
 beforeAll(async () => {
   testDb = await createTestDb();
@@ -204,15 +252,17 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  const raw = asRawClient(testDb.db);
   await withEsMaintenance(testDb.db, (tx) =>
     asRawClient(tx).unsafe(`TRUNCATE "kumiko_events" RESTART IDENTITY`),
   );
-  await raw.unsafe(`TRUNCATE "${contactTable.tableName}"`);
-  await raw.unsafe(`TRUNCATE "${noteTable.tableName}"`);
-  await raw.unsafe(`TRUNCATE "${memoTable.tableName}"`);
-  await resetTestTables(testDb.db, [slipTable, inviteTable]);
-  await raw.unsafe(`TRUNCATE "${surveyTable.tableName}"`);
+  await resetTestTables(testDb.db, [
+    contactTable,
+    noteTable,
+    memoTable,
+    slipTable,
+    inviteTable,
+    surveyTable,
+  ]);
   // Plaintext era: NO KMS while the legacy events are appended.
   resetPiiSubjectKmsForTests();
   resetBlindIndexKeyForTests();
@@ -228,39 +278,33 @@ function armKms(): void {
   configurePiiSubjectKms(kms);
 }
 
+async function eraseSubject(subject: Parameters<InMemoryKmsAdapter["createKey"]>[0]) {
+  await kms.createKey(subject);
+  await kms.eraseKey(subject);
+}
+
 describe("backfillEventPiiEncryption", () => {
   test("encrypts entity lifecycle payloads: created flat, updated changes+previous", async () => {
     const c1 = generateId();
-    await appendPlain(c1, "contact", "contact.created", {
-      id: c1,
-      email: "old@x.com",
-      displayName: "Alice",
+    await appendCreated(c1, "contact", { email: "old@x.com", displayName: "Alice" });
+    await appendUpdated(c1, "contact", {
+      changes: { email: "new@x.com" },
+      previous: { id: c1, email: "old@x.com" },
     });
-    await appendPlain(
-      c1,
-      "contact",
-      "contact.updated",
-      { changes: { email: "new@x.com" }, previous: { id: c1, email: "old@x.com" } },
-      1,
-    );
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
     expect(result.updatedEvents).toBe(2);
     expect(result.encryptedFields).toBe(3);
 
-    const events = await loadAggregate(testDb.db, c1, TENANT);
-    const created = events[0]?.payload as Record<string, unknown>;
+    const created = await payloadOf(c1);
     expect(isPiiCiphertext(created["email"])).toBe(true);
     expect(String(created["email"])).toContain(`user:${c1}`);
     expect(created["displayName"]).toBe("Alice");
 
-    const updated = events[1]?.payload as {
-      changes: Record<string, unknown>;
-      previous: Record<string, unknown>;
-    };
+    const updated = await diffOf(c1, 1);
     expect(isPiiCiphertext(updated.changes["email"])).toBe(true);
     expect(isPiiCiphertext(updated.previous["email"])).toBe(true);
   });
@@ -268,69 +312,41 @@ describe("backfillEventPiiEncryption", () => {
   test("leaves a personal file field's fileRef uuid plaintext while encrypting the text PII", async () => {
     const c3 = generateId();
     const avatarRef = generateId();
-    await appendPlain(c3, "contact", "contact.created", {
-      id: c3,
-      email: "pic@x.com",
-      avatar: avatarRef,
-    });
+    await appendCreated(c3, "contact", { email: "pic@x.com", avatar: avatarRef });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
     expect(result.encryptedFields).toBe(1);
-    const created = (await loadAggregate(testDb.db, c3, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
+    const created = await payloadOf(c3);
     expect(isPiiCiphertext(created["email"])).toBe(true);
     expect(created["avatar"]).toBe(avatarRef);
   });
 
   test("pre-KMS-forgotten aggregate gets [[erased]], not a fresh key", async () => {
     const c2 = generateId();
-    await appendPlain(c2, "contact", "contact.created", { id: c2, email: "gone@x.com" });
-    await appendPlain(
-      c2,
-      "contact",
-      "contact.forgotten",
-      { previous: { id: c2, email: "gone@x.com" } },
-      1,
-    );
+    await appendCreated(c2, "contact", { email: "gone@x.com" });
+    await appendForgotten(c2, "contact", { email: "gone@x.com" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
     expect(result.erasedFields).toBe(2);
-    const events = await loadAggregate(testDb.db, c2, TENANT);
-    const created = events[0]?.payload as Record<string, unknown>;
-    expect(created["email"]).toBe(PII_ERASED_SENTINEL);
-    const forgotten = events[1]?.payload as { previous: Record<string, unknown> };
-    expect(forgotten.previous["email"]).toBe(PII_ERASED_SENTINEL);
+    expect((await payloadOf(c2))["email"]).toBe(PII_ERASED_SENTINEL);
+    expect((await diffOf(c2, 1)).previous["email"]).toBe(PII_ERASED_SENTINEL);
   });
 
   test("catalogued custom events: encrypt under target's DEK; forgotten target → [[erased]]", async () => {
     const forgottenUser = generateId();
-    await appendPlain(forgottenUser, "contact", "contact.created", {
-      id: forgottenUser,
-      email: "f@x.com",
-    });
-    await appendPlain(
-      forgottenUser,
-      "contact",
-      "contact.forgotten",
-      { previous: { id: forgottenUser, email: "f@x.com" } },
-      1,
-    );
+    await appendCreated(forgottenUser, "contact", { email: "f@x.com" });
+    await appendForgotten(forgottenUser, "contact", { email: "f@x.com" });
 
     const p1 = generateId();
     const p2 = generateId();
     const p3 = generateId();
-    await appendPlain(p1, "ping", PING_EVENT_TYPE, {
-      targetId: "u-7",
-      address: "u7@x.com",
-    });
+    await appendPlain(p1, "ping", PING_EVENT_TYPE, { targetId: "u-7", address: "u7@x.com" });
     await appendPlain(p2, "ping", PING_EVENT_TYPE, {
       targetId: forgottenUser,
       address: "f@x.com",
@@ -338,28 +354,15 @@ describe("backfillEventPiiEncryption", () => {
     await appendPlain(p3, "ping", PING_EVENT_TYPE, { targetId: null, address: "ops@x.com" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
-    const alive = (await loadAggregate(testDb.db, p1, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
+    const alive = await payloadOf(p1);
     expect(isPiiCiphertext(alive["address"])).toBe(true);
     expect(String(alive["address"])).toContain("user:u-7");
-
-    const erased = (await loadAggregate(testDb.db, p2, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(erased["address"]).toBe(PII_ERASED_SENTINEL);
-
+    expect((await payloadOf(p2))["address"]).toBe(PII_ERASED_SENTINEL);
     // No subject and whenAbsent: "plaintext" → declared, stays plaintext.
-    const system = (await loadAggregate(testDb.db, p3, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(system["address"]).toBe("ops@x.com");
+    expect((await payloadOf(p3))["address"]).toBe("ops@x.com");
   });
 
   test('an absent owner with whenAbsent: "tenant" backfills under the tenant key', async () => {
@@ -370,10 +373,9 @@ describe("backfillEventPiiEncryption", () => {
     });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
-    expect(result.failures).toEqual([]);
+    expect((await backfill()).failures).toEqual([]);
 
-    const row = (await loadAggregate(testDb.db, p4, TENANT))[0]?.payload as Record<string, unknown>;
+    const row = await payloadOf(p4);
     expect(isPiiCiphertext(row["address"])).toBe(true);
     expect(String(row["address"])).toContain(`tenant:${TENANT}`);
   });
@@ -390,7 +392,7 @@ describe("backfillEventPiiEncryption", () => {
     }
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toHaveLength(1);
     const reason = result.failures[0]?.reason ?? "";
@@ -400,30 +402,24 @@ describe("backfillEventPiiEncryption", () => {
 
   test("idempotent: second run updates nothing; dryRun writes nothing", async () => {
     const c1 = generateId();
-    await appendPlain(c1, "contact", "contact.created", { id: c1, email: "a@x.com" });
+    await appendCreated(c1, "contact", { email: "a@x.com" });
 
     armKms();
-    const dry = await backfillEventPiiEncryption(testDb.db, registry, { dryRun: true });
-    expect(dry.updatedEvents).toBe(1);
-    const untouched = (await loadAggregate(testDb.db, c1, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(untouched["email"]).toBe("a@x.com");
+    expect((await backfill({ dryRun: true })).updatedEvents).toBe(1);
+    expect((await payloadOf(c1))["email"]).toBe("a@x.com");
 
-    const first = await backfillEventPiiEncryption(testDb.db, registry);
-    expect(first.updatedEvents).toBe(1);
-    const second = await backfillEventPiiEncryption(testDb.db, registry);
+    expect((await backfill()).updatedEvents).toBe(1);
+    const second = await backfill();
     expect(second.updatedEvents).toBe(0);
     expect(second.failures).toEqual([]);
   });
 
   test("dryRun mints no subject key and predicts the real run's counters exactly", async () => {
     const c1 = generateId();
-    await appendPlain(c1, "contact", "contact.created", { id: c1, email: "a@x.com" });
+    await appendCreated(c1, "contact", { email: "a@x.com" });
 
     armKms();
-    const dry = await backfillEventPiiEncryption(testDb.db, registry, { dryRun: true });
+    const dry = await backfill({ dryRun: true });
     expect(dry.failures).toEqual([]);
     expect(dry.encryptedFields).toBe(1);
 
@@ -431,7 +427,7 @@ describe("backfillEventPiiEncryption", () => {
     // have called kms.createKey.
     await expect(kms.getKey({ kind: "user", userId: c1 })).rejects.toThrow(KeyNotFoundError);
 
-    const real = await backfillEventPiiEncryption(testDb.db, registry);
+    const real = await backfill();
     expect(real.updatedEvents).toBe(dry.updatedEvents);
     expect(real.encryptedFields).toBe(dry.encryptedFields);
     expect(real.erasedFields).toBe(dry.erasedFields);
@@ -439,14 +435,12 @@ describe("backfillEventPiiEncryption", () => {
     expect(real.erasedUnresolvable).toBe(dry.erasedUnresolvable);
   });
 
-  // The prod bug this regression test guards only ever manifested
-  // against a real subject-keys store (kumiko_subject_keys 20→22 rows during
-  // a dry run) — the InMemoryKmsAdapter tests above can't see that, since
-  // there is no row store to leak into. Run the same dry-run invariant
-  // against PgKmsAdapter on real Postgres and assert on the table itself.
+  // The prod bug this guards only ever manifested against a real subject-keys store
+  // (kumiko_subject_keys 20→22 rows during a dry run); InMemoryKmsAdapter has no row store to
+  // leak into, so run the same invariant against PgKmsAdapter and assert on the table itself.
   test("dryRun against PgKmsAdapter mints no row in kumiko_subject_keys", async () => {
     const c1 = generateId();
-    await appendPlain(c1, "contact", "contact.created", { id: c1, email: "a@x.com" });
+    await appendCreated(c1, "contact", { email: "a@x.com" });
 
     const baseUrl = process.env["TEST_DATABASE_URL"];
     if (!baseUrl) throw new Error("Missing required env var: TEST_DATABASE_URL");
@@ -457,41 +451,33 @@ describe("backfillEventPiiEncryption", () => {
       platformKek: randomBytes(32).toString("base64"),
       maxConnections: 1,
     });
-    const raw = asRawClient(testDb.db);
+    const keyCount = async () => {
+      const rows = (await asRawClient(testDb.db).unsafe(
+        `SELECT count(*)::int AS n FROM kumiko_subject_keys`,
+      )) as ReadonlyArray<{ n: number }>;
+      return rows[0]?.n;
+    };
+    const userKey = () =>
+      pgKms.getKey({ kind: "user", userId: c1 }, { requestId: "backfill-pii-test" });
     try {
       // health() creates kumiko_subject_keys lazily so the counts below see
       // a real (empty) table instead of failing on "relation does not exist".
       await pgKms.health();
       configurePiiSubjectKms(pgKms);
 
-      const before = (await raw.unsafe(
-        `SELECT count(*)::int AS n FROM kumiko_subject_keys`,
-      )) as ReadonlyArray<{ n: number }>;
+      const before = await keyCount();
 
-      const dry = await backfillEventPiiEncryption(testDb.db, registry, { dryRun: true });
+      const dry = await backfill({ dryRun: true });
       expect(dry.failures).toEqual([]);
       expect(dry.encryptedFields).toBe(1);
+      expect(await keyCount()).toBe(before);
+      await expect(userKey()).rejects.toThrow(KeyNotFoundError);
 
-      const afterDry = (await raw.unsafe(
-        `SELECT count(*)::int AS n FROM kumiko_subject_keys`,
-      )) as ReadonlyArray<{ n: number }>;
-      expect(afterDry[0]?.n).toBe(before[0]?.n);
-      await expect(
-        pgKms.getKey({ kind: "user", userId: c1 }, { requestId: "backfill-pii-test" }),
-      ).rejects.toThrow(KeyNotFoundError);
-
-      // The real run does mint exactly one row through the same Pg path —
-      // proves the invariant above is a genuine "dry run creates nothing",
-      // not an adapter that never creates rows at all.
-      const real = await backfillEventPiiEncryption(testDb.db, registry);
-      expect(real.encryptedFields).toBe(1);
-      const afterReal = (await raw.unsafe(
-        `SELECT count(*)::int AS n FROM kumiko_subject_keys`,
-      )) as ReadonlyArray<{ n: number }>;
-      expect(afterReal[0]?.n).toBe((before[0]?.n ?? 0) + 1);
-      await expect(
-        pgKms.getKey({ kind: "user", userId: c1 }, { requestId: "backfill-pii-test" }),
-      ).resolves.toBeInstanceOf(Buffer);
+      // The real run mints exactly one row through the same Pg path, so the invariant above is
+      // not just an adapter that never creates rows at all.
+      expect((await backfill()).encryptedFields).toBe(1);
+      expect(await keyCount()).toBe((before ?? 0) + 1);
+      await expect(userKey()).resolves.toBeInstanceOf(Buffer);
     } finally {
       await pgKms.close();
     }
@@ -500,78 +486,60 @@ describe("backfillEventPiiEncryption", () => {
   test("dryRun on a KMS-era-erased subject (no *.forgotten event) predicts [[erased]] without touching the key store", async () => {
     const author = generateId();
     const noteId = generateId();
-    await appendPlain(noteId, "note", "note.created", {
-      id: noteId,
-      authorId: author,
-      body: "secret",
-    });
+    await appendCreated(noteId, "note", { authorId: author, body: "secret" });
 
     armKms();
     // Layer 1 (header comment): a subject erased in the KMS era, with no
     // *.forgotten event on the stream to catch it via isForgottenSubject.
-    const subject = { kind: "user" as const, userId: author };
-    await kms.createKey(subject);
-    await kms.eraseKey(subject);
+    await eraseSubject({ kind: "user", userId: author });
 
-    const dry = await backfillEventPiiEncryption(testDb.db, registry, { dryRun: true });
+    const dry = await backfill({ dryRun: true });
     expect(dry.failures).toEqual([]);
     expect(dry.erasedFields).toBe(1);
     expect(dry.encryptedFields).toBe(0);
+    expect((await payloadOf(noteId))["body"]).toBe("secret");
 
-    const untouched = (await loadAggregate(testDb.db, noteId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(untouched["body"]).toBe("secret");
-
-    const real = await backfillEventPiiEncryption(testDb.db, registry);
+    const real = await backfill();
     expect(real.erasedFields).toBe(dry.erasedFields);
     expect(real.encryptedFields).toBe(dry.encryptedFields);
   });
 
+  // "u-7" comes from the event payload, not from aggregate_id: the catalog path is the one that
+  // would mint a key for a subject that never existed anywhere else (reported prod symptom).
   test("dryRun over a catalogued custom event mints no key for its payload-resolved subject", async () => {
-    const p1 = generateId();
-    await appendPlain(p1, "ping", PING_EVENT_TYPE, {
+    await appendPlain(generateId(), "ping", PING_EVENT_TYPE, {
       targetId: "u-7",
       address: "u7@x.com",
     });
 
     armKms();
-    const dry = await backfillEventPiiEncryption(testDb.db, registry, { dryRun: true });
+    const dry = await backfill({ dryRun: true });
     expect(dry.failures).toEqual([]);
     expect(dry.encryptedFields).toBe(1);
-
-    // "u-7" comes straight from the event payload, not from aggregate_id —
-    // the catalog path is the one that mints a key for a subject that never
-    // existed anywhere else (the reported phronexsis prod symptom).
     await expect(kms.getKey({ kind: "user", userId: "u-7" })).rejects.toThrow(KeyNotFoundError);
 
-    const real = await backfillEventPiiEncryption(testDb.db, registry);
-    expect(real.encryptedFields).toBe(dry.encryptedFields);
+    expect((await backfill()).encryptedFields).toBe(dry.encryptedFields);
   });
 
   test("small batchSize pages through the estate completely", async () => {
     const ids = [generateId(), generateId(), generateId(), generateId(), generateId()];
-    for (const id of ids) {
-      await appendPlain(id, "contact", "contact.created", { id, email: `${id}@x.com` });
-    }
+    for (const id of ids) await appendCreated(id, "contact", { email: `${id}@x.com` });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry, { batchSize: 2 });
+    const result = await backfill({ batchSize: 2 });
     expect(result.scannedEvents).toBe(5);
     expect(result.updatedEvents).toBe(5);
   });
 
   test("after backfill, applyEntityEvent (rebuild) materializes ciphertext + blind index", async () => {
     const c1 = generateId();
-    await appendPlain(c1, "contact", "contact.created", { id: c1, email: "login@x.com" });
+    await appendCreated(c1, "contact", { email: "login@x.com" });
 
     armKms();
     configureBlindIndexKey(BIDX_KEY);
-    await backfillEventPiiEncryption(testDb.db, registry);
+    await backfill();
 
-    const events = await loadAggregate(testDb.db, c1, TENANT);
-    const created = events[0];
+    const [created] = await loadAggregate(testDb.db, c1, TENANT);
     if (!created) throw new Error("missing created event");
     await applyEntityEvent(
       created,
@@ -585,77 +553,59 @@ describe("backfillEventPiiEncryption", () => {
     const rawRows = (await asRawClient(testDb.db).unsafe(
       `SELECT "email_bidx" FROM "${contactTable.tableName}" WHERE "id" = $1`,
       [c1],
-    )) as ReadonlyArray<Record<string, unknown>>;
+    )) as ReadonlyArray<Fields>;
     expect(String(rawRows[0]?.["email_bidx"])).toStartWith("kumiko-bidx:v1:");
   });
 
   test("throws without a configured KMS", async () => {
-    await expect(backfillEventPiiEncryption(testDb.db, registry)).rejects.toThrow(
-      /requires a configured subject KMS/,
-    );
+    await expect(backfill()).rejects.toThrow(/requires a configured subject KMS/);
   });
 });
 
 describe("backfillEventPiiEncryption: owner-resolution chain", () => {
-  async function insertNoteProjectionRow(id: string, authorId: string): Promise<void> {
-    await asRawClient(testDb.db).unsafe(
-      `INSERT INTO "${noteTable.tableName}" (id, tenant_id, author_id, body) VALUES ($1, $2, $3, $4)`,
-      [id, TENANT, authorId, "projection-row-body"],
-    );
-  }
+  // Legacy event predating the authorId column — payload never carried it.
+  const appendOwnerlessNote = (noteId: string) =>
+    appendCreated(noteId, "note", { body: "old plaintext note" });
 
   test("payload missing owner + projection row has it: resolveOwnerFromProjection encrypts, no failures", async () => {
     const author = generateId();
     const noteId = generateId();
-    await insertNoteProjectionRow(noteId, author);
-    // Legacy event predating the authorId column — payload never carried it.
-    await appendPlain(noteId, "note", "note.created", { id: noteId, body: "old plaintext note" });
+    await insertNoteRow(noteId, author);
+    await appendOwnerlessNote(noteId);
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      resolveOwnerFromProjection: true,
-    });
+    const result = await backfill({ resolveOwnerFromProjection: true });
 
     expect(result.failures).toEqual([]);
     expect(result.encryptedFields).toBe(1);
     expect(result.ownerFromProjection).toBe(1);
-
-    const created = (await loadAggregate(testDb.db, noteId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
+    const created = await payloadOf(noteId);
     expect(isPiiCiphertext(created["body"])).toBe(true);
     expect(String(created["body"])).toContain(`user:${author}`);
   });
 
   test("same event without the flags: stays in failures (default behavior unchanged)", async () => {
-    const author = generateId();
     const noteId = generateId();
-    await insertNoteProjectionRow(noteId, author);
-    await appendPlain(noteId, "note", "note.created", { id: noteId, body: "old plaintext note" });
+    await insertNoteRow(noteId, generateId());
+    await appendOwnerlessNote(noteId);
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.encryptedFields).toBe(0);
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]?.reason).toContain("resolveOwnerFromProjection");
     expect(result.failures[0]?.reason).toContain("eraseUnresolvableSubjects");
-
-    const created = (await loadAggregate(testDb.db, noteId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(created["body"]).toBe("old plaintext note");
+    expect((await payloadOf(noteId))["body"]).toBe("old plaintext note");
   });
 
   test("owner missing from payload AND projection: eraseUnresolvableSubjects sentinels the field", async () => {
     const noteId = generateId();
     // No projection row for this aggregate — hard-deleted, or never rebuilt.
-    await appendPlain(noteId, "note", "note.created", { id: noteId, body: "orphaned note" });
+    await appendCreated(noteId, "note", { body: "orphaned note" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
+    const result = await backfill({
       resolveOwnerFromProjection: true,
       eraseUnresolvableSubjects: true,
     });
@@ -663,39 +613,25 @@ describe("backfillEventPiiEncryption: owner-resolution chain", () => {
     expect(result.failures).toEqual([]);
     expect(result.erasedFields).toBe(1);
     expect(result.erasedUnresolvable).toBe(1);
-
-    const created = (await loadAggregate(testDb.db, noteId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(created["body"]).toBe(PII_ERASED_SENTINEL);
+    expect((await payloadOf(noteId))["body"]).toBe(PII_ERASED_SENTINEL);
   });
 
   test("already-ciphertext field with unresolvable owner is left untouched (no data loss)", async () => {
     // Produce genuine ciphertext under a real, resolvable subject first.
-    const author = generateId();
     const seedId = generateId();
-    await appendPlain(seedId, "note", "note.created", {
-      id: seedId,
-      authorId: author,
-      body: "seed",
-    });
+    await appendCreated(seedId, "note", { authorId: generateId(), body: "seed" });
 
     armKms();
-    await backfillEventPiiEncryption(testDb.db, registry);
-    const seeded = (await loadAggregate(testDb.db, seedId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    const ciphertext = seeded["body"];
+    await backfill();
+    const ciphertext = (await payloadOf(seedId))["body"];
     expect(isPiiCiphertext(ciphertext)).toBe(true);
 
     // New event: body already holds that ciphertext, owner unresolvable
     // (no authorId in payload, no projection row for THIS aggregate).
     const noteId = generateId();
-    await appendPlain(noteId, "note", "note.created", { id: noteId, body: ciphertext });
+    await appendCreated(noteId, "note", { body: ciphertext });
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
+    const result = await backfill({
       resolveOwnerFromProjection: true,
       eraseUnresolvableSubjects: true,
     });
@@ -704,53 +640,35 @@ describe("backfillEventPiiEncryption: owner-resolution chain", () => {
     expect(result.erasedUnresolvable).toBe(0);
     expect(result.encryptedFields).toBe(0);
     expect(result.erasedFields).toBe(0);
-
-    const created = (await loadAggregate(testDb.db, noteId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(created["body"]).toBe(ciphertext);
+    expect((await payloadOf(noteId))["body"]).toBe(ciphertext);
   });
 
+  // Ownership changed since this event was written: the payload is the historical truth, the
+  // projection only today's state. Stage 2 fills gaps, never overrides what stage 1 resolved.
   test("payload owner differs from projection owner: payload wins, ownerFromProjection stays 0", async () => {
     const payloadAuthor = generateId();
-    const projectionAuthor = generateId();
     const noteId = generateId();
-    await insertNoteProjectionRow(noteId, projectionAuthor);
-    // Ownership changed since this event was written — payload is the
-    // historical truth, the projection only today's state. Stage 2 must
-    // fill gaps, never override a value stage 1 already resolved.
-    await appendPlain(noteId, "note", "note.created", {
-      id: noteId,
-      authorId: payloadAuthor,
-      body: "old plaintext note",
-    });
+    await insertNoteRow(noteId, generateId());
+    await appendCreated(noteId, "note", { authorId: payloadAuthor, body: "old plaintext note" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      resolveOwnerFromProjection: true,
-    });
+    const result = await backfill({ resolveOwnerFromProjection: true });
 
     expect(result.failures).toEqual([]);
     expect(result.encryptedFields).toBe(1);
     expect(result.ownerFromProjection).toBe(0);
-
-    const created = (await loadAggregate(testDb.db, noteId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
+    const created = await payloadOf(noteId);
     expect(isPiiCiphertext(created["body"])).toBe(true);
     expect(String(created["body"])).toContain(`user:${payloadAuthor}`);
   });
 
   test("pii field absent from the section with an unresolvable owner: skipped, no failure (no flags)", async () => {
-    const noteId = generateId();
     // No "body" key at all, no authorId, no projection row — the value
     // guard skips owner resolution entirely before it could ever fail.
-    await appendPlain(noteId, "note", "note.created", { id: noteId });
+    await appendCreated(generateId(), "note", {});
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
     expect(result.updatedEvents).toBe(0);
@@ -758,57 +676,34 @@ describe("backfillEventPiiEncryption: owner-resolution chain", () => {
 });
 
 describe("backfillEventPiiEncryption: whenAbsent owner chain", () => {
-  async function payloadOf(id: string, version: number): Promise<Record<string, unknown>> {
-    const events = await loadAggregate(testDb.db, id, TENANT);
-    return events[version]?.payload as Record<string, unknown>;
-  }
-
   test("previous.owner null, changes.owner set: previous encrypts under the user, like live", async () => {
     const user = generateId();
     const memoId = generateId();
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, ownerId: null });
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      {
-        changes: { ownerId: user, body: "new body" },
-        previous: { id: memoId, ownerId: null, body: "old body" },
-      },
-      1,
-    );
+    await appendCreated(memoId, "memo", { ownerId: null });
+    await appendUpdated(memoId, "memo", {
+      changes: { ownerId: user, body: "new body" },
+      previous: { id: memoId, ownerId: null, body: "old body" },
+    });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    expect((await backfill()).failures).toEqual([]);
 
-    expect(result.failures).toEqual([]);
-    const updated = await payloadOf(memoId, 1);
-    const changes = updated["changes"] as Record<string, unknown>;
-    const previous = updated["previous"] as Record<string, unknown>;
+    const { changes, previous } = await diffOf(memoId, 1);
     expect(String(changes["body"])).toContain(`user:${user}`);
     expect(String(previous["body"])).toContain(`user:${user}`);
   });
 
   test("owner null everywhere: encrypts under the tenant key", async () => {
     const memoId = generateId();
-    await appendPlain(
-      memoId,
-      "memo",
-      "memo.updated",
-      {
-        changes: { body: "new body" },
-        previous: { id: memoId, ownerId: null, body: "old body" },
-      },
-      0,
-    );
+    await appendPlain(memoId, "memo", "memo.updated", {
+      changes: { body: "new body" },
+      previous: { id: memoId, ownerId: null, body: "old body" },
+    });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    expect((await backfill()).failures).toEqual([]);
 
-    expect(result.failures).toEqual([]);
-    const updated = await payloadOf(memoId, 0);
-    const changes = updated["changes"] as Record<string, unknown>;
-    const previous = updated["previous"] as Record<string, unknown>;
+    const { changes, previous } = await diffOf(memoId, 0);
     expect(String(changes["body"])).toContain(`tenant:${TENANT}`);
     expect(String(previous["body"])).toContain(`tenant:${TENANT}`);
   });
@@ -816,20 +711,15 @@ describe("backfillEventPiiEncryption: whenAbsent owner chain", () => {
   test("payload without owner, projection row has it: the projection wins over whenAbsent", async () => {
     const user = generateId();
     const memoId = generateId();
-    await asRawClient(testDb.db).unsafe(
-      `INSERT INTO "${memoTable.tableName}" (id, tenant_id, owner_id, body) VALUES ($1, $2, $3, $4)`,
-      [memoId, TENANT, user, "projection-row-body"],
-    );
-    await appendPlain(memoId, "memo", "memo.created", { id: memoId, body: "old plaintext" });
+    await insertMemoRow(memoId, user);
+    await appendCreated(memoId, "memo", { body: "old plaintext" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      resolveOwnerFromProjection: true,
-    });
+    const result = await backfill({ resolveOwnerFromProjection: true });
 
     expect(result.failures).toEqual([]);
     expect(result.ownerFromProjection).toBe(1);
-    const created = await payloadOf(memoId, 0);
+    const created = await payloadOf(memoId);
     expect(String(created["body"])).toContain(`user:${user}`);
     expect(String(created["body"])).not.toContain("tenant:");
   });
@@ -837,147 +727,104 @@ describe("backfillEventPiiEncryption: whenAbsent owner chain", () => {
 
 describe("backfillEventPiiEncryption: explicit null owner is not a missing owner", () => {
   test("created with ownerId: null stays tenant-keyed even though the projection names an owner now", async () => {
-    const user = generateId();
     const memoId = generateId();
-    await asRawClient(testDb.db).unsafe(
-      `INSERT INTO "${memoTable.tableName}" (id, tenant_id, owner_id, body) VALUES ($1, $2, $3, $4)`,
-      [memoId, TENANT, user, "projection-row-body"],
-    );
-    await appendPlain(memoId, "memo", "memo.created", {
-      id: memoId,
-      ownerId: null,
-      body: "old plaintext",
-    });
+    await insertMemoRow(memoId, generateId());
+    await appendCreated(memoId, "memo", { ownerId: null, body: "old plaintext" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      resolveOwnerFromProjection: true,
-    });
+    const result = await backfill({ resolveOwnerFromProjection: true });
 
     expect(result.failures).toEqual([]);
     expect(result.ownerFromProjection).toBe(0);
-    const created = (await loadAggregate(testDb.db, memoId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    expect(String(created["body"])).toContain(`tenant:${TENANT}`);
+    expect(String((await payloadOf(memoId))["body"])).toContain(`tenant:${TENANT}`);
   });
 });
 
-// "Legacy data: plaintext free text in kumiko_events". The
-// recordOwned ("record") subject kind covers row-scoped free text with no
-// user/tenant owner. Nothing in this file's resolution path (subject-
-// resolver.ts / pii-field-encryption.ts) special-cases subject kind, so the
-// expectation is that this backfill already covers it for lifecycle events
-// with zero new code — these tests pin that down rather than assume it.
+// "Legacy data: plaintext free text in kumiko_events". The recordOwned ("record") subject kind
+// covers row-scoped free text with no user/tenant owner. Nothing in the resolution path
+// (subject-resolver.ts / pii-field-encryption.ts) special-cases subject kind, so these tests pin
+// down that the backfill covers it for lifecycle events with zero new code.
 describe("backfillEventPiiEncryption: record subject", () => {
+  // Exact prefix, not just "contains": the entity segment must be the registry name
+  // forget-subject resolves ("survey"), not the table name or a divergent aggregate_type —
+  // a wrong segment would make the ciphertext unreachable by record-forget.
+  const recordPrefix = (id: string) => `${PII_CIPHERTEXT_PREFIX}record:survey:${id}:`;
+
   test("encrypts a lifecycle payload under record:<entity>:<id>, not user:<id>", async () => {
     const s1 = generateId();
-    await appendPlain(s1, "survey", "survey.created", { id: s1, answer: "plaintext answer" });
+    await appendCreated(s1, "survey", { answer: "plaintext answer" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
     expect(result.updatedEvents).toBe(1);
     expect(result.encryptedFields).toBe(1);
-    // Neither owner-resolution fallback is needed: the subject is the row's
-    // own id, always present on the event — stage 2/3 stay unused.
+    // The subject is the row's own id, always present on the event: neither
+    // owner-resolution fallback (stage 2/3) is used.
     expect(result.ownerFromProjection).toBe(0);
     expect(result.erasedUnresolvable).toBe(0);
 
-    const events = await loadAggregate(testDb.db, s1, TENANT);
-    const created = events[0]?.payload as Record<string, unknown>;
+    const created = await payloadOf(s1);
     expect(isPiiCiphertext(created["answer"])).toBe(true);
-    // Exact prefix, not just "contains": the entity segment must be the
-    // registry name forget-subject resolves ("survey"), not the table name
-    // or a divergent aggregate_type — a wrong segment here would make the
-    // ciphertext unreachable by record-forget.
-    expect(String(created["answer"])).toStartWith(`${PII_CIPHERTEXT_PREFIX}record:survey:${s1}:`);
+    expect(String(created["answer"])).toStartWith(recordPrefix(s1));
     expect(String(created["answer"])).not.toContain(`user:${s1}`);
   });
 
   test("encrypts changes+previous on an update the same way", async () => {
     const s2 = generateId();
-    await appendPlain(s2, "survey", "survey.created", { id: s2, answer: "first" });
-    await appendPlain(
-      s2,
-      "survey",
-      "survey.updated",
-      { changes: { answer: "second" }, previous: { id: s2, answer: "first" } },
-      1,
-    );
+    await appendCreated(s2, "survey", { answer: "first" });
+    await appendUpdated(s2, "survey", {
+      changes: { answer: "second" },
+      previous: { id: s2, answer: "first" },
+    });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
     expect(result.failures).toEqual([]);
     expect(result.updatedEvents).toBe(2);
 
-    const events = await loadAggregate(testDb.db, s2, TENANT);
-    const updated = events[1]?.payload as {
-      changes: Record<string, unknown>;
-      previous: Record<string, unknown>;
-    };
-    expect(String(updated.changes["answer"])).toStartWith(
-      `${PII_CIPHERTEXT_PREFIX}record:survey:${s2}:`,
-    );
-    expect(String(updated.previous["answer"])).toStartWith(
-      `${PII_CIPHERTEXT_PREFIX}record:survey:${s2}:`,
-    );
+    const updated = await diffOf(s2, 1);
+    expect(String(updated.changes["answer"])).toStartWith(recordPrefix(s2));
+    expect(String(updated.previous["answer"])).toStartWith(recordPrefix(s2));
   });
 
   test("a pre-KMS-forgotten row gets [[erased]], not a fresh record key", async () => {
     const s3 = generateId();
-    await appendPlain(s3, "survey", "survey.created", { id: s3, answer: "secret" });
-    await appendPlain(
-      s3,
-      "survey",
-      "survey.forgotten",
-      { previous: { id: s3, answer: "secret" } },
-      1,
-    );
+    await appendCreated(s3, "survey", { answer: "secret" });
+    await appendForgotten(s3, "survey", { answer: "secret" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
     expect(result.erasedFields).toBe(2);
-    const events = await loadAggregate(testDb.db, s3, TENANT);
-    const created = events[0]?.payload as Record<string, unknown>;
-    expect(created["answer"]).toBe(PII_ERASED_SENTINEL);
-    const forgotten = events[1]?.payload as { previous: Record<string, unknown> };
-    expect(forgotten.previous["answer"]).toBe(PII_ERASED_SENTINEL);
+    expect((await payloadOf(s3))["answer"]).toBe(PII_ERASED_SENTINEL);
+    expect((await diffOf(s3, 1)).previous["answer"]).toBe(PII_ERASED_SENTINEL);
   });
 
   test("idempotent: a second run touches nothing", async () => {
-    const s4 = generateId();
-    await appendPlain(s4, "survey", "survey.created", { id: s4, answer: "once" });
+    await appendCreated(generateId(), "survey", { answer: "once" });
 
     armKms();
-    const first = await backfillEventPiiEncryption(testDb.db, registry);
-    expect(first.updatedEvents).toBe(1);
-    const second = await backfillEventPiiEncryption(testDb.db, registry);
+    expect((await backfill()).updatedEvents).toBe(1);
+    const second = await backfill();
     expect(second.updatedEvents).toBe(0);
     expect(second.failures).toEqual([]);
   });
 });
 
 describe("backfillEventPiiEncryption: raw jsonb column type", () => {
-  // The UPDATE used to wrap outcome.payload in JSON.stringify before handing
-  // it to the ::jsonb cast — Bun.SQL already serializes objects, so the
-  // double encoding produced a jsonb STRING scalar instead of an object.
-  // loadAggregate stayed green either way: the typed read path (bun-db's
-  // coerceRow) re-parses string-shaped jsonb columns on the way out, which
-  // cancels the write-side bug out. Only raw SQL consumers (this query,
-  // GDPR exports, MSP replays) saw the corruption, so assert on the column
-  // type directly instead of going through loadAggregate.
+  // The UPDATE used to JSON.stringify outcome.payload before the ::jsonb cast; Bun.SQL already
+  // serializes objects, so the column held a jsonb STRING scalar. loadAggregate stayed green (the
+  // typed read path re-parses string-shaped jsonb), only raw SQL consumers (GDPR exports, MSP
+  // replays) saw it — so assert on the column type directly.
   test("UPDATE writes payload as a jsonb object, not a double-encoded string", async () => {
     const c1 = generateId();
-    await appendPlain(c1, "contact", "contact.created", { id: c1, email: "raw@x.com" });
+    await appendCreated(c1, "contact", { email: "raw@x.com" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
-    expect(result.updatedEvents).toBe(1);
+    expect((await backfill()).updatedEvents).toBe(1);
 
     const rows = (await asRawClient(testDb.db).unsafe(
       `SELECT jsonb_typeof(payload) AS t FROM "kumiko_events" WHERE aggregate_id = $1`,
@@ -988,155 +835,109 @@ describe("backfillEventPiiEncryption: raw jsonb column type", () => {
   });
 });
 
-// The security-critical invariant this PR exists for: a catalogued field
-// must resolve to the IDENTICAL subject key whether it was encrypted at
-// live-append time or re-encrypted by the backfill — both paths now go
-// through the same resolveEventSubject (subject-resolver.ts). If they ever
-// diverged, an Art. 17 erase of one subject key would leave the same field's
-// other-path ciphertext readable under a different key.
+// The security-critical invariant: a catalogued field must resolve to the IDENTICAL subject key
+// at live-append time and in the backfill (both go through resolveEventSubject). If they diverged,
+// an Art. 17 erase of one key would leave the other path's ciphertext readable.
 describe("backfillEventPiiEncryption: catalog subject kinds match live append", () => {
-  test("user subject: backfill and live append encrypt under the same subject key", async () => {
+  async function backfillBesideLiveAppend(
+    aggregateType: string,
+    type: string,
+    preKmsPayload: Fields,
+    livePayload: Fields,
+  ) {
     const preKmsId = generateId();
-    await appendPlain(preKmsId, "ping", PING_EVENT_TYPE, {
-      targetId: "u-42",
-      address: "pre-kms@x.com",
-    });
+    await appendPlain(preKmsId, aggregateType, type, preKmsPayload);
 
     armKms();
     const liveId = generateId();
-    await append(testDb.db, {
-      aggregateId: liveId,
-      aggregateType: "ping",
-      tenantId: TENANT,
-      expectedVersion: 0,
-      type: PING_EVENT_TYPE,
-      payload: { targetId: "u-42", address: "live@x.com" },
-      metadata: { userId: "system" },
-    });
+    await appendPlain(liveId, aggregateType, type, livePayload);
 
-    await backfillEventPiiEncryption(testDb.db, registry);
+    await backfill();
 
-    const backfilled = (await loadAggregate(testDb.db, preKmsId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    const live = (await loadAggregate(testDb.db, liveId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
+    const backfilled = await payloadOf(preKmsId);
+    return { preKmsId, liveId, backfilled, live: await payloadOf(liveId) };
+  }
+
+  test("user subject: backfill and live append encrypt under the same subject key", async () => {
+    const { backfilled, live } = await backfillBesideLiveAppend(
+      "ping",
+      PING_EVENT_TYPE,
+      { targetId: "u-42", address: "pre-kms@x.com" },
+      { targetId: "u-42", address: "live@x.com" },
+    );
     expect(String(backfilled["address"])).toContain("user:u-42");
     expect(String(live["address"])).toContain("user:u-42");
   });
 
   test("tenant subject: backfill and live append encrypt under the same subject key", async () => {
-    const preKmsId = generateId();
-    await appendPlain(preKmsId, "signal", TENANT_NOTE_EVENT_TYPE, { note: "pre-kms" });
-
-    armKms();
-    const liveId = generateId();
-    await append(testDb.db, {
-      aggregateId: liveId,
-      aggregateType: "signal",
-      tenantId: TENANT,
-      expectedVersion: 0,
-      type: TENANT_NOTE_EVENT_TYPE,
-      payload: { note: "live" },
-      metadata: { userId: "system" },
-    });
-
-    await backfillEventPiiEncryption(testDb.db, registry);
-
-    const backfilled = (await loadAggregate(testDb.db, preKmsId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    const live = (await loadAggregate(testDb.db, liveId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
+    const { backfilled, live } = await backfillBesideLiveAppend(
+      "signal",
+      TENANT_NOTE_EVENT_TYPE,
+      { note: "pre-kms" },
+      { note: "live" },
+    );
     expect(String(backfilled["note"])).toContain(`tenant:${TENANT}`);
     expect(String(live["note"])).toContain(`tenant:${TENANT}`);
   });
 
   test("self (record) subject: backfill and live append encrypt each under its own aggregate's key", async () => {
-    const preKmsId = generateId();
-    await appendPlain(preKmsId, "signal", SELF_NOTE_EVENT_TYPE, { note: "pre-kms" });
-
-    armKms();
-    const liveId = generateId();
-    await append(testDb.db, {
-      aggregateId: liveId,
-      aggregateType: "signal",
-      tenantId: TENANT,
-      expectedVersion: 0,
-      type: SELF_NOTE_EVENT_TYPE,
-      payload: { note: "live" },
-      metadata: { userId: "system" },
-    });
-
-    await backfillEventPiiEncryption(testDb.db, registry);
-
-    const backfilled = (await loadAggregate(testDb.db, preKmsId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
-    const live = (await loadAggregate(testDb.db, liveId, TENANT))[0]?.payload as Record<
-      string,
-      unknown
-    >;
+    const { preKmsId, liveId, backfilled, live } = await backfillBesideLiveAppend(
+      "signal",
+      SELF_NOTE_EVENT_TYPE,
+      { note: "pre-kms" },
+      { note: "live" },
+    );
     expect(String(backfilled["note"])).toContain(`record:signal:${preKmsId}`);
     expect(String(live["note"])).toContain(`record:signal:${liveId}`);
   });
 });
 
-describe("backfillEventPiiEncryption: whenAbsent self", () => {
-  const REKEY = { resolveOwnerFromProjection: true, rekeyTenantKeyedOwnerFields: true } as const;
+const encryptFor = (
+  subject: Parameters<typeof encryptPiiValueForSubject>[1],
+  value: string,
+  field: string,
+) => encryptPiiValueForSubject(kms, subject, value, kmsCtx, field);
 
-  async function slipBody(id: string): Promise<string> {
-    const events = await loadAggregate(testDb.db, id, TENANT);
-    return String((events[0]?.payload as Record<string, unknown> | undefined)?.["body"]);
-  }
+const decrypt = (value: string, field: string) =>
+  decryptPiiValueForSubject(kms, value, kmsCtx, field);
+
+describe("backfillEventPiiEncryption: whenAbsent self", () => {
+  const slipBody = async (id: string) => String((await payloadOf(id))?.["body"]);
+  const recordPrefix = (id: string) => `${PII_CIPHERTEXT_PREFIX}record:slip:${id}:`;
 
   // Written while the field still declared whenAbsent: "tenant".
   async function appendTenantKeyedSlip(slipId: string, ownerId: string | null): Promise<void> {
     armKms();
-    const legacy = await encryptPiiValueForSubject(
-      kms,
-      { kind: "tenant", tenantId: TENANT },
-      "Alice",
-      { requestId: "test" },
-      "body",
-    );
-    await appendPlain(slipId, "slip", "slip.created", { id: slipId, ownerId, body: legacy });
+    const legacy = await encryptFor({ kind: "tenant", tenantId: TENANT }, "Alice", "body");
+    await appendCreated(slipId, "slip", { ownerId, body: legacy });
   }
 
   test("plaintext of an ownerless row is encrypted under the record key", async () => {
     const slipId = generateId();
-    await appendPlain(slipId, "slip", "slip.created", { id: slipId, ownerId: null, body: "Alice" });
+    await appendCreated(slipId, "slip", { ownerId: null, body: "Alice" });
 
     armKms();
-    const result = await backfillEventPiiEncryption(testDb.db, registry);
+    const result = await backfill();
 
     expect(result.failures).toEqual([]);
     const body = await slipBody(slipId);
-    expect(body).toStartWith(`${PII_CIPHERTEXT_PREFIX}record:slip:${slipId}:`);
-    expect(await decryptPiiValueForSubject(kms, body, { requestId: "test" }, "body")).toBe("Alice");
+    expect(body).toStartWith(recordPrefix(slipId));
+    expect(await decrypt(body, "body")).toBe("Alice");
   });
 
   test("tenant-keyed value of an ownerless row moves under the record key; a second run changes nothing", async () => {
     const slipId = generateId();
     await appendTenantKeyedSlip(slipId, null);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.rekeyedFields).toBe(1);
     const body = await slipBody(slipId);
-    expect(body).toStartWith(`${PII_CIPHERTEXT_PREFIX}record:slip:${slipId}:`);
-    expect(await decryptPiiValueForSubject(kms, body, { requestId: "test" }, "body")).toBe("Alice");
+    expect(body).toStartWith(recordPrefix(slipId));
+    expect(await decrypt(body, "body")).toBe("Alice");
 
-    const second = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-    expect(second.updatedEvents).toBe(0);
+    expect((await backfill(REKEY)).updatedEvents).toBe(0);
     expect(await slipBody(slipId)).toBe(body);
   });
 
@@ -1145,19 +946,16 @@ describe("backfillEventPiiEncryption: whenAbsent self", () => {
     const slipId = generateId();
     await appendTenantKeyedSlip(slipId, user);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-
-    expect(result.failures).toEqual([]);
+    expect((await backfill(REKEY)).failures).toEqual([]);
     expect(await slipBody(slipId)).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${user}:`);
   });
 
   test("record already forgotten: the value becomes the erased sentinel", async () => {
     const slipId = generateId();
     await appendTenantKeyedSlip(slipId, null);
-    await kms.createKey({ kind: "record", entity: "slip", id: slipId });
-    await kms.eraseKey({ kind: "record", entity: "slip", id: slipId });
+    await eraseSubject({ kind: "record", entity: "slip", id: slipId });
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
+    const result = await backfill(REKEY);
 
     expect(result.failures).toEqual([]);
     expect(result.erasedFields).toBe(1);
@@ -1169,10 +967,7 @@ describe("backfillEventPiiEncryption: whenAbsent self", () => {
     await appendTenantKeyedSlip(slipId, null);
     const before = await slipBody(slipId);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      ...REKEY,
-      dryRun: true,
-    });
+    const result = await backfill({ ...REKEY, dryRun: true });
 
     expect(result.rekeyedFields).toBe(1);
     expect(await slipBody(slipId)).toBe(before);
@@ -1180,137 +975,86 @@ describe("backfillEventPiiEncryption: whenAbsent self", () => {
 });
 
 describe("backfillEventPiiEncryption: self-owned personal field", () => {
-  const REKEY = { resolveOwnerFromProjection: true, rekeyTenantKeyedOwnerFields: true } as const;
-  const kmsCtx = { requestId: "test" };
-  const INVITER = "inviter-user-id";
-
   async function invitedByOf(
     id: string,
     index: number,
     section: "payload" | "previous",
   ): Promise<string> {
-    const events = await loadAggregate(testDb.db, id, TENANT);
-    const payload = events[index]?.payload as Record<string, unknown>;
-    const holder =
-      section === "previous" ? (payload["previous"] as Record<string, unknown>) : payload;
+    const payload = await payloadOf(id, index);
+    const holder = section === "previous" ? (payload["previous"] as Fields) : payload;
     return String(holder["invitedBy"]);
   }
 
-  async function insertProjection(id: string, invitedBy: string): Promise<void> {
-    await asRawClient(testDb.db).unsafe(
-      `INSERT INTO "${inviteTable.tableName}" (id, tenant_id, invited_by) VALUES ($1, $2, $3)`,
-      [id, TENANT, invitedBy],
-    );
+  // Appends the created event and the projection row carrying the same stored value.
+  async function seedInvite(invitedBy: string): Promise<string> {
+    const id = generateId();
+    await appendCreated(id, "invite", { invitedBy });
+    await insertInviteRow(id, invitedBy);
+    return id;
+  }
+
+  async function seedTenantKeyedInvite(tenantId: TenantId) {
+    const value = await encryptFor({ kind: "tenant", tenantId }, INVITER, "invitedBy");
+    return { id: await seedInvite(value), value };
   }
 
   test("tenant-keyed value moves under the user it names; a second run keeps the length", async () => {
     armKms();
-    const id = generateId();
-    const tenantKeyed = await encryptPiiValueForSubject(
-      kms,
-      { kind: "tenant", tenantId: TENANT },
-      INVITER,
-      kmsCtx,
-      "invitedBy",
-    );
-    await appendPlain(id, "invite", "invite.created", { id, invitedBy: tenantKeyed });
-    await insertProjection(id, tenantKeyed);
+    const { id } = await seedTenantKeyedInvite(TENANT);
 
-    const first = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-    expect(first.failures).toEqual([]);
+    expect((await backfill(REKEY)).failures).toEqual([]);
     const afterFirst = await invitedByOf(id, 0, "payload");
     expect(afterFirst).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${INVITER}:`);
 
-    const second = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-    expect(second.failures).toEqual([]);
+    expect((await backfill(REKEY)).failures).toEqual([]);
     const afterSecond = await invitedByOf(id, 0, "payload");
     expect(afterSecond.length).toBe(afterFirst.length);
-    expect(await decryptPiiValueForSubject(kms, afterSecond, kmsCtx, "invitedBy")).toBe(INVITER);
+    expect(await decrypt(afterSecond, "invitedBy")).toBe(INVITER);
   });
 
   test("value keyed under a ciphertext-as-user subject is repaired, also in previous", async () => {
     armKms();
-    const id = generateId();
-    const garbageUserId = await encryptPiiValueForSubject(
-      kms,
-      { kind: "tenant", tenantId: TENANT },
-      "some other value",
-      kmsCtx,
-      "label",
-    );
-    const garbageKeyed = await encryptPiiValueForSubject(
-      kms,
+    const tenantSubject = { kind: "tenant", tenantId: TENANT } as const;
+    const garbageUserId = await encryptFor(tenantSubject, "some other value", "label");
+    const garbageKeyed = await encryptFor(
       { kind: "user", userId: garbageUserId },
       INVITER,
-      kmsCtx,
       "invitedBy",
     );
-    await appendPlain(id, "invite", "invite.created", { id, invitedBy: garbageKeyed });
-    await appendPlain(
-      id,
-      "invite",
-      "invite.updated",
-      { changes: { label: "accepted" }, previous: { id, label: "new", invitedBy: garbageKeyed } },
-      1,
-    );
-    await insertProjection(id, garbageKeyed);
+    const id = await seedInvite(garbageKeyed);
+    await appendUpdated(id, "invite", {
+      changes: { label: "accepted" },
+      previous: { id, label: "new", invitedBy: garbageKeyed },
+    });
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-
-    expect(result.failures).toEqual([]);
+    expect((await backfill(REKEY)).failures).toEqual([]);
     for (const [index, section] of [
       [0, "payload"],
       [1, "previous"],
     ] as const) {
       const repaired = await invitedByOf(id, index, section);
       expect(repaired).toStartWith(`${PII_CIPHERTEXT_PREFIX}user:${INVITER}:`);
-      expect(await decryptPiiValueForSubject(kms, repaired, kmsCtx, "invitedBy")).toBe(INVITER);
+      expect(await decrypt(repaired, "invitedBy")).toBe(INVITER);
     }
   });
 
   test("value the live path keyed correctly stays byte-identical over two runs", async () => {
     armKms();
-    const id = generateId();
-    const liveKeyed = await encryptPiiValueForSubject(
-      kms,
-      { kind: "user", userId: INVITER },
-      INVITER,
-      kmsCtx,
-      "invitedBy",
-    );
-    await appendPlain(id, "invite", "invite.created", { id, invitedBy: liveKeyed });
-    await insertProjection(id, liveKeyed);
+    const liveKeyed = await encryptFor({ kind: "user", userId: INVITER }, INVITER, "invitedBy");
+    const id = await seedInvite(liveKeyed);
 
     for (const run of [1, 2]) {
-      const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-      expect(result.failures, `run ${run}`).toEqual([]);
+      expect((await backfill(REKEY)).failures, `run ${run}`).toEqual([]);
       expect(await invitedByOf(id, 0, "payload")).toBe(liveKeyed);
     }
   });
 
-  async function seedTenantKeyedInvite(tenantId: TenantId): Promise<{ id: string; value: string }> {
-    const id = generateId();
-    const value = await encryptPiiValueForSubject(
-      kms,
-      { kind: "tenant", tenantId },
-      INVITER,
-      kmsCtx,
-      "invitedBy",
-    );
-    await appendPlain(id, "invite", "invite.created", { id, invitedBy: value });
-    await insertProjection(id, value);
-    return { id, value };
-  }
-
   test("owner already forgotten: the value becomes the erased sentinel", async () => {
     armKms();
     const { id } = await seedTenantKeyedInvite(TENANT);
-    await kms.createKey({ kind: "user", userId: INVITER });
-    await kms.eraseKey({ kind: "user", userId: INVITER });
+    await eraseSubject({ kind: "user", userId: INVITER });
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-
-    expect(result.failures).toEqual([]);
+    expect((await backfill(REKEY)).failures).toEqual([]);
     expect(await invitedByOf(id, 0, "payload")).toBe(PII_ERASED_SENTINEL);
   });
 
@@ -1318,12 +1062,7 @@ describe("backfillEventPiiEncryption: self-owned personal field", () => {
     armKms();
     const { id, value } = await seedTenantKeyedInvite(TENANT);
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, {
-      ...REKEY,
-      dryRun: true,
-    });
-
-    expect(result.rekeyedFields).toBe(1);
+    expect((await backfill({ ...REKEY, dryRun: true })).rekeyedFields).toBe(1);
     expect(await invitedByOf(id, 0, "payload")).toBe(value);
   });
 
@@ -1333,9 +1072,7 @@ describe("backfillEventPiiEncryption: self-owned personal field", () => {
       "00000000-0000-4000-8000-0000000000aa" as TenantId,
     );
 
-    const result = await backfillEventPiiEncryption(testDb.db, registry, REKEY);
-
-    expect(result.rekeyedFields).toBe(0);
+    expect((await backfill(REKEY)).rekeyedFields).toBe(0);
     expect(await invitedByOf(id, 0, "payload")).toBe(value);
   });
 });

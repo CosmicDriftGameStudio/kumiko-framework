@@ -65,17 +65,13 @@ function dispatcherReturning(result: WriteResult): Dispatcher {
   });
 }
 
-function renderScreen(
-  screenDefinition: ActionFormScreenDefinition,
-  result: WriteResult,
+function renderPairSchema(
+  schema: FeatureSchema,
+  dispatcher: Dispatcher,
   navigate: (...args: unknown[]) => void = () => {},
 ) {
-  const schema: FeatureSchema = {
-    ...SCHEMA,
-    screens: [screenDefinition, ...SCHEMA.screens.slice(1)],
-  };
   return render(
-    <DispatcherProvider dispatcher={dispatcherReturning(result)}>
+    <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
         value={createStubNav({
           route: { screenId: "demo:screen:create-pair" },
@@ -93,107 +89,95 @@ function renderScreen(
   );
 }
 
-function nameInput(): HTMLInputElement {
-  const input = screen.getByTestId("field-name").querySelector("input");
-  if (!input) throw new Error("expected a name input");
-  return input;
+async function openScreen(
+  screenDefinition: ActionFormScreenDefinition,
+  result: WriteResult,
+  navigate?: (...args: unknown[]) => void,
+): Promise<void> {
+  const screens = [screenDefinition, ...SCHEMA.screens.slice(1)];
+  renderPairSchema({ ...SCHEMA, screens }, dispatcherReturning(result), navigate);
+  await waitFor(() => screen.getByTestId("render-edit-form"));
 }
 
-async function typeNameAndSubmit(): Promise<void> {
+async function submitForm(...args: Parameters<typeof openScreen>): Promise<void> {
+  await openScreen(...args);
   const user = userEvent.setup();
-  await user.type(nameInput(), "Ada");
+  await user.type(fieldInput("name"), "Ada");
   await user.click(screen.getByTestId("render-edit-submit"));
 }
 
+function fieldInput(field: "name" | "note"): HTMLInputElement {
+  const input = screen.getByTestId(`field-${field}`).querySelector("input");
+  if (!input) throw new Error(`expected a ${field} input`);
+  return input;
+}
+
+const succeeded = (data: Record<string, unknown> = {}): WriteResult => ({ isSuccess: true, data });
+const BOTH_IDS = succeeded({ customerId: "c-1", orderId: "o-1" });
+const linkText = (index: number) =>
+  screen.getByTestId(`action-form-success-link-${index}`).textContent;
+
+const COCKPIT_LINK = {
+  ...CREATE_PAIR,
+  successLinks: [{ screen: "cockpit", params: { cmd: "duplicateOfId" }, label: "demo.link.list" }],
+} as unknown as ActionFormScreenDefinition;
+
 describe("actionForm successLinks", () => {
   test("shows the default text and one link per target after a successful submit", async () => {
-    renderScreen(CREATE_PAIR, {
-      isSuccess: true,
-      data: { customerId: "c-1", orderId: "o-1" },
-    });
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-
-    await typeNameAndSubmit();
+    await submitForm(CREATE_PAIR, BOTH_IDS);
 
     await waitFor(() => screen.getByTestId("action-form-success"));
     const box = screen.getByTestId("action-form-success");
     expect(box.textContent).toContain("kumiko.actionForm.success");
-    expect(screen.getByTestId("action-form-success-link-0").textContent).toBe("Open customer");
-    expect(screen.getByTestId("action-form-success-link-1").textContent).toBe("Open order");
-    expect(screen.getByTestId("action-form-success-link-2").textContent).toBe("Back to list");
+    expect([0, 1, 2].map(linkText)).toEqual(["Open customer", "Open order", "Back to list"]);
   });
 
-  test("a link click navigates to the target screen with the id from the payload", async () => {
-    const navigate = mock(() => {});
-    renderScreen(
+  test.each<[string, ActionFormScreenDefinition, WriteResult, number, unknown, unknown]>([
+    [
+      "to a record screen carries the id from the payload",
       CREATE_PAIR,
-      { isSuccess: true, data: { customerId: "c-1", orderId: "o-1" } },
-      navigate,
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    await typeNameAndSubmit();
-    await waitFor(() => screen.getByTestId("action-form-success-link-1"));
-
-    await userEvent.setup().click(screen.getByTestId("action-form-success-link-1"));
-
-    expect(navigate).toHaveBeenCalledWith({ screenId: "order-edit", entityId: "o-1" }, undefined);
-  });
-
-  test("a link to a list screen without idFrom is shown and navigates without an id", async () => {
+      BOTH_IDS,
+      1,
+      { screenId: "order-edit", entityId: "o-1" },
+      undefined,
+    ],
+    [
+      "to a list screen without idFrom is shown and carries no id",
+      CREATE_PAIR,
+      succeeded(),
+      2,
+      { screenId: "pair-list" },
+      undefined,
+    ],
+    [
+      "to a custom screen carries search params from the payload",
+      COCKPIT_LINK,
+      succeeded({ duplicateOfId: "m-7" }),
+      0,
+      { screenId: "cockpit" },
+      { searchParams: { cmd: "m-7" } },
+    ],
+  ])("a link %s", async (_label, definition, result, index, target, options) => {
     const navigate = mock(() => {});
-    renderScreen(CREATE_PAIR, { isSuccess: true, data: {} }, navigate);
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    await typeNameAndSubmit();
-    await waitFor(() => screen.getByTestId("action-form-success-link-2"));
+    await submitForm(definition, result, navigate);
+    await waitFor(() => screen.getByTestId(`action-form-success-link-${index}`));
 
-    await userEvent.setup().click(screen.getByTestId("action-form-success-link-2"));
+    await userEvent.setup().click(screen.getByTestId(`action-form-success-link-${index}`));
 
-    expect(navigate).toHaveBeenCalledWith({ screenId: "pair-list" }, undefined);
+    expect(navigate).toHaveBeenCalledWith(target, options);
   });
 
   test("hides a link to a record screen when the payload carries no string id", async () => {
-    renderScreen(CREATE_PAIR, { isSuccess: true, data: { customerId: "c-1" } });
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-
-    await typeNameAndSubmit();
+    await submitForm(CREATE_PAIR, succeeded({ customerId: "c-1" }));
 
     await waitFor(() => screen.getByTestId("action-form-success-link-0"));
     expect(screen.queryByTestId("action-form-success-link-1")).toBeNull();
     screen.getByTestId("action-form-success-link-2");
   });
 
-  test("a link to a custom screen carries search params from the payload", async () => {
-    const withCockpitLink = {
-      ...CREATE_PAIR,
-      successLinks: [
-        { screen: "cockpit", params: { cmd: "duplicateOfId" }, label: "demo.link.list" },
-      ],
-    } as unknown as ActionFormScreenDefinition;
-    const navigate = mock(() => {});
-    renderScreen(withCockpitLink, { isSuccess: true, data: { duplicateOfId: "m-7" } }, navigate);
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    await typeNameAndSubmit();
-    await waitFor(() => screen.getByTestId("action-form-success-link-0"));
-
-    await userEvent.setup().click(screen.getByTestId("action-form-success-link-0"));
-
-    expect(navigate).toHaveBeenCalledWith(
-      { screenId: "cockpit" },
-      { searchParams: { cmd: "m-7" } },
-    );
-  });
-
   test("a link whose param field is missing from the payload is hidden", async () => {
-    const withCockpitLink = {
-      ...CREATE_PAIR,
-      successLinks: [
-        { screen: "cockpit", params: { cmd: "duplicateOfId" }, label: "demo.link.list" },
-      ],
-      successMessage: "demo.saved",
-    } as unknown as ActionFormScreenDefinition;
-    renderScreen(withCockpitLink, { isSuccess: true, data: {} });
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    await typeNameAndSubmit();
+    const withMessage = { ...COCKPIT_LINK, successMessage: "demo.saved" };
+    await submitForm(withMessage as ActionFormScreenDefinition, succeeded());
 
     await waitFor(() =>
       expect(screen.getByTestId("action-form-success").textContent).toContain("Pair created"),
@@ -202,13 +186,8 @@ describe("actionForm successLinks", () => {
   });
 
   test("uses successMessage as the box text when declared", async () => {
-    renderScreen({ ...CREATE_PAIR, successMessage: "demo.saved" } as ActionFormScreenDefinition, {
-      isSuccess: true,
-      data: { customerId: "c-1", orderId: "o-1" },
-    });
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-
-    await typeNameAndSubmit();
+    const withMessage = { ...CREATE_PAIR, successMessage: "demo.saved" };
+    await submitForm(withMessage as ActionFormScreenDefinition, BOTH_IDS);
 
     await waitFor(() =>
       expect(screen.getByTestId("action-form-success").textContent).toContain("Pair created"),
@@ -216,29 +195,20 @@ describe("actionForm successLinks", () => {
   });
 
   test("the box disappears with the next edit", async () => {
-    renderScreen(CREATE_PAIR, {
-      isSuccess: true,
-      data: { customerId: "c-1", orderId: "o-1" },
-    });
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-    await typeNameAndSubmit();
+    await submitForm(CREATE_PAIR, BOTH_IDS);
     await waitFor(() => screen.getByTestId("action-form-success"));
 
-    await userEvent.setup().type(nameInput(), "x");
+    await userEvent.setup().type(fieldInput("name"), "x");
 
     await waitFor(() => expect(screen.queryByTestId("action-form-success")).toBeNull());
   });
 
   test("a rejected submit shows the handler error, keeps the values and no box", async () => {
-    renderScreen({ ...CREATE_PAIR, resetOnSuccess: true } as ActionFormScreenDefinition, {
-      isSuccess: false,
-    });
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-
-    await typeNameAndSubmit();
+    const resetting = { ...CREATE_PAIR, resetOnSuccess: true };
+    await submitForm(resetting as ActionFormScreenDefinition, { isSuccess: false });
 
     await waitFor(() => screen.getByTestId("render-edit-form-error"));
-    expect(nameInput().value).toBe("Ada");
+    expect(fieldInput("name").value).toBe("Ada");
     expect(screen.queryByTestId("action-form-success")).toBeNull();
   });
 });
@@ -250,31 +220,22 @@ describe("actionForm resetOnSuccess", () => {
     resetOnSuccess: true,
   } as unknown as ActionFormScreenDefinition;
 
-  test("clears the typed values after a successful submit and keeps the success box", async () => {
-    renderScreen(RESETTING, { isSuccess: true, data: {} });
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-
-    await typeNameAndSubmit();
-
-    await waitFor(() => screen.getByTestId("action-form-success"));
-    expect(nameInput().value).toBe("");
-  });
-
-  test("keeps the typed values when resetOnSuccess is off", async () => {
-    renderScreen(
+  test.each<[string, ActionFormScreenDefinition, string]>([
+    ["clears the typed values after a successful submit and keeps the success box", RESETTING, ""],
+    [
+      "keeps the typed values when resetOnSuccess is off",
       {
         ...RESETTING,
         resetOnSuccess: undefined,
         successMessage: "demo.saved",
       } as ActionFormScreenDefinition,
-      { isSuccess: true, data: {} },
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
-
-    await typeNameAndSubmit();
+      "Ada",
+    ],
+  ])("%s", async (_label, definition, expected) => {
+    await submitForm(definition, succeeded());
 
     await waitFor(() => screen.getByTestId("action-form-success"));
-    expect(nameInput().value).toBe("Ada");
+    expect(fieldInput("name").value).toBe(expected);
   });
 });
 
@@ -297,57 +258,29 @@ describe("actionForm resetOnSuccess with load", () => {
       resetOnSuccess: true,
       load: { query: "demo:query:record:detail", singleton: true },
     } as unknown as ActionFormScreenDefinition;
-    render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <NavProvider
-          value={createStubNav({
-            route: { screenId: "demo:screen:create-pair" },
-            hrefFor: () => "#",
-          })}
-        >
-          <KumikoScreen
-            schema={{ ...SCHEMA, screens: [loadingReset] }}
-            qn="demo:screen:create-pair"
-            translate={(key) => LABELS[key] ?? key}
-          />
-        </NavProvider>
-      </DispatcherProvider>,
-    );
-    const noteInput = (): HTMLInputElement => {
-      const input = screen.getByTestId("field-note").querySelector("input");
-      if (!input) throw new Error("expected a note input");
-      return input;
-    };
-    await waitFor(() => expect(noteInput().value).toBe("old"));
+    renderPairSchema({ ...SCHEMA, screens: [loadingReset] }, dispatcher);
+    await waitFor(() => expect(fieldInput("note").value).toBe("old"));
 
     const user = userEvent.setup();
-    await user.type(noteInput(), "x");
+    await user.type(fieldInput("note"), "x");
     await user.click(screen.getByTestId("render-edit-submit"));
 
-    await waitFor(() => expect(noteInput().value).toBe("saved"));
+    await waitFor(() => expect(fieldInput("note").value).toBe("saved"));
     screen.getByTestId("action-form-success");
   });
 });
 
 describe("field placeholder", () => {
   test("is translated and set on a single-line text input", async () => {
-    renderScreen(
-      {
-        ...CREATE_PAIR,
-        fields: {
-          name: { type: "text", required: true },
-          note: { type: "text" },
-        },
-        layout: {
-          sections: [{ fields: [{ field: "name", placeholder: "demo.name.hint" }, "note"] }],
-        },
-      } as unknown as ActionFormScreenDefinition,
-      { isSuccess: true, data: {} },
-    );
-    await waitFor(() => screen.getByTestId("render-edit-form"));
+    const hinted = {
+      ...CREATE_PAIR,
+      layout: {
+        sections: [{ fields: [{ field: "name", placeholder: "demo.name.hint" }, "note"] }],
+      },
+    };
+    await openScreen(hinted as unknown as ActionFormScreenDefinition, succeeded());
 
-    expect(nameInput().getAttribute("placeholder")).toBe("Full name");
-    const noteInput = screen.getByTestId("field-note").querySelector("input");
-    expect(noteInput?.hasAttribute("placeholder")).toBe(false);
+    expect(fieldInput("name").getAttribute("placeholder")).toBe("Full name");
+    expect(fieldInput("note").hasAttribute("placeholder")).toBe(false);
   });
 });

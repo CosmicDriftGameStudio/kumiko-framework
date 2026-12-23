@@ -29,93 +29,67 @@ afterAll(async () => {
   await shutdownBrowser();
 });
 
+type App = ReturnType<typeof createApp>["app"];
+
+const headers = {
+  "Content-Type": "application/json",
+  Authorization: `Bearer ${CONFIG.authToken}`,
+};
+
+const post = (app: App, path: string, body: unknown) =>
+  app.request(path, { method: "POST", headers, body: JSON.stringify(body) });
+
+const PAGE_BLOCKS = Array.from(
+  { length: 12 },
+  (_, i) => `<div style="page-break-after: always;"><h2>Block ${i}</h2></div>`,
+).join("");
+
+async function renderBytes(body: Record<string, unknown>): Promise<Uint8Array> {
+  const res = await post(createApp(CONFIG).app, "/render", body);
+  expect(res.status).toBe(200);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 describe("POST /render — echtes Puppeteer-Rendering", () => {
   test("kind=document-pdf returns a valid PDF with magic bytes %PDF-", async () => {
-    const { app } = createApp(CONFIG);
-    const res = await app.request("/render", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.authToken}`,
-      },
-      body: JSON.stringify({
-        kind: "document-pdf",
-        html: "<html><body><h1>Integration Test</h1><p>PDF body</p></body></html>",
-      }),
+    const res = await post(createApp(CONFIG).app, "/render", {
+      kind: "document-pdf",
+      html: "<html><body><h1>Integration Test</h1><p>PDF body</p></body></html>",
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/pdf");
     const buffer = await res.arrayBuffer();
     expect(buffer.byteLength).toBeGreaterThan(1000);
-    // PDF-magic-bytes: ASCII "%PDF-" am Anfang (0x25 0x50 0x44 0x46 0x2D)
-    const bytes = new Uint8Array(buffer);
-    expect(bytes[0]).toBe(0x25); // %
-    expect(bytes[1]).toBe(0x50); // P
-    expect(bytes[2]).toBe(0x44); // D
-    expect(bytes[3]).toBe(0x46); // F
-    expect(bytes[4]).toBe(0x2d); // -
+    // PDF-magic-bytes: ASCII "%PDF-"
+    expect([...new Uint8Array(buffer).subarray(0, 5)]).toEqual([0x25, 0x50, 0x44, 0x46, 0x2d]);
   });
 
   test("kind=image-snapshot returns a valid PNG with magic bytes", async () => {
-    const { app } = createApp(CONFIG);
-    const res = await app.request("/render", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.authToken}`,
-      },
-      body: JSON.stringify({
-        kind: "image-snapshot",
-        html: "<html><body style='margin:0'><div style='width:200px;height:100px;background:red'></div></body></html>",
-        options: { width: 200, height: 100, format: "png" },
-      }),
+    const res = await post(createApp(CONFIG).app, "/render", {
+      kind: "image-snapshot",
+      html: "<html><body style='margin:0'><div style='width:200px;height:100px;background:red'></div></body></html>",
+      options: { width: 200, height: 100, format: "png" },
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
-    const buffer = await res.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    // PNG-magic-bytes: 89 50 4E 47 0D 0A 1A 0A
-    expect(bytes[0]).toBe(0x89);
-    expect(bytes[1]).toBe(0x50); // P
-    expect(bytes[2]).toBe(0x4e); // N
-    expect(bytes[3]).toBe(0x47); // G
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect([...bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   });
 
   test("Metrics counter is incremented after a real render", async () => {
     const { app, metrics } = createApp(CONFIG);
     const initialPdfCount = metrics.rendersTotal.pdf;
-    await app.request("/render", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.authToken}`,
-      },
-      body: JSON.stringify({ kind: "document-pdf", html: "<p>x</p>" }),
-    });
+    await post(app, "/render", { kind: "document-pdf", html: "<p>x</p>" });
     expect(metrics.rendersTotal.pdf).toBe(initialPdfCount + 1);
     expect(metrics.renderDurationMs.length).toBeGreaterThan(0);
   });
 
   test("pageRanges 1 prints only the first page of a multi-page document", async () => {
-    const { app } = createApp(CONFIG);
-    const blocks = Array.from(
-      { length: 12 },
-      (_, i) => `<div style="page-break-after: always;"><h2>Block ${i}</h2></div>`,
-    ).join("");
-    const res = await app.request("/render", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.authToken}`,
-      },
-      body: JSON.stringify({
-        kind: "document-pdf",
-        html: `<html><body>${blocks}</body></html>`,
-        options: { pageRanges: "1" },
-      }),
+    const bytes = await renderBytes({
+      kind: "document-pdf",
+      html: `<html><body>${PAGE_BLOCKS}</body></html>`,
+      options: { pageRanges: "1" },
     });
-    expect(res.status).toBe(200);
-    const bytes = new Uint8Array(await res.arrayBuffer());
     expect(countPdfPages(bytes)).toBe(1);
   });
 });
@@ -139,21 +113,11 @@ describe("Egress guard in a real render", () => {
       },
     });
     try {
-      const { app } = createApp(CONFIG);
-      const res = await app.request("/render", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${CONFIG.authToken}`,
-        },
-        body: JSON.stringify({
-          kind: "document-pdf",
-          html: `<html><body><img src="http://127.0.0.1:${server.port}/tracking-pixel.png"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></body></html>`,
-        }),
+      const bytes = await renderBytes({
+        kind: "document-pdf",
+        html: `<html><body><img src="http://127.0.0.1:${server.port}/tracking-pixel.png"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></body></html>`,
       });
-      expect(res.status).toBe(200);
       expect(requestCount).toBe(0);
-      const bytes = new Uint8Array(await res.arrayBuffer());
       expect(bytes[0]).toBe(0x25); // "%PDF-" magic bytes
     } finally {
       server.stop(true);
@@ -163,26 +127,13 @@ describe("Egress guard in a real render", () => {
 
 describe("countPdfPages against a real Chromium PDF", () => {
   test("multi-page content → countPdfPages counts > 1 page", async () => {
-    const { app } = createApp(CONFIG);
-    // ~60 paragraphs with forced breaks reliably blow past an A4 page.
-    const blocks = Array.from(
-      { length: 12 },
-      (_, i) => `<div style="page-break-after: always;"><h2>Block ${i}</h2></div>`,
-    ).join("");
-    const res = await app.request("/render", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.authToken}`,
-      },
-      body: JSON.stringify({ kind: "document-pdf", html: `<html><body>${blocks}</body></html>` }),
+    const bytes = await renderBytes({
+      kind: "document-pdf",
+      html: `<html><body>${PAGE_BLOCKS}</body></html>`,
     });
-    expect(res.status).toBe(200);
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const pages = countPdfPages(bytes);
     // Bisher nur synthetische Byte-Fixtures — das hier ist der Beweis,
     // dass der Parser Chromiums echtes Objekt-Layout versteht.
-    expect(pages).toBeGreaterThanOrEqual(12);
+    expect(countPdfPages(bytes)).toBeGreaterThanOrEqual(12);
   });
 });
 
@@ -192,53 +143,33 @@ const PIXEL_PNG =
 
 describe("Document with letterhead", () => {
   test("invoice with letterhead: header, footer and a table spanning pages", async () => {
-    const { app } = createApp(CONFIG);
     const rows = Array.from(
       { length: 60 },
       (_, i) => `<tr><td>Position ${i + 1}</td><td>${(i + 1) * 10},00 EUR</td></tr>`,
     ).join("");
-    const res = await app.request("/render", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.authToken}`,
+    const bytes = await renderBytes({
+      kind: "document-pdf",
+      html: `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Rechnung R-1</title><style>table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body><h1>Rechnung R-1</h1><table><thead><tr><th>Position</th><th>Betrag</th></tr></thead><tbody>${rows}</tbody></table></body></html>`,
+      options: {
+        format: "A4",
+        printBackground: true,
+        displayHeaderFooter: true,
+        marginMm: { top: 30, bottom: 20, left: 15, right: 15 },
+        headerTemplate: `<div style="font-size:9px;width:100%"><img src="${PIXEL_PNG}" style="height:8mm"> Briefkopf Test GmbH</div>`,
+        footerTemplate:
+          '<div style="font-size:9px;width:100%;text-align:center">Seite <span class="pageNumber"></span> / <span class="totalPages"></span></div>',
       },
-      body: JSON.stringify({
-        kind: "document-pdf",
-        html: `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Rechnung R-1</title><style>table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body><h1>Rechnung R-1</h1><table><thead><tr><th>Position</th><th>Betrag</th></tr></thead><tbody>${rows}</tbody></table></body></html>`,
-        options: {
-          format: "A4",
-          printBackground: true,
-          displayHeaderFooter: true,
-          marginMm: { top: 30, bottom: 20, left: 15, right: 15 },
-          headerTemplate: `<div style="font-size:9px;width:100%"><img src="${PIXEL_PNG}" style="height:8mm"> Briefkopf Test GmbH</div>`,
-          footerTemplate:
-            '<div style="font-size:9px;width:100%;text-align:center">Seite <span class="pageNumber"></span> / <span class="totalPages"></span></div>',
-        },
-      }),
     });
-    expect(res.status).toBe(200);
-    const bytes = new Uint8Array(await res.arrayBuffer());
     expect(countPdfPages(bytes)).toBeGreaterThanOrEqual(2);
     const outPath = process.env["PDF_OUT_PATH"];
     if (outPath !== undefined && outPath !== "") await Bun.write(outPath, bytes);
   });
 
   test("an https image in the HTML is blocked and the render still finishes", async () => {
-    const { app } = createApp(CONFIG);
-    const res = await app.request("/render", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${CONFIG.authToken}`,
-      },
-      body: JSON.stringify({
-        kind: "document-pdf",
-        html: '<html><body><p>Text</p><img src="https://example.com/x.png"></body></html>',
-      }),
+    const bytes = await renderBytes({
+      kind: "document-pdf",
+      html: '<html><body><p>Text</p><img src="https://example.com/x.png"></body></html>',
     });
-    expect(res.status).toBe(200);
-    const bytes = new Uint8Array(await res.arrayBuffer());
     expect(bytes[0]).toBe(0x25);
   });
 });
@@ -246,15 +177,7 @@ describe("Document with letterhead", () => {
 describe("Idle browser close", () => {
   test("after the idle close the next render relaunches the browser", async () => {
     const { app } = createApp(CONFIG);
-    const renderOnce = () =>
-      app.request("/render", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${CONFIG.authToken}`,
-        },
-        body: JSON.stringify({ kind: "document-pdf", html: "<p>x</p>" }),
-      });
+    const renderOnce = () => post(app, "/render", { kind: "document-pdf", html: "<p>x</p>" });
 
     expect((await renderOnce()).status).toBe(200);
     expect(isBrowserRunning()).toBe(true);
@@ -269,31 +192,21 @@ describe("Idle browser close", () => {
 
 describe("POST /rasterize — echtes poppler", () => {
   const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  const headers = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${CONFIG.authToken}`,
-  };
-
   type RasterizeBody = {
     pages: { mimeType: string; data: string; widthPx: number; heightPx: number }[];
     images: unknown[];
   };
 
-  async function renderTwoPagePdf(app: ReturnType<typeof createApp>["app"]): Promise<string> {
-    const res = await app.request("/render", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        kind: "document-pdf",
-        html: '<html><body><p style="break-after: page">Seite eins</p><p>Seite zwei</p></body></html>',
-      }),
+  async function renderTwoPagePdf(app: App): Promise<string> {
+    const res = await post(app, "/render", {
+      kind: "document-pdf",
+      html: '<html><body><p style="break-after: page">Seite eins</p><p>Seite zwei</p></body></html>',
     });
     expect(res.status).toBe(200);
     return Buffer.from(await res.arrayBuffer()).toString("base64");
   }
 
-  const rasterize = (app: ReturnType<typeof createApp>["app"], body: unknown) =>
-    app.request("/rasterize", { method: "POST", headers, body: JSON.stringify(body) });
+  const rasterize = (app: App, body: unknown) => post(app, "/rasterize", body);
 
   test("a two-page PDF becomes two PNG pages of A4 proportions at 100 dpi", async () => {
     const { app } = createApp(CONFIG);

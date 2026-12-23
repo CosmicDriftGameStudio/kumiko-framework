@@ -51,7 +51,7 @@ bun test
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { seedReferenceData } from "@cosmicdrift/kumiko-framework/db";
-import type { SaveContext } from "@cosmicdrift/kumiko-framework/engine";
+import type { SaveContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
@@ -98,52 +98,60 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
+function createInvoice(
+  by: SessionUser,
+  title: string,
+  amount: number,
+  amountCurrency: string,
+  extra: Record<string, unknown> = {},
+) {
+  return stack.http.writeOk<SaveContext>(
+    "currencies-global:write:invoice:create",
+    { title, amount, amountCurrency, ...extra },
+    by,
+  );
+}
+
+async function expectCurrencyRejected(
+  by: SessionUser,
+  amountCurrency: string,
+  extra: Record<string, unknown> = {},
+) {
+  const error = await stack.http.writeErr(
+    "currencies-global:write:invoice:create",
+    { title: "Should fail", amount: 100, amountCurrency, ...extra },
+    by,
+  );
+  expectErrorIncludes(error, "currency_not_allowed");
+}
+
 // --- Tenant 1: EUR, USD, BHD, XYZ allowed ---
 
 describe("tenant 1: allowed currencies", () => {
   test("create invoice with EUR (standard) succeeds", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Invoice T1-EUR", amount: 150050, amountCurrency: "EUR" },
-      tenant1Admin,
-    );
+    const data = await createInvoice(tenant1Admin, "Invoice T1-EUR", 150050, "EUR");
     expect(data.isNew).toBe(true);
     expect(asMoney(data.data["amount"]).amount).toBe(150050);
     expect(asMoney(data.data["amount"]).currency).toBe("EUR");
   });
 
   test("create invoice with BHD (custom, in DEFAULT_CURRENCIES) succeeds", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Invoice T1-BHD", amount: 25075, amountCurrency: "BHD" },
-      tenant1Admin,
-    );
+    const data = await createInvoice(tenant1Admin, "Invoice T1-BHD", 25075, "BHD");
     expect(data.isNew).toBe(true);
     expect(asMoney(data.data["amount"]).currency).toBe("BHD");
   });
 
   test("create invoice with XYZ (NOT in DEFAULT_CURRENCIES) succeeds", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Invoice T1-XYZ", amount: 42, amountCurrency: "XYZ" },
-      tenant1Admin,
-    );
+    const data = await createInvoice(tenant1Admin, "Invoice T1-XYZ", 42, "XYZ");
     expect(data.isNew).toBe(true);
     expect(asMoney(data.data["amount"]).currency).toBe("XYZ");
   });
 
   test("create invoice with shipping cost in different currency", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      {
-        title: "Invoice with shipping",
-        amount: 1000,
-        amountCurrency: "EUR",
-        shippingCost: 4999,
-        shippingCostCurrency: "USD",
-      },
-      tenant1Admin,
-    );
+    const data = await createInvoice(tenant1Admin, "Invoice with shipping", 1000, "EUR", {
+      shippingCost: 4999,
+      shippingCostCurrency: "USD",
+    });
     expect(data.isNew).toBe(true);
     expect(asMoney(data.data["amount"]).currency).toBe("EUR");
     expect(asMoney(data.data["shippingCost"]).currency).toBe("USD");
@@ -153,44 +161,25 @@ describe("tenant 1: allowed currencies", () => {
 // --- Tenant 1: denied currencies ---
 
 describe("tenant 1: denied currencies", () => {
-  test("create invoice with GBP fails (not assigned to tenant 1)", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Should fail", amount: 100, amountCurrency: "GBP" },
-      tenant1Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
-  });
-
-  test("create invoice with TRY fails (not assigned to tenant 1)", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Should fail", amount: 100, amountCurrency: "TRY" },
-      tenant1Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
-  });
+  test.each(["GBP", "TRY"])(
+    "create invoice with %s fails (not assigned to tenant 1)",
+    async (c) => {
+      await expectCurrencyRejected(tenant1Admin, c);
+    },
+  );
 });
 
 // --- Tenant 2: USD, GBP, JPY, TRY, BRL allowed (KRW inactive) ---
 
 describe("tenant 2: allowed currencies", () => {
   test("create invoice with GBP succeeds", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Invoice T2-GBP", amount: 99999, amountCurrency: "GBP" },
-      tenant2Admin,
-    );
+    const data = await createInvoice(tenant2Admin, "Invoice T2-GBP", 99999, "GBP");
     expect(data.isNew).toBe(true);
     expect(asMoney(data.data["amount"]).currency).toBe("GBP");
   });
 
   test("create invoice with TRY (custom) succeeds", async () => {
-    const data = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Invoice T2-TRY", amount: 50000, amountCurrency: "TRY" },
-      tenant2Admin,
-    );
+    const data = await createInvoice(tenant2Admin, "Invoice T2-TRY", 50000, "TRY");
     expect(data.isNew).toBe(true);
     expect(asMoney(data.data["amount"]).currency).toBe("TRY");
   });
@@ -199,62 +188,20 @@ describe("tenant 2: allowed currencies", () => {
 // --- Tenant 2: denied currencies ---
 
 describe("tenant 2: denied currencies", () => {
-  test("create invoice with EUR fails (not assigned to tenant 2)", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Should fail", amount: 100, amountCurrency: "EUR" },
-      tenant2Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
-  });
-
-  test("create invoice with KRW fails (inactive in tenant 2)", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Should fail", amount: 100, amountCurrency: "KRW" },
-      tenant2Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
-  });
-
-  test("create invoice with BHD fails (not assigned to tenant 2)", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Should fail", amount: 100, amountCurrency: "BHD" },
-      tenant2Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
+  test.each<[string, string]>([
+    ["EUR", "not assigned to tenant 2"],
+    ["KRW", "inactive in tenant 2"],
+    ["BHD", "not assigned to tenant 2"],
+  ])("create invoice with %s fails (%s)", async (currency) => {
+    await expectCurrencyRejected(tenant2Admin, currency);
   });
 });
 
 // --- Cross-tenant isolation ---
 
 describe("tenant isolation", () => {
-  test("tenant 2 cannot use tenant 1's BHD", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Cross-tenant", amount: 100, amountCurrency: "BHD" },
-      tenant2Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
-  });
-
   test("tenant 2 cannot use tenant 1's XYZ (not in DEFAULT_CURRENCIES)", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Cross-tenant", amount: 100, amountCurrency: "XYZ" },
-      tenant2Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
-  });
-
-  test("tenant 1 cannot use tenant 2's TRY", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      { title: "Cross-tenant", amount: 100, amountCurrency: "TRY" },
-      tenant1Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
+    await expectCurrencyRejected(tenant2Admin, "XYZ");
   });
 });
 
@@ -262,18 +209,10 @@ describe("tenant isolation", () => {
 
 describe("shipping currency validation", () => {
   test("valid amount + invalid shipping currency fails", async () => {
-    const error = await stack.http.writeErr(
-      "currencies-global:write:invoice:create",
-      {
-        title: "Bad shipping",
-        amount: 100,
-        amountCurrency: "EUR",
-        shippingCost: 10,
-        shippingCostCurrency: "GBP", // not assigned to tenant 1
-      },
-      tenant1Admin,
-    );
-    expectErrorIncludes(error, "currency_not_allowed");
+    await expectCurrencyRejected(tenant1Admin, "EUR", {
+      shippingCost: 10,
+      shippingCostCurrency: "GBP", // not assigned to tenant 1
+    });
   });
 });
 
@@ -281,16 +220,8 @@ describe("shipping currency validation", () => {
 
 describe("invoice detail", () => {
   test("detail returns the correct invoice by id", async () => {
-    const _first = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Detail-First", amount: 100, amountCurrency: "EUR" },
-      tenant1Admin,
-    );
-    const second = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Detail-Second", amount: 200, amountCurrency: "USD" },
-      tenant1Admin,
-    );
+    await createInvoice(tenant1Admin, "Detail-First", 100, "EUR");
+    const second = await createInvoice(tenant1Admin, "Detail-Second", 200, "USD");
 
     const detail = await stack.http.queryOk<Record<string, unknown>>(
       "currencies-global:query:invoice:detail",
@@ -303,11 +234,7 @@ describe("invoice detail", () => {
   });
 
   test("detail returns null for other tenant's invoice", async () => {
-    const created = await stack.http.writeOk<SaveContext>(
-      "currencies-global:write:invoice:create",
-      { title: "Tenant1-Only", amount: 50, amountCurrency: "EUR" },
-      tenant1Admin,
-    );
+    const created = await createInvoice(tenant1Admin, "Tenant1-Only", 50, "EUR");
 
     const detail = await stack.http.queryOk<null>(
       "currencies-global:query:invoice:detail",

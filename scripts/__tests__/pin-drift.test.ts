@@ -26,19 +26,23 @@ if (!hasJq()) {
   throw new Error("pin-drift.jq guard test requires `jq` on PATH (CI images ship it; `brew install jq` locally)");
 }
 
+const FW = "@cosmicdrift/kumiko-framework";
+const DEV_SERVER = "@cosmicdrift/kumiko-dev-server";
+
 const EXPECTED = {
-  "@cosmicdrift/kumiko-dev-server": "0.67.0",
-  "@cosmicdrift/kumiko-framework": "0.67.0",
+  [DEV_SERVER]: "0.67.0",
+  [FW]: "0.67.0",
 } as const;
 
 const EXPECTED_RANGE_ERA = {
-  "@cosmicdrift/kumiko-framework": "0.354.0",
+  [FW]: "0.354.0",
 } as const;
 
-function runGuard(
-  manifest: Record<string, unknown>,
-  expected: Record<string, string> = EXPECTED,
-): string {
+type Manifest = Partial<
+  Record<"dependencies" | "peerDependencies" | "optionalDependencies", Record<string, string>>
+>;
+
+function runGuard(manifest: Manifest, expected: Record<string, string>): string {
   return execFileSync(
     "jq",
     ["-r", "--argjson", "expected", JSON.stringify(expected), "-f", PROGRAM],
@@ -46,126 +50,53 @@ function runGuard(
   ).trim();
 }
 
+function peer(range: string): Manifest {
+  return { peerDependencies: { [FW]: range } };
+}
+
 describe("pin-drift.jq guard", () => {
-  test("independent version line (cli pins dev-server@0.67) passes clean", () => {
-    expect(runGuard({ dependencies: { "@cosmicdrift/kumiko-dev-server": "0.67.0" } })).toBe("");
+  // An empty report means the manifest passes.
+  test.each<[string, Manifest, string]>([
+    ["independent version line (cli pins dev-server@0.67) passes clean",
+      { dependencies: { [DEV_SERVER]: "0.67.0" } }, ""],
+    ["stale internal pin is reported as drift",
+      { dependencies: { [FW]: "0.50.0" } }, `${FW}@0.50.0 (expected 0.67.0)`],
+    ["unsubstituted workspace:* is reported as drift",
+      { dependencies: { [FW]: "workspace:*" } }, `${FW}@workspace:* (expected 0.67.0)`],
+    ["external @cosmicdrift dep outside the workspace is skipped",
+      { dependencies: { "@cosmicdrift/some-external": "1.2.3" } }, ""],
+    ["lockstep deps all at the release version pass clean",
+      { dependencies: { [FW]: "0.67.0", [DEV_SERVER]: "0.67.0" } }, ""],
+    ["peerDependency drift is reported",
+      { peerDependencies: { [DEV_SERVER]: "0.66.0" } }, `${DEV_SERVER}@0.66.0 (expected 0.67.0)`],
+    ["peerDependency at the release version with a caret range (workspace:^ substitution) passes clean",
+      { peerDependencies: { [DEV_SERVER]: "^0.67.0" } }, ""],
+    ["stale peerDependency is still reported even with a caret range",
+      { peerDependencies: { [DEV_SERVER]: "^0.66.0" } }, `${DEV_SERVER}@^0.66.0 (expected 0.67.0)`],
+    ["optionalDependency drift is reported (same treatment as dependencies/peerDependencies)",
+      { optionalDependencies: { [FW]: "0.60.0" } }, `${FW}@0.60.0 (expected 0.67.0)`],
+  ])("%s", (_case, manifest, report) => {
+    expect(runGuard(manifest, EXPECTED)).toBe(report);
   });
 
-  test("stale internal pin is reported as drift", () => {
-    expect(runGuard({ dependencies: { "@cosmicdrift/kumiko-framework": "0.50.0" } })).toBe(
-      "@cosmicdrift/kumiko-framework@0.50.0 (expected 0.67.0)",
-    );
-  });
-
-  test("unsubstituted workspace:* is reported as drift", () => {
-    expect(runGuard({ dependencies: { "@cosmicdrift/kumiko-framework": "workspace:*" } })).toBe(
-      "@cosmicdrift/kumiko-framework@workspace:* (expected 0.67.0)",
-    );
-  });
-
-  test("external @cosmicdrift dep outside the workspace is skipped", () => {
-    expect(runGuard({ dependencies: { "@cosmicdrift/some-external": "1.2.3" } })).toBe("");
-  });
-
-  test("lockstep deps all at the release version pass clean", () => {
-    expect(
-      runGuard({
-        dependencies: {
-          "@cosmicdrift/kumiko-framework": "0.67.0",
-          "@cosmicdrift/kumiko-dev-server": "0.67.0",
-        },
-      }),
-    ).toBe("");
-  });
-
-  test("peerDependency drift is reported", () => {
-    expect(runGuard({ peerDependencies: { "@cosmicdrift/kumiko-dev-server": "0.66.0" } })).toBe(
-      "@cosmicdrift/kumiko-dev-server@0.66.0 (expected 0.67.0)",
-    );
-  });
-
-  test("peerDependency at the release version with a caret range (workspace:^ substitution) passes clean", () => {
-    expect(
-      runGuard({ peerDependencies: { "@cosmicdrift/kumiko-dev-server": "^0.67.0" } }),
-    ).toBe("");
-  });
-
-  test("stale peerDependency is still reported even with a caret range", () => {
-    expect(
-      runGuard({ peerDependencies: { "@cosmicdrift/kumiko-dev-server": "^0.66.0" } }),
-    ).toBe("@cosmicdrift/kumiko-dev-server@^0.66.0 (expected 0.67.0)");
-  });
-
-  test("optionalDependency drift is reported (same treatment as dependencies/peerDependencies)", () => {
-    expect(runGuard({ optionalDependencies: { "@cosmicdrift/kumiko-framework": "0.60.0" } })).toBe(
-      "@cosmicdrift/kumiko-framework@0.60.0 (expected 0.67.0)",
-    );
-  });
-
-  test("peer caret at the release version passes clean (0.354.0)", () => {
-    expect(
-      runGuard({ peerDependencies: { "@cosmicdrift/kumiko-framework": "^0.354.0" } }, EXPECTED_RANGE_ERA),
-    ).toBe("");
-  });
-
-  test("stale peer caret is reported as drift (0.354.0)", () => {
-    expect(
-      runGuard({ peerDependencies: { "@cosmicdrift/kumiko-framework": "^0.353.0" } }, EXPECTED_RANGE_ERA),
-    ).toBe("@cosmicdrift/kumiko-framework@^0.353.0 (expected 0.354.0)");
-  });
-
-  test("explicit peer range containing the release version is not drift", () => {
-    expect(
-      runGuard(
-        { peerDependencies: { "@cosmicdrift/kumiko-framework": ">=0.353.0 <1.0.0" } },
-        EXPECTED_RANGE_ERA,
-      ),
-    ).toBe("");
-    expect(
-      runGuard(
-        { peerDependencies: { "@cosmicdrift/kumiko-framework": ">=0.354.0 <0.355.0" } },
-        EXPECTED_RANGE_ERA,
-      ),
-    ).toBe("");
-  });
-
-  test("explicit peer range that excludes the release version is drift", () => {
-    expect(
-      runGuard(
-        { peerDependencies: { "@cosmicdrift/kumiko-framework": ">=0.100.0 <0.200.0" } },
-        EXPECTED_RANGE_ERA,
-      ),
-    ).toBe("@cosmicdrift/kumiko-framework@>=0.100.0 <0.200.0 (expected 0.354.0)");
-    expect(
-      runGuard(
-        { peerDependencies: { "@cosmicdrift/kumiko-framework": ">=0.355.0" } },
-        EXPECTED_RANGE_ERA,
-      ),
-    ).toBe("@cosmicdrift/kumiko-framework@>=0.355.0 (expected 0.354.0)");
-    expect(
-      runGuard(
-        { peerDependencies: { "@cosmicdrift/kumiko-framework": ">=0.353.0 <=0.353.9" } },
-        EXPECTED_RANGE_ERA,
-      ),
-    ).toBe("@cosmicdrift/kumiko-framework@>=0.353.0 <=0.353.9 (expected 0.354.0)");
-  });
-
-  test("peer range without a recognizable lower bound is drift", () => {
-    for (const range of ["*", "0.x"]) {
-      expect(
-        runGuard({ peerDependencies: { "@cosmicdrift/kumiko-framework": range } }, EXPECTED_RANGE_ERA),
-      ).toBe(`@cosmicdrift/kumiko-framework@${range} (expected 0.354.0)`);
-    }
-  });
-
-  test("|| union drifts only when no alternative contains the release version", () => {
-    const union = ">=0.1.0 <0.2.0 || >=0.354.0";
-    expect(
-      runGuard({ peerDependencies: { "@cosmicdrift/kumiko-framework": union } }, EXPECTED_RANGE_ERA),
-    ).toBe("");
-    const stale = ">=0.1.0 <0.2.0 || >=0.355.0";
-    expect(
-      runGuard({ peerDependencies: { "@cosmicdrift/kumiko-framework": stale } }, EXPECTED_RANGE_ERA),
-    ).toBe(`@cosmicdrift/kumiko-framework@${stale} (expected 0.354.0)`);
+  test.each<[string, string, string]>([
+    ["peer caret at the release version passes clean", "^0.354.0", ""],
+    ["stale peer caret is reported as drift", "^0.353.0", `${FW}@^0.353.0 (expected 0.354.0)`],
+    ["explicit peer range containing the release version is not drift", ">=0.353.0 <1.0.0", ""],
+    ["narrow peer range containing the release version is not drift", ">=0.354.0 <0.355.0", ""],
+    ["peer range below the release version is drift",
+      ">=0.100.0 <0.200.0", `${FW}@>=0.100.0 <0.200.0 (expected 0.354.0)`],
+    ["peer range above the release version is drift",
+      ">=0.355.0", `${FW}@>=0.355.0 (expected 0.354.0)`],
+    ["peer range ending right before the release version is drift",
+      ">=0.353.0 <=0.353.9", `${FW}@>=0.353.0 <=0.353.9 (expected 0.354.0)`],
+    ["peer range * has no recognizable lower bound and is drift", "*", `${FW}@* (expected 0.354.0)`],
+    ["peer range 0.x has no recognizable lower bound and is drift", "0.x", `${FW}@0.x (expected 0.354.0)`],
+    ["|| union with one alternative containing the release version is not drift",
+      ">=0.1.0 <0.2.0 || >=0.354.0", ""],
+    ["|| union with no alternative containing the release version is drift",
+      ">=0.1.0 <0.2.0 || >=0.355.0", `${FW}@>=0.1.0 <0.2.0 || >=0.355.0 (expected 0.354.0)`],
+  ])("%s", (_case, range, report) => {
+    expect(runGuard(peer(range), EXPECTED_RANGE_ERA)).toBe(report);
   });
 });

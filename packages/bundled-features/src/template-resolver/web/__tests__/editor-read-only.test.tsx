@@ -62,13 +62,6 @@ function editTitle(title: string): void {
   fireEvent.change(screen.getByLabelText(/title/i), { target: { value: title } });
 }
 
-function getEditor() {
-  const def = textBlocksClient();
-  const Editor = def.resolvers?.["template-resolver:edit"];
-  if (!Editor) throw new Error("Editor not registered");
-  return Editor;
-}
-
 const localeResolver = createStaticLocaleResolver({ locale: "en" });
 
 function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
@@ -82,67 +75,37 @@ function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
   );
 }
 
-function EnglishWrapper({ children }: { readonly children: ReactNode }): ReactNode {
-  return (
-    <LocaleProvider
-      resolver={createStaticLocaleResolver({ locale: "en" })}
-      fallbackBundles={[kumikoDefaultTranslations, defaultTranslations]}
-    >
-      <PrimitivesProvider value={defaultPrimitives}>{children}</PrimitivesProvider>
-    </LocaleProvider>
-  );
+function renderEditorAs(roles: readonly string[] | undefined): void {
+  const user = roles === undefined ? undefined : { id: "u1", roles };
+  // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
+  (useShellUser as any).mockReturnValue(user);
+  const Editor = textBlocksClient().resolvers?.["template-resolver:edit"];
+  if (!Editor) throw new Error("Editor not registered");
+  render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
 }
 
 describe("TextContentEditor — role-based write-access", () => {
-  test("TenantAdmin sieht Save-Button + editable inputs", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["TenantAdmin"] });
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
+  test.each<[string, string]>([
+    ["TenantAdmin sieht Save-Button + editable inputs", "TenantAdmin"],
+    ["SystemAdmin sieht Save-Button (alternative write-role)", "SystemAdmin"],
+  ])("%s", (_name, role) => {
+    renderEditorAs([role]);
 
     expect(saveButton().hasAttribute("disabled")).toBe(true);
-    editTitle("Impressum neu");
-    expect(saveButton().hasAttribute("disabled")).toBe(false);
-
-    expect(screen.queryByText(/Read-only/)).toBeNull();
-  });
-
-  test("SystemAdmin sieht Save-Button (alternative write-role)", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["SystemAdmin"] });
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
-
     editTitle("Impressum neu");
     expect(saveButton().hasAttribute("disabled")).toBe(false);
     expect(screen.queryByText(/Read-only/)).toBeNull();
   });
 
-  test("editor role sees the read-only banner and no save button", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["Editor"] });
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
-
-    screen.getByText(/Read-only/);
-    expect(saveButton().hasAttribute("disabled")).toBe(true);
-  });
-
-  test("Admin role (publicstatus convention, without TenantAdmin dual tag) sees Read-only banner", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["Admin"] });
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
-
-    screen.getByText(/Read-only/);
-    expect(saveButton().hasAttribute("disabled")).toBe(true);
-  });
-
-  test("Logged-out (useShellUser=undefined) sieht Read-only-Banner", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue(undefined);
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
+  test.each<[string, string[] | undefined]>([
+    ["editor role sees the read-only banner and no save button", ["Editor"]],
+    [
+      "Admin role (publicstatus convention, without TenantAdmin dual tag) sees Read-only banner",
+      ["Admin"],
+    ],
+    ["Logged-out (useShellUser=undefined) sieht Read-only-Banner", undefined],
+  ])("%s", (_name, roles) => {
+    renderEditorAs(roles);
 
     screen.getByText(/Read-only/);
     expect(saveButton().hasAttribute("disabled")).toBe(true);
@@ -156,10 +119,7 @@ describe("TextContentEditor — centrally maintained block", () => {
 
   test("says why it is locked instead of asking to edit, even for a role that may write", () => {
     queryResult = { ...LOADED_RESULT, data: { ...LOADED_RESULT.data, codeManaged: true } };
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["TenantAdmin"] });
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
+    renderEditorAs(["TenantAdmin"]);
 
     screen.getByText(/maintained centrally/);
     expect(screen.queryByText(/Edit the title and the content/)).toBeNull();
@@ -170,10 +130,7 @@ describe("TextContentEditor — centrally maintained block", () => {
 
 describe("TextContentEditor — en locale", () => {
   test("TenantAdmin sees English labels instead of hardcoded German", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["TenantAdmin"] });
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: EnglishWrapper });
+    renderEditorAs(["TenantAdmin"]);
 
     expect(saveButton().textContent).toBe("Save");
     screen.getByLabelText(/title/i);
@@ -182,15 +139,20 @@ describe("TextContentEditor — en locale", () => {
 });
 
 describe("TextContentEditor — handleSave", () => {
-  test("passes the loaded folder through unchanged to the write payload", async () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["TenantAdmin"] });
+  test.each<[string, "folder" | "contentFormat", string]>([
+    ["passes the loaded folder through unchanged to the write payload", "folder", "legal"],
+    // TARGET has no collectionId, so without the loaded entry's format the write schema would
+    // silently default to "markdown".
+    [
+      "sends the loaded contentFormat unchanged instead of defaulting it to markdown",
+      "contentFormat",
+      "plain",
+    ],
+  ])("%s", async (_name, field, expected) => {
     const write = mock(() => Promise.resolve({ isSuccess: true, data: { isNew: false } }));
     // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
     (useDispatcher as any).mockReturnValue({ write, query: mock() });
-
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
+    renderEditorAs(["TenantAdmin"]);
 
     await act(async () => {
       editTitle("Impressum neu");
@@ -199,32 +161,7 @@ describe("TextContentEditor — handleSave", () => {
     });
 
     expect(write).toHaveBeenCalledTimes(1);
-    const [, payload] = write.mock.calls[0] as unknown as [unknown, { folder: string | null }];
-    expect(payload.folder).toBe("legal");
-  });
-
-  // TARGET has no collectionId, so the collection's declared contentFormat is
-  // always undefined here — the write payload must fall back to the loaded
-  // entry's own contentFormat ("plain") instead of silently defaulting to
-  // "markdown" via the write schema's contentFormatSchema.default("markdown").
-  test("sends the loaded contentFormat unchanged instead of defaulting it to markdown", async () => {
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useShellUser as any).mockReturnValue({ id: "u1", roles: ["TenantAdmin"] });
-    const write = mock(() => Promise.resolve({ isSuccess: true, data: { isNew: false } }));
-    // biome-ignore lint/suspicious/noExplicitAny: Bun mock function
-    (useDispatcher as any).mockReturnValue({ write, query: mock() });
-
-    const Editor = getEditor();
-    render(<Editor target={TARGET} onClose={() => {}} />, { wrapper: Wrapper });
-
-    await act(async () => {
-      editTitle("Impressum neu");
-      fireEvent.click(saveButton());
-      await Promise.resolve();
-    });
-
-    expect(write).toHaveBeenCalledTimes(1);
-    const [, payload] = write.mock.calls[0] as unknown as [unknown, { contentFormat?: string }];
-    expect(payload.contentFormat).toBe("plain");
+    const [, payload] = write.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(payload[field]).toBe(expected);
   });
 });

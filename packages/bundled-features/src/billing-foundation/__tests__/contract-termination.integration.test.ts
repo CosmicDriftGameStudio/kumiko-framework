@@ -60,6 +60,7 @@ const OPERATOR_EMAIL = "billing@example.com";
 const DECLARANT_NAME = "Zebra Quirkmann";
 const DECLARANT_REASON = "reason-needle-4711";
 const WRITE_REQUEST_ID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+const RECEIVED = "Deine Erklärung ist eingegangen";
 
 const consumerProtection: ConsumerProtectionOptions = {
   termsTextBlock: TERMS_SLUG,
@@ -195,6 +196,50 @@ function nextClientIp(): string {
   return `10.8.${Math.floor(ipCounter / 250)}.${(ipCounter % 250) + 1}`;
 }
 
+type Caller = {
+  readonly target?: TestStack;
+  readonly headers?: Record<string, string>;
+  readonly ip?: string;
+};
+
+async function post(path: string, contentType: string, body: string, caller: Caller) {
+  const { target = stack, headers = {}, ip = nextClientIp() } = caller;
+  const init = { method: "POST", headers: { "content-type": contentType, ...headers }, body };
+  return target.app.request(path, init, ip);
+}
+const postJson = (path: string, body: object, caller: Caller = {}) =>
+  post(path, "application/json", JSON.stringify(body), caller);
+const postForm = (path: string, fields: Record<string, string>, caller: Caller = {}) =>
+  post(path, "application/x-www-form-urlencoded", new URLSearchParams(fields).toString(), caller);
+const getPage = async (target: TestStack, path: string, headers: Record<string, string>) =>
+  target.app.request(path, { headers }, nextClientIp());
+
+const formFields = (email: string, step = "confirm") => ({
+  declarationType: "termination",
+  terminationKind: "ordinary",
+  name: DECLARANT_NAME,
+  email,
+  step,
+});
+
+async function sixthAfterFiveAccepted(
+  send: (email: string, ip: string) => Promise<Response>,
+  prefix = "ip-limit",
+): Promise<Response> {
+  const ip = nextClientIp();
+  for (let i = 0; i < 5; i += 1) {
+    // A distinct address per request: the per-recipient limit (3/day) would
+    // otherwise trip before the per-IP one under test.
+    expect((await send(`${prefix}-${i}@example.com`, ip)).status).toBe(200);
+  }
+  return send(`${prefix}-5@example.com`, ip);
+}
+
+async function expectApiError(res: Response, status: number, code: string): Promise<void> {
+  expect(res.status).toBe(status);
+  expect(await res.json()).toMatchObject({ error: { code } });
+}
+
 async function createUser(email: string, target: TestStack = stack): Promise<string> {
   const created = await target.http.writeOk<{ id: string }>(
     UserHandlers.create,
@@ -250,6 +295,21 @@ async function seedSubscription(
   expect(res.status).toBe(200);
 }
 
+// One user, a member of each listed tenant, each tenant with its own subscription.
+async function subscriber(
+  email: string,
+  subscriptions: readonly (readonly [number, string])[],
+  { target = stack, roles = ["TenantAdmin"] }: { target?: TestStack; roles?: string[] } = {},
+): Promise<void> {
+  const userId = await createUser(email, target);
+  for (const [tenantNumber] of subscriptions) {
+    await addMember(userId, tenantNumber, roles, target);
+  }
+  for (const [tenantNumber, subscriptionId] of subscriptions) {
+    await seedSubscription(tenantNumber, subscriptionId, target);
+  }
+}
+
 type DeclarationInput = {
   readonly email: string;
   readonly declarationType?: "termination" | "withdrawal";
@@ -268,49 +328,31 @@ function declarationPayload(input: DeclarationInput) {
   };
 }
 
-async function postDeclaration(
-  input: DeclarationInput,
-  clientIp: string,
-  target: TestStack = stack,
-  headers: Record<string, string> = {},
-): Promise<Response> {
-  return target.app.request(
-    "/api/write",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify({
-        type: SubscriptionFoundationHandlers.requestContractTermination,
-        payload: declarationPayload(input),
-      }),
-    },
-    clientIp,
-  );
-}
+const declarationCommand = (input: DeclarationInput) => ({
+  type: SubscriptionFoundationHandlers.requestContractTermination,
+  payload: declarationPayload(input),
+});
 
-async function postRevocationWrite(target: TestStack, headers: Record<string, string>) {
-  return target.app.request(
+const postDeclaration = (input: DeclarationInput, caller: Caller = {}) =>
+  postJson("/api/write", declarationCommand(input), caller);
+
+const postRevocationWrite = (target: TestStack, headers: Record<string, string>) =>
+  postJson(
     "/api/write",
     {
-      method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify({
-        type: SubscriptionFoundationHandlers.revokeContractTermination,
-        payload: { requestId: generateId(), token: "unknown", tenantId: generateId() },
-      }),
+      type: SubscriptionFoundationHandlers.revokeContractTermination,
+      payload: { requestId: generateId(), token: "unknown", tenantId: generateId() },
     },
-    nextClientIp(),
+    { target, headers },
   );
-}
 
 type DeclarationReceipt = { readonly requestId: string; readonly receivedAtIso: string };
 
 async function declare(
   input: DeclarationInput,
   target: TestStack = stack,
-  headers: Record<string, string> = {},
 ): Promise<DeclarationReceipt> {
-  const res = await postDeclaration(input, nextClientIp(), target, headers);
+  const res = await postDeclaration(input, { target });
   expect(res.status).toBe(200);
   const body = (await res.json()) as { isSuccess: boolean; data: DeclarationReceipt };
   expect(body.isSuccess).toBe(true);
@@ -330,8 +372,41 @@ async function eventsOf(
   return events.filter((e) => e.type === type);
 }
 
-function mailsTo(address: string) {
-  return emailTransport.sent.filter((mail) => mail.to === address);
+const contractEvents = (
+  tenantNumber: number,
+  target: TestStack = stack,
+  type: string = CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
+) => {
+  const tenantId = testTenantId(tenantNumber);
+  return eventsOf(subscriptionAggregateId(tenantId), tenantId, type, target);
+};
+
+const unmatchedEvents = (requestId: string, target: TestStack = stack) =>
+  eventsOf(
+    terminationUnmatchedAggregateId(requestId),
+    SYSTEM_TENANT_ID,
+    CONTRACT_TERMINATION_UNMATCHED_EVENT_QN,
+    target,
+  );
+
+const mailsTo = (address: string) => emailTransport.sent.filter((mail) => mail.to === address);
+
+function expectCancelled(providerSubscriptionId: string, when = "period-end"): void {
+  expect(cancelCalls).toEqual([{ providerSubscriptionId, when }]);
+}
+
+function holdProviderCancel() {
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const hold = { wasEntered: false, entered: entered.promise, release: () => release.resolve() };
+  providerCancelHold = {
+    released: release.promise,
+    entered: () => {
+      hold.wasEntered = true;
+      entered.resolve();
+    },
+  };
+  return hold;
 }
 
 describe("public pages", () => {
@@ -339,7 +414,7 @@ describe("public pages", () => {
     ["/legal/kuendigen", "Vertrag kündigen oder widerrufen", "Jetzt kündigen"],
     ["/legal/cancel", "Terminate or withdraw from your contract", "Cancel now"],
   ])("GET %s without a token serves the form with framing denied", async (path, title) => {
-    const res = await stack.app.request(path, {}, nextClientIp());
+    const res = await getPage(stack, path, {});
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
@@ -357,18 +432,6 @@ describe("public pages", () => {
     expect(html).toContain('name="declarationType"');
   });
 
-  async function postForm(path: string, fields: Record<string, string>, clientIp: string) {
-    return stack.app.request(
-      path,
-      {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(fields).toString(),
-      },
-      clientIp,
-    );
-  }
-
   const hostileFields = {
     declarationType: "termination",
     terminationKind: "extraordinary",
@@ -379,11 +442,7 @@ describe("public pages", () => {
   };
 
   test("review step echoes the values escaped and offers the confirm button", async () => {
-    const res = await postForm(
-      "/legal/cancel",
-      { ...hostileFields, step: "review" },
-      nextClientIp(),
-    );
+    const res = await postForm("/legal/cancel", { ...hostileFields, step: "review" });
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
@@ -393,11 +452,8 @@ describe("public pages", () => {
   });
 
   test("invalid input returns the form again with messages and no declaration", async () => {
-    const res = await postForm(
-      "/legal/kuendigen",
-      { ...hostileFields, reason: "", email: "not-an-email", step: "review" },
-      nextClientIp(),
-    );
+    const fields = { ...hostileFields, reason: "", email: "not-an-email", step: "review" };
+    const res = await postForm("/legal/kuendigen", fields);
     expect(res.status).toBe(400);
     const html = await res.text();
     expect(html).toContain("Bitte gib eine gültige E-Mail-Adresse an.");
@@ -406,18 +462,15 @@ describe("public pages", () => {
   });
 
   test("confirm step submits the declaration and shows time of receipt and request id", async () => {
-    const ip = nextClientIp();
-    const res = await postForm("/legal/kuendigen", { ...hostileFields, step: "confirm" }, ip);
+    const res = await postForm("/legal/kuendigen", { ...hostileFields, step: "confirm" });
     expect(res.status).toBe(200);
     const html = await res.text();
-    const requestId = WRITE_REQUEST_ID_PATTERN.exec(html)?.[0];
-    expect(requestId).toBeDefined();
-    expect(html).toContain("Deine Erklärung ist eingegangen");
+    expect(WRITE_REQUEST_ID_PATTERN.exec(html)?.[0]).toBeDefined();
+    expect(html).toContain(RECEIVED);
     expect(html).toMatch(/Eingegangen am: <strong>[^<]+\d{2}:\d{2}:\d{2}/);
     await stack.drainJobs();
     expect(mailsTo("page@example.com")).toHaveLength(1);
-    const mailHtml = mailsTo("page@example.com")[0]?.html ?? "";
-    expect(mailHtml).not.toContain("alert(1)");
+    expect(mailsTo("page@example.com")[0]?.html ?? "").not.toContain("alert(1)");
   });
 
   test.each([
@@ -432,39 +485,20 @@ describe("public pages", () => {
         expect(res.status).toBe(301);
         expect(res.headers.get("location")).toBe(to);
       }
-      const post = await stack.app.request(
-        "/legal/kuendigen/",
-        {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: "",
-        },
-        nextClientIp(),
-      );
-      expect(post.status).not.toBe(200);
-      expect(post.status).not.toBe(301);
-      const configured = await postForm(
-        to.split("?")[0] ?? to,
-        { ...hostileFields, step: "review" },
-        nextClientIp(),
-      );
+      const slashPost = await postForm("/legal/kuendigen/", {});
+      expect(slashPost.status).not.toBe(200);
+      expect(slashPost.status).not.toBe(301);
+      const configured = await postForm(to.split("?")[0] ?? to, {
+        ...hostileFields,
+        step: "review",
+      });
       expect(configured.status).toBe(200);
     },
   );
 
   test("the sixth confirm from one IP gets a friendly 429 page", async () => {
-    const ip = nextClientIp();
-    for (let i = 0; i < 5; i += 1) {
-      // A distinct address per request: the per-recipient limit (3/day) would
-      // otherwise trip before the per-IP one under test.
-      const email = `ip-limit-${i}@example.com`;
-      const ok = await postForm("/legal/cancel", { ...hostileFields, email, step: "confirm" }, ip);
-      expect(ok.status).toBe(200);
-    }
-    const limited = await postForm(
-      "/legal/cancel",
-      { ...hostileFields, email: "ip-limit-5@example.com", step: "confirm" },
-      ip,
+    const limited = await sixthAfterFiveAccepted((email, ip) =>
+      postForm("/legal/cancel", { ...hostileFields, email, step: "confirm" }, { ip }),
     );
     expect(limited.status).toBe(429);
     expect(await limited.text()).toContain("Too many requests");
@@ -476,18 +510,12 @@ describe("public pages", () => {
 describe("public declaration through /api/write", () => {
   test("a matched TenantAdmin email cancels at period end and gets the receipt", async () => {
     const email = "matched@example.com";
-    const userId = await createUser(email);
-    await addMember(userId, 8101, ["TenantAdmin"]);
-    await seedSubscription(8101, "sub_matched");
+    await subscriber(email, [[8101, "sub_matched"]]);
 
     const receipt = await declare({ email });
 
-    expect(cancelCalls).toEqual([{ providerSubscriptionId: "sub_matched", when: "period-end" }]);
-    const events = await eventsOf(
-      subscriptionAggregateId(testTenantId(8101)),
-      testTenantId(8101),
-      CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-    );
+    expectCancelled("sub_matched");
+    const events = await contractEvents(8101);
     expect(events).toHaveLength(1);
     expect(events[0]?.payload).toEqual({
       requestId: receipt.requestId,
@@ -500,9 +528,9 @@ describe("public declaration through /api/write", () => {
     });
     const mails = mailsTo(email);
     expect(mails).toHaveLength(1);
-    expect(mails[0]?.html).not.toContain(DECLARANT_NAME);
-    expect(mails[0]?.html).toContain(receipt.requestId);
     const receiptHtml = mails[0]?.html ?? "";
+    expect(receiptHtml).not.toContain(DECLARANT_NAME);
+    expect(receiptHtml).toContain(receipt.requestId);
     expect(receiptHtml.indexOf("Hallo,")).toBeGreaterThan(-1);
     expect(receiptHtml.indexOf("Hallo,")).toBeLessThan(receiptHtml.indexOf("wir bestätigen"));
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(0);
@@ -510,43 +538,34 @@ describe("public declaration through /api/write", () => {
 
   test("unknown and ambiguous emails answer and mail the receipt exactly like a match", async () => {
     const matchedEmail = "matched-twin@example.com";
-    const matchedUser = await createUser(matchedEmail);
-    await addMember(matchedUser, 8102, ["TenantAdmin"]);
-    await seedSubscription(8102, "sub_twin");
+    await subscriber(matchedEmail, [[8102, "sub_twin"]]);
     const ambiguousEmail = "ambiguous@example.com";
-    const ambiguousUser = await createUser(ambiguousEmail);
-    await addMember(ambiguousUser, 8103, ["TenantAdmin"]);
-    await addMember(ambiguousUser, 8104, ["TenantAdmin"]);
-    await seedSubscription(8103, "sub_amb_a");
-    await seedSubscription(8104, "sub_amb_b");
+    await subscriber(ambiguousEmail, [
+      [8103, "sub_amb_a"],
+      [8104, "sub_amb_b"],
+    ]);
     const unknownEmail = "nobody@example.com";
 
     const matched = await declare({ email: matchedEmail });
     const unknown = await declare({ email: unknownEmail });
     const ambiguous = await declare({ email: ambiguousEmail });
 
-    expect(Object.keys(unknown).sort()).toEqual(Object.keys(matched).sort());
-    expect(Object.keys(ambiguous).sort()).toEqual(Object.keys(matched).sort());
-
     const matchedMail = mailsTo(matchedEmail)[0];
-    const unknownMail = mailsTo(unknownEmail)[0];
-    const ambiguousMail = mailsTo(ambiguousEmail)[0];
-    expect(matchedMail && unknownMail && ambiguousMail).toBeTruthy();
     expect(matchedMail?.html).toMatch(REVOKE_LINK_PARAGRAPH);
-    expect(unknownMail?.html).not.toContain("zuruecknehmen");
-    expect(ambiguousMail?.html).not.toContain("zuruecknehmen");
     const expected = normalizedReceipt(matchedMail?.html ?? "", matched, matchedEmail);
-    expect(normalizedReceipt(unknownMail?.html ?? "", unknown, unknownEmail)).toBe(expected);
-    expect(normalizedReceipt(ambiguousMail?.html ?? "", ambiguous, ambiguousEmail)).toBe(expected);
-    expect(unknownMail?.subject).toBe(matchedMail?.subject);
-    expect(ambiguousMail?.subject).toBe(matchedMail?.subject);
+    for (const [receipt, email] of [
+      [unknown, unknownEmail],
+      [ambiguous, ambiguousEmail],
+    ] as const) {
+      expect(Object.keys(receipt).sort()).toEqual(Object.keys(matched).sort());
+      const mail = mailsTo(email)[0];
+      expect(matchedMail && mail).toBeTruthy();
+      expect(mail?.html).not.toContain("zuruecknehmen");
+      expect(normalizedReceipt(mail?.html ?? "", receipt, email)).toBe(expected);
+      expect(mail?.subject).toBe(matchedMail?.subject);
+    }
 
-    const unknownEvents = await eventsOf(
-      terminationUnmatchedAggregateId(unknown.requestId),
-      SYSTEM_TENANT_ID,
-      CONTRACT_TERMINATION_UNMATCHED_EVENT_QN,
-    );
-    expect(unknownEvents.map((e) => e.payload)).toEqual([
+    expect((await unmatchedEvents(unknown.requestId)).map((e) => e.payload)).toEqual([
       {
         requestId: unknown.requestId,
         declarationType: "termination",
@@ -556,73 +575,50 @@ describe("public declaration through /api/write", () => {
         matchResult: "none",
       },
     ]);
-    const ambiguousEvents = await eventsOf(
-      terminationUnmatchedAggregateId(ambiguous.requestId),
-      SYSTEM_TENANT_ID,
-      CONTRACT_TERMINATION_UNMATCHED_EVENT_QN,
-    );
+    const ambiguousEvents = await unmatchedEvents(ambiguous.requestId);
     expect(ambiguousEvents[0]?.payload).toMatchObject({ matchResult: "ambiguous" });
 
-    expect(cancelCalls).toEqual([{ providerSubscriptionId: "sub_twin", when: "period-end" }]);
+    expectCancelled("sub_twin");
     const operatorMails = mailsTo(OPERATOR_EMAIL);
     expect(operatorMails).toHaveLength(2);
-    expect(operatorMails.map((m) => m.html).join("\n")).toContain(unknown.requestId);
-    expect(operatorMails.map((m) => m.html).join("\n")).toContain(DECLARANT_NAME);
+    const operatorHtml = operatorMails.map((m) => m.html).join("\n");
+    expect(operatorHtml).toContain(unknown.requestId);
+    expect(operatorHtml).toContain(DECLARANT_NAME);
   });
 
   test("a matched declaration is answered without waiting for the provider cancel", async () => {
     const email = "slow-provider@example.com";
-    const userId = await createUser(email);
-    await addMember(userId, 8111, ["TenantAdmin"]);
-    await seedSubscription(8111, "sub_slow_provider");
-    const release = Promise.withResolvers<void>();
-    const entered = Promise.withResolvers<void>();
-    let providerEntered = false;
-    providerCancelHold = {
-      released: release.promise,
-      entered: () => {
-        providerEntered = true;
-        entered.resolve();
-      },
-    };
+    await subscriber(email, [[8111, "sub_slow_provider"]]);
+    const hold = holdProviderCancel();
 
     let matchedAnswered = false;
-    const matched = postDeclaration({ email }, nextClientIp()).then((res) => {
+    const matched = postDeclaration({ email }).then((res) => {
       matchedAnswered = true;
       return res;
     });
-    const unmatched = await postDeclaration({ email: "nobody-slow@example.com" }, nextClientIp());
+    const unmatched = await postDeclaration({ email: "nobody-slow@example.com" });
     expect(unmatched.status).toBe(200);
     // Either the matched answer arrives, or the provider call is reached while the
     // answer is still pending; the latter makes the answer time depend on the match.
-    await Promise.race([matched, entered.promise]);
+    await Promise.race([matched, hold.entered]);
     const answeredBeforeProviderReturned = matchedAnswered;
-    release.resolve();
+    hold.release();
     expect((await matched).status).toBe(200);
     await stack.drainJobs();
 
     expect(answeredBeforeProviderReturned).toBe(true);
-    expect(providerEntered).toBe(true);
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_slow_provider", when: "period-end" },
-    ]);
+    expect(hold.wasEntered).toBe(true);
+    expectCancelled("sub_slow_provider");
   });
 
   test("a public withdrawal records and notifies the operator but never calls the provider", async () => {
     const email = "withdrawer@example.com";
-    const userId = await createUser(email);
-    await addMember(userId, 8105, ["TenantAdmin"]);
-    await seedSubscription(8105, "sub_withdraw");
+    await subscriber(email, [[8105, "sub_withdraw"]]);
 
     const receipt = await declare({ email, declarationType: "withdrawal" });
 
     expect(cancelCalls).toEqual([]);
-    const events = await eventsOf(
-      subscriptionAggregateId(testTenantId(8105)),
-      testTenantId(8105),
-      CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-    );
-    expect(events[0]?.payload).toMatchObject({
+    expect((await contractEvents(8105))[0]?.payload).toMatchObject({
       requestId: receipt.requestId,
       declarationType: "withdrawal",
       providerCancel: "none",
@@ -637,28 +633,20 @@ describe("public declaration through /api/write", () => {
 
   test("a provider error still records the declaration with providerCancel none and notifies the operator", async () => {
     const email = "provider-error@example.com";
-    const userId = await createUser(email);
-    await addMember(userId, 8106, ["TenantAdmin"]);
-    await seedSubscription(8106, "sub_error");
+    await subscriber(email, [[8106, "sub_error"]]);
     providerCancelFails = true;
 
     await declare({ email });
 
-    const events = await eventsOf(
-      subscriptionAggregateId(testTenantId(8106)),
-      testTenantId(8106),
-      CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-    );
-    expect(events[0]?.payload).toMatchObject({ providerCancel: "none", effectiveAtIso: null });
+    const payload = (await contractEvents(8106))[0]?.payload;
+    expect(payload).toMatchObject({ providerCancel: "none", effectiveAtIso: null });
     expect(mailsTo(email)).toHaveLength(1);
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(1);
   });
 
   test("a non-admin member email is treated as unmatched", async () => {
     const email = "plain-member@example.com";
-    const userId = await createUser(email);
-    await addMember(userId, 8107, ["User"]);
-    await seedSubscription(8107, "sub_member");
+    await subscriber(email, [[8107, "sub_member"]], { roles: ["User"] });
 
     await declare({ email });
 
@@ -668,15 +656,10 @@ describe("public declaration through /api/write", () => {
 
   test("no event payload carries the name, email or reason", async () => {
     const email = "pii-check@example.com";
-    const userId = await createUser(email);
-    await addMember(userId, 8108, ["TenantAdmin"]);
-    await seedSubscription(8108, "sub_pii");
-    await declare({ email, terminationKind: "extraordinary", reason: DECLARANT_REASON });
-    await declare({
-      email: "pii-unknown@example.com",
-      terminationKind: "extraordinary",
-      reason: DECLARANT_REASON,
-    });
+    await subscriber(email, [[8108, "sub_pii"]]);
+    const extraordinary = { terminationKind: "extraordinary", reason: DECLARANT_REASON } as const;
+    await declare({ email, ...extraordinary });
+    await declare({ email: "pii-unknown@example.com", ...extraordinary });
 
     const rows = (await asRawClient(stack.db).unsafe(
       `SELECT type, row_to_json(e)::text AS raw FROM kumiko_events e`,
@@ -699,25 +682,15 @@ describe("public declaration through /api/write", () => {
   });
 
   test("the sixth request from one IP within the window is rejected", async () => {
-    const ip = nextClientIp();
-    for (let i = 0; i < 5; i += 1) {
-      expect((await postDeclaration({ email: `ip-limit-${i}@example.com` }, ip)).status).toBe(200);
-    }
-    const sixth = await postDeclaration({ email: "ip-limit-5@example.com" }, ip);
-    expect(sixth.status).toBe(429);
-    expect(((await sixth.json()) as { error: { code: string } }).error.code).toBe("rate_limited");
-    expect((await postDeclaration({ email: "limit@example.com" }, nextClientIp())).status).toBe(
-      200,
-    );
+    const sixth = await sixthAfterFiveAccepted((email, ip) => postDeclaration({ email }, { ip }));
+    await expectApiError(sixth, 429, "rate_limited");
+    expect((await postDeclaration({ email: "limit@example.com" })).status).toBe(200);
   });
 
   test("an authenticated caller cannot use the anonymous handler", async () => {
     const userId = await createUser("auth-caller@example.com");
-    const caller = createTestUser({
-      id: userId,
-      tenantId: testTenantId(8109),
-      roles: ["TenantAdmin"],
-    });
+    const tenantId = testTenantId(8109);
+    const caller = createTestUser({ id: userId, tenantId, roles: ["TenantAdmin"] });
     const error = await stack.http.writeErr(
       SubscriptionFoundationHandlers.requestContractTermination,
       declarationPayload({ email: "auth-caller@example.com" }),
@@ -728,107 +701,85 @@ describe("public declaration through /api/write", () => {
 });
 
 describe("terminate-contract (account path)", () => {
-  async function adminOf(tenantNumber: number, email: string, roles: string[]) {
+  async function memberOf(tenantNumber: number, email: string, sub: string, role = "TenantAdmin") {
     const userId = await createUser(email);
-    return createTestUser({ id: userId, tenantId: testTenantId(tenantNumber), roles });
+    const tenantId = testTenantId(tenantNumber);
+    const user = createTestUser({ id: userId, tenantId, roles: [role] });
+    await seedSubscription(tenantNumber, sub);
+    return user;
   }
 
-  test("a TenantAdmin termination cancels at period end and mails the caller", async () => {
-    const admin = await adminOf(8110, "admin-term@example.com", ["TenantAdmin"]);
-    await seedSubscription(8110, "sub_account_term");
+  const input = (declarationType: "termination" | "withdrawal") => ({
+    declarationType,
+    terminationKind: "ordinary",
+  });
 
-    const result = await stack.http.writeOk<{
-      requestId: string;
-      receivedAtIso: string;
-      effectiveAtIso: string | null;
-      providerCancel: string;
-    }>(
+  const terminate = (
+    declarationType: "termination" | "withdrawal",
+    user: ReturnType<typeof createTestUser>,
+  ) =>
+    stack.http.writeOk<{ providerCancel: string; effectiveAtIso: string | null }>(
       SubscriptionFoundationHandlers.terminateContract,
-      { declarationType: "termination", terminationKind: "ordinary" },
-      admin,
+      input(declarationType),
+      user,
     );
+
+  test("a TenantAdmin termination cancels at period end and mails the caller", async () => {
+    const admin = await memberOf(8110, "admin-term@example.com", "sub_account_term");
+
+    const result = await terminate("termination", admin);
     await stack.drainJobs();
 
     expect(result.providerCancel).toBe("period-end");
     expect(result.effectiveAtIso).toContain("2026-11-02");
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_account_term", when: "period-end" },
-    ]);
+    expectCancelled("sub_account_term");
     expect(mailsTo("admin-term@example.com")).toHaveLength(1);
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(0);
-    const events = await eventsOf(
-      subscriptionAggregateId(testTenantId(8110)),
-      testTenantId(8110),
-      CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-    );
+    const events = await contractEvents(8110);
     expect(events[0]?.payload).toMatchObject({ channel: "account", providerCancel: "period-end" });
   });
 
   test("a withdrawal cancels immediately and notifies the operator", async () => {
-    const admin = await adminOf(8111, "admin-withdraw@example.com", ["TenantAdmin"]);
-    await seedSubscription(8111, "sub_account_withdraw");
+    const admin = await memberOf(8111, "admin-withdraw@example.com", "sub_account_withdraw");
 
-    const result = await stack.http.writeOk<{ providerCancel: string; effectiveAtIso: string }>(
-      SubscriptionFoundationHandlers.terminateContract,
-      { declarationType: "withdrawal", terminationKind: "ordinary" },
-      admin,
-    );
+    const result = await terminate("withdrawal", admin);
     await stack.drainJobs();
 
     expect(result.providerCancel).toBe("immediately");
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_account_withdraw", when: "immediately" },
-    ]);
+    expectCancelled("sub_account_withdraw", "immediately");
     expect(mailsTo("admin-withdraw@example.com")).toHaveLength(1);
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(1);
   });
 
   test("a withdrawal after the withdrawal period cancels at period end and tells the operator", async () => {
-    const admin = await adminOf(8113, "admin-late@example.com", ["TenantAdmin"]);
-    await seedSubscription(8113, "sub_account_late");
+    const admin = await memberOf(8113, "admin-late@example.com", "sub_account_late");
     clockOffsetDays = 15;
 
-    const result = await stack.http.writeOk<{ providerCancel: string; effectiveAtIso: string }>(
-      SubscriptionFoundationHandlers.terminateContract,
-      { declarationType: "withdrawal", terminationKind: "ordinary" },
-      admin,
-    );
+    const result = await terminate("withdrawal", admin);
     await stack.drainJobs();
 
     expect(result.providerCancel).toBe("period-end");
     expect(result.effectiveAtIso).toContain("2026-11-02");
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_account_late", when: "period-end" },
-    ]);
+    expectCancelled("sub_account_late");
     const notices = mailsTo(OPERATOR_EMAIL);
     expect(notices).toHaveLength(1);
     expect(notices[0]?.html).toContain("Withdrawal after the withdrawal period");
   });
 
   test("a withdrawal on the last day of the withdrawal period still cancels immediately", async () => {
-    const admin = await adminOf(8114, "admin-edge@example.com", ["TenantAdmin"]);
-    await seedSubscription(8114, "sub_account_edge");
+    const admin = await memberOf(8114, "admin-edge@example.com", "sub_account_edge");
     clockOffsetDays = 13;
 
-    const result = await stack.http.writeOk<{ providerCancel: string }>(
-      SubscriptionFoundationHandlers.terminateContract,
-      { declarationType: "withdrawal", terminationKind: "ordinary" },
-      admin,
-    );
-
-    expect(result.providerCancel).toBe("immediately");
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_account_edge", when: "immediately" },
-    ]);
+    expect((await terminate("withdrawal", admin)).providerCancel).toBe("immediately");
+    expectCancelled("sub_account_edge", "immediately");
   });
 
   test("a user without a purchase role is denied and nothing is cancelled", async () => {
-    const member = await adminOf(8112, "plain@example.com", ["User"]);
-    await seedSubscription(8112, "sub_denied");
+    const member = await memberOf(8112, "plain@example.com", "sub_denied", "User");
 
     const error = await stack.http.writeErr(
       SubscriptionFoundationHandlers.terminateContract,
-      { declarationType: "termination", terminationKind: "ordinary" },
+      input("termination"),
       member,
     );
 
@@ -840,6 +791,8 @@ describe("terminate-contract (account path)", () => {
 const TENANT_HOST = "tenant-a.example.com";
 const APEX_HOST = "platform.example.com";
 const HOST_TENANT_NUMBER = 8200;
+const tenantHost = { host: TENANT_HOST };
+const apex = { host: APEX_HOST };
 
 const unflaggedAnonymousFeature = defineFeature("test-unflagged-anonymous", (r) => {
   r.writeHandler({
@@ -866,32 +819,22 @@ function hostAnonymousAccess(): StackAnonymousAccess {
   };
 }
 
-async function postConfirmForm(
-  target: TestStack,
-  path: string,
-  email: string,
-  headers: Record<string, string>,
-  clientIp: string = nextClientIp(),
-): Promise<Response> {
-  return target.app.request(
-    path,
-    {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-      body: new URLSearchParams({
-        declarationType: "termination",
-        terminationKind: "ordinary",
-        name: DECLARANT_NAME,
-        email,
-        step: "confirm",
-      }).toString(),
-    },
-    clientIp,
-  );
-}
-
-async function getPage(target: TestStack, path: string, headers: Record<string, string>) {
-  return target.app.request(path, { headers }, nextClientIp());
+// An extra stack owned by the enclosing describe block.
+function suiteStack(
+  anonymousAccess: StackAnonymousAccess,
+  options: TerminationStackOptions,
+): () => TestStack {
+  let owned: TestStack;
+  beforeAll(async () => {
+    owned = await createTerminationStack(anonymousAccess, options);
+  });
+  afterAll(async () => {
+    await owned.cleanup();
+  });
+  beforeEach(async () => {
+    await resetStack(owned);
+  });
+  return () => owned;
 }
 
 async function expectBothPagesServed(target: TestStack, headers: Record<string, string>) {
@@ -920,107 +863,67 @@ describe("record-contract-termination with a concurrent run of the same requestI
       );
 
     // The first run stands at the provider, past its early idempotency check.
-    const release = Promise.withResolvers<void>();
-    const entered = Promise.withResolvers<void>();
-    providerCancelHold = { released: release.promise, entered: () => entered.resolve() };
+    const hold = holdProviderCancel();
     const held = record();
-    await entered.promise;
+    await hold.entered;
 
     // The second run waits for the per-tenant lock the first one holds, then finds the record.
     providerCancelHold = undefined;
     const second = record();
-    release.resolve();
+    hold.release();
     expectSuccess(await held);
     expectSuccess(await second);
     await stack.drainJobs();
     expect(
       cancelCalls.filter((call) => call.providerSubscriptionId === "sub_concurrent_record"),
     ).toHaveLength(1);
-
-    const events = await eventsOf(
-      subscriptionAggregateId(testTenantId(8120)),
-      testTenantId(8120),
-      CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-    );
-    expect(events).toHaveLength(1);
+    expect(await contractEvents(8120)).toHaveLength(1);
   });
 });
 
 describe("public declaration with custom purchase roles", () => {
-  let roleStack: TestStack;
-
-  beforeAll(async () => {
-    roleStack = await createTerminationStack(
-      { defaultTenantId: ANONYMOUS_TENANT },
-      { catalog: { ...catalog, purchaseRoles: ["Billing"] } },
-    );
-  });
-
-  afterAll(async () => {
-    await roleStack.cleanup();
-  });
-
-  beforeEach(async () => {
-    await resetStack(roleStack);
-  });
+  const roleStack = suiteStack(
+    { defaultTenantId: ANONYMOUS_TENANT },
+    { catalog: { ...catalog, purchaseRoles: ["Billing"] } },
+  );
 
   test("a member with the catalog's purchase role is matched, a TenantAdmin without it is not", async () => {
+    const target = roleStack();
     const billing = "billing-role@example.com";
-    const billingUser = await createUser(billing, roleStack);
-    await addMember(billingUser, 8120, ["Billing"], roleStack);
-    await seedSubscription(8120, "sub_billing_role", roleStack);
+    await subscriber(billing, [[8120, "sub_billing_role"]], { target, roles: ["Billing"] });
     const tenantAdmin = "tenant-admin-only@example.com";
-    const adminUser = await createUser(tenantAdmin, roleStack);
-    await addMember(adminUser, 8121, ["TenantAdmin"], roleStack);
-    await seedSubscription(8121, "sub_admin_only", roleStack);
+    await subscriber(tenantAdmin, [[8121, "sub_admin_only"]], { target });
 
-    await declare({ email: billing }, roleStack);
-    await declare({ email: tenantAdmin }, roleStack);
+    await declare({ email: billing }, target);
+    await declare({ email: tenantAdmin }, target);
 
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_billing_role", when: "period-end" },
-    ]);
+    expectCancelled("sub_billing_role");
   });
 });
 
 describe("public pages on a host-resolved tenant", () => {
-  let hostStack: TestStack;
-
-  beforeAll(async () => {
-    hostStack = await createTerminationStack(hostAnonymousAccess(), {
-      extraFeatures: [unflaggedAnonymousFeature],
-    });
-  });
-
-  afterAll(async () => {
-    await hostStack.cleanup();
-  });
-
-  beforeEach(async () => {
-    await resetStack(hostStack);
+  const hostStack = suiteStack(hostAnonymousAccess(), {
+    extraFeatures: [unflaggedAnonymousFeature],
   });
 
   test("the confirm POST on a tenant host records the declaration and cancels via the job", async () => {
+    const target = hostStack();
     const email = "host-matched@example.com";
-    const userId = await createUser(email, hostStack);
-    await addMember(userId, HOST_TENANT_NUMBER, ["TenantAdmin"], hostStack);
-    await seedSubscription(HOST_TENANT_NUMBER, "sub_host", hostStack);
-    const headers = { host: TENANT_HOST };
-    await expectBothPagesServed(hostStack, headers);
+    await subscriber(email, [[HOST_TENANT_NUMBER, "sub_host"]], { target });
+    await expectBothPagesServed(target, tenantHost);
 
-    const res = await postConfirmForm(hostStack, "/legal/kuendigen", email, headers);
+    const caller = { target, headers: tenantHost };
+    const res = await postForm("/legal/kuendigen", formFields(email), caller);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("Deine Erklärung ist eingegangen");
+    expect(html).toContain(RECEIVED);
     const requestId = WRITE_REQUEST_ID_PATTERN.exec(html)?.[0] ?? "";
-    await hostStack.drainJobs();
+    await target.drainJobs();
 
-    const aggregateId = subscriptionAggregateId(testTenantId(HOST_TENANT_NUMBER));
-    const declared = await eventsOf(
-      aggregateId,
-      testTenantId(HOST_TENANT_NUMBER),
+    const declared = await contractEvents(
+      HOST_TENANT_NUMBER,
+      target,
       CONTRACT_TERMINATION_DECLARED_EVENT_QN,
-      hostStack,
     );
     expect(declared.map((e) => e.payload)).toEqual([
       {
@@ -1032,113 +935,91 @@ describe("public pages on a host-resolved tenant", () => {
         revocationTokenHash: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
     ]);
-    const recorded = await eventsOf(
-      aggregateId,
-      testTenantId(HOST_TENANT_NUMBER),
-      CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-      hostStack,
-    );
+    const recorded = await contractEvents(HOST_TENANT_NUMBER, target);
     expect(recorded[0]?.payload).toMatchObject({
       requestId,
       channel: "public",
       providerCancel: "period-end",
     });
-    expect(cancelCalls).toEqual([{ providerSubscriptionId: "sub_host", when: "period-end" }]);
+    expectCancelled("sub_host");
     expect(mailsTo(email)).toHaveLength(1);
   });
 
   test("the revoke handler also runs on a host that resolves no tenant, the receipt link may point there", async () => {
-    const res = await postRevocationWrite(hostStack, { host: APEX_HOST });
+    const res = await postRevocationWrite(hostStack(), apex);
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { data: { outcome: string } }).data.outcome).toBe("invalid");
+    expect(await res.json()).toMatchObject({ data: { outcome: "invalid" } });
   });
 
   test("a host that resolves no tenant still answers tenant_required, on the page and on /api/write", async () => {
     const email = "host-unknown@example.com";
-    const page = await postConfirmForm(hostStack, "/legal/kuendigen", email, { host: APEX_HOST });
+    const caller = { target: hostStack(), headers: apex };
+    const page = await postForm("/legal/kuendigen", formFields(email), caller);
     expect(page.status).toBe(400);
-    expect(await page.text()).not.toContain("Deine Erklärung ist eingegangen");
+    expect(await page.text()).not.toContain(RECEIVED);
 
-    const direct = await postDeclaration({ email }, nextClientIp(), hostStack, { host: APEX_HOST });
-    expect(direct.status).toBe(400);
-    expect(((await direct.json()) as { error: { code: string } }).error.code).toBe(
-      "tenant_required",
-    );
+    await expectApiError(await postDeclaration({ email }, caller), 400, "tenant_required");
   });
 });
 
 describe("public pages in platform mode on a host that resolves no tenant", () => {
-  let platformStack: TestStack;
-  const apex = { host: APEX_HOST };
-
-  beforeAll(async () => {
-    platformStack = await createTerminationStack(hostAnonymousAccess(), {
-      terminationScope: "platform",
-      extraFeatures: [unflaggedAnonymousFeature],
-    });
+  const platformStack = suiteStack(hostAnonymousAccess(), {
+    terminationScope: "platform",
+    extraFeatures: [unflaggedAnonymousFeature],
   });
-
-  afterAll(async () => {
-    await platformStack.cleanup();
+  const onApex = (headers: Record<string, string> = {}, ip?: string) => ({
+    target: platformStack(),
+    headers: { ...apex, ...headers },
+    ip,
   });
-
-  beforeEach(async () => {
-    await resetStack(platformStack);
-  });
+  const confirm = (path: string, email: string, caller: Caller = onApex()) =>
+    postForm(path, formFields(email), caller);
 
   test("the revoke handler runs on the platform host and answers an unknown link with the generic invalid", async () => {
-    const res = await postRevocationWrite(platformStack, apex);
+    const res = await postRevocationWrite(platformStack(), apex);
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { data: { outcome: string } }).data.outcome).toBe("invalid");
+    expect(await res.json()).toMatchObject({ data: { outcome: "invalid" } });
   });
 
   test("both pages are served on the platform host", async () => {
-    await expectBothPagesServed(platformStack, apex);
+    await expectBothPagesServed(platformStack(), apex);
   });
 
   test("a matched TenantAdmin email is recorded on that tenant and cancelled by the job", async () => {
+    const target = platformStack();
     const email = "platform-matched@example.com";
-    const userId = await createUser(email, platformStack);
-    await addMember(userId, 8201, ["TenantAdmin"], platformStack);
-    await seedSubscription(8201, "sub_platform", platformStack);
+    await subscriber(email, [[8201, "sub_platform"]], { target });
 
-    const res = await postConfirmForm(platformStack, "/legal/cancel", email, apex);
+    const res = await confirm("/legal/cancel", email);
     expect(res.status).toBe(200);
     const requestId = WRITE_REQUEST_ID_PATTERN.exec(await res.text())?.[0] ?? "";
-    await platformStack.drainJobs();
+    await target.drainJobs();
 
-    const recorded = await eventsOf(
-      subscriptionAggregateId(testTenantId(8201)),
-      testTenantId(8201),
-      CONTRACT_TERMINATION_REQUESTED_EVENT_QN,
-      platformStack,
-    );
-    expect(recorded[0]?.payload).toMatchObject({
+    expect((await contractEvents(8201, target))[0]?.payload).toMatchObject({
       requestId,
       channel: "public",
       providerCancel: "period-end",
     });
-    expect(cancelCalls).toEqual([{ providerSubscriptionId: "sub_platform", when: "period-end" }]);
+    expectCancelled("sub_platform");
     expect(mailsTo(email)).toHaveLength(1);
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(0);
   });
 
   test("unknown and ambiguous emails get the same response as a match and are recorded as unmatched", async () => {
+    const target = platformStack();
     const matchedEmail = "platform-twin@example.com";
-    const matchedUser = await createUser(matchedEmail, platformStack);
-    await addMember(matchedUser, 8202, ["TenantAdmin"], platformStack);
-    await seedSubscription(8202, "sub_platform_twin", platformStack);
+    await subscriber(matchedEmail, [[8202, "sub_platform_twin"]], { target });
     const ambiguousEmail = "platform-ambiguous@example.com";
-    const ambiguousUser = await createUser(ambiguousEmail, platformStack);
-    await addMember(ambiguousUser, 8203, ["TenantAdmin"], platformStack);
-    await addMember(ambiguousUser, 8204, ["TenantAdmin"], platformStack);
-    await seedSubscription(8203, "sub_platform_amb_a", platformStack);
-    await seedSubscription(8204, "sub_platform_amb_b", platformStack);
+    const ambiguousSubscriptions = [
+      [8203, "sub_platform_amb_a"],
+      [8204, "sub_platform_amb_b"],
+    ] as const;
+    await subscriber(ambiguousEmail, ambiguousSubscriptions, { target });
     const unknownEmail = "platform-nobody@example.com";
 
     const responses = [];
     for (const email of [matchedEmail, unknownEmail, ambiguousEmail]) {
-      const res = await postConfirmForm(platformStack, "/legal/kuendigen", email, apex);
+      const res = await confirm("/legal/kuendigen", email);
       const html = await res.text();
       const requestId = WRITE_REQUEST_ID_PATTERN.exec(html)?.[0] ?? "";
       const receivedAtIso = /Eingegangen am: <strong>([^<]+)<\/strong>/.exec(html)?.[1] ?? "";
@@ -1148,119 +1029,63 @@ describe("public pages in platform mode on a host that resolves no tenant", () =
         normalized: html.replaceAll(requestId, "<REQUEST_ID>").replace(receivedAtIso, "<AT>"),
       });
     }
-    await platformStack.drainJobs();
+    await target.drainJobs();
 
     const [matched, unknown, ambiguous] = responses;
     expect(matched?.status).toBe(200);
-    expect(unknown?.status).toBe(matched?.status);
-    expect(ambiguous?.status).toBe(matched?.status);
-    expect(unknown?.normalized).toBe(matched?.normalized);
-    expect(ambiguous?.normalized).toBe(matched?.normalized);
-
     for (const [response, matchResult] of [
       [unknown, "none"],
       [ambiguous, "ambiguous"],
     ] as const) {
-      const events = await eventsOf(
-        terminationUnmatchedAggregateId(response?.requestId ?? ""),
-        SYSTEM_TENANT_ID,
-        CONTRACT_TERMINATION_UNMATCHED_EVENT_QN,
-        platformStack,
-      );
+      expect(response?.status).toBe(matched?.status);
+      expect(response?.normalized).toBe(matched?.normalized);
+      const events = await unmatchedEvents(response?.requestId ?? "", target);
       expect(events[0]?.payload).toMatchObject({ matchResult });
     }
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_platform_twin", when: "period-end" },
-    ]);
+    expectCancelled("sub_platform_twin");
     expect(mailsTo(unknownEmail)).toHaveLength(1);
     expect(mailsTo(ambiguousEmail)).toHaveLength(1);
     expect(mailsTo(OPERATOR_EMAIL)).toHaveLength(2);
   });
 
   test("an ambient tenant cookie on the platform host does not block the declaration", async () => {
+    const target = platformStack();
     const email = "platform-cookie@example.com";
-    const userId = await createUser(email, platformStack);
-    await addMember(userId, 8205, ["TenantAdmin"], platformStack);
-    await seedSubscription(8205, "sub_platform_cookie", platformStack);
+    await subscriber(email, [[8205, "sub_platform_cookie"]], { target });
 
-    const res = await postConfirmForm(platformStack, "/legal/kuendigen", email, {
-      ...apex,
-      cookie: `kumiko_tenant=${testTenantId(8299)}`,
-    });
+    const cookie = `kumiko_tenant=${testTenantId(8299)}`;
+    const res = await confirm("/legal/kuendigen", email, onApex({ cookie }));
     expect(res.status).toBe(200);
-    await platformStack.drainJobs();
+    await target.drainJobs();
 
-    expect(cancelCalls).toEqual([
-      { providerSubscriptionId: "sub_platform_cookie", when: "period-end" },
-    ]);
+    expectCancelled("sub_platform_cookie");
     expect(mailsTo(email)).toHaveLength(1);
   });
 
   test("the sixth confirm from one IP on the platform host gets the friendly 429 page", async () => {
-    const ip = nextClientIp();
-    for (let i = 0; i < 5; i += 1) {
-      const ok = await postConfirmForm(
-        platformStack,
-        "/legal/cancel",
-        `ip-limit-${i}@example.com`,
-        apex,
-        ip,
-      );
-      expect(ok.status).toBe(200);
-    }
-    const limited = await postConfirmForm(
-      platformStack,
-      "/legal/cancel",
-      "ip-limit-5@example.com",
-      apex,
-      ip,
+    const limited = await sixthAfterFiveAccepted((email, ip) =>
+      confirm("/legal/cancel", email, onApex({}, ip)),
     );
     expect(limited.status).toBe(429);
     expect(await limited.text()).toContain("Too many requests");
   });
 
   test("a client-supplied tenant on the platform host does not open the exemption", async () => {
-    const res = await postDeclaration({ email: "x@example.com" }, nextClientIp(), platformStack, {
-      ...apex,
-      "x-tenant": testTenantId(8299),
-    });
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("tenant_required");
+    const caller = onApex({ "x-tenant": testTenantId(8299) });
+    const res = await postDeclaration({ email: "x@example.com" }, caller);
+    await expectApiError(res, 400, "tenant_required");
   });
 
   test("an unflagged anonymous handler still answers tenant_required there", async () => {
-    const res = await platformStack.app.request(
-      "/api/write",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", ...apex },
-        body: JSON.stringify({ type: UNFLAGGED_PING_QN, payload: {} }),
-      },
-      nextClientIp(),
-    );
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("tenant_required");
+    const command = { type: UNFLAGGED_PING_QN, payload: {} };
+    const res = await postJson("/api/write", command, onApex());
+    await expectApiError(res, 400, "tenant_required");
   });
 
   test("/api/batch with the flagged command still answers tenant_required", async () => {
-    const res = await platformStack.app.request(
-      "/api/batch",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", ...apex },
-        body: JSON.stringify({
-          commands: [
-            {
-              type: SubscriptionFoundationHandlers.requestContractTermination,
-              payload: declarationPayload({ email: "batch@example.com" }),
-            },
-          ],
-        }),
-      },
-      nextClientIp(),
-    );
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("tenant_required");
+    const commands = [declarationCommand({ email: "batch@example.com" })];
+    const res = await postJson("/api/batch", { commands }, onApex());
+    await expectApiError(res, 400, "tenant_required");
   });
 });
 
@@ -1278,58 +1103,20 @@ function echoLayout(opts: {
 }
 
 describe("wrapLayout and slash redirects with custom paths", () => {
-  let layoutStack: TestStack;
-  let defaultLayoutStack: TestStack;
-  const tenantHost = { host: TENANT_HOST };
-
-  beforeAll(async () => {
-    layoutStack = await createTerminationStack(hostAnonymousAccess(), {
-      extraFeatures: [unflaggedAnonymousFeature],
-      terminationRoutes: createContractTerminationRoutes({
-        paths: CUSTOM_PATHS,
-        wrapLayout: echoLayout,
-      }),
-    });
-    defaultLayoutStack = await createTerminationStack(hostAnonymousAccess(), {
-      extraFeatures: [unflaggedAnonymousFeature],
-      terminationRoutes: createContractTerminationRoutes({ paths: CUSTOM_PATHS }),
-    });
+  const layoutStack = suiteStack(hostAnonymousAccess(), {
+    extraFeatures: [unflaggedAnonymousFeature],
+    terminationRoutes: createContractTerminationRoutes({
+      paths: CUSTOM_PATHS,
+      wrapLayout: echoLayout,
+    }),
+  });
+  const defaultLayoutStack = suiteStack(hostAnonymousAccess(), {
+    extraFeatures: [unflaggedAnonymousFeature],
+    terminationRoutes: createContractTerminationRoutes({ paths: CUSTOM_PATHS }),
   });
 
-  afterAll(async () => {
-    await layoutStack.cleanup();
-    await defaultLayoutStack.cleanup();
-  });
-
-  beforeEach(async () => {
-    await resetStack(layoutStack);
-    await resetStack(defaultLayoutStack);
-  });
-
-  async function postStep(
-    target: TestStack,
-    path: string,
-    step: string,
-    email: string,
-    headers: Record<string, string>,
-    clientIp: string = nextClientIp(),
-  ): Promise<Response> {
-    return await target.app.request(
-      path,
-      {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-        body: new URLSearchParams({
-          declarationType: "termination",
-          terminationKind: "ordinary",
-          name: DECLARANT_NAME,
-          email,
-          step,
-        }).toString(),
-      },
-      clientIp,
-    );
-  }
+  const postStep = (path: string, step: string, email: string, ip?: string) =>
+    postForm(path, formFields(email, step), { target: layoutStack(), headers: tenantHost, ip });
 
   function expectInLayout(html: string, lang: string): void {
     expect(html).toStartWith(LAYOUT_MARKER);
@@ -1340,73 +1127,41 @@ describe("wrapLayout and slash redirects with custom paths", () => {
   }
 
   test("form, review, result, 429 and error pages render inside the layout", async () => {
-    const form = await getPage(layoutStack, "/legal/kuendigen/", tenantHost);
+    const form = await getPage(layoutStack(), "/legal/kuendigen/", tenantHost);
     expect(form.status).toBe(200);
     const formHtml = await form.text();
     expectInLayout(formHtml, "de");
     expect(formHtml).toContain('data-kumiko-form="contract-termination"');
     expect(formHtml).toContain('data-kumiko-field-group="email"');
 
-    const review = await postStep(
-      layoutStack,
-      "/termination",
-      "review",
-      "layout@example.com",
-      tenantHost,
-    );
+    const review = await postStep("/termination", "review", "layout@example.com");
     expect(review.status).toBe(200);
     const reviewHtml = await review.text();
     expectInLayout(reviewHtml, "en");
     expect(reviewHtml).toContain("data-kumiko-review-table");
     expect(reviewHtml).toContain('data-kumiko-button="confirm"');
 
-    const result = await postStep(
-      layoutStack,
-      "/legal/kuendigen/",
-      "confirm",
-      "layout@example.com",
-      tenantHost,
-    );
+    const result = await postStep("/legal/kuendigen/", "confirm", "layout@example.com");
     expect(result.status).toBe(200);
     expectInLayout(await result.text(), "de");
 
-    const ip = nextClientIp();
-    for (let i = 0; i < 5; i += 1) {
-      const ok = await postStep(
-        layoutStack,
-        "/termination",
-        "confirm",
-        `layout-limit-${i}@example.com`,
-        tenantHost,
-        ip,
-      );
-      expect(ok.status).toBe(200);
-    }
-    const limited = await postStep(
-      layoutStack,
-      "/termination",
-      "confirm",
-      "layout-limit-5@example.com",
-      tenantHost,
-      ip,
+    const limited = await sixthAfterFiveAccepted(
+      (email, ip) => postStep("/termination", "confirm", email, ip),
+      "layout-limit",
     );
     expect(limited.status).toBe(429);
     expectInLayout(await limited.text(), "en");
 
-    const failed = await postStep(
-      layoutStack,
-      "/legal/kuendigen/",
-      "confirm",
-      "layout-error@example.com",
-      { host: APEX_HOST },
-    );
+    const fields = formFields("layout-error@example.com");
+    const caller = { target: layoutStack(), headers: apex };
+    const failed = await postForm("/legal/kuendigen/", fields, caller);
     expect(failed.status).toBe(400);
     expectInLayout(await failed.text(), "de");
   });
 
   test("the page headers are identical with and without wrapLayout", async () => {
-    const withLayout = await getPage(layoutStack, "/termination", tenantHost);
-    const withoutLayout = await getPage(defaultLayoutStack, "/termination", tenantHost);
+    const withLayout = await getPage(layoutStack(), "/termination", tenantHost);
+    const withoutLayout = await getPage(defaultLayoutStack(), "/termination", tenantHost);
     expect(withLayout.status).toBe(200);
     expect(withoutLayout.status).toBe(200);
     expect(withoutLayout.headers.get("content-security-policy")).toContain(
@@ -1414,12 +1169,8 @@ describe("wrapLayout and slash redirects with custom paths", () => {
     );
     expect(withLayout.headers.get("x-frame-options")).toBe("DENY");
     expect(withLayout.headers.get("cache-control")).toBe("no-store");
-    for (const name of [
-      "content-security-policy",
-      "x-frame-options",
-      "cache-control",
-      "content-type",
-    ]) {
+    const names = ["content-security-policy", "x-frame-options", "cache-control", "content-type"];
+    for (const name of names) {
       expect(withLayout.headers.get(name)).toBe(withoutLayout.headers.get(name));
     }
     expect(await withoutLayout.text()).not.toContain(LAYOUT_MARKER);
@@ -1427,20 +1178,15 @@ describe("wrapLayout and slash redirects with custom paths", () => {
 
   test("the slash form is derived from custom paths in both directions", async () => {
     for (const method of ["GET", "HEAD"]) {
-      const noSlash = await layoutStack.app.request(
-        "/legal/kuendigen",
-        { method, headers: tenantHost },
-        nextClientIp(),
-      );
-      expect(noSlash.status).toBe(301);
-      expect(noSlash.headers.get("location")).toBe("/legal/kuendigen/");
-      const withSlash = await layoutStack.app.request(
-        "/termination/?x=1",
-        { method, headers: tenantHost },
-        nextClientIp(),
-      );
-      expect(withSlash.status).toBe(301);
-      expect(withSlash.headers.get("location")).toBe("/termination?x=1");
+      for (const [from, to] of [
+        ["/legal/kuendigen", "/legal/kuendigen/"],
+        ["/termination/?x=1", "/termination?x=1"],
+      ] as const) {
+        const init = { method, headers: tenantHost };
+        const res = await layoutStack().app.request(from, init, nextClientIp());
+        expect(res.status).toBe(301);
+        expect(res.headers.get("location")).toBe(to);
+      }
     }
   });
 });

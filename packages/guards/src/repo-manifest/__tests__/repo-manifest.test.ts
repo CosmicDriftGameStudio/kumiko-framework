@@ -38,34 +38,85 @@ const VALID_MANIFEST: RepoManifest = {
   excludes: ["**/node_modules/**"],
 };
 
+const testGlobs = ["src/**/*.test.ts"];
+
+function appManifest(overrides: Record<string, unknown> = {}) {
+  return { kind: "app", sourceRoots: ["src"], testGlobs, ...overrides };
+}
+
+function libraryManifest(sourceRoots = "packages/*/src") {
+  return {
+    kind: "library",
+    sourceRoots: [sourceRoots],
+    testGlobs: [`${sourceRoots}/**/*.test.ts`],
+  };
+}
+
 describe("loadRepoManifest", () => {
   let root: string;
+  const outsideDirs: string[] = [];
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "kumiko-repo-manifest-"));
   });
   afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    for (const dir of [root, ...outsideDirs.splice(0)]) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
+
+  function outsideDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), "kumiko-repo-manifest-outside-"));
+    outsideDirs.push(dir);
+    return dir;
+  }
+
+  function mkdirs(...path: string[]): void {
+    mkdirSync(join(root, ...path), { recursive: true });
+  }
+
+  function load() {
+    const warnings: string[] = [];
+    const result = loadRepoManifest(root, { warn: (message) => warnings.push(message) });
+    return { result, warnings };
+  }
 
   test("loads a valid manifest file", () => {
     writeManifest(root, VALID_MANIFEST);
-    let warned = false;
-    const result = loadRepoManifest(root, { warn: () => (warned = true) });
+    const { result, warnings } = load();
     expect(result.source).toBe("file");
     expect(result.manifest).toEqual(VALID_MANIFEST);
     expect(result.manifestPath).toBe(join(root, REPO_MANIFEST_FILE));
-    expect(warned).toBe(false);
+    expect(warnings).toHaveLength(0);
   });
 
   test("missing sourceRoots is rejected", () => {
-    writeManifest(root, { kind: "app", testGlobs: ["src/**/*.test.ts"] });
+    writeManifest(root, { kind: "app", testGlobs });
     expectErrorIncludes(root, join(root, REPO_MANIFEST_FILE), "sourceRoots");
   });
 
-  test("missing kind is rejected", () => {
-    writeManifest(root, { sourceRoots: ["src"], testGlobs: ["src/**/*.test.ts"] });
-    expectErrorIncludes(root, "kind");
+  test.each<[string, unknown, string]>([
+    ["missing kind", { sourceRoots: ["src"], testGlobs }, "kind"],
+    ["invalid kind", appManifest({ kind: "enterprise" }), "kind"],
+    ["empty sourceRoots array", appManifest({ sourceRoots: [] }), "sourceRoots"],
+    ["unknown field (strict)", appManifest({ sourceRoot: ["src"] }), "sourceRoot"],
+    ["traversal in uiRoots", appManifest({ uiRoots: ["../outside"] }), "must not traverse"],
+    ["traversal in excludes", appManifest({ excludes: ["packages/../../x"] }), "must not traverse"],
+    ["leading ! in excludes", appManifest({ excludes: ["!src/keep"] }), "must not start with"],
+  ])("rejects %s", (_name, manifest, fragment) => {
+    writeManifest(root, manifest);
+    expectErrorIncludes(root, fragment);
+  });
+
+  test.each<[string, string]>([
+    ["/etc", "must be relative"],
+    ["C:/x", "must be relative"],
+    ["src\\a", "backslashes"],
+    ["../other/src", "must not traverse"],
+    ["packages/../../x", "must not traverse"],
+  ])("rejects unsafe sourceRoots pattern %s", (unsafe, fragment) => {
+    writeManifest(root, appManifest({ sourceRoots: [unsafe] }));
+    expectErrorIncludes(root, fragment);
   });
 
   test("a non-object root is reported as <root>, not an empty path", () => {
@@ -73,190 +124,65 @@ describe("loadRepoManifest", () => {
     expectErrorIncludes(root, "invalid repo manifest — <root>:");
   });
 
-  test("invalid kind is rejected", () => {
-    writeManifest(root, {
-      kind: "enterprise",
-      sourceRoots: ["src"],
-      testGlobs: ["src/**/*.test.ts"],
-    });
-    expectErrorIncludes(root, "kind");
-  });
-
-  test("empty sourceRoots array is rejected", () => {
-    writeManifest(root, { kind: "app", sourceRoots: [], testGlobs: ["src/**/*.test.ts"] });
-    expectErrorIncludes(root, "sourceRoots");
-  });
-
-  test("unknown field is rejected (strict)", () => {
-    writeManifest(root, {
-      kind: "app",
-      sourceRoot: ["src"],
-      sourceRoots: ["src"],
-      testGlobs: ["src/**/*.test.ts"],
-    });
-    expectErrorIncludes(root, "sourceRoot");
-  });
-
-  test.each([
-    ["/etc", "must be relative"],
-    ["C:/x", "must be relative"],
-    ["src\\a", "backslashes"],
-  ])("rejects unsafe pattern %s", (unsafe, fragment) => {
-    writeManifest(root, { kind: "app", sourceRoots: [unsafe], testGlobs: ["src/**/*.test.ts"] });
-    expectErrorIncludes(root, fragment);
-  });
-
-  test.each([["../other/src"], ["packages/../../x"]])(
-    "rejects traversal pattern %s in sourceRoots",
-    (unsafe) => {
-      writeManifest(root, { kind: "app", sourceRoots: [unsafe], testGlobs: ["src/**/*.test.ts"] });
-      expectErrorIncludes(root, "must not traverse");
-    },
-  );
-
-  test("rejects traversal pattern in uiRoots", () => {
-    writeManifest(root, {
-      kind: "app",
-      sourceRoots: ["src"],
-      testGlobs: ["src/**/*.test.ts"],
-      uiRoots: ["../outside"],
-    });
-    expectErrorIncludes(root, "must not traverse");
-  });
-
-  test("rejects traversal pattern in excludes", () => {
-    writeManifest(root, {
-      kind: "app",
-      sourceRoots: ["src"],
-      testGlobs: ["src/**/*.test.ts"],
-      excludes: ["packages/../../x"],
-    });
-    expectErrorIncludes(root, "must not traverse");
-  });
-
-  test("rejects leading ! in excludes", () => {
-    writeManifest(root, {
-      kind: "app",
-      sourceRoots: ["src"],
-      testGlobs: ["src/**/*.test.ts"],
-      excludes: ["!src/keep"],
-    });
-    expectErrorIncludes(root, "must not start with");
-  });
-
   test("rejects a sourceRoots pattern that symlinks outside the repo root", () => {
-    const outside = mkdtempSync(join(tmpdir(), "kumiko-repo-manifest-outside-"));
-    try {
-      mkdirSync(join(outside, "src"));
-      symlinkSync(join(outside, "src"), join(root, "linked"));
-      writeManifest(root, {
-        kind: "app",
-        sourceRoots: ["linked/src"],
-        testGlobs: ["src/**/*.test.ts"],
-      });
-      expectErrorIncludes(root, "resolves outside the repo root");
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
+    const outside = outsideDir();
+    mkdirSync(join(outside, "src"));
+    symlinkSync(join(outside, "src"), join(root, "linked"));
+    writeManifest(root, appManifest({ sourceRoots: ["linked/src"] }));
+    expectErrorIncludes(root, "resolves outside the repo root");
   });
 
   test("rejects a wildcard segment that matches a symlink outside the repo root", () => {
-    const outside = mkdtempSync(join(tmpdir(), "kumiko-repo-manifest-outside-"));
-    try {
-      mkdirSync(join(root, "packages", "good", "src"), { recursive: true });
-      symlinkSync(outside, join(root, "packages", "evil"));
-      writeManifest(root, {
-        kind: "library",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      expectErrorIncludes(root, "packages/*/src", "resolves outside the repo root");
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
+    mkdirs("packages", "good", "src");
+    symlinkSync(outsideDir(), join(root, "packages", "evil"));
+    writeManifest(root, libraryManifest());
+    expectErrorIncludes(root, "packages/*/src", "resolves outside the repo root");
   });
 
   test("rejects a symlink below a wildcard segment that escapes the repo root", () => {
-    const outside = mkdtempSync(join(tmpdir(), "kumiko-repo-manifest-outside-"));
-    try {
-      mkdirSync(join(root, "packages", "a"), { recursive: true });
-      symlinkSync(outside, join(root, "packages", "a", "src"));
-      writeManifest(root, {
-        kind: "library",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      expectErrorIncludes(root, "resolves outside the repo root");
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
+    mkdirs("packages", "a");
+    symlinkSync(outsideDir(), join(root, "packages", "a", "src"));
+    writeManifest(root, libraryManifest());
+    expectErrorIncludes(root, "resolves outside the repo root");
   });
 
   test("ignores an escaping symlink that no wildcard segment matches", () => {
-    const outside = mkdtempSync(join(tmpdir(), "kumiko-repo-manifest-outside-"));
-    try {
-      mkdirSync(join(root, "packages", "pkg-a", "src"), { recursive: true });
-      symlinkSync(outside, join(root, "packages", "other"));
-      writeManifest(root, {
-        kind: "library",
-        sourceRoots: ["packages/pkg-*/src"],
-        testGlobs: ["packages/pkg-*/src/**/*.test.ts"],
-      });
-      expect(loadRepoManifest(root).source).toBe("file");
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
+    mkdirs("packages", "pkg-a", "src");
+    symlinkSync(outsideDir(), join(root, "packages", "other"));
+    writeManifest(root, libraryManifest("packages/pkg-*/src"));
+    expect(loadRepoManifest(root).source).toBe("file");
   });
 
   test("accepts a wildcard pattern whose static prefix segment is a file", () => {
     writeFileSync(join(root, "packages"), "not a directory", "utf8");
-    writeManifest(root, {
-      kind: "library",
-      sourceRoots: ["packages/*/src"],
-      testGlobs: ["packages/*/src/**/*.test.ts"],
-    });
+    writeManifest(root, libraryManifest());
     expect(loadRepoManifest(root).source).toBe("file");
   });
 
   test("accepts wildcard patterns over a real packages tree", () => {
-    mkdirSync(join(root, "packages", "a", "src"), { recursive: true });
-    mkdirSync(join(root, "packages", "b", "src"), { recursive: true });
-    writeManifest(root, {
-      kind: "library",
-      sourceRoots: ["packages/*/src"],
-      testGlobs: ["packages/*/src/**/*.test.ts"],
-    });
+    mkdirs("packages", "a", "src");
+    mkdirs("packages", "b", "src");
+    writeManifest(root, libraryManifest());
     expect(loadRepoManifest(root).source).toBe("file");
   });
 
   test("rejects a kumiko.json that is a symlink to a file outside the repo root", () => {
-    const outside = mkdtempSync(join(tmpdir(), "kumiko-repo-manifest-outside-"));
-    try {
-      const outsideManifest = join(outside, "external.json");
-      writeFileSync(outsideManifest, JSON.stringify(VALID_MANIFEST), "utf8");
-      symlinkSync(outsideManifest, join(root, REPO_MANIFEST_FILE));
-      expectErrorIncludes(root, "resolves outside the repo root");
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
+    const outsideManifest = join(outsideDir(), "external.json");
+    writeFileSync(outsideManifest, JSON.stringify(VALID_MANIFEST), "utf8");
+    symlinkSync(outsideManifest, join(root, REPO_MANIFEST_FILE));
+    expectErrorIncludes(root, "resolves outside the repo root");
   });
 
   test("accepts a symlink that stays inside the repo root", () => {
-    mkdirSync(join(root, "actual", "src"), { recursive: true });
+    mkdirs("actual", "src");
     symlinkSync(join(root, "actual"), join(root, "linked-in"));
-    writeManifest(root, {
-      kind: "app",
-      sourceRoots: ["linked-in/src"],
-      testGlobs: ["src/**/*.test.ts"],
-    });
-    const result = loadRepoManifest(root);
-    expect(result.source).toBe("file");
+    writeManifest(root, appManifest({ sourceRoots: ["linked-in/src"] }));
+    expect(loadRepoManifest(root).source).toBe("file");
   });
 
   test("derives a library layout from packages/*/src", () => {
-    mkdirSync(join(root, "packages", "a", "src"), { recursive: true });
-    const warnings: string[] = [];
-    const result = loadRepoManifest(root, { warn: (message) => warnings.push(message) });
+    mkdirs("packages", "a", "src");
+    const { result, warnings } = load();
     expect(result.source).toBe("derived");
     expect(result.manifest.kind).toBe("library");
     expect(result.manifest.sourceRoots).toEqual(["packages/*/src"]);
@@ -265,9 +191,8 @@ describe("loadRepoManifest", () => {
   });
 
   test("derives an app layout from src/", () => {
-    mkdirSync(join(root, "src"), { recursive: true });
-    const warnings: string[] = [];
-    const result = loadRepoManifest(root, { warn: (message) => warnings.push(message) });
+    mkdirs("src");
+    const { result, warnings } = load();
     expect(result.source).toBe("derived");
     expect(result.manifest.kind).toBe("app");
     expect(result.manifest.sourceRoots).toEqual(["src"]);

@@ -20,40 +20,54 @@ const profileEntity = {
   },
 } as unknown as EntityDefinition;
 
-const wizardScreen: EntityEditScreenDefinition = {
-  id: "profile-edit",
-  type: "entityEdit",
-  entity: "profile",
-  layout: {
-    mode: "wizard",
-    sections: [
-      { title: "Step 1", fields: ["fullName"] },
-      { title: "Step 2", fields: ["email"] },
-    ],
-  },
-};
+function wizardScreenWith(
+  id: string,
+  sections: readonly { readonly title?: string; readonly fields: readonly string[] }[],
+): EntityEditScreenDefinition {
+  return { id, type: "entityEdit", entity: "profile", layout: { mode: "wizard", sections } };
+}
 
-const schema: FeatureSchema = {
-  featureName: "demo",
-  entities: { profile: profileEntity },
-  screens: [wizardScreen],
-};
+const wizardScreen = wizardScreenWith("profile-edit", [
+  { title: "Step 1", fields: ["fullName"] },
+  { title: "Step 2", fields: ["email"] },
+]);
 
-function renderWizard() {
+function renderWizard(
+  options: {
+    screenDefinition?: EntityEditScreenDefinition;
+    entity?: EntityDefinition;
+    write?: MockWriteHandler;
+  } = {},
+) {
+  const { screenDefinition = wizardScreen, entity = profileEntity, write } = options;
+  const schema: FeatureSchema = {
+    featureName: "demo",
+    entities: { profile: entity },
+    screens: [screenDefinition],
+  };
   return render(
-    <DispatcherProvider dispatcher={createMockDispatcher()}>
-      <KumikoScreen schema={schema} qn="demo:screen:profile-edit" />
+    <DispatcherProvider dispatcher={createMockDispatcher(write && { write })}>
+      <KumikoScreen schema={schema} qn={`demo:screen:${screenDefinition.id}`} />
     </DispatcherProvider>,
   );
 }
+
+const fullNameInput = (container: HTMLElement) =>
+  container.querySelector("#kumiko-edit-fullName") as HTMLInputElement;
+const typeFullName = (container: HTMLElement, value = "Ada Lovelace") =>
+  userEvent.type(fullNameInput(container), value);
+const clickNext = () => userEvent.click(screen.getByTestId("render-edit-wizard-next"));
+const stepLabel = () => screen.getByTestId("render-edit-wizard-step-label").textContent;
+const stepEntry = (index: number) => screen.getByTestId(`render-edit-wizard-steps-step-${index}`);
+const ariaCurrent = (index: number) => stepEntry(index).getAttribute("aria-current");
 
 describe("entityEdit wizard — presence validation on Next", () => {
   test("empty required field blocks the step transition and shows a field error", async () => {
     renderWizard();
 
-    await userEvent.click(screen.getByTestId("render-edit-wizard-next"));
+    await clickNext();
 
-    expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("1");
+    expect(stepLabel()).toContain("1");
     screen.getByTestId("field-fullName-errors");
     // Step 2's field stays mounted but hidden — the transition was blocked.
     expect(screen.getByTestId("field-email").closest("[hidden]")).not.toBeNull();
@@ -62,12 +76,11 @@ describe("entityEdit wizard — presence validation on Next", () => {
   test("filling the required field allows Next to advance to step 2", async () => {
     const { container } = renderWizard();
 
-    const fullNameInput = container.querySelector("#kumiko-edit-fullName");
-    expect(fullNameInput).toBeTruthy();
-    await userEvent.type(fullNameInput as Element, "Ada Lovelace");
-    await userEvent.click(screen.getByTestId("render-edit-wizard-next"));
+    expect(fullNameInput(container)).toBeTruthy();
+    await typeFullName(container);
+    await clickNext();
 
-    expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("2");
+    expect(stepLabel()).toContain("2");
     expect(screen.queryByTestId("field-fullName-errors")).toBeNull();
   });
 
@@ -82,26 +95,16 @@ describe("entityEdit wizard — presence validation on Next", () => {
         email: { type: "text", required: true },
       },
     } as unknown as EntityDefinition;
-    const requiredEmailSchema: FeatureSchema = {
-      featureName: "demo",
-      entities: { profile: requiredEmailEntity },
-      screens: [wizardScreen],
-    };
-    const { container } = render(
-      <DispatcherProvider dispatcher={createMockDispatcher()}>
-        <KumikoScreen schema={requiredEmailSchema} qn="demo:screen:profile-edit" />
-      </DispatcherProvider>,
-    );
+    const { container } = renderWizard({ entity: requiredEmailEntity });
 
-    const fullNameInput = container.querySelector("#kumiko-edit-fullName");
-    await userEvent.type(fullNameInput as Element, "Ada Lovelace");
-    await userEvent.click(screen.getByTestId("render-edit-wizard-next"));
+    await typeFullName(container);
+    await clickNext();
 
-    expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("2");
+    expect(stepLabel()).toContain("2");
 
     await userEvent.click(screen.getByTestId("render-edit-submit"));
 
-    expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("2");
+    expect(stepLabel()).toContain("2");
     screen.getByTestId("field-email-errors");
   });
 
@@ -117,15 +120,10 @@ describe("entityEdit wizard — presence validation on Next", () => {
       calls.push([type, payload]);
       return { isSuccess: true, data: {} };
     };
-    const { container } = render(
-      <DispatcherProvider dispatcher={createMockDispatcher({ write })}>
-        <KumikoScreen schema={schema} qn="demo:screen:profile-edit" />
-      </DispatcherProvider>,
-    );
+    const { container } = renderWizard({ write });
 
-    const fullNameInput = container.querySelector("#kumiko-edit-fullName");
-    await userEvent.type(fullNameInput as Element, "Ada Lovelace");
-    await userEvent.click(screen.getByTestId("render-edit-wizard-next"));
+    await typeFullName(container);
+    await clickNext();
     await userEvent.click(screen.getByTestId("render-edit-submit"));
 
     expect(calls).toHaveLength(1);
@@ -157,97 +155,65 @@ describe("entityEdit wizard — step bar", () => {
   test("shows every section title as a step entry", () => {
     renderWizard();
 
-    expect(screen.getByTestId("render-edit-wizard-steps-step-0").textContent).toContain("Step 1");
-    expect(screen.getByTestId("render-edit-wizard-steps-step-1").textContent).toContain("Step 2");
+    expect(stepEntry(0).textContent).toContain("Step 1");
+    expect(stepEntry(1).textContent).toContain("Step 2");
   });
 
   test("marks the active step and moves the marker forward on Next", async () => {
     const { container } = renderWizard();
 
-    expect(screen.getByTestId("render-edit-wizard-steps-step-0").getAttribute("aria-current")).toBe(
-      "step",
-    );
-    expect(
-      screen.getByTestId("render-edit-wizard-steps-step-1").getAttribute("aria-current"),
-    ).toBeNull();
+    expect(ariaCurrent(0)).toBe("step");
+    expect(ariaCurrent(1)).toBeNull();
 
-    const fullNameInput = container.querySelector("#kumiko-edit-fullName");
-    await userEvent.type(fullNameInput as Element, "Ada Lovelace");
-    await userEvent.click(screen.getByTestId("render-edit-wizard-next"));
+    await typeFullName(container);
+    await clickNext();
 
-    expect(
-      screen.getByTestId("render-edit-wizard-steps-step-0").getAttribute("aria-current"),
-    ).toBeNull();
-    expect(screen.getByTestId("render-edit-wizard-steps-step-1").getAttribute("aria-current")).toBe(
-      "step",
-    );
+    expect(ariaCurrent(0)).toBeNull();
+    expect(ariaCurrent(1)).toBe("step");
   });
 
   test("clicking a done step jumps back and keeps the entered value", async () => {
     const { container } = renderWizard();
 
-    const fullNameInput = container.querySelector("#kumiko-edit-fullName");
-    await userEvent.type(fullNameInput as Element, "Ada Lovelace");
-    await userEvent.click(screen.getByTestId("render-edit-wizard-next"));
-    expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("2");
+    await typeFullName(container);
+    await clickNext();
+    expect(stepLabel()).toContain("2");
 
-    await userEvent.click(screen.getByTestId("render-edit-wizard-steps-step-0"));
+    await userEvent.click(stepEntry(0));
 
-    expect(screen.getByTestId("render-edit-wizard-step-label").textContent).toContain("1");
-    expect(screen.getByTestId("render-edit-wizard-steps-step-0").getAttribute("aria-current")).toBe(
-      "step",
-    );
-    expect((container.querySelector("#kumiko-edit-fullName") as HTMLInputElement).value).toBe(
-      "Ada Lovelace",
-    );
+    expect(stepLabel()).toContain("1");
+    expect(ariaCurrent(0)).toBe("step");
+    expect(fullNameInput(container).value).toBe("Ada Lovelace");
   });
 
   test("upcoming steps are not clickable, so Next's validation cannot be skipped", () => {
     renderWizard();
-    expect(screen.getByTestId("render-edit-wizard-steps-step-1").tagName).toBe("SPAN");
+    expect(stepEntry(1).tagName).toBe("SPAN");
   });
 
   test("create mode: done follows position — Next marks the left step done, Back unmarks it again", async () => {
     const { container } = renderWizard();
     const isDone = (index: number): boolean =>
-      screen.getByTestId(`render-edit-wizard-steps-step-${index}`).textContent?.includes("Done") ===
-      true;
+      stepEntry(index).textContent?.includes("Done") === true;
 
-    await userEvent.type(container.querySelector("#kumiko-edit-fullName") as Element, "Ada");
-    await userEvent.click(screen.getByTestId("render-edit-wizard-next"));
+    await typeFullName(container, "Ada");
+    await clickNext();
     expect(isDone(0)).toBe(true);
     expect(isDone(1)).toBe(false);
 
     await userEvent.click(screen.getByTestId("render-edit-wizard-back"));
     expect(isDone(0)).toBe(false);
     expect(isDone(1)).toBe(false);
-    expect(screen.getByTestId("render-edit-wizard-steps-step-1").tagName).toBe("SPAN");
+    expect(stepEntry(1).tagName).toBe("SPAN");
   });
 
   test("a wizard with N sections renders N step entries", () => {
-    const threeStepScreen: EntityEditScreenDefinition = {
-      id: "profile-edit-3",
-      type: "entityEdit",
-      entity: "profile",
-      layout: {
-        mode: "wizard",
-        sections: [
-          { title: "Basics", fields: ["fullName"] },
-          { title: "Contact", fields: ["email"] },
-          { title: "Review", fields: [] },
-        ],
-      },
-    };
-    const threeStepSchema: FeatureSchema = {
-      featureName: "demo",
-      entities: { profile: profileEntity },
-      screens: [threeStepScreen],
-    };
-    const { container } = render(
-      <DispatcherProvider dispatcher={createMockDispatcher()}>
-        <KumikoScreen schema={threeStepSchema} qn="demo:screen:profile-edit-3" />
-      </DispatcherProvider>,
-    );
+    const threeStepScreen = wizardScreenWith("profile-edit-3", [
+      { title: "Basics", fields: ["fullName"] },
+      { title: "Contact", fields: ["email"] },
+      { title: "Review", fields: [] },
+    ]);
+    const { container } = renderWizard({ screenDefinition: threeStepScreen });
 
     const steps = container.querySelectorAll('[data-testid^="render-edit-wizard-steps-step-"]');
     expect(steps.length).toBe(3);
@@ -257,31 +223,13 @@ describe("entityEdit wizard — step bar", () => {
   // number, duplicating the StepBar's own numbered badge ("3 3"). The
   // fallback is now an empty label — only the badge shows.
   test("a titleless section shows only the step number, not a duplicated digit", () => {
-    const untitledStepScreen: EntityEditScreenDefinition = {
-      id: "profile-edit-untitled",
-      type: "entityEdit",
-      entity: "profile",
-      layout: {
-        mode: "wizard",
-        sections: [
-          { title: "Basics", fields: ["fullName"] },
-          { title: "Contact", fields: ["email"] },
-          { fields: [] },
-        ],
-      },
-    };
-    const untitledStepSchema: FeatureSchema = {
-      featureName: "demo",
-      entities: { profile: profileEntity },
-      screens: [untitledStepScreen],
-    };
+    const untitledStepScreen = wizardScreenWith("profile-edit-untitled", [
+      { title: "Basics", fields: ["fullName"] },
+      { title: "Contact", fields: ["email"] },
+      { fields: [] },
+    ]);
+    renderWizard({ screenDefinition: untitledStepScreen });
 
-    render(
-      <DispatcherProvider dispatcher={createMockDispatcher()}>
-        <KumikoScreen schema={untitledStepSchema} qn="demo:screen:profile-edit-untitled" />
-      </DispatcherProvider>,
-    );
-
-    expect(screen.getByTestId("render-edit-wizard-steps-step-2").textContent).toBe("3");
+    expect(stepEntry(2).textContent).toBe("3");
   });
 });

@@ -36,144 +36,95 @@ function buildClient() {
   };
 }
 
+const MOCK_URL = "https://www.mollie.com/checkout/mock";
+const TOPUP_URL = "https://www.mollie.com/checkout/topup";
+
+const TOPUP_CONFIG: Readonly<Record<string, MolliePriceConfig>> = {
+  topup_10: { amountValue: "10.00", amountCurrency: "EUR", description: "Top-up" },
+};
+
+const redirects = {
+  successUrl: "https://example.com/success",
+  cancelUrl: "https://example.com/cancel",
+  providerCustomerId: "cus_existing",
+};
+const proOptions = { ...redirects, priceId: "plan_pro", tenantId: "tenant-001" };
+const topupOptions = { ...redirects, priceId: "topup_10", tenantId: "tenant-003" };
+
+function setup(prices = PRICE_CONFIG) {
+  const client = buildClient();
+  const checkout = createMollieCheckoutSession(client as unknown as Client, prices, WEBHOOK_URL);
+  return { client, checkout };
+}
+
+function paymentAnswer(id: string, href: string) {
+  return { id, links: { checkout: { href } } };
+}
+
+const paymentRequestWith = (fields: Record<string, unknown>) =>
+  expect.objectContaining({ paymentRequest: expect.objectContaining(fields) });
+
 describe("createMollieCheckoutSession", () => {
   test("mode omitted defaults to sequenceType 'first' (mandate-setup, regression safeguard for existing callers)", async () => {
-    const client = buildClient();
-    const createMock = spyOn(client.payments, "create").mockResolvedValue({
-      id: "tr_first",
-      links: { checkout: { href: "https://www.mollie.com/checkout/mock" } },
-    });
-
-    const checkout = createMollieCheckoutSession(
-      client as unknown as Client,
-      PRICE_CONFIG,
-      WEBHOOK_URL,
+    const { client, checkout } = setup();
+    const createMock = spyOn(client.payments, "create").mockResolvedValue(
+      paymentAnswer("tr_first", MOCK_URL),
     );
-    const result = await checkout(stubCtx, {
-      priceId: "plan_pro",
-      tenantId: "tenant-001",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-      providerCustomerId: "cus_existing",
-    });
 
-    expect(result).toEqual({
-      url: "https://www.mollie.com/checkout/mock",
-      providerCheckoutId: "tr_first",
-    });
-    expect(createMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        paymentRequest: expect.objectContaining({ sequenceType: "first" }),
-      }),
-    );
+    const result = await checkout(stubCtx, proOptions);
+
+    expect(result).toEqual({ url: MOCK_URL, providerCheckoutId: "tr_first" });
+    expect(createMock).toHaveBeenCalledWith(paymentRequestWith({ sequenceType: "first" }));
   });
 
   test("only tenantId and priceId ride in the payment metadata", async () => {
-    const client = buildClient();
-    const createMock = spyOn(client.payments, "create").mockResolvedValue({
-      id: "tr_meta",
-      links: { checkout: { href: "https://www.mollie.com/checkout/mock" } },
-    });
-    const checkout = createMollieCheckoutSession(
-      client as unknown as Client,
-      PRICE_CONFIG,
-      WEBHOOK_URL,
+    const { client, checkout } = setup();
+    const createMock = spyOn(client.payments, "create").mockResolvedValue(
+      paymentAnswer("tr_meta", MOCK_URL),
     );
-    await checkout(stubCtx, {
-      priceId: "plan_pro",
-      tenantId: "tenant-001",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-      providerCustomerId: "cus_existing",
-    });
+
+    await checkout(stubCtx, proOptions);
+
     expect(createMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        paymentRequest: expect.objectContaining({
-          metadata: { tenantId: "tenant-001", priceId: "plan_pro" },
-        }),
-      }),
+      paymentRequestWith({ metadata: { tenantId: "tenant-001", priceId: "plan_pro" } }),
     );
   });
 
   test("mode='payment': sequenceType becomes 'oneoff' (one-off top-up, no Mandate-setup)", async () => {
-    const client = buildClient();
-    const createMock = spyOn(client.payments, "create").mockResolvedValue({
-      id: "tr_topup",
-      links: { checkout: { href: "https://www.mollie.com/checkout/topup" } },
-    });
-
-    const checkout = createMollieCheckoutSession(
-      client as unknown as Client,
-      PRICE_CONFIG,
-      WEBHOOK_URL,
+    const { client, checkout } = setup();
+    const createMock = spyOn(client.payments, "create").mockResolvedValue(
+      paymentAnswer("tr_topup", TOPUP_URL),
     );
+
     const result = await checkout(stubCtx, {
-      priceId: "plan_pro",
+      ...proOptions,
       tenantId: "tenant-002",
-      successUrl: "https://example.com/success",
-      cancelUrl: "https://example.com/cancel",
-      providerCustomerId: "cus_existing",
       mode: "payment",
     });
 
-    expect(result).toEqual({
-      url: "https://www.mollie.com/checkout/topup",
-      providerCheckoutId: "tr_topup",
-    });
-    expect(createMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        paymentRequest: expect.objectContaining({ sequenceType: "oneoff" }),
-      }),
-    );
+    expect(result).toEqual({ url: TOPUP_URL, providerCheckoutId: "tr_topup" });
+    expect(createMock).toHaveBeenCalledWith(paymentRequestWith({ sequenceType: "oneoff" }));
   });
 
-  const TOPUP_CONFIG: Readonly<Record<string, MolliePriceConfig>> = {
-    topup_10: { amountValue: "10.00", amountCurrency: "EUR", description: "Top-up" },
-  };
-  const topupOptions = {
-    priceId: "topup_10",
-    tenantId: "tenant-003",
-    successUrl: "https://example.com/success",
-    cancelUrl: "https://example.com/cancel",
-    providerCustomerId: "cus_existing",
-  };
-
   test("price without interval booked as subscription → throws before any payment is created", async () => {
-    const client = buildClient();
+    const { client, checkout } = setup(TOPUP_CONFIG);
     const createMock = spyOn(client.payments, "create");
-    const checkout = createMollieCheckoutSession(
-      client as unknown as Client,
-      TOPUP_CONFIG,
-      WEBHOOK_URL,
-    );
 
     await expect(checkout(stubCtx, topupOptions)).rejects.toThrow(/no interval/);
     expect(createMock).not.toHaveBeenCalled();
   });
 
   test("price without interval with mode='payment' → one-off checkout works", async () => {
-    const client = buildClient();
-    const checkout = createMollieCheckoutSession(
-      client as unknown as Client,
-      TOPUP_CONFIG,
-      WEBHOOK_URL,
-    );
+    const { checkout } = setup(TOPUP_CONFIG);
 
     const result = await checkout(stubCtx, { ...topupOptions, mode: "payment" });
-    expect(result).toEqual({
-      url: "https://www.mollie.com/checkout/mock",
-      providerCheckoutId: "tr_mock",
-    });
+
+    expect(result).toEqual({ url: MOCK_URL, providerCheckoutId: "tr_mock" });
   });
 
   test("null checkout url: mandate hint only for first payments", async () => {
-    const client = buildClient();
+    const { client, checkout } = setup();
     spyOn(client.payments, "create").mockResolvedValue({ links: {} } as never);
-    const checkout = createMollieCheckoutSession(
-      client as unknown as Client,
-      PRICE_CONFIG,
-      WEBHOOK_URL,
-    );
     const base = { ...topupOptions, priceId: "plan_pro" };
 
     await expect(checkout(stubCtx, base)).rejects.toThrow(/sequenceType=first.*mandates/);

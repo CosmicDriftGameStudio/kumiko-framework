@@ -7,7 +7,7 @@ import {
   UnprocessableError,
   ValidationError,
 } from "@cosmicdrift/kumiko-framework/errors";
-import type { ToolCallRequest, ToolDispatcher } from "../tool-dispatch.ts";
+import type { ToolCallRequest, ToolCallResult, ToolDispatcher } from "../tool-dispatch.ts";
 import { dispatchToolCall, TOOL_CALL_ERROR_CODES } from "../tool-dispatch.ts";
 import type { ToolDispatchDescriptor } from "../types.ts";
 
@@ -90,13 +90,13 @@ const DISPATCH_TABLE = new Map<string, ToolDispatchDescriptor>([
   ["ask_user", { kind: "client", op: "ask_user" }],
 ]);
 
-function recordingDispatcher(overrides: Partial<ToolDispatcher> = {}): ToolDispatcher & {
-  queryCalls: { type: string; payload: unknown; user: SessionUser }[];
-  writeCalls: { type: string; payload: unknown; user: SessionUser; requestId?: string }[];
-} {
-  const queryCalls: { type: string; payload: unknown; user: SessionUser }[] = [];
-  const writeCalls: { type: string; payload: unknown; user: SessionUser; requestId?: string }[] =
-    [];
+type Call = { type: string; payload: unknown; user: SessionUser; requestId?: string };
+
+function recordingDispatcher(
+  overrides: Partial<ToolDispatcher> = {},
+): ToolDispatcher & { queryCalls: Call[]; writeCalls: Call[] } {
+  const queryCalls: Call[] = [];
+  const writeCalls: Call[] = [];
   return {
     queryCalls,
     writeCalls,
@@ -125,12 +125,27 @@ function request(overrides: Partial<ToolCallRequest>): ToolCallRequest {
   };
 }
 
+function call(toolName: string, input: ToolCallRequest["input"], dispatcher?: ToolDispatcher) {
+  return dispatchToolCall(
+    request({ toolName, input, ...(dispatcher !== undefined && { dispatcher }) }),
+  );
+}
+
+const ROWS = { ok: true, data: { rows: [{ id: "vendor-1" }] } } as const;
+const GENERIC_FAILURE = {
+  ok: false,
+  error: "Tool failed unexpectedly",
+  code: "internal_error",
+} as const;
+const LIST_QN = "vendor-feature:query:vendor:list";
+const DETAIL_QN = "vendor-feature:query:vendor:detail";
+const APPROVE_QN = "vendor-feature:write:vendor:approve";
+
 describe("dispatchToolCall — search/findBy (unchanged behaviour)", () => {
   test("unknown tool name returns an error result without calling the dispatcher", async () => {
     const dispatcher = recordingDispatcher();
-    const result = await dispatchToolCall(request({ dispatcher, toolName: "search_ghost" }));
 
-    expect(result).toEqual({
+    expect(await call("search_ghost", {}, dispatcher)).toEqual({
       ok: false,
       error: 'Unknown tool "search_ghost"',
       code: TOOL_CALL_ERROR_CODES.unknownTool,
@@ -138,160 +153,88 @@ describe("dispatchToolCall — search/findBy (unchanged behaviour)", () => {
     expect(dispatcher.queryCalls).toHaveLength(0);
   });
 
-  test("search tool dispatches to <entity>:list with a search payload, using the caller's identity", async () => {
-    const dispatcher = recordingDispatcher();
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "search_vendor", input: { query: "Müller GmbH" } }),
-    );
-
-    expect(result).toEqual({ ok: true, data: { rows: [{ id: "vendor-1" }] } });
-    expect(dispatcher.queryCalls).toEqual([
+  test.each<[string, string, Record<string, unknown>, Record<string, unknown>]>([
+    [
+      "search tool dispatches to <entity>:list with a search payload",
+      "search_vendor",
+      { query: "Müller GmbH" },
+      { search: "Müller GmbH", limit: 10 },
+    ],
+    [
+      "findBy tool dispatches to <entity>:list with an exact filter payload",
+      "find_vendor_by_iban",
+      { iban: "DE89370400440532013000" },
+      { filter: { field: "iban", op: "eq", value: "DE89370400440532013000" }, limit: 10 },
+    ],
+    [
+      "list_<entity> builds the entityListSchema payload with totalCount + clamped limit",
+      "list_vendor",
+      { search: "acme", filters: [{ field: "status", op: "eq", value: "active" }], limit: 999 },
       {
-        type: "vendor-feature:query:vendor:list",
-        payload: { search: "Müller GmbH", limit: 10 },
-        user: CALLER,
+        totalCount: true,
+        search: "acme",
+        filters: [{ field: "status", op: "eq", value: "active" }],
+        limit: 200,
       },
-    ]);
+    ],
+  ])("%s, using the caller's identity", async (_name, toolName, input, payload) => {
+    const dispatcher = recordingDispatcher();
+
+    expect(await call(toolName, input, dispatcher)).toEqual(ROWS);
+    expect(dispatcher.queryCalls).toEqual([{ type: LIST_QN, payload, user: CALLER }]);
   });
 
-  test("findBy tool dispatches to <entity>:list with an exact filter payload", async () => {
-    const dispatcher = recordingDispatcher();
-    const result = await dispatchToolCall(
-      request({
-        dispatcher,
-        toolName: "find_vendor_by_iban",
-        input: { iban: "DE89370400440532013000" },
-      }),
-    );
-
-    expect(result).toEqual({ ok: true, data: { rows: [{ id: "vendor-1" }] } });
-    expect(dispatcher.queryCalls).toEqual([
-      {
-        type: "vendor-feature:query:vendor:list",
-        payload: {
-          filter: { field: "iban", op: "eq", value: "DE89370400440532013000" },
-          limit: 10,
-        },
-        user: CALLER,
-      },
-    ]);
-  });
-
-  test("a cap-check rejection keeps its message and code in the error result", async () => {
+  test.each<[string, Error, ToolCallResult]>([
+    [
+      "a cap-check rejection keeps its message and code in the error result",
+      new AccessDeniedError({ message: "cap exceeded for vendor:list" }),
+      { ok: false, error: "cap exceeded for vendor:list", code: "access_denied" },
+    ],
+    [
+      "an unexpected throw (e.g. missing handler) becomes a generic error result, not a throw",
+      new Error("no handler registered for qn 'vendor:list'"),
+      GENERIC_FAILURE,
+    ],
+  ])("%s", async (_name, thrown, expected) => {
     const dispatcher = recordingDispatcher({
       query: async () => {
-        throw new AccessDeniedError({ message: "cap exceeded for vendor:list" });
+        throw thrown;
       },
     });
 
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "search_vendor", input: { query: "anything" } }),
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: "cap exceeded for vendor:list",
-      code: "access_denied",
-    });
-  });
-
-  test("an unexpected dispatcher throw (e.g. missing handler) becomes a generic error result, not a throw", async () => {
-    const dispatcher = recordingDispatcher({
-      query: async () => {
-        throw new Error("no handler registered for qn 'vendor:list'");
-      },
-    });
-
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "search_vendor", input: { query: "anything" } }),
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: "Tool failed unexpectedly",
-      code: "internal_error",
-    });
+    expect(await call("search_vendor", { query: "anything" }, dispatcher)).toEqual(expected);
   });
 });
 
 describe("dispatchToolCall — get_/list_ server query tools", () => {
-  test("get_<entity> requires a non-empty string id, then queries the detail handler with { id }", async () => {
+  test("get_<entity> requires a non-empty string id, then queries detail with { id }", async () => {
     const dispatcher = recordingDispatcher();
-    const missing = await dispatchToolCall(
-      request({ dispatcher, toolName: "get_vendor", input: {} }),
-    );
-    expect(missing).toMatchObject({ ok: false, code: TOOL_CALL_ERROR_CODES.invalidToolCall });
+    expect(await call("get_vendor", {}, dispatcher)).toMatchObject({
+      ok: false,
+      code: TOOL_CALL_ERROR_CODES.invalidToolCall,
+    });
     expect(dispatcher.queryCalls).toHaveLength(0);
 
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "get_vendor", input: { id: "vendor-1" } }),
-    );
-    expect(result).toEqual({ ok: true, data: { rows: [{ id: "vendor-1" }] } });
+    expect(await call("get_vendor", { id: "vendor-1" }, dispatcher)).toEqual(ROWS);
     expect(dispatcher.queryCalls).toEqual([
-      { type: "vendor-feature:query:vendor:detail", payload: { id: "vendor-1" }, user: CALLER },
+      { type: DETAIL_QN, payload: { id: "vendor-1" }, user: CALLER },
     ]);
   });
 
-  test("list_<entity> rejects a filter field outside the descriptor's allowlist", async () => {
+  test.each<[string, string, string]>([
+    ["a filter field outside the descriptor's allowlist", "notFilterable", "eq"],
+    ["an unsupported filter operator", "status", "like"],
+  ])("list_<entity> rejects %s", async (_name, field, op) => {
     const dispatcher = recordingDispatcher();
-    const result = await dispatchToolCall(
-      request({
-        dispatcher,
-        toolName: "list_vendor",
-        input: { filters: [{ field: "notFilterable", op: "eq", value: "x" }] },
-      }),
-    );
+    const filters = [{ field, op, value: "x" }];
 
-    expect(result.ok).toBe(false);
+    expect((await call("list_vendor", { filters }, dispatcher)).ok).toBe(false);
     expect(dispatcher.queryCalls).toHaveLength(0);
-  });
-
-  test("list_<entity> rejects an unsupported filter operator", async () => {
-    const dispatcher = recordingDispatcher();
-    const result = await dispatchToolCall(
-      request({
-        dispatcher,
-        toolName: "list_vendor",
-        input: { filters: [{ field: "status", op: "like", value: "x" }] },
-      }),
-    );
-
-    expect(result.ok).toBe(false);
-    expect(dispatcher.queryCalls).toHaveLength(0);
-  });
-
-  test("list_<entity> builds the entityListSchema payload with totalCount + clamped limit", async () => {
-    const dispatcher = recordingDispatcher();
-    const result = await dispatchToolCall(
-      request({
-        dispatcher,
-        toolName: "list_vendor",
-        input: {
-          search: "acme",
-          filters: [{ field: "status", op: "eq", value: "active" }],
-          limit: 999,
-        },
-      }),
-    );
-
-    expect(result.ok).toBe(true);
-    expect(dispatcher.queryCalls).toEqual([
-      {
-        type: "vendor-feature:query:vendor:list",
-        payload: {
-          totalCount: true,
-          search: "acme",
-          filters: [{ field: "status", op: "eq", value: "active" }],
-          limit: 200,
-        },
-        user: CALLER,
-      },
-    ]);
   });
 });
 
 describe("dispatchToolCall — server write tools", () => {
-  test("passes the model's version through untouched and re-reads through the detail handler after the write", async () => {
+  test("passes the model's version untouched and re-reads via detail after the write", async () => {
     const dispatcher = recordingDispatcher({
       query: async (type, payload, user) => {
         dispatcher.queryCalls.push({ type, payload, user });
@@ -299,11 +242,8 @@ describe("dispatchToolCall — server write tools", () => {
       },
     });
     const input = { id: "vendor-1", note: "looks good", version: 5 };
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "vendor_feature_vendor_approve", input }),
-    );
 
-    expect(result.ok).toBe(true);
+    expect((await call("vendor_feature_vendor_approve", input, dispatcher)).ok).toBe(true);
     expect(dispatcher.writeCalls).toHaveLength(1);
     expect(dispatcher.writeCalls[0]?.payload).toEqual({
       id: "vendor-1",
@@ -312,22 +252,14 @@ describe("dispatchToolCall — server write tools", () => {
     });
     // Only the post-write re-read: field-level filtered, not the raw write result.
     expect(dispatcher.queryCalls).toEqual([
-      { type: "vendor-feature:query:vendor:detail", payload: { id: "vendor-1" }, user: CALLER },
+      { type: DETAIL_QN, payload: { id: "vendor-1" }, user: CALLER },
     ]);
   });
 
   test("a write without a detail handler still dispatches and returns ok", async () => {
     const dispatcher = recordingDispatcher();
     const table = new Map<string, ToolDispatchDescriptor>([
-      [
-        "plain_approve",
-        {
-          kind: "server",
-          op: "write",
-          qn: "vendor-feature:write:vendor:approve",
-          risk: "mid",
-        },
-      ],
+      ["plain_approve", { kind: "server", op: "write", qn: APPROVE_QN, risk: "mid" }],
     ]);
     const result = await dispatchToolCall(
       request({
@@ -344,7 +276,7 @@ describe("dispatchToolCall — server write tools", () => {
     expect(dispatcher.queryCalls).toHaveLength(0);
   });
 
-  test("a write rejection becomes an error result, never a throw, and never falls back to the raw payload", async () => {
+  test("a write rejection becomes an error result, never a throw or the raw payload", async () => {
     const dispatcher = recordingDispatcher({
       query: async () => ({ id: "vendor-1", version: 5 }),
       write: async () => ({
@@ -357,230 +289,161 @@ describe("dispatchToolCall — server write tools", () => {
         },
       }),
     });
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "vendor_feature_vendor_approve", input: { id: "vendor-1" } }),
-    );
 
-    expect(result).toEqual({ ok: false, error: "access denied", code: "access_denied" });
+    expect(await call("vendor_feature_vendor_approve", { id: "vendor-1" }, dispatcher)).toEqual({
+      ok: false,
+      error: "access denied",
+      code: "access_denied",
+    });
   });
 
-  test("no detailQn: returns only id/version scalars, never the raw write payload", async () => {
-    const dispatcher = recordingDispatcher({
-      write: async () => ({
-        isSuccess: true,
+  // Real create/update shape is `{ id, data: <projection>, changes, previous, ... }`: the version
+  // lives on the projection, not the top level.
+  test.each<[string, Record<string, unknown>]>([
+    ["returns only id/version scalars", { id: "vendor-9", version: 1, secret: "leak" }],
+    [
+      "falls back to id/version nested under the write result's `data` projection",
+      {
+        kind: "save",
+        id: "vendor-9",
         data: { id: "vendor-9", version: 1, secret: "leak" },
-      }),
+        changes: { secret: "leak" },
+        previous: {},
+      },
+    ],
+  ])("no detailQn: %s, never the raw write payload", async (_name, data) => {
+    const dispatcher = recordingDispatcher({ write: async () => ({ isSuccess: true, data }) });
+
+    expect(await call("vendor_feature_vendor_ping", {}, dispatcher)).toEqual({
+      ok: true,
+      data: { id: "vendor-9", version: 1 },
     });
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "vendor_feature_vendor_ping", input: {} }),
-    );
-
-    expect(result).toEqual({ ok: true, data: { id: "vendor-9", version: 1 } });
-  });
-
-  test("no detailQn: falls back to id/version nested under the write result's `data` projection", async () => {
-    // Real create/update shape: `{ id, data: <projection>, changes, previous, ... }` — version
-    // lives on the projection, not the top level (see dispatchServerWrite's own docstring).
-    const dispatcher = recordingDispatcher({
-      write: async () => ({
-        isSuccess: true,
-        data: {
-          kind: "save",
-          id: "vendor-9",
-          data: { id: "vendor-9", version: 1, secret: "leak" },
-          changes: { secret: "leak" },
-          previous: {},
-        },
-      }),
-    });
-    const result = await dispatchToolCall(
-      request({ dispatcher, toolName: "vendor_feature_vendor_ping", input: {} }),
-    );
-
-    expect(result).toEqual({ ok: true, data: { id: "vendor-9", version: 1 } });
   });
 
   test("detailQn re-read throwing (e.g. a delete) falls back to id/version scalars", async () => {
-    // The post-write re-read through the detail handler is the only query; it throws, so the result falls back to the write's scalars.
-    let calls = 0;
-    const scriptedDispatcher: ToolDispatcher = {
+    let queries = 0;
+    const dispatcher: ToolDispatcher = {
       query: async () => {
-        calls += 1;
+        queries += 1;
         throw new Error("row not found");
       },
       write: async () => ({ isSuccess: true, data: { id: "vendor-1", version: 6 } }),
     };
-    const result = await dispatchToolCall(
-      request({
-        dispatcher: scriptedDispatcher,
-        toolName: "vendor_feature_vendor_approve",
-        input: { id: "vendor-1", version: 5 },
-      }),
-    );
+    const input = { id: "vendor-1", version: 5 };
 
-    expect(result).toEqual({ ok: true, data: { id: "vendor-1", version: 6 } });
-    expect(calls).toBe(1);
+    expect(await call("vendor_feature_vendor_approve", input, dispatcher)).toEqual({
+      ok: true,
+      data: { id: "vendor-1", version: 6 },
+    });
+    expect(queries).toBe(1);
   });
 });
 
 describe("dispatchToolCall — client tools", () => {
-  test("navigate resolves { entity, id } to the entity's detail screen", async () => {
-    const result = await dispatchToolCall(
-      request({ toolName: "navigate", input: { entity: "vendor", id: "vendor-1" } }),
-    );
-    expect(result).toEqual({
-      ok: true,
-      data: { kind: "navigate", screenId: "vendor-detail", params: { id: "vendor-1" } },
-    });
+  test.each<[string, string, Record<string, unknown>, Record<string, unknown>]>([
+    [
+      "navigate resolves { entity, id } to the entity's detail screen",
+      "navigate",
+      { entity: "vendor", id: "vendor-1" },
+      { kind: "navigate", screenId: "vendor-detail", params: { id: "vendor-1" } },
+    ],
+    [
+      "navigate resolves { screenId, params } when screenId is in the allowlist",
+      "navigate",
+      { screenId: "vendor-list", params: { tab: "open" } },
+      { kind: "navigate", screenId: "vendor-list", params: { tab: "open" } },
+    ],
+    [
+      "open_form resolves a known handler QN to its form screen",
+      "open_form",
+      { handlerQn: APPROVE_QN },
+      { kind: "open_form", screenId: "vendor-approve-form", handlerQn: APPROVE_QN, prefill: {} },
+    ],
+  ])("%s", async (_name, toolName, input, data) => {
+    expect(await call(toolName, input)).toEqual({ ok: true, data });
   });
 
-  test("navigate rejects an unknown entity", async () => {
-    const result = await dispatchToolCall(
-      request({ toolName: "navigate", input: { entity: "ghost", id: "1" } }),
-    );
-    expect(result.ok).toBe(false);
-  });
-
-  test("navigate resolves { screenId, params } when screenId is in the allowlist", async () => {
-    const result = await dispatchToolCall(
-      request({
-        toolName: "navigate",
-        input: { screenId: "vendor-list", params: { tab: "open" } },
-      }),
-    );
-    expect(result).toEqual({
-      ok: true,
-      data: { kind: "navigate", screenId: "vendor-list", params: { tab: "open" } },
-    });
-  });
-
-  test("navigate rejects a screenId outside the manifest allowlist", async () => {
-    const result = await dispatchToolCall(
-      request({ toolName: "navigate", input: { screenId: "not-a-real-screen" } }),
-    );
-    expect(result.ok).toBe(false);
-  });
-
-  test("open_form resolves a known handler QN to its form screen", async () => {
-    const result = await dispatchToolCall(
-      request({
-        toolName: "open_form",
-        input: { handlerQn: "vendor-feature:write:vendor:approve" },
-      }),
-    );
-    expect(result).toEqual({
-      ok: true,
-      data: {
-        kind: "open_form",
-        screenId: "vendor-approve-form",
-        handlerQn: "vendor-feature:write:vendor:approve",
-        prefill: {},
-      },
-    });
-  });
-
-  test("open_form rejects an unmapped handler QN", async () => {
-    const result = await dispatchToolCall(
-      request({ toolName: "open_form", input: { handlerQn: "vendor-feature:write:vendor:ghost" } }),
-    );
-    expect(result.ok).toBe(false);
+  test.each<[string, string, Record<string, unknown>]>([
+    ["navigate rejects an unknown entity", "navigate", { entity: "ghost", id: "1" }],
+    [
+      "navigate rejects a screenId outside the manifest allowlist",
+      "navigate",
+      { screenId: "not-a-real-screen" },
+    ],
+    [
+      "open_form rejects an unmapped handler QN",
+      "open_form",
+      { handlerQn: "vendor-feature:write:vendor:ghost" },
+    ],
+  ])("%s", async (_name, toolName, input) => {
+    expect((await call(toolName, input)).ok).toBe(false);
   });
 
   test("ask_user requires a non-empty question", async () => {
-    const missing = await dispatchToolCall(request({ toolName: "ask_user", input: {} }));
-    expect(missing).toMatchObject({ ok: false, code: TOOL_CALL_ERROR_CODES.invalidToolCall });
-
-    const result = await dispatchToolCall(
-      request({ toolName: "ask_user", input: { question: "Which vendor?", options: ["A", "B"] } }),
-    );
-    expect(result).toEqual({
+    expect(await call("ask_user", {})).toMatchObject({
+      ok: false,
+      code: TOOL_CALL_ERROR_CODES.invalidToolCall,
+    });
+    const options = ["A", "B"];
+    expect(await call("ask_user", { question: "Which vendor?", options })).toEqual({
       ok: true,
       data: { kind: "ask_user", question: "Which vendor?", options: ["A", "B"] },
     });
   });
 
-  test("ask_user passes { label, preview } options through and rejects an option without label", async () => {
+  test("ask_user passes { label, preview } options and rejects an option without label", async () => {
     const options = ["Maybe", { label: "Yes", preview: "It has one." }];
-    const ok = await dispatchToolCall(
-      request({ toolName: "ask_user", input: { question: "Hitch?", options } }),
-    );
-    expect(ok).toEqual({ ok: true, data: { kind: "ask_user", question: "Hitch?", options } });
+    expect(await call("ask_user", { question: "Hitch?", options })).toEqual({
+      ok: true,
+      data: { kind: "ask_user", question: "Hitch?", options },
+    });
 
-    const noLabel = await dispatchToolCall(
-      request({ toolName: "ask_user", input: { question: "Hitch?", options: [{ preview: "x" }] } }),
-    );
+    const noLabel = await call("ask_user", { question: "Hitch?", options: [{ preview: "x" }] });
     expect(noLabel.ok).toBe(false);
   });
 
   test("ask_user omits options from the result data when not provided", async () => {
-    const result = await dispatchToolCall(
-      request({ toolName: "ask_user", input: { question: "Which vendor?" } }),
-    );
+    const result = await call("ask_user", { question: "Which vendor?" });
+
     expect(result).toEqual({ ok: true, data: { kind: "ask_user", question: "Which vendor?" } });
-    if (result.ok) {
-      expect(result.data).not.toHaveProperty("options");
-    }
+    if (result.ok) expect(result.data).not.toHaveProperty("options");
   });
 
-  test("ask_user rejects a non-array or mixed-type options argument", async () => {
-    const notAnArray = await dispatchToolCall(
-      request({ toolName: "ask_user", input: { question: "Which vendor?", options: "A" } }),
-    );
-    expect(notAnArray.ok).toBe(false);
-    if (!notAnArray.ok) expect(notAnArray.error).toContain(`"options"`);
+  test.each<[string, unknown]>([
+    ["non-array", "A"],
+    ["mixed-type", ["A", 1]],
+  ])("ask_user rejects a %s options argument", async (_kind, options) => {
+    const result = await call("ask_user", { question: "Which vendor?", options });
 
-    const mixedTypes = await dispatchToolCall(
-      request({ toolName: "ask_user", input: { question: "Which vendor?", options: ["A", 1] } }),
-    );
-    expect(mixedTypes.ok).toBe(false);
-    if (!mixedTypes.ok) expect(mixedTypes.error).toContain(`"options"`);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain(`"options"`);
   });
 });
 
 describe("dispatchToolCall — failure classification", () => {
-  function failingWrite(thrown: unknown) {
+  function failingWrite(write: ToolDispatcher["write"]) {
     const logged: { msg: string; data: Record<string, unknown> | undefined }[] = [];
     const log = {
       error: (msg: string, data?: Record<string, unknown>) => {
         logged.push({ msg, data });
       },
     };
-    const dispatcher = recordingDispatcher({
-      write: async () => {
-        throw thrown;
-      },
-    });
+    const dispatcher = recordingDispatcher({ write });
     const run = () =>
       dispatchToolCall(request({ dispatcher, log, toolName: "vendor_feature_vendor_ping" }));
     return { run, logged };
   }
 
-  function writeFailure(httpStatus: number, code: string, message: string) {
-    const dispatcher = recordingDispatcher({
-      write: async () => ({
-        isSuccess: false,
-        error: { code, httpStatus, i18nKey: `errors.${code}`, message },
-      }),
+  const throwingWrite = (thrown: unknown) =>
+    failingWrite(async () => {
+      throw thrown;
     });
-    const logged: unknown[] = [];
-    const log = { error: (msg: string) => void logged.push(msg) };
-    return {
-      logged,
-      run: () =>
-        dispatchToolCall(request({ dispatcher, log, toolName: "vendor_feature_vendor_ping" })),
-    };
-  }
 
   test("InternalError hides its text, reports internal_error and logs the cause", async () => {
     const cause = new InternalError({ message: "pg connection to 10.0.0.5 refused" });
-    const { run, logged } = failingWrite(cause);
-    const result = await run();
+    const { run, logged } = throwingWrite(cause);
 
-    expect(result).toEqual({
-      ok: false,
-      error: "Tool failed unexpectedly",
-      code: "internal_error",
-    });
+    expect(await run()).toEqual(GENERIC_FAILURE);
     expect(logged).toHaveLength(1);
     expect(logged[0]?.data).toMatchObject({
       toolName: "vendor_feature_vendor_ping",
@@ -590,45 +453,32 @@ describe("dispatchToolCall — failure classification", () => {
   });
 
   test("a plain Error never leaks its message", async () => {
-    const { run, logged } = failingWrite(new Error("db password=hunter2"));
+    const { run, logged } = throwingWrite(new Error("db password=hunter2"));
     const result = await run();
 
-    expect(result).toEqual({
-      ok: false,
-      error: "Tool failed unexpectedly",
-      code: "internal_error",
-    });
+    expect(result).toEqual(GENERIC_FAILURE);
     expect(JSON.stringify(result)).not.toContain("hunter2");
     expect(logged).toHaveLength(1);
   });
 
   test("a thrown string yields the generic message", async () => {
-    const { run } = failingWrite("secret-token-abc");
-    const result = await run();
-
-    expect(result).toEqual({
-      ok: false,
-      error: "Tool failed unexpectedly",
-      code: "internal_error",
-    });
+    expect(await throwingWrite("secret-token-abc").run()).toEqual(GENERIC_FAILURE);
   });
 
-  test("client errors keep their text and carry the error code", async () => {
-    const unprocessable = await failingWrite(
+  test.each<[string, Error, string, string]>([
+    [
+      "unprocessable",
       new UnprocessableError("vendor_blocked", { message: "vendor is blocked" }),
-    ).run();
-    expect(unprocessable).toEqual({ ok: false, error: "vendor is blocked", code: "unprocessable" });
-
-    const validation = await failingWrite(new ValidationError({ fields: [] })).run();
-    expect(validation).toEqual({
-      ok: false,
-      error: "Validation failed",
-      code: "validation_error",
-    });
+      "vendor is blocked",
+      "unprocessable",
+    ],
+    ["validation", new ValidationError({ fields: [] }), "Validation failed", "validation_error"],
+  ])("a %s client error keeps its text and code", async (_kind, thrown, error, code) => {
+    expect(await throwingWrite(thrown).run()).toEqual({ ok: false, error, code });
   });
 
   test("RateLimitError is retryable and exposes retryAfterSeconds", async () => {
-    const { run, logged } = failingWrite(
+    const { run, logged } = throwingWrite(
       new RateLimitError({
         bucket: "agent",
         limit: 5,
@@ -638,9 +488,8 @@ describe("dispatchToolCall — failure classification", () => {
         retryAfterSeconds: 12,
       }),
     );
-    const result = await run();
 
-    expect(result).toMatchObject({
+    expect(await run()).toMatchObject({
       ok: false,
       code: "rate_limited",
       retryable: true,
@@ -649,23 +498,23 @@ describe("dispatchToolCall — failure classification", () => {
     expect(logged).toHaveLength(0);
   });
 
+  const writeFailure = (httpStatus: number, code: string, message: string) =>
+    failingWrite(async () => ({
+      isSuccess: false,
+      error: { code, httpStatus, i18nKey: `errors.${code}`, message },
+    }));
+
   test("a 5xx WriteFailure is generic and logged", async () => {
     const { run, logged } = writeFailure(500, "internal_error", "relation vendor_x does not exist");
-    const result = await run();
 
-    expect(result).toEqual({
-      ok: false,
-      error: "Tool failed unexpectedly",
-      code: "internal_error",
-    });
+    expect(await run()).toEqual(GENERIC_FAILURE);
     expect(logged).toHaveLength(1);
   });
 
   test("a 4xx WriteFailure keeps text and code", async () => {
     const { run, logged } = writeFailure(403, "access_denied", "access denied");
-    const result = await run();
 
-    expect(result).toEqual({ ok: false, error: "access denied", code: "access_denied" });
+    expect(await run()).toEqual({ ok: false, error: "access denied", code: "access_denied" });
     expect(logged).toHaveLength(0);
   });
 });

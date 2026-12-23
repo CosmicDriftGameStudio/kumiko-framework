@@ -63,8 +63,8 @@ type Seeds = Readonly<Record<string, CellSeed>>;
 
 // A tiny stand-in for the server: cells keyed "tenant|category|channel", locks refuse weaker values.
 function fakeServer(options: {
-  readonly tenants: readonly (typeof BERGER)[];
-  readonly seeds: Seeds;
+  readonly tenants?: readonly (typeof BERGER)[];
+  readonly seeds?: Seeds;
   readonly failWrites?: boolean;
   readonly withPush?: boolean;
   readonly appHasInbox?: boolean;
@@ -76,7 +76,8 @@ function fakeServer(options: {
   readonly onlyCategories?: readonly string[];
   readonly categoryTenants?: Readonly<Record<string, readonly string[]>>;
 }) {
-  const cells = new Map<string, CellSeed>(Object.entries(options.seeds));
+  const tenants = options.tenants ?? [BERGER];
+  const cells = new Map<string, CellSeed>(Object.entries(options.seeds ?? {}));
   const writes: { readonly type: string; readonly payload: Record<string, unknown> }[] = [];
   const cellOf = (tenantId: string, category: string, channel: string): CellSeed =>
     cells.get(`${tenantId}|${category}|${channel}`) ?? { effective: "immediate" };
@@ -95,7 +96,7 @@ function fakeServer(options: {
     whenUnreadChannels: whenUnread,
     collectedChannels: options.collected?.includes(id) === true ? ["email"] : [],
     rings: kind === "alarm",
-    perTenant: options.tenants
+    perTenant: tenants
       .filter((tenant) => options.categoryTenants?.[id]?.includes(tenant.tenantId) ?? true)
       .map((tenant) => ({
         tenantId: tenant.tenantId,
@@ -125,7 +126,7 @@ function fakeServer(options: {
 
   const query = (): NotificationSettingsResult => ({
     currentTenantId: BERGER.tenantId,
-    tenants: options.tenants,
+    tenants,
     categories: [
       category("action", "notice", instantChannels, ["email"]),
       category("reminder", "notice", instantChannels, ["email"]),
@@ -169,7 +170,7 @@ function fakeServer(options: {
     const allMemberships = payload["scope"] === "all-memberships";
     const requested = payload["tenantIds"];
     const targets = allMemberships
-      ? options.tenants.filter((tenant) =>
+      ? tenants.filter((tenant) =>
           Array.isArray(requested) ? requested.includes(tenant.tenantId) : true,
         )
       : [BERGER];
@@ -243,9 +244,30 @@ async function pick(
   await user.click(await screen.findByTestId(`combobox-${id}-option-${value}`));
 }
 
+function fixed(mode: DeliveryMode, lockedBy: PolicySetter = THOMAS): CellSeed {
+  return { effective: mode, teamDefault: mode, locked: true, lockedBy };
+}
+
+async function open(options: Parameters<typeof fakeServer>[0] = {}) {
+  const server = fakeServer(options);
+  const user = mount(server);
+  await screen.findByText("Action needed");
+  return { server, user };
+}
+
+const actionTrigger = () => screen.getByTestId("combobox-notification-action-email");
+
+const disabledOption = async (value: string) =>
+  (await screen.findByTestId(`combobox-notification-action-email-option-${value}`)).getAttribute(
+    "aria-disabled",
+  );
+
+const undoCalls = (server: ReturnType<typeof fakeServer>) =>
+  server.writes.slice(1).map((call) => [call.payload["mode"], call.payload["tenantIds"]]);
+
 describe("NotificationSettingsScreen", () => {
   test("switching quiet hours on saves the night window and the screen names the time zone", async () => {
-    const server = fakeServer({ tenants: [BERGER], seeds: {}, quietHours: null });
+    const server = fakeServer({ quietHours: null });
     const user = mount(server);
     const section = await screen.findByTestId("delivery-quiet-hours");
     expect(section.textContent).toContain("Asia/Tokyo");
@@ -261,75 +283,46 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("shows each workspace's value when the two workspaces differ", async () => {
-    const server = fakeServer({
+    await open({
       tenants: twoTenants,
       seeds: {
         "t1|action|email": { effective: "never" },
         "t2|action|email": { effective: "immediate" },
       },
     });
-    mount(server);
-    await screen.findByText("Action needed");
-    const trigger = screen.getByTestId("combobox-notification-action-email");
-    expect(trigger.textContent).toContain("Different");
+    expect(actionTrigger().textContent).toContain("Different");
     screen.getByText("Berger Property: Never");
     screen.getByText("North HOA: Immediately");
   });
 
   test("a switch with different values shows them per workspace too", async () => {
-    const server = fakeServer({
+    await open({
       tenants: twoTenants,
       seeds: {
         "t1|action|push": { effective: "immediate" },
         "t2|action|push": { effective: "never" },
       },
     });
-    mount(server);
-    await screen.findByText("Action needed");
     screen.getByText("Berger Property: On");
     screen.getByText("North HOA: Off");
   });
 
   test("a fixed default names who set it, and a removed author stays nameless", async () => {
-    const server = fakeServer({
+    await open({
       tenants: twoTenants,
       seeds: {
-        "t1|action|email": {
-          effective: "when-unread",
-          teamDefault: "when-unread",
-          locked: true,
-          lockedBy: THOMAS,
-        },
-        "t2|action|email": {
-          effective: "immediate",
-          teamDefault: "immediate",
-          locked: true,
-          lockedBy: { kind: "removed" },
-        },
+        "t1|action|email": fixed("when-unread"),
+        "t2|action|email": fixed("immediate", { kind: "removed" }),
       },
     });
-    mount(server);
-    await screen.findByText("Action needed");
     screen.getByText("Berger Property: Only if unread, set by Thomas Berger");
     screen.getByText("North HOA: Immediately, fixed for everyone");
   });
 
   test("a default the person fixed for the team says so and does not send them to themselves", async () => {
-    mount(
-      fakeServer({
-        tenants: [BERGER],
-        seeds: {
-          "t1|action|email": {
-            effective: "when-unread",
-            teamDefault: "when-unread",
-            locked: true,
-            lockedBy: THOMAS,
-            lockedByYou: true,
-          },
-        },
-      }),
-    );
-    await screen.findByText("Action needed");
+    await open({
+      seeds: { "t1|action|email": { ...fixed("when-unread"), lockedByYou: true } },
+    });
     screen.getByText(
       "You set this for the team. You can change it under the team's notification settings.",
     );
@@ -339,16 +332,7 @@ describe("NotificationSettingsScreen", () => {
   test("an own choice equal to the fixed default says nothing about lifting it", async () => {
     mount(
       fakeServer({
-        tenants: [BERGER],
-        seeds: {
-          "t1|action|email": {
-            own: "when-unread",
-            effective: "when-unread",
-            teamDefault: "when-unread",
-            locked: true,
-            lockedBy: THOMAS,
-          },
-        },
+        seeds: { "t1|action|email": { ...fixed("when-unread"), own: "when-unread" } },
       }),
     );
     await screen.findByText("Set by Thomas Berger. Ask Thomas Berger if you do not want this.");
@@ -356,61 +340,27 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("a default fixed at the strongest choice does not promise a stronger one", async () => {
-    mount(
-      fakeServer({
-        tenants: [BERGER],
-        seeds: {
-          "t1|action|email": {
-            effective: "immediate",
-            teamDefault: "immediate",
-            locked: true,
-            lockedBy: THOMAS,
-          },
-        },
-      }),
-    );
+    mount(fakeServer({ seeds: { "t1|action|email": fixed("immediate") } }));
     await screen.findByText(/^Set by Thomas Berger/);
     expect(screen.queryByText("You can choose more, but not less.")).toBeNull();
   });
 
   test("with one workspace a fixed default offers nothing below it and says what happens when lifted", async () => {
-    const server = fakeServer({
-      tenants: [BERGER],
-      seeds: {
-        "t1|action|email": {
-          own: "never",
-          effective: "when-unread",
-          teamDefault: "when-unread",
-          locked: true,
-          lockedBy: THOMAS,
-        },
-      },
-    });
-    const user = mount(server);
+    const user = mount(
+      fakeServer({ seeds: { "t1|action|email": { ...fixed("when-unread"), own: "never" } } }),
+    );
     await screen.findByText("Set by Thomas Berger. Ask Thomas Berger if you do not want this.");
     screen.getByText("You can choose more, but not less.");
     screen.getByText("If this is lifted, your own choice “Never” applies again.");
-    await user.click(screen.getByTestId("combobox-notification-action-email"));
+    await user.click(actionTrigger());
     const never = await screen.findByTestId("combobox-notification-action-email-option-never");
     expect(never.getAttribute("aria-disabled")).toBe("true");
     expect(never.textContent).toContain("Locked because it is fixed.");
-    const immediate = screen.getByTestId("combobox-notification-action-email-option-immediate");
-    expect(immediate.getAttribute("aria-disabled")).not.toBe("true");
+    expect(await disabledOption("immediate")).not.toBe("true");
   });
 
   test("a fixed default without author and without own choice stays short", async () => {
-    const server = fakeServer({
-      tenants: [BERGER],
-      seeds: {
-        "t1|action|email": {
-          effective: "when-unread",
-          teamDefault: "when-unread",
-          locked: true,
-          lockedBy: { kind: "removed" },
-        },
-      },
-    });
-    mount(server);
+    mount(fakeServer({ seeds: { "t1|action|email": fixed("when-unread", { kind: "removed" }) } }));
     await screen.findByText(
       "Fixed for everyone. Ask someone with admin rights if you do not want this.",
     );
@@ -419,15 +369,13 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("saving for both workspaces confirms by name and Undo restores each workspace's old value", async () => {
-    const server = fakeServer({
+    const { server, user } = await open({
       tenants: twoTenants,
       seeds: {
         "t1|action|email": { teamDefault: "when-unread", effective: "when-unread" },
         "t2|action|email": { own: "never", effective: "never" },
       },
     });
-    const user = mount(server);
-    await screen.findByText("Action needed");
     await pick(user, "notification-action-email", "immediate");
     await screen.findByText("Saved for both workspaces");
     expect(server.writes[0]?.payload).toMatchObject({
@@ -440,9 +388,7 @@ describe("NotificationSettingsScreen", () => {
 
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await screen.findByText("Undone");
-    const undo = server.writes.slice(1);
-    expect(undo).toHaveLength(2);
-    expect(undo.map((call) => [call.payload["mode"], call.payload["tenantIds"]])).toEqual([
+    expect(undoCalls(server)).toEqual([
       ["default", ["t1"]],
       ["never", ["t2"]],
     ]);
@@ -451,19 +397,7 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("a mail-only category with a fixed default above Never is locked and names who set it", async () => {
-    const server = fakeServer({
-      tenants: [BERGER],
-      seeds: {
-        "t1|briefing|email": {
-          effective: "immediate",
-          teamDefault: "immediate",
-          locked: true,
-          lockedBy: THOMAS,
-        },
-      },
-    });
-    mount(server);
-    await screen.findByText("Action needed");
+    await open({ seeds: { "t1|briefing|email": fixed("immediate") } });
     const toggle = screen
       .getAllByRole("switch")
       .find((node) => node.id === "notification-briefing-email");
@@ -473,10 +407,7 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("a cell stays locked while it is taken back, so a click cannot be overwritten by the restore", async () => {
-    const server = fakeServer({
-      tenants: [BERGER],
-      seeds: { "t1|action|email": { effective: "when-unread" } },
-    });
+    const server = fakeServer({ seeds: { "t1|action|email": { effective: "when-unread" } } });
     let finishRead: () => void = () => {};
     let held: Promise<void> = Promise.resolve();
     const user = mount(server, undefined, () => held);
@@ -488,30 +419,23 @@ describe("NotificationSettingsScreen", () => {
     });
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(server.writes).toHaveLength(2));
-    const trigger = screen.getByTestId("combobox-notification-action-email");
+    const trigger = actionTrigger();
     expect(trigger.hasAttribute("disabled")).toBe(true);
     finishRead();
     await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
   });
 
   test("Undo does not claim success when the server refuses it, and names the workspace", async () => {
-    const server = fakeServer({
+    const { server, user } = await open({
       tenants: twoTenants,
       seeds: {
         "t1|action|email": { effective: "when-unread" },
         "t2|action|email": { own: "when-unread", effective: "when-unread" },
       },
     });
-    const user = mount(server);
-    await screen.findByText("Action needed");
     await pick(user, "notification-action-email", "immediate");
     await screen.findByText("Saved for both workspaces");
-    server.cells.set("t2|action|email", {
-      effective: "immediate",
-      teamDefault: "immediate",
-      locked: true,
-      lockedBy: THOMAS,
-    });
+    server.cells.set("t2|action|email", fixed("immediate"));
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await screen.findAllByText("Could not undo");
     expect(screen.queryAllByText("Undone")).toHaveLength(0);
@@ -521,36 +445,25 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("Undo restores what was in force, not an own choice that sat below a fixed default", async () => {
-    const server = fakeServer({
+    const { server, user } = await open({
       tenants: twoTenants,
       seeds: {
-        "t1|action|email": {
-          own: "never",
-          effective: "when-unread",
-          teamDefault: "when-unread",
-          locked: true,
-          lockedBy: THOMAS,
-        },
+        "t1|action|email": { ...fixed("when-unread"), own: "never" },
         "t2|action|email": { effective: "never" },
       },
     });
-    const user = mount(server);
-    await screen.findByText("Action needed");
     await pick(user, "notification-action-email", "immediate");
     await screen.findByText("Saved for both workspaces");
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await screen.findAllByText("Undone");
-    const undo = server.writes.slice(1);
-    expect(undo.map((call) => [call.payload["mode"], call.payload["tenantIds"]])).toEqual([
+    expect(undoCalls(server)).toEqual([
       ["when-unread", ["t1"]],
       ["default", ["t2"]],
     ]);
   });
 
   test("choosing one workspace names it, leaves the other alone and writes only for it", async () => {
-    const server = fakeServer({ tenants: twoTenants, seeds: {} });
-    const user = mount(server);
-    await screen.findByText("Action needed");
+    const { server, user } = await open({ tenants: twoTenants });
     await pick(user, "notification-scope", "t2");
     screen.getByText("Your settings at North HOA");
     screen.getByText("Berger Property keeps its own setting.");
@@ -565,11 +478,7 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("a category received in only one of two workspaces is written only there and hidden for the other", async () => {
-    const server = fakeServer({
-      tenants: twoTenants,
-      seeds: {},
-      categoryTenants: { reminder: ["t1"] },
-    });
+    const server = fakeServer({ tenants: twoTenants, categoryTenants: { reminder: ["t1"] } });
     const user = mount(server);
     await screen.findByText("Reminders");
     await pick(user, "notification-reminder-email", "never");
@@ -583,23 +492,18 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("with no category at all a calm sentence stands instead of an empty page and the intro", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {}, onlyCategories: [] }));
+    mount(fakeServer({ onlyCategories: [] }));
     await screen.findByText("There is nothing for you to set here right now.");
     expect(screen.queryByText(/Here you decide/)).toBeNull();
     screen.getByText("New sign-in");
   });
 
   test("when only the chosen workspace has no row the sentence stands there, the other still lists its rows", async () => {
-    const onlyBerger = { action: ["t1"], reminder: ["t1"], briefing: ["t1"] };
-    const user = mount(
-      fakeServer({
-        tenants: twoTenants,
-        seeds: {},
-        categoryTenants: onlyBerger,
-        onlyCategories: ["action", "reminder", "briefing"],
-      }),
-    );
-    await screen.findByText("Action needed");
+    const { user } = await open({
+      tenants: twoTenants,
+      categoryTenants: { action: ["t1"], reminder: ["t1"], briefing: ["t1"] },
+      onlyCategories: ["action", "reminder", "briefing"],
+    });
     expect(screen.queryByText("There is nothing for you to set here right now.")).toBeNull();
     await pick(user, "notification-scope", "t2");
     await screen.findByText("There is nothing for you to set here right now.");
@@ -608,19 +512,10 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("a partly refused save names the workspace and does not claim success for everyone", async () => {
-    const server = fakeServer({
+    const { user } = await open({
       tenants: twoTenants,
-      seeds: {
-        "t2|action|email": {
-          effective: "when-unread",
-          teamDefault: "when-unread",
-          locked: true,
-          lockedBy: THOMAS,
-        },
-      },
+      seeds: { "t2|action|email": fixed("when-unread") },
     });
-    const user = mount(server);
-    await screen.findByText("Action needed");
     await pick(user, "notification-action-email", "never");
     await screen.findByText("Not saved everywhere");
     expect(screen.getAllByText(/Saved for Berger Property\./).length).toBeGreaterThan(0);
@@ -631,7 +526,7 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("a failed save keeps the old value and says so", async () => {
-    const server = fakeServer({
+    const { user } = await open({
       tenants: twoTenants,
       seeds: {
         "t1|action|email": { effective: "when-unread" },
@@ -639,19 +534,14 @@ describe("NotificationSettingsScreen", () => {
       },
       failWrites: true,
     });
-    const user = mount(server);
-    await screen.findByText("Action needed");
     await pick(user, "notification-action-email", "never");
     await screen.findByText("Could not save");
-    const trigger = screen.getByTestId("combobox-notification-action-email");
-    expect(trigger.textContent).toContain("Only if unread");
-    expect(trigger.textContent).not.toContain("Never");
+    expect(actionTrigger().textContent).toContain("Only if unread");
+    expect(actionTrigger().textContent).not.toContain("Never");
   });
 
   test("with one workspace there is no scope card and the write stays in the current workspace", async () => {
-    const server = fakeServer({ tenants: [BERGER], seeds: {} });
-    const user = mount(server);
-    await screen.findByText("Action needed");
+    const { server, user } = await open();
     expect(screen.queryByText("Applies to")).toBeNull();
     await user.click(screen.getByRole("switch", { name: "Action needed: Phone, tablet" }));
     await waitFor(() => expect(server.writes).toHaveLength(1));
@@ -663,29 +553,22 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("the phone column and its hint about Never follow what the category offers", async () => {
-    const withPush = fakeServer({
-      tenants: [BERGER],
-      seeds: { "t1|action|push": { effective: "never" } },
-    });
-    const user = mount(withPush);
-    await screen.findByText("Action needed");
-    await user.click(screen.getByTestId("combobox-notification-action-email"));
+    const { user } = await open({ seeds: { "t1|action|push": { effective: "never" } } });
+    await user.click(actionTrigger());
     await screen.findByText(
       "No email. Phone and tablet are off too: you only see this when you check the app.",
     );
   });
 
   test("without any phone channel there is no phone column and Never says app only", async () => {
-    const server = fakeServer({ tenants: [BERGER], seeds: {}, withPush: false });
-    const user = mount(server);
-    await screen.findByText("Action needed");
+    const { user } = await open({ withPush: false });
     expect(screen.queryByText("Phone, tablet")).toBeNull();
-    await user.click(screen.getByTestId("combobox-notification-action-email"));
+    await user.click(actionTrigger());
     await screen.findByText("No email. You only see this in the app.");
   });
 
   test("marketing is account-wide and says so", async () => {
-    const server = fakeServer({ tenants: twoTenants, seeds: {} });
+    const server = fakeServer({ tenants: twoTenants });
     const user = mount(server);
     await screen.findByText("Tips and offers");
     screen.getByText(/Applies to your whole account\./);
@@ -697,7 +580,7 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("always-on mails are listed without a control", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
+    mount(fakeServer({}));
     const card = (await screen.findByText("Always arrives by email")).closest("div");
     expect(card).not.toBeNull();
     screen.getByText("New sign-in");
@@ -705,13 +588,13 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("the intro points at the icon, never at a bell", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
+    mount(fakeServer({}));
     await screen.findByRole("img", { name: "Notifications list" });
     expect(document.body.textContent?.toLowerCase()).not.toContain("bell");
   });
 
   test("without a notifications list the intro names no icon, with a phone it still names the phone", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {}, appHasInbox: false }));
+    mount(fakeServer({ appHasInbox: false }));
     await screen.findByText(
       "Here you decide, just for yourself, what comes to your phone or by email.",
     );
@@ -719,7 +602,7 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("with a notifications list but no phone the intro names only email", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {}, withPush: false }));
+    mount(fakeServer({ withPush: false }));
     await screen.findByText(
       /Here you decide, just for yourself, what additionally comes by email\./,
     );
@@ -727,15 +610,7 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("without list and phone the intro names only email and the Never hint promises no app", async () => {
-    const user = mount(
-      fakeServer({
-        tenants: [BERGER],
-        seeds: {},
-        appHasInbox: false,
-        withPush: false,
-        collected: ["action"],
-      }),
-    );
+    const user = mount(fakeServer({ appHasInbox: false, withPush: false, collected: ["action"] }));
     await screen.findByText("Here you decide, just for yourself, what comes by email.");
     await user.click(await screen.findByTestId("combobox-notification-action-email"));
     await screen.findByText("No email. You will not get this at all.");
@@ -745,7 +620,6 @@ describe("NotificationSettingsScreen", () => {
   test("beside the own choice stands what the team has set, for a switch as On or Off", async () => {
     mount(
       fakeServer({
-        tenants: [BERGER],
         seeds: {
           "t1|action|email": { own: "never", effective: "never", teamDefault: "when-unread" },
           "t1|action|push": { own: "never", effective: "never", teamDefault: "immediate" },
@@ -763,60 +637,54 @@ describe("NotificationSettingsScreen", () => {
   });
 
   test("no team note under a fixed default or without an own choice", async () => {
-    mount(
-      fakeServer({
-        tenants: [BERGER],
-        seeds: {
-          "t1|action|email": {
-            own: "immediate",
-            effective: "immediate",
-            teamDefault: "when-unread",
-            locked: true,
-            lockedBy: THOMAS,
-          },
-          "t1|reminder|email": { effective: "when-unread", teamDefault: "when-unread" },
+    await open({
+      seeds: {
+        "t1|action|email": {
+          ...fixed("when-unread"),
+          own: "immediate",
+          effective: "immediate",
         },
-      }),
-    );
-    await screen.findByText("Action needed");
+        "t1|reminder|email": { effective: "when-unread", teamDefault: "when-unread" },
+      },
+    });
     expect(screen.queryByText(/^In the team:/)).toBeNull();
   });
 
-  test("a blocked own address shows a notice, only for the chosen workspace", async () => {
-    mount(fakeServer({ tenants: twoTenants, seeds: {}, blockedTenantIds: ["t2"] }));
-    await screen.findByText("Action needed");
-    screen.getByText(
+  test.each([
+    [
+      "shows a notice, only for the chosen workspace",
+      twoTenants,
       "Emails to your address come back (North HOA). Check the address in your account.",
-    );
-  });
-
-  test("a blocked own address in the one chosen workspace keeps the short notice", async () => {
-    mount(fakeServer({ tenants: [NORTH], seeds: {}, blockedTenantIds: ["t2"] }));
-    await screen.findByText("Action needed");
-    screen.getByText("Emails to your address come back. Check the address in your account.");
+    ],
+    [
+      "in the one chosen workspace keeps the short notice",
+      [NORTH],
+      "Emails to your address come back. Check the address in your account.",
+    ],
+  ])("a blocked own address %s", async (_, tenants, notice) => {
+    await open({ tenants, blockedTenantIds: ["t2"] });
+    screen.getByText(notice);
   });
 
   test("a reachable own address shows no notice", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
-    await screen.findByText("Action needed");
+    await open();
     expect(screen.queryByText(/Emails to your address come back/)).toBeNull();
   });
 
   test("the devices card appears only with a devicesSummary", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {} }));
-    await screen.findByText("Action needed");
+    await open();
     expect(screen.queryByText("Two devices")).toBeNull();
   });
 
   test("the devices card shows the given summary", async () => {
-    mount(fakeServer({ tenants: [BERGER], seeds: {} }), () => <p>Two devices</p>);
+    mount(fakeServer({}), () => <p>Two devices</p>);
     await screen.findByText("Action needed");
     within(document.body).getByText("Two devices");
     expect(screen.queryByText("Your phones and tablets")).toBeNull();
   });
 
   test("a switch can be flipped with the keyboard", async () => {
-    const server = fakeServer({ tenants: [BERGER], seeds: {} });
+    const server = fakeServer({});
     const user = mount(server);
     const phone = await screen.findByRole("switch", { name: "Action needed: Phone, tablet" });
     phone.focus();
@@ -826,14 +694,17 @@ describe("NotificationSettingsScreen", () => {
   });
   describe("together in one email", () => {
     const ACTION_EMAIL = "combobox-notification-action-email";
+    const bothCollected: Seeds = {
+      "t1|action|email": { effective: "collected" },
+      "t1|reminder|email": { effective: "collected" },
+    };
 
     // 11:00 in Berlin: the next send at 15:00 is today, the one at 09:00 the next morning is tomorrow.
     beforeEach(() => setSystemTime(new Date("2026-12-18T10:00:00Z")));
     afterEach(() => setSystemTime());
 
     test("the choice appears only for categories that may be collected, and names the times and what stays urgent", async () => {
-      const server = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action"] });
-      const user = mount(server);
+      const user = mount(fakeServer({ collected: ["action"] }));
       await user.click(await screen.findByTestId(ACTION_EMAIL));
       const option = await screen.findByTestId(`${ACTION_EMAIL}-option-collected`);
       expect(option.textContent).toContain("Together in one email");
@@ -849,7 +720,7 @@ describe("NotificationSettingsScreen", () => {
     });
 
     test("choosing it writes collected, and Immediately is one click back in the same choice", async () => {
-      const server = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action"] });
+      const server = fakeServer({ collected: ["action"] });
       const user = mount(server);
       await pick(user, "notification-action-email", "collected");
       await waitFor(() => expect(server.writes).toHaveLength(1));
@@ -860,34 +731,23 @@ describe("NotificationSettingsScreen", () => {
     });
 
     test("the next collected email shows once on the page, only while a category is collected", async () => {
-      const none = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action", "reminder"] });
-      mount(none);
-      await screen.findByText("Action needed");
+      await open({ collected: ["action", "reminder"] });
       expect(screen.queryByText(/Next combined email/)).toBeNull();
       expect(screen.queryByText(/Last combined email/)).toBeNull();
       cleanup();
 
-      const both = fakeServer({
-        tenants: [BERGER],
-        seeds: {
-          "t1|action|email": { effective: "collected" },
-          "t1|reminder|email": { effective: "collected" },
-        },
-        collected: ["action", "reminder"],
-      });
-      mount(both);
-      await screen.findByText("Action needed");
+      await open({ seeds: bothCollected, collected: ["action", "reminder"] });
       expect(await screen.findAllByText(/^Next combined email: today, 3:00\sPM$/)).toHaveLength(1);
       expect(await screen.findAllByText(/^Last combined email: today, 9:00\sAM$/)).toHaveLength(1);
     });
 
     test("the sentence with the times stands at the field once collected is chosen, and not before", async () => {
-      const chosen = fakeServer({
-        tenants: [BERGER],
-        seeds: { "t1|action|email": { effective: "collected" } },
-        collected: ["action"],
-      });
-      mount(chosen);
+      mount(
+        fakeServer({
+          seeds: { "t1|action|email": { effective: "collected" } },
+          collected: ["action"],
+        }),
+      );
       const sentence = await screen.findByText(
         /Everything new about this arrives together in one email/,
       );
@@ -896,52 +756,40 @@ describe("NotificationSettingsScreen", () => {
       );
       cleanup();
 
-      const notChosen = fakeServer({ tenants: [BERGER], seeds: {}, collected: ["action"] });
-      mount(notChosen);
-      await screen.findByText("Action needed");
+      await open({ collected: ["action"] });
       expect(screen.queryByText(/Everything new about this arrives together/)).toBeNull();
     });
 
     test("with several workspaces in view the earliest next email is named", async () => {
-      const server = fakeServer({
-        tenants: twoTenants,
-        seeds: {
-          "t1|action|email": { effective: "collected" },
-          "t2|action|email": { effective: "collected" },
-        },
-        collected: ["action"],
-      });
-      const user = mount(server);
+      const user = mount(
+        fakeServer({
+          tenants: twoTenants,
+          seeds: {
+            "t1|action|email": { effective: "collected" },
+            "t2|action|email": { effective: "collected" },
+          },
+          collected: ["action"],
+        }),
+      );
       await screen.findByText(/^Next combined email: today, 3:00\sPM$/);
       await pick(user, "notification-scope", "t2");
       await screen.findByText(/^Next combined email: tomorrow, 9:00\sAM$/);
     });
 
     test("a team default of collected locks Never and keeps the choice above it open", async () => {
-      const server = fakeServer({
-        tenants: [BERGER],
-        seeds: {
-          "t1|action|email": {
-            effective: "collected",
-            teamDefault: "collected",
-            locked: true,
-            lockedBy: THOMAS,
-          },
-        },
-        collected: ["action"],
-      });
-      const user = mount(server);
+      const user = mount(
+        fakeServer({
+          seeds: { "t1|action|email": fixed("collected") },
+          collected: ["action"],
+        }),
+      );
       await screen.findByText("You can choose more, but not less.");
       await user.click(screen.getByTestId(ACTION_EMAIL));
       const never = await screen.findByTestId(`${ACTION_EMAIL}-option-never`);
       expect(never.getAttribute("aria-disabled")).toBe("true");
       expect(never.textContent).toContain("Locked because it is fixed.");
-      expect(
-        screen.getByTestId(`${ACTION_EMAIL}-option-collected`).getAttribute("aria-disabled"),
-      ).not.toBe("true");
-      expect(
-        screen.getByTestId(`${ACTION_EMAIL}-option-immediate`).getAttribute("aria-disabled"),
-      ).not.toBe("true");
+      expect(await disabledOption("collected")).not.toBe("true");
+      expect(await disabledOption("immediate")).not.toBe("true");
     });
   });
 });

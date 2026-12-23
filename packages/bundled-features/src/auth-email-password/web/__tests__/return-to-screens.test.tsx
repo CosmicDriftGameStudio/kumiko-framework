@@ -33,42 +33,42 @@ afterEach(() => {
   openPage("");
 });
 
+const ok = () => new Response(null, { status: 200 });
+
+function type(label: RegExp, value: string): void {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+function linkHref(name?: string | RegExp): string | null {
+  return screen.getByRole("link", name === undefined ? {} : { name }).getAttribute("href");
+}
+
 describe("ForgotPasswordScreen returnTo", () => {
-  test("sends a safe returnTo from the page URL with the request", async () => {
-    openPage("?returnTo=%2Fa%2Fsettings");
-    const fetchMock = stubFetch(() => new Response(null, { status: 200 }));
+  const email = "user@example.com";
+
+  test.each<[string, string, object]>([
+    ["sends a safe", "?returnTo=%2Fa%2Fsettings", { email, returnTo: "/a/settings" }],
+    ["does not send an unsafe", "?returnTo=%2F%2Fevil.example", { email }],
+  ])("%s returnTo from the page URL with the request", async (_name, search, sent) => {
+    openPage(search);
+    const fetchMock = stubFetch(ok);
 
     renderWithProviders(<ForgotPasswordScreen />);
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "user@example.com" } });
+    type(/^Email/, email);
     fireEvent.click(screen.getByRole("button", { name: "Request link" }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(lastRequestBody(fetchMock)).toEqual({
-      email: "user@example.com",
-      returnTo: "/a/settings",
-    });
-  });
-
-  test("does not send an unsafe returnTo", async () => {
-    openPage("?returnTo=%2F%2Fevil.example");
-    const fetchMock = stubFetch(() => new Response(null, { status: 200 }));
-
-    renderWithProviders(<ForgotPasswordScreen />);
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "user@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Request link" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(lastRequestBody(fetchMock)).toEqual({ email: "user@example.com" });
+    expect(lastRequestBody(fetchMock)).toEqual(sent);
   });
 });
 
 describe("SignupScreen returnTo", () => {
   test("sends a safe returnTo from the page URL with the request", async () => {
     openPage("?returnTo=%2Fa%2Fstart");
-    const fetchMock = stubFetch(() => new Response(null, { status: 200 }));
+    const fetchMock = stubFetch(ok);
 
     renderWithProviders(<SignupScreen />);
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "new@example.com" } });
+    type(/^Email/, "new@example.com");
     fireEvent.click(screen.getByRole("button", { name: /Send|Sign up|Continue|Create|Register/i }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -77,130 +77,73 @@ describe("SignupScreen returnTo", () => {
 });
 
 describe("ResetPasswordScreen returnTo", () => {
-  test("after success the login link carries the returnTo as next", async () => {
-    openPage("?returnTo=%2Fa%2Fsettings");
-    stubFetch(() => new Response(null, { status: 200 }));
+  test.each<[string, string, string]>([
+    ["a safe returnTo rides as next", "?returnTo=%2Fa%2Fsettings", "/login?next=%2Fa%2Fsettings"],
+    ["an unsafe returnTo leaves it plain", "?returnTo=https%3A%2F%2Fevil.example", "/login"],
+  ])("login link after success: %s", async (_name, search, href) => {
+    openPage(search);
+    stubFetch(ok);
 
     renderWithProviders(<ResetPasswordScreen token="url-independent-token" />);
-    fireEvent.change(screen.getByLabelText(/^New password/), { target: { value: "validpass1" } });
-    fireEvent.change(screen.getByLabelText(/^Confirm password/), {
-      target: { value: "validpass1" },
-    });
+    type(/^New password/, "validpass1");
+    type(/^Confirm password/, "validpass1");
     fireEvent.click(screen.getByRole("button", { name: "Save password" }));
 
     await waitFor(() => screen.getByText("Password set"));
-    expect(screen.getByRole("link").getAttribute("href")).toBe("/login?next=%2Fa%2Fsettings");
-  });
-
-  test("an unsafe returnTo leaves the login link plain", async () => {
-    openPage("?returnTo=https%3A%2F%2Fevil.example");
-    stubFetch(() => new Response(null, { status: 200 }));
-
-    renderWithProviders(<ResetPasswordScreen token="url-independent-token" />);
-    fireEvent.change(screen.getByLabelText(/^New password/), { target: { value: "validpass1" } });
-    fireEvent.change(screen.getByLabelText(/^Confirm password/), {
-      target: { value: "validpass1" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save password" }));
-
-    await waitFor(() => screen.getByText("Password set"));
-    expect(screen.getByRole("link").getAttribute("href")).toBe("/login");
+    expect(linkHref()).toBe(href);
   });
 });
 
 describe("SignupCompleteScreen returnTo", () => {
-  const confirmResponse = () =>
-    new Response(
-      JSON.stringify({
-        user: { id: "u1", tenantId: "t1", roles: ["User"] },
-        tenantKey: "acme",
-        landingPath: "/acme/start",
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+  const user = { id: "u1", tenantId: "t1", roles: ["User"] };
+  const jsonResponse = (extra: object) => () =>
+    new Response(JSON.stringify({ user, tenantKey: "acme", ...extra }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  const landing = { landingPath: "/acme/start" };
+  const handover = { handover: { entityType: "run", id: "run-1" } };
+  type LoggedInHref = Parameters<typeof SignupCompleteScreen>[0]["loggedInHref"];
+  const toHandover: LoggedInHref = (args) =>
+    args.handover !== undefined
+      ? `/${args.tenantKey}/${args.handover.entityType}/${args.handover.id}`
+      : "/";
 
-  async function activate(): Promise<void> {
-    fireEvent.change(document.getElementById("signup-password") as HTMLInputElement, {
-      target: { value: "validpass1" },
-    });
-    fireEvent.change(document.getElementById("signup-confirm-password") as HTMLInputElement, {
-      target: { value: "validpass1" },
-    });
+  test.each<[string, string, object, LoggedInHref, string]>([
+    ["a safe returnTo beats landingPath", "%2Fa%2Fstart", landing, undefined, "/a/start"],
+    ["a handover beats returnTo", "%2Fa%2Fstart", handover, toHandover, "/acme/run/run-1"],
+    ["unsafe returnTo → landingPath", "%2F%2Fevil.example", landing, undefined, "/acme/start"],
+  ])("%s", async (_name, returnTo, extra, loggedInHref, href) => {
+    openPage(`?returnTo=${returnTo}`);
+    stubFetch(jsonResponse(extra));
+
+    renderWithProviders(<SignupCompleteScreen token="abc-token" loggedInHref={loggedInHref} />);
+    for (const id of ["signup-password", "signup-confirm-password"]) {
+      fireEvent.change(document.getElementById(id) as HTMLInputElement, {
+        target: { value: "validpass1" },
+      });
+    }
     fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
     await waitFor(() => screen.getByRole("link", { name: "Continue" }));
-  }
 
-  test("a safe returnTo wins over the server landing path", async () => {
-    openPage("?returnTo=%2Fa%2Fstart");
-    stubFetch(confirmResponse);
-
-    renderWithProviders(<SignupCompleteScreen token="abc-token" />);
-    await activate();
-
-    expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/a/start");
-  });
-
-  test("a claimed handover keeps the app target over returnTo", async () => {
-    openPage("?returnTo=%2Fa%2Fstart");
-    stubFetch(
-      () =>
-        new Response(
-          JSON.stringify({
-            user: { id: "u1", tenantId: "t1", roles: ["User"] },
-            tenantKey: "acme",
-            handover: { entityType: "run", id: "run-1" },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    );
-
-    renderWithProviders(
-      <SignupCompleteScreen
-        token="abc-token"
-        loggedInHref={({ tenantKey, handover }) =>
-          handover !== undefined ? `/${tenantKey}/${handover.entityType}/${handover.id}` : "/"
-        }
-      />,
-    );
-    await activate();
-
-    expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe(
-      "/acme/run/run-1",
-    );
-  });
-
-  test("an unsafe returnTo falls back to the landing path", async () => {
-    openPage("?returnTo=%2F%2Fevil.example");
-    stubFetch(confirmResponse);
-
-    renderWithProviders(<SignupCompleteScreen token="abc-token" />);
-    await activate();
-
-    expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/acme/start");
+    expect(linkHref("Continue")).toBe(href);
   });
 });
 
 describe("LoginScreen returnTo", () => {
-  test("a safe next rides along on the forgot-password and signup links", () => {
-    openPage("?next=%2Fa%2Fsettings");
-
+  function openLogin(next: string): void {
+    openPage(`?next=${next}`);
     renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" signupHref="/signup" />);
+  }
 
-    expect(screen.getByRole("link", { name: /Forgot password/i }).getAttribute("href")).toBe(
-      "/forgot-password?returnTo=%2Fa%2Fsettings",
-    );
-    expect(screen.getByRole("link", { name: "Create account" }).getAttribute("href")).toBe(
-      "/signup?returnTo=%2Fa%2Fsettings",
-    );
+  test("a safe next rides along on the forgot-password and signup links", () => {
+    openLogin("%2Fa%2Fsettings");
+    expect(linkHref(/Forgot password/i)).toBe("/forgot-password?returnTo=%2Fa%2Fsettings");
+    expect(linkHref("Create account")).toBe("/signup?returnTo=%2Fa%2Fsettings");
   });
 
   test("an unsafe next is not passed on", () => {
-    openPage("?next=%2F%2Fevil.example");
-
-    renderWithProviders(<LoginScreen forgotPasswordHref="/forgot-password" signupHref="/signup" />);
-
-    expect(screen.getByRole("link", { name: /Forgot password/i }).getAttribute("href")).toBe(
-      "/forgot-password",
-    );
+    openLogin("%2F%2Fevil.example");
+    expect(linkHref(/Forgot password/i)).toBe("/forgot-password");
   });
 });

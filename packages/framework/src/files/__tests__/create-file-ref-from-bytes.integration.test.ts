@@ -30,17 +30,8 @@ import { tenantKeyCategoryPrefix } from "../types.ts";
 
 const FILE_REF_CREATED = entityEventName("fileRef", "created");
 
-const PNG_BYTES = new Uint8Array([
-  0x89,
-  0x50,
-  0x4e,
-  0x47,
-  0x0d,
-  0x0a,
-  0x1a,
-  0x0a,
-  ...Array(10).fill(0),
-]);
+const PNG_BYTES = new Uint8Array(18);
+PNG_BYTES.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.4 generated");
 const PDF_SHA256 = createHash("sha256").update(PDF_BYTES).digest("hex");
 
@@ -257,36 +248,44 @@ beforeEach(async () => {
 
 type Stored = { id: string; fileName: string; mimeType: string; size: number; storageKey: string };
 
-function store(
-  user: typeof userA,
-  payload: {
-    fileName: string;
-    mimeType: string;
-    bytes: Uint8Array;
-    attachTo?: { entityType: string; fieldName: string; subField?: string; entityId?: string };
-    keyCategory?: string;
-  },
-): Promise<Stored> {
-  return stack.http.writeOk<Stored>(
-    "file-ref-from-bytes-fixture:write:store",
-    { ...payload, bytes: [...payload.bytes] },
-    user,
-  );
-}
+const STORE = "file-ref-from-bytes-fixture:write:store";
+const STORE_SIZED = "file-ref-from-bytes-fixture:write:store-sized";
+const STORE_STREAM = "file-ref-from-bytes-fixture:write:store-stream";
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MB = 1024 * 1024;
 
-async function storeErr(
-  payload: Parameters<typeof store>[1],
-): ReturnType<typeof stack.http.writeErr> {
-  return stack.http.writeErr(
-    "file-ref-from-bytes-fixture:write:store",
-    { ...payload, bytes: [...payload.bytes] },
-    userA,
-  );
-}
+const scanPng = { fileName: "scan.png", mimeType: "image/png", bytes: PNG_BYTES };
+const reportPdf = { fileName: "report.pdf", mimeType: "application/pdf", bytes: PDF_BYTES };
+const scanField = { entityType: "report", fieldName: "scan" };
+const rawScanField = { entityType: "report", fieldName: "rawScan" };
+
+type StorePayload = {
+  fileName: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  attachTo?: { entityType: string; fieldName: string; subField?: string; entityId?: string };
+  keyCategory?: string;
+};
+
+const store = (user: typeof userA, payload: StorePayload) =>
+  stack.http.writeOk<Stored>(STORE, { ...payload, bytes: [...payload.bytes] }, user);
+
+const storeErr = (payload: StorePayload) =>
+  stack.http.writeErr(STORE, { ...payload, bytes: [...payload.bytes] }, userA);
+
+const storeStream = (payload: Record<string, unknown>) =>
+  stack.http.writeOk<Stored & { contentSha256: string }>(STORE_STREAM, payload, userA);
+
+const storeStreamErr = (payload: Record<string, unknown>) =>
+  stack.http.writeErr(STORE_STREAM, payload, userA);
 
 async function download(user: typeof userA, id: string): Promise<Response> {
   const token = await stack.jwt.sign(user);
   return stack.app.request(`/api/files/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+}
+
+async function downloadedBytes(id: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await download(userA, id)).arrayBuffer());
 }
 
 async function expectNothingStored(): Promise<void> {
@@ -294,118 +293,72 @@ async function expectNothingStored(): Promise<void> {
   expect(provider.keys()).toHaveLength(0);
 }
 
+type WriteErr = Awaited<ReturnType<typeof storeErr>>;
+
+async function expectRejected(err: WriteErr, reason: string): Promise<void> {
+  expect(err.httpStatus).toBe(422);
+  expect(JSON.stringify(err.details)).toContain(reason);
+  await expectNothingStored();
+}
+
 describe("createFileRefFromBytes from a write handler", () => {
   test("PNG and PDF are served back with their bytes and content type", async () => {
-    const png = await store(userA, {
-      fileName: "scan.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-    });
-    const pdf = await store(userA, {
-      fileName: "report.pdf",
-      mimeType: "application/pdf",
-      bytes: PDF_BYTES,
-    });
+    const png = await store(userA, scanPng);
+    const pdf = await store(userA, reportPdf);
 
-    const pngRes = await download(userA, png.id);
-    expect(pngRes.status).toBe(200);
-    expect(pngRes.headers.get("Content-Type")).toBe("image/png");
-    expect(new Uint8Array(await pngRes.arrayBuffer())).toEqual(PNG_BYTES);
-
-    const pdfRes = await download(userA, pdf.id);
-    expect(pdfRes.status).toBe(200);
-    expect(pdfRes.headers.get("Content-Type")).toBe("application/pdf");
-    expect(new Uint8Array(await pdfRes.arrayBuffer())).toEqual(PDF_BYTES);
+    for (const [stored, type, bytes] of [
+      [png, "image/png", PNG_BYTES],
+      [pdf, "application/pdf", PDF_BYTES],
+    ] as const) {
+      const res = await download(userA, stored.id);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe(type);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+    }
 
     expect(pdf.size).toBe(PDF_BYTES.byteLength);
     expect(pdf.storageKey.startsWith(`${tenantA}/`)).toBe(true);
   });
 
   test("emits fileRef.created and persists the pointer, not the binary", async () => {
-    const pdf = await store(userA, {
-      fileName: "report.pdf",
-      mimeType: "application/pdf",
-      bytes: PDF_BYTES,
-    });
+    const pdf = await store(userA, reportPdf);
 
     const events = await loadAggregate(stack.db, pdf.id, tenantA);
     const created = events.find((e) => e.type === FILE_REF_CREATED);
     expect(created?.payload["storageKey"]).toBe(pdf.storageKey);
     expect(created?.payload["bytes"]).toBeUndefined();
-    const rows = await selectMany(stack.db, fileRefsTable, { id: pdf.id });
-    expect(rows).toHaveLength(1);
+    expect(await selectMany(stack.db, fileRefsTable, { id: pdf.id })).toHaveLength(1);
   });
 
   test("a user of another tenant gets 404 for the file", async () => {
-    const pdf = await store(userA, {
-      fileName: "report.pdf",
-      mimeType: "application/pdf",
-      bytes: PDF_BYTES,
-    });
+    const pdf = await store(userA, reportPdf);
 
     expect((await download(userB, pdf.id)).status).toBe(404);
   });
 
   test("attachTo.subField attaches to an embedded file sub-field and keeps the top-level fieldName", async () => {
     const stored = await store(userA, {
-      fileName: "photo.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
+      ...scanPng,
       attachTo: { entityType: "report", fieldName: "checks", subField: "photos" },
     });
 
-    const row = (await selectMany(stack.db, fileRefsTable, { tenantId: tenantA })).find(
-      (ref) => ref.id === stored.id,
-    );
-    expect(row?.fieldName).toBe("checks");
-  });
-
-  test("a subField that is no file sub-field of the embedded field is rejected", async () => {
-    const err = await storeErr({
-      fileName: "photo.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-      attachTo: { entityType: "report", fieldName: "checks", subField: "nope" },
-    });
-
-    expect(err.httpStatus).toBe(422);
-    await expectNothingStored();
+    const rows = await selectMany(stack.db, fileRefsTable, { tenantId: tenantA });
+    expect(rows.find((ref) => ref.id === stored.id)?.fieldName).toBe("checks");
   });
 
   test("a keyCategory puts the key under the category prefix; an invalid one is rejected", async () => {
-    const stored = await store(userA, {
-      fileName: "a.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-      keyCategory: "media-export",
-    });
-    expect(
-      stored.storageKey.startsWith(tenantKeyCategoryPrefix(userA.tenantId, "media-export")),
-    ).toBe(true);
+    const stored = await store(userA, { ...scanPng, keyCategory: "media-export" });
+    const prefix = tenantKeyCategoryPrefix(userA.tenantId, "media-export");
+    expect(stored.storageKey.startsWith(prefix)).toBe(true);
 
-    const err = await storeErr({
-      fileName: "a.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-      keyCategory: "Bad/Cat",
-    });
+    const err = await storeErr({ ...scanPng, keyCategory: "Bad/Cat" });
     expect(JSON.stringify(err.details)).toContain("invalid_keyCategory");
     expect(provider.keys()).toHaveLength(1);
   });
 
   test("an upload whose entityType equals the category name stays outside the category prefix", async () => {
-    const plain = await store(userA, {
-      fileName: "a.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-      attachTo: { entityType: "report", fieldName: "scan" },
-    });
-    const categorized = await store(userA, {
-      fileName: "a.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-      keyCategory: "report",
-    });
+    const plain = await store(userA, { ...scanPng, attachTo: scanField });
+    const categorized = await store(userA, { ...scanPng, keyCategory: "report" });
 
     const prefix = tenantKeyCategoryPrefix(userA.tenantId, "report");
     expect(plain.storageKey.startsWith(`${userA.tenantId}/report/`)).toBe(true);
@@ -416,62 +369,68 @@ describe("createFileRefFromBytes from a write handler", () => {
     ]);
   });
 
-  test("oversized file for a field with maxSize is rejected with 422 and leaves nothing behind", async () => {
-    const err = await storeErr({
-      fileName: "big.png",
-      mimeType: "image/png",
-      bytes: new Uint8Array([...PNG_BYTES, ...new Uint8Array(2048)]),
-      attachTo: { entityType: "report", fieldName: "scan" },
-    });
+  test.each([
+    [
+      "a subField that is no file sub-field of the embedded field",
+      { ...scanPng, attachTo: { entityType: "report", fieldName: "checks", subField: "nope" } },
+    ],
+    ["extension outside the field's accept list", { ...reportPdf, attachTo: scanField }],
+  ])("%s is rejected", async (_name, payload) => {
+    const err = await storeErr(payload);
 
     expect(err.httpStatus).toBe(422);
-    expect(JSON.stringify(err.details)).toContain("file_too_large");
     await expectNothingStored();
   });
 
+  test.each([
+    [
+      "oversized file for a field with maxSize",
+      {
+        ...scanPng,
+        bytes: new Uint8Array([...PNG_BYTES, ...new Uint8Array(2048)]),
+        attachTo: scanField,
+      },
+      "file_too_large",
+    ],
+    [
+      "PDF bytes declared as image/png under an accepted extension without a signature",
+      { fileName: "scan.bmp", mimeType: "image/png", bytes: PDF_BYTES, attachTo: rawScanField },
+      "content_mismatch",
+    ],
+    [
+      "a path-traversal identifier",
+      { ...scanPng, attachTo: { ...scanField, entityId: "../other-tenant" } },
+      "invalid_entityId",
+    ],
+    [
+      "an attach target that is no registered file field",
+      { ...scanPng, attachTo: { entityType: "report", fieldName: "doesNotExist" } },
+      "unresolvable_field",
+    ],
+  ])("%s is rejected with 422 and leaves nothing behind", async (_name, payload, reason) => {
+    await expectRejected(await storeErr(payload), reason);
+  });
+
   test("maxSize replaces the 10mb default: 11 MB passes under a 25 MB limit, 26 MB is rejected", async () => {
-    const MB = 1024 * 1024;
-    const ok = await stack.http.writeOk<Stored>(
-      "file-ref-from-bytes-fixture:write:store-sized",
-      { size: 11 * MB, maxSize: 25 * MB },
-      userA,
-    );
+    const limits = { size: 11 * MB, maxSize: 25 * MB };
+    const ok = await stack.http.writeOk<Stored>(STORE_SIZED, limits, userA);
     expect(ok.size).toBe(11 * MB);
 
     const tooBig = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-sized",
+      STORE_SIZED,
       { size: 26 * MB, maxSize: 25 * MB },
       userA,
     );
     expect(tooBig.httpStatus).toBe(422);
     expect(JSON.stringify(tooBig.details)).toContain("file_too_large");
 
-    const defaultLimit = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-sized",
-      { size: 11 * MB },
-      userA,
-    );
+    const defaultLimit = await stack.http.writeErr(STORE_SIZED, { size: 11 * MB }, userA);
     expect(defaultLimit.httpStatus).toBe(422);
   });
 
-  test("extension outside the field's accept list is rejected", async () => {
-    const err = await storeErr({
-      fileName: "report.pdf",
-      mimeType: "application/pdf",
-      bytes: PDF_BYTES,
-      attachTo: { entityType: "report", fieldName: "scan" },
-    });
-
-    expect(err.httpStatus).toBe(422);
-    await expectNothingStored();
-  });
-
   test("a name without extension and HTML bytes declared as image/png is stored as octet-stream", async () => {
-    const stored = await store(userA, {
-      fileName: "scan",
-      mimeType: "image/png",
-      bytes: new TextEncoder().encode("<html><script>alert(1)</script></html>"),
-    });
+    const bytes = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+    const stored = await store(userA, { fileName: "scan", mimeType: "image/png", bytes });
 
     expect(stored.mimeType).toBe("application/octet-stream");
     expect(stored.storageKey.endsWith(".bin")).toBe(true);
@@ -481,74 +440,36 @@ describe("createFileRefFromBytes from a write handler", () => {
   });
 
   test("text bytes in a .txt file declared as application/pdf are stored as octet-stream", async () => {
-    const stored = await store(userA, {
-      fileName: "notes.txt",
-      mimeType: "application/pdf",
-      bytes: new TextEncoder().encode("just some notes"),
-    });
+    const bytes = new TextEncoder().encode("just some notes");
+    const notes = { fileName: "notes.txt", mimeType: "application/pdf", bytes };
 
-    expect(stored.mimeType).toBe("application/octet-stream");
+    expect((await store(userA, notes)).mimeType).toBe("application/octet-stream");
   });
 
   test("a real PDF declared as image/png is stored as application/pdf", async () => {
-    const stored = await store(userA, {
-      fileName: "report.pdf",
-      mimeType: "image/png",
-      bytes: PDF_BYTES,
-    });
+    const stored = await store(userA, { ...reportPdf, mimeType: "image/png" });
 
     expect(stored.mimeType).toBe("application/pdf");
     expect(stored.storageKey.endsWith(".pdf")).toBe(true);
   });
-
-  test("PDF bytes declared as image/png under an accepted extension without a signature are rejected", async () => {
-    const err = await storeErr({
-      fileName: "scan.bmp",
-      mimeType: "image/png",
-      bytes: PDF_BYTES,
-      attachTo: { entityType: "report", fieldName: "rawScan" },
-    });
-
-    expect(err.httpStatus).toBe(422);
-    expect(JSON.stringify(err.details)).toContain("content_mismatch");
-    await expectNothingStored();
-  });
-
-  test("path-traversal identifiers are rejected", async () => {
-    const err = await storeErr({
-      fileName: "scan.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-      attachTo: { entityType: "report", fieldName: "scan", entityId: "../other-tenant" },
-    });
-
-    expect(err.httpStatus).toBe(422);
-    expect(JSON.stringify(err.details)).toContain("invalid_entityId");
-    await expectNothingStored();
-  });
-
-  test("an attach target that is no registered file field is rejected", async () => {
-    const err = await storeErr({
-      fileName: "scan.png",
-      mimeType: "image/png",
-      bytes: PNG_BYTES,
-      attachTo: { entityType: "report", fieldName: "doesNotExist" },
-    });
-
-    expect(err.httpStatus).toBe(422);
-    expect(JSON.stringify(err.details)).toContain("unresolvable_field");
-    await expectNothingStored();
-  });
 });
 
 describe("createFileRefFromStream from a write handler", () => {
-  const MB = 1024 * 1024;
-  const storeStream = (payload: Record<string, unknown>) =>
-    stack.http.writeOk<Stored & { contentSha256: string }>(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      payload,
-      userA,
-    );
+  const pdfStream = { fileName: "big.pdf", mimeType: "application/pdf" };
+  const clipStream = {
+    fileName: "clip.mp4",
+    mimeType: "video/mp4",
+    size: 300 * 1024,
+    chunkSize: 64 * 1024,
+    maxSize: 2 * MB,
+  };
+  const docxStream = (size: number, chunkSize: number) => ({
+    fileName: "letter.docx",
+    mimeType: DOCX,
+    size,
+    chunkSize,
+    zipLead: true,
+  });
 
   test("a multi-chunk stream becomes a fileRef with the counted size, hash and readable bytes", async () => {
     const size = 3 * MB + 17;
@@ -578,103 +499,51 @@ describe("createFileRefFromStream from a write handler", () => {
       chunkSize: 4,
     });
     expect(stored.size).toBe(PDF_BYTES.byteLength);
-    expect(new Uint8Array(await (await download(userA, stored.id)).arrayBuffer())).toEqual(
-      PDF_BYTES,
-    );
+    expect(await downloadedBytes(stored.id)).toEqual(PDF_BYTES);
   });
 
-  test("bytes that contradict the declared type are rejected like a buffer upload", async () => {
-    const err = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
+  test.each([
+    [
+      "bytes that contradict the declared type",
       {
         fileName: "scan.bmp",
         mimeType: "image/png",
         size: 1024,
         chunkSize: 100,
-        attachTo: { entityType: "report", fieldName: "rawScan" },
+        attachTo: rawScanField,
       },
-      userA,
-    );
-
-    expect(err.httpStatus).toBe(422);
-    expect(JSON.stringify(err.details)).toContain("content_mismatch");
-    await expectNothingStored();
+      "content_mismatch",
+    ],
+    [
+      "a single chunk beyond maxSize",
+      { ...pdfStream, size: 4 * MB, chunkSize: 4 * MB, maxSize: MB },
+      "file_too_large",
+    ],
+    [
+      "a stream over maxSize, caught while writing,",
+      { ...pdfStream, size: 5 * MB, chunkSize: 512 * 1024, maxSize: MB },
+      "file_too_large",
+    ],
+  ])("%s is rejected and leaves no bytes or row", async (_name, payload, reason) => {
+    await expectRejected(await storeStreamErr(payload), reason);
   });
 
   test("a docx beyond the checked head is rejected with a clear message, a fitting one is checked in full", async () => {
-    const big = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      {
-        fileName: "letter.docx",
-        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        size: 200 * 1024,
-        chunkSize: 32 * 1024,
-        zipLead: true,
-      },
-      userA,
+    await expectRejected(
+      await storeStreamErr(docxStream(200 * 1024, 32 * 1024)),
+      "stream_unverifiable",
     );
-    expect(big.httpStatus).toBe(422);
-    expect(JSON.stringify(big.details)).toContain("stream_unverifiable");
-    await expectNothingStored();
 
-    const small = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      {
-        fileName: "letter.docx",
-        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        size: 1024,
-        chunkSize: 512,
-        zipLead: true,
-      },
-      userA,
-    );
+    const small = await storeStreamErr(docxStream(1024, 512));
     expect(JSON.stringify(small.details)).toContain("without word/ entries");
   });
 
   test("a docx in one chunk under the head size is checked in full, in one chunk beyond it rejected like any chunking", async () => {
-    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    const fits = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      {
-        fileName: "letter.docx",
-        mimeType: docx,
-        size: 40 * 1024,
-        chunkSize: 40 * 1024,
-        zipLead: true,
-      },
-      userA,
-    );
+    const fits = await storeStreamErr(docxStream(40 * 1024, 40 * 1024));
     expect(JSON.stringify(fits.details)).toContain("without word/ entries");
 
-    const tooBig = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      {
-        fileName: "letter.docx",
-        mimeType: docx,
-        size: 100 * 1024,
-        chunkSize: 100 * 1024,
-        zipLead: true,
-      },
-      userA,
-    );
+    const tooBig = await storeStreamErr(docxStream(100 * 1024, 100 * 1024));
     expect(JSON.stringify(tooBig.details)).toContain("stream_unverifiable");
-    await expectNothingStored();
-  });
-
-  test("a single chunk beyond maxSize is rejected and leaves nothing behind", async () => {
-    const err = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      {
-        fileName: "big.pdf",
-        mimeType: "application/pdf",
-        size: 4 * MB,
-        chunkSize: 4 * MB,
-        maxSize: MB,
-      },
-      userA,
-    );
-    expect(err.httpStatus).toBe(422);
-    expect(JSON.stringify(err.details)).toContain("file_too_large");
     await expectNothingStored();
   });
 
@@ -684,11 +553,12 @@ describe("createFileRefFromStream from a write handler", () => {
       throw new Error("provider down");
     };
     try {
-      const err = await stack.http.writeErr(
-        "file-ref-from-bytes-fixture:write:store-stream",
-        { fileName: "a.pdf", mimeType: "application/pdf", size: 200 * 1024, chunkSize: 32 * 1024 },
-        userA,
-      );
+      const err = await storeStreamErr({
+        fileName: "a.pdf",
+        mimeType: "application/pdf",
+        size: 200 * 1024,
+        chunkSize: 32 * 1024,
+      });
       expect(err.httpStatus).toBe(500);
     } finally {
       provider.writeStream = original;
@@ -707,55 +577,18 @@ describe("createFileRefFromStream from a write handler", () => {
       zipLead: true,
     });
     expect(stored.size).toBe(MB);
-    expect(new Uint8Array(await (await download(userA, stored.id)).arrayBuffer()).byteLength).toBe(
-      MB,
-    );
+    expect((await downloadedBytes(stored.id)).byteLength).toBe(MB);
   });
 
   test("a video/mp4 beyond the checked head streams through", async () => {
-    const stored = await storeStream({
-      fileName: "clip.mp4",
-      mimeType: "video/mp4",
-      size: 300 * 1024,
-      chunkSize: 64 * 1024,
-      maxSize: 2 * MB,
-    });
+    const stored = await storeStream(clipStream);
     expect(stored.size).toBe(300 * 1024);
     expect(stored.mimeType).toBe("video/mp4");
   });
 
   test("a source that fails after its first chunk yields an error, no fileRef and no bytes", async () => {
-    const err = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      {
-        fileName: "clip.mp4",
-        mimeType: "video/mp4",
-        size: 300 * 1024,
-        chunkSize: 64 * 1024,
-        maxSize: 2 * MB,
-        failAfterFirstChunk: true,
-      },
-      userA,
-    );
+    const err = await storeStreamErr({ ...clipStream, failAfterFirstChunk: true });
     expect(err.httpStatus).toBe(500);
-    await expectNothingStored();
-  });
-
-  test("a stream over maxSize is rejected while writing and leaves no bytes or row", async () => {
-    const err = await stack.http.writeErr(
-      "file-ref-from-bytes-fixture:write:store-stream",
-      {
-        fileName: "big.pdf",
-        mimeType: "application/pdf",
-        size: 5 * MB,
-        chunkSize: 512 * 1024,
-        maxSize: MB,
-      },
-      userA,
-    );
-
-    expect(err.httpStatus).toBe(422);
-    expect(JSON.stringify(err.details)).toContain("file_too_large");
     await expectNothingStored();
   });
 });
@@ -783,39 +616,31 @@ describe("two-phase upload (uploadFileBytesBeforeTransaction + createFileRefFrom
   const TWO_PHASE_STORE = "file-ref-from-bytes-fixture:write:two-phase-store";
   const TWO_PHASE_UPLOAD_ONLY = "file-ref-from-bytes-fixture:write:two-phase-upload-only";
 
-  function uploadedFor(storageKey: string) {
-    return {
+  async function rejectedUpload(storageKey: string): Promise<WriteErr> {
+    const uploaded = {
       storageKey,
       fileName: "report.pdf",
       mimeType: "application/pdf",
       size: 1,
       contentSha256: PDF_SHA256,
     };
+    const err = await stack.http.writeErr(STORE_UPLOADED, uploaded, userA);
+    expect(err.httpStatus).toBe(500);
+    expect(await countTenantAFileRefs()).toBe(fileRefCountBeforeTest);
+    return err;
   }
 
   test("a storageKey of another tenant is rejected without creating a row", async () => {
-    const err = await stack.http.writeErr(
-      STORE_UPLOADED,
-      uploadedFor(`${tenantB}/unattached/none/file/stolen.pdf`),
-      userA,
-    );
+    const err = await rejectedUpload(`${tenantB}/unattached/none/file/stolen.pdf`);
 
-    expect(err.httpStatus).toBe(500);
     expect(err.message).toContain("outside the caller's tenant prefix");
-    expect(await countTenantAFileRefs()).toBe(fileRefCountBeforeTest);
   });
 
   test("a traversal storageKey inside the own tenant prefix is rejected without creating a row", async () => {
-    const err = await stack.http.writeErr(
-      STORE_UPLOADED,
-      uploadedFor(`${tenantA}/unattached/../${tenantB}/file/stolen.pdf`),
-      userA,
-    );
+    const err = await rejectedUpload(`${tenantA}/unattached/../${tenantB}/file/stolen.pdf`);
 
-    expect(err.httpStatus).toBe(500);
     expect(err.message).toContain("unsafe storageKey");
     expect(JSON.stringify(err.details)).toContain("path-traversal segment");
-    expect(await countTenantAFileRefs()).toBe(fileRefCountBeforeTest);
   });
 
   test("the committed two-phase upload serves its bytes", async () => {
@@ -826,21 +651,15 @@ describe("two-phase upload (uploadFileBytesBeforeTransaction + createFileRefFrom
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(PDF_BYTES);
   });
 
-  test("release deletes the bytes when no row was committed", async () => {
-    await stack.http.writeOk(TWO_PHASE_UPLOAD_ONLY, {}, userA);
+  test.each([
+    ["deletes the bytes when no row was committed", TWO_PHASE_UPLOAD_ONLY, false],
+    ["keeps the bytes when the row exists (commit outcome unknown)", TWO_PHASE_STORE, true],
+  ])("release %s", async (_name, handler, kept) => {
+    await stack.http.writeOk(handler, {}, userA);
     expect(provider.keys()).toEqual([capturedStorageKey ?? ""]);
 
     await capturedRelease?.();
 
-    expect(provider.keys()).toHaveLength(0);
-  });
-
-  test("release keeps the bytes when the row exists (commit outcome unknown)", async () => {
-    await stack.http.writeOk(TWO_PHASE_STORE, {}, userA);
-    expect(provider.keys()).toEqual([capturedStorageKey ?? ""]);
-
-    await capturedRelease?.();
-
-    expect(provider.keys()).toEqual([capturedStorageKey ?? ""]);
+    expect(provider.keys()).toEqual(kept ? [capturedStorageKey ?? ""] : []);
   });
 });

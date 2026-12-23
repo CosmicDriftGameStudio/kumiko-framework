@@ -23,66 +23,48 @@ afterAll(async () => {
 });
 
 const textCols = [{ name: "val", pgType: "text" as const, notNull: true }] as const;
+const MISSING_ID = "00000000-0000-4000-8000-000000000001";
+
+type Ctx = Parameters<Parameters<typeof withTable>[1]>[0];
+
+async function withSeeded(stored: readonly string[], run: (ctx: Ctx) => Promise<void>) {
+  await withTable(textCols, async (ctx) => {
+    await insertMany(
+      ctx.db,
+      ctx.meta,
+      stored.map((val) => ({ val })),
+    );
+    await run(ctx);
+  });
+}
+
+const valsOf = (rows: readonly unknown[]) => (rows as readonly { val: string }[]).map((r) => r.val);
+const storedVals = async ({ db, meta }: Ctx) => valsOf(await selectMany(db, meta)).sort();
 
 describe("selectMany", () => {
-  test("empty table returns []", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      const rows = await selectMany(db, meta);
-      expect(rows).toEqual([]);
+  test.each([
+    ["empty table returns []", [], undefined, []],
+    ["without where returns all rows", ["a", "b", "c"], undefined, ["a", "b", "c"]],
+    ["with where filters correctly", ["match", "no-match"], { val: "match" }, ["match"]],
+  ])("%s", async (_name, stored, where, expected) => {
+    await withSeeded(stored, async ({ db, meta }) => {
+      expect(valsOf(await selectMany(db, meta, where)).sort()).toEqual(expected);
     });
   });
 
-  test("without where returns all rows", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertOne(db, meta, { val: "a" });
-      await insertOne(db, meta, { val: "b" });
-      await insertOne(db, meta, { val: "c" });
-      const rows = await selectMany(db, meta);
-      expect(rows.length).toBe(3);
-    });
-  });
-
-  test("with where filters correctly", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertOne(db, meta, { val: "match" });
-      await insertOne(db, meta, { val: "no-match" });
-      const rows = await selectMany(db, meta, { val: "match" });
-      expect(rows.length).toBe(1);
-      expect((rows[0] as { val: string }).val).toBe("match");
-    });
-  });
-
-  test("orderBy asc", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ val: "c" }, { val: "a" }, { val: "b" }]);
-      const rows = (await selectMany(
-        db,
-        meta,
-        {},
-        { orderBy: { col: "val", direction: "asc" } },
-      )) as readonly { val: string }[];
-      expect(rows.map((r) => r.val)).toEqual(["a", "b", "c"]);
-    });
-  });
-
-  test("orderBy desc", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ val: "a" }, { val: "c" }, { val: "b" }]);
-      const rows = (await selectMany(
-        db,
-        meta,
-        {},
-        { orderBy: { col: "val", direction: "desc" } },
-      )) as readonly { val: string }[];
-      expect(rows.map((r) => r.val)).toEqual(["c", "b", "a"]);
+  test.each<["asc" | "desc", string[], string[]]>([
+    ["asc", ["c", "a", "b"], ["a", "b", "c"]],
+    ["desc", ["a", "c", "b"], ["c", "b", "a"]],
+  ])("orderBy %s", async (direction, stored, expected) => {
+    await withSeeded(stored, async ({ db, meta }) => {
+      const rows = await selectMany(db, meta, {}, { orderBy: { col: "val", direction } });
+      expect(valsOf(rows)).toEqual(expected);
     });
   });
 
   test("limit begrenzt Anzahl Ergebnisse", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ val: "x" }, { val: "y" }, { val: "z" }]);
-      const rows = await selectMany(db, meta, {}, { limit: 2 });
-      expect(rows.length).toBe(2);
+    await withSeeded(["x", "y", "z"], async ({ db, meta }) => {
+      expect(await selectMany(db, meta, {}, { limit: 2 })).toHaveLength(2);
     });
   });
 });
@@ -90,8 +72,8 @@ describe("selectMany", () => {
 describe("fetchOne", () => {
   test("returns the found row", async () => {
     await withTable(textCols, async ({ db, meta }) => {
-      const inserted = await insertOne<{ id: string; val: string }>(db, meta, { val: "find-me" });
-      const row = await fetchOne<{ id: string; val: string }>(db, meta, { id: inserted!.id });
+      const inserted = await insertOne<{ id: string }>(db, meta, { val: "find-me" });
+      const row = await fetchOne<{ val: string }>(db, meta, { id: inserted!.id });
       expect(row).toBeDefined();
       expect(row!.val).toBe("find-me");
     });
@@ -99,54 +81,32 @@ describe("fetchOne", () => {
 
   test("not found returns undefined", async () => {
     await withTable(textCols, async ({ db, meta }) => {
-      const row = await fetchOne(db, meta, { id: "00000000-0000-4000-8000-000000000001" });
-      expect(row).toBeUndefined();
+      expect(await fetchOne(db, meta, { id: MISSING_ID })).toBeUndefined();
     });
   });
 });
 
 describe("insertMany", () => {
-  test("0 rows = no-op, returns []", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      const result = await insertMany(db, meta, []);
-      expect(result).toEqual([]);
-      const rows = await selectMany(db, meta);
-      expect(rows.length).toBe(0);
-    });
-  });
-
-  test("1 row", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      const result = await insertMany<{ id: string; val: string }>(db, meta, [{ val: "single" }]);
-      expect(result.length).toBe(1);
-      expect(result[0]!.val).toBe("single");
-    });
-  });
-
-  test("inserts 5 rows at once", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      const input = Array.from({ length: 5 }, (_, i) => ({ val: `row-${i}` }));
-      const result = await insertMany<{ id: string; val: string }>(db, meta, input);
-      expect(result.length).toBe(5);
-      const all = await selectMany(db, meta);
-      expect(all.length).toBe(5);
+  test.each([
+    ["0 rows = no-op, returns []", []],
+    ["1 row", ["single"]],
+    ["inserts 5 rows at once", ["row-0", "row-1", "row-2", "row-3", "row-4"]],
+  ])("%s", async (_name, input) => {
+    await withTable(textCols, async (ctx) => {
+      const rows = input.map((val) => ({ val }));
+      const result = await insertMany(ctx.db, ctx.meta, rows);
+      expect(valsOf(result).sort()).toEqual(input);
+      expect(await storedVals(ctx)).toEqual(input);
     });
   });
 });
 
 describe("updateMany", () => {
   test("zero matches return [] and make no changes", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertOne(db, meta, { val: "unchanged" });
-      const result = await updateMany(
-        db,
-        meta,
-        { val: "new" },
-        { id: "00000000-0000-4000-8000-000000000001" },
-      );
+    await withSeeded(["unchanged"], async (ctx) => {
+      const result = await updateMany(ctx.db, ctx.meta, { val: "new" }, { id: MISSING_ID });
       expect(result).toEqual([]);
-      const rows = await selectMany<{ val: string }>(db, meta);
-      expect(rows[0]!.val).toBe("unchanged");
+      expect(await storedVals(ctx)).toEqual(["unchanged"]);
     });
   });
 
@@ -162,62 +122,47 @@ describe("updateMany", () => {
   test("unknown key in the set object throws instead of being silently discarded", async () => {
     await withTable(textCols, async ({ db, meta }) => {
       const ins = await insertOne<{ id: string }>(db, meta, { val: "before" });
-      await expect(
-        updateMany(db, meta, { val: "after", stauts: "x" }, { id: ins!.id }),
-      ).rejects.toThrow(/stauts/);
+      const update = updateMany(db, meta, { val: "after", stauts: "x" }, { id: ins!.id });
+      await expect(update).rejects.toThrow(/stauts/);
     });
   });
 
   test("multi-row update changes all matches", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ val: "old" }, { val: "old" }, { val: "keep" }]);
-      const result = await updateMany(db, meta, { val: "updated" }, { val: "old" });
-      expect(result.length).toBe(2);
-      const all = await selectMany<{ val: string }>(db, meta, { val: "updated" });
-      expect(all.length).toBe(2);
+    await withSeeded(["old", "old", "keep"], async (ctx) => {
+      const result = await updateMany(ctx.db, ctx.meta, { val: "updated" }, { val: "old" });
+      expect(result).toHaveLength(2);
+      expect(await storedVals(ctx)).toEqual(["keep", "updated", "updated"]);
     });
   });
 });
 
 describe("deleteMany", () => {
-  test("zero matches = no changes", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertOne(db, meta, { val: "stay" });
-      await deleteMany(db, meta, { id: "00000000-0000-4000-8000-000000000001" });
-      const rows = await selectMany(db, meta);
-      expect(rows.length).toBe(1);
+  test.each([
+    ["zero matches = no changes", ["stay"], { id: MISSING_ID }, ["stay"]],
+    ["deleteMany({}) deletes all rows (FOOTGUN: no WHERE clause)", ["a", "b", "c"], {}, []],
+  ])("%s", async (_name, stored, where, remaining) => {
+    await withSeeded(stored, async (ctx) => {
+      await deleteMany(ctx.db, ctx.meta, where);
+      expect(await storedVals(ctx)).toEqual(remaining);
     });
   });
 
   test("single delete removes exactly one row (verified with selectMany)", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      const ins = await insertOne<{ id: string }>(db, meta, { val: "delete-me" });
-      await insertOne(db, meta, { val: "keep" });
-      await deleteMany(db, meta, { id: ins!.id });
-      const rows = await selectMany(db, meta);
-      expect(rows.length).toBe(1);
-    });
-  });
-
-  test("deleteMany({}) deletes all rows (FOOTGUN: no WHERE clause)", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ val: "a" }, { val: "b" }, { val: "c" }]);
-      await deleteMany(db, meta, {});
-      const rows = await selectMany(db, meta);
-      expect(rows.length).toBe(0);
+    await withSeeded(["keep"], async (ctx) => {
+      const ins = await insertOne<{ id: string }>(ctx.db, ctx.meta, { val: "delete-me" });
+      await deleteMany(ctx.db, ctx.meta, { id: ins!.id });
+      expect(await storedVals(ctx)).toEqual(["keep"]);
     });
   });
 });
 
 describe("transaction", () => {
   test("commit: writes are visible in the DB afterwards", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
-      await transaction(db, async (tx) => {
-        await insertOne(tx, meta, { val: "committed" });
+    await withTable(textCols, async (ctx) => {
+      await transaction(ctx.db, async (tx) => {
+        await insertOne(tx, ctx.meta, { val: "committed" });
       });
-      const rows = await selectMany<{ val: string }>(db, meta);
-      expect(rows.length).toBe(1);
-      expect(rows[0]!.val).toBe("committed");
+      expect(await storedVals(ctx)).toEqual(["committed"]);
     });
   });
 
@@ -230,15 +175,14 @@ describe("transaction", () => {
   });
 
   test("rollback on throw: writes are GONE (verified with selectMany)", async () => {
-    await withTable(textCols, async ({ db, meta }) => {
+    await withTable(textCols, async (ctx) => {
       await expect(
-        transaction(db, async (tx) => {
-          await insertOne(tx, meta, { val: "should-vanish" });
+        transaction(ctx.db, async (tx) => {
+          await insertOne(tx, ctx.meta, { val: "should-vanish" });
           throw new Error("forced rollback");
         }),
       ).rejects.toThrow("forced rollback");
-      const rows = await selectMany(db, meta);
-      expect(rows.length).toBe(0);
+      expect(await storedVals(ctx)).toEqual([]);
     });
   });
 });

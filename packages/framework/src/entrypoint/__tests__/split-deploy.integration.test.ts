@@ -22,7 +22,7 @@ import {
 import * as z from "zod";
 import { type BunTestDb, createTestDb } from "../../db/__tests__/query/bun-test-db.ts";
 import { asRawClient } from "../../db/query.ts";
-import { createRegistry, defineFeature } from "../../engine/index.ts";
+import { createRegistry, defineFeature, type FeatureDefinition } from "../../engine/index.ts";
 import { createArchivedStreamsTable } from "../../event-store/index.ts";
 import { createEventConsumerStateTable } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -135,15 +135,41 @@ afterAll(async () => {
   await Promise.all([testDb.cleanup(), testRedis.cleanup()]);
 });
 
+const options = (feature: FeatureDefinition) => ({
+  rowLevelSecurity: "off" as const,
+  registry: createRegistry([feature]),
+  context: { db: testDb.db, redis: testRedis.redis },
+  jwtSecret: JWT,
+});
+
+const testRedisUrl = () => {
+  const { host, port, db } = testRedis.redis.options;
+  return `redis://${host}:${port}/${db}`;
+};
+
+const envRedisUrl = () => process.env["REDIS_URL"] ?? "redis://localhost:16379";
+
+const queued = (feature: FeatureDefinition, label: string) => ({
+  ...options(feature),
+  redisUrl: testRedisUrl(),
+  queueNamePrefix: uniquePrefix(label),
+});
+
+async function whileStarted(
+  entry: { start: () => Promise<unknown>; stop: () => Promise<unknown> },
+  run: () => Promise<void>,
+) {
+  await entry.start();
+  try {
+    await run();
+  } finally {
+    await entry.stop();
+  }
+}
+
 describe("entrypoint factories", () => {
   test("API entrypoint exposes HTTP app but NOT dispatcher / jobRunner handles", async () => {
-    const registry = createRegistry([splitFeature]);
-    const api = createApiEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-    });
+    const api = createApiEntrypoint(options(splitFeature));
 
     expect(api.mode).toBe("api");
     expect(api.app).toBeDefined();
@@ -157,15 +183,7 @@ describe("entrypoint factories", () => {
   });
 
   test("Worker entrypoint exposes dispatcher + jobRunner but NOT an HTTP app", async () => {
-    const registry = createRegistry([splitFeature]);
-    const redisUrl = process.env["REDIS_URL"] ?? "redis://localhost:16379";
-    const worker = createWorkerEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      redisUrl,
-    });
+    const worker = createWorkerEntrypoint({ ...options(splitFeature), redisUrl: envRedisUrl() });
 
     expect(worker.mode).toBe("worker");
     expect(worker.eventDispatcher).toBeDefined();
@@ -174,59 +192,40 @@ describe("entrypoint factories", () => {
     expect("app" in worker).toBe(false);
     expect("jwt" in worker).toBe(false);
 
-    // Stop without starting — lifecycle.drain runs the registered
-    // jobRunner hook which must be idempotent against an unstarted
-    // BullMQ worker.
+    // Stop without starting — lifecycle.drain runs the registered jobRunner hook which must be
+    // idempotent against an unstarted BullMQ worker.
     await worker.stop();
   });
 
-  test("Worker job-context carries the file-provider resolver, not just the request path", async () => {
-    const registry = createRegistry([fileJobFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
-    const worker = createWorkerEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      redisUrl,
-      queueNamePrefix: uniquePrefix("split-filejob"),
-    });
+  test.each([
+    ["Worker", createWorkerEntrypoint, "split-filejob"],
+    ["All-in-one", createAllInOneEntrypoint, "all-filejob"],
+  ])(
+    "%s job-context carries the file-provider resolver, not just the request path",
+    async (_mode, create, label) => {
+      const entry = create(queued(fileJobFeature, label));
+      jobSawFilesRef.length = 0;
 
-    jobSawFilesRef.length = 0;
-    await worker.start();
-    try {
-      await worker.jobRunner.handleEvent(
-        "file-job:event:bytes-requested",
-        { storageKey: "some/key.pdf" },
-        TestUsers.admin,
-      );
-      await waitFor(() => jobSawFilesRef.length > 0);
-      expect(jobSawFilesRef[0]).toBe("function");
-    } finally {
-      await worker.stop();
-    }
-  });
+      await whileStarted(entry, async () => {
+        await entry.jobRunner.handleEvent(
+          "file-job:event:bytes-requested",
+          { storageKey: "some/key.pdf" },
+          TestUsers.admin,
+        );
+        await waitFor(() => jobSawFilesRef.length > 0);
+        expect(jobSawFilesRef[0]).toBe("function");
+      });
+    },
+  );
 
-  // An app-wired component running in the worker (analysis service, IMAP
-  // supervisor) has to persist its result, and persisting goes through the
-  // write-path — JobContext has no write/query. The dispatcher is the only
-  // way in, so a worker that doesn't hand it out forces such a component
-  // into the API process, which defeats the split.
+  // An app-wired component running in the worker (analysis service, IMAP supervisor) has to
+  // persist its result through the write-path, and JobContext has no write/query. A worker that
+  // doesn't hand out the dispatcher forces such a component into the API process.
   test("Worker dispatcher runs a write end-to-end — handler executes, event lands in the store", async () => {
-    const registry = createRegistry([workerWriteFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
-    const worker = createWorkerEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      redisUrl,
-      queueNamePrefix: uniquePrefix("split-dispatch"),
-    });
-
+    const worker = createWorkerEntrypoint(queued(workerWriteFeature, "split-dispatch"));
     consumedNotes.length = 0;
-    await worker.start();
-    try {
+
+    await whileStarted(worker, async () => {
       const result = await worker.dispatcher.write(
         "worker-write:write:note",
         { note: "written from the worker" },
@@ -242,52 +241,14 @@ describe("entrypoint factories", () => {
         "written from the worker",
       );
 
-      // The worker's own eventDispatcher (started above) picks the event
-      // back up and runs the MSP — proves the afterCommit/MSP chain works
-      // inside the worker lane, not just that the write itself succeeded.
+      // The worker's own eventDispatcher picks the event back up and runs the MSP — proves the
+      // afterCommit/MSP chain works inside the worker lane, not just the write itself.
       await waitFor(() => consumedNotes.includes("written from the worker"));
-    } finally {
-      await worker.stop();
-    }
-  });
-
-  test("All-in-one job-context also carries ctx.files, same fixture as the worker", async () => {
-    const registry = createRegistry([fileJobFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
-    const entry = createAllInOneEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      redisUrl,
-      queueNamePrefix: uniquePrefix("all-filejob"),
     });
-
-    jobSawFilesRef.length = 0;
-    await entry.start();
-    try {
-      await entry.jobRunner.handleEvent(
-        "file-job:event:bytes-requested",
-        { storageKey: "some/key.pdf" },
-        TestUsers.admin,
-      );
-      await waitFor(() => jobSawFilesRef.length > 0);
-      expect(jobSawFilesRef[0]).toBe("function");
-    } finally {
-      await entry.stop();
-    }
   });
 
   test("All-in-one entrypoint has both HTTP surface and background workers", async () => {
-    const registry = createRegistry([splitFeature]);
-    const redisUrl = process.env["REDIS_URL"] ?? "redis://localhost:16379";
-    const entry = createAllInOneEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      redisUrl,
-    });
+    const entry = createAllInOneEntrypoint({ ...options(splitFeature), redisUrl: envRedisUrl() });
 
     expect(entry.mode).toBe("all-in-one");
     expect(entry.app).toBeDefined();
@@ -298,13 +259,7 @@ describe("entrypoint factories", () => {
   });
 
   test("lifecycle.drain() flips /health/ready to 503 across modes", async () => {
-    const registry = createRegistry([splitFeature]);
-    const api = createApiEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-    });
+    const api = createApiEntrypoint(options(splitFeature));
 
     const before = await api.app.request("/health/ready");
     expect(before.status).toBe(200);
@@ -352,25 +307,25 @@ const laneFeature = defineFeature("lane", (r) => {
 });
 
 describe("runIn lane-filtering (Welle 2.6.b)", () => {
+  // SSE + Search system-consumers add noise (both default-on), so we only check MSP names.
+  const mspNames = (entry: { eventDispatcher: { consumers: readonly { name: string }[] } }) =>
+    entry.eventDispatcher.consumers.map((c) => c.name);
+
   test("API entrypoint with runLocalJobs filters MSPs to runIn ∈ {api, both}", async () => {
-    const registry = createRegistry([laneFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
+    // The jobs block forces the dispatcher to actually build: without it the API has no consumer
+    // at all once SSE is the default-on system-consumer. JobRunner is incidental here.
     const api = createApiEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      // Force the dispatcher to actually build by clearing {disabled:true} —
-      // needs a jobs block because the API otherwise has no consumer at all
-      // once SSE is the default-on system-consumer. We still observe MSP
-      // count via the registered consumers; JobRunner is incidental here.
-      jobs: { redisUrl, queueNamePrefix: uniquePrefix("split-api"), runLocalJobs: true },
+      ...options(laneFeature),
+      jobs: {
+        redisUrl: testRedisUrl(),
+        queueNamePrefix: uniquePrefix("split-api"),
+        runLocalJobs: true,
+      },
     });
 
     try {
-      // API defaults the dispatcher to disabled, so eventDispatcher is not
-      // in the return shape. Assert the shape contract plus the fact that
-      // start() is a real operation now (runLocalJobs started a worker).
+      // API defaults the dispatcher to disabled, so eventDispatcher is not in the return shape;
+      // start() is a real operation here (runLocalJobs starts a worker).
       expect(api.mode).toBe("api");
       expect("eventDispatcher" in api).toBe(false);
       expect("jobRunner" in api).toBe(false);
@@ -381,21 +336,9 @@ describe("runIn lane-filtering (Welle 2.6.b)", () => {
   });
 
   test("Worker entrypoint runs lane-worker + lane-both + lane-default, skips lane-api", async () => {
-    const registry = createRegistry([laneFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
-    const worker = createWorkerEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      redisUrl,
-      queueNamePrefix: uniquePrefix("split-worker"),
-    });
+    const worker = createWorkerEntrypoint(queued(laneFeature, "split-worker"));
 
-    // eventDispatcher.consumers exposes the filtered list — lane-api must
-    // be absent, the other three present. SSE + Search system-consumers
-    // add noise (both default-on), so we only check MSP names.
-    const consumerNames = worker.eventDispatcher.consumers.map((c) => c.name);
+    const consumerNames = mspNames(worker);
     expect(consumerNames).toContain("lane:projection:lane-worker");
     expect(consumerNames).toContain("lane:projection:lane-both");
     expect(consumerNames).toContain("lane:projection:lane-default");
@@ -405,22 +348,16 @@ describe("runIn lane-filtering (Welle 2.6.b)", () => {
   });
 
   test("All-in-one runs every MSP — processLane 'both' disables the filter", async () => {
-    const registry = createRegistry([laneFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
-    const entry = createAllInOneEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      redisUrl,
-      queueNamePrefix: uniquePrefix("split-all"),
-    });
+    const entry = createAllInOneEntrypoint(queued(laneFeature, "split-all"));
 
-    const consumerNames = entry.eventDispatcher.consumers.map((c) => c.name);
-    expect(consumerNames).toContain("lane:projection:lane-api");
-    expect(consumerNames).toContain("lane:projection:lane-worker");
-    expect(consumerNames).toContain("lane:projection:lane-both");
-    expect(consumerNames).toContain("lane:projection:lane-default");
+    expect(mspNames(entry)).toEqual(
+      expect.arrayContaining([
+        "lane:projection:lane-api",
+        "lane:projection:lane-worker",
+        "lane:projection:lane-both",
+        "lane:projection:lane-default",
+      ]),
+    );
 
     await entry.stop();
   });
@@ -448,42 +385,26 @@ const workerJobFeature = defineFeature("worker-jobs", (r) => {
 });
 
 describe("createApiEntrypoint boot-validation (Welle 2.6.c)", () => {
+  const apiWithJobs = (feature: FeatureDefinition, label: string) =>
+    createApiEntrypoint({
+      ...options(feature),
+      jobs: { redisUrl: testRedisUrl(), queueNamePrefix: uniquePrefix(label) },
+    });
+
   test("declared jobs + no jobs-block → fails fast (enqueue would drop)", () => {
-    const registry = createRegistry([workerJobFeature]);
-    expect(() =>
-      createApiEntrypoint({
-        rowLevelSecurity: "off",
-        registry,
-        context: { db: testDb.db, redis: testRedis.redis },
-        jwtSecret: JWT,
-      }),
-    ).toThrow(/no `jobs` block was passed.*event-triggered writes would silently drop/i);
+    expect(() => createApiEntrypoint(options(workerJobFeature))).toThrow(
+      /no `jobs` block was passed.*event-triggered writes would silently drop/i,
+    );
   });
 
   test("runIn='api' jobs require runLocalJobs=true on the api entrypoint", () => {
-    const registry = createRegistry([apiJobFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
-    expect(() =>
-      createApiEntrypoint({
-        rowLevelSecurity: "off",
-        registry,
-        context: { db: testDb.db, redis: testRedis.redis },
-        jwtSecret: JWT,
-        jobs: { redisUrl, queueNamePrefix: uniquePrefix("val") },
-      }),
-    ).toThrow(/runIn="api".*runLocalJobs.*no consumer.*local-cleanup/is);
+    expect(() => apiWithJobs(apiJobFeature, "val")).toThrow(
+      /runIn="api".*runLocalJobs.*no consumer.*local-cleanup/is,
+    );
   });
 
   test("runIn='worker' jobs do NOT require runLocalJobs — api is enqueuer-only", async () => {
-    const registry = createRegistry([workerJobFeature]);
-    const redisUrl = `redis://${testRedis.redis.options.host}:${testRedis.redis.options.port}/${testRedis.redis.options.db}`;
-    const api = createApiEntrypoint({
-      rowLevelSecurity: "off",
-      registry,
-      context: { db: testDb.db, redis: testRedis.redis },
-      jwtSecret: JWT,
-      jobs: { redisUrl, queueNamePrefix: uniquePrefix("val-ok") },
-    });
+    const api = apiWithJobs(workerJobFeature, "val-ok");
     try {
       expect(api.mode).toBe("api");
       await api.start();

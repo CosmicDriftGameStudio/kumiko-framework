@@ -95,6 +95,8 @@ const seedTestFeature = defineFeature("esopstest", (r) => {
   });
 });
 
+type RunOptions = Parameters<typeof runPendingSeedMigrations>[0];
+
 let testDb: TestDb;
 let dispatcher: Dispatcher;
 let registry: ReturnType<typeof createRegistry>;
@@ -126,11 +128,42 @@ beforeEach(async () => {
   );
 });
 
-function makeTempSeedsDir(files: readonly { name: string; content: string }[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "es-ops-integration-"));
-  for (const f of files) writeFileSync(join(dir, f.name), f.content);
-  return dir;
+// Each entry is `<migration id>: <source of its run function>`.
+type Seeds = Record<string, string>;
+
+function writeSeed(dir: string, id: string, run: string, imports = ""): void {
+  writeFileSync(
+    join(dir, `${id}.ts`),
+    `${imports}\nexport default { description: "${id}", run: ${run} };`,
+  );
 }
+
+async function withSeeds(seeds: Seeds, check: (dir: string) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), "es-ops-integration-"));
+  try {
+    for (const [id, run] of Object.entries(seeds)) writeSeed(dir, id, run);
+    await check(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const writes = (handler: string, label: string) =>
+  `async (ctx) => { await ctx.systemWriteAs("esopstest:write:${handler}", { label: "${label}" }); }`;
+
+const runSeeds = (seedsDir: string, overrides: Partial<RunOptions> = {}) =>
+  runPendingSeedMigrations({
+    db: testDb.db,
+    seedsDir,
+    appliedBy: "boot",
+    registry,
+    createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
+    logger: () => {},
+    ...overrides,
+  });
+
+const selectMarkers = () => selectMany<EsOperationRow>(testDb.db, esOperationsTable);
+const markerIds = async () => (await selectMarkers()).map((m) => m.id);
 
 async function selectEvents(): Promise<readonly { type: string; tenant_id: string }[]> {
   return (await asRawClient(testDb.db).unsafe(
@@ -138,307 +171,110 @@ async function selectEvents(): Promise<readonly { type: string; tenant_id: strin
   )) as unknown as readonly { type: string; tenant_id: string }[];
 }
 
+async function expectOneSystemTenantProbe() {
+  const events = await selectEvents();
+  expect(events).toHaveLength(1);
+  expect(events[0]?.type).toBe("esops-probe.created");
+  expect(events[0]?.tenant_id).toBe(SYSTEM_TENANT_ID);
+}
+
 describe("runPendingSeedMigrations (integration)", () => {
   test("first run: applies pending + writes marker, second run: skips applied", async () => {
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-noop.ts",
-        content: `
-          export default {
-            description: "no-op seed for integration test",
-            run: async () => {},
-          };
-        `,
-      },
-    ]);
-    try {
-      // First run: pending → applied
-      const r1 = await runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: () => {},
-      });
-      expect(r1.appliedIds).toEqual(["2026-05-20-noop"]);
+    await withSeeds({ "2026-05-20-noop": "async () => {}" }, async (dir) => {
+      expect((await runSeeds(dir)).appliedIds).toEqual(["2026-05-20-noop"]);
 
-      // Marker landed
-      const markers1 = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-      expect(markers1).toHaveLength(1);
-      expect(markers1[0]?.id).toBe("2026-05-20-noop");
-      expect(markers1[0]?.operationType).toBe("seed-migration");
-      expect(markers1[0]?.appliedBy).toBe("boot");
+      const markers = await selectMarkers();
+      expect(markers).toHaveLength(1);
+      expect(markers[0]?.id).toBe("2026-05-20-noop");
+      expect(markers[0]?.operationType).toBe("seed-migration");
+      expect(markers[0]?.appliedBy).toBe("boot");
 
-      // Second run: already applied → skipped, no new markers
-      const r2 = await runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: () => {},
-      });
-      expect(r2.appliedIds).toEqual([]);
-      const markers2 = await selectMany(testDb.db, esOperationsTable);
-      expect(markers2).toHaveLength(1);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+      expect((await runSeeds(dir)).appliedIds).toEqual([]);
+      expect(await selectMarkers()).toHaveLength(1);
+    });
   });
 
   test("seed throws → Tx rollback, no marker written", async () => {
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-fails.ts",
-        content: `
-          export default {
-            description: "intentional fail",
-            run: async () => { throw new Error("boom"); },
-          };
-        `,
-      },
-    ]);
-    try {
-      await expect(
-        runPendingSeedMigrations({
-          db: testDb.db,
-          seedsDir: dir,
-          appliedBy: "boot",
-          registry,
-          createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-          logger: () => {},
-        }),
-      ).rejects.toThrow(/boom/);
-
-      const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-      expect(markers).toHaveLength(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const fails = `async () => { throw new Error("boom"); }`;
+    await withSeeds({ "2026-05-20-fails": fails }, async (dir) => {
+      await expect(runSeeds(dir)).rejects.toThrow(/boom/);
+      expect(await selectMarkers()).toHaveLength(0);
+    });
   });
 
+  // No tenantIdOverride → createSystemUser(SYSTEM_TENANT_ID); the event in that stream proves
+  // the write routed through the dispatcher AND ran as the system user.
   test("systemWriteAs dispatches to the real handler in the SYSTEM_TENANT stream", async () => {
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-uses-dispatcher.ts",
-        content: `
-          export default {
-            description: "calls a write-handler",
-            run: async (ctx) => {
-              await ctx.systemWriteAs("esopstest:write:probe:create", { label: "bar" });
-            },
-          };
-        `,
-      },
-    ]);
-    try {
-      await runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: () => {},
-      });
-
-      // Real event landed in the SYSTEM_TENANT stream → proves the write
-      // routed through the dispatcher AND ran as the system user (no
-      // tenantIdOverride → createSystemUser(SYSTEM_TENANT_ID)).
-      const events = await selectEvents();
-      expect(events).toHaveLength(1);
-      expect(events[0]?.type).toBe("esops-probe.created");
-      expect(events[0]?.tenant_id).toBe(SYSTEM_TENANT_ID);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const seeds = { "2026-05-20-uses-dispatcher": writes("probe:create", "bar") };
+    await withSeeds(seeds, async (dir) => {
+      await runSeeds(dir);
+      await expectOneSystemTenantProbe();
+    });
   });
 
   test("systemWriteAs without extraRoles → access_denied for role-gated handler, with extraRoles → proceeds", async () => {
-    const denyDir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-denied.ts",
-        content: `
-          export default {
-            description: "no extraRoles against a role-gated handler",
-            run: async (ctx) => {
-              await ctx.systemWriteAs("esopstest:write:probe:admin-only", { label: "denied" });
-            },
-          };
-        `,
-      },
-    ]);
-    try {
-      await expect(
-        runPendingSeedMigrations({
-          db: testDb.db,
-          seedsDir: denyDir,
-          appliedBy: "boot",
-          registry,
-          createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-          logger: () => {},
-        }),
-      ).rejects.toThrow(/access_denied/);
+    const denied = { "2026-05-20-denied": writes("probe:admin-only", "denied") };
+    await withSeeds(denied, async (dir) => {
+      await expect(runSeeds(dir)).rejects.toThrow(/access_denied/);
       expect(await selectEvents()).toHaveLength(0);
-    } finally {
-      rmSync(denyDir, { recursive: true, force: true });
-    }
+    });
 
-    const allowDir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-allowed.ts",
-        content: `
-          export default {
-            description: "extraRoles reaches a role-gated handler",
-            run: async (ctx) => {
-              await ctx.systemWriteAs(
-                "esopstest:write:probe:admin-only",
-                { label: "allowed" },
-                undefined,
-                ["SystemAdmin"],
-              );
-            },
-          };
-        `,
-      },
-    ]);
-    try {
-      await runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: allowDir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: () => {},
-      });
-      const events = await selectEvents();
-      expect(events).toHaveLength(1);
-      expect(events[0]?.type).toBe("esops-probe.created");
-      expect(events[0]?.tenant_id).toBe(SYSTEM_TENANT_ID);
-    } finally {
-      rmSync(allowDir, { recursive: true, force: true });
-    }
+    const allowed = `async (ctx) => {
+      await ctx.systemWriteAs(
+        "esopstest:write:probe:admin-only", { label: "allowed" }, undefined, ["SystemAdmin"],
+      );
+    }`;
+    await withSeeds({ "2026-05-20-allowed": allowed }, async (dir) => {
+      await runSeeds(dir);
+      await expectOneSystemTenantProbe();
+    });
   });
 
+  // Otherwise a silently failed write would mark the seed as "applied", preventing a retry on
+  // the next boot and leaving database drift undetected.
   test("WriteResult{isSuccess:false} → throw + marker not written", async () => {
-    // Without this guarantee, a silently failed Write would mark the seed as
-    // "applied", preventing a retry on the next boot and leaving database drift
-    // undetected.
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-write-fails.ts",
-        content: `
-          export default {
-            description: "tries a handler that returns isSuccess:false",
-            run: async (ctx) => {
-              await ctx.systemWriteAs("esopstest:write:probe:fail", { label: "bar" });
-            },
-          };
-        `,
-      },
-    ]);
-    const logLines: string[] = [];
-    try {
-      await expect(
-        runPendingSeedMigrations({
-          db: testDb.db,
-          seedsDir: dir,
-          appliedBy: "boot",
-          registry,
-          createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-          logger: (line) => logLines.push(line),
-        }),
-      ).rejects.toThrow(/version_conflict/);
+    const seeds = { "2026-05-20-write-fails": writes("probe:fail", "bar") };
+    await withSeeds(seeds, async (dir) => {
+      const logLines: string[] = [];
+      await expect(runSeeds(dir, { logger: (line) => logLines.push(line) })).rejects.toThrow(
+        /version_conflict/,
+      );
 
       // The runner's own logger already carries the es-ops/seed-migration namespace.
       const failureLine = logLines.find((line) => line.startsWith("✗"));
       expect(failureLine).toContain("systemWriteAs(");
       expect(failureLine).not.toContain("[es-ops/seed-migration]");
 
-      // No marker — the seed would be retried on the next boot, and the failed
-      // Write left no event behind.
-      const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-      expect(markers).toHaveLength(0);
+      expect(await selectMarkers()).toHaveLength(0);
       expect(await selectEvents()).toHaveLength(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
   });
 
+  // Documented limitation: systemWriteAs runs through the app dispatcher, which opens its own
+  // transaction (the runner's outer one is not passed through). The runner transaction protects
+  // only the marker insert and direct dbRunner reads, so seeds must be idempotent: the committed
+  // write survives the rollback and the seed runs again on the next boot.
   test("documented limitation: dispatcher writes before throw remain committed (idempotency requirement for seeds)", async () => {
-    // Documented limitation: systemWriteAs runs through the app dispatcher,
-    // which manages its own transaction (runBatch opens a separate transaction
-    // on context.db; the runner's outer transaction is not passed through).
-    // The runner transaction therefore protects only the marker insert and
-    // direct dbRunner reads, not dispatcher writes. Seeds must be idempotent.
-    //
-    // Test: dispatcher.write commits successfully once, then the seed throws.
-    // Expected:
-    //   - the event is committed and survives the runner rollback
-    //   - no marker is written because run is rolled back
-    //   - a retry on the next boot must be idempotent, or it will create a
-    //     duplicate — this is the documented requirement.
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-write-then-throw.ts",
-        content: `
-          export default {
-            description: "writes successfully then throws (idempotency test)",
-            run: async (ctx) => {
-              await ctx.systemWriteAs("esopstest:write:probe:create", { label: "step1" });
-              throw new Error("post-write failure");
-            },
-          };
-        `,
-      },
-    ]);
-    try {
-      await expect(
-        runPendingSeedMigrations({
-          db: testDb.db,
-          seedsDir: dir,
-          appliedBy: "boot",
-          registry,
-          createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-          logger: () => {},
-        }),
-      ).rejects.toThrow(/post-write failure/);
+    const writeThenThrow = `async (ctx) => {
+      await ctx.systemWriteAs("esopstest:write:probe:create", { label: "step1" });
+      throw new Error("post-write failure");
+    }`;
+    await withSeeds({ "2026-05-20-write-then-throw": writeThenThrow }, async (dir) => {
+      await expect(runSeeds(dir)).rejects.toThrow(/post-write failure/);
 
-      // The event remains committed because the dispatcher transaction is
-      // isolated from the runner transaction.
       const events = await selectEvents();
       expect(events).toHaveLength(1);
       expect(events[0]?.type).toBe("esops-probe.created");
-      // No marker is written, so the migration runs again on the next boot.
-      // A non-idempotent write would create a duplicate.
-      const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-      expect(markers).toHaveLength(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+      expect(await selectMarkers()).toHaveLength(0);
+    });
   });
 
+  // Covers only the loadAppliedIds filter (pending = files \ applied), the common path. The
+  // advisory lock and in-transaction re-check against parallel pods need lock coordination that
+  // a single-process test does not have.
   test("applied-set filter: entries already in kumiko_es_operations are skipped", async () => {
-    // Covers the loadAppliedIds filter (pending = files \ applied).
-    // The pg_advisory_xact_lock and inner-transaction re-check provide a second
-    // defense against parallel-pod races between loadAppliedIds and the
-    // per-migration transaction. This race is not reproducible in a single-
-    // process test without additional lock coordination, so this test verifies
-    // only the upper filter layer, which is the common path.
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-20-race.ts",
-        content: `
-          export default {
-            description: "race-test",
-            run: async () => {
-              throw new Error("MUST NOT BE CALLED — re-check should skip");
-            },
-          };
-        `,
-      },
-    ]);
-    try {
+    const mustNotRun = `async () => { throw new Error("MUST NOT BE CALLED — re-check should skip"); }`;
+    await withSeeds({ "2026-05-20-race": mustNotRun }, async (dir) => {
       // Pre-seed a marker as if a parallel pod had already completed.
       await insertOne(testDb.db, esOperationsTable, {
         id: "2026-05-20-race",
@@ -448,160 +284,91 @@ describe("runPendingSeedMigrations (integration)", () => {
         notes: "applied by simulated parallel-pod",
       });
 
-      // This would normally be classified as pending (loadAppliedIds reads
-      // BEFORE the transaction), so the re-check inside the transaction must
-      // catch it. If the re-check works, `run()` is not called (no event, no
-      // throw).
-      await runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: () => {},
-      });
+      await runSeeds(dir);
 
       expect(await selectEvents()).toHaveLength(0);
-      const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-      expect(markers).toHaveLength(1); // only the pre-seeded marker
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+      expect(await selectMarkers()).toHaveLength(1); // only the pre-seeded marker
+    });
   });
 
   test("multiple seeds: apply in chronological order, halt on first failure", async () => {
-    const dir = makeTempSeedsDir([
-      {
-        name: "2026-05-19-first.ts",
-        content: `export default { description: "first", run: async () => {} };`,
-      },
-      {
-        name: "2026-05-20-fails.ts",
-        content: `export default { description: "fails", run: async () => { throw new Error("stop here"); } };`,
-      },
-      {
-        name: "2026-05-21-never.ts",
-        content: `export default { description: "never reached", run: async () => {} };`,
-      },
-    ]);
-    try {
-      await expect(
-        runPendingSeedMigrations({
-          db: testDb.db,
-          seedsDir: dir,
-          appliedBy: "boot",
-          registry,
-          createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-          logger: () => {},
-        }),
-      ).rejects.toThrow(/stop here/);
-
-      // Only first has a marker — fails threw, and never was attempted.
-      const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-      expect(markers.map((m) => m.id)).toEqual(["2026-05-19-first"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const seeds = {
+      "2026-05-19-first": "async () => {}",
+      "2026-05-20-fails": `async () => { throw new Error("stop here"); }`,
+      "2026-05-21-never": "async () => {}",
+    };
+    await withSeeds(seeds, async (dir) => {
+      await expect(runSeeds(dir)).rejects.toThrow(/stop here/);
+      expect(await markerIds()).toEqual(["2026-05-19-first"]);
+    });
   });
 
   test("two runners booting in parallel: exactly one runs the seed, the other race-skips", async () => {
-    const dir = makeTempSeedsDir([]);
-    const counterFile = join(dir, "runs.log");
-    writeFileSync(
-      join(dir, "2026-05-22-slow.ts"),
-      `import { appendFileSync } from "node:fs";
-       export default {
-         description: "slow seed, long enough for the second runner to wait on the lock",
-         run: async () => {
+    await withSeeds({}, async (dir) => {
+      const counterFile = join(dir, "runs.log");
+      // Slow enough for the second runner to wait on the lock.
+      writeSeed(
+        dir,
+        "2026-05-22-slow",
+        `async () => {
            appendFileSync(${JSON.stringify(counterFile)}, "run\\n");
            await new Promise((resolve) => setTimeout(resolve, 400));
-         },
-       };`,
-    );
-    const logs: string[] = [];
-    const runOnce = () =>
-      runPendingSeedMigrations({
-        db: testDb.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => createSeedMigrationContext({ dispatcher, dbRunner }),
-        logger: (line) => logs.push(line),
-      });
-    try {
+         }`,
+        `import { appendFileSync } from "node:fs";`,
+      );
+      const logs: string[] = [];
+      const runOnce = () => runSeeds(dir, { logger: (line) => logs.push(line) });
+
       const [first, second] = await Promise.all([runOnce(), runOnce()]);
 
       const runs = readFileSync(counterFile, "utf8").split("\n").filter(Boolean);
       expect(runs).toHaveLength(1);
       expect(first.appliedIds.length + second.appliedIds.length).toBe(1);
       expect(logs.some((line) => line.includes("race-skip"))).toBe(true);
-      const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-      expect(markers.map((m) => m.id)).toEqual(["2026-05-22-slow"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+      expect(await markerIds()).toEqual(["2026-05-22-slow"]);
+    });
   });
 });
 
 describe("runPendingSeedMigrations on a capped app pool (integration)", () => {
-  const BUSY_SEED = `
-    export default {
-      description: "keeps the app transaction busy for longer than the idle timeout",
-      run: async (ctx) => {
-        for (let i = 0; i < 6; i++) await ctx.findUserByEmail("nobody@example.test");
-      },
-    };`;
+  // Keeps the app transaction busy for longer than the idle timeout.
+  const busy = `async (ctx) => {
+    for (let i = 0; i < 6; i++) await ctx.findUserByEmail("nobody@example.test");
+  }`;
 
-  async function runBusySeedOnPool(poolOptions: DbConnectionOptions): Promise<readonly string[]> {
+  async function expectBusySeedApplied(poolOptions: DbConnectionOptions) {
     const dbUrl = new URL(testDatabaseUrl());
     dbUrl.pathname = `/${testDb.dbName}`;
-    const capped = createDbConnection({
-      url: dbUrl.toString(),
-      ...poolOptions,
-    });
-    const dir = makeTempSeedsDir([{ name: "2026-06-01-busy.ts", content: BUSY_SEED }]);
+    const capped = createDbConnection({ url: dbUrl.toString(), ...poolOptions });
     try {
-      const base = (dbRunner: Parameters<typeof createSeedMigrationContext>[0]["dbRunner"]) =>
-        createSeedMigrationContext({ dispatcher, dbRunner });
-      const result = await runPendingSeedMigrations({
-        db: capped.db,
-        seedsDir: dir,
-        appliedBy: "boot",
-        registry,
-        createContext: (dbRunner) => ({
-          ...base(dbRunner),
-          findUserByEmail: async () => {
-            await asRawClient(dbRunner).unsafe("SELECT pg_sleep(0.15)");
-            return null;
-          },
-        }),
-        logger: () => {},
+      await withSeeds({ "2026-06-01-busy": busy }, async (dir) => {
+        const result = await runSeeds(dir, {
+          db: capped.db,
+          createContext: (dbRunner) => ({
+            ...createSeedMigrationContext({ dispatcher, dbRunner }),
+            findUserByEmail: async () => {
+              await asRawClient(dbRunner).unsafe("SELECT pg_sleep(0.15)");
+              return null;
+            },
+          }),
+        });
+        expect(result.appliedIds).toEqual(["2026-06-01-busy"]);
       });
-      return result.appliedIds;
     } finally {
-      rmSync(dir, { recursive: true, force: true });
       await capped.close();
     }
   }
 
   test("a seed running longer than idle_in_transaction_session_timeout keeps its lock and writes the marker", async () => {
-    const applied = await runBusySeedOnPool({
-      maxConnections: 2,
-      idleInTransactionSessionTimeoutMs: 400,
-    });
-
-    expect(applied).toEqual(["2026-06-01-busy"]);
-    const markers = await selectMany<EsOperationRow>(testDb.db, esOperationsTable);
-    expect(markers.map((m) => m.id)).toEqual(["2026-06-01-busy"]);
+    await expectBusySeedApplied({ maxConnections: 2, idleInTransactionSessionTimeoutMs: 400 });
+    expect(await markerIds()).toEqual(["2026-06-01-busy"]);
   });
 
   test("a single-connection app pool (DATABASE_POOL_MAX=1) does not deadlock the lock transaction", async () => {
-    const applied = await runBusySeedOnPool({
+    await expectBusySeedApplied({
       maxConnections: 1,
       statementTimeoutMs: 60_000,
       idleInTransactionSessionTimeoutMs: 300_000,
     });
-
-    expect(applied).toEqual(["2026-06-01-busy"]);
   });
 });

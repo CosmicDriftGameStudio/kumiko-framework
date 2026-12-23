@@ -18,16 +18,14 @@ import { createSeoFeature, runSeoBootCheck } from "../feature.ts";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 
+const tenantByHost = (host: string) => (host.startsWith("a.") ? TENANT_A : null);
+
 const seo = createSeoFeature({
   sitemapEntries: (host) => [{ loc: `https://${host}/`, changefreq: "daily" }],
   includeLegalPages: true,
-  managedPages: {
-    resolveApexTenant: (host) => (host.startsWith("a.") ? TENANT_A : null),
-  },
+  managedPages: { resolveApexTenant: tenantByHost },
 });
-const managed = createManagedPagesFeature({
-  resolveApexTenant: (host) => (host.startsWith("a.") ? TENANT_A : null),
-});
+const managed = createManagedPagesFeature({ resolveApexTenant: tenantByHost });
 const legal = createLegalPagesFeature();
 const configFeature = createConfigFeature();
 const templateResolver = createTemplateResolverFeature();
@@ -48,56 +46,49 @@ const stack = setupTestStackForSuite(() => {
   };
 });
 
-beforeAll(async () => {
-  await seedTextBlock(stack.db, {
-    tenantId: SYSTEM_TENANT_ID,
-    slug: "imprint",
-    locale: "de",
-    title: "Impressum",
-    content: "## Test\n\nAcme",
+async function seedEnglishPage(slug: string, title: string, published = true, db = stack.db) {
+  await seedPage(db, {
+    tenantId: TENANT_A,
+    slug,
+    lang: "en",
+    title,
+    body: `# ${title}`,
+    published,
   });
-  await seedTextBlock(stack.db, {
-    tenantId: SYSTEM_TENANT_ID,
-    slug: "privacy",
-    locale: "de",
-    title: "Datenschutz",
-    content: "## Test\n\nAcme",
-  });
+}
 
-  await seedPage(stack.db, {
-    tenantId: TENANT_A,
-    slug: "about",
-    lang: "en",
-    title: "About",
-    body: "# About",
-    published: true,
-  });
-  await seedPage(stack.db, {
-    tenantId: TENANT_A,
-    slug: "draft",
-    lang: "en",
-    title: "Draft",
-    body: "# Draft",
-    published: false,
-  });
+async function fetchOk(url: string, headers?: Record<string, string>, app = stack.app) {
+  const res = await app.request(url, { headers });
+  expect(res.status).toBe(200);
+  return res;
+}
+
+beforeAll(async () => {
+  for (const [slug, title] of [
+    ["imprint", "Impressum"],
+    ["privacy", "Datenschutz"],
+  ] as const) {
+    await seedTextBlock(stack.db, {
+      tenantId: SYSTEM_TENANT_ID,
+      slug,
+      locale: "de",
+      title,
+      content: "## Test\n\nAcme",
+    });
+  }
+  await seedEnglishPage("about", "About");
+  await seedEnglishPage("draft", "Draft", false);
 
   const admin = createTestUser({ id: 1, roles: ["TenantAdmin"], tenantId: TENANT_A });
-  await stack.http.writeOk(
-    "config:write:set",
-    { key: SEO_CONFIG_QN.organizationName, value: "Acme" },
-    admin,
-  );
-  await stack.http.writeOk(
-    "config:write:set",
-    { key: SEO_CONFIG_QN.llmsSummary, value: "Acme builds things." },
-    admin,
-  );
+  const setConfig = (key: string, value: string) =>
+    stack.http.writeOk("config:write:set", { key, value }, admin);
+  await setConfig(SEO_CONFIG_QN.organizationName, "Acme");
+  await setConfig(SEO_CONFIG_QN.llmsSummary, "Acme builds things.");
 });
 
 describe("seo :: GET /sitemap.xml", () => {
   test("merges the app callback + legal-pages routes + managed-pages published slugs", async () => {
-    const res = await stack.app.request("http://a.example.com/sitemap.xml");
-    expect(res.status).toBe(200);
+    const res = await fetchOk("http://a.example.com/sitemap.xml");
     expect(res.headers.get("content-type")).toContain("application/xml");
     expect(res.headers.get("vary")).toBe("Host");
     const xml = await res.text();
@@ -114,10 +105,9 @@ describe("seo :: GET /sitemap.xml", () => {
   });
 
   test("x-forwarded-proto: https → every merged URL uses https, not the raw http hop", async () => {
-    const res = await stack.app.request("http://a.example.com/sitemap.xml", {
-      headers: { "x-forwarded-proto": "https" },
+    const res = await fetchOk("http://a.example.com/sitemap.xml", {
+      "x-forwarded-proto": "https",
     });
-    expect(res.status).toBe(200);
     const xml = await res.text();
     expect(xml).toContain("<loc>https://a.example.com/</loc>");
     expect(xml).toContain("<loc>https://a.example.com/legal/impressum</loc>");
@@ -126,19 +116,16 @@ describe("seo :: GET /sitemap.xml", () => {
   });
 
   test("x-forwarded-proto: garbage value → falls back to the raw URL scheme, not the header", async () => {
-    const res = await stack.app.request("http://a.example.com/sitemap.xml", {
-      headers: { "x-forwarded-proto": "javascript" },
+    const res = await fetchOk("http://a.example.com/sitemap.xml", {
+      "x-forwarded-proto": "javascript",
     });
-    expect(res.status).toBe(200);
     const xml = await res.text();
     expect(xml).toContain("<loc>http://a.example.com/legal/impressum</loc>");
     expect(xml).not.toContain("javascript://a.example.com");
   });
 
   test("host without a managed-pages tenant → callback + legal-pages entries only", async () => {
-    const res = await stack.app.request("http://unknown.example.com/sitemap.xml");
-    expect(res.status).toBe(200);
-    const xml = await res.text();
+    const xml = await (await fetchOk("http://unknown.example.com/sitemap.xml")).text();
     expect(xml).toContain("<loc>https://unknown.example.com/</loc>");
     expect(xml).toContain("/legal/impressum");
     expect(xml).not.toContain("/p/about");
@@ -154,10 +141,7 @@ describe("seo :: rate-limited managed-pages read", () => {
     await stack.redis.flushNamespace();
     setSystemTime(new Date("2026-06-01T12:00:00Z"));
     try {
-      for (let i = 0; i < 60; i++) {
-        const res = await stack.app.request("http://a.example.com/sitemap.xml");
-        expect(res.status).toBe(200);
-      }
+      for (let i = 0; i < 60; i++) await fetchOk("http://a.example.com/sitemap.xml");
       const sitemap = await stack.app.request("http://a.example.com/sitemap.xml");
       expect(sitemap.status).toBe(429);
       expect(Number(sitemap.headers.get("retry-after"))).toBeGreaterThan(0);
@@ -172,8 +156,7 @@ describe("seo :: rate-limited managed-pages read", () => {
 
 describe("seo :: GET /llms.txt", () => {
   test("emits org name + summary + a Pages section with all entries", async () => {
-    const res = await stack.app.request("http://a.example.com/llms.txt");
-    expect(res.status).toBe(200);
+    const res = await fetchOk("http://a.example.com/llms.txt");
     expect(res.headers.get("content-type")).toContain("text/plain");
     expect(res.headers.get("vary")).toBe("Host");
     const text = await res.text();
@@ -211,8 +194,7 @@ describe("seo :: GET /robots.txt (opted in)", () => {
   });
 
   test("allow host → no Disallow rule + Sitemap line", async () => {
-    const res = await robotsStack.app.request("http://prod.example.com/robots.txt");
-    expect(res.status).toBe(200);
+    const res = await fetchOk("http://prod.example.com/robots.txt", undefined, robotsStack.app);
     expect(res.headers.get("vary")).toBe("Host");
     const text = await res.text();
     expect(text).toBe("User-agent: *\nDisallow:\nSitemap: https://prod.example.com/sitemap.xml\n");
@@ -226,13 +208,31 @@ describe("seo :: GET /robots.txt (opted in)", () => {
 });
 
 describe("seo :: runSeoBootCheck (direct unit-tests)", () => {
+  // Without overrides there is no sitemap source at all.
+  const bootCheck = (over: Partial<Parameters<typeof runSeoBootCheck>[0]>) =>
+    runSeoBootCheck({
+      sitemapEntries: () => [],
+      includeLegalPages: false,
+      hasManagedPages: false,
+      ...over,
+    });
+
+  async function withNodeEnv(value: string, run: () => Promise<void>): Promise<void> {
+    const originalEnv = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = value;
+    try {
+      await run();
+    } finally {
+      if (originalEnv === undefined) delete process.env["NODE_ENV"];
+      else process.env["NODE_ENV"] = originalEnv;
+    }
+  }
+
   test("has a source (non-empty callback) → log.info, no throw", async () => {
     const infos: string[] = [];
     await expect(
-      runSeoBootCheck({
+      bootCheck({
         sitemapEntries: () => [{ loc: "https://x.test/" }],
-        includeLegalPages: false,
-        hasManagedPages: false,
         log: { info: (m) => infos.push(m) },
       }),
     ).resolves.toBeUndefined();
@@ -241,49 +241,23 @@ describe("seo :: runSeoBootCheck (direct unit-tests)", () => {
 
   test("no source + includeLegalPages true → counts as a source", async () => {
     const infos: string[] = [];
-    await runSeoBootCheck({
-      sitemapEntries: () => [],
-      includeLegalPages: true,
-      hasManagedPages: false,
-      log: { info: (m) => infos.push(m) },
-    });
+    await bootCheck({ includeLegalPages: true, log: { info: (m) => infos.push(m) } });
     expect(infos).toHaveLength(1);
   });
 
   test("no source at all + NODE_ENV=production → throws", async () => {
-    const originalEnv = process.env["NODE_ENV"];
-    process.env["NODE_ENV"] = "production";
-    try {
-      await expect(
-        runSeoBootCheck({
-          sitemapEntries: () => [],
-          includeLegalPages: false,
-          hasManagedPages: false,
-        }),
-      ).rejects.toThrow(/Boot-Validation failed/);
-    } finally {
-      if (originalEnv === undefined) delete process.env["NODE_ENV"];
-      else process.env["NODE_ENV"] = originalEnv;
-    }
+    await withNodeEnv("production", async () => {
+      await expect(bootCheck({})).rejects.toThrow(/Boot-Validation failed/);
+    });
   });
 
   test("no source at all + NODE_ENV!=production → log.warn, no throw", async () => {
     const warns: string[] = [];
-    const originalEnv = process.env["NODE_ENV"];
-    process.env["NODE_ENV"] = "development";
-    try {
-      await runSeoBootCheck({
-        sitemapEntries: () => [],
-        includeLegalPages: false,
-        hasManagedPages: false,
-        log: { warn: (m) => warns.push(m) },
-      });
+    await withNodeEnv("development", async () => {
+      await bootCheck({ log: { warn: (m) => warns.push(m) } });
       expect(warns).toHaveLength(1);
       expect(warns[0]).toContain("sitemap.xml/llms.txt will serve an empty document");
-    } finally {
-      if (originalEnv === undefined) delete process.env["NODE_ENV"];
-      else process.env["NODE_ENV"] = originalEnv;
-    }
+    });
   });
 });
 
@@ -295,14 +269,10 @@ describe("seo :: runSeoBootCheck (direct unit-tests)", () => {
 // instead of the Managed-Pages entries. systemQuery fixes this (see the
 // managed-pages suite for the full mechanism explanation and red/green proof).
 describe("seo :: resolverTrust authoritative (host-based, like publicstatus/show-pony)", () => {
-  const authManaged = createManagedPagesFeature({
-    resolveApexTenant: (host) => (host.startsWith("a.") ? TENANT_A : null),
-  });
+  const authManaged = createManagedPagesFeature({ resolveApexTenant: tenantByHost });
   const authSeo = createSeoFeature({
     sitemapEntries: (host) => [{ loc: `https://${host}/`, changefreq: "daily" }],
-    managedPages: {
-      resolveApexTenant: (host) => (host.startsWith("a.") ? TENANT_A : null),
-    },
+    managedPages: { resolveApexTenant: tenantByHost },
   });
   const authConfigFeature = createConfigFeature();
 
@@ -315,7 +285,7 @@ describe("seo :: resolverTrust authoritative (host-based, like publicstatus/show
         // No URL fallback — mirrors publicstatus' real resolver. An internal
         // self-fetch has no Host header; with a fallback, this test would mask
         // the bug (see the managed-pages suite).
-        tenantResolver: (c) => ((c.req.header("host") ?? "").startsWith("a.") ? TENANT_A : null),
+        tenantResolver: (c) => tenantByHost(c.req.header("host") ?? ""),
         resolverTrust: "authoritative",
         tenantExists: async (id) => id === TENANT_A,
       },
@@ -327,26 +297,17 @@ describe("seo :: resolverTrust authoritative (host-based, like publicstatus/show
   });
 
   beforeAll(async () => {
-    await seedPage(authStack.db, {
-      tenantId: TENANT_A,
-      slug: "about",
-      lang: "en",
-      title: "About",
-      body: "# About",
-      published: true,
-    });
+    await seedEnglishPage("about", "About", true, authStack.db);
   });
 
   test("sitemap.xml → 200, merges managed-pages' published slugs via systemQuery", async () => {
-    const res = await authStack.app.request("http://a.example.com/sitemap.xml");
-    expect(res.status).toBe(200);
+    const res = await fetchOk("http://a.example.com/sitemap.xml", undefined, authStack.app);
     const xml = await res.text();
     expect(xml).toContain("<loc>https://a.example.com/</loc>");
     expect(xml).toContain("<loc>http://a.example.com/p/about</loc>");
   });
 
   test("llms.txt → 200", async () => {
-    const res = await authStack.app.request("http://a.example.com/llms.txt");
-    expect(res.status).toBe(200);
+    await fetchOk("http://a.example.com/llms.txt", undefined, authStack.app);
   });
 });

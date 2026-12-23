@@ -81,6 +81,53 @@ const noopLogger: JobContext["obs"]["log"] = {
 
 const stack = setupTestStackForSuite(() => ({ features: [widgetFeature, createJobsFeature()] }));
 
+type Grants = Parameters<typeof createTenantDb>[0]["grants"];
+const UNSAFE_RAW: Grants = {
+  unsafeRaw: { reason: "test: job context mirrors systemScope() grant", grants: ["unsafeRaw"] },
+};
+
+const systemTenantDb = (db: typeof stack.db, tenantId: typeof admin.tenantId, grants?: Grants) =>
+  createTenantDb({
+    db,
+    tenantId,
+    mode: "system",
+    reason: "test seeds and inspects entity rows across tenants for the reindex job",
+    ...(grants && { grants }),
+  });
+
+function jobContext(
+  overrides: { db?: typeof stack.db; systemTenantId?: typeof admin.tenantId; grants?: Grants } = {},
+): JobContext {
+  const { db = stack.db, systemTenantId = admin.tenantId, grants } = overrides;
+  return {
+    db: createTenantDb({ db, tenantId: admin.tenantId }),
+    registry: stack.registry,
+    systemUser: admin,
+    systemDb: createSystemDbView(systemTenantDb(db, systemTenantId, grants)),
+    triggeredBy: null,
+    attempt: 1,
+    finalAttempt: true,
+    defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
+    canDefer: false,
+    ...bridgeStub({ services: { searchAdapter: stack.search }, log: noopLogger }),
+  };
+}
+
+const widgets = createEventStoreExecutor(widgetTable, widgetEntity, { entityName: "widget" });
+const slowWidgets = createEventStoreExecutor(slowWidgetTable, slowWidgetEntity, {
+  entityName: "slow-widget",
+});
+
+async function seedRow(executor: typeof widgets | typeof slowWidgets, name: string) {
+  const tenantDb = systemTenantDb(stack.db, admin.tenantId);
+  const created = await executor.create({ name }, admin, tenantDb);
+  if (!created.isSuccess) throw new Error("seed failed");
+  return created.data.id;
+}
+
+const search = (term: string, filterType: string) =>
+  stack.search.search(admin.tenantId, term, { filterType });
+
 describe("jobs feature: reindexEntity registration", () => {
   test("registers reindexEntity as jobs:job:reindex-entity — the name jobs:write:trigger dispatches by", () => {
     const job = stack.registry.getJob(REINDEX_ENTITY_JOB);
@@ -92,115 +139,28 @@ describe("jobs feature: reindexEntity registration", () => {
 });
 
 describe("reindexEntityJob", () => {
-  test("indexes rows for the tenant resolved from ctx.systemUser", async () => {
-    const executor = createEventStoreExecutor(widgetTable, widgetEntity, { entityName: "widget" });
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: admin.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects entity rows across tenants for the reindex job",
-    });
-    const created = await executor.create({ name: "Job Backfillable Widget" }, admin, tenantDb);
-    if (!created.isSuccess) throw new Error("seed failed");
+  type Handler = NonNullable<ReturnType<typeof stack.registry.getJob>>["handler"];
 
-    // No stack.eventDispatcher.runOnce() — row was never indexed live.
-    const preResults = await stack.search.search(admin.tenantId, "backfillable", {
-      filterType: "widget",
-    });
-    expect(preResults).toHaveLength(0);
+  // The registry row still hand-builds JobContext: it does not cover jobRunner.dispatch()'s
+  // ctx resolution, only that the registered handler indexes with a well-formed ctx.
+  test.each<[string, string, string, () => Handler | undefined]>([
+    ["called directly", "Job Backfillable Widget", "backfillable", () => reindexEntityJob],
+    [
+      "resolved through the registry",
+      "Registry-Resolved Widget",
+      "registry-resolved",
+      () => stack.registry.getJob(REINDEX_ENTITY_JOB)?.handler,
+    ],
+  ])("%s, indexes rows for ctx.systemUser's tenant", async (_how, name, term, resolve) => {
+    const id = await seedRow(widgets, name);
+    // No stack.eventDispatcher.runOnce(): the row was never indexed live.
+    expect(await search(term, "widget")).toHaveLength(0);
 
-    const ctx: JobContext = {
-      db: createTenantDb({ db: stack.db, tenantId: admin.tenantId }),
-      registry: stack.registry,
-      systemUser: admin,
-      systemDb: createSystemDbView(
-        createTenantDb({
-          db: stack.db,
-          tenantId: admin.tenantId,
-          mode: "system",
-          reason: "test seeds and inspects entity rows across tenants for the reindex job",
-          grants: {
-            unsafeRaw: {
-              reason: "test: job context mirrors systemScope() grant",
-              grants: ["unsafeRaw"],
-            },
-          },
-        }),
-      ),
-      triggeredBy: null,
-      attempt: 1,
-      finalAttempt: true,
-      defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
-      canDefer: false,
-      ...bridgeStub({ services: { searchAdapter: stack.search }, log: noopLogger }),
-    };
-    await reindexEntityJob({ entity: "widget" }, ctx);
+    const handler = resolve();
+    expect(handler).toBeDefined();
+    await handler?.({ entity: "widget" }, jobContext({ grants: UNSAFE_RAW }));
 
-    const postResults = await stack.search.search(admin.tenantId, "backfillable", {
-      filterType: "widget",
-    });
-    expect(postResults.some((r) => r.entityId === created.data.id)).toBe(true);
-  });
-
-  test("the job is registered under REINDEX_ENTITY_JOB and its handler indexes", async () => {
-    // Honest scope: this still hand-builds JobContext (same as
-    // retention-cleanup's handler test) rather than going through
-    // jobRunner.dispatch() — it does NOT cover the dispatch chain's own
-    // ctx-resolution/guard logic, only that registry.getJob(REINDEX_ENTITY_JOB)
-    // resolves to a handler and that handler indexes correctly when called
-    // with a well-formed ctx. A bug in dispatch()'s ctx-resolution itself
-    // (e.g. a systemUser that isn't wired through) would be invisible here,
-    // same as in the two direct-call tests above.
-    const executor = createEventStoreExecutor(widgetTable, widgetEntity, { entityName: "widget" });
-    const tenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: admin.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects entity rows across tenants for the reindex job",
-    });
-    const created = await executor.create({ name: "Registry-Resolved Widget" }, admin, tenantDb);
-    if (!created.isSuccess) throw new Error("seed failed");
-
-    const preResults = await stack.search.search(admin.tenantId, "registry-resolved", {
-      filterType: "widget",
-    });
-    expect(preResults).toHaveLength(0);
-
-    const job = stack.registry.getJob(REINDEX_ENTITY_JOB);
-    expect(job).toBeDefined();
-    if (!job) return;
-
-    const ctx: JobContext = {
-      db: createTenantDb({ db: stack.db, tenantId: admin.tenantId }),
-      registry: stack.registry,
-      systemUser: admin,
-      systemDb: createSystemDbView(
-        createTenantDb({
-          db: stack.db,
-          tenantId: admin.tenantId,
-          mode: "system",
-          reason: "test seeds and inspects entity rows across tenants for the reindex job",
-          grants: {
-            unsafeRaw: {
-              reason: "test: job context mirrors systemScope() grant",
-              grants: ["unsafeRaw"],
-            },
-          },
-        }),
-      ),
-      triggeredBy: null,
-      attempt: 1,
-      finalAttempt: true,
-      defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
-      canDefer: false,
-      ...bridgeStub({ services: { searchAdapter: stack.search }, log: noopLogger }),
-    };
-    await job.handler({ entity: "widget" }, ctx);
-
-    const postResults = await stack.search.search(admin.tenantId, "registry-resolved", {
-      filterType: "widget",
-    });
-    expect(postResults.some((r) => r.entityId === created.data.id)).toBe(true);
+    expect((await search(term, "widget")).some((r) => r.entityId === id)).toBe(true);
   });
 
   test("skips silently when no tenant is resolvable (fan-out misfire)", async () => {
@@ -247,32 +207,10 @@ describe("reindexEntityJob", () => {
     ).rejects.toThrow(/systemDb/);
   });
 
-  // Honest scope: in production job-runner.ts derives both ctx.systemDb's
-  // tenantId and ctx.systemUser from the same per-dispatch value, so this
-  // mismatch can't occur live — it only proves the self-check is wired to
-  // the tenant that was actually resolved, catching future drift between
-  // the two, not a real cross-tenant hole.
-  test("fails closed when ctx.systemDb is scoped to a different tenant than ctx.systemUser", async () => {
-    const otherTenantId = TestUsers.otherTenant.tenantId;
-    const ctx: JobContext = {
-      db: createTenantDb({ db: stack.db, tenantId: admin.tenantId }),
-      registry: stack.registry,
-      systemUser: admin,
-      systemDb: createSystemDbView(
-        createTenantDb({
-          db: stack.db,
-          tenantId: otherTenantId,
-          mode: "system",
-          reason: "test seeds and inspects entity rows across tenants for the reindex job",
-        }),
-      ),
-      triggeredBy: null,
-      attempt: 1,
-      finalAttempt: true,
-      defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
-      canDefer: false,
-      ...bridgeStub({ services: { searchAdapter: stack.search }, log: noopLogger }),
-    };
+  // job-runner.ts derives ctx.systemDb and ctx.systemUser from one per-dispatch value, so this
+  // cannot occur live: it only proves the self-check is wired to the resolved tenant.
+  test("fails closed when ctx.systemDb is scoped to another tenant than ctx.systemUser", async () => {
+    const ctx = jobContext({ systemTenantId: TestUsers.otherTenant.tenantId });
     await expect(reindexEntityJob({ entity: "widget" }, ctx)).rejects.toThrow(
       /tenant self-check failed/,
     );
@@ -284,17 +222,7 @@ describe("reindexEntityJob under a server statement_timeout", () => {
   const SCAN_SLEEP_SECONDS = 0.5;
 
   test("the batch scan runs without the pool's statement_timeout, also through the gated unsafeRaw runner", async () => {
-    const executor = createEventStoreExecutor(slowWidgetTable, slowWidgetEntity, {
-      entityName: "slow-widget",
-    });
-    const systemTenantDb = createTenantDb({
-      db: stack.db,
-      tenantId: admin.tenantId,
-      mode: "system",
-      reason: "test seeds and inspects entity rows across tenants for the reindex job",
-    });
-    const created = await executor.create({ name: "Slow Scan Widget" }, admin, systemTenantDb);
-    if (!created.isSuccess) throw new Error("seed failed");
+    const id = await seedRow(slowWidgets, "Slow Scan Widget");
     // The scan reads this view, so each row takes longer than the pool's statement_timeout.
     await asRawClient(stack.db).unsafe(
       `ALTER TABLE "read_reindex_job_slow_widgets" RENAME TO "read_reindex_job_slow_widgets_base"`,
@@ -307,49 +235,20 @@ describe("reindexEntityJob under a server statement_timeout", () => {
     const dbNameRows = await asRawClient(stack.db).unsafe<{ db_name: string }>(
       "SELECT current_database() AS db_name",
     );
-    const dbName = String(dbNameRows[0]?.db_name);
     const dbUrl = new URL(testDatabaseUrl());
-    dbUrl.pathname = `/${dbName}`;
+    dbUrl.pathname = `/${String(dbNameRows[0]?.db_name)}`;
     const capped = createDbConnection({
       url: dbUrl.toString(),
       maxConnections: 2,
       statementTimeoutMs: STATEMENT_TIMEOUT_MS,
     });
     try {
-      const ctx: JobContext = {
-        db: createTenantDb({ db: capped.db, tenantId: admin.tenantId }),
-        registry: stack.registry,
-        systemUser: admin,
-        systemDb: createSystemDbView(
-          createTenantDb({
-            db: capped.db,
-            tenantId: admin.tenantId,
-            mode: "system",
-            reason: "test seeds and inspects entity rows across tenants for the reindex job",
-            grants: {
-              unsafeRaw: {
-                reason: "test: job context mirrors systemScope() grant",
-                grants: ["unsafeRaw"],
-              },
-              projectionRegistry: stack.registry,
-            },
-          }),
-        ),
-        triggeredBy: null,
-        attempt: 1,
-        finalAttempt: true,
-        defer: (delayMs) => ({ kind: "job-deferral", delayMs }),
-        canDefer: false,
-        ...bridgeStub({ services: { searchAdapter: stack.search }, log: noopLogger }),
-      };
-      await reindexEntityJob({ entity: "slow-widget" }, ctx);
+      const grants = { ...UNSAFE_RAW, projectionRegistry: stack.registry };
+      await reindexEntityJob({ entity: "slow-widget" }, jobContext({ db: capped.db, grants }));
     } finally {
       await capped.close();
     }
 
-    const results = await stack.search.search(admin.tenantId, "slow scan", {
-      filterType: "slow-widget",
-    });
-    expect(results.some((r) => r.entityId === created.data.id)).toBe(true);
+    expect((await search("slow scan", "slow-widget")).some((r) => r.entityId === id)).toBe(true);
   });
 });

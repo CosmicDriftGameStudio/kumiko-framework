@@ -12,6 +12,7 @@ import { runInSavepoint } from "../query.ts";
 
 const tenantPayload = z.object({ tenantId: z.string() });
 const anyUser = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const unsafeRawHatch = (reason: string) => ({ grants: ["unsafeRaw"] as const, reason });
 
 function tenantIdOrThrow(raw: string) {
   const parsed = parseTenantId(raw);
@@ -24,10 +25,7 @@ const pubdbFeature = defineFeature("pubdb", (r) => {
     name: "raw-retenant",
     schema: tenantPayload,
     access: anyUser,
-    escapeHatch: {
-      grants: ["unsafeRaw"],
-      reason: "test: public createTenantDb refuses an unsafeRaw runner",
-    },
+    escapeHatch: unsafeRawHatch("test: public createTenantDb refuses an unsafeRaw runner"),
     handler: async ({ payload }, ctx) => {
       createTenantDb({
         db: ctx.db.unsafeRawAllTenants(),
@@ -41,10 +39,9 @@ const pubdbFeature = defineFeature("pubdb", (r) => {
     name: "raw-transaction-retenant",
     schema: tenantPayload,
     access: anyUser,
-    escapeHatch: {
-      grants: ["unsafeRaw"],
-      reason: "test: a transaction opened on an unsafeRaw runner stays unsafeRaw",
-    },
+    escapeHatch: unsafeRawHatch(
+      "test: a transaction opened on an unsafeRaw runner stays unsafeRaw",
+    ),
     handler: async ({ payload }, ctx) => {
       await transaction(ctx.db.unsafeRawAllTenants(), async (tx) => {
         createTenantDb({ db: tx, tenantId: tenantIdOrThrow(payload.tenantId) });
@@ -57,10 +54,7 @@ const pubdbFeature = defineFeature("pubdb", (r) => {
     name: "raw-savepoint-retenant",
     schema: tenantPayload,
     access: anyUser,
-    escapeHatch: {
-      grants: ["unsafeRaw"],
-      reason: "test: a savepoint opened on an unsafeRaw runner stays unsafeRaw",
-    },
+    escapeHatch: unsafeRawHatch("test: a savepoint opened on an unsafeRaw runner stays unsafeRaw"),
     handler: async ({ payload }, ctx) => {
       await runInSavepoint(ctx.db.unsafeRawAllTenants(), async (sp) => {
         createTenantDb({ db: sp, tenantId: tenantIdOrThrow(payload.tenantId) });
@@ -119,41 +113,25 @@ const stack = setupTestStackForSuite(() => ({
 }));
 
 describe("public tenant db", () => {
-  test("public createTenantDb refuses a runner from unsafeRaw()", async () => {
-    const error = await stack.http.queryErr("pubdb:query:raw-retenant", { tenantId: other }, admin);
-    expect(error.httpStatus).toBe(403);
-  });
-
-  test("public createTenantDb refuses a transaction opened on an unsafeRaw runner", async () => {
-    const error = await stack.http.queryErr(
+  test.each([
+    ["public createTenantDb refuses a runner from unsafeRaw()", "pubdb:query:raw-retenant"],
+    [
+      "public createTenantDb refuses a transaction opened on an unsafeRaw runner",
       "pubdb:query:raw-transaction-retenant",
-      { tenantId: other },
-      admin,
-    );
+    ],
+    [
+      "public createTenantDb refuses a runner from ctx.systemDb.unsafeRaw()",
+      "pubdbsys:query:system-raw-retenant",
+    ],
+    ["scopeTenantDbToTenant refuses moving a tenant handle", "pubdb:query:scope-foreign"],
+  ])("%s", async (_name, query) => {
+    const error = await stack.http.queryErr(query, { tenantId: other }, admin);
     expect(error.httpStatus).toBe(403);
   });
 
   test("public createTenantDb refuses a savepoint opened on an unsafeRaw runner", async () => {
     const error = await stack.http.writeErr(
       "pubdb:write:raw-savepoint-retenant",
-      { tenantId: other },
-      admin,
-    );
-    expect(error.httpStatus).toBe(403);
-  });
-
-  test("public createTenantDb refuses a runner from ctx.systemDb.unsafeRaw()", async () => {
-    const error = await stack.http.queryErr(
-      "pubdbsys:query:system-raw-retenant",
-      { tenantId: other },
-      admin,
-    );
-    expect(error.httpStatus).toBe(403);
-  });
-
-  test("scopeTenantDbToTenant refuses moving a tenant handle to another tenant", async () => {
-    const error = await stack.http.queryErr(
-      "pubdb:query:scope-foreign",
       { tenantId: other },
       admin,
     );

@@ -14,12 +14,7 @@ import {
   getEditability,
   SINGLETON_KINDS,
 } from "../../index.ts";
-import {
-  getPatternSchema,
-  groupByCategory,
-  PATTERN_LIBRARY,
-  type PatternFormSchema,
-} from "../index.ts";
+import { getPatternSchema, groupByCategory, PATTERN_LIBRARY } from "../index.ts";
 
 // All FeaturePatternKind discriminator values, hand-listed so the test
 // fails CI when a new pattern is added without a library entry. Match
@@ -102,8 +97,7 @@ describe("pattern-library — editability matches parser classification", () => 
   test.each(ALL_KINDS)("%s matches parser classification", (kind) => {
     const schema = PATTERN_LIBRARY[kind];
     if (!schema) throw new Error(`missing schema for ${kind}`);
-    const placeholderPattern = makePlaceholderPattern(kind);
-    expect(schema.editability).toBe(getEditability(placeholderPattern));
+    expect(schema.editability).toBe(getEditability(PLACEHOLDERS[kind]));
   });
 });
 
@@ -127,23 +121,13 @@ describe("pattern-library — singleton flags match patcher contract", () => {
 });
 
 describe("pattern-library — known paths resolve on representative patterns", () => {
-  test("entity schema points at definition.fields, not fields", () => {
-    const schema = PATTERN_LIBRARY.entity;
-    const fieldsField = schema.fields.find((f) => f.path === "definition.fields");
-    expect(fieldsField).toBeDefined();
-    expect(fieldsField?.input).toBe("entity-fields-editor");
-  });
-
-  test("writeHandler schema exposes handlerBody as code-block", () => {
-    const schema = PATTERN_LIBRARY.writeHandler;
-    const handlerField = schema.fields.find((f) => f.path === "handlerBody");
-    expect(handlerField?.input).toBe("code-block");
-  });
-
-  test("hook schema declares the discriminated select for hookType", () => {
-    const schema = PATTERN_LIBRARY.hook;
-    const typeField = schema.fields.find((f) => f.path === "hookType");
-    expect(typeField?.input).toBe("select");
+  test.each([
+    ["entity", "definition.fields", "entity-fields-editor"],
+    ["writeHandler", "handlerBody", "code-block"],
+    ["hook", "hookType", "select"],
+  ] as const)("%s schema exposes %s as %s", (kind, path, input) => {
+    const field = PATTERN_LIBRARY[kind].fields.find((f) => f.path === path);
+    expect(field?.input).toBe(input);
   });
 });
 
@@ -166,203 +150,101 @@ describe("pattern-library — groupByCategory", () => {
   });
 });
 
-// =============================================================================
-// Helpers
-// =============================================================================
-
-const PLACEHOLDER_LOC = {
+const LOC = {
   file: "<test>",
   start: { line: 1, column: 1 },
   end: { line: 1, column: 1 },
   raw: "",
 } as const;
+const BODY = { ...LOC };
+const HANDLER = { source: LOC, handlerName: "x", schemaSource: BODY, handlerBody: BODY };
+const SECRET = {
+  source: LOC,
+  shortName: "x",
+  options: { label: { en: "x" }, scope: "tenant" },
+} as const;
+const NAMED = { id: "x", label: "X" };
 
-const PLACEHOLDER_BODY_LOC = { ...PLACEHOLDER_LOC };
-
-/**
- * Build a minimal but valid FeaturePattern of the given kind so we can
- * call getEditability() on it without the parser. Only used for the
- * editability cross-check — values are placeholders.
- */
-function makePlaceholderPattern(kind: FeaturePatternKind): FeaturePattern {
-  // We avoid `as FeaturePattern` and type-cast each branch via the
-  // discriminated union so the test benefits from exhaustiveness too.
-  switch (kind) {
-    case "requires":
-      return { kind, source: PLACEHOLDER_LOC, featureNames: [] };
-    case "optionalRequires":
-      return { kind, source: PLACEHOLDER_LOC, featureNames: [] };
-    case "readsConfig":
-      return { kind, source: PLACEHOLDER_LOC, qualifiedKeys: [] };
-    case "systemScope":
-      return { kind, source: PLACEHOLDER_LOC };
-    case "toggleable":
-      return { kind, source: PLACEHOLDER_LOC, default: false };
-    case "describe":
-      return { kind, source: PLACEHOLDER_LOC, text: "x" };
-    case "uiHints":
-      return { kind, source: PLACEHOLDER_LOC };
-    case "entity":
-      return { kind, source: PLACEHOLDER_LOC, entityName: "x", definition: { fields: {} } };
-    case "relation":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        entityName: "x",
-        relationName: "y",
-        definition: { type: "belongsTo", target: "z", foreignKey: "zId" },
-      };
-    case "nav":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        definition: { id: "x", label: "X" },
-      };
-    case "workspace":
-      return { kind, source: PLACEHOLDER_LOC, definition: { id: "x", label: "X" } };
-    case "config":
-      return { kind, source: PLACEHOLDER_LOC, keys: {} };
-    case "translations":
-      return { kind, source: PLACEHOLDER_LOC, keys: {} };
-    case "metric":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        shortName: "x",
-        options: { type: "counter" },
-      };
-    case "secret":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        shortName: "x",
-        options: { label: { en: "x" }, scope: "tenant" },
-      };
-    case "secretNamespace":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        shortName: "x",
-        options: { label: { en: "x" }, scope: "tenant" },
-      };
-    case "claimKey":
-      return { kind, source: PLACEHOLDER_LOC, shortName: "x", claimType: "string" };
-    case "referenceData":
-      return { kind, source: PLACEHOLDER_LOC, entityName: "x", data: [] };
-    case "useExtension":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        extensionName: "x",
-        entityName: "y",
-      };
-    case "screen":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        definition: { id: "x", type: "custom", routes: { default: "/x" } } as never,
-        opaqueProps: {},
-      };
-    case "writeHandler":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        handlerName: "x",
-        schemaSource: PLACEHOLDER_BODY_LOC,
-        handlerBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "queryHandler":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        handlerName: "x",
-        schemaSource: PLACEHOLDER_BODY_LOC,
-        handlerBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "streamHandler":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        handlerName: "x",
-        schemaSource: PLACEHOLDER_BODY_LOC,
-        handlerBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "hook":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        hookType: "postSave",
-        target: "x",
-        fnBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "job":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        jobName: "x",
-        options: { trigger: { type: "schedule", cron: "* * * * *" } } as never,
-        handlerBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "notification":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        notificationName: "x",
-        trigger: { on: "y" },
-        recipientBody: PLACEHOLDER_BODY_LOC,
-        dataBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "authClaims":
-      return { kind, source: PLACEHOLDER_LOC, fnBody: PLACEHOLDER_BODY_LOC };
-    case "httpRoute":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        method: "GET",
-        path: "/x",
-        anonymous: true,
-        handlerBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "projection":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        name: "x",
-        sourceEntity: "y",
-        applyBodies: {},
-      };
-    case "multiStreamProjection":
-      return { kind, source: PLACEHOLDER_LOC, name: "x", applyBodies: {} };
-    case "defineEvent":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        eventName: "x",
-        schemaSource: PLACEHOLDER_BODY_LOC,
-        piiFields: PLACEHOLDER_BODY_LOC,
-      };
-    case "extendsRegistrar":
-      return {
-        kind,
-        source: PLACEHOLDER_LOC,
-        extensionName: "x",
-        defBody: PLACEHOLDER_BODY_LOC,
-      };
-    case "treeActions":
-      return { kind, source: PLACEHOLDER_LOC, definitions: {} };
-    case "envSchema":
-      return { kind, source: PLACEHOLDER_LOC, schemaBody: PLACEHOLDER_BODY_LOC };
-    case "unknown":
-      return { kind, source: PLACEHOLDER_LOC, methodName: "x" };
-    case "usesApi":
-    case "exposesApi":
-      return { kind, source: PLACEHOLDER_LOC, apiName: "demo.api" };
-    default: {
-      const _exhaustive: never = kind;
-      return _exhaustive;
-    }
-  }
-}
-
-// Avoid unused-var complaint when the type-test imports PatternFormSchema.
-void (null as PatternFormSchema | null);
+// Minimal valid pattern per kind, so getEditability() can be called without the parser.
+// The mapped type keeps the table exhaustive and each entry tied to its own kind.
+const PLACEHOLDERS: { [K in FeaturePatternKind]: FeaturePattern & { kind: K } } = {
+  requires: { kind: "requires", source: LOC, featureNames: [] },
+  optionalRequires: { kind: "optionalRequires", source: LOC, featureNames: [] },
+  readsConfig: { kind: "readsConfig", source: LOC, qualifiedKeys: [] },
+  systemScope: { kind: "systemScope", source: LOC },
+  toggleable: { kind: "toggleable", source: LOC, default: false },
+  describe: { kind: "describe", source: LOC, text: "x" },
+  uiHints: { kind: "uiHints", source: LOC },
+  entity: { kind: "entity", source: LOC, entityName: "x", definition: { fields: {} } },
+  relation: {
+    kind: "relation",
+    source: LOC,
+    entityName: "x",
+    relationName: "y",
+    definition: { type: "belongsTo", target: "z", foreignKey: "zId" },
+  },
+  nav: { kind: "nav", source: LOC, definition: NAMED },
+  workspace: { kind: "workspace", source: LOC, definition: NAMED },
+  config: { kind: "config", source: LOC, keys: {} },
+  translations: { kind: "translations", source: LOC, keys: {} },
+  metric: { kind: "metric", source: LOC, shortName: "x", options: { type: "counter" } },
+  secret: { kind: "secret", ...SECRET },
+  secretNamespace: { kind: "secretNamespace", ...SECRET },
+  claimKey: { kind: "claimKey", source: LOC, shortName: "x", claimType: "string" },
+  referenceData: { kind: "referenceData", source: LOC, entityName: "x", data: [] },
+  useExtension: { kind: "useExtension", source: LOC, extensionName: "x", entityName: "y" },
+  screen: {
+    kind: "screen",
+    source: LOC,
+    definition: { id: "x", type: "custom", routes: { default: "/x" } } as never,
+    opaqueProps: {},
+  },
+  writeHandler: { kind: "writeHandler", ...HANDLER },
+  queryHandler: { kind: "queryHandler", ...HANDLER },
+  streamHandler: { kind: "streamHandler", ...HANDLER },
+  hook: { kind: "hook", source: LOC, hookType: "postSave", target: "x", fnBody: BODY },
+  job: {
+    kind: "job",
+    source: LOC,
+    jobName: "x",
+    options: { trigger: { type: "schedule", cron: "* * * * *" } } as never,
+    handlerBody: BODY,
+  },
+  notification: {
+    kind: "notification",
+    source: LOC,
+    notificationName: "x",
+    trigger: { on: "y" },
+    recipientBody: BODY,
+    dataBody: BODY,
+  },
+  authClaims: { kind: "authClaims", source: LOC, fnBody: BODY },
+  httpRoute: {
+    kind: "httpRoute",
+    source: LOC,
+    method: "GET",
+    path: "/x",
+    anonymous: true,
+    handlerBody: BODY,
+  },
+  projection: { kind: "projection", source: LOC, name: "x", sourceEntity: "y", applyBodies: {} },
+  multiStreamProjection: {
+    kind: "multiStreamProjection",
+    source: LOC,
+    name: "x",
+    applyBodies: {},
+  },
+  defineEvent: {
+    kind: "defineEvent",
+    source: LOC,
+    eventName: "x",
+    schemaSource: BODY,
+    piiFields: BODY,
+  },
+  extendsRegistrar: { kind: "extendsRegistrar", source: LOC, extensionName: "x", defBody: BODY },
+  treeActions: { kind: "treeActions", source: LOC, definitions: {} },
+  envSchema: { kind: "envSchema", source: LOC, schemaBody: BODY },
+  unknown: { kind: "unknown", source: LOC, methodName: "x" },
+  usesApi: { kind: "usesApi", source: LOC, apiName: "demo.api" },
+  exposesApi: { kind: "exposesApi", source: LOC, apiName: "demo.api" },
+};

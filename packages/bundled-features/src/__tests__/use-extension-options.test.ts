@@ -21,6 +21,10 @@ import {
   type UserDataHookCtx,
 } from "@cosmicdrift/kumiko-framework/engine";
 
+// Every probe registers on entity "x".
+const expectUsage = (usages: readonly unknown[], expected: Record<string, unknown>) =>
+  expect(usages).toContainEqual(expect.objectContaining({ entityName: "x", ...expected }));
+
 test("useExtension accepts a well-typed tenantData destroy hook", () => {
   defineFeature("probe-tenant-data-ok", (r) => {
     r.applyExtension({
@@ -28,6 +32,7 @@ test("useExtension accepts a well-typed tenantData destroy hook", () => {
       entity: "x",
       destroy: async (ctx: TenantDataHookCtx) => {
         expectTypeOf(ctx.db).not.toBeAny();
+        expectTypeOf(ctx.tenantId).toBeString();
       },
     });
   });
@@ -54,46 +59,8 @@ test("useExtension requires options for a known extension name — omitting them
   expectTypeOf<[]>().not.toExtend<ExtensionOptionsArgs<typeof EXT_TENANT_DATA>>();
 });
 
-test("useExtension infers the destroy hook's ctx type from context (positional form, no annotation)", () => {
+test("useExtension infers the destroy hook's ctx type from context (no annotation)", () => {
   defineFeature("probe-tenant-data-contextual", (r) => {
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "x",
-      destroy: async (ctx) => {
-        expectTypeOf(ctx).toEqualTypeOf<TenantDataHookCtx>();
-      },
-    });
-  });
-});
-
-test("useExtension's object form accepts a well-typed tenantData destroy hook", () => {
-  defineFeature("probe-tenant-data-object-form-ok", (r) => {
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "x",
-      destroy: async (ctx: TenantDataHookCtx) => {
-        expectTypeOf(ctx.tenantId).toBeString();
-      },
-    });
-  });
-});
-
-test("useExtension's object form rejects the wrong ctx shape", () => {
-  defineFeature("probe-tenant-data-object-form-wrong-ctx", (r) => {
-    r.applyExtension({
-      name: EXT_TENANT_DATA,
-      entity: "x",
-      // @ts-expect-error same mismatch as the positional form above.
-      destroy: async (_ctx: { readonly db: DbRunner; readonly tenantId: TenantId }) => {},
-    });
-  });
-  expectTypeOf<
-    (ctx: { readonly db: DbRunner; readonly tenantId: TenantId }) => Promise<void>
-  >().not.toExtend<TenantDataDestroyHook>();
-});
-
-test("useExtension's object form infers the destroy hook's ctx type from context (no annotation)", () => {
-  defineFeature("probe-tenant-data-object-form-contextual", (r) => {
     r.applyExtension({
       name: EXT_TENANT_DATA,
       entity: "x",
@@ -113,15 +80,12 @@ test("useExtension accepts a tenantData registration with escapeHatch", () => {
       escapeHatch: { reason: "needs raw SQL for a batch delete" },
     });
   });
-  expect(feature.extensionUsages).toContainEqual(
-    expect.objectContaining({
-      extensionName: EXT_TENANT_DATA,
-      entityName: "x",
-      options: expect.objectContaining({
-        escapeHatch: { reason: "needs raw SQL for a batch delete" },
-      }),
+  expectUsage(feature.extensionUsages, {
+    extensionName: EXT_TENANT_DATA,
+    options: expect.objectContaining({
+      escapeHatch: { reason: "needs raw SQL for a batch delete" },
     }),
-  );
+  });
 });
 
 test("useExtension accepts export-only userData registration", () => {
@@ -129,13 +93,10 @@ test("useExtension accepts export-only userData registration", () => {
   const feature = defineFeature("probe-user-data-export-only", (r) => {
     r.applyExtension({ name: EXT_USER_DATA, entity: "x", export: exportHook });
   });
-  expect(feature.extensionUsages).toContainEqual(
-    expect.objectContaining({
-      extensionName: EXT_USER_DATA,
-      entityName: "x",
-      options: expect.objectContaining({ export: exportHook }),
-    }),
-  );
+  expectUsage(feature.extensionUsages, {
+    extensionName: EXT_USER_DATA,
+    options: expect.objectContaining({ export: exportHook }),
+  });
 });
 
 test("useExtension rejects a userData export hook with the wrong ctx shape", () => {
@@ -156,13 +117,10 @@ test("useExtension accepts delete-only userData registration with order", () => 
   const feature = defineFeature("probe-user-data-delete-only", (r) => {
     r.applyExtension({ name: EXT_USER_DATA, entity: "x", delete: deleteHook, order: 1 });
   });
-  expect(feature.extensionUsages).toContainEqual(
-    expect.objectContaining({
-      extensionName: EXT_USER_DATA,
-      entityName: "x",
-      options: expect.objectContaining({ delete: deleteHook, order: 1 }),
-    }),
-  );
+  expectUsage(feature.extensionUsages, {
+    extensionName: EXT_USER_DATA,
+    options: expect.objectContaining({ delete: deleteHook, order: 1 }),
+  });
 });
 
 test("useExtension infers the delete hook's ctx/strategy types from context (no annotation)", () => {
@@ -201,22 +159,17 @@ test("useExtension accepts an unknown extension name with an arbitrary options b
   const feature = defineFeature("probe-unknown-name", (r) => {
     r.applyExtension({ name: "someAppPoint", entity: "x", anything: 42, goes: "here" });
   });
-  expect(feature.extensionUsages).toContainEqual(
-    expect.objectContaining({
-      extensionName: "someAppPoint",
-      entityName: "x",
-      options: { anything: 42, goes: "here" },
-    }),
-  );
+  expectUsage(feature.extensionUsages, {
+    extensionName: "someAppPoint",
+    options: { anything: 42, goes: "here" },
+  });
 });
 
 test("useExtension accepts an unknown extension name with no options at all", () => {
   const feature = defineFeature("probe-unknown-name-no-options", (r) => {
     r.applyExtension({ name: "someOtherAppPoint", entity: "x" });
   });
-  expect(feature.extensionUsages).toContainEqual(
-    expect.objectContaining({ extensionName: "someOtherAppPoint", entityName: "x" }),
-  );
+  expectUsage(feature.extensionUsages, { extensionName: "someOtherAppPoint" });
 });
 
 test("useExtension accepts a string-typed extension name with an arbitrary options bag", () => {
@@ -224,13 +177,10 @@ test("useExtension accepts a string-typed extension name with an arbitrary optio
   const feature = defineFeature("probe-string-typed-name", (r) => {
     r.applyExtension({ name, entity: "x", anything: 42 });
   });
-  expect(feature.extensionUsages).toContainEqual(
-    expect.objectContaining({
-      extensionName: "someAppPoint",
-      entityName: "x",
-      options: { anything: 42 },
-    }),
-  );
+  expectUsage(feature.extensionUsages, {
+    extensionName: "someAppPoint",
+    options: { anything: 42 },
+  });
 });
 
 test("useExtension accepts a well-typed storageProvider destroyTenant hook", () => {

@@ -3,30 +3,51 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { SignupCompleteScreen } from "../signup-complete-screen.tsx";
 import { renderWithProviders } from "./test-utils.tsx";
 
+type ScreenProps = Parameters<typeof SignupCompleteScreen>[0];
+type LoggedInHref = ScreenProps["loggedInHref"];
+
 const realFetch = globalThis.fetch;
+const user = { id: "u1", tenantId: "t1", roles: ["User"] };
+const confirmed = { user, tenantKey: "acme" };
+const mfaPending = { isSuccess: true, mfaSetupRequired: true };
+const tenantHome: LoggedInHref = ({ tenantKey }) => `/${tenantKey}/`;
+
+function stubFetch(body: unknown, status = 200) {
+  const fetchMock = mock(
+    async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      }),
+  );
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
 
 beforeEach(() => {
-  globalThis.fetch = mock(
-    async () =>
-      new Response(
-        JSON.stringify({
-          user: { id: "u1", tenantId: "t1", roles: ["User"] },
-          tenantKey: "acme",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-  ) as unknown as typeof fetch;
+  stubFetch(confirmed);
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function fillPasswords(password: string, confirm: string): void {
+function submitPasswords(password = "validpass1", confirm = password): void {
   fireEvent.change(document.getElementById("signup-password") as HTMLInputElement, {
     target: { value: password },
   });
   fireEvent.change(document.getElementById("signup-confirm-password") as HTMLInputElement, {
     target: { value: confirm },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
+}
+
+function continueHref(): string | null {
+  return screen.getByRole("link", { name: "Continue" }).getAttribute("href");
+}
+
+async function expectContinueHref(href: string): Promise<void> {
+  await waitFor(() => {
+    expect(continueHref()).toBe(href);
   });
 }
 
@@ -43,46 +64,29 @@ describe("SignupCompleteScreen", () => {
     screen.getByRole("button", { name: "Activate account" });
   });
 
-  test("Password < 8 characters → client-side error, no fetch call", async () => {
-    const fetchMock = mock(async () => new Response(null, { status: 200 }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
+  test.each<[string, string, string, string]>([
+    ["Password < 8 characters", "short", "short", "8 characters"],
+    ["mismatch", "validpass1", "differentpass", "do not match"],
+  ])("%s → client-side error, no fetch call", async (_name, password, confirm, error) => {
+    const fetchMock = stubFetch({});
     renderWithProviders(<SignupCompleteScreen token="abc" />);
-    fillPasswords("short", "short");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
+    submitPasswords(password, confirm);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("8 characters");
+      expect(screen.getByRole("alert").textContent).toContain(error);
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test("happy path: valid password → confirmation instead of immediate redirect, Continue button targets resolveLoggedInHref", async () => {
+  test("happy path: confirmation instead of redirect, Continue targets loggedInHref", async () => {
     const assignMock = mock((_url: string | URL): void => {});
     const assignOrig = window.location.assign.bind(window.location);
     window.location.assign = assignMock as typeof window.location.assign;
-
-    const fetchMock = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            user: { id: "u1", tenantId: "t1", roles: ["User"] },
-            tenantKey: "acme",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = stubFetch(confirmed);
 
     try {
-      renderWithProviders(
-        <SignupCompleteScreen
-          token="abc-token"
-          loggedInHref={({ tenantKey }) => `/${tenantKey}/`}
-        />,
-      );
-      fillPasswords("validpass1", "validpass1");
-      fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
+      renderWithProviders(<SignupCompleteScreen token="abc-token" loggedInHref={tenantHome} />);
+      submitPasswords();
 
       await waitFor(() => {
         expect(fetchMock).toHaveBeenCalledWith(
@@ -97,176 +101,81 @@ describe("SignupCompleteScreen", () => {
 
       // No automatic redirect: the form is gone, but nothing navigated us away.
       expect(assignMock).not.toHaveBeenCalled();
-
-      // Continue button targets exactly what resolveLoggedInHref computes from
-      // the response's tenantKey, via the app-supplied function-form prop.
-      const continueLink = screen.getByRole("link", { name: "Continue" });
-      expect(continueLink.getAttribute("href")).toBe("/acme/");
+      expect(continueHref()).toBe("/acme/");
     } finally {
       window.location.assign = assignOrig;
     }
   });
 
-  test("MFA-pending: Continue leads to login with the signup landing path as next", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            isSuccess: true,
-            mfaSetupRequired: true,
-            preauthSetupToken: "setup-token",
-            landingPath: "/acme/start",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    ) as unknown as typeof fetch;
-
+  test.each<[string, object, string]>([
+    [
+      "with landing path → login with it as next",
+      { ...mfaPending, preauthSetupToken: "setup-token", landingPath: "/acme/start" },
+      "/login?next=%2Facme%2Fstart",
+    ],
+    ["without landing path → bare login", { ...mfaPending, preauthSetupToken: "t" }, "/login"],
+  ])("MFA-pending %s", async (_name, body, href) => {
+    stubFetch(body);
     renderWithProviders(<SignupCompleteScreen token="abc-token" />);
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe(
-        "/login?next=%2Facme%2Fstart",
-      );
-    });
+    submitPasswords();
+    await expectContinueHref(href);
   });
 
-  test("MFA-pending without landing path: Continue leads to bare login", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({ isSuccess: true, mfaSetupRequired: true, preauthSetupToken: "t" }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    ) as unknown as typeof fetch;
-
-    renderWithProviders(<SignupCompleteScreen token="abc-token" />);
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/login");
-    });
-  });
-
-  test("loggedInHref function receives the roles from the signup-confirm response", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            user: { id: "u1", tenantId: "t1", roles: ["Dealer"] },
-            tenantKey: "acme",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    ) as unknown as typeof fetch;
-
+  test("mfaSetupRequired → notice without a session, Continue leads to loginHref", async () => {
+    stubFetch({ ...mfaPending, preauthSetupToken: "p" });
     renderWithProviders(
-      <SignupCompleteScreen
-        token="abc-token"
-        loggedInHref={({ tenantKey, roles }) =>
-          roles.includes("SystemAdmin") ? "/a/waitlist-list" : `/${tenantKey}/vehicle-start`
-        }
-      />,
+      <SignupCompleteScreen token="abc-token" loginHref="/sign-in" loggedInHref={tenantHome} />,
     );
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
+    submitPasswords();
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe(
-        "/acme/vehicle-start",
-      );
+      screen.getByText("Your account is active. Sign in to set up two-step verification.");
     });
+    expect(continueHref()).toBe("/sign-in");
   });
 
-  test("gleiche Function, SystemAdmin-Rolle → anderes Ziel", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            user: { id: "u1", tenantId: "t1", roles: ["SystemAdmin"] },
-            tenantKey: "acme",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    ) as unknown as typeof fetch;
+  const byRole: LoggedInHref = ({ tenantKey, roles }) =>
+    roles.includes("SystemAdmin") ? "/a/waitlist-list" : `/${tenantKey}/vehicle-start`;
+  const byHandover: LoggedInHref = ({ tenantKey, handover }) =>
+    handover !== undefined
+      ? `/${tenantKey}/${handover.entityType}/${handover.id}`
+      : `/${tenantKey}/`;
+  const handover = { entityType: "run", id: "run-1" };
 
-    renderWithProviders(
-      <SignupCompleteScreen
-        token="abc-token"
-        loggedInHref={({ tenantKey, roles }) =>
-          roles.includes("SystemAdmin") ? "/a/waitlist-list" : `/${tenantKey}/vehicle-start`
-        }
-      />,
-    );
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe(
-        "/a/waitlist-list",
-      );
-    });
+  test.each<[string, object, LoggedInHref, string]>([
+    [
+      "function receives the roles of the response",
+      { user: { ...user, roles: ["Dealer"] }, tenantKey: "acme" },
+      byRole,
+      "/acme/vehicle-start",
+    ],
+    [
+      "same function, SystemAdmin role → other target",
+      { user: { ...user, roles: ["SystemAdmin"] }, tenantKey: "acme" },
+      byRole,
+      "/a/waitlist-list",
+    ],
+    [
+      "string form stays valid and ignores the roles",
+      confirmed,
+      "/fixed-landing",
+      "/fixed-landing",
+    ],
+    ["function receives the handover", { ...confirmed, handover }, byHandover, "/acme/run/run-1"],
+    [
+      "server landingPath takes precedence",
+      { ...confirmed, landingPath: "/a/vehicle-create" },
+      tenantHome,
+      "/a/vehicle-create",
+    ],
+  ])("loggedInHref: %s", async (_name, body, loggedInHref, href) => {
+    stubFetch(body);
+    renderWithProviders(<SignupCompleteScreen token="abc-token" loggedInHref={loggedInHref} />);
+    submitPasswords();
+    await expectContinueHref(href);
   });
 
-  test("String form remains valid unchanged and ignores the roles", async () => {
-    renderWithProviders(<SignupCompleteScreen token="abc-token" loggedInHref="/fixed-landing" />);
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe(
-        "/fixed-landing",
-      );
-    });
-  });
-
-  test("confirm response with handover → loggedInHref function receives handover", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            user: { id: "u1", tenantId: "t1", roles: ["User"] },
-            tenantKey: "acme",
-            handover: { entityType: "run", id: "run-1" },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    ) as unknown as typeof fetch;
-
-    renderWithProviders(
-      <SignupCompleteScreen
-        token="abc-token"
-        loggedInHref={({ tenantKey, handover }) =>
-          handover !== undefined
-            ? `/${tenantKey}/${handover.entityType}/${handover.id}`
-            : `/${tenantKey}/`
-        }
-      />,
-    );
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe(
-        "/acme/run/run-1",
-      );
-    });
-  });
-
-  test("confirm response without handover → loggedInHref function receives arguments without the handover key", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            user: { id: "u1", tenantId: "t1", roles: ["User"] },
-            tenantKey: "acme",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    ) as unknown as typeof fetch;
-
+  test("without handover → loggedInHref arguments lack the handover key", async () => {
     let receivedArgs:
       | { tenantKey: string; roles: readonly string[]; handover?: unknown }
       | undefined;
@@ -279,94 +188,17 @@ describe("SignupCompleteScreen", () => {
         }}
       />,
     );
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
+    submitPasswords();
 
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/acme/");
-    });
+    await expectContinueHref("/acme/");
     expect(receivedArgs).toStrictEqual({ tenantKey: "acme", roles: ["User"] });
   });
 
-  test("server landingPath takes precedence over loggedInHref", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({
-            user: { id: "u1", tenantId: "t1", roles: ["User"] },
-            tenantKey: "acme",
-            landingPath: "/a/vehicle-create",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-    ) as unknown as typeof fetch;
-
-    renderWithProviders(
-      <SignupCompleteScreen token="abc-token" loggedInHref={({ tenantKey }) => `/${tenantKey}/`} />,
-    );
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe(
-        "/a/vehicle-create",
-      );
-    });
-  });
-
-  test("Server responds mfaSetupRequired → activation notice without a session, Continue leads to login", async () => {
-    globalThis.fetch = mock(
-      async () =>
-        new Response(
-          JSON.stringify({ isSuccess: true, mfaSetupRequired: true, preauthSetupToken: "p" }),
-          {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          },
-        ),
-    ) as unknown as typeof fetch;
-
-    renderWithProviders(
-      <SignupCompleteScreen
-        token="abc-token"
-        loginHref="/sign-in"
-        loggedInHref={({ tenantKey }) => `/${tenantKey}/`}
-      />,
-    );
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      screen.getByText("Your account is active. Sign in to set up two-step verification.");
-    });
-    expect(screen.getByRole("link", { name: "Continue" }).getAttribute("href")).toBe("/sign-in");
-  });
-
-  test("mismatch → client-side error, no fetch call", async () => {
-    const fetchMock = mock(async () => new Response(null, { status: 200 }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    renderWithProviders(<SignupCompleteScreen token="abc" />);
-    fillPasswords("validpass1", "differentpass");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("do not match");
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   test("server invalid_signup_token → mapped i18n-error in the UI", async () => {
-    const errBody = JSON.stringify({
-      error: { code: "invalid_signup_token", details: { reason: "invalid_signup_token" } },
-    });
-    globalThis.fetch = mock(
-      async () => new Response(errBody, { status: 422 }),
-    ) as unknown as typeof fetch;
-
+    const reason = "invalid_signup_token";
+    stubFetch({ error: { code: reason, details: { reason } } }, 422);
     renderWithProviders(<SignupCompleteScreen token="bad" />);
-    fillPasswords("validpass1", "validpass1");
-    fireEvent.click(screen.getByRole("button", { name: "Activate account" }));
+    submitPasswords();
 
     await waitFor(() => {
       expect(screen.getByRole("alert").textContent).toMatch(/invalid|expired/i);

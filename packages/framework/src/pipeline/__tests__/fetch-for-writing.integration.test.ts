@@ -34,6 +34,10 @@ const cartEntity = createEntity({
 
 const cartTable = buildEntityTable(cartEntity);
 
+const cartStream = (aggregateId: string) => ({ aggregateId, aggregateType: "f4wCart" });
+const byAdmin = { access: { roles: ["Admin"] } };
+const ok = () => ({ isSuccess: true as const, data: {} });
+
 const cartFeature = defineFeature("f4w", (r) => {
   r.entity(cartEntity);
 
@@ -48,173 +52,119 @@ const cartFeature = defineFeature("f4w", (r) => {
     entityName: "f4wCart",
   });
 
-  // Root: create a cart.
   r.writeHandler({
     name: "cart:create",
     schema: z.object({ customer: z.string() }),
     handler: async (event, ctx) => cartExecutor.create(event.payload, event.user, ctx.db),
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
-  // Fetch handle, inspect events, append one atom.
   r.writeHandler({
     name: "cart:add-item",
     schema: z.object({ id: z.uuid(), sku: z.string(), qty: z.number() }),
     handler: async (event, ctx) => {
-      const stream = await ctx.events.fetchForWriting({
-        aggregateId: event.payload.id,
-        aggregateType: "f4wCart",
-      });
-      // Business rule probe: if already checked out, refuse.
-      const alreadyDone = stream.events.some((e) => e.type === checkedOut.name);
-      if (alreadyDone) {
+      const { id, sku, qty } = event.payload;
+      const stream = await ctx.events.fetchForWriting(cartStream(id));
+      if (stream.events.some((e) => e.type === checkedOut.name)) {
         return writeFailure(new UnprocessableError("already_checked_out"));
       }
-      await stream.appendOne({
-        type: itemAdded.name,
-        payload: { sku: event.payload.sku, qty: event.payload.qty },
-      });
+      await stream.appendOne({ type: itemAdded.name, payload: { sku, qty } });
       return { isSuccess: true as const, data: { version: stream.version } };
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
-  // Fetch + multi-append in one handler (proves local version bumping).
   r.writeHandler({
     name: "cart:bulk-add",
     schema: z.object({ id: z.uuid(), skus: z.array(z.string()) }),
     handler: async (event, ctx) => {
-      const stream = await ctx.events.fetchForWriting({
-        aggregateId: event.payload.id,
-        aggregateType: "f4wCart",
-      });
+      const stream = await ctx.events.fetchForWriting(cartStream(event.payload.id));
       for (const sku of event.payload.skus) {
         await stream.appendOne({ type: itemAdded.name, payload: { sku, qty: 1 } });
       }
       return { isSuccess: true as const, data: { finalVersion: stream.version } };
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
-  // Drives the cart to checked-out state — lets the add-item handler's
-  // business-rule branch be exercised in a test.
   r.writeHandler({
     name: "cart:checkout",
     schema: z.object({ id: z.uuid(), totalCents: z.number() }),
     handler: async (event, ctx) => {
-      const stream = await ctx.events.fetchForWriting({
-        aggregateId: event.payload.id,
-        aggregateType: "f4wCart",
-      });
-      await stream.appendOne({
-        type: checkedOut.name,
-        payload: { totalCents: event.payload.totalCents },
-      });
-      return { isSuccess: true as const, data: {} };
+      const { id, totalCents } = event.payload;
+      const stream = await ctx.events.fetchForWriting(cartStream(id));
+      await stream.appendOne({ type: checkedOut.name, payload: { totalCents } });
+      return ok();
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
-  // Reports the raw event types + a hasEvent probe seen through the handle —
-  // lets a test assert on both aggregateType-scoping and idempotency-checks
-  // without adding another executor.
+  // Exposes what the handle sees, to assert aggregateType scoping without another executor.
   r.writeHandler({
     name: "cart:fetch-info",
     schema: z.object({ id: z.uuid(), probeType: z.string() }),
     handler: async (event, ctx) => {
-      const stream = await ctx.events.fetchForWriting({
-        aggregateId: event.payload.id,
-        aggregateType: "f4wCart",
-      });
-      return {
-        isSuccess: true as const,
-        data: {
-          types: stream.events.map((e) => e.type),
-          hasProbe: stream.hasEvent(event.payload.probeType),
-        },
-      };
+      const stream = await ctx.events.fetchForWriting(cartStream(event.payload.id));
+      const types = stream.events.map((e) => e.type);
+      const hasProbe = stream.hasEvent(event.payload.probeType);
+      return { isSuccess: true as const, data: { types, hasProbe } };
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
   r.writeHandler({
     name: "cart:load-info",
     schema: z.object({ id: z.uuid(), asOf: z.iso.datetime().optional() }),
     handler: async (event, ctx) => {
-      const events = await ctx.events.load(event.payload.id, {
+      const { id, asOf } = event.payload;
+      const events = await ctx.events.load(id, {
         aggregateType: "f4wCart",
-        ...(event.payload.asOf !== undefined && {
-          asOf: Temporal.Instant.from(event.payload.asOf),
-        }),
+        ...(asOf !== undefined && { asOf: Temporal.Instant.from(asOf) }),
       });
       return { isSuccess: true as const, data: { types: events.map((e) => e.type) } };
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
-  // Probes hasEvent before and after an appendOne in the same handler run.
   r.writeHandler({
     name: "cart:checkout-probe",
     schema: z.object({ id: z.uuid() }),
     handler: async (event, ctx) => {
-      const stream = await ctx.events.fetchForWriting({
-        aggregateId: event.payload.id,
-        aggregateType: "f4wCart",
-      });
+      const stream = await ctx.events.fetchForWriting(cartStream(event.payload.id));
       const beforeAppend = stream.hasEvent(checkedOut.name);
       await stream.appendOne({ type: checkedOut.name, payload: { totalCents: 1 } });
-      return {
-        isSuccess: true as const,
-        data: { beforeAppend, afterAppend: stream.hasEvent(checkedOut.name) },
-      };
+      const afterAppend = stream.hasEvent(checkedOut.name);
+      return { isSuccess: true as const, data: { beforeAppend, afterAppend } };
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
-  // Fetch, let a concurrent writer in, then append through the stale handle.
   r.writeHandler({
     name: "cart:add-after-race",
     schema: z.object({ id: z.uuid(), sku: z.string() }),
     handler: async (event, ctx) => {
-      const stream = await ctx.events.fetchForWriting({
-        aggregateId: event.payload.id,
-        aggregateType: "f4wCart",
-      });
+      const stream = await ctx.events.fetchForWriting(cartStream(event.payload.id));
       await betweenFetchAndAppend?.();
-      await stream.appendOne({
-        type: itemAdded.name,
-        payload: { sku: event.payload.sku, qty: 1 },
-      });
-      return { isSuccess: true as const, data: {} };
+      const payload = { sku: event.payload.sku, qty: 1 };
+      await stream.appendOne({ type: itemAdded.name, payload });
+      return ok();
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 
-  // Fetch with expectedVersion — OCC gate for external callers.
   r.writeHandler({
     name: "cart:add-with-occ",
-    schema: z.object({
-      id: z.uuid(),
-      expectedVersion: z.number(),
-      sku: z.string(),
-    }),
+    schema: z.object({ id: z.uuid(), expectedVersion: z.number(), sku: z.string() }),
     handler: async (event, ctx) => {
-      const stream = await ctx.events.fetchForWriting({
-        aggregateId: event.payload.id,
-        aggregateType: "f4wCart",
-        expectedVersion: event.payload.expectedVersion,
-      });
-      await stream.appendOne({
-        type: itemAdded.name,
-        payload: { sku: event.payload.sku, qty: 1 },
-      });
-      return { isSuccess: true as const, data: {} };
+      const { id, expectedVersion, sku } = event.payload;
+      const request = { ...cartStream(id), expectedVersion };
+      const stream = await ctx.events.fetchForWriting(request);
+      await stream.appendOne({ type: itemAdded.name, payload: { sku, qty: 1 } });
+      return ok();
     },
-    access: { roles: ["Admin"] },
+    ...byAdmin,
   });
 });
-
-// --- Stack ---
 
 const admin = TestUsers.admin;
 
@@ -230,358 +180,178 @@ afterEach(async () => {
   await stack.eventDispatcher?.ensureRegistered();
 });
 
-// --- Tests ---
+const command = (name: string) => `f4w:write:cart:${name}`;
+
+function run<T = unknown>(name: string, payload: object) {
+  return stack.http.writeOk<T>(command(name), payload, admin);
+}
+
+async function attempt(name: string, payload: object) {
+  const res = await stack.http.write(command(name), payload, admin);
+  const body = (await res.json()) as { isSuccess: boolean; error?: { code?: string } };
+  return { status: res.status, body };
+}
+
+const createCart = async (customer: string) =>
+  (await run<{ id: string }>("create", { customer })).id;
+
+// Another aggregateType on the same aggregateId, outside the cart executor entirely.
+const plantForeignEvent = (aggregateId: string) =>
+  append(stack.db, {
+    aggregateId,
+    aggregateType: "reservation",
+    tenantId: admin.tenantId,
+    expectedVersion: 1,
+    type: "reservation:event:created",
+    payload: {},
+    metadata: { userId: String(admin.id) },
+  });
+
+const eventsOf = (id: string) => loadAggregate(stack.db, id, admin.tenantId);
+const versionsOf = async (id: string) => (await eventsOf(id)).map((e) => e.version);
+const typesOf = async (id: string) => (await eventsOf(id)).map((e) => e.type);
 
 describe("Runde 3 / C.2a — ctx.events.fetchForWriting", () => {
   test("returns current stream + version; appendOne advances the stream", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "alice" },
-      admin,
-    );
+    const id = await createCart("alice");
 
-    const result = await stack.http.writeOk<{ version: number }>(
-      "f4w:write:cart:add-item",
-      { id: created.id, sku: "apple", qty: 3 },
-      admin,
-    );
-    // CRUD create = v1, appendOne = v2.
-    expect(result.version).toBe(2);
+    const result = await run("add-item", { id, sku: "apple", qty: 3 });
+    expect(result).toMatchObject({ version: 2 });
 
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
-    expect(events.map((e) => e.type)).toEqual(["f4wCart.created", "f4w:event:item-added"]);
+    expect(await typesOf(id)).toEqual(["f4wCart.created", "f4w:event:item-added"]);
   });
 
   test("multi-appendOne in one handler writes consecutive versions without re-reading", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "bob" },
-      admin,
-    );
+    const id = await createCart("bob");
 
-    const result = await stack.http.writeOk<{ finalVersion: number }>(
-      "f4w:write:cart:bulk-add",
-      { id: created.id, skus: ["a", "b", "c"] },
-      admin,
-    );
-    // CRUD = v1, then three appendOne = v2, v3, v4. Handle reports v4.
-    expect(result.finalVersion).toBe(4);
+    const result = await run("bulk-add", { id, skus: ["a", "b", "c"] });
+    expect(result).toMatchObject({ finalVersion: 4 });
 
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
-    expect(events.map((e) => e.version)).toEqual([1, 2, 3, 4]);
+    expect(await versionsOf(id)).toEqual([1, 2, 3, 4]);
   });
 
   test("multiple appendOne after a foreign-type event keep the pinned version in step", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "carol" },
-      admin,
-    );
-    await append(stack.db, {
-      aggregateId: created.id,
-      aggregateType: "reservation",
-      tenantId: admin.tenantId,
-      expectedVersion: 1,
-      type: "reservation:event:created",
-      payload: {},
-      metadata: { userId: String(admin.id) },
-    });
+    const id = await createCart("carol");
+    await plantForeignEvent(id);
 
-    const result = await stack.http.writeOk<{ finalVersion: number }>(
-      "f4w:write:cart:bulk-add",
-      { id: created.id, skus: ["a", "b"] },
-      admin,
-    );
+    const result = await run("bulk-add", { id, skus: ["a", "b"] });
 
-    expect(result.finalVersion).toBe(4);
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
-    expect(events.map((e) => e.version)).toEqual([1, 2, 3, 4]);
+    expect(result).toMatchObject({ finalVersion: 4 });
+    expect(await versionsOf(id)).toEqual([1, 2, 3, 4]);
   });
 
   test("a fresh aggregate (version 0) accepts pinned appends starting at version 1", async () => {
-    const freshId = crypto.randomUUID();
+    const id = crypto.randomUUID();
 
-    const result = await stack.http.writeOk<{ finalVersion: number }>(
-      "f4w:write:cart:bulk-add",
-      { id: freshId, skus: ["a", "b"] },
-      admin,
-    );
+    const result = await run("bulk-add", { id, skus: ["a", "b"] });
 
-    expect(result.finalVersion).toBe(2);
-    const events = await loadAggregate(stack.db, freshId, admin.tenantId);
-    expect(events.map((e) => e.version)).toEqual([1, 2]);
+    expect(result).toMatchObject({ finalVersion: 2 });
+    expect(await versionsOf(id)).toEqual([1, 2]);
   });
 
   test("expectedVersion mismatch throws VersionConflictError before any write lands", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "carol" },
-      admin,
-    );
+    const id = await createCart("carol");
 
-    // Stream is at v1 (the create event). Caller thinks it's at v0 → conflict.
-    const res = await stack.http.write(
-      "f4w:write:cart:add-with-occ",
-      { id: created.id, expectedVersion: 0, sku: "pear" },
-      admin,
-    );
-    const body = (await res.json()) as { error?: { code?: string } };
+    const { body } = await attempt("add-with-occ", { id, expectedVersion: 0, sku: "pear" });
     expect(body.error?.code).toBe("version_conflict");
 
-    // Stream untouched — only the original create event is present.
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.type).toBe("f4wCart.created");
+    expect(await typesOf(id)).toEqual(["f4wCart.created"]);
   });
 
   test("expectedVersion match lets the append proceed", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "dave" },
-      admin,
-    );
+    const id = await createCart("dave");
 
-    const res = await stack.http.write(
-      "f4w:write:cart:add-with-occ",
-      { id: created.id, expectedVersion: 1, sku: "peach" },
-      admin,
-    );
-    expect(res.status).toBe(200);
+    const { status } = await attempt("add-with-occ", { id, expectedVersion: 1, sku: "peach" });
+    expect(status).toBe(200);
 
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
-    expect(events).toHaveLength(2);
+    expect(await eventsOf(id)).toHaveLength(2);
   });
 
   test("handle.events reflects business state — happy path keeps working", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "eve" },
-      admin,
-    );
-    // First add — no checked-out yet, rule-probe passes.
-    const first = await stack.http.write(
-      "f4w:write:cart:add-item",
-      { id: created.id, sku: "plum", qty: 1 },
-      admin,
-    );
+    const id = await createCart("eve");
+
+    const first = await attempt("add-item", { id, sku: "plum", qty: 1 });
     expect(first.status).toBe(200);
   });
 
   test("business-rule probe on handle.events: after checkout, add-item refuses", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "frank" },
-      admin,
-    );
+    const id = await createCart("frank");
+    const checkout = await attempt("checkout", { id, totalCents: 4200 });
+    expect(checkout.status).toBe(200);
 
-    // Checkout lands a `checkedOut` event on the stream.
-    const checkoutRes = await stack.http.write(
-      "f4w:write:cart:checkout",
-      { id: created.id, totalCents: 4200 },
-      admin,
-    );
-    expect(checkoutRes.status).toBe(200);
-
-    // Now add-item should observe checkedOut via stream.events and refuse.
-    const res = await stack.http.write(
-      "f4w:write:cart:add-item",
-      { id: created.id, sku: "late-banana", qty: 1 },
-      admin,
-    );
-    const body = (await res.json()) as { isSuccess: boolean; error?: { code?: string } };
+    const { body } = await attempt("add-item", { id, sku: "late-banana", qty: 1 });
     expect(body.isSuccess).toBe(false);
     expect(body.error?.code).toBe("unprocessable");
 
-    // Stream untouched by the refused add — only create + checkedOut remain.
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
-    const types = events.map((e) => e.type);
+    const types = await typesOf(id);
     expect(types).toContain("f4wCart.created");
     expect(types).toContain("f4w:event:checked-out");
     expect(types).not.toContain("f4w:event:item-added");
   });
 
   test("a foreign-type event planted on the same aggregateId is excluded from the handle", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "grace" },
-      admin,
-    );
+    const id = await createCart("grace");
+    await plantForeignEvent(id);
 
-    // Solon-style id collision: another aggregateType lands its own event on
-    // the exact same aggregateId, outside the cart executor entirely.
-    await append(stack.db, {
-      aggregateId: created.id,
-      aggregateType: "reservation",
-      tenantId: admin.tenantId,
-      expectedVersion: 1,
-      type: "reservation:event:created",
-      payload: {},
-      metadata: { userId: String(admin.id) },
-    });
+    const info = await run("fetch-info", { id, probeType: "reservation:event:created" });
 
-    const info = await stack.http.writeOk<{ types: string[]; hasProbe: boolean }>(
-      "f4w:write:cart:fetch-info",
-      { id: created.id, probeType: "reservation:event:created" },
-      admin,
-    );
-
-    expect(info.types).toEqual(["f4wCart.created"]);
-    expect(info.hasProbe).toBe(false);
+    expect(info).toMatchObject({ types: ["f4wCart.created"], hasProbe: false });
   });
 
   test("a foreign-type event still occupies its version: the handle pins the stream version, not its own last event", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "judy" },
-      admin,
-    );
-    await append(stack.db, {
-      aggregateId: created.id,
-      aggregateType: "reservation",
-      tenantId: admin.tenantId,
-      expectedVersion: 1,
-      type: "reservation:event:created",
-      payload: {},
-      metadata: { userId: String(admin.id) },
-    });
+    const id = await createCart("judy");
+    await plantForeignEvent(id);
 
-    const result = await stack.http.writeOk<{ version: number }>(
-      "f4w:write:cart:add-item",
-      { id: created.id, sku: "fig", qty: 1 },
-      admin,
-    );
+    const result = await run("add-item", { id, sku: "fig", qty: 1 });
 
-    expect(result.version).toBe(3);
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
-    expect(events.map((e) => e.version)).toEqual([1, 2, 3]);
+    expect(result).toMatchObject({ version: 3 });
+    expect(await versionsOf(id)).toEqual([1, 2, 3]);
   });
 
-  test("ctx.events.load with aggregateType leaves out a foreign type on the same id", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "heidi" },
-      admin,
-    );
-    await append(stack.db, {
-      aggregateId: created.id,
-      aggregateType: "reservation",
-      tenantId: admin.tenantId,
-      expectedVersion: 1,
-      type: "reservation:event:created",
-      payload: {},
-      metadata: { userId: String(admin.id) },
-    });
+  type Foreign = Awaited<ReturnType<typeof plantForeignEvent>>;
+  test.each<[string, string, (foreign: Foreign) => { asOf?: string }]>([
+    ["aggregateType", "heidi", () => ({})],
+    ["asOf and aggregateType", "ivan", (foreign) => ({ asOf: foreign.createdAt.toString() })],
+  ])("ctx.events.load with %s leaves out a foreign type on the same id", async (_, who, extra) => {
+    const id = await createCart(who);
+    const foreign = await plantForeignEvent(id);
 
-    const info = await stack.http.writeOk<{ types: string[] }>(
-      "f4w:write:cart:load-info",
-      { id: created.id },
-      admin,
-    );
+    const info = await run("load-info", { id, ...extra(foreign) });
 
-    expect(info.types).toEqual(["f4wCart.created"]);
+    expect(info).toMatchObject({ types: ["f4wCart.created"] });
   });
 
-  test("ctx.events.load with asOf and aggregateType leaves out a foreign type on the same id", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "ivan" },
-      admin,
-    );
-    const foreign = await append(stack.db, {
-      aggregateId: created.id,
-      aggregateType: "reservation",
-      tenantId: admin.tenantId,
-      expectedVersion: 1,
-      type: "reservation:event:created",
-      payload: {},
-      metadata: { userId: String(admin.id) },
-    });
-
-    const info = await stack.http.writeOk<{ types: string[] }>(
-      "f4w:write:cart:load-info",
-      { id: created.id, asOf: foreign.createdAt.toString() },
-      admin,
-    );
-
-    expect(info.types).toEqual(["f4wCart.created"]);
-  });
+  const seesCheckout = (id: string) =>
+    run("fetch-info", { id, probeType: "f4w:event:checked-out" });
 
   test("hasEvent reflects the fetch-time snapshot for the handle's own aggregateType", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "heidi" },
-      admin,
-    );
+    const id = await createCart("heidi");
 
-    const before = await stack.http.writeOk<{ hasProbe: boolean }>(
-      "f4w:write:cart:fetch-info",
-      { id: created.id, probeType: "f4w:event:checked-out" },
-      admin,
-    );
-    expect(before.hasProbe).toBe(false);
-
-    await stack.http.writeOk(
-      "f4w:write:cart:checkout",
-      { id: created.id, totalCents: 1500 },
-      admin,
-    );
-
-    const after = await stack.http.writeOk<{ hasProbe: boolean }>(
-      "f4w:write:cart:fetch-info",
-      { id: created.id, probeType: "f4w:event:checked-out" },
-      admin,
-    );
-    expect(after.hasProbe).toBe(true);
+    expect(await seesCheckout(id)).toMatchObject({ hasProbe: false });
+    await run("checkout", { id, totalCents: 1500 });
+    expect(await seesCheckout(id)).toMatchObject({ hasProbe: true });
   });
 
   test("hasEvent stays a fetch-time snapshot: an appendOne in the same handler is not reflected", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "ivan" },
-      admin,
-    );
+    const id = await createCart("ivan");
 
-    const probe = await stack.http.writeOk<{ beforeAppend: boolean; afterAppend: boolean }>(
-      "f4w:write:cart:checkout-probe",
-      { id: created.id },
-      admin,
-    );
+    const probe = await run("checkout-probe", { id });
     expect(probe).toEqual({ beforeAppend: false, afterAppend: false });
 
-    const after = await stack.http.writeOk<{ hasProbe: boolean }>(
-      "f4w:write:cart:fetch-info",
-      { id: created.id, probeType: "f4w:event:checked-out" },
-      admin,
-    );
-    expect(after.hasProbe).toBe(true);
+    expect(await seesCheckout(id)).toMatchObject({ hasProbe: true });
   });
 
   test("a write between fetch and appendOne fails the handle's append with version_conflict", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "f4w:write:cart:create",
-      { customer: "judy" },
-      admin,
-    );
-
+    const id = await createCart("judy");
     betweenFetchAndAppend = async () => {
-      await stack.http.writeOk(
-        "f4w:write:cart:add-item",
-        { id: created.id, sku: "winner", qty: 1 },
-        admin,
-      );
+      await run("add-item", { id, sku: "winner", qty: 1 });
     };
 
-    const res = await stack.http.write(
-      "f4w:write:cart:add-after-race",
-      { id: created.id, sku: "loser" },
-      admin,
-    );
-    const body = (await res.json()) as { error?: { code?: string } };
-    expect(res.status).toBe(409);
+    const { status, body } = await attempt("add-after-race", { id, sku: "loser" });
+    expect(status).toBe(409);
     expect(body.error?.code).toBe("version_conflict");
 
-    // Only the concurrent writer's event landed on top of the create.
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
+    const events = await eventsOf(id);
     expect(events.map((e) => e.version)).toEqual([1, 2]);
     expect(events[1]?.payload).toEqual({ sku: "winner", qty: 1 });
   });

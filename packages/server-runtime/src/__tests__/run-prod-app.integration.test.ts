@@ -40,7 +40,12 @@ import {
   buildEntityTable,
   createDbConnection,
 } from "@cosmicdrift/kumiko-framework/db";
-import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  createEntity,
+  createTextField,
+  defineFeature,
+  type TenantId,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import {
   createArchivedStreamsTable,
@@ -102,13 +107,14 @@ async function workerLaneSchedulers(prefix: string): Promise<{ name?: string; ke
   }
 }
 
-const TENANT_ID = "00000000-0000-4000-8000-000000000001";
+const TENANT_ID = "00000000-0000-4000-8000-000000000001" as TenantId;
 
 // Per-suite DB so reboots can be tested without conflicting with other
 // test suites. Created in beforeAll, dropped at module end via the admin
 // connection.
 const TEST_DB = `kumiko_runprod_${Date.now().toString(36)}`;
 const ADMIN_URL = process.env["TEST_DATABASE_URL"] ?? "";
+const testDbUrl = () => ADMIN_URL.replace(/\/[^/]+$/, `/${TEST_DB}`);
 
 let prodAppHandles: ProdAppHandle[] = [];
 
@@ -141,8 +147,7 @@ afterEach(async () => {
 // boot wiring (entrypoint, Hono routes, seeds) without duplicating the
 // migration path.
 async function migrateTestDb(): Promise<void> {
-  const url = ADMIN_URL.replace(/\/[^/]+$/, `/${TEST_DB}`);
-  const { db, close } = createDbConnection({ url, rowLevelSecurity: "off" });
+  const { db, close } = createDbConnection({ url: testDbUrl(), rowLevelSecurity: "off" });
   try {
     await createEventsTable(db);
     await createArchivedStreamsTable(db);
@@ -172,7 +177,7 @@ async function boot(
 ): Promise<ProdAppHandle> {
   // Override env per boot to point at the suite's DB.
   const originalDbUrl = process.env["DATABASE_URL"];
-  process.env["DATABASE_URL"] = ADMIN_URL.replace(/\/[^/]+$/, `/${TEST_DB}`);
+  process.env["DATABASE_URL"] = testDbUrl();
   process.env["REDIS_URL"] = process.env["REDIS_URL"] ?? "redis://localhost:16379";
   process.env["JWT_SECRET"] = "test-runprod-secret-32-chars-min!!";
   process.env["PORT"] = "0"; // Bun.serve picks an ephemeral port
@@ -200,12 +205,94 @@ async function boot(
   }
 }
 
+const spaShell = { "index.html": "<html>SPA shell</html>" };
+const robotsTxt = "User-agent: *\nAllow: /";
+
+async function bootStatic(
+  files: Record<string, string>,
+  extra?: Parameters<typeof boot>[1],
+): Promise<ProdAppHandle> {
+  return boot(undefined, { staticDir: await createTempStaticDir(files), ...extra });
+}
+
+const get = (handle: ProdAppHandle, path: string, init?: RequestInit) =>
+  handle.fetch(new Request(`http://test${path}`, init));
+
+const appGet = (handle: ProdAppHandle, path: string, headers?: Record<string, string>) =>
+  handle.entrypoint.app.fetch(new Request(`http://test${path}`, { headers }));
+
+const fromHost = (handle: ProdAppHandle, host: string) =>
+  handle.fetch(new Request(`http://${host}/`, { headers: { host } }));
+
+const postQuery = (type: string, headers?: Record<string, string>) => ({
+  method: "POST",
+  headers: { "content-type": "application/json", ...headers },
+  body: JSON.stringify({ type, payload: {} }),
+});
+
+const appQuery = (handle: ProdAppHandle, type: string, headers?: Record<string, string>) =>
+  handle.entrypoint.app.fetch(new Request("http://test/api/query", postQuery(type, headers)));
+
+const signUserToken = (handle: ProdAppHandle, id: string) =>
+  handle.entrypoint.jwt.sign({ id, tenantId: TENANT_ID, roles: ["User"] });
+
+type ExtraRoute = NonNullable<Parameters<typeof runProdApp>[0]["extraRoutes"]>[number];
+
+const anonymousGet = (
+  path: string,
+  handler: Extract<ExtraRoute, { entry: "anonymous" }>["handler"],
+): ExtraRoute => ({ method: "GET", path, entry: "anonymous", handler });
+
+const probeRoute = anonymousGet("/probe/:id", (c) => {
+  if (c.req.param("id") === "missing") return c.text("not found", 404);
+  return c.text(`probe:${c.req.param("id")}`, 200);
+});
+
+function listeningPort(handle: ProdAppHandle): number {
+  const port = handle.server?.port;
+  if (port === undefined) throw new Error("expected handle.server to be listening");
+  return port;
+}
+
+// Also drops the handle so the module-level afterEach does not stop()/close() it a second time.
+async function stopNow(handle: ProdAppHandle): Promise<void> {
+  await handle.stop();
+  const idx = prodAppHandles.indexOf(handle);
+  if (idx >= 0) prodAppHandles.splice(idx, 1);
+}
+
+function webhookProbeRoute(
+  onDispatch: (deps: { registry: { features: ReadonlyMap<string, unknown> } }) => void,
+) {
+  return signatureRoute({
+    method: "POST",
+    path: "/webhook-probe",
+    entry: "signature",
+    verify: async (req) => {
+      if (req.headers["x-probe-signature"] !== "test-secret") {
+        throw new ExtraRouteRejection(401, { error: "bad-signature" });
+      }
+    },
+    handler: async (c, _verified, deps) => {
+      onDispatch(deps);
+      const result = await deps.dispatchSystemWrite({
+        handlerQn: "prod-probe:write:probe-write",
+        payload: { note: "from-webhook" },
+        tenantId: TENANT_ID,
+      });
+      return c.json(result);
+    },
+  });
+}
+
+const postWebhook = (handle: ProdAppHandle, signature: string) =>
+  get(handle, "/webhook-probe", { method: "POST", headers: { "x-probe-signature": signature } });
+
 describe("runProdApp", () => {
   test("first boot creates entity tables, /api/health responds", async () => {
     const handle = await boot();
 
-    const res = await handle.entrypoint.app.fetch(new Request("http://test/health"));
-    expect(res.status).toBe(200);
+    expect((await appGet(handle, "/health")).status).toBe(200);
   });
 
   test("unrecognized KUMIKO_DRY_RUN_ENV value warns and falls through to a normal boot", async () => {
@@ -218,8 +305,7 @@ describe("runProdApp", () => {
     process.env["KUMIKO_DRY_RUN_ENV"] = "not-a-real-mode";
     try {
       const handle = await boot();
-      const res = await handle.entrypoint.app.fetch(new Request("http://test/health"));
-      expect(res.status).toBe(200);
+      expect((await appGet(handle, "/health")).status).toBe(200);
     } finally {
       console.warn = originalWarn;
       if (original === undefined) delete process.env["KUMIKO_DRY_RUN_ENV"];
@@ -239,8 +325,7 @@ describe("runProdApp", () => {
     // unsafeEnsureEntityTable should be a no-op for the existing rows.
     const second = await boot();
 
-    const res = await second.entrypoint.app.fetch(new Request("http://test/health"));
-    expect(res.status).toBe(200);
+    expect((await appGet(second, "/health")).status).toBe(200);
   });
 
   test("extraRoutes: entry:anonymous mounts custom HTTP-routes on the Hono-app", async () => {
@@ -250,17 +335,12 @@ describe("runProdApp", () => {
     let extraInvoked = false;
     const handle = await boot(undefined, {
       extraRoutes: [
-        {
-          method: "GET",
-          path: "/feed.xml",
-          entry: "anonymous",
-          handler: (c) => {
-            extraInvoked = true;
-            return c.body('<?xml version="1.0"?><probe ok="true" />', 200, {
-              "content-type": "application/rss+xml",
-            });
-          },
-        },
+        anonymousGet("/feed.xml", (c) => {
+          extraInvoked = true;
+          return c.body('<?xml version="1.0"?><probe ok="true" />', 200, {
+            "content-type": "application/rss+xml",
+          });
+        }),
       ],
     });
 
@@ -277,14 +357,7 @@ describe("runProdApp", () => {
 
   test("handle.fetch threads the socket address into deps.clientIp, ignoring a spoofed X-Forwarded-For at the default trustedProxyHops (0)", async () => {
     const handle = await boot(undefined, {
-      extraRoutes: [
-        {
-          method: "GET",
-          path: "/client-ip-probe",
-          entry: "anonymous",
-          handler: (c, deps) => c.body(deps.clientIp, 200),
-        },
-      ],
+      extraRoutes: [anonymousGet("/client-ip-probe", (c, deps) => c.body(deps.clientIp, 200))],
     });
     const req = () =>
       new Request("http://test/client-ip-probe", { headers: { "x-forwarded-for": "1.2.3.4" } });
@@ -306,34 +379,13 @@ describe("runProdApp", () => {
     let registryHasProbe = false;
     const handle = await boot(undefined, {
       extraRoutes: [
-        signatureRoute({
-          method: "POST",
-          path: "/webhook-probe",
-          entry: "signature",
-          verify: async (req) => {
-            if (req.headers["x-probe-signature"] !== "test-secret") {
-              throw new ExtraRouteRejection(401, { error: "bad-signature" });
-            }
-          },
-          handler: async (c, _verified, deps) => {
-            registryHasProbe = deps.registry.features.has("prod-probe");
-            const result = await deps.dispatchSystemWrite({
-              handlerQn: "prod-probe:write:probe-write",
-              payload: { note: "from-webhook" },
-              tenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
-            });
-            return c.json(result);
-          },
+        webhookProbeRoute((deps) => {
+          registryHasProbe = deps.registry.features.has("prod-probe");
         }),
       ],
     });
 
-    const res = await handle.fetch(
-      new Request("http://test/webhook-probe", {
-        method: "POST",
-        headers: { "x-probe-signature": "test-secret" },
-      }),
-    );
+    const res = await postWebhook(handle, "test-secret");
     expect(res.status).toBe(200);
     expect(registryHasProbe).toBe(true);
     const body = (await res.json()) as {
@@ -349,34 +401,13 @@ describe("runProdApp", () => {
     let dispatched = false;
     const handle = await boot(undefined, {
       extraRoutes: [
-        signatureRoute({
-          method: "POST",
-          path: "/webhook-probe",
-          entry: "signature",
-          verify: async (req) => {
-            if (req.headers["x-probe-signature"] !== "test-secret") {
-              throw new ExtraRouteRejection(401, { error: "bad-signature" });
-            }
-          },
-          handler: async (c, _verified, deps) => {
-            dispatched = true;
-            const result = await deps.dispatchSystemWrite({
-              handlerQn: "prod-probe:write:probe-write",
-              payload: { note: "from-webhook" },
-              tenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
-            });
-            return c.json(result);
-          },
+        webhookProbeRoute(() => {
+          dispatched = true;
         }),
       ],
     });
 
-    const res = await handle.fetch(
-      new Request("http://test/webhook-probe", {
-        method: "POST",
-        headers: { "x-probe-signature": "wrong" },
-      }),
-    );
+    const res = await postWebhook(handle, "wrong");
     expect(res.status).toBe(401);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe("bad-signature");
@@ -389,25 +420,16 @@ describe("runProdApp", () => {
     // both exist in staticDir, the extraRoute wins. Otherwise the SPA fallback
     // consumes unknown paths as index.html, making the app author wonder why
     // their /feed.xml does not work.
-    const tmpStaticDir = await createTempStaticDir({
-      "feed.xml": "<this-is-the-disk-version />",
-      "index.html": "<html>SPA shell</html>",
-    });
-
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
-      extraRoutes: [
-        {
-          method: "GET",
-          path: "/feed.xml",
-          entry: "anonymous",
-          handler: (c) =>
-            c.body("<this-is-the-hono-version />", 200, {
-              "content-type": "application/rss+xml",
-            }),
-        },
-      ],
-    });
+    const handle = await bootStatic(
+      { "feed.xml": "<this-is-the-disk-version />", ...spaShell },
+      {
+        extraRoutes: [
+          anonymousGet("/feed.xml", (c) =>
+            c.body("<this-is-the-hono-version />", 200, { "content-type": "application/rss+xml" }),
+          ),
+        ],
+      },
+    );
 
     const res = await handle.fetch(new Request("http://test/feed.xml"));
     expect(res.status).toBe(200);
@@ -418,12 +440,7 @@ describe("runProdApp", () => {
     // Without a colliding extraRoute, the static fallback serves the disk file.
     // This ensures that the Hono-first path does not accidentally consume
     // static files.
-    const tmpStaticDir = await createTempStaticDir({
-      "robots.txt": "User-agent: *\nAllow: /",
-      "index.html": "<html>SPA shell</html>",
-    });
-
-    const handle = await boot(undefined, { staticDir: tmpStaticDir });
+    const handle = await bootStatic({ "robots.txt": robotsTxt, ...spaShell });
 
     const res = await handle.fetch(new Request("http://test/robots.txt"));
     expect(res.status).toBe(200);
@@ -437,24 +454,7 @@ describe("runProdApp", () => {
     // masking a matched route's intentional 404 (e.g. default-deny reads
     // like file-derivatives' public-variant route). An index.html exists
     // here specifically to prove the SPA-fallback does NOT win.
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-    });
-
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
-      extraRoutes: [
-        {
-          method: "GET",
-          path: "/probe/:id",
-          entry: "anonymous",
-          handler: (c) => {
-            if (c.req.param("id") === "missing") return c.text("not found", 404);
-            return c.text(`probe:${c.req.param("id")}`, 200);
-          },
-        },
-      ],
-    });
+    const handle = await bootStatic(spaShell, { extraRoutes: [probeRoute] });
 
     const res = await handle.fetch(new Request("http://test/probe/missing"));
     expect(res.status).toBe(404);
@@ -464,20 +464,8 @@ describe("runProdApp", () => {
   });
 
   test("static-fallback: an unknown SPA route still gets the SPA shell alongside a route that 404s", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-    });
-
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
-      extraRoutes: [
-        {
-          method: "GET",
-          path: "/probe/:id",
-          entry: "anonymous",
-          handler: (c) => c.text("not found", 404),
-        },
-      ],
+    const handle = await bootStatic(spaShell, {
+      extraRoutes: [anonymousGet("/probe/:id", (c) => c.text("not found", 404))],
     });
 
     const res = await handle.fetch(new Request("http://test/some/client-route"));
@@ -494,11 +482,7 @@ describe("runProdApp", () => {
     // reaches Hono's router (unauthenticated /api/* requests get a plain
     // 401 from the auth guard before routing is even attempted, which
     // would test the auth guard instead of the router-miss path).
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-    });
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
+    const handle = await bootStatic(spaShell, {
       anonymousAccess: { defaultTenantId: TENANT_ID },
     });
 
@@ -512,19 +496,7 @@ describe("runProdApp", () => {
     // Without staticDir, fetchHandler is app.fetch directly — it never goes
     // through buildStaticFallback/tryHonoFirst, so the strip has to happen
     // at this bypass site too (run-prod-app.ts's fetchHandler assembly).
-    const handle = await boot(undefined, {
-      extraRoutes: [
-        {
-          method: "GET",
-          path: "/probe/:id",
-          entry: "anonymous",
-          handler: (c) => {
-            if (c.req.param("id") === "missing") return c.text("not found", 404);
-            return c.text(`probe:${c.req.param("id")}`, 200);
-          },
-        },
-      ],
-    });
+    const handle = await boot(undefined, { extraRoutes: [probeRoute] });
 
     const routerMiss = await handle.fetch(new Request("http://test/totally/unknown/path"));
     expect(routerMiss.status).toBe(404);
@@ -537,12 +509,8 @@ describe("runProdApp", () => {
   });
 
   test("hostDispatch: async fn receives deps.systemQuery, 'not-found' result → 404", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-    });
     let systemQueryPonged = false;
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
+    const handle = await bootStatic(spaShell, {
       hostDispatch: async (_req, deps) => {
         const result = await deps.systemQuery("prod-probe:query:ping", {}, TENANT_ID);
         systemQueryPonged = (result as { pong: boolean }).pong === true; // @cast-boundary engine-payload
@@ -556,38 +524,25 @@ describe("runProdApp", () => {
   });
 
   test("static-fallback: If-None-Match → 304 on disk file", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "robots.txt": "User-agent: *\nAllow: /",
-      "index.html": "<html>SPA shell</html>",
-    });
-
-    const handle = await boot(undefined, { staticDir: tmpStaticDir });
+    const handle = await bootStatic({ "robots.txt": robotsTxt, ...spaShell });
     const first = await handle.fetch(new Request("http://test/robots.txt"));
     const etag = first.headers.get("etag");
     expect(etag).toBeTruthy();
 
-    const second = await handle.fetch(
-      new Request("http://test/robots.txt", { headers: { "if-none-match": etag ?? "" } }),
-    );
+    const second = await get(handle, "/robots.txt", { headers: { "if-none-match": etag ?? "" } });
     expect(second.status).toBe(304);
     expect(await second.text()).toBe("");
   });
 
   test("static-fallback: If-None-Match → 304 on SPA index.html", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-    });
-
-    const handle = await boot(undefined, { staticDir: tmpStaticDir });
+    const handle = await bootStatic(spaShell);
     const first = await handle.fetch(new Request("http://test/some/spa/route"));
     const etag = first.headers.get("etag");
     expect(etag).toBeTruthy();
 
-    const second = await handle.fetch(
-      new Request("http://test/some/spa/route", {
-        headers: { "if-none-match": etag ?? "" },
-      }),
-    );
+    const second = await get(handle, "/some/spa/route", {
+      headers: { "if-none-match": etag ?? "" },
+    });
     expect(second.status).toBe(304);
   });
 
@@ -595,11 +550,7 @@ describe("runProdApp", () => {
     // With no extraRoute or disk file but an existing index.html, the SPA shell
     // is served. This is the standard SPA routing pattern, and verifies that
     // the Hono-first refactor did not break it.
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-    });
-
-    const handle = await boot(undefined, { staticDir: tmpStaticDir });
+    const handle = await bootStatic(spaShell);
 
     const res = await handle.fetch(new Request("http://test/some/spa/route"));
     expect(res.status).toBe(200);
@@ -610,31 +561,20 @@ describe("runProdApp", () => {
     // Production scenario: a POST to a misconfigured webhook path (the route
     // was not mounted). Returning index.html with status 200 would tell the
     // provider the event was delivered, causing events to be silently lost.
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-      "robots.txt": "User-agent: *\nAllow: /",
-    });
+    const handle = await bootStatic({ ...spaShell, "robots.txt": robotsTxt });
 
-    const handle = await boot(undefined, { staticDir: tmpStaticDir });
-
-    const unmatched = await handle.fetch(
-      new Request("http://test/webhooks/subscription/stripe", { method: "POST" }),
-    );
+    const unmatched = await get(handle, "/webhooks/subscription/stripe", { method: "POST" });
     expect(unmatched.status).toBe(404);
 
     // Disk files are not served for non-GET requests either.
-    const diskFile = await handle.fetch(new Request("http://test/robots.txt", { method: "POST" }));
+    const diskFile = await get(handle, "/robots.txt", { method: "POST" });
     expect(diskFile.status).toBe(404);
   });
 
   test("static-fallback: HEAD on SPA route remains 200 (mirrors GET)", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>SPA shell</html>",
-    });
+    const handle = await bootStatic(spaShell);
 
-    const handle = await boot(undefined, { staticDir: tmpStaticDir });
-
-    const res = await handle.fetch(new Request("http://test/some/spa/route", { method: "HEAD" }));
+    const res = await get(handle, "/some/spa/route", { method: "HEAD" });
     expect(res.status).toBe(200);
   });
 
@@ -643,13 +583,12 @@ describe("runProdApp", () => {
     // ever carries __KUMIKO_SCHEMA__ — createKumikoApp fetches the schema
     // itself from GET /api/schema after the auth gates let it through,
     // regardless of host.
-    const tmpStaticDir = await createTempStaticDir({
+    const files = {
       "index.html": "<html><body>PUBLIC</body><script src=/client.js></script></html>",
       "admin.html": "<html><body>ADMIN</body><script src=/client.js></script></html>",
-    });
+    };
 
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
+    const handle = await bootStatic(files, {
       hostDispatch: ({ host }) => {
         if (host.startsWith("admin.")) {
           return { kind: "html", file: "admin.html" };
@@ -658,17 +597,13 @@ describe("runProdApp", () => {
       },
     });
 
-    const pubRes = await handle.fetch(
-      new Request("http://demo.example.test/", { headers: { host: "demo.example.test" } }),
-    );
+    const pubRes = await fromHost(handle, "demo.example.test");
     expect(pubRes.status).toBe(200);
     const pubBody = await pubRes.text();
     expect(pubBody).toContain("PUBLIC");
     expect(pubBody).not.toContain("__KUMIKO_SCHEMA__");
 
-    const adminRes = await handle.fetch(
-      new Request("http://admin.example.test/", { headers: { host: "admin.example.test" } }),
-    );
+    const adminRes = await fromHost(handle, "admin.example.test");
     expect(adminRes.status).toBe(200);
     const adminBody = await adminRes.text();
     expect(adminBody).toContain("ADMIN");
@@ -683,11 +618,9 @@ describe("runProdApp", () => {
     // Signing a token straight through the entrypoint's JwtHelper exercises
     // the exact same cookie transport auth-middleware reads, without
     // pulling in that migration surface just for this schema-fetch test.
-    const tmpStaticDir = await createTempStaticDir({
+    const handle = await bootStatic({
       "index.html": "<html><body>SHELL</body><script src=/client.js></script></html>",
     });
-
-    const handle = await boot(undefined, { staticDir: tmpStaticDir });
 
     const rootRes = await handle.fetch(new Request("http://test/"));
     expect(rootRes.status).toBe(200);
@@ -700,17 +633,11 @@ describe("runProdApp", () => {
     const anonSchemaRes = await handle.fetch(new Request("http://test/api/schema"));
     expect(anonSchemaRes.status).toBe(401);
 
-    const token = await handle.entrypoint.jwt.sign({
-      id: "schema-fetch-user",
-      tenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
-      roles: ["User"],
-    });
+    const token = await signUserToken(handle, "schema-fetch-user");
     // Without `auth:` runProdApp keeps the NODE_ENV fallback for the cookie names, so under bun test
     // the auth cookie has no __Host- prefix.
     const authCookie = `${sessionCookieName(AUTH_COOKIE_BASE, { secure: false })}=${token}`;
-    const schemaRes = await handle.fetch(
-      new Request("http://test/api/schema", { headers: { Cookie: authCookie } }),
-    );
+    const schemaRes = await get(handle, "/api/schema", { headers: { Cookie: authCookie } });
     expect(schemaRes.status).toBe(200);
     const schema = (await schemaRes.json()) as { features: readonly unknown[] };
     expect(schema.features.length).toBeGreaterThan(0);
@@ -719,33 +646,30 @@ describe("runProdApp", () => {
   test("anonymousAccess wired → GET /api/schema still 401s for the synthesised anonymous user", async () => {
     const handle = await boot(undefined, {
       anonymousAccess: {
-        defaultTenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
+        defaultTenantId: TENANT_ID,
       },
     });
 
-    const res = await handle.entrypoint.app.fetch(new Request("http://test/api/schema"));
+    const res = await appGet(handle, "/api/schema");
     expect(res.status).toBe(401);
   });
 
-  test("extraContext.searchAdapter absent → GET /api/schema marks every feature searchAdapterMissing", async () => {
-    const handle = await boot();
-    const token = await handle.entrypoint.jwt.sign({
-      id: "schema-probe-user",
-      tenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
-      roles: ["User"],
-    });
-
-    const res = await handle.entrypoint.app.fetch(
-      new Request("http://test/api/schema", { headers: { Authorization: `Bearer ${token}` } }),
-    );
+  async function featuresFromSchema(handle: ProdAppHandle) {
+    const token = await signUserToken(handle, "schema-probe-user");
+    const res = await appGet(handle, "/api/schema", { Authorization: `Bearer ${token}` });
     expect(res.status).toBe(200);
     const schema = (await res.json()) as {
       features: ReadonlyArray<{ searchAdapterMissing?: boolean }>;
     };
     // Guards against a vacuous pass — an empty features array would make
-    // `.every(...)` below vacuously true too.
+    // `.every(...)` on it vacuously true too.
     expect(schema.features.length).toBeGreaterThan(0);
-    expect(schema.features.every((f) => f.searchAdapterMissing === true)).toBe(true);
+    return schema.features;
+  }
+
+  test("extraContext.searchAdapter absent → GET /api/schema marks every feature searchAdapterMissing", async () => {
+    const features = await featuresFromSchema(await boot());
+    expect(features.every((f) => f.searchAdapterMissing === true)).toBe(true);
   });
 
   test("extraContext.searchAdapter wired → GET /api/schema omits searchAdapterMissing", async () => {
@@ -755,69 +679,49 @@ describe("runProdApp", () => {
       // real SearchAdapter shape.
       extraContext: { searchAdapter: { configure: async () => {}, search: async () => [] } },
     });
-    const token = await handle.entrypoint.jwt.sign({
-      id: "schema-probe-user",
-      tenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
-      roles: ["User"],
-    });
-
-    const res = await handle.entrypoint.app.fetch(
-      new Request("http://test/api/schema", { headers: { Authorization: `Bearer ${token}` } }),
-    );
-    expect(res.status).toBe(200);
-    const schema = (await res.json()) as {
-      features: ReadonlyArray<{ searchAdapterMissing?: boolean }>;
-    };
-    expect(schema.features.length).toBeGreaterThan(0);
-    expect(schema.features.some((f) => f.searchAdapterMissing === true)).toBe(false);
+    const features = await featuresFromSchema(handle);
+    expect(features.some((f) => f.searchAdapterMissing === true)).toBe(false);
   });
 
   test("hostDispatch: redirect-Modus", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>fallback</html>",
-    });
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
-      hostDispatch: ({ host }) =>
-        host === "apex.example.test"
-          ? { kind: "redirect", to: "https://target.example", status: 302 }
-          : { kind: "html", file: "index.html" },
-    });
-
-    const res = await handle.fetch(
-      new Request("http://apex.example.test/", { headers: { host: "apex.example.test" } }),
+    const handle = await bootStatic(
+      { "index.html": "<html>fallback</html>" },
+      {
+        hostDispatch: ({ host }) =>
+          host === "apex.example.test"
+            ? { kind: "redirect", to: "https://target.example", status: 302 }
+            : { kind: "html", file: "index.html" },
+      },
     );
+
+    const res = await fromHost(handle, "apex.example.test");
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe("https://target.example");
   });
 
   test("hostDispatch: 404 mode for unknown hosts", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>fallback</html>",
-    });
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
-      hostDispatch: ({ host }) =>
-        host === "known.example.test"
-          ? { kind: "html", file: "index.html" }
-          : { kind: "not-found" },
-    });
-
-    const res = await handle.fetch(
-      new Request("http://unknown.example.test/", { headers: { host: "unknown.example.test" } }),
+    const handle = await bootStatic(
+      { "index.html": "<html>fallback</html>" },
+      {
+        hostDispatch: ({ host }) =>
+          host === "known.example.test"
+            ? { kind: "html", file: "index.html" }
+            : { kind: "not-found" },
+      },
     );
+
+    const res = await fromHost(handle, "unknown.example.test");
     expect(res.status).toBe(404);
   });
 
   test("hostDispatch: CSP-Header-Passthrough pro Host", async () => {
-    const tmpStaticDir = await createTempStaticDir({
-      "index.html": "<html>x</html>",
-    });
     const csp = "default-src 'self'; script-src 'self'";
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
-      hostDispatch: () => ({ kind: "html", file: "index.html", csp }),
-    });
+    const handle = await bootStatic(
+      { "index.html": "<html>x</html>" },
+      {
+        hostDispatch: () => ({ kind: "html", file: "index.html", csp }),
+      },
+    );
 
     const res = await handle.fetch(new Request("http://x.example.test/"));
     expect(res.status).toBe(200);
@@ -826,13 +730,12 @@ describe("runProdApp", () => {
 
   test("hostDispatch: per-host CSP wins over the default CSP, other hosts get the default with build hashes", async () => {
     const hash = `sha256-${"B".repeat(43)}=`;
-    const tmpStaticDir = await createTempStaticDir({
+    const files = {
       "index.html": "<html>x</html>",
       "csp-hashes.json": JSON.stringify({ scriptSrc: [hash] }),
-    });
+    };
     const hostCsp = "default-src 'none'";
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
+    const handle = await bootStatic(files, {
       hostDispatch: ({ host }) => ({
         kind: "html",
         file: "index.html",
@@ -889,12 +792,11 @@ describe("runProdApp", () => {
   test("hostDispatch: assets remain accessible regardless of host", async () => {
     // /assets/* must bypass hostDispatch: the client loads bundles by absolute
     // URL, so host-based routing would be incorrect.
-    const tmpStaticDir = await createTempStaticDir({
+    const files = {
       "index.html": "<html>x</html>",
       "assets/app-abc.js": "console.log('app');",
-    });
-    const handle = await boot(undefined, {
-      staticDir: tmpStaticDir,
+    };
+    const handle = await bootStatic(files, {
       hostDispatch: () => ({ kind: "not-found" }),
     });
 
@@ -912,16 +814,7 @@ describe("runProdApp", () => {
       anonymousAccess: { defaultTenantId: TENANT_ID },
     });
 
-    const res = await handle.entrypoint.app.fetch(
-      new Request("http://test/api/query", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          type: "prod-probe:query:ping",
-          payload: {},
-        }),
-      }),
-    );
+    const res = await appQuery(handle, "prod-probe:query:ping");
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data?: { pong?: boolean } };
     expect(body.data?.pong).toBe(true);
@@ -948,13 +841,7 @@ describe("runProdApp", () => {
 
     expect(seenDeps).toEqual({ db: true, redis: true, registry: true });
 
-    const res = await handle.entrypoint.app.fetch(
-      new Request("http://test/api/query", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ type: "prod-probe:query:ping", payload: {} }),
-      }),
-    );
+    const res = await appQuery(handle, "prod-probe:query:ping");
     expect(res.status).toBe(200);
   });
 
@@ -999,7 +886,7 @@ describe("runProdApp", () => {
       const existing = await asRawClient(db).unsafe(`SELECT 1 FROM prod_widgets LIMIT 1`);
       if ((existing as Array<Record<string, unknown>>).length > 0) return;
       await seedRowViaEventStore(db, buildEntityTable(widgetEntity), {
-        tenantId: "00000000-0000-4000-8000-000000000001",
+        tenantId: TENANT_ID,
         name: "seeded",
       });
       inserted = true;
@@ -1059,14 +946,11 @@ describe("runProdApp — real Bun.serve socket resolves the client IP (addendum)
       autoListen: true,
       anonymousAccess: { defaultTenantId: TENANT_ID },
     });
-    const port = handle.server?.port;
-    if (port === undefined) throw new Error("expected handle.server to be listening");
 
-    const res = await fetch(`http://127.0.0.1:${port}/api/query`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ type: "prod-probe:query:ip-probe", payload: {} }),
-    });
+    const res = await fetch(
+      `http://127.0.0.1:${listeningPort(handle)}/api/query`,
+      postQuery("prod-probe:query:ip-probe"),
+    );
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data?: { ip?: string } };
     // Exact loopback notation (bare "127.0.0.1" vs. the IPv4-mapped IPv6
@@ -1082,9 +966,7 @@ describe("runProdApp — real Bun.serve socket resolves the client IP (addendum)
 describe("runProdApp — shutdown order over real HTTP", () => {
   test("stop() closes HTTP before the job drain starts", async () => {
     const handle = await boot(undefined, { autoListen: true, signals: false });
-    const port = handle.server?.port;
-    if (port === undefined) throw new Error("expected handle.server to be listening");
-    const url = `http://127.0.0.1:${port}/health`;
+    const url = `http://127.0.0.1:${listeningPort(handle)}/health`;
     // connection: close keeps a pooled keep-alive socket from skewing the probe
     expect((await fetch(url, { headers: { connection: "close" } })).status).toBe(200);
 
@@ -1098,10 +980,7 @@ describe("runProdApp — shutdown order over real HTTP", () => {
       }
     });
 
-    await handle.stop();
-    // avoid a second stop()/close() from the module-level afterEach
-    const idx = prodAppHandles.indexOf(handle);
-    if (idx >= 0) prodAppHandles.splice(idx, 1);
+    await stopNow(handle);
 
     if (probe === undefined) throw new Error("lifecycle never entered draining");
     expect(await probe).toBe("refused");
@@ -1119,10 +998,8 @@ describe("runProdApp — rejected WebSocket upgrades carry the security headers"
       autoListen: true,
       anonymousAccess: { defaultTenantId: TENANT_ID },
     });
-    const port = handle.server?.port;
-    if (port === undefined) throw new Error("expected handle.server to be listening");
 
-    const res = await fetch(`http://127.0.0.1:${port}/api/ws/probe`, {
+    const res = await fetch(`http://127.0.0.1:${listeningPort(handle)}/api/ws/probe`, {
       headers: {
         Connection: "Upgrade",
         Upgrade: "websocket",
@@ -1157,10 +1034,13 @@ describe("runProdApp: local event dispatcher (MSP application in a single contai
     return result;
   }
 
-  test("Write → appendEvent → MSP wendet async an; Consumer-Cursor wandert", async () => {
+  test.each([
+    ["Write → appendEvent → MSP wendet async an; Consumer-Cursor wandert", 50],
+    ["LISTEN wake-up: MSP applies without the poll timer", 60_000],
+  ])("%s", async (_name, pollIntervalMs) => {
     let dispatchSystemWrite: import("../extra-routes-deps.ts").SystemWireDeps["dispatchSystemWrite"];
     const handle = await boot(undefined, {
-      eventDispatcher: { pollIntervalMs: 50 },
+      eventDispatcher: { pollIntervalMs },
       wire: (deps) => {
         dispatchSystemWrite = deps.dispatchSystemWrite;
       },
@@ -1173,62 +1053,11 @@ describe("runProdApp: local event dispatcher (MSP application in a single contai
     const result = await dispatchSystemWrite!({
       handlerQn: "prod-probe:write:probe-append",
       payload: { aggregateId, note: "dispatched" },
-      tenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
+      tenantId: TENANT_ID,
     });
     expect(result.isSuccess).toBe(true);
 
-    const url = ADMIN_URL.replace(/\/[^/]+$/, `/${TEST_DB}`);
-    const { db, close } = createDbConnection({ url, rowLevelSecurity: "off" });
-    try {
-      const row = await pollFor(async () => {
-        const rows = (await asRawClient(db).unsafe(
-          `SELECT note FROM prod_probe_pings WHERE aggregate_id = $1`,
-          [aggregateId],
-        )) as Array<{ note: string }>;
-        return rows[0];
-      });
-      expect(row.note).toBe("dispatched");
-
-      // In prod this table was empty, which proved no dispatcher ever ran.
-      // The cursor is committed after the projection row, so poll on the
-      // cursor value itself — a registered consumer still reads 0 for a moment.
-      const consumer = await pollFor(async () => {
-        const rows = (await asRawClient(db).unsafe(
-          `SELECT name, last_processed_event_id FROM kumiko_event_consumers
-           WHERE name = $1`,
-          ["prod-probe:projection:probe-ping-projection"],
-        )) as Array<{ name: string; last_processed_event_id: string | number }>;
-        const [consumerRow] = rows;
-        return Number(consumerRow?.last_processed_event_id) > 0 ? consumerRow : undefined;
-      });
-      expect(Number(consumer.last_processed_event_id)).toBeGreaterThan(0);
-    } finally {
-      await close();
-    }
-  });
-
-  test("LISTEN wake-up: MSP applies without the poll timer", async () => {
-    let dispatchSystemWrite: import("../extra-routes-deps.ts").SystemWireDeps["dispatchSystemWrite"];
-    const handle = await boot(undefined, {
-      eventDispatcher: { pollIntervalMs: 60_000 },
-      wire: (deps) => {
-        dispatchSystemWrite = deps.dispatchSystemWrite;
-      },
-    });
-
-    // The default boot builds the local dispatcher and start() has started it.
-    expect(handle.entrypoint.eventDispatcher).toBeDefined();
-
-    const aggregateId = crypto.randomUUID();
-    const result = await dispatchSystemWrite!({
-      handlerQn: "prod-probe:write:probe-append",
-      payload: { aggregateId, note: "dispatched" },
-      tenantId: TENANT_ID as import("@cosmicdrift/kumiko-framework/engine").TenantId,
-    });
-    expect(result.isSuccess).toBe(true);
-
-    const url = ADMIN_URL.replace(/\/[^/]+$/, `/${TEST_DB}`);
-    const { db, close } = createDbConnection({ url, rowLevelSecurity: "off" });
+    const { db, close } = createDbConnection({ url: testDbUrl(), rowLevelSecurity: "off" });
     try {
       const row = await pollFor(async () => {
         const rows = (await asRawClient(db).unsafe(
@@ -1269,23 +1098,33 @@ describe("runProdApp: local event dispatcher (MSP application in a single contai
 // buildServer. Before the forwarding fix, RunProdAppAuthOptions had no
 // `allowedOrigins`, so a cookieDomain app could not satisfy the fail-closed
 // guard — it could only CrashLoop.
+const adminUser = (email: string) => ({
+  email,
+  password: "test-test-test-test",
+  displayName: "Admin",
+  memberships: [],
+});
+
+const sessionAuthFeatures = () => [
+  createAuthFoundationFeature(),
+  createPersonalAccessTokensFeature({ scopes: {} }),
+  createSessionsFeature(),
+];
+
+const cookieDomainAuth = (email: string) => ({
+  admin: adminUser(email),
+  cookieDomain: "example.eu",
+  allowedOrigins: ["https://app.example.eu"],
+});
+
 describe("runProdApp — auth allowedOrigins forwarding", () => {
-  const ADMIN = {
-    email: "origin-guard@example.eu",
-    password: "test-pw-strong-1234",
-    displayName: "Admin",
-    memberships: [],
-  };
+  const EMAIL = "origin-guard@example.eu";
 
   test("cookieDomain without allowedOrigins fails closed — guard is wired through runProdApp", async () => {
     await expect(
       boot(undefined, {
-        features: [
-          createAuthFoundationFeature(),
-          createPersonalAccessTokensFeature({ scopes: {} }),
-          createSessionsFeature(),
-        ],
-        auth: { admin: ADMIN, cookieDomain: "example.eu" },
+        features: sessionAuthFeatures(),
+        auth: { admin: adminUser(EMAIL), cookieDomain: "example.eu" },
         allowPlaintextPii: "test: origin-guard focus, not crypto",
       }),
     ).rejects.toThrow(/allowedOrigins is empty/);
@@ -1298,16 +1137,8 @@ describe("runProdApp — auth allowedOrigins forwarding", () => {
     let bootError: unknown;
     try {
       const handle = await boot(undefined, {
-        features: [
-          createAuthFoundationFeature(),
-          createPersonalAccessTokensFeature({ scopes: {} }),
-          createSessionsFeature(),
-        ],
-        auth: {
-          admin: ADMIN,
-          cookieDomain: "example.eu",
-          allowedOrigins: ["https://app.example.eu"],
-        },
+        features: sessionAuthFeatures(),
+        auth: cookieDomainAuth(EMAIL),
       });
       expect(handle).toBeDefined();
     } catch (error) {
@@ -1323,21 +1154,10 @@ describe("runProdApp — auth retiredCookieDomains forwarding", () => {
   test("retiredCookieDomains reaches createAuthRoutes — its boot validation rejects an entry equal to cookieDomain", async () => {
     await expect(
       boot(undefined, {
-        features: [
-          createAuthFoundationFeature(),
-          createPersonalAccessTokensFeature({ scopes: {} }),
-          createSessionsFeature(),
-        ],
+        features: sessionAuthFeatures(),
         auth: {
-          admin: {
-            email: "retired-cookie@example.eu",
-            password: "test-pw-strong-1234",
-            displayName: "Admin",
-            memberships: [],
-          },
-          cookieDomain: "example.eu",
+          ...cookieDomainAuth("retired-cookie@example.eu"),
           retiredCookieDomains: ["example.eu"],
-          allowedOrigins: ["https://app.example.eu"],
         },
         allowPlaintextPii: "test: retired-cookie focus, not crypto",
       }),
@@ -1346,21 +1166,12 @@ describe("runProdApp — auth retiredCookieDomains forwarding", () => {
 });
 
 describe("runProdApp — session boot gate", () => {
-  const ADMIN = {
-    email: "session-gate@example.eu",
-    password: "test-pw-strong-1234",
-    displayName: "Admin",
-    memberships: [],
-  };
+  const EMAIL = "session-gate@example.eu";
 
   test("auth mounted, sessions feature missing → aborts boot", async () => {
     await expect(
       boot(undefined, {
-        auth: {
-          admin: ADMIN,
-          cookieDomain: "example.eu",
-          allowedOrigins: ["https://app.example.eu"],
-        },
+        auth: cookieDomainAuth(EMAIL),
         allowPlaintextPii: "test: session-gate focus, not crypto",
       }),
     ).rejects.toThrow(/BOOT ABORTED.*sessionStore/);
@@ -1379,11 +1190,7 @@ describe("runProdApp — session boot gate", () => {
         createRendererFoundationFeature(),
         createRendererMailHtmlFeature(),
       ],
-      auth: {
-        admin: ADMIN,
-        cookieDomain: "example.eu",
-        allowedOrigins: ["https://app.example.eu"],
-      },
+      auth: cookieDomainAuth(EMAIL),
       allowPlaintextPii: "test: session-gate focus, not crypto",
     });
     expect(handle).toBeDefined();
@@ -1394,6 +1201,11 @@ describe("runProdApp job-lane wiring (runSingleInstance)", () => {
   // Red-then-green for the export bug: on createApiEntrypoint (old default) the
   // worker-lane cron was never registered. createAllInOneEntrypoint (new
   // single-instance default) runs two runners, so it IS registered.
+  const hasWorkerLaneCron = async (prefix: string) =>
+    (await workerLaneSchedulers(prefix)).some((s) =>
+      (s.name ?? s.key ?? "").includes("worker-lane-cron"),
+    );
+
   test("default single-instance schedules the WORKER-lane cron", async () => {
     const prefix = testRunQueueNamePrefix("test-rsi");
     const handle = await boot(undefined, {
@@ -1401,8 +1213,7 @@ describe("runProdApp job-lane wiring (runSingleInstance)", () => {
       jobs: { queueNamePrefix: prefix },
     });
     expect(handle.entrypoint.mode).toBe("all-in-one");
-    const schedulers = await workerLaneSchedulers(prefix);
-    expect(schedulers.some((s) => (s.name ?? s.key ?? "").includes("worker-lane-cron"))).toBe(true);
+    expect(await hasWorkerLaneCron(prefix)).toBe(true);
   });
 
   test("runSingleInstance:false → api-only, worker lane left to a dedicated worker", async () => {
@@ -1413,21 +1224,12 @@ describe("runProdApp job-lane wiring (runSingleInstance)", () => {
       runSingleInstance: false,
     });
     expect(handle.entrypoint.mode).toBe("api");
-    const schedulers = await workerLaneSchedulers(prefix);
-    expect(schedulers.some((s) => (s.name ?? s.key ?? "").includes("worker-lane-cron"))).toBe(
-      false,
-    );
+    expect(await hasWorkerLaneCron(prefix)).toBe(false);
   });
 
   test("kms option: adapter reaches handler ctx; without the option ctx.kms is absent", async () => {
     const probe = async (handle: ProdAppHandle): Promise<boolean | undefined> => {
-      const res = await handle.entrypoint.app.fetch(
-        new Request("http://test/api/query", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ type: "prod-probe:query:kms-probe", payload: {} }),
-        }),
-      );
+      const res = await appQuery(handle, "prod-probe:query:kms-probe");
       expect(res.status).toBe(200);
       const body = (await res.json()) as { data?: { hasKms?: boolean } };
       return body.data?.hasKms;
@@ -1478,13 +1280,7 @@ describe("runProdApp job-lane wiring (runSingleInstance)", () => {
     // window, and see 429 on the very first request instead of 200.
     const probeIp = `203.0.113.${crypto.randomUUID()}`;
     const fetchOnce = () =>
-      handle.entrypoint.app.fetch(
-        new Request("http://test/api/query", {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-forwarded-for": probeIp },
-          body: JSON.stringify({ type: "prod-probe:query:ping", payload: {} }),
-        }),
-      );
+      appQuery(handle, "prod-probe:query:ping", { "x-forwarded-for": probeIp });
 
     expect((await fetchOnce()).status).toBe(200);
     expect((await fetchOnce()).status).toBe(429);
@@ -1495,11 +1291,7 @@ describe("rate-limit defaults", () => {
   // Unique per call: the L1/L2 buckets are keyed on the client IP in Redis and
   // must not collide with earlier runs inside the same 60 s window.
   const requestsFrom = (handle: ProdAppHandle, path: string, ip: string) => async () =>
-    (
-      await handle.entrypoint.app.fetch(
-        new Request(`http://test${path}`, { headers: { "x-forwarded-for": ip } }),
-      )
-    ).status;
+    (await appGet(handle, path, { "x-forwarded-for": ip })).status;
 
   test("without rateLimit option the default L1 bucket of 600 per minute runs dry", async () => {
     const handle = await boot(undefined, { trustedProxyHops: 1 });
@@ -1574,19 +1366,17 @@ describe("hard PII boot gate", () => {
 // ApiEntrypointOptions would silently no-op instead of erroring the boot,
 // and /metrics would stay 404 or empty.
 describe("runProdApp — /metrics endpoint", () => {
-  test("observability (PrometheusMeter) + metrics.token wired → GET /metrics with Bearer returns OpenMetrics body", async () => {
+  function probeMetrics(count: number) {
     const meter = createPrometheusMeter();
     meter.registerMetric({ name: "kumiko_probe_total", type: "counter" });
-    meter.counter("kumiko_probe_total").inc(2);
+    meter.counter("kumiko_probe_total").inc(count);
+    return { observability: { ...createNoopProvider(), meter }, metrics: { token: "t" } };
+  }
 
-    const handle = await boot(undefined, {
-      observability: { ...createNoopProvider(), meter },
-      metrics: { token: "t" },
-    });
+  test("observability (PrometheusMeter) + metrics.token wired → GET /metrics with Bearer returns OpenMetrics body", async () => {
+    const handle = await boot(undefined, probeMetrics(2));
 
-    const res = await handle.entrypoint.app.fetch(
-      new Request("http://test/metrics", { headers: { Authorization: "Bearer t" } }),
-    );
+    const res = await appGet(handle, "/metrics", { Authorization: "Bearer t" });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toMatch(/openmetrics-text/);
     const body = await res.text();
@@ -1595,17 +1385,11 @@ describe("runProdApp — /metrics endpoint", () => {
   });
 
   test("hostDispatch + staticDir: GET /metrics on the apex and a tenant host answers the metrics, not the SPA html", async () => {
-    const meter = createPrometheusMeter();
-    meter.registerMetric({ name: "kumiko_probe_total", type: "counter" });
-    meter.counter("kumiko_probe_total").inc(1);
-    const tmpStaticDir = await createTempStaticDir({
+    const files = {
       "index.html": "<html><body>SPA</body><script src=/client.js></script></html>",
-    });
-
-    const handle = await boot(undefined, {
-      observability: { ...createNoopProvider(), meter },
-      metrics: { token: "t" },
-      staticDir: tmpStaticDir,
+    };
+    const handle = await bootStatic(files, {
+      ...probeMetrics(1),
       hostDispatch: () => ({ kind: "html", file: "index.html" }),
     });
 
@@ -1624,7 +1408,7 @@ describe("runProdApp — /metrics endpoint", () => {
   test("without observability and without metrics option → /metrics is not a route (404)", async () => {
     const handle = await boot();
 
-    const res = await handle.entrypoint.app.fetch(new Request("http://test/metrics"));
+    const res = await appGet(handle, "/metrics");
     expect(res.status).toBe(404);
   });
 
@@ -1674,10 +1458,7 @@ describe("runProdApp — /metrics endpoint", () => {
         await originalClose();
       };
 
-      await handle.stop();
-      // avoid a second stop()/close() from the module-level afterEach
-      const idx = prodAppHandles.indexOf(handle);
-      if (idx >= 0) prodAppHandles.splice(idx, 1);
+      await stopNow(handle);
 
       expect(closeCalls).toBe(1);
     });

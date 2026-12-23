@@ -151,38 +151,28 @@ const shippingFeature = defineFeature("shipping", (r) => {
   // Misuse probes — only exist so the tests below can exercise the rejection
   // paths without spinning up a second feature (that would duplicate the
   // entity and fail at registry build time).
-  r.writeHandler({
-    name: "shipment:bill-unregistered",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "domain-shipment",
-        type: "shipping:event:ghost", // never defined via r.defineEvent
-        payload: {},
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-    access: { roles: ["Admin"] },
-  });
+  function probe(name: string, type: string, payload: Record<string, unknown>) {
+    r.writeHandler({
+      name,
+      schema: z.object({ id: z.uuid() }),
+      handler: async (event, ctx) => {
+        await ctx.events.unsafeAppend({
+          aggregateId: event.payload.id,
+          blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
+          aggregateType: "domain-shipment",
+          type,
+          payload,
+        });
+        return { isSuccess: true as const, data: {} };
+      },
+      access: { roles: ["Admin"] },
+    });
+  }
 
-  r.writeHandler({
-    name: "shipment:bill-bad-payload",
-    schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
-      await ctx.events.unsafeAppend({
-        aggregateId: event.payload.id,
-        blindAppendReason: "test fixture appends an independent fact; ordering is not under test",
-        aggregateType: "domain-shipment",
-        type: shipmentBilled.name,
-        // cost must be a number per the defineEvent schema
-        payload: { cost: "definitely-not-a-number" } as unknown as { cost: number },
-      });
-      return { isSuccess: true as const, data: {} };
-    },
-    access: { roles: ["Admin"] },
-  });
+  // never defined via r.defineEvent
+  probe("shipment:bill-unregistered", "shipping:event:ghost", {});
+  // cost must be a number per the defineEvent schema
+  probe("shipment:bill-bad-payload", shipmentBilled.name, { cost: "definitely-not-a-number" });
 });
 
 // --- Test stack ---
@@ -200,48 +190,58 @@ afterEach(async () => {
 
 // --- Tests ---
 
+type Versioned = { data: { version: number } };
+
+const createShipment = (cargo: string) =>
+  stack.http.writeOk<{ id: string } & Versioned>(
+    "shipping:write:shipment:create",
+    { cargo, status: "loaded" },
+    admin,
+  );
+
+const bill = (id: string, cost: number) =>
+  stack.http.writeOk("shipping:write:shipment:bill", { id, cost }, admin);
+
+const deliver = (id: string, version: number | undefined) =>
+  stack.http.writeOk<Versioned>(
+    "shipping:write:shipment:update",
+    { id, version, changes: { status: "delivered" } },
+    admin,
+  );
+
+async function rowVersion(id: string): Promise<number | undefined> {
+  const [row] = await selectMany<{ version: number }>(stack.db, shipmentTable, { id });
+  return row?.version;
+}
+
+const eventsOf = (id: string) => loadAggregate(stack.db, id, admin.tenantId);
+
 describe("Marten gold-standard: domain events → inline projections", () => {
   test("auto CRUD event triggers projection (regression guard)", async () => {
-    const data = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container A", status: "loaded" },
-      admin,
-    );
+    const data = await createShipment("Container A");
 
     const rows = await selectMany(stack.db, billingTable);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.["shipmentId"]).toBe(data.id);
-    expect(rows[0]?.["billedMarker"]).toBe("pending");
-    expect(rows[0]?.["totalCost"]).toBe(0);
+    expect(rows[0]).toMatchObject({ shipmentId: data.id, billedMarker: "pending", totalCost: 0 });
   });
 
   test("ctx.events.append writes to the aggregate stream and triggers its projection", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container B", status: "loaded" },
-      admin,
-    );
+    const created = await createShipment("Container B");
 
-    await stack.http.writeOk("shipping:write:shipment:bill", { id: created.id, cost: 1500 }, admin);
+    await bill(created.id, 1500);
 
     const [row] = await selectMany(stack.db, billingTable, { shipmentId: created.id });
-    expect(row).toBeDefined();
-    expect(row?.["billedMarker"]).toBe("billed");
-    expect(row?.["totalCost"]).toBe(1500);
+    expect(row).toMatchObject({ billedMarker: "billed", totalCost: 1500 });
   });
 
   test("domain event lives on the same aggregate stream as the auto event", async () => {
     // The critical Marten invariant: every event belongs to one stream.
     // The auto "created" event and the domain "billed" event must share
     // (aggregateId, aggregateType) and be ordered by version.
-    const created = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container C", status: "loaded" },
-      admin,
-    );
-    await stack.http.writeOk("shipping:write:shipment:bill", { id: created.id, cost: 999 }, admin);
+    const created = await createShipment("Container C");
+    await bill(created.id, 999);
 
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
+    const events = await eventsOf(created.id);
     expect(events).toHaveLength(2);
     expect(events.map((e) => e.type)).toEqual(["domain-shipment.created", "shipping:event:billed"]);
     expect(events.map((e) => e.version)).toEqual([1, 2]);
@@ -253,11 +253,7 @@ describe("Marten gold-standard: domain events → inline projections", () => {
     // No r.defineEvent for "shipping:event:ghost" — the dispatcher must
     // reject before the event reaches the events-table. Otherwise malformed
     // events would only surface at consumer-time, durably persisted.
-    const created = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container D", status: "loaded" },
-      admin,
-    );
+    const created = await createShipment("Container D");
 
     const res = await stack.http.write(
       "shipping:write:shipment:bill-unregistered",
@@ -268,17 +264,13 @@ describe("Marten gold-standard: domain events → inline projections", () => {
     expect(res.status).toBe(500);
 
     // Nothing for the ghost type is on disk.
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
+    const events = await eventsOf(created.id);
     expect(events.some((e) => e.type === "shipping:event:ghost")).toBe(false);
   });
 
   test("list and detail return the stream version after ctx.events.append, usable as update base", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container L", status: "loaded" },
-      admin,
-    );
-    await stack.http.writeOk("shipping:write:shipment:bill", { id: created.id, cost: 10 }, admin);
+    const created = await createShipment("Container L");
+    await bill(created.id, 10);
 
     const list = await stack.http.queryOk<{ rows: { id: string; version: number }[] }>(
       "shipping:query:shipment:list",
@@ -295,50 +287,28 @@ describe("Marten gold-standard: domain events → inline projections", () => {
     );
     expect(detail["version"]).toBe(2);
 
-    const updated = await stack.http.writeOk<{ data: { version: number } }>(
-      "shipping:write:shipment:update",
-      { id: created.id, version: listed?.version, changes: { status: "delivered" } },
-      admin,
-    );
+    const updated = await deliver(created.id, listed?.version);
     expect(updated.data.version).toBe(3);
   });
 
   test("ctx.events.append moves the stored row version, and a rebuild keeps it", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container R", status: "loaded" },
-      admin,
-    );
-    await stack.http.writeOk("shipping:write:shipment:bill", { id: created.id, cost: 5 }, admin);
-    expect(
-      (await selectMany<{ version: number }>(stack.db, shipmentTable, { id: created.id }))[0]
-        ?.version,
-    ).toBe(2);
+    const created = await createShipment("Container R");
+    await bill(created.id, 5);
+    expect(await rowVersion(created.id)).toBe(2);
 
     await rebuildProjection("shipping:projection:domain-shipment-entity", {
       db: stack.db,
       registry: stack.registry,
     });
 
-    expect(
-      (await selectMany<{ version: number }>(stack.db, shipmentTable, { id: created.id }))[0]
-        ?.version,
-    ).toBe(2);
-    const updated = await stack.http.writeOk<{ data: { version: number } }>(
-      "shipping:write:shipment:update",
-      { id: created.id, version: 2, changes: { status: "delivered" } },
-      admin,
-    );
+    expect(await rowVersion(created.id)).toBe(2);
+    const updated = await deliver(created.id, 2);
     expect(updated.data.version).toBe(3);
   });
 
   test("another tenant's events on the same aggregate id leave the row version alone", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container T", status: "loaded" },
-      admin,
-    );
-    const [createdEvent] = await loadAggregate(stack.db, created.id, admin.tenantId);
+    const created = await createShipment("Container T");
+    const [createdEvent] = await eventsOf(created.id);
     if (createdEvent === undefined) throw new Error("created event missing");
     // No ambient tenant scope, as in a job or consumer: only the tenant match keeps the row apart.
     await applyStreamVersionToEntityRow(
@@ -347,15 +317,8 @@ describe("Marten gold-standard: domain events → inline projections", () => {
       withExecutorManagedWrites(stack.db),
     );
 
-    expect(
-      (await selectMany<{ version: number }>(stack.db, shipmentTable, { id: created.id }))[0]
-        ?.version,
-    ).toBe(1);
-    const updated = await stack.http.writeOk<{ data: { version: number } }>(
-      "shipping:write:shipment:update",
-      { id: created.id, version: 1, changes: { status: "delivered" } },
-      admin,
-    );
+    expect(await rowVersion(created.id)).toBe(1);
+    const updated = await deliver(created.id, 1);
     expect(updated.data.version).toBe(2);
   });
 
@@ -365,28 +328,20 @@ describe("Marten gold-standard: domain events → inline projections", () => {
     // CRUD update would fail with events_aggregate_version_uq → version_conflict.
     // After Block 0, getStreamVersion drives expectedVersion — both writers
     // share the same stream cursor.
-    const created = await stack.http.writeOk<{ id: string; data: { version: number } }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container Z", status: "loaded" },
-      admin,
-    );
+    const created = await createShipment("Container Z");
     // Create auto-event: stream at v1; row.version = 1
     expect(created.data.version).toBe(1);
 
     // ctx.events.append: stream at v2; row.version moves with the domain event
-    await stack.http.writeOk("shipping:write:shipment:bill", { id: created.id, cost: 2500 }, admin);
+    await bill(created.id, 2500);
 
     // CRUD update — client presents the version it last saw (v2 is the
     // current stream version). The executor reads the stream version (2),
     // accepts payload.version=2, and appends v3.
-    const updated = await stack.http.writeOk<{ data: { version: number } }>(
-      "shipping:write:shipment:update",
-      { id: created.id, version: 2, changes: { status: "delivered" } },
-      admin,
-    );
+    const updated = await deliver(created.id, 2);
     expect(updated.data.version).toBe(3);
 
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
+    const events = await eventsOf(created.id);
     expect(events.map((e) => e.type)).toEqual([
       "domain-shipment.created",
       "shipping:event:billed",
@@ -398,11 +353,7 @@ describe("Marten gold-standard: domain events → inline projections", () => {
   test("payload validation runs before the event hits the events-table", async () => {
     // defineEvent says cost is a number. Sending a string must abort the
     // append (via Zod) — no malformed domain event ends up durable.
-    const created = await stack.http.writeOk<{ id: string }>(
-      "shipping:write:shipment:create",
-      { cargo: "Container E", status: "loaded" },
-      admin,
-    );
+    const created = await createShipment("Container E");
 
     const res = await stack.http.write(
       "shipping:write:shipment:bill-bad-payload",
@@ -411,7 +362,7 @@ describe("Marten gold-standard: domain events → inline projections", () => {
     );
     expect([400, 422, 500]).toContain(res.status);
 
-    const events = await loadAggregate(stack.db, created.id, admin.tenantId);
+    const events = await eventsOf(created.id);
     expect(events.some((e) => e.type === "shipping:event:billed")).toBe(false);
   });
 });

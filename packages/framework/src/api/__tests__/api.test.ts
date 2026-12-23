@@ -28,14 +28,14 @@ function parseSseFrames(text: string): { event: string; data: string }[] {
 
 const JWT_SECRET = "test-secret-at-least-32-chars-long!!";
 
+const itemEntity = createEntity({
+  name: "item",
+  table: "Items",
+  fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
+});
+
 const testFeature = defineFeature("test", (r) => {
-  r.entity(
-    createEntity({
-      name: "item",
-      table: "Items",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    }),
-  );
+  r.entity(itemEntity);
 
   r.writeHandler({
     name: "item:create",
@@ -108,7 +108,14 @@ function req(method: string, path: string, body?: unknown, headers?: Record<stri
   return app.request(path, init);
 }
 
-// --- Health ---
+type AuthUser = Parameters<typeof authHeader>[0];
+
+async function send(path: string, type: string, payload: unknown, user: AuthUser = adminUser) {
+  return req("POST", path, { type, payload }, await authHeader(user));
+}
+
+const openToAll = { openToAll: { reason: "test handler callable by any signed-in test user" } };
+const CREATE_X = { type: "test:write:item:create", payload: { name: "x" } };
 
 describe("health", () => {
   test("GET /health returns ok", async () => {
@@ -118,150 +125,68 @@ describe("health", () => {
   });
 });
 
-// --- Auth ---
-
 describe("auth middleware", () => {
-  test("rejects request without token", async () => {
-    const res = await req("POST", "/api/write", {
-      type: "test:write:item:create",
-      payload: { name: "x" },
-    });
-    expect(res.status).toBe(401);
-  });
-
-  test("rejects invalid token", async () => {
-    const res = await req(
-      "POST",
-      "/api/write",
-      { type: "test:write:item:create", payload: { name: "x" } },
-      {
-        Authorization: "Bearer invalid.token.here",
-      },
-    );
-    expect(res.status).toBe(401);
+  test.each<[string, Record<string, string> | undefined]>([
+    ["request without token", undefined],
+    ["invalid token", { Authorization: "Bearer invalid.token.here" }],
+  ])("rejects %s", async (_name, headers) => {
+    expect((await req("POST", "/api/write", CREATE_X, headers)).status).toBe(401);
   });
 
   test("accepts valid token", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/write",
-      { type: "test:write:item:create", payload: { name: "Test" } },
-      headers,
-    );
+    const res = await send("/api/write", "test:write:item:create", { name: "Test" });
     expect(res.status).toBe(200);
   });
 });
 
-// --- Write ---
-
 describe("POST /api/write", () => {
   test("dispatches write and returns result", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/write",
-      { type: "test:write:item:create", payload: { name: "Hello" } },
-      headers,
-    );
-
+    const res = await send("/api/write", "test:write:item:create", { name: "Hello" });
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.isSuccess).toBe(true);
-    expect(body.data.name).toBe("Hello");
+    expect(await res.json()).toMatchObject({ isSuccess: true, data: { name: "Hello" } });
   });
 
   test("returns 400 for validation error", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/write",
-      { type: "test:write:item:create", payload: { name: "" } },
-      headers,
-    );
-
+    const res = await send("/api/write", "test:write:item:create", { name: "" });
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error).toMatchObject({ code: "validation_error", i18nKey: expect.any(String) });
   });
 
   test("returns 403 for access denied", async () => {
-    const headers = await authHeader(guestUser);
-    const res = await req(
-      "POST",
-      "/api/write",
-      { type: "test:write:item:create", payload: { name: "Test" } },
-      headers,
-    );
-
+    const res = await send("/api/write", "test:write:item:create", { name: "Test" }, guestUser);
     expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.error).toMatchObject({ code: "access_denied" });
+    expect((await res.json()).error).toMatchObject({ code: "access_denied" });
   });
 });
-
-// --- Query ---
 
 describe("POST /api/query", () => {
   test("dispatches query and returns data", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/query",
-      { type: "test:query:item:list", payload: {} },
-      headers,
-    );
-
+    const res = await send("/api/query", "test:query:item:list", {});
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.data).toEqual([{ id: 1, name: "Test" }]);
+    expect((await res.json()).data).toEqual([{ id: 1, name: "Test" }]);
   });
 
   test("returns 404 for unknown query", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req("POST", "/api/query", { type: "nope", payload: {} }, headers);
-    expect(res.status).toBe(404);
+    expect((await send("/api/query", "nope", {})).status).toBe(404);
   });
 });
 
-// --- Command ---
-
 describe("POST /api/command", () => {
   test("dispatches command and returns 202", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/command",
-      { type: "test:write:item:create", payload: { name: "Fire" } },
-      headers,
-    );
-
+    const res = await send("/api/command", "test:write:item:create", { name: "Fire" });
     expect(res.status).toBe(202);
-    const body = await res.json();
-    expect(body.ok).toBe(true);
+    expect((await res.json()).ok).toBe(true);
   });
 
   test("returns 403 for access denied", async () => {
-    const headers = await authHeader(guestUser);
-    const res = await req(
-      "POST",
-      "/api/command",
-      { type: "test:write:item:create", payload: { name: "x" } },
-      headers,
-    );
+    const res = await send("/api/command", "test:write:item:create", { name: "x" }, guestUser);
     expect(res.status).toBe(403);
   });
 });
 
-// --- Payload depth cap (security, 2026-08-13 audit Finding 1) ---
-//
-// A byte-limit on the body doesn't stop an attacker from nesting deeply
-// enough to blow the stack during recursive Zod validation — a minified
-// payload with thousands of nested wrappers stays well under 1MB. The
-// depth-cap in routes.ts walks the parsed object BEFORE it reaches any
-// handler's Zod schema, so it applies independently of what that schema
-// actually expects.
-
+// The body byte limit does not stop deep nesting from blowing the stack in recursive Zod
+// validation, so routes.ts walks the parsed object before any handler schema sees it.
 function nestedPayload(depth: number): unknown {
   let value: unknown = "leaf";
   for (let i = 0; i < depth; i++) value = { nested: value };
@@ -269,15 +194,10 @@ function nestedPayload(depth: number): unknown {
 }
 
 describe("payload depth cap", () => {
-  test("rejects /api/write payload nested past MAX_PAYLOAD_DEPTH with 400 payload_too_deep", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/write",
-      { type: "test:write:item:create", payload: nestedPayload(MAX_PAYLOAD_DEPTH + 1) },
-      headers,
-    );
+  const tooDeep = nestedPayload(MAX_PAYLOAD_DEPTH + 1);
 
+  test("rejects /api/write payload nested past MAX_PAYLOAD_DEPTH with 400 payload_too_deep", async () => {
+    const res = await send("/api/write", "test:write:item:create", tooDeep);
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error.code).toBe("validation_error");
@@ -288,93 +208,35 @@ describe("payload depth cap", () => {
     });
   });
 
+  // Still 400 because "name" is missing, but not via the cap: the boundary is exactly the max.
   test("a payload nested exactly at MAX_PAYLOAD_DEPTH clears the cap (fails ordinary schema validation instead)", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/write",
-      { type: "test:write:item:create", payload: nestedPayload(MAX_PAYLOAD_DEPTH) },
-      headers,
-    );
-
-    // Still 400 — "name" is missing from this payload — but NOT via the
-    // depth cap. Proves the cap's boundary is exactly MAX_PAYLOAD_DEPTH.
+    const atMax = nestedPayload(MAX_PAYLOAD_DEPTH);
+    const res = await send("/api/write", "test:write:item:create", atMax);
     expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error.details.fields.some((f: { code: string }) => f.code === "too_deep")).toBe(
-      false,
-    );
+    const { fields } = (await res.json()).error.details;
+    expect(fields.some((f: { code: string }) => f.code === "too_deep")).toBe(false);
   });
 
-  test("rejects /api/query payload nested past MAX_PAYLOAD_DEPTH with 400", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/query",
-      { type: "test:query:item:list", payload: nestedPayload(MAX_PAYLOAD_DEPTH + 1) },
-      headers,
-    );
-
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error.details.fields[0]).toMatchObject({ code: "too_deep" });
-  });
-
-  test("rejects /api/command payload nested past MAX_PAYLOAD_DEPTH with 400", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/command",
-      { type: "test:write:item:create", payload: nestedPayload(MAX_PAYLOAD_DEPTH + 1) },
-      headers,
-    );
-
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error.details.fields[0]).toMatchObject({ code: "too_deep" });
-  });
-
-  test("rejects an /api/batch command payload nested past MAX_PAYLOAD_DEPTH with 400", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/batch",
-      {
-        commands: [
-          { type: "test:write:item:create", payload: nestedPayload(MAX_PAYLOAD_DEPTH + 1) },
-        ],
-      },
-      headers,
-    );
-
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error.details.fields[0]).toMatchObject({ code: "too_deep" });
-  });
-
-  test("rejects /api/stream payload nested past MAX_PAYLOAD_DEPTH with 400, not an SSE error frame", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/stream",
-      { type: "test:stream:item:tail", payload: nestedPayload(MAX_PAYLOAD_DEPTH + 1) },
-      headers,
-    );
-
+  // For /api/stream it must be a plain 400, not an SSE error frame.
+  test.each<[string, object]>([
+    ["/api/query", { type: "test:query:item:list", payload: tooDeep }],
+    ["/api/command", { type: "test:write:item:create", payload: tooDeep }],
+    ["/api/batch", { commands: [{ type: "test:write:item:create", payload: tooDeep }] }],
+    ["/api/stream", { type: "test:stream:item:tail", payload: tooDeep }],
+  ])("rejects a %s payload nested past MAX_PAYLOAD_DEPTH with 400", async (path, body) => {
+    const res = await req("POST", path, body, await authHeader(adminUser));
     expect(res.status).toBe(400);
     expect(res.headers.get("content-type")).not.toContain("text/event-stream");
-    const body = await res.json();
-    expect(body.error.details.fields[0]).toMatchObject({ code: "too_deep" });
+    expect((await res.json()).error.details.fields[0]).toMatchObject({ code: "too_deep" });
   });
 });
 
-// --- pumpStream (SSE pull loop) ---
-
-function fakeSseWriter() {
+function fakeSseWriter({ failOnPing = false } = {}) {
   const frames: Array<{ event: string; data: string }> = [];
   return {
     frames,
     async writeSSE(message: { event: string; data: string }) {
+      if (failOnPing && message.event === StreamFrame.ping) throw new Error("client disconnected");
       frames.push(message);
     },
   };
@@ -400,7 +262,7 @@ describe("pumpStream", () => {
     expect(events[0]).toBe("chunk");
     expect(events).toContain("ping");
     expect(events.at(-1)).toBe("done");
-    // Both chunks arrive despite the ping in between — no chunk dropped.
+    // Both chunks arrive despite the ping in between.
     const chunkData = writer.frames.filter((f) => f.event === "chunk").map((f) => f.data);
     expect(chunkData).toEqual([JSON.stringify({ i: 0 }), JSON.stringify({ i: 1 })]);
   });
@@ -436,44 +298,25 @@ describe("pumpStream", () => {
         cleanedUp = true;
       }
     }
-    const frames: Array<{ event: string; data: string }> = [];
-    const writer = {
-      frames,
-      async writeSSE(message: { event: string; data: string }) {
-        if (message.event === StreamFrame.ping) throw new Error("client disconnected");
-        frames.push(message);
-      },
-    };
+    const writer = fakeSseWriter({ failOnPing: true });
 
     await expect(pumpStream(writer, gen(), 5)).rejects.toThrow("client disconnected");
-    // Fire-and-forget cleanup: pumpStream's finally
-    // no longer awaits generator.return() — it can't, since a still-pending
-    // .next() would make that await hang — so cleanedUp flips asynchronously
-    // after pumpStream's own rejection, not synchronously before it.
+    // pumpStream cannot await generator.return() (a pending .next() would hang it), so
+    // cleanedUp flips after its rejection.
     await waitFor(() => {
       expect(cleanedUp).toBe(true);
     });
   });
 
   test("does not hang when writeSSE throws while a .next() pull is still in flight", async () => {
-    // generator.return() queues behind an in-flight
-    // .next() (V8 semantics) — an `await generator.return(undefined)` in the
-    // finally block would hang for as long as the handler's .next() never
-    // settles, which a dead Redis/DB subscription can do indefinitely.
-    // `never` intentionally never resolves — the fire-and-forget fix must
-    // not need it to.
+    // generator.return() queues behind an in-flight .next(), so awaiting it would hang for as
+    // long as the pull never settles (a dead Redis/DB subscription). `never` never resolves.
     const never = new Promise<never>(() => {});
     async function* gen() {
       await never;
       yield { i: 0 };
     }
-    const writer = {
-      frames: [] as Array<{ event: string; data: string }>,
-      async writeSSE(message: { event: string; data: string }) {
-        if (message.event === StreamFrame.ping) throw new Error("client disconnected");
-        this.frames.push(message);
-      },
-    };
+    const writer = fakeSseWriter({ failOnPing: true });
 
     const TIMEOUT = Symbol("timeout");
     const outcome = await Promise.race([
@@ -500,38 +343,28 @@ describe("pumpStream", () => {
   });
 });
 
-// --- SSE ---
-
 describe("GET /api/sse", () => {
   test("rejects without auth", async () => {
-    const res = await app.request("/api/sse");
-    expect(res.status).toBe(401);
+    expect((await app.request("/api/sse")).status).toBe(401);
   });
 
   test("returns event stream with auth", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await app.request("/api/sse", { headers });
+    const res = await app.request("/api/sse", { headers: await authHeader(adminUser) });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
   });
 });
 
-// --- Stream (dispatcher-driven SSE) ---
-
 describe("POST /api/stream", () => {
-  test("dispatches stream handler and yields chunk frames then done", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/stream",
-      { type: "test:stream:item:tail", payload: { count: 3 } },
-      headers,
-    );
-
+  async function openStream(type: string, payload: object) {
+    const res = await send("/api/stream", type, payload);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
-    const frames = parseSseFrames(await res.text());
-    expect(frames).toEqual([
+    return parseSseFrames(await res.text());
+  }
+
+  test("dispatches stream handler and yields chunk frames then done", async () => {
+    expect(await openStream("test:stream:item:tail", { count: 3 })).toEqual([
       { event: "chunk", data: JSON.stringify({ i: 0 }) },
       { event: "chunk", data: JSON.stringify({ i: 1 }) },
       { event: "chunk", data: JSON.stringify({ i: 2 }) },
@@ -539,61 +372,37 @@ describe("POST /api/stream", () => {
     ]);
   });
 
-  test("access-denied gate surfaces as a real 403, not an HTTP 200 error frame", async () => {
-    // Dispatch gates (feature/rate-limit/access/validation) run on the
-    // generator's first pull, which the route now performs BEFORE opening
-    // the SSE response — so a gate failure maps to its real HTTP status
-    // instead of a flushed-200 error frame.
-    const headers = await authHeader(guestUser);
-    const res = await req(
-      "POST",
-      "/api/stream",
-      { type: "test:stream:item:tail", payload: { count: 1 } },
-      headers,
-    );
-
-    expect(res.status).toBe(403);
+  // Gates (feature, rate limit, access, validation) and a throw before the first yield happen
+  // on the pre-pull, so they map to a real HTTP status instead of a flushed-200 error frame.
+  test.each<[string, AuthUser, string, object, number, object]>([
+    [
+      "access denied",
+      guestUser,
+      "test:stream:item:tail",
+      { count: 1 },
+      403,
+      { error: { code: "access_denied" } },
+    ],
+    ["unknown stream handler", adminUser, "nope", {}, 404, {}],
+    ["schema validation failure", adminUser, "test:stream:item:tail", { count: -1 }, 400, {}],
+    [
+      "handler failure before the first yield",
+      adminUser,
+      "test:stream:item:tail-fail-first",
+      {},
+      500,
+      { error: { code: "internal_error" } },
+    ],
+  ])("%s surfaces as a real HTTP error, not SSE", async (_n, user, type, payload, status, body) => {
+    const res = await send("/api/stream", type, payload, user);
+    expect(res.status).toBe(status);
     expect(res.headers.get("content-type")).not.toContain("text/event-stream");
-    const body = await res.json();
-    expect(body.error).toMatchObject({ code: "access_denied" });
+    expect(await res.json()).toMatchObject(body);
   });
 
-  test("returns 404 for unknown stream handler", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req("POST", "/api/stream", { type: "nope", payload: {} }, headers);
-
-    expect(res.status).toBe(404);
-    expect(res.headers.get("content-type")).not.toContain("text/event-stream");
-  });
-
-  test("returns 400 for schema validation failure", async () => {
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/stream",
-      { type: "test:stream:item:tail", payload: { count: -1 } },
-      headers,
-    );
-
-    expect(res.status).toBe(400);
-    expect(res.headers.get("content-type")).not.toContain("text/event-stream");
-  });
-
+  // Headers are already flushed after the first chunk.
   test("handler failure after chunks already sent stays HTTP 200 with an error frame", async () => {
-    // Boundary between the pre-pull fix and the still-open SSE stream: a
-    // failure that happens AFTER the first chunk (headers already flushed)
-    // must keep surfacing as a 200 + "error" frame, not a real HTTP status.
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/stream",
-      { type: "test:stream:item:tail-fail-mid", payload: {} },
-      headers,
-    );
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/event-stream");
-    const frames = parseSseFrames(await res.text());
+    const frames = await openStream("test:stream:item:tail-fail-mid", {});
     expect(frames).toHaveLength(3);
     expect(frames.slice(0, 2)).toEqual([
       { event: "chunk", data: JSON.stringify({ i: 0 }) },
@@ -602,32 +411,9 @@ describe("POST /api/stream", () => {
     expect(frames[2]?.event).toBe("error");
     expect(JSON.parse(frames[2]?.data ?? "{}")).toMatchObject({ code: "internal_error" });
   });
-
-  test("handler failure before the first yield surfaces as a real HTTP 500, not an SSE error frame", async () => {
-    // Contract-pin for routes.ts's "error frames only reachable once the
-    // stream is already open" comment: a generator that throws before its
-    // first yield is caught by the same pre-pull gate as feature/access/
-    // rate-limit/validation failures — the client sees 500 + JSON, not a
-    // 200 with an SSE error frame.
-    const headers = await authHeader(adminUser);
-    const res = await req(
-      "POST",
-      "/api/stream",
-      { type: "test:stream:item:tail-fail-first", payload: {} },
-      headers,
-    );
-
-    expect(res.status).toBe(500);
-    expect(res.headers.get("content-type")).not.toContain("text/event-stream");
-    const body = await res.json();
-    expect(body.error).toMatchObject({ code: "internal_error" });
-  });
 });
 
-// --- POST /api/stream pre-pull race ---
-// Mount createApiRoutes with a short sseHeartbeatMs so the pre-pull heartbeat
-// race is testable without waiting for the production 15s interval.
-
+// createApiRoutes with a short sseHeartbeatMs: the pre-pull race without the 15s interval.
 describe("POST /api/stream pre-pull race", () => {
   const user = createTestUser({ roles: ["Admin"] });
 
@@ -660,56 +446,42 @@ describe("POST /api/stream pre-pull race", () => {
     };
   }
 
-  function mountStreamApp(dispatcher: Dispatcher, sseHeartbeatMs: number) {
+  function requestStream(dispatcher: Dispatcher, sseHeartbeatMs: number, signal?: AbortSignal) {
     const app = new Hono<{ Variables: { pipelineUser: typeof user } }>();
     app.use("/api/*", async (c, next) => {
       c.set("pipelineUser", user);
       await next();
     });
     app.route("/api", createApiRoutes(dispatcher, createRegistry([]), { sseHeartbeatMs }));
-    return app;
-  }
-
-  test("slow first next() opens 200 SSE with ping frames instead of hanging as HTTP error", async () => {
-    // First .next() takes longer than heartbeatMs → settledInTime=false →
-    // streamSSE opens immediately and pumpStream emits ping until the chunk
-    // arrives.
-    //
-    // 25x the heartbeat, not 3x: the assertion rides on the timer winning the
-    // race, and a loaded CI runner delays timers by tens of milliseconds. At
-    // 60ms the timer occasionally fired after the chunk, the route took the
-    // settled path, and the run failed with ["chunk","done"] — a red main that
-    // blocks the release job.
-    const dispatcher = stubDispatcher(async function* () {
-      await Bun.sleep(500);
-      yield { i: 0 };
-    });
-    const app = mountStreamApp(dispatcher, 20);
-    const res = await app.request(
+    return app.request(
       new Request("http://localhost/api/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "any:stream:tail", payload: {} }),
+        signal,
       }),
     );
+  }
+
+  test("slow first next() opens 200 SSE with ping frames instead of hanging as HTTP error", async () => {
+    // 25x the heartbeat, not 3x: the timer has to win the race, and a loaded CI runner delays
+    // timers by tens of milliseconds. At 60ms the run occasionally saw ["chunk","done"].
+    const dispatcher = stubDispatcher(async function* () {
+      await Bun.sleep(500);
+      yield { i: 0 };
+    });
+    const res = await requestStream(dispatcher, 20);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
-    const frames = parseSseFrames(await res.text());
-    const events = frames.map((f) => f.event);
+    const events = parseSseFrames(await res.text()).map((f) => f.event);
     expect(events).toContain("ping");
     expect(events).toContain("chunk");
     expect(events.at(-1)).toBe("done");
   });
 
   test("client abort during pre-pull returns 499 and runs generator cleanup", async () => {
-    // Finite sleep (not a never-resolving await): V8 queues .return() behind an
-    // in-flight .next(), so cleanup only runs once the pending pull settles.
-    // Abort before heartbeatMs so the route hits the 499 branch; sleep then
-    // completes and the queued return drains the generator's finally.
-    //
-    // Abort is triggered off an entry signal, not a fixed sleep margin against
-    // the heartbeat timer — a stalled event loop could otherwise let the
-    // heartbeat fire first and flip the route onto the 200-SSE branch.
+    // Finite sleep: .return() queues behind the in-flight .next(), so cleanup only runs once the
+    // pull settles. Abort on an entry signal, not a sleep margin, so the heartbeat cannot win.
     let cleanedUp = false;
     let entered: () => void;
     const atEntry = new Promise<void>((resolve) => {
@@ -724,17 +496,8 @@ describe("POST /api/stream pre-pull race", () => {
         cleanedUp = true;
       }
     });
-    const app = mountStreamApp(dispatcher, 40);
     const ac = new AbortController();
-    const pending = app.request(
-      new Request("http://localhost/api/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "any:stream:tail", payload: {} }),
-        signal: ac.signal,
-      }),
-    );
-    // Abort as soon as the generator has been entered — no timing window left.
+    const pending = requestStream(dispatcher, 40, ac.signal);
     await atEntry;
     ac.abort();
     const res = await pending;
@@ -745,26 +508,26 @@ describe("POST /api/stream pre-pull race", () => {
   });
 });
 
-// --- r.httpRoute (feature-declared HTTP routes outside /api/) ---
-
+// r.httpRoute (feature-declared routes outside /api/), wired through registry and buildServer.
 describe("feature-declared HTTP routes (r.httpRoute)", () => {
-  // Dedicated buildServer setup with a feature that declares a route.
-  // Pins the wiring end to end: r.httpRoute → registry → buildServer
-  // → Hono-app.{get,post}(path) → Response. deps.app allows internal calls
-  // to /api/* (the same auth path as a real HTTP call).
+  const serve = (
+    feature: ReturnType<typeof defineFeature>,
+    options: Partial<Parameters<typeof buildServer>[0]> = {},
+  ) =>
+    buildServer({
+      registry: createRegistry([feature]),
+      context: {},
+      jwtSecret: JWT_SECRET,
+      ...options,
+    }).app;
+
   const routeFeature = defineFeature("routes", (r) => {
-    r.entity(
-      createEntity({
-        name: "item",
-        table: "Items",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(itemEntity);
     r.queryHandler({
       name: "item:list",
       schema: z.object({}),
       handler: async () => [{ id: 7 }],
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+      access: openToAll,
     });
     r.httpRoute({
       method: "GET",
@@ -776,22 +539,13 @@ describe("feature-declared HTTP routes (r.httpRoute)", () => {
       method: "GET",
       path: "/probe-deps",
       anonymous: true,
-      handler: (c, deps) => {
-        // Proves that deps.app is the Hono app instance — the handler can use
-        // it for internal app.fetch(...)-calls (a typical use case:
-        // feed.xml calls /api/query internally).
-        return c.json({
+      handler: (c, deps) =>
+        c.json({
           hasApp: typeof deps.app === "object" && typeof deps.app.fetch === "function",
-        });
-      },
+        }),
     });
   });
-  const routeRegistry = createRegistry([routeFeature]);
-  const { app: routeApp } = buildServer({
-    registry: routeRegistry,
-    context: {},
-    jwtSecret: JWT_SECRET,
-  });
+  const routeApp = serve(routeFeature);
 
   test("GET /version returnt deklarierten JSON-Response", async () => {
     const res = await routeApp.request("/version");
@@ -802,26 +556,15 @@ describe("feature-declared HTTP routes (r.httpRoute)", () => {
   test("Handler receives deps.app — Hono instance for internal-fetch", async () => {
     const res = await routeApp.request("/probe-deps");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { hasApp: boolean };
-    expect(body.hasApp).toBe(true);
+    expect(await res.json()).toMatchObject({ hasApp: true });
   });
 
+  // publicstatus feed.xml builds its view from internal /api/query data, without a Bearer token.
   test("Handler can call /api/query internally via deps.app (anonymous + defaultTenantId)", async () => {
-    // Realistic use case (publicstatus feed.xml): the r.httpRoute
-    // builds a view from internal /api/query data. Anonymous access with
-    // defaultTenantId enables the inner call without a Bearer token;
-    // pins that deps.app.fetch behaves identically to a real HTTP call.
     const inner = defineFeature("inner", (r) => {
-      r.entity(
-        createEntity({
-          name: "item",
-          table: "Items",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      // Deliberately "anonymous" — openToAll explicitly excludes anonymous users
-      // (see access.ts), so enabling anonymousAccess does not accidentally
-      // make every openToAll handler public.
+      r.entity(itemEntity);
+      // Deliberately "anonymous": openToAll excludes anonymous users (see access.ts), so
+      // enabling anonymousAccess does not make every openToAll handler public.
       r.queryHandler({
         name: "item:list",
         schema: z.object({}),
@@ -845,15 +588,8 @@ describe("feature-declared HTTP routes (r.httpRoute)", () => {
         },
       });
     });
-    const innerRegistry = createRegistry([inner]);
-    const { app: innerApp } = buildServer({
-      registry: innerRegistry,
-      context: {},
-      jwtSecret: JWT_SECRET,
-      anonymousAccess: {
-        defaultTenantId: "00000000-0000-4000-8000-000000000000" as TenantId,
-      },
-    });
+    const defaultTenantId = "00000000-0000-4000-8000-000000000000" as TenantId;
+    const innerApp = serve(inner, { anonymousAccess: { defaultTenantId } });
 
     const res = await innerApp.request("/feed");
     expect(res.status).toBe(200);

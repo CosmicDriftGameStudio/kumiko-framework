@@ -19,6 +19,18 @@ export function checkoutIdFor(providerName: string, providerSubscriptionId: stri
   return `cs_${providerName}_${providerSubscriptionId}`;
 }
 
+export function priceRow(priceId: string, unitAmount: number, interval: "month" | null) {
+  return {
+    priceId,
+    unitAmount,
+    currency: "eur",
+    interval,
+    intervalCount: interval === null ? null : 1,
+    active: true,
+    metadata: {},
+  };
+}
+
 export function priceIdForTier(
   priceToTier: Readonly<Record<string, string>>,
   tier: string,

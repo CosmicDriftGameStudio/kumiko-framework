@@ -190,77 +190,87 @@ afterEach(() => {
   window.location.assign = originalAssign;
 });
 
+function show(overrides: Partial<BillingPlansResult> = {}): void {
+  queryState = { data: result(overrides), loading: false, error: null };
+  renderPanel();
+}
+
+function currentPlan(): BillingPlanView {
+  return plan({ isCurrent: true, action: BillingPlanActions.current });
+}
+
+function dispatcherError(code: string, httpStatus: number, i18nKey: string): DispatcherError {
+  return { code, httpStatus, i18nKey, message: "boom" } as DispatcherError;
+}
+
+function ctaButton(testId: string): HTMLButtonElement {
+  return screen.getByTestId(testId) as HTMLButtonElement;
+}
+
+function clickProCta(): void {
+  fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+}
+
+async function expectRedirect(url: string): Promise<void> {
+  await waitFor(() => {
+    expect(window.location.assign).toHaveBeenCalledWith(url);
+  });
+}
+
+function legalHref(link: "terms" | "withdrawal" | "privacy"): string | null | undefined {
+  return screen
+    .getByText(`billing-foundation.consent.link.${link}`)
+    .closest("a")
+    ?.getAttribute("href");
+}
+
+function summaryText(testId: string): string {
+  return screen.getByTestId(testId).textContent ?? "";
+}
+
 describe("BillingPlansPanel — price note", () => {
-  test("renders the translated note under the price of every card when priceNoteKey is set", () => {
-    queryState = {
-      data: result({
-        priceNoteKey: "app.plans.priceNote",
-        plans: [plan(), plan({ tier: "team", labelKey: "plan.team.label" })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+  test("renders the translated note under the price of every card with priceNoteKey", () => {
+    show({
+      priceNoteKey: "app.plans.priceNote",
+      plans: [plan(), plan({ tier: "team", labelKey: "plan.team.label" })],
+    });
     expect(screen.getAllByText("app.plans.priceNote")).toHaveLength(2);
   });
 
   test("renders no note without priceNoteKey", () => {
-    queryState = { data: result(), loading: false, error: null };
-    renderPanel();
+    show();
     expect(screen.queryByText("app.plans.priceNote")).toBeNull();
   });
 });
 
 describe("BillingPlansPanel — blocked plan", () => {
-  test("lists the reasons of a blocked plan and disables its button; other cards stay enabled", () => {
-    queryState = {
-      data: result({
-        plans: [
-          plan({
-            tier: "solo",
-            labelKey: "plan.solo.label",
-            blockedReasons: ["Needs 5 apps, has 1"],
-          }),
-          plan(),
-        ],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+  test("lists the reasons of a blocked plan and disables only its button", () => {
+    const solo = { tier: "solo", labelKey: "plan.solo.label" };
+    show({ plans: [plan({ ...solo, blockedReasons: ["Needs 5 apps, has 1"] }), plan()] });
     screen.getByText("Needs 5 apps, has 1");
-    const blockedButton = screen.getByTestId("billing-plan-card-solo-cta") as HTMLButtonElement;
-    expect(blockedButton.disabled).toBe(true);
-    expect((screen.getByTestId("billing-plan-card-pro-cta") as HTMLButtonElement).disabled).toBe(
-      false,
-    );
+    expect(ctaButton("billing-plan-card-solo-cta").disabled).toBe(true);
+    expect(ctaButton("billing-plan-card-pro-cta").disabled).toBe(false);
     expect(screen.getAllByText("Needs 5 apps, has 1")).toHaveLength(1);
   });
 });
 
 describe("BillingPlansPanel — over limit", () => {
   test("shows the over-limit banner with the reasons of the current tier", () => {
-    queryState = {
-      data: result({
-        currentTier: {
-          tier: "free",
-          labelKey: "plan.free.label",
-          benefits: [],
-          overLimitReasons: ["You use 5 apps, this plan allows 1."],
-        },
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({
+      currentTier: {
+        tier: "free",
+        labelKey: "plan.free.label",
+        benefits: [],
+        overLimitReasons: ["You use 5 apps, this plan allows 1."],
+      },
+    });
     const banner = screen.getByTestId("billing-plans-panel-over-limit");
     expect(banner.textContent).toContain("billing-foundation.plans.overLimit");
     expect(banner.textContent).toContain("You use 5 apps, this plan allows 1.");
   });
 
   test("shows no banner without a reason", () => {
-    queryState = { data: result(), loading: false, error: null };
-    renderPanel();
+    show();
     expect(screen.queryByTestId("billing-plans-panel-over-limit")).toBeNull();
   });
 });
@@ -273,13 +283,8 @@ describe("BillingPlansPanel — contact card", () => {
     href: "mailto:sales@example.com",
   };
 
-  function showResult(overrides: Partial<BillingPlansResult>): void {
-    queryState = { data: result(overrides), loading: false, error: null };
-    renderPanel();
-  }
-
   test("renders as the last card without a price row, with benefits and a link", () => {
-    showResult({ contact });
+    show({ contact });
     const grid = screen.getByTestId("billing-plans-grid");
     expect(grid.lastElementChild).toBe(screen.getByTestId("billing-plan-card-contact"));
     expect(screen.queryByTestId("billing-plan-card-contact-price-unavailable")).toBeNull();
@@ -291,36 +296,31 @@ describe("BillingPlansPanel — contact card", () => {
   });
 
   test("an https link opens in a new tab with noopener", () => {
-    showResult({ contact: { ...contact, href: "https://example.com/contact" } });
+    show({ contact: { ...contact, href: "https://example.com/contact" } });
     const link = screen.getByTestId("billing-plan-card-contact-cta");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
-  test("stays visible when the caller cannot purchase", () => {
-    showResult({ contact, canPurchase: false });
+  test.each<[string, Partial<BillingPlansResult>]>([
+    ["the caller cannot purchase", { canPurchase: false }],
+    ["billing is disabled", { enabled: false }],
+  ])("stays visible when %s", (_name, overrides) => {
+    show({ contact, ...overrides });
     screen.getByTestId("billing-plan-card-contact");
   });
 
-  test("stays visible when billing is disabled", () => {
-    showResult({ contact, enabled: false });
-    screen.getByTestId("billing-plan-card-contact");
-  });
-
-  test("renders no card without contact", () => {
-    showResult({});
-    expect(screen.queryByTestId("billing-plan-card-contact")).toBeNull();
-  });
-
-  test("renders no card for an unsafe href", () => {
-    showResult({ contact: { ...contact, href: "javascript:alert(1)" } });
+  test.each<[string, Partial<BillingPlansResult>]>([
+    ["without contact", {}],
+    ["for an unsafe href", { contact: { ...contact, href: "javascript:alert(1)" } }],
+  ])("renders no card %s", (_name, overrides) => {
+    show(overrides);
     expect(screen.queryByTestId("billing-plan-card-contact")).toBeNull();
   });
 });
 
 describe("BillingPlansPanel", () => {
   test("shows a loading banner while the catalog query is in flight", () => {
-    queryState = { data: null, loading: true, error: null };
     renderPanel();
     screen.getByTestId("billing-plans-panel-loading");
   });
@@ -329,12 +329,7 @@ describe("BillingPlansPanel", () => {
     queryState = {
       data: null,
       loading: false,
-      error: {
-        code: "internal",
-        httpStatus: 500,
-        i18nKey: "billing-foundation.errors.unexpected",
-        message: "boom",
-      } as DispatcherError,
+      error: dispatcherError("internal", 500, "billing-foundation.errors.unexpected"),
     };
     renderPanel();
     screen.getByTestId("billing-plans-panel-error");
@@ -342,128 +337,76 @@ describe("BillingPlansPanel", () => {
   });
 
   test("renders one PlanCard per catalog plan with its price and benefits", () => {
-    queryState = { data: result(), loading: false, error: null };
-    renderPanel();
+    show();
     screen.getByTestId("billing-plan-card-pro");
     screen.getByText("$9.99");
   });
 
-  test("billing disabled renders the billingDisabled banner and only the current-tier card", () => {
-    queryState = {
-      data: result({
-        enabled: false,
-        plans: [plan({ action: BillingPlanActions.unavailable, price: null })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+  test("billing disabled renders the banner and only the current-tier card", () => {
+    show({
+      enabled: false,
+      plans: [plan({ action: BillingPlanActions.unavailable, price: null })],
+    });
     screen.getByTestId("billing-plans-panel-disabled");
     screen.getByTestId("billing-plan-card-current");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  test("billing disabled and current tier still in the catalog shows the plan card with no price row instead of price-unavailable", () => {
-    queryState = {
-      data: result({
-        enabled: false,
-        plans: [plan({ isCurrent: true, action: BillingPlanActions.current, price: null })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+  test("billing disabled, current tier in the catalog: its card has no price row", () => {
+    show({ enabled: false, plans: [{ ...currentPlan(), price: null }] });
     screen.getByTestId("billing-plans-panel-disabled");
     screen.getByTestId("billing-plan-card-pro");
     expect(screen.queryByTestId("billing-plan-card-current")).toBeNull();
     expect(screen.queryByText("Price not available")).toBeNull();
   });
 
-  test("current tier outside the catalog gets a synthetic current-tier card alongside every purchasable plan", () => {
-    queryState = {
-      data: result({
-        currentTier: { tier: "free", labelKey: "plan.free.label", benefits: [] },
-        plans: [plan({ tier: "pro", isCurrent: false, action: BillingPlanActions.checkout })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+  test("current tier outside the catalog gets a synthetic card beside every plan", () => {
+    show({
+      currentTier: { tier: "free", labelKey: "plan.free.label", benefits: [] },
+      plans: [plan({ tier: "pro", isCurrent: false, action: BillingPlanActions.checkout })],
+    });
     screen.getByTestId("billing-plan-card-current");
     screen.getByTestId("billing-plan-card-pro");
   });
 
   test("canPurchase=false renders the purchaseNotAllowed banner and no cta at all", () => {
-    queryState = {
-      data: result({
-        canPurchase: false,
-        plans: [plan({ action: BillingPlanActions.unavailable })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({ canPurchase: false, plans: [plan({ action: BillingPlanActions.unavailable })] });
     screen.getByTestId("billing-plans-panel-readonly");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
   test("current plan with no active subscription renders no action button", () => {
-    queryState = {
-      data: result({ plans: [plan({ isCurrent: true, action: BillingPlanActions.current })] }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({ plans: [currentPlan()] });
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  test("current plan with an active switchable subscription renders a manage-subscription button", async () => {
-    queryState = {
-      data: result({
-        subscription: subscription(),
-        plans: [plan({ isCurrent: true, action: BillingPlanActions.current })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+  test("current plan with a switchable subscription renders a manage button", async () => {
+    show({ subscription: subscription(), plans: [currentPlan()] });
     fireEvent.click(screen.getByRole("button"));
-    await waitFor(() => {
-      expect(window.location.assign).toHaveBeenCalledWith(
-        "https://billing-portal.example.com/session",
-      );
-    });
+    await expectRedirect("https://billing-portal.example.com/session");
     expect(portalMutate).toHaveBeenCalledWith({});
   });
 
-  test("checkout action dispatches start-plan-checkout with the tier and redirects to the returned url", async () => {
-    queryState = { data: result(), loading: false, error: null };
-    renderPanel();
+  test("checkout action dispatches start-plan-checkout with the tier and redirects", async () => {
+    show();
     fireEvent.click(screen.getByRole("button"));
-    await waitFor(() => {
-      expect(window.location.assign).toHaveBeenCalledWith("https://checkout.example.com/session");
-    });
+    await expectRedirect("https://checkout.example.com/session");
     expect(checkoutMutate).toHaveBeenCalledWith({ tier: "pro" });
   });
 
   test("switch action dispatches switch-plan instead of start-plan-checkout", async () => {
-    queryState = {
-      data: result({
-        subscription: subscription({ tier: "basic" }),
-        plans: [plan({ action: BillingPlanActions.switch })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+    show({
+      subscription: subscription({ tier: "basic" }),
+      plans: [plan({ action: BillingPlanActions.switch })],
+    });
+    clickProCta();
     await waitFor(() => {
       expect(switchMutate).toHaveBeenCalledWith({ tier: "pro" });
     });
     expect(checkoutMutate).not.toHaveBeenCalled();
   });
 
-  test("clicking a checkout CTA disables it and every other CTA until the mutation settles", async () => {
+  test("clicking a checkout CTA disables every CTA until the mutation settles", async () => {
     let resolveCheckout: (value: WriteResult<{ readonly url: string }>) => void = () => {};
     checkoutMutate.mockImplementation(
       () =>
@@ -471,14 +414,9 @@ describe("BillingPlansPanel", () => {
           resolveCheckout = resolve;
         }),
     );
-    queryState = {
-      data: result({
-        plans: [plan({ tier: "pro" }), plan({ tier: "business", labelKey: "plan.business.label" })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({
+      plans: [plan({ tier: "pro" }), plan({ tier: "business", labelKey: "plan.business.label" })],
+    });
     const buttons = screen.getAllByRole("button") as HTMLButtonElement[];
     const [firstButton] = buttons;
     if (!firstButton) throw new Error("expected at least one plan cta button");
@@ -487,30 +425,15 @@ describe("BillingPlansPanel", () => {
       expect(buttons.every((button) => button.disabled)).toBe(true);
     });
     resolveCheckout(checkoutResult);
-    await waitFor(() => {
-      expect(window.location.assign).toHaveBeenCalledWith("https://checkout.example.com/session");
-    });
+    await expectRedirect("https://checkout.example.com/session");
   });
 
-  test("a failed manage-subscription call re-enables the button instead of leaving it stuck disabled", async () => {
+  test("a failed manage-subscription call re-enables the button", async () => {
     portalResult = {
       isSuccess: false,
-      error: {
-        code: "internal",
-        httpStatus: 500,
-        i18nKey: "billing-foundation.errors.unexpected",
-        message: "boom",
-      },
+      error: dispatcherError("internal", 500, "billing-foundation.errors.unexpected"),
     };
-    queryState = {
-      data: result({
-        subscription: subscription(),
-        plans: [plan({ isCurrent: true, action: BillingPlanActions.current })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({ subscription: subscription(), plans: [currentPlan()] });
     const button = screen.getByRole("button") as HTMLButtonElement;
     fireEvent.click(button);
     await waitFor(() => {
@@ -520,54 +443,31 @@ describe("BillingPlansPanel", () => {
   });
 
   test("paymentPending shows the still-completing hint and no cta button", () => {
-    queryState = {
-      data: result({
-        subscription: subscription({ status: "incomplete" }),
-        plans: [plan({ action: BillingPlanActions.paymentPending })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({
+      subscription: subscription({ status: "incomplete" }),
+      plans: [plan({ action: BillingPlanActions.paymentPending })],
+    });
     screen.getByText("billing-foundation.plans.paymentPending");
     expect(screen.queryByTestId("billing-plan-card-pro-cta")).toBeNull();
   });
 
-  test("a scheduled cancellation shows cancelScheduled and switchRequiresReactivation together", () => {
-    queryState = {
-      data: result({
-        subscription: subscription({ cancelAt: "2024-03-01T00:00:00Z" }),
-        plans: [plan({ isCurrent: true, action: BillingPlanActions.current })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+  test("a scheduled cancellation shows cancelScheduled and switchRequiresReactivation", () => {
+    show({
+      subscription: subscription({ cancelAt: "2024-03-01T00:00:00Z" }),
+      plans: [currentPlan()],
+    });
     const banner = screen.getByTestId("billing-plans-panel-cancel-scheduled");
     expect(banner.textContent).toContain("billing-foundation.plans.cancelScheduled");
     expect(banner.textContent).toContain("billing-foundation.plans.switchRequiresReactivation");
   });
 
   test("past_due status renders the past-due banner", () => {
-    queryState = {
-      data: result({
-        subscription: subscription({ status: "past_due" }),
-        plans: [plan({ isCurrent: true, action: BillingPlanActions.current })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({ subscription: subscription({ status: "past_due" }), plans: [currentPlan()] });
     screen.getByTestId("billing-plans-panel-past-due");
   });
 
   test("price=null renders the price-unavailable fallback and a disabled cta", () => {
-    queryState = {
-      data: result({ plans: [plan({ price: null, action: BillingPlanActions.unavailable })] }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({ plans: [plan({ price: null, action: BillingPlanActions.unavailable })] });
     screen.getByText("Price not available");
     const cta = screen.getByRole("button") as HTMLButtonElement;
     expect(cta.disabled).toBe(true);
@@ -594,13 +494,12 @@ describe("BillingPlansPanel", () => {
     };
 
     function openConsentDialog(): void {
-      queryState = { data: result({ consumerProtection }), loading: false, error: null };
-      renderPanel();
+      show({ consumerProtection });
       fireEvent.click(screen.getByRole("button", { name: "billing-foundation.plans.choose" }));
     }
 
     function orderButton(): HTMLButtonElement {
-      return screen.getByTestId("checkout-consent-order") as HTMLButtonElement;
+      return ctaButton("checkout-consent-order");
     }
 
     function tickBothConsents(): void {
@@ -608,32 +507,17 @@ describe("BillingPlansPanel", () => {
       fireEvent.click(screen.getByLabelText("EN withdrawal loss"));
     }
 
-    test("the checkout CTA opens the consent dialog with summary and links instead of calling the mutation", () => {
+    test("the checkout CTA opens the consent dialog instead of calling the mutation", () => {
       openConsentDialog();
       screen.getByTestId("checkout-consent-dialog");
       expect(checkoutMutate).not.toHaveBeenCalled();
-      expect(screen.getByTestId("checkout-consent-summary").textContent).toContain("$9.99");
-      expect(screen.getByTestId("checkout-consent-summary").textContent).toContain(
+      expect(summaryText("checkout-consent-summary")).toContain("$9.99");
+      expect(summaryText("checkout-consent-summary")).toContain(
         "billing-foundation.consent.cancelAnytime",
       );
-      expect(
-        screen
-          .getByText("billing-foundation.consent.link.terms")
-          .closest("a")
-          ?.getAttribute("href"),
-      ).toBe("/legal/terms");
-      expect(
-        screen
-          .getByText("billing-foundation.consent.link.withdrawal")
-          .closest("a")
-          ?.getAttribute("href"),
-      ).toBe("/legal/withdrawal");
-      expect(
-        screen
-          .getByText("billing-foundation.consent.link.privacy")
-          .closest("a")
-          ?.getAttribute("href"),
-      ).toBe("/privacy");
+      expect(legalHref("terms")).toBe("/legal/terms");
+      expect(legalHref("withdrawal")).toBe("/legal/withdrawal");
+      expect(legalHref("privacy")).toBe("/privacy");
     });
 
     test("the order button stays disabled until both consents are ticked", () => {
@@ -645,13 +529,11 @@ describe("BillingPlansPanel", () => {
       expect(orderButton().disabled).toBe(false);
     });
 
-    test("ordering sends the consent with the server's text version and the resolved locale, then redirects", async () => {
+    test("ordering sends consent with the server's text version and locale, redirects", async () => {
       openConsentDialog();
       tickBothConsents();
       fireEvent.click(orderButton());
-      await waitFor(() => {
-        expect(window.location.assign).toHaveBeenCalledWith("https://checkout.example.com/session");
-      });
+      await expectRedirect("https://checkout.example.com/session");
       expect(checkoutMutate).toHaveBeenCalledWith({
         tier: "pro",
         consent: {
@@ -665,9 +547,7 @@ describe("BillingPlansPanel", () => {
 
     test("a UI locale outside de/en falls back to the english consent texts", async () => {
       uiLocale = "fr-FR";
-      queryState = { data: result({ consumerProtection }), loading: false, error: null };
-      renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "billing-foundation.plans.choose" }));
+      openConsentDialog();
       tickBothConsents();
       fireEvent.click(orderButton());
       await waitFor(() => expect(checkoutMutate).toHaveBeenCalled());
@@ -679,15 +559,8 @@ describe("BillingPlansPanel", () => {
 
     test("a german UI shows the german legal links", () => {
       uiLocale = "de";
-      queryState = { data: result({ consumerProtection }), loading: false, error: null };
-      renderPanel();
-      fireEvent.click(screen.getByRole("button", { name: "billing-foundation.plans.choose" }));
-      expect(
-        screen
-          .getByText("billing-foundation.consent.link.terms")
-          .closest("a")
-          ?.getAttribute("href"),
-      ).toBe("/legal/agb");
+      openConsentDialog();
+      expect(legalHref("terms")).toBe("/legal/agb");
     });
 
     test("the consent dialog title is rendered once", () => {
@@ -696,28 +569,22 @@ describe("BillingPlansPanel", () => {
     });
 
     test("the cancel-contract button is hidden once a cancellation is scheduled", () => {
-      queryState = {
-        data: result({
-          consumerProtection,
-          subscription: subscription({ cancelAt: "2024-03-01T00:00:00Z" }),
-          plans: [plan({ isCurrent: true, action: BillingPlanActions.current })],
-        }),
-        loading: false,
-        error: null,
-      };
-      renderPanel();
+      show({
+        consumerProtection,
+        subscription: subscription({ cancelAt: "2024-03-01T00:00:00Z" }),
+        plans: [currentPlan()],
+      });
       expect(screen.queryByTestId("billing-plans-cancel-contract")).toBeNull();
     });
 
-    test("consent_text_outdated shows the error in the dialog, clears the boxes and refetches the plans", async () => {
+    test("consent_text_outdated shows the error, clears the boxes and refetches", async () => {
       checkoutResult = {
         isSuccess: false,
-        error: {
-          code: "consent_text_outdated",
-          httpStatus: 422,
-          i18nKey: "billing-foundation.errors.consentTextOutdated",
-          message: "outdated",
-        } as DispatcherError,
+        error: dispatcherError(
+          "consent_text_outdated",
+          422,
+          "billing-foundation.errors.consentTextOutdated",
+        ),
       };
       openConsentDialog();
       tickBothConsents();
@@ -732,9 +599,8 @@ describe("BillingPlansPanel", () => {
       expect(window.location.assign).not.toHaveBeenCalled();
     });
 
-    test("without consumerProtection the checkout CTA calls the mutation directly without consent", async () => {
-      queryState = { data: result(), loading: false, error: null };
-      renderPanel();
+    test("without consumerProtection the CTA calls the mutation directly", async () => {
+      show();
       fireEvent.click(screen.getByRole("button"));
       await waitFor(() => expect(checkoutMutate).toHaveBeenCalledWith({ tier: "pro" }));
       expect(screen.queryByTestId("checkout-consent-dialog")).toBeNull();
@@ -742,16 +608,7 @@ describe("BillingPlansPanel", () => {
     });
 
     function openCancelDialog(): void {
-      queryState = {
-        data: result({
-          consumerProtection,
-          subscription: subscription(),
-          plans: [plan({ isCurrent: true, action: BillingPlanActions.current })],
-        }),
-        loading: false,
-        error: null,
-      };
-      renderPanel();
+      show({ consumerProtection, subscription: subscription(), plans: [currentPlan()] });
       fireEvent.click(screen.getByTestId("billing-plans-cancel-contract"));
     }
 
@@ -762,7 +619,7 @@ describe("BillingPlansPanel", () => {
 
     test("an extraordinary termination cannot continue without a reason", () => {
       openCancelDialog();
-      const continueButton = screen.getByTestId("cancel-contract-continue") as HTMLButtonElement;
+      const continueButton = ctaButton("cancel-contract-continue");
       fireEvent.click(
         screen.getByRole("button", { name: "billing-foundation.cancel.kind.extraordinary" }),
       );
@@ -774,7 +631,7 @@ describe("BillingPlansPanel", () => {
       expect(terminateMutate).not.toHaveBeenCalled();
     });
 
-    test("a termination is sent after confirmation and shows receipt and effective date", async () => {
+    test("a confirmed termination shows receipt and effective date", async () => {
       openCancelDialog();
       fireEvent.click(screen.getByTestId("cancel-contract-continue"));
       expect(terminateMutate).not.toHaveBeenCalled();
@@ -784,7 +641,7 @@ describe("BillingPlansPanel", () => {
         declarationType: "termination",
         terminationKind: "ordinary",
       });
-      const receiptText = screen.getByTestId("cancel-contract-receipt").textContent ?? "";
+      const receiptText = summaryText("cancel-contract-receipt");
       expect(receiptText).toContain("Jan 15, 2024");
       expect(receiptText).toContain("Feb 1, 2024");
       expect(receiptText).toContain("billing-foundation.cancel.emailConfirmation");
@@ -794,18 +651,12 @@ describe("BillingPlansPanel", () => {
 });
 
 describe("BillingPlansPanel — providers", () => {
-  const stripePlans = [
-    plan({
-      tier: "pro",
-      price: { unitAmount: 999, currency: "eur", interval: "month", intervalCount: 1 },
-    }),
-  ];
-  const paddlePlans = [
-    plan({
-      tier: "pro",
-      price: { unitAmount: 1990, currency: "eur", interval: "month", intervalCount: 1 },
-    }),
-  ];
+  function proAt(unitAmount: number): BillingPlanView[] {
+    const price = { unitAmount, currency: "eur", interval: "month", intervalCount: 1 } as const;
+    return [plan({ tier: "pro", price })];
+  }
+  const stripePlans = proAt(999);
+  const paddlePlans = proAt(1990);
   const stripeProvider: BillingProviderView = {
     name: "stripe",
     displayName: "Stripe",
@@ -819,13 +670,12 @@ describe("BillingPlansPanel — providers", () => {
   };
   const twoProviders = [stripeProvider, paddleProvider];
 
+  function showProviders(): void {
+    show({ plans: stripePlans, providers: twoProviders });
+  }
+
   test("cards show the cheapest price with a prefix when the providers disagree", () => {
-    queryState = {
-      data: result({ plans: stripePlans, providers: twoProviders }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    showProviders();
     const card = screen.getByTestId("billing-plan-card-pro").textContent ?? "";
     expect(card).toContain("billing-foundation.plans.priceFrom");
     expect(card).toContain("€9.99");
@@ -833,45 +683,30 @@ describe("BillingPlansPanel — providers", () => {
 
   test("cards show the plain price when the providers agree", () => {
     const sameAsStripe: BillingProviderView = { ...paddleProvider, plans: stripePlans };
-    queryState = {
-      data: result({ plans: stripePlans, providers: [stripeProvider, sameAsStripe] }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
+    show({ plans: stripePlans, providers: [stripeProvider, sameAsStripe] });
     expect(screen.getByTestId("billing-plan-card-pro").textContent).not.toContain(
       "billing-foundation.plans.priceFrom",
     );
   });
 
-  test("with several providers the choose button opens the dialog, the first provider is preselected", () => {
-    queryState = {
-      data: result({ plans: stripePlans, providers: twoProviders }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+  test("with several providers choose opens the dialog, the first is preselected", () => {
+    showProviders();
+    clickProCta();
     expect(checkoutMutate).not.toHaveBeenCalled();
     screen.getByTestId("checkout-consent-dialog");
     expect((screen.getByRole("radio", { name: /Stripe/ }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByTestId("checkout-consent-summary").textContent).toContain("€9.99");
+    expect(summaryText("checkout-consent-summary")).toContain("€9.99");
     expect(screen.getByRole("radio", { name: /Paddle/ }).closest("label")?.textContent).toContain(
       "EN Paddle note",
     );
   });
 
-  test("choosing the other provider follows price and order, without a consent when there is no consumerProtection", async () => {
-    queryState = {
-      data: result({ plans: stripePlans, providers: twoProviders }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+  test("the other provider sets price and order, no consent without consumerProtection", async () => {
+    showProviders();
+    clickProCta();
     fireEvent.click(screen.getByRole("radio", { name: /Paddle/ }));
-    expect(screen.getByTestId("checkout-consent-summary").textContent).toContain("€19.90");
-    const order = screen.getByTestId("checkout-consent-order") as HTMLButtonElement;
+    expect(summaryText("checkout-consent-summary")).toContain("€19.90");
+    const order = ctaButton("checkout-consent-order");
     expect(order.disabled).toBe(false);
     fireEvent.click(order);
     await waitFor(() => expect(checkoutMutate).toHaveBeenCalled());
@@ -879,46 +714,31 @@ describe("BillingPlansPanel — providers", () => {
   });
 
   test("a single provider with a note and no consumerProtection checks out directly", async () => {
-    queryState = {
-      data: result({ plans: paddlePlans, providers: [paddleProvider] }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+    show({ plans: paddlePlans, providers: [paddleProvider] });
+    clickProCta();
     await waitFor(() => expect(checkoutMutate).toHaveBeenCalled());
     expect(checkoutMutate).toHaveBeenCalledWith({ tier: "pro", providerName: "paddle" });
   });
 
-  test("a single provider with a note shows it under the price line in the consent dialog", () => {
-    queryState = {
-      data: result({
-        plans: paddlePlans,
-        providers: [paddleProvider],
-        consumerProtection: {
-          consentTexts: {
-            de: { earlyPerformance: "a", withdrawalLoss: "b", consentTextVersion: "v" },
-            en: { earlyPerformance: "a", withdrawalLoss: "b", consentTextVersion: "v" },
-          },
-          legalLinks: {
-            de: { terms: "/t", withdrawal: "/w", privacy: "/p" },
-            en: { terms: "/t", withdrawal: "/w", privacy: "/p" },
-          },
-        },
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+  test("a single provider's note shows under the price line in the consent dialog", () => {
+    const texts = { earlyPerformance: "a", withdrawalLoss: "b", consentTextVersion: "v" };
+    const links = { terms: "/t", withdrawal: "/w", privacy: "/p" };
+    show({
+      plans: paddlePlans,
+      providers: [paddleProvider],
+      consumerProtection: {
+        consentTexts: { de: texts, en: texts },
+        legalLinks: { de: links, en: links },
+      },
+    });
+    clickProCta();
     expect(screen.getByTestId("checkout-consent-note").textContent).toBe("EN Paddle note");
     expect(screen.queryByTestId("checkout-provider-choice")).toBeNull();
   });
 
   test("without providers no providerName is sent", async () => {
-    queryState = { data: result(), loading: false, error: null };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+    show();
+    clickProCta();
     await waitFor(() => expect(checkoutMutate).toHaveBeenCalled());
     expect(checkoutMutate).toHaveBeenCalledWith({ tier: "pro" });
   });
@@ -936,17 +756,12 @@ describe("BillingPlansPanel — in-app plan switch", () => {
     },
   };
 
+  const switchOverrides: Partial<BillingPlansResult> = {
+    subscription: subscription({ tier: "basic" }),
+    plans: [plan({ action: BillingPlanActions.switch })],
+  };
+
   function openSwitchDialog(previewExtras: Partial<PlanSwitchPreview> = {}): void {
-    queryState = {
-      data: result({
-        subscription: subscription({ tier: "basic" }),
-        plans: [plan({ action: BillingPlanActions.switch })],
-        inAppPlanSwitch: true,
-        consumerProtection,
-      }),
-      loading: false,
-      error: null,
-    };
     previewState = {
       data: {
         preview: {
@@ -968,23 +783,23 @@ describe("BillingPlansPanel — in-app plan switch", () => {
       loading: false,
       error: null,
     };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+    show({ ...switchOverrides, inAppPlanSwitch: true, consumerProtection });
+    clickProCta();
   }
 
-  test("the switch CTA opens the confirm dialog with the preview instead of calling switch-plan", () => {
+  test("the switch CTA opens the confirm dialog with the preview, no switch-plan yet", () => {
     openSwitchDialog();
     expect(switchMutate).not.toHaveBeenCalled();
-    const summary = screen.getByTestId("plan-switch-summary").textContent ?? "";
+    const summary = summaryText("plan-switch-summary");
     expect(summary).toContain("€6.67");
     expect(summary).toContain("€1.06");
     expect(summary).toContain("€3.33");
     expect(summary).toContain("€19.90");
   });
 
-  test("the recurring line shows the provider's gross amount with its tax when the preview has one", () => {
+  test("the recurring line shows the provider's gross amount with tax from the preview", () => {
     openSwitchDialog({ recurringAmount: 2368, recurringTax: 378 });
-    const summary = screen.getByTestId("plan-switch-summary").textContent ?? "";
+    const summary = summaryText("plan-switch-summary");
     expect(summary).toContain("€23.68");
     expect(summary).toContain("€3.78");
     expect(summary).not.toContain("€19.90");
@@ -992,14 +807,13 @@ describe("BillingPlansPanel — in-app plan switch", () => {
 
   test("the recurring line falls back to the catalog price without a provider amount", () => {
     openSwitchDialog();
-    const summary = screen.getByTestId("plan-switch-summary").textContent ?? "";
-    expect(summary).toContain("€19.90");
+    expect(summaryText("plan-switch-summary")).toContain("€19.90");
   });
 
-  test("confirm stays disabled until both consents are ticked, then applies with the consent and shows the banner", async () => {
+  test("confirm needs both consents, then applies with the consent and shows the banner", async () => {
     switchResult = { isSuccess: true, data: { applied: true } };
     openSwitchDialog();
-    const confirm = screen.getByTestId("plan-switch-confirm-order") as HTMLButtonElement;
+    const confirm = ctaButton("plan-switch-confirm-order");
     expect(confirm.disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("EN early"));
     expect(confirm.disabled).toBe(true);
@@ -1021,16 +835,8 @@ describe("BillingPlansPanel — in-app plan switch", () => {
   });
 
   test("a hosted-switch provider still calls switch-plan right away", async () => {
-    queryState = {
-      data: result({
-        subscription: subscription({ tier: "basic" }),
-        plans: [plan({ action: BillingPlanActions.switch })],
-      }),
-      loading: false,
-      error: null,
-    };
-    renderPanel();
-    fireEvent.click(screen.getByTestId("billing-plan-card-pro-cta"));
+    show(switchOverrides);
+    clickProCta();
     await waitFor(() => expect(switchMutate).toHaveBeenCalledWith({ tier: "pro" }));
     expect(screen.queryByTestId("plan-switch-confirm-dialog")).toBeNull();
   });

@@ -141,181 +141,101 @@ beforeEach(async () => {
 
 // --- Tests ---
 
+const rawEvent = (overrides: Partial<StoredEvent>): StoredEvent => ({
+  id: "1",
+  aggregateId: "00000000-0000-4000-8000-000000000001",
+  aggregateType: "upcast-order",
+  tenantId: admin.tenantId,
+  version: 1,
+  type: "upcastshop:event:priced",
+  eventVersion: 1,
+  payload: {},
+  metadata: { userId: admin.id },
+  createdAt: Temporal.Now.instant(),
+  createdBy: admin.id,
+  ...overrides,
+});
+
+const upcastRaw = (raw: StoredEvent, upcasters: EventUpcasters = registry.getEventUpcasters()) =>
+  upcastStoredEvent(raw, upcasters, { db: testDb.db, tenantId: admin.tenantId });
+
+const appendEvent = (
+  aggregateId: string,
+  eventVersion: number,
+  payload: Record<string, unknown>,
+  { aggregateType = "upcast-order", type = "upcastshop:event:priced" } = {},
+) =>
+  append(testDb.db, {
+    aggregateId,
+    aggregateType,
+    tenantId: admin.tenantId,
+    expectedVersion: 0,
+    type,
+    eventVersion,
+    payload,
+    metadata: { userId: admin.id },
+  });
+
 describe("upcaster: in-memory transform chain", () => {
-  test("v1 payload walks v1→v2→v3 before reaching a consumer", async () => {
-    const upcasters = registry.getEventUpcasters();
-    const raw: StoredEvent = {
-      id: "1",
-      aggregateId: "00000000-0000-4000-8000-000000000001",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      version: 1,
-      type: "upcastshop:event:priced",
+  test.each([
+    {
+      name: "v1 payload walks v1→v2→v3 before reaching a consumer",
       eventVersion: 1,
       payload: { totalEuros: "19.99" },
-      metadata: { userId: admin.id },
-      createdAt: Temporal.Now.instant(),
-      createdBy: admin.id,
-    };
-
-    const upcast = await upcastStoredEvent(raw, upcasters, {
-      db: testDb.db,
-      tenantId: admin.tenantId,
-    });
-
-    expect(upcast.eventVersion).toBe(3);
-    expect(upcast.payload).toEqual({ totalCents: 1999, currency: "EUR" });
-  });
-
-  test("v2 payload only needs v2→v3 step — chain short-circuits per stored version", async () => {
-    const upcasters = registry.getEventUpcasters();
-    const raw: StoredEvent = {
-      id: "2",
-      aggregateId: "00000000-0000-4000-8000-000000000002",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      version: 1,
-      type: "upcastshop:event:priced",
+      expected: { totalCents: 1999, currency: "EUR" },
+    },
+    {
+      name: "v2 payload only needs v2→v3 step — chain short-circuits per stored version",
       eventVersion: 2,
       payload: { total: "5.00", currency: "USD" },
-      metadata: { userId: admin.id },
-      createdAt: Temporal.Now.instant(),
-      createdBy: admin.id,
-    };
-
-    const upcast = await upcastStoredEvent(raw, upcasters, {
-      db: testDb.db,
-      tenantId: admin.tenantId,
-    });
+      expected: { totalCents: 500, currency: "USD" },
+    },
+  ])("$name", async ({ eventVersion, payload, expected }) => {
+    const upcast = await upcastRaw(rawEvent({ eventVersion, payload }));
 
     expect(upcast.eventVersion).toBe(3);
-    expect(upcast.payload).toEqual({ totalCents: 500, currency: "USD" });
+    expect(upcast.payload).toEqual(expected);
   });
 
-  test("already-current events pass through unchanged — fast path", async () => {
-    const upcasters = registry.getEventUpcasters();
-    const raw: StoredEvent = {
-      id: "3",
-      aggregateId: "00000000-0000-4000-8000-000000000003",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      version: 1,
-      type: "upcastshop:event:priced",
-      eventVersion: 3,
-      payload: { totalCents: 7777, currency: "CHF" },
-      metadata: { userId: admin.id },
-      createdAt: Temporal.Now.instant(),
-      createdBy: admin.id,
-    };
+  test.each([
+    {
+      name: "already-current events pass through unchanged — fast path",
+      overrides: { eventVersion: 3, payload: { totalCents: 7777, currency: "CHF" } },
+    },
+    {
+      name: "unknown event types pass through unchanged",
+      overrides: { type: "some:event:never-declared", payload: { whatever: true } },
+    },
+  ])("$name", async ({ overrides }) => {
+    const raw = rawEvent(overrides);
 
-    const upcast = await upcastStoredEvent(raw, upcasters, {
-      db: testDb.db,
-      tenantId: admin.tenantId,
-    });
-
-    expect(upcast).toBe(raw); // identity — no rebuild allocated
+    expect(await upcastRaw(raw)).toBe(raw); // identity — no rebuild allocated
   });
 
-  test("unknown event types pass through unchanged", async () => {
-    const upcasters = registry.getEventUpcasters();
-    const raw: StoredEvent = {
-      id: "4",
-      aggregateId: "00000000-0000-4000-8000-000000000004",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      version: 1,
-      type: "some:event:never-declared",
-      eventVersion: 1,
-      payload: { whatever: true },
-      metadata: { userId: admin.id },
-      createdAt: Temporal.Now.instant(),
-      createdBy: admin.id,
-    };
-
-    const upcast = await upcastStoredEvent(raw, upcasters, {
-      db: testDb.db,
-      tenantId: admin.tenantId,
-    });
-
-    expect(upcast).toBe(raw);
-  });
-
-  test("an event stored above the registered version is rejected", async () => {
-    const upcasters = registry.getEventUpcasters();
-    const raw: StoredEvent = {
-      id: "5",
-      aggregateId: "00000000-0000-4000-8000-000000000005",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      version: 1,
-      type: "upcastshop:event:priced",
-      eventVersion: 4,
-      payload: {},
-      metadata: { userId: admin.id },
-      createdAt: Temporal.Now.instant(),
-      createdBy: admin.id,
-    };
-
-    await expect(
-      upcastStoredEvent(raw, upcasters, { db: testDb.db, tenantId: admin.tenantId }),
-    ).rejects.toThrow(EventVersionAheadError);
-  });
-
-  test("an unregistered event type above version 1 is rejected", async () => {
-    const upcasters = registry.getEventUpcasters();
-    const raw: StoredEvent = {
-      id: "6",
-      aggregateId: "00000000-0000-4000-8000-000000000006",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      version: 1,
-      type: "some:event:never-declared",
-      eventVersion: 2,
-      payload: {},
-      metadata: { userId: admin.id },
-      createdAt: Temporal.Now.instant(),
-      createdBy: admin.id,
-    };
-
-    await expect(
-      upcastStoredEvent(raw, upcasters, { db: testDb.db, tenantId: admin.tenantId }),
-    ).rejects.toThrow(EventVersionAheadError);
+  test.each([
+    {
+      name: "an event stored above the registered version is rejected",
+      overrides: { eventVersion: 4 },
+    },
+    {
+      name: "an unregistered event type above version 1 is rejected",
+      overrides: { type: "some:event:never-declared", eventVersion: 2 },
+    },
+  ])("$name", async ({ overrides }) => {
+    await expect(upcastRaw(rawEvent(overrides))).rejects.toThrow(EventVersionAheadError);
   });
 
   test("a failing transform propagates its error", async () => {
-    const failing: EventUpcasters = new Map([
-      [
-        "probe.broken",
-        {
-          currentVersion: 2,
-          chain: new Map([
-            [
-              1,
-              async () => {
-                throw new Error("payload malformed: missing required field");
-              },
-            ],
-          ]),
-        },
-      ],
-    ]);
-    const raw: StoredEvent = {
-      id: "7",
-      aggregateId: "00000000-0000-4000-8000-000000000007",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      version: 1,
-      type: "probe.broken",
-      eventVersion: 1,
-      payload: {},
-      metadata: { userId: admin.id },
-      createdAt: Temporal.Now.instant(),
-      createdBy: admin.id,
+    const transform = async () => {
+      throw new Error("payload malformed: missing required field");
     };
+    const failing: EventUpcasters = new Map([
+      ["probe.broken", { currentVersion: 2, chain: new Map([[1, transform]]) }],
+    ]);
 
-    await expect(
-      upcastStoredEvent(raw, failing, { db: testDb.db, tenantId: admin.tenantId }),
-    ).rejects.toThrow(/payload malformed/);
+    await expect(upcastRaw(rawEvent({ type: "probe.broken" }), failing)).rejects.toThrow(
+      /payload malformed/,
+    );
   });
 });
 
@@ -326,54 +246,21 @@ describe("upcaster: projection rebuild walks the chain on replay", () => {
     const ord3 = "00000000-0000-4000-8000-00000000cccc";
 
     // Seed the entity rows so the FK-less projection stays readable even if
-    // future tests add FKs; insert directly, the executor is overkill here.
-    await orderExecutor.create({ customer: "c1" }, admin, tdb);
-    await orderExecutor.create({ customer: "c2" }, admin, tdb);
-    await orderExecutor.create({ customer: "c3" }, admin, tdb);
+    // future tests add FKs.
+    for (const customer of ["c1", "c2", "c3"]) {
+      await orderExecutor.create({ customer }, admin, tdb);
+    }
 
-    // Append three "priced" events at three different schema versions. The
-    // projection apply is only written against v3 — without upcasting, the
-    // v1 + v2 events would crash or produce garbage.
-    await append(testDb.db, {
-      aggregateId: ord1,
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      expectedVersion: 0,
-      type: "upcastshop:event:priced",
-      eventVersion: 1,
-      payload: { totalEuros: "10.00" },
-      metadata: { userId: admin.id },
-    });
-    await append(testDb.db, {
-      aggregateId: ord2,
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      expectedVersion: 0,
-      type: "upcastshop:event:priced",
-      eventVersion: 2,
-      payload: { total: "25.50", currency: "USD" },
-      metadata: { userId: admin.id },
-    });
-    await append(testDb.db, {
-      aggregateId: ord3,
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      expectedVersion: 0,
-      type: "upcastshop:event:priced",
-      eventVersion: 3,
-      payload: { totalCents: 9900, currency: "CHF" },
-      metadata: { userId: admin.id },
-    });
+    // The projection apply is only written against v3 — without upcasting, the v1 + v2 events
+    // would crash or produce garbage.
+    await appendEvent(ord1, 1, { totalEuros: "10.00" });
+    await appendEvent(ord2, 2, { total: "25.50", currency: "USD" });
+    await appendEvent(ord3, 3, { totalCents: 9900, currency: "CHF" });
 
-    const result = await rebuildProjection(qualifiedProjectionName, {
-      db: testDb.db,
-      registry,
-    });
+    const result = await rebuildProjection(qualifiedProjectionName, { db: testDb.db, registry });
     expect(result.eventsProcessed).toBe(3);
 
     const rows = await selectMany<{ orderId: string }>(testDb.db, orderSummaryTable);
-
-    // Ordered by orderId → ord1 (10€ = 1000¢), ord2 ($25.50 = 2550¢), ord3 (9900¢)
     expect(rows).toHaveLength(3);
     const byId = new Map(rows.map((r) => [r.orderId, r]));
     expect(byId.get(ord1)).toMatchObject({ totalCents: 1000, currency: "EUR" });
@@ -383,15 +270,9 @@ describe("upcaster: projection rebuild walks the chain on replay", () => {
 
   test("rebuild stops on an event stored above the registered version", async () => {
     await orderExecutor.create({ customer: "c-ahead" }, admin, tdb);
-    await append(testDb.db, {
-      aggregateId: "00000000-0000-4000-8000-00000000dddd",
-      aggregateType: "upcast-order",
-      tenantId: admin.tenantId,
-      expectedVersion: 0,
-      type: "upcastshop:event:priced",
-      eventVersion: 4,
-      payload: { totalCents: 1, currency: "EUR" },
-      metadata: { userId: admin.id },
+    await appendEvent("00000000-0000-4000-8000-00000000dddd", 4, {
+      totalCents: 1,
+      currency: "EUR",
     });
 
     await expect(
@@ -471,26 +352,12 @@ describe("upcaster: async (Marten AsyncOnlyEventUpcaster — DB-Lookups)", () =>
     // The upcaster must lift v1 to v2 via DB lookup on customer_segments.
     const orderId1 = "00000000-0000-4000-8000-00000000ddd1";
     const orderId2 = "00000000-0000-4000-8000-00000000ddd2";
-    await append(testDb.db, {
-      aggregateId: orderId1,
+    const placedEvent = {
       aggregateType: "upcast-async-order",
-      tenantId: admin.tenantId,
-      expectedVersion: 0,
       type: "upcastasync:event:placed",
-      eventVersion: 1,
-      payload: { customerId: "c-async-1" },
-      metadata: { userId: admin.id },
-    });
-    await append(testDb.db, {
-      aggregateId: orderId2,
-      aggregateType: "upcast-async-order",
-      tenantId: admin.tenantId,
-      expectedVersion: 0,
-      type: "upcastasync:event:placed",
-      eventVersion: 2,
-      payload: { customerId: "c-async-2", segment: "STANDARD" },
-      metadata: { userId: admin.id },
-    });
+    };
+    await appendEvent(orderId1, 1, { customerId: "c-async-1" }, placedEvent);
+    await appendEvent(orderId2, 2, { customerId: "c-async-2", segment: "STANDARD" }, placedEvent);
 
     const result = await rebuildProjection("upcastasync:projection:async-summary", {
       db: testDb.db,
@@ -508,90 +375,71 @@ describe("upcaster: async (Marten AsyncOnlyEventUpcaster — DB-Lookups)", () =>
   });
 });
 
+// "Migration declared but no defineEvent" is structurally impossible: migrations live in
+// defineEvent's `migrations` option, so no registrar shape can express a dangling one.
+const step = (fromVersion: number, toVersion: number) => ({
+  fromVersion,
+  toVersion,
+  transform: (p: unknown) => p,
+});
+
+const shopWithEvent = (version: number, migrations: readonly ReturnType<typeof step>[]) =>
+  defineFeature("versions", (r) => {
+    r.entity({ ...orderEntity, name: "versioned-order" });
+    r.defineEvent("changed", z.object({ x: z.number() }), {
+      piiFields: "none",
+      version,
+      migrations: [...migrations],
+    });
+  });
+
 describe("upcaster: boot-time validation", () => {
-  test("defineEvent with version=N and only partial migrations fails at registry build", () => {
-    const incomplete = defineFeature("holes", (r) => {
-      r.entity({ ...orderEntity, name: "hole-order" });
-      // Only 1→2 registered — the 2→3 gap must be rejected.
-      r.defineEvent("bad", z.object({ v3: z.string() }), {
-        piiFields: "none",
-        version: 3,
-        migrations: [{ fromVersion: 1, toVersion: 2, transform: (p) => p }],
-      });
-    });
-    expect(() => createRegistry([incomplete])).toThrow(/v2.*v3|covers the step v2/);
-  });
-
-  // "migration declared but no defineEvent" is now structurally impossible:
-  // migrations live in defineEvent's `migrations` option, always scoped to
-  // the event being defined in that same call — there is no longer a
-  // registrar shape that can express a dangling migration for an
-  // undefined event (formerly the "ghost" registry-validate error path).
-
-  test("migration toVersion > defineEvent version → rejected", () => {
-    const future = defineFeature("future", (r) => {
-      r.entity({ ...orderEntity, name: "future-order" });
-      r.defineEvent("early", z.object({ x: z.number() }), {
-        piiFields: "none",
-        version: 1,
-        migrations: [{ fromVersion: 1, toVersion: 2, transform: (p) => p }],
-      });
-    });
-    expect(() => createRegistry([future])).toThrow(/declares only version 1/);
-  });
-
-  test("non-contiguous (1→2 and 3→4 without 2→3) → rejected", () => {
-    const gaps = defineFeature("gaps", (r) => {
-      r.entity({ ...orderEntity, name: "gap-order" });
-      r.defineEvent("jumpy", z.object({ v: z.number() }), {
-        piiFields: "none",
-        version: 4,
-        migrations: [
-          { fromVersion: 1, toVersion: 2, transform: (p) => p },
-          { fromVersion: 3, toVersion: 4, transform: (p) => p },
-        ],
-      });
-    });
-    expect(() => createRegistry([gaps])).toThrow(/v2.*v3|covers the step v2/);
+  test.each([
+    {
+      name: "defineEvent with version=N and only partial migrations fails at registry build",
+      version: 3,
+      migrations: [step(1, 2)],
+      error: /v2.*v3|covers the step v2/,
+    },
+    {
+      name: "migration toVersion > defineEvent version → rejected",
+      version: 1,
+      migrations: [step(1, 2)],
+      error: /declares only version 1/,
+    },
+    {
+      name: "non-contiguous (1→2 and 3→4 without 2→3) → rejected",
+      version: 4,
+      migrations: [step(1, 2), step(3, 4)],
+      error: /v2.*v3|covers the step v2/,
+    },
+  ])("$name", ({ version, migrations, error }) => {
+    const feature = shopWithEvent(version, migrations);
+    expect(() => createRegistry([feature])).toThrow(error);
   });
 });
 
 describe("upcaster: registrar input validation", () => {
-  test("defineEvent migrations reject multi-step jumps", () => {
-    expect(() =>
-      defineFeature("bigstep", (r) => {
-        r.entity({ ...orderEntity, name: "bigstep-order" });
-        r.defineEvent("biz", z.object({ x: z.number() }), {
-          piiFields: "none",
-          version: 3,
-          migrations: [{ fromVersion: 1, toVersion: 3, transform: (p) => p }],
-        });
-      }),
-    ).toThrow(/single-step/);
-  });
-
-  test("defineEvent migrations reject duplicate step", () => {
-    expect(() =>
-      defineFeature("dupestep", (r) => {
-        r.entity({ ...orderEntity, name: "dup-order" });
-        r.defineEvent("dup", z.object({ x: z.number() }), {
-          piiFields: "none",
-          version: 2,
-          migrations: [
-            { fromVersion: 1, toVersion: 2, transform: (p) => p },
-            { fromVersion: 1, toVersion: 2, transform: (p) => p },
-          ],
-        });
-      }),
-    ).toThrow(/already declared/);
-  });
-
-  test("r.defineEvent rejects non-positive version", () => {
-    expect(() =>
-      defineFeature("badver", (r) => {
-        r.entity({ ...orderEntity, name: "badver-order" });
-        r.defineEvent("neg", z.object({ x: z.number() }), { piiFields: "none", version: 0 });
-      }),
-    ).toThrow(/positive integer/);
+  test.each([
+    {
+      name: "defineEvent migrations reject multi-step jumps",
+      version: 3,
+      migrations: [step(1, 3)],
+      error: /single-step/,
+    },
+    {
+      name: "defineEvent migrations reject duplicate step",
+      version: 2,
+      migrations: [step(1, 2), step(1, 2)],
+      error: /already declared/,
+    },
+    {
+      name: "r.defineEvent rejects non-positive version",
+      version: 0,
+      migrations: [],
+      error: /positive integer/,
+    },
+  ])("$name", ({ version, migrations, error }) => {
+    expect(() => shopWithEvent(version, migrations)).toThrow(error);
   });
 });

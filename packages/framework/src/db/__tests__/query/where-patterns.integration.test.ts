@@ -28,256 +28,151 @@ const refCols = [{ name: "ref", pgType: "uuid" as const, notNull: false }] as co
 
 const dateCols = [{ name: "day", pgType: "date" as const, notNull: true }] as const;
 
-describe("where — primitive equality", () => {
-  test("string equality", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "alpha", score: 1 },
-        { label: "beta", score: 2 },
-      ]);
-      const rows = await selectMany<{ label: string }>(db, meta, { label: "alpha" });
-      expect(rows.length).toBe(1);
-      expect(rows[0]!.label).toBe("alpha");
+const tagCols = [
+  { name: "label", pgType: "text" as const, notNull: true },
+  { name: "tags", pgType: "jsonb" as const, notNull: true },
+] as const;
+
+type Row = Record<string, unknown>;
+type Find = (where: Row) => Promise<readonly Row[]>;
+
+async function withRows(
+  columns: Parameters<typeof withTable>[0],
+  rows: readonly Row[],
+  run: (find: Find) => Promise<void>,
+): Promise<void> {
+  await withTable(columns, async ({ db, meta }) => {
+    await insertMany(db, meta, rows);
+    await run((where) => selectMany(db, meta, where));
+  });
+}
+
+const labelsOf = async (rows: Promise<readonly Row[]>) =>
+  (await rows).map((r) => r["label"]).sort();
+
+const labelled = (...labels: string[]) => labels.map((label, i) => ({ label, score: i + 1 }));
+
+const ABC = labelled("a", "b", "c");
+
+describe("where — equality and WhereOperator", () => {
+  test.each([
+    ["string equality", { label: "b" }, ["b"]],
+    ["number equality", { score: 2 }, ["b"]],
+    ["{ in: [...] } → IN-Clause multi-match", { label: { in: ["a", "c"] } }, ["a", "c"]],
+    ["bare array as IN shortcut", { label: ["a", "c"] }, ["a", "c"]],
+    ["{ notIn: [...] } → NOT IN", { label: { notIn: ["a", "c"] } }, ["b"]],
+    ["an empty notIn list excludes nothing", { label: { notIn: [] } }, ["a", "b", "c"]],
+    ["{ ne: x } → NOT EQUAL", { label: { ne: "b" } }, ["a", "c"]],
+    ["{ gt: x } → greater than", { score: { gt: 1 } }, ["b", "c"]],
+    ["{ lte: x } → less-or-equal", { score: { lte: 2 } }, ["a", "b"]],
+    ["an empty bare array matches nothing", { score: [] }, []],
+    ["an empty { in: [] } matches nothing", { score: { in: [] } }, []],
+    ["a sql literal works in a bare array", { score: [sql`1`, sql`3`] }, ["a", "c"]],
+    ["a sql literal works in { in }", { score: { in: [sql`2`] } }, ["b"]],
+    ["a sql literal works in { notIn }", { score: { notIn: [sql`2`] } }, ["a", "c"]],
+    ["a sql literal works in a comparison", { score: { gt: sql`1` } }, ["b", "c"]],
+    ["a sql literal works in equality", { score: sql`2` }, ["b"]],
+  ])("%s", async (_name, where, labels) => {
+    await withRows(strNumCols, ABC, async (find) => {
+      expect(await labelsOf(find(where))).toEqual(labels);
     });
   });
 
-  test("number equality", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "a", score: 42 },
-        { label: "b", score: 99 },
-      ]);
-      const rows = await selectMany<{ score: number }>(db, meta, { score: 42 });
-      expect(rows.length).toBe(1);
-      expect(rows[0]!.score).toBe(42);
-    });
-  });
+  const target = "00000000-0000-4000-8000-000000000042";
+  const other = "00000000-0000-4000-8000-000000000099";
 
-  test("boolean equality (true)", async () => {
-    await withTable(boolCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ active: true }, { active: false }, { active: true }]);
-      const rows = await selectMany(db, meta, { active: true });
-      expect(rows.length).toBe(2);
-    });
-  });
-
-  test("boolean equality (false)", async () => {
-    await withTable(boolCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ active: true }, { active: false }]);
-      const rows = await selectMany(db, meta, { active: false });
-      expect(rows.length).toBe(1);
-    });
-  });
-
-  test("uuid equality", async () => {
-    await withTable(refCols, async ({ db, meta }) => {
-      const target = "00000000-0000-4000-8000-000000000042";
-      const other = "00000000-0000-4000-8000-000000000099";
-      await insertMany(db, meta, [{ ref: target }, { ref: other }]);
-      const rows = await selectMany<{ ref: string }>(db, meta, { ref: target });
-      expect(rows.length).toBe(1);
-      expect(rows[0]!.ref).toBe(target);
-    });
-  });
-});
-
-describe("where — null / IS NULL", () => {
-  test("where: { col: null } → IS NULL", async () => {
-    await withTable(boolCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ active: null }, { active: true }]);
-      const rows = await selectMany(db, meta, { active: null });
-      expect(rows.length).toBe(1);
-      expect((rows[0] as { active: unknown }).active).toBeNull();
-    });
-  });
-});
-
-describe("where — WhereOperator", () => {
-  test("{ in: [...] } → IN-Clause multi-match", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "a", score: 1 },
-        { label: "b", score: 2 },
-        { label: "c", score: 3 },
-      ]);
-      const rows = await selectMany(db, meta, { label: { in: ["a", "c"] } });
-      expect(rows.length).toBe(2);
-    });
-  });
-
-  test("{ notIn: [...] } → NOT IN, empty list excludes nothing", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "a", score: 1 },
-        { label: "b", score: 2 },
-        { label: "c", score: 3 },
-      ]);
-      const labelsOf = async (where: Record<string, unknown>) =>
-        (await selectMany<{ label: string }>(db, meta, where)).map((r) => r.label).sort();
-
-      expect(await labelsOf({ label: { notIn: ["a", "c"] } })).toEqual(["b"]);
-      expect(await labelsOf({ label: { notIn: [] } })).toEqual(["a", "b", "c"]);
-    });
-  });
-
-  test("bare array as IN shortcut", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "x", score: 10 },
-        { label: "y", score: 20 },
-        { label: "z", score: 30 },
-      ]);
-      // An array passed directly as a WhereValue is a valid `IN` shortcut.
-      const rows = await selectMany(db, meta, { label: ["x", "z"] as unknown as string });
-      expect(rows.length).toBe(2);
-    });
-  });
-
-  test("{ ne: x } → NOT EQUAL", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "keep", score: 1 },
-        { label: "exclude", score: 2 },
-      ]);
-      const rows = await selectMany<{ label: string }>(db, meta, { label: { ne: "exclude" } });
-      expect(rows.length).toBe(1);
-      expect(rows[0]!.label).toBe("keep");
-    });
-  });
-
-  test("{ gt: x } → greater than", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "low", score: 5 },
-        { label: "mid", score: 50 },
-        { label: "high", score: 100 },
-      ]);
-      const rows = await selectMany(db, meta, { score: { gt: 10 } });
-      expect(rows.length).toBe(2);
-    });
-  });
-
-  test("{ lte: x } → less-or-equal", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "a", score: 1 },
-        { label: "b", score: 5 },
-        { label: "c", score: 10 },
-      ]);
-      const rows = await selectMany(db, meta, { score: { lte: 5 } });
-      expect(rows.length).toBe(2);
+  test.each([
+    ["boolean equality (true)", boolCols, "active", [true, false, true], true, [true, true]],
+    ["boolean equality (false)", boolCols, "active", [true, false], false, [false]],
+    ["where: { col: null } → IS NULL", boolCols, "active", [null, true], null, [null]],
+    ["uuid equality", refCols, "ref", [target, other], target, [target]],
+  ])("%s", async (_name, columns, column, stored, wanted, matches) => {
+    const rows = stored.map((value) => ({ [column]: value }));
+    await withRows(columns, rows, async (find) => {
+      expect((await find({ [column]: wanted })).map((r) => r[column])).toEqual(matches);
     });
   });
 
   test("{ like: pattern } → LIKE-Match", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "hello-world", score: 1 },
-        { label: "hello-bun", score: 2 },
-        { label: "goodbye", score: 3 },
-      ]);
-      const rows = await selectMany(db, meta, { label: { like: "hello%" } });
-      expect(rows.length).toBe(2);
+    const rows = labelled("hello-world", "hello-bun", "goodbye");
+    await withRows(strNumCols, rows, async (find) => {
+      expect(await find({ label: { like: "hello%" } })).toHaveLength(2);
     });
   });
 
   test("{ contains } matches a substring and treats % and _ literally", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "save 50% now", score: 1 },
-        { label: "save 500 now", score: 2 },
-        { label: "a_b", score: 3 },
-        { label: "axb", score: 4 },
-      ]);
-      const percent = await selectMany(db, meta, { label: { contains: "50%" } });
-      expect(percent.map((r) => r["label"])).toEqual(["save 50% now"]);
-      const underscore = await selectMany(db, meta, { label: { contains: "_" } });
-      expect(underscore.map((r) => r["label"])).toEqual(["a_b"]);
+    const rows = labelled("save 50% now", "save 500 now", "a_b", "axb");
+    await withRows(strNumCols, rows, async (find) => {
+      expect(await labelsOf(find({ label: { contains: "50%" } }))).toEqual(["save 50% now"]);
+      expect(await labelsOf(find({ label: { contains: "_" } }))).toEqual(["a_b"]);
     });
   });
 
   test("{ startsWith } matches a prefix and treats _ literally", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "a_1", score: 1 },
-        { label: "ab1", score: 2 },
-        { label: "xa_1", score: 3 },
-      ]);
-      const literal = await selectMany(db, meta, { label: { startsWith: "a_" } });
-      expect(literal.map((r) => r["label"])).toEqual(["a_1"]);
-      const prefix = await selectMany(db, meta, { label: { startsWith: "a" } });
-      expect(prefix.map((r) => r["label"]).sort()).toEqual(["a_1", "ab1"]);
+    await withRows(strNumCols, labelled("a_1", "ab1", "xa_1"), async (find) => {
+      expect(await labelsOf(find({ label: { startsWith: "a_" } }))).toEqual(["a_1"]);
+      expect(await labelsOf(find({ label: { startsWith: "a" } }))).toEqual(["a_1", "ab1"]);
     });
   });
 
   test("{ equalsIgnoreCase } matches the whole value regardless of case and treats % and _ literally", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "BMW", score: 1 },
-        { label: "bmw", score: 2 },
-        { label: "BMW X5", score: 3 },
-        { label: "B%W", score: 4 },
-        { label: "B_W", score: 5 },
-      ]);
-      const labelsOf = async (value: string): Promise<unknown[]> =>
-        (await selectMany(db, meta, { label: { equalsIgnoreCase: value } }))
-          .map((r) => r["label"])
-          .sort();
-      expect(await labelsOf("bmw")).toEqual(["BMW", "bmw"]);
-      expect(await labelsOf("b%w")).toEqual(["B%W"]);
-      expect(await labelsOf("b_w")).toEqual(["B_W"]);
+    const rows = labelled("BMW", "bmw", "BMW X5", "B%W", "B_W");
+    await withRows(strNumCols, rows, async (find) => {
+      const matching = (value: string) => labelsOf(find({ label: { equalsIgnoreCase: value } }));
+      expect(await matching("bmw")).toEqual(["BMW", "bmw"]);
+      expect(await matching("b%w")).toEqual(["B%W"]);
+      expect(await matching("b_w")).toEqual(["B_W"]);
     });
   });
 
   test("{ equalsIgnoreCase } with a non-string value is rejected", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await expect(selectMany(db, meta, { label: { equalsIgnoreCase: 5 } })).rejects.toThrow(
+    await withRows(strNumCols, [], async (find) => {
+      await expect(find({ label: { equalsIgnoreCase: 5 } })).rejects.toThrow(
         'where: equalsIgnoreCase on column "label" needs a string',
       );
+    });
+  });
+
+  test("{ ne: null } matches exactly the non-null rows", async () => {
+    const nullableLabelCols = [
+      { name: "label", pgType: "text" as const, notNull: false },
+      { name: "score", pgType: "integer" as const, notNull: true },
+    ] as const;
+    const rows = [
+      { label: "a", score: 1 },
+      { label: null, score: 2 },
+      { label: "c", score: 3 },
+    ];
+    await withRows(nullableLabelCols, rows, async (find) => {
+      expect(await labelsOf(find({ label: { ne: null } }))).toEqual(["a", "c"]);
+    });
+  });
+
+  test("two fields combined (AND semantics)", async () => {
+    const rows = [
+      { label: "target", score: 7 },
+      { label: "target", score: 99 },
+      { label: "other", score: 7 },
+    ];
+    await withRows(strNumCols, rows, async (find) => {
+      const matches = await find({ label: "target", score: 7 });
+      expect(matches.map((r) => [r["label"], r["score"]])).toEqual([["target", 7]]);
     });
   });
 });
 
 describe("where — date column", () => {
-  test("plain 'yyyy-mm-dd' string equality matches the seeded row", async () => {
-    await withTable(dateCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ day: "2026-03-15" }, { day: "2026-03-16" }]);
-      const rows = await selectMany(db, meta, { day: "2026-03-15" });
-      expect(rows.length).toBe(1);
-    });
-  });
-
-  test("Temporal.Instant filter value still matches (compatibility for existing callers)", async () => {
-    // Before this fix, `date` was TIMESTAMPTZ and callers built where-filters
-    // with a Temporal.Instant (e.g. Temporal.Now.instant()). prepareValue
-    // anchors it at UTC before binding, so existing filter code doesn't
-    // start silently matching nothing (or throwing) after the column
-    // becomes a real `date`.
-    await withTable(dateCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ day: "2026-03-15" }, { day: "2026-03-16" }]);
-      const rows = await selectMany(db, meta, {
-        day: Temporal.Instant.from("2026-03-15T00:00:00Z") as unknown as string,
-      });
-      expect(rows.length).toBe(1);
-    });
-  });
-});
-
-describe("where — multi-field AND", () => {
-  test("two fields combined (AND semantics)", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "target", score: 7 },
-        { label: "target", score: 99 },
-        { label: "other", score: 7 },
-      ]);
-      const rows = await selectMany<{ label: string; score: number }>(db, meta, {
-        label: "target",
-        score: 7,
-      });
-      expect(rows.length).toBe(1);
-      expect(rows[0]!.label).toBe("target");
-      expect(rows[0]!.score).toBe(7);
+  test.each([
+    ["plain 'yyyy-mm-dd' string equality matches the seeded row", "2026-03-15"],
+    // Before `date` replaced TIMESTAMPTZ, callers filtered with a Temporal.Instant;
+    // prepareValue anchors it at UTC so such filters don't silently match nothing.
+    [
+      "Temporal.Instant filter value still matches (compatibility for existing callers)",
+      Temporal.Instant.from("2026-03-15T00:00:00Z"),
+    ],
+  ])("%s", async (_name, day) => {
+    await withRows(dateCols, [{ day: "2026-03-15" }, { day: "2026-03-16" }], async (find) => {
+      expect(await find({ day })).toHaveLength(1);
     });
   });
 });
@@ -320,92 +215,37 @@ describe("where — scalar filter on a jsonb column holding scalars", () => {
            (gen_random_uuid(), 'off', 'false'::jsonb),
            (gen_random_uuid(), 'word', '"x"'::jsonb)`,
       );
-      const labelsOf = async (where: Record<string, unknown>) =>
-        (await selectMany<{ label: string }>(db, meta, where)).map((r) => r.label).sort();
+      const matching = (where: Row) => labelsOf(selectMany(db, meta, where));
 
-      expect(await labelsOf({ flag: true })).toEqual(["on"]);
-      expect(await labelsOf({ flag: "x" })).toEqual(["word"]);
-      expect(await labelsOf({ flag: { in: [true, "x"] } })).toEqual(["on", "word"]);
-      expect(await labelsOf({ flag: { ne: true } })).toEqual(["off", "word"]);
-    });
-  });
-});
-
-describe("where — empty lists and null operators", () => {
-  const nullableLabelCols = [
-    { name: "label", pgType: "text" as const, notNull: false },
-    { name: "score", pgType: "integer" as const, notNull: true },
-  ] as const;
-
-  test("empty bare array and empty { in: [] } match nothing", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ label: "a", score: 1 }]);
-      expect(await selectMany(db, meta, { score: [] })).toEqual([]);
-      expect(await selectMany(db, meta, { score: { in: [] } })).toEqual([]);
-    });
-  });
-
-  test("{ ne: null } matches exactly the non-null rows", async () => {
-    await withTable(nullableLabelCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "a", score: 1 },
-        { label: null, score: 2 },
-        { label: "c", score: 3 },
-      ]);
-      const rows = await selectMany<{ label: string }>(db, meta, { label: { ne: null } });
-      expect(rows.map((r) => r.label).sort()).toEqual(["a", "c"]);
-    });
-  });
-});
-
-describe("where — sql expression as literal", () => {
-  test("literal works in arrays, in/notIn, comparisons and equality", async () => {
-    await withTable(strNumCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "a", score: 1 },
-        { label: "b", score: 2 },
-        { label: "c", score: 3 },
-      ]);
-      const labelsOf = async (where: Record<string, unknown>) =>
-        (await selectMany<{ label: string }>(db, meta, where)).map((r) => r.label).sort();
-
-      expect(await labelsOf({ score: [sql`1`, sql`3`] })).toEqual(["a", "c"]);
-      expect(await labelsOf({ score: { in: [sql`2`] } })).toEqual(["b"]);
-      expect(await labelsOf({ score: { notIn: [sql`2`] } })).toEqual(["a", "c"]);
-      expect(await labelsOf({ score: { gt: sql`1` } })).toEqual(["b", "c"]);
-      expect(await labelsOf({ score: sql`2` })).toEqual(["b"]);
+      expect(await matching({ flag: true })).toEqual(["on"]);
+      expect(await matching({ flag: "x" })).toEqual(["word"]);
+      expect(await matching({ flag: { in: [true, "x"] } })).toEqual(["on", "word"]);
+      expect(await matching({ flag: { ne: true } })).toEqual(["off", "word"]);
     });
   });
 });
 
 describe("where — jsonb option array filters", () => {
-  const tagCols = [
-    { name: "label", pgType: "text" as const, notNull: true },
-    { name: "tags", pgType: "jsonb" as const, notNull: true },
-  ] as const;
-
   test("bare array matches rows containing any of the values", async () => {
-    await withTable(tagCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [
-        { label: "x", tags: ["a"] },
-        { label: "y", tags: ["b", "c"] },
-        { label: "z", tags: ["c"] },
-      ]);
-      const rows = await selectMany<{ label: string }>(db, meta, { tags: ["a", "b"] });
-      expect(rows.map((r) => r.label).sort()).toEqual(["x", "y"]);
+    const rows = [
+      { label: "x", tags: ["a"] },
+      { label: "y", tags: ["b", "c"] },
+      { label: "z", tags: ["c"] },
+    ];
+    await withRows(tagCols, rows, async (find) => {
+      expect(await labelsOf(find({ tags: ["a", "b"] }))).toEqual(["x", "y"]);
     });
   });
 
   test("{ ne: [] } matches nothing", async () => {
-    await withTable(tagCols, async ({ db, meta }) => {
-      await insertMany(db, meta, [{ label: "x", tags: ["a"] }]);
-      expect(await selectMany(db, meta, { tags: { ne: [] } })).toEqual([]);
+    await withRows(tagCols, [{ label: "x", tags: ["a"] }], async (find) => {
+      expect(await find({ tags: { ne: [] } })).toEqual([]);
     });
   });
 
   test("{ notIn } is rejected", async () => {
-    await withTable(tagCols, async ({ db, meta }) => {
-      await expect(selectMany(db, meta, { tags: { notIn: ["a"] } })).rejects.toThrow(
+    await withRows(tagCols, [], async (find) => {
+      await expect(find({ tags: { notIn: ["a"] } })).rejects.toThrow(
         'where: notIn is not supported on jsonb column "tags"',
       );
     });

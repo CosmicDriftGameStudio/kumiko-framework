@@ -10,6 +10,13 @@ const twoNodeSpec: FlowSpec = {
   edges: [{ from: "a", to: "b", label: "go" }],
 };
 
+function flow(ids: readonly string[], ...links: [string, string][]): FlowSpec {
+  return {
+    nodes: ids.map((id) => ({ id, title: id.toUpperCase() })),
+    edges: links.map(([from, to]) => ({ from, to })),
+  };
+}
+
 function cardYPositions(svg: string): number[] {
   return [...svg.matchAll(/<rect class="flow-card" x="[\d.]+" y="([\d.]+)"/g)].map((m) =>
     Number(m[1]),
@@ -41,75 +48,34 @@ describe("renderFlow", () => {
     expect(svg).toContain("a &amp; b &quot;c&quot;");
   });
 
-  test("throws on duplicate node ids", () => {
-    const spec: FlowSpec = {
-      nodes: [
-        { id: "a", title: "One" },
-        { id: "a", title: "Two" },
-      ],
-      edges: [],
-    };
-    expect(() => renderFlow(spec)).toThrow(/duplicate node id "a"/);
-  });
-
-  test("throws on an unknown icon instead of rendering undefined markup", () => {
-    const spec = JSON.parse(
-      '{"nodes":[{"id":"a","title":"One","icon":"nope"}],"edges":[]}',
-    ) as FlowSpec;
-    expect(() => renderFlow(spec)).toThrow(/unknown icon "nope"/);
-  });
-
-  test("throws when an edge references an unknown node", () => {
-    const spec: FlowSpec = {
-      nodes: [{ id: "a", title: "A" }],
-      edges: [{ from: "a", to: "missing" }],
-    };
-    expect(() => renderFlow(spec)).toThrow(/unknown node "missing"/);
-  });
-
-  test("throws when the graph has no root (every node has an incoming edge)", () => {
-    const spec: FlowSpec = {
-      nodes: [
-        { id: "a", title: "A" },
-        { id: "b", title: "B" },
-      ],
-      edges: [
-        { from: "a", to: "b" },
-        { from: "b", to: "a" },
-      ],
-    };
-    expect(() => renderFlow(spec)).toThrow(/no root node found/);
-  });
-
-  test("throws when the graph has a cycle downstream of a valid root", () => {
-    const spec: FlowSpec = {
-      nodes: [
-        { id: "root", title: "Root" },
-        { id: "a", title: "A" },
-        { id: "b", title: "B" },
-      ],
-      edges: [
-        { from: "root", to: "a" },
-        { from: "a", to: "b" },
-        { from: "b", to: "a" },
-      ],
-    };
-    expect(() => renderFlow(spec)).toThrow(/graph has a cycle/);
+  test.each<[string, FlowSpec, RegExp]>([
+    ["on duplicate node ids", flow(["a", "a"]), /duplicate node id "a"/],
+    [
+      "on an unknown icon instead of rendering undefined markup",
+      JSON.parse('{"nodes":[{"id":"a","title":"One","icon":"nope"}],"edges":[]}') as FlowSpec,
+      /unknown icon "nope"/,
+    ],
+    [
+      "when an edge references an unknown node",
+      flow(["a"], ["a", "missing"]),
+      /unknown node "missing"/,
+    ],
+    [
+      "when the graph has no root (every node has an incoming edge)",
+      flow(["a", "b"], ["a", "b"], ["b", "a"]),
+      /no root node found/,
+    ],
+    [
+      "when the graph has a cycle downstream of a valid root",
+      flow(["root", "a", "b"], ["root", "a"], ["a", "b"], ["b", "a"]),
+      /graph has a cycle/,
+    ],
+  ])("throws %s", (_name, spec, message) => {
+    expect(() => renderFlow(spec)).toThrow(message);
   });
 
   test("places nodes at increasing depth into successive rows (y increases downstream)", () => {
-    const spec: FlowSpec = {
-      nodes: [
-        { id: "a", title: "A" },
-        { id: "b", title: "B" },
-        { id: "c", title: "C" },
-      ],
-      edges: [
-        { from: "a", to: "b" },
-        { from: "b", to: "c" },
-      ],
-    };
-    const svg = renderFlow(spec);
+    const svg = renderFlow(flow(["a", "b", "c"], ["a", "b"], ["b", "c"]));
     const yValues = [...svg.matchAll(/class="flow-card" x="[^"]*" y="([^"]*)"/g)].map((m) =>
       Number(m[1]),
     );
@@ -119,20 +85,10 @@ describe("renderFlow", () => {
   });
 
   test("wider canvas for a row with more siblings", () => {
-    const narrow = renderFlow({
-      nodes: [{ id: "a", title: "A" }],
-      edges: [],
-    });
-    const wide = renderFlow({
-      nodes: [
-        { id: "a", title: "A" },
-        { id: "b", title: "B" },
-        { id: "c", title: "C" },
-      ],
-      edges: [],
-    });
     const widthOf = (svg: string) => Number(/<svg width="([^"]*)"/.exec(svg)?.[1]);
-    expect(widthOf(wide)).toBeGreaterThan(widthOf(narrow));
+    expect(widthOf(renderFlow(flow(["a", "b", "c"])))).toBeGreaterThan(
+      widthOf(renderFlow(flow(["a"]))),
+    );
   });
 
   test("lays out a linear chain in strictly increasing rows", () => {

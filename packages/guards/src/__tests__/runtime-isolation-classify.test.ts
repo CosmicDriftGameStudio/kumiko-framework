@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { Project, type SourceFile } from "ts-morph";
 import {
   classify,
@@ -25,41 +25,23 @@ import {
   toEffectivePath,
 } from "../runtime-isolation-classify";
 
+const FEATURES = "packages/bundled-features/src";
+const SHOWCASE = "samples/showcases/publicstatus";
+
 describe("classifyByPath — test-runtime patterns", () => {
-  test("matches __tests__ directory anywhere in the path", () => {
-    expect(classifyByPath("packages/framework/src/__tests__/foo.ts")).toBe("test");
-  });
-
-  test("matches testing/ directory anywhere in the path", () => {
-    expect(classifyByPath("packages/testing/src/helpers/helpers.ts")).toBe("test");
-  });
-
-  test("matches a file literally named testing.ts", () => {
-    expect(classifyByPath("packages/framework/src/testing.ts")).toBe("test");
-  });
-
-  test("matches *.test.ts", () => {
-    expect(classifyByPath("packages/framework/src/foo.test.ts")).toBe("test");
-  });
-
-  test("matches *.integration.ts", () => {
-    expect(classifyByPath("samples/recipes/x/y.integration.ts")).toBe("test");
-  });
-
-  test("matches *.e2e.tsx", () => {
-    expect(classifyByPath("samples/apps/foo.e2e.tsx")).toBe("test");
-  });
-
-  test("matches Playwright *.spec.ts", () => {
-    expect(classifyByPath("packages/renderer/e2e/smoke.spec.ts")).toBe("test");
-  });
-});
-
-describe("classifyByPath — Playwright e2e directories", () => {
-  test("e2e/ at the repo root, in a package or in a sample is test", () => {
-    expect(classifyByPath("e2e/fixtures/login.ts")).toBe("test");
-    expect(classifyByPath("packages/renderer/e2e/helpers.ts")).toBe("test");
-    expect(classifyByPath("samples/apps/use-all-bundled/e2e/pages.ts")).toBe("test");
+  test.each<[string, string]>([
+    ["__tests__ directory anywhere in the path", "packages/framework/src/__tests__/foo.ts"],
+    ["testing/ directory anywhere in the path", "packages/testing/src/helpers/helpers.ts"],
+    ["a file literally named testing.ts", "packages/framework/src/testing.ts"],
+    ["*.test.ts", "packages/framework/src/foo.test.ts"],
+    ["*.integration.ts", "samples/recipes/x/y.integration.ts"],
+    ["*.e2e.tsx", "samples/apps/foo.e2e.tsx"],
+    ["Playwright *.spec.ts", "packages/renderer/e2e/smoke.spec.ts"],
+    ["e2e/ at the repo root", "e2e/fixtures/login.ts"],
+    ["e2e/ in a package", "packages/renderer/e2e/helpers.ts"],
+    ["e2e/ in a sample", "samples/apps/use-all-bundled/e2e/pages.ts"],
+  ])("matches %s", (_pattern, path) => {
+    expect(classifyByPath(path)).toBe("test");
   });
 
   test("a nested e2e/ inside source stays unclassified", () => {
@@ -68,100 +50,52 @@ describe("classifyByPath — Playwright e2e directories", () => {
 });
 
 describe("classifyByPath — tooling-runtime patterns", () => {
-  test("matches scripts/ at the repo root (the historic regression)", () => {
-    // The corrected pattern uses `(?:^|\/)scripts\/` instead of `\/scripts\/`,
-    // which silently missed scripts/foo.ts at depth 0.
-    expect(classifyByPath("scripts/check-runtime-isolation.ts")).toBe("tooling");
-  });
-
-  test("matches scripts/ nested inside a workspace", () => {
-    expect(classifyByPath("packages/framework/scripts/seed.ts")).toBe("tooling");
-  });
-
-  test("matches bin/ at the repo root", () => {
-    expect(classifyByPath("bin/main.ts")).toBe("tooling");
-  });
-
-  test("matches bin/ nested inside a workspace", () => {
-    expect(classifyByPath("samples/showcases/publicstatus/bin/main.ts")).toBe("tooling");
-  });
-
-  test("matches drizzle/<file>.ts but only direct children of drizzle/", () => {
-    expect(classifyByPath("samples/showcases/publicstatus/drizzle/0001_init.ts")).toBe("tooling");
-  });
-
-  test("matches drizzle.config.ts at any depth", () => {
-    expect(classifyByPath("samples/showcases/publicstatus/drizzle.config.ts")).toBe("tooling");
+  test.each<[string, string]>([
+    // `(?:^|\/)scripts\/`: the earlier `\/scripts\/` silently missed scripts/foo.ts at depth 0.
+    ["scripts/ at the repo root (the historic regression)", "scripts/check-runtime-isolation.ts"],
+    ["scripts/ nested inside a workspace", "packages/framework/scripts/seed.ts"],
+    ["bin/ at the repo root", "bin/main.ts"],
+    ["bin/ nested inside a workspace", `${SHOWCASE}/bin/main.ts`],
+    ["a direct child of drizzle/", `${SHOWCASE}/drizzle/0001_init.ts`],
+    ["drizzle.config.ts at any depth", `${SHOWCASE}/drizzle.config.ts`],
+    ["Windows backslashes after normalizing", "scripts\\foo.ts"],
+  ])("matches %s", (_pattern, path) => {
+    expect(classifyByPath(path)).toBe("tooling");
   });
 });
 
 describe("classifyByPath — non-matches fall through to null", () => {
-  test("a plain runtime source file under packages/", () => {
-    expect(classifyByPath("packages/framework/src/api/server.ts")).toBeNull();
-  });
-
-  test("a sample app shell that isn't bin/ or scripts/", () => {
-    expect(classifyByPath("samples/recipes/basic-entity/src/feature.ts")).toBeNull();
-  });
-
-  test("does NOT match a file that just happens to contain the word 'scripts'", () => {
-    expect(classifyByPath("packages/framework/scripts-helpers.ts")).toBeNull();
-  });
-
-  test("does NOT match an arbitrary file inside drizzle subdir tree", () => {
-    expect(classifyByPath("samples/showcases/publicstatus/drizzle/meta/journal.json")).toBeNull();
-  });
-
-  test("normalizes Windows backslashes before matching", () => {
-    expect(classifyByPath("scripts\\foo.ts")).toBe("tooling");
+  test.each<[string, string]>([
+    ["a plain runtime source file under packages/", "packages/framework/src/api/server.ts"],
+    ["a sample app shell outside bin/ and scripts/", "samples/recipes/basic-entity/src/feature.ts"],
+    ["a file name that merely contains 'scripts'", "packages/framework/scripts-helpers.ts"],
+    ["a file deeper inside the drizzle tree", `${SHOWCASE}/drizzle/meta/journal.json`],
+    ["'web' without a path segment boundary", "packages/framework/src/webhook/index.ts"],
+    ["another package's utils/", "packages/some-other-package/src/utils/index.ts"],
+    ["framework's own engine/ (only engine/types/)", "packages/framework/src/engine/index.ts"],
+    ["dev-server's other files", "packages/dev-server/src/compose-stacks.ts"],
+  ])("does not match %s", (_case, path) => {
+    expect(classifyByPath(path)).toBeNull();
   });
 });
 
 describe("classifyByPath — client-safe carve-outs", () => {
-  test("a web.ts file at any depth is client", () => {
-    expect(classifyByPath("packages/locale-de/src/web.ts")).toBe("client");
-    expect(classifyByPath("packages/bundled-features/src/page-render/web.ts")).toBe("client");
-  });
-
-  test("a web/ directory at any depth is client", () => {
-    expect(classifyByPath("packages/bundled-features/src/user-profile/web/index.ts")).toBe(
-      "client",
-    );
-  });
-
-  test("does NOT match a file merely containing 'web' without a path segment boundary", () => {
-    expect(classifyByPath("packages/framework/src/webhook/index.ts")).toBeNull();
-  });
-
-  test("framework's time/utils/engine-types/errors/auth subpaths are client", () => {
-    expect(classifyByPath("packages/framework/src/auth/roles.ts")).toBe("client");
-    expect(classifyByPath("packages/framework/src/time/index.ts")).toBe("client");
-    expect(classifyByPath("packages/framework/src/utils/index.ts")).toBe("client");
-    expect(classifyByPath("packages/framework/src/engine/types/index.ts")).toBe("client");
-    expect(classifyByPath("packages/framework/src/errors/index.ts")).toBe("client");
-  });
-
-  test("does NOT extend the isomorphic carve-out to another package's utils/", () => {
-    expect(classifyByPath("packages/some-other-package/src/utils/index.ts")).toBeNull();
-  });
-
-  test("does NOT extend it to framework's own engine/ (only engine/types/)", () => {
-    expect(classifyByPath("packages/framework/src/engine/index.ts")).toBeNull();
-  });
-
-  test("locale-de/es/fr/it strings.ts is client", () => {
-    expect(classifyByPath("packages/locale-de/src/strings.ts")).toBe("client");
-    expect(classifyByPath("packages/locale-es/src/strings.ts")).toBe("client");
-    expect(classifyByPath("packages/locale-fr/src/strings.ts")).toBe("client");
-    expect(classifyByPath("packages/locale-it/src/strings.ts")).toBe("client");
-  });
-
-  test("dev-server env-schema.ts is client", () => {
-    expect(classifyByPath("packages/dev-server/src/env-schema.ts")).toBe("client");
-  });
-
-  test("does NOT carve out dev-server's other files (e.g. compose-stacks.ts)", () => {
-    expect(classifyByPath("packages/dev-server/src/compose-stacks.ts")).toBeNull();
+  test.each<[string]>([
+    ["packages/locale-de/src/web.ts"],
+    [`${FEATURES}/page-render/web.ts`],
+    [`${FEATURES}/user-profile/web/index.ts`],
+    ["packages/framework/src/auth/roles.ts"],
+    ["packages/framework/src/time/index.ts"],
+    ["packages/framework/src/utils/index.ts"],
+    ["packages/framework/src/engine/types/index.ts"],
+    ["packages/framework/src/errors/index.ts"],
+    ["packages/locale-de/src/strings.ts"],
+    ["packages/locale-es/src/strings.ts"],
+    ["packages/locale-fr/src/strings.ts"],
+    ["packages/locale-it/src/strings.ts"],
+    ["packages/dev-server/src/env-schema.ts"],
+  ])("%s is client", (path) => {
+    expect(classifyByPath(path)).toBe("client");
   });
 });
 
@@ -175,41 +109,26 @@ describe("declared client entries", () => {
   });
 
   test("kumiko.clientEntry is read too, malformed manifests are ignored", () => {
-    expect(
-      isClientEntryPath(
-        "src/main.tsx",
-        parseDeclaredClientEntries({ kumiko: { clientEntry: "./src/main.tsx" } }),
-      ),
-    ).toBe(true);
-    expect(
-      parseDeclaredClientEntries({ kumiko: { clientEntries: [42, { sourceFile: 1 }] } }).size,
-    ).toBe(0);
+    const declared = parseDeclaredClientEntries({ kumiko: { clientEntry: "./src/main.tsx" } });
+    expect(isClientEntryPath("src/main.tsx", declared)).toBe(true);
+    const malformed = { kumiko: { clientEntries: [42, { sourceFile: 1 }] } };
+    expect(parseDeclaredClientEntries(malformed).size).toBe(0);
     expect(parseDeclaredClientEntries(null).size).toBe(0);
   });
 });
 
 describe("isClientEntryPath — mirrors kumiko-build's discoverClientEntries", () => {
-  test("matches the single-entry convention", () => {
-    expect(isClientEntryPath("src/client.tsx")).toBe(true);
-    expect(isClientEntryPath("src/client.ts")).toBe(true);
-  });
-
-  test("matches the multi-entry convention", () => {
-    expect(isClientEntryPath("src/client-admin.tsx")).toBe(true);
-    expect(isClientEntryPath("src/client-public.ts")).toBe(true);
-  });
-
-  test("rejects a nested src/ (only the repo-root entry counts)", () => {
-    expect(isClientEntryPath("src/app/client-admin.tsx")).toBe(false);
-  });
-
-  test("accepts a hyphenated suffix, rejects camelCase", () => {
-    expect(isClientEntryPath("src/client-features.ts")).toBe(true);
-    expect(isClientEntryPath("src/clientHelpers.ts")).toBe(false);
-  });
-
-  test("rejects an uppercase suffix (discoverClientEntries requires [a-z])", () => {
-    expect(isClientEntryPath("src/client-Admin.tsx")).toBe(false);
+  test.each<[string, string, boolean]>([
+    ["single-entry convention", "src/client.tsx", true],
+    ["single-entry convention", "src/client.ts", true],
+    ["multi-entry convention", "src/client-admin.tsx", true],
+    ["multi-entry convention", "src/client-public.ts", true],
+    ["nested src/ (only the repo-root entry counts)", "src/app/client-admin.tsx", false],
+    ["hyphenated suffix", "src/client-features.ts", true],
+    ["camelCase suffix", "src/clientHelpers.ts", false],
+    ["uppercase suffix (discoverClientEntries requires [a-z])", "src/client-Admin.tsx", false],
+  ])("%s: %s → %p", (_rule, path, expected) => {
+    expect(isClientEntryPath(path)).toBe(expected);
   });
 });
 
@@ -221,32 +140,36 @@ function makeInMemoryProject(files: Record<string, string>): Project {
   return project;
 }
 
+const entriesUnder = (root: string) => (sf: SourceFile) =>
+  isClientEntryPath(relative(root, sf.getFilePath()));
+
+const reachableFrom = (files: Record<string, string>) =>
+  computeClientReachablePaths(makeInMemoryProject(files).getSourceFiles(), entriesUnder("/repo"));
+
 describe("isValueImport", () => {
-  test("a plain named import carries runtime weight", () => {
-    const project = makeInMemoryProject({
-      "/repo/target.ts": "export const x = 1;",
-      "/repo/src.ts": 'import { x } from "./target";\nexport const y = x;',
-    });
+  test.each<[string, string, string, boolean]>([
+    [
+      "a plain named import carries runtime weight",
+      "export const x = 1;",
+      'import { x } from "./target";\nexport const y = x;',
+      true,
+    ],
+    [
+      "`import type` is stripped by verbatimModuleSyntax — no runtime weight",
+      "export type X = number;",
+      'import type { X } from "./target";\nexport const y: X = 1;',
+      false,
+    ],
+    [
+      "named imports that are all type-only, with no default/namespace import, carry no weight",
+      "export type X = number;\nexport const y = 1;",
+      'import { type X } from "./target";\nexport const z: X = 1;',
+      false,
+    ],
+  ])("%s", (_name, target, source, expected) => {
+    const project = makeInMemoryProject({ "/repo/target.ts": target, "/repo/src.ts": source });
     const [decl] = project.getSourceFileOrThrow("/repo/src.ts").getImportDeclarations();
-    expect(decl && isValueImport(decl)).toBe(true);
-  });
-
-  test("`import type` is stripped by verbatimModuleSyntax — no runtime weight", () => {
-    const project = makeInMemoryProject({
-      "/repo/target.ts": "export type X = number;",
-      "/repo/src.ts": 'import type { X } from "./target";\nexport const y: X = 1;',
-    });
-    const [decl] = project.getSourceFileOrThrow("/repo/src.ts").getImportDeclarations();
-    expect(decl && isValueImport(decl)).toBe(false);
-  });
-
-  test("named imports that are all type-only, with no default/namespace import, carry no weight", () => {
-    const project = makeInMemoryProject({
-      "/repo/target.ts": "export type X = number;\nexport const y = 1;",
-      "/repo/src.ts": 'import { type X } from "./target";\nexport const z: X = 1;',
-    });
-    const [decl] = project.getSourceFileOrThrow("/repo/src.ts").getImportDeclarations();
-    expect(decl && isValueImport(decl)).toBe(false);
+    expect(decl && isValueImport(decl)).toBe(expected);
   });
 });
 
@@ -276,14 +199,12 @@ describe("resolveImportTargetPath", () => {
 
 describe("computeClientReachablePaths", () => {
   test("follows value-import edges transitively from an entry", () => {
-    const project = makeInMemoryProject({
+    const reachable = reachableFrom({
       "/repo/src/client.tsx": 'import { helper } from "./helper";\nexport const x = helper;',
       "/repo/src/helper.ts": 'import { deep } from "./deep";\nexport const helper = deep;',
       "/repo/src/deep.ts": "export const deep = 1;",
       "/repo/src/unrelated.ts": "export const unrelated = 1;",
     });
-    const isEntry = (sf: SourceFile) => isClientEntryPath(relative("/repo", sf.getFilePath()));
-    const reachable = computeClientReachablePaths(project.getSourceFiles(), isEntry);
     expect(reachable.has("/repo/src/client.tsx")).toBe(true);
     expect(reachable.has("/repo/src/helper.ts")).toBe(true);
     expect(reachable.has("/repo/src/deep.ts")).toBe(true);
@@ -291,111 +212,92 @@ describe("computeClientReachablePaths", () => {
   });
 
   test("does not cross an `import type` edge", () => {
-    const project = makeInMemoryProject({
+    const reachable = reachableFrom({
       "/repo/src/client.tsx": 'import type { Deep } from "./deep";\nexport const x: Deep = 1;',
       "/repo/src/deep.ts": "export type Deep = number;",
     });
-    const isEntry = (sf: SourceFile) => isClientEntryPath(relative("/repo", sf.getFilePath()));
-    const reachable = computeClientReachablePaths(project.getSourceFiles(), isEntry);
     expect(reachable.has("/repo/src/client.tsx")).toBe(true);
     expect(reachable.has("/repo/src/deep.ts")).toBe(false);
   });
 
   test("no entries → empty reachable set (repos without a client bundle stay untouched)", () => {
-    const project = makeInMemoryProject({ "/repo/src/handler.ts": "export const handler = 1;" });
-    const isEntry = (sf: SourceFile) => isClientEntryPath(relative("/repo", sf.getFilePath()));
-    const reachable = computeClientReachablePaths(project.getSourceFiles(), isEntry);
+    const reachable = reachableFrom({ "/repo/src/handler.ts": "export const handler = 1;" });
     expect(reachable.size).toBe(0);
   });
 });
 
 describe("classify — client-reachability layer", () => {
+  const app = "/nonexistent/app";
+  const helper = `${app}/src/helper.ts`;
+  const testFile = `${app}/src/__tests__/helper.test.ts`;
+
   test("promotes an otherwise-unclassified reachable file to 'client'", () => {
-    const cache = new Map();
-    const reachable = new Set(["/nonexistent/app/src/helper.ts"]);
-    expect(classify("/nonexistent/app/src/helper.ts", "/nonexistent/app", cache, reachable)).toBe(
-      "client",
-    );
+    expect(classify(helper, app, new Map(), new Set([helper]))).toBe("client");
   });
 
   test("without reachability, the same file stays the 'runtime' default", () => {
-    const cache = new Map();
-    expect(classify("/nonexistent/app/src/helper.ts", "/nonexistent/app", cache)).toBe("runtime");
+    expect(classify(helper, app, new Map())).toBe("runtime");
   });
 
   test("a path-pattern match (test/tooling) wins over reachability", () => {
-    const cache = new Map();
-    const reachable = new Set(["/nonexistent/app/src/__tests__/helper.test.ts"]);
-    expect(
-      classify(
-        "/nonexistent/app/src/__tests__/helper.test.ts",
-        "/nonexistent/app",
-        cache,
-        reachable,
-      ),
-    ).toBe("test");
+    expect(classify(testFile, app, new Map(), new Set([testFile]))).toBe("test");
   });
 });
 
-// End-to-end, single repo root (the public package only ever scans the repo
-// it runs in): a plain repo-root helper, several hops from `src/client.tsx`,
-// value-imports a package explicitly marked "runtime" via its package.json
-// `kumiko.runtime`. Uses real temp files because `classify()`'s directive/
-// workspace layers read from the real filesystem, not ts-morph's in-memory one.
-describe("findRuntimeIsolationViolations — client bundle reaching a server module", () => {
-  const cleanups: Array<() => void> = [];
-  afterEach(() => {
-    for (const c of cleanups) c();
-    cleanups.length = 0;
+// Real temp files: classify()'s directive and workspace layers read the real
+// filesystem, not ts-morph's in-memory one.
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const c of cleanups) c();
+  cleanups.length = 0;
+});
+
+// String values are written as-is, objects as JSON.
+function tmpRepo(files: Record<string, string | object>): string {
+  const root = mkdtempSync(join(tmpdir(), "kumiko-runtime-isolation-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    const text = typeof content === "string" ? content : JSON.stringify(content);
+    writeFileSync(join(root, path), text, "utf-8");
+  }
+  return root;
+}
+
+const marked = (name: string, runtime: string) => ({ name, kumiko: { runtime } });
+
+function sourceFilesAt(root: string, paths: string[]): SourceFile[] {
+  const project = new Project({ skipAddingFilesFromTsConfig: true });
+  return paths.map((path) => project.addSourceFileAtPath(join(root, path)));
+}
+
+const ENGINE = "packages/framework/src/engine.ts";
+
+// An app whose client entry reaches into a package marked "runtime" via kumiko.runtime.
+function scanApp(sources: Record<string, string>) {
+  const root = tmpRepo({
+    "package.json": { name: "app" },
+    "packages/framework/package.json": marked("framework", "runtime"),
+    [ENGINE]: "export const engineFn = () => 1;\n",
+    ...sources,
   });
+  const files = sourceFilesAt(root, [...Object.keys(sources), ENGINE]);
+  const reachable = computeClientReachablePaths(files, entriesUnder(root));
+  const { violations } = findRuntimeIsolationViolations(files, root, new Map(), reachable);
+  return { root, violations };
+}
 
-  function workspace(): { root: string } {
-    const root = mkdtempSync(join(tmpdir(), "kumiko-runtime-isolation-"));
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-    mkdirSync(join(root, "src"), { recursive: true });
-    mkdirSync(join(root, "packages/framework/src"), { recursive: true });
-    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "app" }), "utf-8");
-    writeFileSync(
-      join(root, "packages/framework/package.json"),
-      JSON.stringify({ name: "framework", kumiko: { runtime: "runtime" } }),
-      "utf-8",
-    );
-    return { root };
-  }
-
-  function buildProject(root: string, helperImport: string): { files: SourceFile[] } {
-    writeFileSync(
-      join(root, "src/client.tsx"),
-      'import { helper } from "./helper";\nexport const x = helper;\n',
-      "utf-8",
-    );
-    writeFileSync(join(root, "src/helper.ts"), helperImport, "utf-8");
-    writeFileSync(
-      join(root, "packages/framework/src/engine.ts"),
-      "export const engineFn = () => 1;\n",
-      "utf-8",
-    );
-    const project = new Project({ skipAddingFilesFromTsConfig: true });
-    const files = [
-      project.addSourceFileAtPath(join(root, "src/client.tsx")),
-      project.addSourceFileAtPath(join(root, "src/helper.ts")),
-      project.addSourceFileAtPath(join(root, "packages/framework/src/engine.ts")),
-    ];
-    return { files };
-  }
-
-  function isEntry(root: string): (sf: SourceFile) => boolean {
-    return (sf: SourceFile) => isClientEntryPath(relative(root, sf.getFilePath()));
-  }
+describe("findRuntimeIsolationViolations — client bundle reaching a server module", () => {
+  const viaHelper = (helper: string) =>
+    scanApp({
+      "src/client.tsx": 'import { helper } from "./helper";\nexport const x = helper;\n',
+      "src/helper.ts": helper,
+    });
 
   test("a value-import chain from a client entry into a 'runtime'-marked module is a violation", () => {
-    const { root } = workspace();
-    const { files } = buildProject(
-      root,
+    const { root, violations } = viaHelper(
       'import { engineFn } from "../packages/framework/src/engine";\nexport const helper = engineFn;\n',
     );
-    const reachable = computeClientReachablePaths(files, isEntry(root));
-    const { violations } = findRuntimeIsolationViolations(files, root, new Map(), reachable);
     expect(violations).toHaveLength(1);
     expect(violations[0]?.file).toBe(join(root, "src/helper.ts"));
     expect(violations[0]?.fileRuntime).toBe("client");
@@ -403,57 +305,32 @@ describe("findRuntimeIsolationViolations — client bundle reaching a server mod
   });
 
   test("the same chain via `import type` is not a violation", () => {
-    const { root } = workspace();
-    const { files } = buildProject(
-      root,
+    const { violations } = viaHelper(
       'import type { engineFn } from "../packages/framework/src/engine";\nexport type Helper = typeof engineFn;\n',
     );
-    const reachable = computeClientReachablePaths(files, isEntry(root));
-    const { violations } = findRuntimeIsolationViolations(files, root, new Map(), reachable);
     expect(violations).toHaveLength(0);
   });
 });
 
 describe("findRuntimeIsolationViolations — 'prod' workspace marker", () => {
-  const cleanups: Array<() => void> = [];
-  afterEach(() => {
-    for (const c of cleanups) c();
-    cleanups.length = 0;
-  });
+  const BOOT = "packages/server/src/boot.ts";
+  const USE = "packages/importer/src/use.ts";
 
   function scan(importerRuntime: "client" | "runtime") {
-    const root = mkdtempSync(join(tmpdir(), "kumiko-runtime-isolation-prod-"));
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-    mkdirSync(join(root, "packages/importer/src"), { recursive: true });
-    mkdirSync(join(root, "packages/server/src"), { recursive: true });
-    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "repo" }), "utf-8");
-    writeFileSync(
-      join(root, "packages/importer/package.json"),
-      JSON.stringify({ name: "importer", kumiko: { runtime: importerRuntime } }),
-      "utf-8",
-    );
-    writeFileSync(
-      join(root, "packages/server/package.json"),
-      JSON.stringify({ name: "server", kumiko: { runtime: "prod" } }),
-      "utf-8",
-    );
-    writeFileSync(join(root, "packages/server/src/boot.ts"), "export const boot = 1;\n", "utf-8");
-    writeFileSync(
-      join(root, "packages/importer/src/use.ts"),
-      'import { boot } from "../../server/src/boot";\nexport const x = boot;\n',
-      "utf-8",
-    );
-    const project = new Project({ skipAddingFilesFromTsConfig: true });
-    const files = [
-      project.addSourceFileAtPath(join(root, "packages/importer/src/use.ts")),
-      project.addSourceFileAtPath(join(root, "packages/server/src/boot.ts")),
-    ];
+    const root = tmpRepo({
+      "package.json": { name: "repo" },
+      "packages/importer/package.json": marked("importer", importerRuntime),
+      "packages/server/package.json": marked("server", "prod"),
+      [BOOT]: "export const boot = 1;\n",
+      [USE]: 'import { boot } from "../../server/src/boot";\nexport const x = boot;\n',
+    });
+    const files = sourceFilesAt(root, [USE, BOOT]);
     return { root, ...findRuntimeIsolationViolations(files, root, new Map()) };
   }
 
   test("the prod marker is recognized as its own runtime", () => {
     const { root } = scan("runtime");
-    expect(classify(join(root, "packages/server/src/boot.ts"), root, new Map())).toBe("prod");
+    expect(classify(join(root, BOOT), root, new Map())).toBe("prod");
   });
 
   test("client -> prod is a violation", () => {
@@ -509,7 +386,7 @@ describe("directive classification: head read and per-run cache", () => {
 
 describe("value re-exports count as runtime edges", () => {
   test("reachability follows `export *` and `export { x } from` but not `export type`", () => {
-    const project = makeInMemoryProject({
+    const reachable = reachableFrom({
       "/repo/src/client.tsx": 'export * from "./barrel";',
       "/repo/src/barrel.ts":
         'export { a } from "./a";\nexport type { T } from "./t";\nexport { type U } from "./u";',
@@ -517,8 +394,6 @@ describe("value re-exports count as runtime edges", () => {
       "/repo/src/t.ts": "export type T = number;",
       "/repo/src/u.ts": "export type U = number;",
     });
-    const isEntry = (sf: SourceFile) => isClientEntryPath(relative("/repo", sf.getFilePath()));
-    const reachable = computeClientReachablePaths(project.getSourceFiles(), isEntry);
     expect(reachable.has("/repo/src/barrel.ts")).toBe(true);
     expect(reachable.has("/repo/src/a.ts")).toBe(true);
     expect(reachable.has("/repo/src/t.ts")).toBe(false);
@@ -526,61 +401,13 @@ describe("value re-exports count as runtime edges", () => {
   });
 
   test("client entry -> barrel -> runtime module is a violation on the re-export line", () => {
-    const root = mkdtempSync(join(tmpdir(), "kumiko-runtime-isolation-reexport-"));
-    try {
-      mkdirSync(join(root, "src"), { recursive: true });
-      mkdirSync(join(root, "packages/framework/src"), { recursive: true });
-      writeFileSync(join(root, "package.json"), JSON.stringify({ name: "app" }), "utf-8");
-      writeFileSync(
-        join(root, "packages/framework/package.json"),
-        JSON.stringify({ name: "framework", kumiko: { runtime: "runtime" } }),
-        "utf-8",
-      );
-      writeFileSync(join(root, "src/client.tsx"), 'export * from "./index";\n', "utf-8");
-      writeFileSync(
-        join(root, "src/index.ts"),
-        'export * from "../packages/framework/src/engine";\n',
-        "utf-8",
-      );
-      writeFileSync(
-        join(root, "packages/framework/src/engine.ts"),
-        "export const engineFn = () => 1;\n",
-        "utf-8",
-      );
-      const project = new Project({ skipAddingFilesFromTsConfig: true });
-      const files = [
-        project.addSourceFileAtPath(join(root, "src/client.tsx")),
-        project.addSourceFileAtPath(join(root, "src/index.ts")),
-        project.addSourceFileAtPath(join(root, "packages/framework/src/engine.ts")),
-      ];
-      const reachable = computeClientReachablePaths(files, (sf) =>
-        isClientEntryPath(relative(root, sf.getFilePath())),
-      );
-      const { violations } = findRuntimeIsolationViolations(files, root, new Map(), reachable);
-      expect(violations).toHaveLength(1);
-      expect(violations[0]?.file).toBe(join(root, "src/index.ts"));
-      expect(violations[0]?.importedRuntime).toBe("runtime");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("findWorkspaceRuntime — repo-root package.json", () => {
-  test("reads the kumiko.runtime marker at the repo root (single-package consumer)", () => {
-    const root = mkdtempSync(join(tmpdir(), "kumiko-runtime-isolation-root-"));
-    try {
-      mkdirSync(join(root, "src"), { recursive: true });
-      writeFileSync(
-        join(root, "package.json"),
-        JSON.stringify({ name: "app", kumiko: { runtime: "client" } }),
-        "utf-8",
-      );
-      writeFileSync(join(root, "src/a.ts"), "export const a = 1;\n", "utf-8");
-      expect(classify(join(root, "src/a.ts"), root, new Map())).toBe("client");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const { root, violations } = scanApp({
+      "src/client.tsx": 'export * from "./index";\n',
+      "src/index.ts": 'export * from "../packages/framework/src/engine";\n',
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.file).toBe(join(root, "src/index.ts"));
+    expect(violations[0]?.importedRuntime).toBe("runtime");
   });
 });
 
@@ -596,45 +423,25 @@ describe("classifyByDirective — only the first 8 head lines count", () => {
 });
 
 describe("findWorkspaceRuntime / toEffectivePath", () => {
-  const cleanups: Array<() => void> = [];
-  afterEach(() => {
-    for (const c of cleanups) c();
-    cleanups.length = 0;
-  });
-
-  function tmpRepo(): string {
-    const root = mkdtempSync(join(tmpdir(), "kumiko-runtime-isolation-ws-"));
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-    return root;
-  }
-
   test("a single-package repo keeps its marker in the repo-root package.json", () => {
-    const root = tmpRepo();
-    mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(
-      join(root, "package.json"),
-      JSON.stringify({ name: "app", kumiko: { runtime: "client" } }),
-      "utf-8",
-    );
+    const root = tmpRepo({
+      "package.json": marked("app", "client"),
+      "src/a.ts": "export const a = 1;\n",
+    });
     expect(findWorkspaceRuntime(join(root, "src/a.ts"), root, new Map())).toBe("client");
+    expect(classify(join(root, "src/a.ts"), root, new Map())).toBe("client");
   });
 
   test("the nearest package.json decides, an unmarked one does not fall through to a marked parent", () => {
-    const root = tmpRepo();
-    mkdirSync(join(root, "packages/inner/src"), { recursive: true });
-    writeFileSync(
-      join(root, "package.json"),
-      JSON.stringify({ name: "repo", kumiko: { runtime: "client" } }),
-      "utf-8",
-    );
-    writeFileSync(join(root, "packages/inner/package.json"), JSON.stringify({ name: "inner" }));
+    const root = tmpRepo({
+      "package.json": marked("repo", "client"),
+      "packages/inner/package.json": { name: "inner" },
+    });
     expect(findWorkspaceRuntime(join(root, "packages/inner/src/a.ts"), root, new Map())).toBeNull();
   });
 
   test("a dist .d.ts maps to its src .ts sibling when that exists, otherwise stays", () => {
-    const root = tmpRepo();
-    mkdirSync(join(root, "pkg/src"), { recursive: true });
-    writeFileSync(join(root, "pkg/src/a.ts"), "export const a = 1;\n", "utf-8");
+    const root = tmpRepo({ "pkg/src/a.ts": "export const a = 1;\n" });
     expect(toEffectivePath(join(root, "pkg/dist/a.d.ts"))).toBe(join(root, "pkg/src/a.ts"));
     expect(toEffectivePath(join(root, "pkg/dist/missing.d.ts"))).toBe(
       join(root, "pkg/dist/missing.d.ts"),

@@ -143,18 +143,27 @@ type UploadResult = {
   size: number;
 };
 
-async function createTenantTemplate(as: typeof tenantA_Admin, slug: string): Promise<string> {
+type User = typeof tenantA_Admin;
+
+const SOME_UUID = "00000000-0000-4000-8000-000000000001";
+const SVG = new TextEncoder().encode(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
+);
+
+const templatePayload = (slug: string) => ({
+  slug,
+  kind: "mail",
+  meta: { subject: "Hello" },
+  locale: "de",
+  content: "<p>Hello</p>",
+  contentFormat: "html",
+  variableSchema: {},
+});
+
+async function createTenantTemplate(as: User, slug: string): Promise<string> {
   const created = await stack.http.writeOk<{ id: string }>(
     TemplateResolverHandlers.upsertTenant,
-    {
-      slug,
-      kind: "mail",
-      meta: { subject: "Hello" },
-      locale: "de",
-      content: "<p>Hello</p>",
-      contentFormat: "html",
-      variableSchema: {},
-    },
+    templatePayload(slug),
     as,
   );
   return created.id;
@@ -163,21 +172,24 @@ async function createTenantTemplate(as: typeof tenantA_Admin, slug: string): Pro
 async function createSystemTemplate(slug: string): Promise<string> {
   const created = await stack.http.writeOk<{ id: string }>(
     TemplateResolverHandlers.upsertSystem,
-    {
-      slug,
-      kind: "mail",
-      meta: { subject: "Hello" },
-      locale: "de",
-      content: "<p>Hello</p>",
-      contentFormat: "html",
-      variableSchema: {},
-    },
+    templatePayload(slug),
     systemAdmin,
   );
   return created.id;
 }
 
-async function linkedResourcesOf(templateId: string, as: typeof tenantA_Admin): Promise<unknown> {
+const resourceUpload = (payload: Record<string, unknown>, as: User = tenantA_Admin) =>
+  stack.http.writeOk<UploadResult>(TemplateResolverHandlers.resourceUpload, payload, as);
+const resourceUploadErr = (payload: Record<string, unknown>, as: User = tenantA_Admin) =>
+  stack.http.writeErr(TemplateResolverHandlers.resourceUpload, payload, as);
+
+// Uploads a fresh 16 px image and links it into the template under `key`.
+async function linkPng(templateId: string, key: string) {
+  const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
+  return resourceUpload({ sourceFileRefId, templateId, key });
+}
+
+async function linkedResourcesOf(templateId: string, as: User): Promise<unknown> {
   const found = await stack.http.queryOk<{ linkedResources: string } | null>(
     TemplateResolverQueries.findById,
     { id: templateId },
@@ -201,11 +213,7 @@ describe("template-resolver :: resource-upload", () => {
     const templateId = await createTenantTemplate(tenantA_Admin, "res-basic");
     const sourceFileRefId = await uploadPng(tenantA_Admin, await png(40, 20));
 
-    const result = await stack.http.writeOk<UploadResult>(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantA_Admin,
-    );
+    const result = await resourceUpload({ sourceFileRefId, templateId, key: "logo" });
 
     expect(result).toMatchObject({ key: "logo", contentType: "image/png", width: 40, height: 20 });
     expect(result.fileRefId).not.toBe(sourceFileRefId);
@@ -221,11 +229,7 @@ describe("template-resolver :: resource-upload", () => {
     const templateId = await createTenantTemplate(tenantA_Admin, "res-wide");
     const sourceFileRefId = await uploadPng(tenantA_Admin, await png(2000, 100));
 
-    const result = await stack.http.writeOk<UploadResult>(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "banner" },
-      tenantA_Admin,
-    );
+    const result = await resourceUpload({ sourceFileRefId, templateId, key: "banner" });
 
     expect(result.width).toBe(1200);
     const meta = await sharp((await storedBytes(result.fileRefId)).bytes).metadata();
@@ -234,22 +238,13 @@ describe("template-resolver :: resource-upload", () => {
 
   test("without templateId the upload is a validation error", async () => {
     const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId },
-      tenantA_Admin,
-    );
-    expectErrorIncludes(err, "validation_error");
+    expectErrorIncludes(await resourceUploadErr({ sourceFileRefId }), "validation_error");
   });
 
   test("templateId without key is a validation error", async () => {
     const templateId = await createTenantTemplate(tenantA_Admin, "res-half");
     const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId },
-      tenantA_Admin,
-    );
+    const err = await resourceUploadErr({ sourceFileRefId, templateId });
     expectErrorIncludes(err, "validation_error");
   });
 
@@ -259,93 +254,51 @@ describe("template-resolver :: resource-upload", () => {
     expect(big.length).toBeGreaterThan(2 * 1024 * 1024);
     const sourceFileRefId = await uploadPng(tenantA_Admin, big);
 
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantA_Admin,
-    );
+    const err = await resourceUploadErr({ sourceFileRefId, templateId, key: "logo" });
     expectErrorIncludes(err, '"reason":"template_resource_too_large"');
     expect(await linkedResourcesOf(templateId, tenantA_Admin)).toEqual({});
   });
 
-  test("an SVG fails with template_resource_unsupported_image", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-svg");
-    const svg = new TextEncoder().encode(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
-    );
-    const sourceFileRefId = await upload(tenantA_Admin, svg, {
-      name: "logo.svg",
-      type: "image/svg+xml",
-    });
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantA_Admin,
-    );
-    expectErrorIncludes(err, '"reason":"template_resource_unsupported_image"');
-  });
-
-  test("a non-image upload fails with template_resource_unsupported_image", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-pdf");
-    const sourceFileRefId = await upload(
-      tenantA_Admin,
+  test.each([
+    ["an SVG", "res-svg", SVG, { name: "logo.svg", type: "image/svg+xml" }],
+    [
+      "a non-image upload",
+      "res-pdf",
       new TextEncoder().encode("%PDF-1.4 minimal"),
       { name: "doc.pdf", type: "application/pdf" },
-    );
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantA_Admin,
-    );
+    ],
+  ])("%s fails with template_resource_unsupported_image", async (_name, slug, bytes, file) => {
+    const templateId = await createTenantTemplate(tenantA_Admin, slug);
+    const sourceFileRefId = await upload(tenantA_Admin, bytes, file);
+    const err = await resourceUploadErr({ sourceFileRefId, templateId, key: "logo" });
     expectErrorIncludes(err, '"reason":"template_resource_unsupported_image"');
   });
 
-  test("another user's upload is not found", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-foreign-user");
-    const sourceFileRefId = await uploadPng(tenantA_OtherAdmin, await png(16));
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
+  test.each<[string, string, User, { entityType?: string; fieldName?: string }]>([
+    ["another user's upload", "res-foreign-user", tenantA_OtherAdmin, {}],
+    [
+      "a file bound to an entity field",
+      "res-bound",
       tenantA_Admin,
-    );
-    expect(err.httpStatus).toBe(404);
-  });
-
-  test("a file bound to an entity field is not found", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-bound");
-    const sourceFileRefId = await upload(
-      tenantA_Admin,
-      await png(16),
-      { name: "logo.png", type: "image/png" },
       { entityType: "note", fieldName: "attachment" },
-    );
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantA_Admin,
-    );
-    expect(err.httpStatus).toBe(404);
-  });
-
-  test("an upload of another tenant is not found", async () => {
-    const templateId = await createTenantTemplate(tenantA_Admin, "res-foreign-tenant");
-    const sourceFileRefId = await uploadPng(tenantB_Admin, await png(16));
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId, key: "logo" },
-      tenantA_Admin,
-    );
+    ],
+    ["an upload of another tenant", "res-foreign-tenant", tenantB_Admin, {}],
+  ])("%s is not found", async (_name, slug, uploader, fields) => {
+    const templateId = await createTenantTemplate(tenantA_Admin, slug);
+    const file = { name: "logo.png", type: "image/png" };
+    const sourceFileRefId = await upload(uploader, await png(16), file, fields);
+    const err = await resourceUploadErr({ sourceFileRefId, templateId, key: "logo" });
     expect(err.httpStatus).toBe(404);
   });
 
   test("a TenantAdmin cannot change a system template", async () => {
     const systemTemplateId = await createSystemTemplate("res-system-guard");
     const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId: systemTemplateId, key: "logo" },
-      tenantA_Admin,
-    );
+    const err = await resourceUploadErr({
+      sourceFileRefId,
+      templateId: systemTemplateId,
+      key: "logo",
+    });
     expect(err.httpStatus).toBe(403);
     expect(await linkedResourcesOf(systemTemplateId, systemAdmin)).toEqual({});
   });
@@ -353,11 +306,11 @@ describe("template-resolver :: resource-upload", () => {
   test("a TenantAdmin cannot change another tenant's template", async () => {
     const foreignTemplateId = await createTenantTemplate(tenantB_Admin, "res-other-tenant");
     const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId, templateId: foreignTemplateId, key: "logo" },
-      tenantA_Admin,
-    );
+    const err = await resourceUploadErr({
+      sourceFileRefId,
+      templateId: foreignTemplateId,
+      key: "logo",
+    });
     expect(err.httpStatus).toBe(403);
     expect(await linkedResourcesOf(foreignTemplateId, tenantB_Admin)).toEqual({});
   });
@@ -365,16 +318,12 @@ describe("template-resolver :: resource-upload", () => {
   test("a TenantAdmin cannot target another tenant via tenantIdOverride", async () => {
     const foreignTemplateId = await createTenantTemplate(tenantB_Admin, "res-override-denied");
     const sourceFileRefId = await uploadPng(tenantA_Admin, await png(16));
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      {
-        sourceFileRefId,
-        templateId: foreignTemplateId,
-        key: "logo",
-        tenantIdOverride: tenantB_Admin.tenantId,
-      },
-      tenantA_Admin,
-    );
+    const err = await resourceUploadErr({
+      sourceFileRefId,
+      templateId: foreignTemplateId,
+      key: "logo",
+      tenantIdOverride: tenantB_Admin.tenantId,
+    });
     expect(err.httpStatus).toBeGreaterThanOrEqual(400);
     expect(await linkedResourcesOf(foreignTemplateId, tenantB_Admin)).toEqual({});
   });
@@ -383,8 +332,7 @@ describe("template-resolver :: resource-upload", () => {
     const systemTemplateId = await createSystemTemplate("res-system-ok");
     const sourceFileRefId = await uploadPng(systemAdmin, await png(24));
 
-    const result = await stack.http.writeOk<UploadResult>(
-      TemplateResolverHandlers.resourceUpload,
+    const result = await resourceUpload(
       {
         sourceFileRefId,
         templateId: systemTemplateId,
@@ -402,38 +350,23 @@ describe("template-resolver :: resource-upload", () => {
 });
 
 describe("template-resolver :: access", () => {
-  test("resource-upload rejects a caller without TenantAdmin", async () => {
-    const err = await stack.http.writeErr(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId: "00000000-0000-4000-8000-000000000001" },
-      normalUser,
-    );
-    expectErrorIncludes(err, "access_denied");
-  });
-
-  test("resource-remove rejects a caller without TenantAdmin", async () => {
-    const err = await stack.http.writeErr(
+  test.each([
+    ["resource-upload", TemplateResolverHandlers.resourceUpload, { sourceFileRefId: SOME_UUID }],
+    [
+      "resource-remove",
       TemplateResolverHandlers.resourceRemove,
-      { templateId: "00000000-0000-4000-8000-000000000001", key: "logo" },
-      normalUser,
-    );
-    expectErrorIncludes(err, "access_denied");
+      { templateId: SOME_UUID, key: "logo" },
+    ],
+  ])("%s rejects a caller without TenantAdmin", async (_name, handler, payload) => {
+    expectErrorIncludes(await stack.http.writeErr(handler, payload, normalUser), "access_denied");
   });
 });
 
 describe("template-resolver :: resource-remove and upserts", () => {
   test("remove drops the key and keeps the others", async () => {
     const templateId = await createTenantTemplate(tenantA_Admin, "res-remove");
-    const logo = await stack.http.writeOk<UploadResult>(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId: await uploadPng(tenantA_Admin, await png(16)), templateId, key: "logo" },
-      tenantA_Admin,
-    );
-    const seal = await stack.http.writeOk<UploadResult>(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId: await uploadPng(tenantA_Admin, await png(16)), templateId, key: "seal" },
-      tenantA_Admin,
-    );
+    const logo = await linkPng(templateId, "logo");
+    const seal = await linkPng(templateId, "seal");
 
     const removed = await stack.http.writeOk<{ removed: boolean }>(
       TemplateResolverHandlers.resourceRemove,
@@ -456,30 +389,22 @@ describe("template-resolver :: resource-remove and upserts", () => {
   });
 
   test("upsertTenant ignores a linkedResources payload on create", async () => {
-    const foreignFileRefId = (
-      await stack.http.writeOk<UploadResult>(
-        TemplateResolverHandlers.resourceUpload,
-        {
-          sourceFileRefId: await uploadPng(systemAdmin, await png(16)),
-          templateId: await createSystemTemplate("res-upsert-foreign"),
-          key: "logo",
-          tenantIdOverride: SYSTEM_TENANT_ID,
-        },
-        systemAdmin,
-      )
-    ).fileRefId;
+    const sourceFileRefId = await uploadPng(systemAdmin, await png(16));
+    const foreign = await resourceUpload(
+      {
+        sourceFileRefId,
+        templateId: await createSystemTemplate("res-upsert-foreign"),
+        key: "logo",
+        tenantIdOverride: SYSTEM_TENANT_ID,
+      },
+      systemAdmin,
+    );
 
     const created = await stack.http.writeOk<{ id: string }>(
       TemplateResolverHandlers.upsertTenant,
       {
-        slug: "res-upsert-create",
-        kind: "mail",
-        meta: { subject: "Hello" },
-        locale: "de",
-        content: "<p>Hello</p>",
-        contentFormat: "html",
-        variableSchema: {},
-        linkedResources: { logo: foreignFileRefId },
+        ...templatePayload("res-upsert-create"),
+        linkedResources: { logo: foreign.fileRefId },
       },
       tenantA_Admin,
     );
@@ -489,23 +414,14 @@ describe("template-resolver :: resource-remove and upserts", () => {
 
   test("upsertTenant update keeps the existing linkedResources", async () => {
     const templateId = await createTenantTemplate(tenantA_Admin, "res-upsert-keeps");
-    const uploaded = await stack.http.writeOk<UploadResult>(
-      TemplateResolverHandlers.resourceUpload,
-      { sourceFileRefId: await uploadPng(tenantA_Admin, await png(16)), templateId, key: "logo" },
-      tenantA_Admin,
-    );
+    const uploaded = await linkPng(templateId, "logo");
 
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertTenant,
       {
-        slug: "res-upsert-keeps",
-        kind: "mail",
-        meta: { subject: "Hello" },
-        locale: "de",
+        ...templatePayload("res-upsert-keeps"),
         content: "<p>Changed</p>",
-        contentFormat: "html",
-        variableSchema: {},
-        linkedResources: { logo: "00000000-0000-4000-8000-000000000001" },
+        linkedResources: { logo: SOME_UUID },
       },
       tenantA_Admin,
     );

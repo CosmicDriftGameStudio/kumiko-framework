@@ -170,52 +170,61 @@ async function stateEventsOf(tenantId: string) {
   const events = await loadAggregate(stack.db, subscriptionAggregateId(tenantId), tenantId);
   return events.filter((event) => event.type !== CHECKOUT_OPENED_EVENT_QN);
 }
-
 // The first payment is the checkout the server opened at createCheckoutSession, so its id is
 // what the webhook's created event must match in the ledger.
-async function openFirstPaymentCheckout(tenantId: string, paymentId: string, priceId: string) {
+async function seedFirstPayment(n: number, suffix: string, priceId: string) {
+  const tenantId = testTenantId(n);
+  const paymentId = `tr_${n}_${suffix}`;
+  mockState.payments.set(
+    paymentId,
+    buildMockPayment({
+      id: paymentId,
+      customerId: `cst_${n}`,
+      subscriptionId: null,
+      sequenceType: "first",
+      status: "paid",
+      metadata: { tenantId, priceId },
+    }),
+  );
   await ledgerWriteAs(stack, tenantId)(SubscriptionFoundationHandlers.recordCheckoutOpened, {
     providerName: "mollie",
     providerCheckoutId: paymentId,
     priceId,
     mode: "subscription",
   });
+  return { tenantId, paymentId };
 }
 
-async function postMollieWebhook(id: string) {
-  return stack.app.request("/api/subscription/webhook/mollie", {
+const postWebhook = (body: string, provider = "mollie") =>
+  stack.app.request(`/api/subscription/webhook/${provider}`, {
     method: "POST",
-    body: `id=${id}`,
+    body,
     headers: { "content-type": "application/x-www-form-urlencoded" },
   });
-}
 
-// =============================================================================
-// Scenarios
-// =============================================================================
+const postMollieWebhook = (id: string) => postWebhook(`id=${id}`);
+
+async function listSubscriptions(n: number) {
+  const admin = createTestUser({
+    id: n,
+    tenantId: testTenantId(n),
+    roles: ["TenantAdmin", "SystemAdmin"],
+  });
+  const subs = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
+    "billing-foundation:query:subscription:list",
+    {},
+    admin,
+  );
+  return subs.rows;
+}
 
 describe("scenario 1: Mollie-event → DB happy path", () => {
   test("recurring-payment paid → fetch sub → invoicePaid event → DB-row geupdated", async () => {
-    const tenantStringId = testTenantId(5001);
+    // Mollie sends first-payment-paid, the plugin creates the sub on the fly.
+    const { tenantId, paymentId } = await seedFirstPayment(5001, "first", "plan_pro");
+    await postMollieWebhook(paymentId);
 
-    // 1. First mandate-setup-payment (= subscription-created event).
-    //    Real-world: Mollie sendet first-payment-paid → Plugin
-    //    erstellt sub on-the-fly → Created-event landed in DB.
-    mockState.payments.set(
-      "tr_5001_first",
-      buildMockPayment({
-        id: "tr_5001_first",
-        customerId: "cst_5001",
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: tenantStringId, priceId: "plan_pro" },
-      }),
-    );
-    await openFirstPaymentCheckout(tenantStringId, "tr_5001_first", "plan_pro");
-    await postMollieWebhook("tr_5001_first");
-
-    // 2. The existing subscription is now in the mock state. A recurring charge arrives:
+    // The subscription now exists in the mock state; a recurring charge arrives.
     mockState.payments.set(
       "tr_5001_renewal",
       buildMockPayment({
@@ -230,156 +239,88 @@ describe("scenario 1: Mollie-event → DB happy path", () => {
     const res = await postMollieWebhook("tr_5001_renewal");
     expect(res.status).toBe(200);
 
-    const admin = createTestUser({
-      id: 5001,
-      tenantId: tenantStringId,
-      roles: ["TenantAdmin", "SystemAdmin"],
+    const rows = await listSubscriptions(5001);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      providerName: "mollie",
+      tier: "pro",
+      status: "active",
+      id: subscriptionAggregateId(tenantId),
     });
-    const subs = (await stack.http.queryOk(
-      "billing-foundation:query:subscription:list",
-      {},
-      admin,
-    )) as { rows: Array<Record<string, unknown>> };
-    expect(subs.rows).toHaveLength(1);
-    expect(subs.rows[0]?.["providerName"]).toBe("mollie");
-    // Looser assertion: does not depend on the mock implementation detail (=
-    // "sub_created_${count}"). Important: subscriptionId is set BY THE PLUGIN (not the payment ID),
-    // not null.
-    expect(subs.rows[0]?.["providerSubscriptionId"]).toMatch(/^sub_/);
-    expect(subs.rows[0]?.["tier"]).toBe("pro");
-    expect(subs.rows[0]?.["status"]).toBe("active");
-    expect(subs.rows[0]?.["id"]).toBe(subscriptionAggregateId(tenantStringId));
+    // The subscription id set BY THE PLUGIN, not the payment id and not null; independent of
+    // the mock's "sub_created_${count}" detail.
+    expect(rows[0]?.["providerSubscriptionId"]).toMatch(/^sub_/);
 
-    const esEvents = await stateEventsOf(tenantStringId);
-    // create + renewal beide im stream
-    expect(esEvents).toHaveLength(2);
-    expect(esEvents[0]?.type).toBe("billing-foundation:event:subscription-created");
-    expect(esEvents[1]?.type).toBe("billing-foundation:event:invoice-paid");
+    const esEvents = await stateEventsOf(tenantId);
+    expect(esEvents.map((event) => event.type)).toEqual([
+      "billing-foundation:event:subscription-created",
+      "billing-foundation:event:invoice-paid",
+    ]);
     expect(esEvents[1]?.metadata.headers?.["providerEventId"]).toBe("tr_5001_renewal");
   });
 });
 
 describe("scenario 2: mandate-setup-flow — first-payment-paid without existing sub → plugin creates sub on-the-fly", () => {
   test("Plugin ruft customerSubscriptions.create + emit Created-Event → subscription-row in DB", async () => {
-    const tenantStringId = testTenantId(5002);
-
-    mockState.payments.set(
-      "tr_5002_first",
-      buildMockPayment({
-        id: "tr_5002_first",
-        customerId: "cst_5002",
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: tenantStringId, priceId: "plan_business" },
-      }),
-    );
-
-    await openFirstPaymentCheckout(tenantStringId, "tr_5002_first", "plan_business");
-    const res = await postMollieWebhook("tr_5002_first");
+    const { paymentId } = await seedFirstPayment(5002, "first", "plan_business");
+    const res = await postMollieWebhook(paymentId);
     expect(res.status).toBe(200);
 
     expect(mockState.createCallCount).toBe(1);
 
-    const admin = createTestUser({
-      id: 5002,
-      tenantId: tenantStringId,
-      roles: ["TenantAdmin", "SystemAdmin"],
-    });
-    const subs = (await stack.http.queryOk(
-      "billing-foundation:query:subscription:list",
-      {},
-      admin,
-    )) as { rows: Array<Record<string, unknown>> };
-    expect(subs.rows).toHaveLength(1);
-    expect(subs.rows[0]?.["tier"]).toBe("business");
-    expect(subs.rows[0]?.["status"]).toBe("active");
-    // Drift pin: providerSubscriptionId is the subscription ID CREATED BY THE PLUGIN, not the
-    // payment ID. Looser assertion: does not depend on the mock implementation detail (=
-    // "sub_created_${count}"). Important: subscriptionId is set BY THE PLUGIN (not the payment ID),
-    // not null.
-    expect(subs.rows[0]?.["providerSubscriptionId"]).toMatch(/^sub_/);
+    const rows = await listSubscriptions(5002);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ tier: "business", status: "active" });
+    // Drift pin: the subscription id created by the plugin, not the payment id.
+    expect(rows[0]?.["providerSubscriptionId"]).toMatch(/^sub_/);
   });
 });
 
 describe("scenario 3: idempotency via Mollie-retry", () => {
   test("same tr_xxx twice → second foundation duplicate=true, no second event-row, no second sub-create", async () => {
-    const tenantStringId = testTenantId(5003);
-
-    mockState.payments.set(
-      "tr_5003_retry",
-      buildMockPayment({
-        id: "tr_5003_retry",
-        customerId: "cst_5003",
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: tenantStringId, priceId: "plan_pro" },
-      }),
-    );
-
-    await openFirstPaymentCheckout(tenantStringId, "tr_5003_retry", "plan_pro");
-    const res1 = await postMollieWebhook("tr_5003_retry");
+    const { tenantId, paymentId } = await seedFirstPayment(5003, "retry", "plan_pro");
+    const res1 = await postMollieWebhook(paymentId);
     expect(res1.status).toBe(200);
-    const body1 = (await res1.json()) as { processed?: boolean; duplicate?: boolean };
-    expect(body1.duplicate).toBe(false);
+    expect(await res1.json()).toMatchObject({ duplicate: false });
 
-    const res2 = await postMollieWebhook("tr_5003_retry");
+    const res2 = await postMollieWebhook(paymentId);
     expect(res2.status).toBe(200);
-    const body2 = (await res2.json()) as { duplicate?: boolean };
-    expect(body2.duplicate).toBe(true);
+    expect(await res2.json()).toMatchObject({ duplicate: true });
 
-    // Drift-pin: ensureSubscriptionForMandate fand die existing sub via list.
+    // Drift pin: ensureSubscriptionForMandate found the existing sub via list.
     expect(mockState.createCallCount).toBe(1);
-
-    const esEvents = await stateEventsOf(tenantStringId);
-    expect(esEvents).toHaveLength(1);
+    expect(await stateEventsOf(tenantId)).toHaveLength(1);
   });
 });
 
 describe("scenario 4: error + ignored paths", () => {
-  test("body without id → 401 (Plugin throws, extraRoute mapped to extra_route_signature_invalid)", async () => {
-    const res = await stack.app.request("/api/subscription/webhook/mollie", {
-      method: "POST",
-      body: "no-id-field",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-    });
-    expect(res.status).toBe(401);
+  // The paypal row is a drift pin: routing every request to the first plugin would break it.
+  test.each([
+    [
+      "body without id → plugin throws, mapped to signature invalid",
+      "mollie",
+      "no-id-field",
+      401,
+      "extra_route_signature_invalid",
+    ],
+    [
+      "provider not mounted (multi-provider routing)",
+      "paypal",
+      "id=tr_dummy",
+      404,
+      "subscription_provider_not_registered",
+    ],
+  ])("%s", async (_name, provider, requestBody, status, code) => {
+    const res = await postWebhook(requestBody, provider);
+    expect(res.status).toBe(status);
     const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("extra_route_signature_invalid");
+    expect(body.error.code).toBe(code);
   });
 
   test("sub_xxx-direct-event → 200 ignored, no DB-write", async () => {
-    const tenantStringId = testTenantId(5004);
     const res = await postMollieWebhook("sub_5004_direct");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { ignored?: boolean };
-    expect(body.ignored).toBe(true);
-
-    const admin = createTestUser({
-      id: 5004,
-      tenantId: tenantStringId,
-      roles: ["TenantAdmin", "SystemAdmin"],
-    });
-    const subs = (await stack.http.queryOk(
-      "billing-foundation:query:subscription:list",
-      {},
-      admin,
-    )) as { rows: Array<Record<string, unknown>> };
-    expect(subs.rows).toHaveLength(0);
-  });
-
-  test("provider not mounted → 404 (multi-provider-routing drift-pin)", async () => {
-    // Drift pin: only "mollie" is mounted. If the webhook handler were
-    // refactored to route ALL requests to the first plugin, this test would
-    // pass; it must fail when the request names an unknown provider.
-    const res = await stack.app.request("/api/subscription/webhook/paypal", {
-      method: "POST",
-      body: "id=tr_dummy",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-    });
-    expect(res.status).toBe(404);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("subscription_provider_not_registered");
+    expect(await res.json()).toMatchObject({ ignored: true });
+    expect(await listSubscriptions(5004)).toHaveLength(0);
   });
 });

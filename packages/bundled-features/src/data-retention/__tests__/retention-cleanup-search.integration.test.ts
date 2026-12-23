@@ -52,7 +52,7 @@ beforeEach(async () => {
 async function seedIndexedDoc(
   title: string,
   ageHours: number,
-  id = crypto.randomUUID(),
+  id: string = crypto.randomUUID(),
 ): Promise<string> {
   await withEnv({ [SEED_MODE_ENV]: "1" }, () =>
     runSeedWritesAt(now.subtract({ hours: ageHours }), () =>
@@ -77,19 +77,51 @@ async function hitIds(): Promise<string[]> {
   return hits.map((hit) => String(hit.entityId));
 }
 
-test("retention hard-delete removes the search document, the neighbour stays", async () => {
-  const expired = await seedIndexedDoc("expired doc", 24 * 60);
-  const live = await seedIndexedDoc("live doc", 1);
-  expect((await hitIds()).sort()).toEqual([expired, live].sort());
+const docId = (suffix: string) => `00000000-0000-4000-8000-00000000000${suffix}`;
 
-  const result = await runRetentionCleanup({
+const sweep = (overrides: Partial<Parameters<typeof runRetentionCleanup>[0]> = {}) =>
+  runRetentionCleanup({
     db: stack.db,
     registry: stack.registry,
     tenantId: writer.tenantId,
     preloadedTenantPreset: null,
     now,
     searchAdapter: search,
+    ...overrides,
   });
+
+function searchWith(beforeRemove: (id: string) => void | Promise<void>) {
+  return {
+    ...search,
+    remove: async (
+      tenantId: Parameters<typeof search.remove>[0],
+      entityType: string,
+      id: string,
+    ) => {
+      await beforeRemove(id);
+      await search.remove(tenantId, entityType, id);
+    },
+  };
+}
+
+const failingFor = (...ids: string[]) =>
+  searchWith((id) => {
+    if (ids.includes(id)) throw new Error("search backend unreachable");
+  });
+
+async function remainingIds(): Promise<string[]> {
+  const rows = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
+  return rows.map((row) => row.id);
+}
+
+const hardDeleteFailed = { entityName: docEntity.name, reason: "hard_delete_failed" } as const;
+
+test("retention hard-delete removes the search document, the neighbour stays", async () => {
+  const expired = await seedIndexedDoc("expired doc", 24 * 60);
+  const live = await seedIndexedDoc("live doc", 1);
+  expect((await hitIds()).sort()).toEqual([expired, live].sort());
+
+  const result = await sweep();
 
   expect(result.hardDeleted).toBe(1);
   expect(await hitIds()).toEqual([live]);
@@ -98,168 +130,75 @@ test("retention hard-delete removes the search document, the neighbour stays", a
 test("a search index that fails for one row leaves that row for the next run and cleans the rest", async () => {
   const stuck = await seedIndexedDoc("stuck doc", 24 * 60);
   await seedIndexedDoc("other doc", 24 * 60);
-  const flakySearch = {
-    ...search,
-    remove: async (
-      tenantId: Parameters<typeof search.remove>[0],
-      entityType: string,
-      id: string,
-    ) => {
-      if (id === stuck) throw new Error("search backend unreachable");
-      await search.remove(tenantId, entityType, id);
-    },
-  };
 
-  const result = await runRetentionCleanup({
-    db: stack.db,
-    registry: stack.registry,
-    tenantId: writer.tenantId,
-    preloadedTenantPreset: null,
-    now,
-    searchAdapter: flakySearch,
-  });
+  const result = await sweep({ searchAdapter: failingFor(stuck) });
 
   expect(result.hardDeleted).toBe(1);
-  expect(result.skipped).toEqual([{ entityName: docEntity.name, reason: "hard_delete_failed" }]);
-  const remaining = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
-  expect(remaining.map((row) => row.id)).toEqual([stuck]);
+  expect(result.skipped).toEqual([hardDeleteFailed]);
+  expect(await remainingIds()).toEqual([stuck]);
 });
 
 test("a row whose forget is refused is reported as not deleted", async () => {
-  const first = await seedIndexedDoc("first doc", 24 * 60, "00000000-0000-4000-8000-000000000001");
-  const vanishing = await seedIndexedDoc(
-    "vanishing doc",
-    24 * 60,
-    "00000000-0000-4000-8000-000000000002",
-  );
+  const first = await seedIndexedDoc("first doc", 24 * 60, docId("1"));
+  const vanishing = await seedIndexedDoc("vanishing doc", 24 * 60, docId("2"));
   // The second row is already on the sweep's page when it disappears, so forget answers "not found".
-  const racingSearch = {
-    ...search,
-    remove: async (
-      tenantId: Parameters<typeof search.remove>[0],
-      entityType: string,
-      id: string,
-    ) => {
-      if (id === first) {
-        await deleteRows(
-          stack.db,
-          buildEntityTable(docEntity),
-          { id: vanishing },
-          { projectionOnly: "test removes a row the sweep has already selected" },
-        );
-      }
-      await search.remove(tenantId, entityType, id);
-    },
-  };
-
-  const result = await runRetentionCleanup({
-    db: stack.db,
-    registry: stack.registry,
-    tenantId: writer.tenantId,
-    preloadedTenantPreset: null,
-    now,
-    searchAdapter: racingSearch,
+  const racingSearch = searchWith(async (id) => {
+    if (id !== first) return;
+    await deleteRows(
+      stack.db,
+      buildEntityTable(docEntity),
+      { id: vanishing },
+      { projectionOnly: "test removes a row the sweep has already selected" },
+    );
   });
 
+  const result = await sweep({ searchAdapter: racingSearch });
+
   expect(result.hardDeleted).toBe(1);
-  expect(result.skipped).toEqual([{ entityName: docEntity.name, reason: "hard_delete_failed" }]);
+  expect(result.skipped).toEqual([hardDeleteFailed]);
 });
 
 test("with batchLimit 1 a stuck row with the smaller id does not starve the expired row behind it", async () => {
-  const stuck = await seedIndexedDoc("stuck doc", 24 * 60, "00000000-0000-4000-8000-000000000001");
-  await seedIndexedDoc("behind doc", 24 * 60, "00000000-0000-4000-8000-000000000002");
-  const flakySearch = {
-    ...search,
-    remove: async (
-      tenantId: Parameters<typeof search.remove>[0],
-      entityType: string,
-      id: string,
-    ) => {
-      if (id === stuck) throw new Error("search backend unreachable");
-      await search.remove(tenantId, entityType, id);
-    },
-  };
+  const stuck = await seedIndexedDoc("stuck doc", 24 * 60, docId("1"));
+  await seedIndexedDoc("behind doc", 24 * 60, docId("2"));
 
-  const result = await runRetentionCleanup({
-    db: stack.db,
-    registry: stack.registry,
-    tenantId: writer.tenantId,
-    preloadedTenantPreset: null,
-    now,
-    searchAdapter: flakySearch,
-    batchLimit: 1,
-  });
+  const result = await sweep({ searchAdapter: failingFor(stuck), batchLimit: 1 });
 
   expect(result.hardDeleted).toBe(1);
-  const remaining = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
-  expect(remaining.map((row) => row.id)).toEqual([stuck]);
+  expect(await remainingIds()).toEqual([stuck]);
 });
 
 test("many failing rows in front do not starve the expired row behind them", async () => {
   const stuck: string[] = [];
   for (const suffix of ["1", "2", "3", "4", "5"]) {
-    stuck.push(
-      await seedIndexedDoc("stuck doc", 24 * 60, `00000000-0000-4000-8000-00000000000${suffix}`),
-    );
+    stuck.push(await seedIndexedDoc("stuck doc", 24 * 60, docId(suffix)));
   }
-  await seedIndexedDoc("behind doc", 24 * 60, "00000000-0000-4000-8000-000000000009");
-  const flakySearch = {
-    ...search,
-    remove: async (
-      tenantId: Parameters<typeof search.remove>[0],
-      entityType: string,
-      id: string,
-    ) => {
-      if (stuck.includes(id)) throw new Error("search backend unreachable");
-      await search.remove(tenantId, entityType, id);
-    },
-  };
+  await seedIndexedDoc("behind doc", 24 * 60, docId("9"));
 
-  const result = await runRetentionCleanup({
-    db: stack.db,
-    registry: stack.registry,
-    tenantId: writer.tenantId,
-    preloadedTenantPreset: null,
-    now,
-    searchAdapter: flakySearch,
-    batchLimit: 1,
-  });
+  const result = await sweep({ searchAdapter: failingFor(...stuck), batchLimit: 1 });
 
   expect(result.hardDeleted).toBe(1);
-  const remaining = await selectMany<{ id: string }>(stack.db, buildEntityTable(docEntity), {});
-  expect(remaining.map((row) => row.id).sort()).toEqual(stuck);
+  expect((await remainingIds()).sort()).toEqual(stuck);
 });
 
 test("a run whose row operations use up the time budget stops and reports the rest", async () => {
   for (const suffix of ["1", "2", "3", "4", "5"]) {
-    await seedIndexedDoc("stuck doc", 24 * 60, `00000000-0000-4000-8000-00000000000${suffix}`);
+    await seedIndexedDoc("stuck doc", 24 * 60, docId(suffix));
   }
   let removeCalls = 0;
-  const downSearch = {
-    ...search,
-    remove: async () => {
-      removeCalls++;
-      throw new Error("search backend unreachable");
-    },
-  };
+  const downSearch = searchWith(() => {
+    removeCalls++;
+    throw new Error("search backend unreachable");
+  });
   let ticks = 0;
   const slowClock = () => now.add({ seconds: 30 * ticks++ });
 
-  const result = await runRetentionCleanup({
-    db: stack.db,
-    registry: stack.registry,
-    tenantId: writer.tenantId,
-    preloadedTenantPreset: null,
-    now,
-    clock: slowClock,
-    searchAdapter: downSearch,
-    batchLimit: 10,
-  });
+  const result = await sweep({ clock: slowClock, searchAdapter: downSearch, batchLimit: 10 });
 
   expect(result.hardDeleted).toBe(0);
   expect(removeCalls).toBe(2);
   expect(result.skipped).toEqual([
-    { entityName: docEntity.name, reason: "hard_delete_failed" },
+    hardDeleteFailed,
     { entityName: docEntity.name, reason: "time_budget_exhausted" },
   ]);
 });

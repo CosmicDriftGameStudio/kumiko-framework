@@ -16,10 +16,48 @@ let testRedis: TestRedis;
 // generateId()-suffixed channel/userId values below, not from the prefix.
 const brokers: RedisSseBroker[] = [];
 
-function trackedBroker(): RedisSseBroker {
-  const broker = createRedisSseBroker({ redisUrl: testRedis.redisUrl });
+function trackedBroker(options: { channelPrefix?: string } = {}): RedisSseBroker {
+  const broker = createRedisSseBroker({ redisUrl: testRedis.redisUrl, ...options });
   brokers.push(broker);
   return broker;
+}
+
+function collectEvents(broker: Pick<RedisSseBroker, "addClient">, channel: string): SseEvent[] {
+  const received: SseEvent[] = [];
+  broker.addClient(
+    channel,
+    (event) => received.push(event),
+    () => {},
+  );
+  return received;
+}
+
+function invalidationFlag(
+  broker: RedisSseBroker,
+  userId: string,
+  identity?: Parameters<RedisSseBroker["subscribeAccessInvalidation"]>[2],
+): { fired: boolean } {
+  const flag = { fired: false };
+  broker.subscribeAccessInvalidation(
+    userId,
+    () => {
+      flag.fired = true;
+    },
+    identity,
+  );
+  return flag;
+}
+
+// A foreign publisher on the shared namespace, bypassing the broker's own wire format.
+async function withRawPublisher(
+  run: (publish: (channel: string, message: string) => Promise<number>) => Promise<void>,
+): Promise<void> {
+  const raw = new (await import("ioredis")).default(testRedis.redisUrl);
+  try {
+    await run((channel, message) => raw.publish(channel, message));
+  } finally {
+    raw.disconnect();
+  }
 }
 
 beforeAll(async () => {
@@ -39,13 +77,7 @@ describe("createRedisSseBroker", () => {
     const podA = trackedBroker();
     const podB = trackedBroker();
     const channel = `test-channel-${generateId()}`;
-    const received: SseEvent[] = [];
-
-    podA.addClient(
-      channel,
-      (event) => received.push(event),
-      () => {},
-    );
+    const received = collectEvents(podA, channel);
 
     // Retry the publish inside the predicate, not just the wait: Pub/Sub
     // does not buffer for a subscriber whose psubscribe ack hasn't landed
@@ -66,20 +98,11 @@ describe("createRedisSseBroker", () => {
   });
 
   test("channelPrefix isolates brokers sharing one Redis; same prefix still fans out", async () => {
-    const appA = createRedisSseBroker({ redisUrl: testRedis.redisUrl, channelPrefix: "appA:" });
-    const appAOtherPod = createRedisSseBroker({
-      redisUrl: testRedis.redisUrl,
-      channelPrefix: "appA:",
-    });
-    const appB = createRedisSseBroker({ redisUrl: testRedis.redisUrl, channelPrefix: "appB:" });
-    brokers.push(appA, appAOtherPod, appB);
+    const appA = trackedBroker({ channelPrefix: "appA:" });
+    const appAOtherPod = trackedBroker({ channelPrefix: "appA:" });
+    const appB = trackedBroker({ channelPrefix: "appB:" });
     const channel = `test-channel-${generateId()}`;
-    const received: SseEvent[] = [];
-    appA.addClient(
-      channel,
-      (event) => received.push(event),
-      () => {},
-    );
+    const received = collectEvents(appA, channel);
 
     // appB publishes first; the same-prefix publish after it acts as the positive control,
     // so by the time it arrives a leaked appB event would already be in `received`.
@@ -95,17 +118,13 @@ describe("createRedisSseBroker", () => {
     const podA = trackedBroker();
     const podB = trackedBroker();
     const userId = `user-${generateId()}`;
-    let invalidated = false;
-
-    podA.subscribeAccessInvalidation(userId, () => {
-      invalidated = true;
-    });
+    const listener = invalidationFlag(podA, userId);
 
     await waitFor(() => {
       void podB.publishAccessInvalidation(userId);
-      return invalidated;
+      return listener.fired;
     });
-    expect(invalidated).toBe(true);
+    expect(listener.fired).toBe(true);
   });
 
   test("a client on channel A never receives an event published to channel B (no cross-tenant leak)", async () => {
@@ -113,22 +132,9 @@ describe("createRedisSseBroker", () => {
     const podB = trackedBroker();
     const channelA = `tenant-a-${generateId()}`;
     const channelB = `tenant-b-${generateId()}`;
-    const receivedOnA: SseEvent[] = [];
-    const receivedOnControl: SseEvent[] = [];
-
-    podA.addClient(
-      channelA,
-      (event) => receivedOnA.push(event),
-      () => {},
-    );
-    // Control channel proves the psubscribe pipe itself is alive — without
-    // this, a broken subscription would make the negative assertion below
-    // pass for the wrong reason (nothing ever arrives, on any channel).
-    podA.addClient(
-      channelB,
-      (event) => receivedOnControl.push(event),
-      () => {},
-    );
+    const receivedOnA = collectEvents(podA, channelA);
+    // Control channel: with a dead subscription the negative assertion below would pass vacuously.
+    const receivedOnControl = collectEvents(podA, channelB);
 
     await waitFor(async () => {
       await podB.pushToChannel(channelB, { type: "unit.updated", data: { id: "leak-probe" } });
@@ -142,21 +148,14 @@ describe("createRedisSseBroker", () => {
     const podB = trackedBroker();
     const userA = `user-a-${generateId()}`;
     const userB = `user-b-${generateId()}`;
-    let invalidatedA = false;
-    let invalidatedBControl = false;
-
-    podA.subscribeAccessInvalidation(userA, () => {
-      invalidatedA = true;
-    });
-    podA.subscribeAccessInvalidation(userB, () => {
-      invalidatedBControl = true;
-    });
+    const listenerA = invalidationFlag(podA, userA);
+    const controlB = invalidationFlag(podA, userB);
 
     await waitFor(() => {
       void podB.publishAccessInvalidation(userB);
-      return invalidatedBControl;
+      return controlB.fired;
     });
-    expect(invalidatedA).toBe(false);
+    expect(listenerA.fired).toBe(false);
   });
 
   test("publishAccessInvalidation with an all-except-session scope spares only the listener whose own sid matches exactly", async () => {
@@ -165,42 +164,21 @@ describe("createRedisSseBroker", () => {
     const userId = `user-${generateId()}`;
     const sidKept = `sid-kept-${generateId()}`;
     const sidAlreadyRevoked = `sid-already-revoked-${generateId()}`;
-    let invalidatedKept = false;
-    let invalidatedSidless = false;
-    let invalidatedAlreadyRevoked = false;
-
-    podA.subscribeAccessInvalidation(
-      userId,
-      () => {
-        invalidatedKept = true;
-      },
-      { sid: sidKept },
-    );
+    const kept = invalidationFlag(podA, userId, { sid: sidKept });
     // No sid — mirrors a PAT/bearer stream, always invalidated (fail-closed).
-    podA.subscribeAccessInvalidation(userId, () => {
-      invalidatedSidless = true;
-    });
-    // Not the kept sid — mirrors a session already revoked through an
-    // eventless path (plain logout): the keep-list must still close it.
-    podA.subscribeAccessInvalidation(
-      userId,
-      () => {
-        invalidatedAlreadyRevoked = true;
-      },
-      { sid: sidAlreadyRevoked },
-    );
+    const sidless = invalidationFlag(podA, userId);
+    // Mirrors a session already revoked through an eventless path (plain logout): must still close.
+    const alreadyRevoked = invalidationFlag(podA, userId, { sid: sidAlreadyRevoked });
 
     await waitFor(() => {
       void podB.publishAccessInvalidation(userId, {
         kind: "all-except-session",
         keptSessionId: sidKept,
       });
-      return invalidatedSidless && invalidatedAlreadyRevoked;
+      return sidless.fired && alreadyRevoked.fired;
     });
-    // Asserted only after the control listeners above already fired for the
-    // same publish — proves the pipe delivered the message at all, so a
-    // false here means the sid really was spared, not that delivery is slow.
-    expect(invalidatedKept).toBe(false);
+    // Asserted after the control listeners fired for the same publish: the sid really was spared.
+    expect(kept.fired).toBe(false);
   });
 
   test("publishAccessInvalidation with a sessions scope closes only the matching sid, spares an unrelated sid and a PAT listener", async () => {
@@ -209,114 +187,62 @@ describe("createRedisSseBroker", () => {
     const userId = `user-${generateId()}`;
     const sidTarget = `sid-target-${generateId()}`;
     const sidOther = `sid-other-${generateId()}`;
-    let invalidatedTarget = false;
-    let invalidatedOther = false;
-    let invalidatedPat = false;
-
-    podA.subscribeAccessInvalidation(
-      userId,
-      () => {
-        invalidatedTarget = true;
-      },
-      { sid: sidTarget },
-    );
-    podA.subscribeAccessInvalidation(
-      userId,
-      () => {
-        invalidatedOther = true;
-      },
-      { sid: sidOther },
-    );
-    podA.subscribeAccessInvalidation(
-      userId,
-      () => {
-        invalidatedPat = true;
-      },
-      { patTokenId: `tok-${generateId()}` },
-    );
+    const target = invalidationFlag(podA, userId, { sid: sidTarget });
+    const other = invalidationFlag(podA, userId, { sid: sidOther });
+    const pat = invalidationFlag(podA, userId, { patTokenId: `tok-${generateId()}` });
 
     await waitFor(() => {
       void podB.publishAccessInvalidation(userId, { kind: "sessions", sessionIds: [sidTarget] });
-      return invalidatedTarget;
+      return target.fired;
     });
-    expect(invalidatedOther).toBe(false);
-    expect(invalidatedPat).toBe(false);
+    expect(other.fired).toBe(false);
+    expect(pat.fired).toBe(false);
   });
 
   test("a legacy unscoped invalidation message (bare `1`, pre-scoping pod) still invalidates every listener, sid or not", async () => {
     const podA = trackedBroker();
-    const publisherRaw = new (await import("ioredis")).default(testRedis.redisUrl);
     const userId = `user-${generateId()}`;
-    let invalidatedWithSid = false;
+    const withSid = invalidationFlag(podA, userId, { sid: `sid-${generateId()}` });
 
-    podA.subscribeAccessInvalidation(
-      userId,
-      () => {
-        invalidatedWithSid = true;
-      },
-      { sid: `sid-${generateId()}` },
-    );
-
-    try {
+    await withRawPublisher(async (publish) => {
       await waitFor(async () => {
-        await publisherRaw.publish(`kumiko:sse:inval:${userId}`, JSON.stringify(1));
-        return invalidatedWithSid;
+        await publish(`kumiko:sse:inval:${userId}`, JSON.stringify(1));
+        return withSid.fired;
       });
-      expect(invalidatedWithSid).toBe(true);
-    } finally {
-      publisherRaw.disconnect();
-    }
+      expect(withSid.fired).toBe(true);
+    });
   });
 
   test("a malformed sessions-scope wire payload (empty sessionIds, no keptSessionId key) falls back to userwide", async () => {
     const podA = trackedBroker();
-    const publisherRaw = new (await import("ioredis")).default(testRedis.redisUrl);
     const userId = `user-${generateId()}`;
-    let invalidated = false;
+    const listener = invalidationFlag(podA, userId);
 
-    podA.subscribeAccessInvalidation(userId, () => {
-      invalidated = true;
-    });
-
-    try {
+    await withRawPublisher(async (publish) => {
       await waitFor(async () => {
-        await publisherRaw.publish(
-          `kumiko:sse:inval:${userId}`,
-          JSON.stringify({ scope: "sessions", sessionIds: [] }),
-        );
-        return invalidated;
+        const payload = JSON.stringify({ scope: "sessions", sessionIds: [] });
+        await publish(`kumiko:sse:inval:${userId}`, payload);
+        return listener.fired;
       });
-      expect(invalidated).toBe(true);
-    } finally {
-      publisherRaw.disconnect();
-    }
+      expect(listener.fired).toBe(true);
+    });
   });
 
   test("a malformed message on the channel namespace is dropped, not thrown, and does not kill delivery", async () => {
     const podA = trackedBroker();
-    const publisherRaw = new (await import("ioredis")).default(testRedis.redisUrl);
     const channel = `test-channel-${generateId()}`;
-    const received: SseEvent[] = [];
+    const received = collectEvents(podA, channel);
 
-    podA.addClient(
-      channel,
-      (event) => received.push(event),
-      () => {},
-    );
-
-    try {
+    await withRawPublisher(async (publish) => {
       await waitFor(async () => {
-        // Not valid JSON — simulates a foreign/misbehaving publisher on the
-        // shared kumiko:sse:* namespace.
-        await publisherRaw.publish(`kumiko:sse:ch:${channel}`, "not-json{{{");
+        // Not valid JSON: a misbehaving publisher on the shared kumiko:sse:* namespace.
+        await publish(`kumiko:sse:ch:${channel}`, "not-json{{{");
         // Broker must still be alive: a real event right after must arrive.
         await podA.pushToChannel(channel, { type: "unit.updated", data: { id: "after-garbage" } });
         return received.length >= 1;
       });
       expect(received[0]).toEqual({ type: "unit.updated", data: { id: "after-garbage" } });
-    } finally {
-      publisherRaw.disconnect();
-    }
+    });
   });
 });
 
@@ -331,12 +257,7 @@ describe("createDefaultSseBroker", () => {
 
     const otherPod = trackedBroker();
     const channel = `default-broker-${generateId()}`;
-    const received: SseEvent[] = [];
-    otherPod.addClient(
-      channel,
-      (event) => received.push(event),
-      () => {},
-    );
+    const received = collectEvents(otherPod, channel);
 
     await waitFor(async () => {
       await sseBroker.pushToChannel(channel, { type: "unit.updated", data: { id: "1" } });

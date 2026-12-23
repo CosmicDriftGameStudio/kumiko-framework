@@ -93,92 +93,86 @@ const TEST_PRICE_CONFIG = {
   },
 };
 
-// =============================================================================
-// extractMollieId — body-parsing
-// =============================================================================
+const PRO_METADATA = { tenantId: "tenant-test", priceId: "plan_pro" };
+
+const firstPaymentWithoutSub = (overrides: Partial<Record<string, unknown>> = {}) =>
+  buildMockPayment({
+    subscriptionId: null,
+    sequenceType: "first",
+    status: "paid",
+    metadata: PRO_METADATA,
+    ...overrides,
+  });
+
+const recurringPayment = (status: string) =>
+  buildMockPayment({ sequenceType: "recurring", status });
+
+const notFound = (path: string) =>
+  new ClientError("not found", {
+    request: new Request(`https://api.mollie.com/v2/${path}`),
+    response: new Response(null, { status: 404 }),
+    body: "",
+  });
+
+const verify = (client: MollieClientShape) =>
+  verifyAndParseMollieWebhook(client, {
+    priceToTier: { plan_pro: "pro" },
+    priceToConfig: TEST_PRICE_CONFIG,
+  });
+
+const JSON_HEADERS = { "content-type": "application/json" };
 
 describe("extractMollieId", () => {
-  test("form-urlencoded body → extract id", () => {
-    expect(
-      extractMollieId("id=tr_xxx", { "content-type": "application/x-www-form-urlencoded" }),
-    ).toBe("tr_xxx");
-  });
-
-  test("default content-type is treated as form-urlencoded (Mollie-classic)", () => {
-    expect(extractMollieId("id=sub_yyy", {})).toBe("sub_yyy");
-  });
-
-  test("JSON body with content-type", () => {
-    expect(extractMollieId('{"id":"tr_zzz"}', { "content-type": "application/json" })).toBe(
-      "tr_zzz",
-    );
-  });
-
-  test("malformed JSON → null instead of throwing (defensive)", () => {
-    expect(extractMollieId("not json", { "content-type": "application/json" })).toBeNull();
-  });
-
-  test("body without id → null", () => {
-    expect(extractMollieId("foo=bar", {})).toBeNull();
+  test.each<[string, string, Record<string, string>, string | null]>([
+    [
+      "form-urlencoded body",
+      "id=tr_xxx",
+      { "content-type": "application/x-www-form-urlencoded" },
+      "tr_xxx",
+    ],
+    ["default content-type is form-urlencoded (Mollie-classic)", "id=sub_yyy", {}, "sub_yyy"],
+    ["JSON body with content-type", '{"id":"tr_zzz"}', JSON_HEADERS, "tr_zzz"],
+    ["malformed JSON → null instead of throwing", "not json", JSON_HEADERS, null],
+    ["body without id → null", "foo=bar", {}, null],
+  ])("%s", (_name, body, headers, id) => {
+    expect(extractMollieId(body, headers)).toBe(id);
   });
 });
 
-// =============================================================================
-// Lazy-fetch
-// =============================================================================
-
 describe("verifyAndParseMollieWebhook — payment-event happy path", () => {
-  const verify = (client: MollieClientShape) =>
-    verifyAndParseMollieWebhook(client, {
-      priceToTier: { plan_pro: "pro" },
-      priceToConfig: TEST_PRICE_CONFIG,
-    });
-
   test("tr_xxx → fetch payment + subscription → SubscriptionEvent.created (first-payment paid)", async () => {
-    const client = buildClient();
-    const event = await verify(client)("id=tr_test_001", {});
-    expect(event).not.toBeNull();
-    expect(event?.providerName).toBe("mollie");
-    expect(event?.providerEventId).toBe("tr_test_001");
-    expect(event?.type).toBe(SubscriptionEventTypes.created);
-    expect(event?.tenantId).toBe("tenant-test");
-    expect(event?.tier).toBe("pro");
-    expect(event?.providerSubscriptionId).toBe("sub_test_001");
-    expect(event?.providerCustomerId).toBe("cst_test_001");
-    expect(event?.status).toBe(SubscriptionStatuses.active);
+    const event = await verify(buildClient())("id=tr_test_001", {});
+    expect(event).toMatchObject({
+      providerName: "mollie",
+      providerEventId: "tr_test_001",
+      type: SubscriptionEventTypes.created,
+      tenantId: "tenant-test",
+      tier: "pro",
+      providerSubscriptionId: "sub_test_001",
+      providerCustomerId: "cst_test_001",
+      status: SubscriptionStatuses.active,
+    });
   });
 
   test("first payment carries its id as providerCheckoutId; recurring payments carry none", async () => {
     const first = await verify(buildClient())("id=tr_test_001", {});
     expect(first).toMatchObject({ providerCheckoutId: "tr_test_001" });
-    const recurring = await verify(
-      buildClient({
-        paymentResolve: buildMockPayment({ sequenceType: "recurring", status: "paid" }),
-      }),
-    )("id=tr_renewal_001", {});
+    const client = buildClient({ paymentResolve: recurringPayment("paid") });
+    const recurring = await verify(client)("id=tr_renewal_001", {});
     expect(recurring).not.toHaveProperty("providerCheckoutId");
   });
 
-  test("recurring-payment paid → invoicePaid", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({ sequenceType: "recurring", status: "paid" }),
-    });
-    const event = await verify(client)("id=tr_renewal_001", {});
-    expect(event?.type).toBe(SubscriptionEventTypes.invoicePaid);
+  test.each([
+    ["paid", "tr_renewal_001", SubscriptionEventTypes.invoicePaid],
+    ["failed", "tr_failed_001", SubscriptionEventTypes.invoicePaymentFailed],
+  ])("recurring-payment %s → invoice event", async (status, id, type) => {
+    const client = buildClient({ paymentResolve: recurringPayment(status) });
+    const event = await verify(client)(`id=${id}`, {});
+    expect(event?.type).toBe(type);
   });
 
-  test("recurring-payment failed → invoicePaymentFailed", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({ sequenceType: "recurring", status: "failed" }),
-    });
-    const event = await verify(client)("id=tr_failed_001", {});
-    expect(event?.type).toBe(SubscriptionEventTypes.invoicePaymentFailed);
-  });
-
-  test("subscription canceled → SubscriptionEventTypes.canceled (egal welche payment-status)", async () => {
-    const client = buildClient({
-      subResolve: buildMockSubscription({ status: "canceled" }),
-    });
+  test("subscription canceled → canceled, regardless of payment status", async () => {
+    const client = buildClient({ subResolve: buildMockSubscription({ status: "canceled" }) });
     const event = await verify(client)("id=tr_test_001", {});
     expect(event?.type).toBe(SubscriptionEventTypes.canceled);
     expect(event?.status).toBe(SubscriptionStatuses.canceled);
@@ -186,27 +180,14 @@ describe("verifyAndParseMollieWebhook — payment-event happy path", () => {
 });
 
 describe("verifyAndParseMollieWebhook — mandate-setup-flow (= first-payment-paid without an existing sub)", () => {
-  const verify = (client: MollieClientShape) =>
-    verifyAndParseMollieWebhook(client, {
-      priceToTier: { plan_pro: "pro" },
-      priceToConfig: TEST_PRICE_CONFIG,
-    });
+  const newSub = (id: string) => buildMockSubscription({ id, metadata: PRO_METADATA });
+  const mandateClient = (
+    listResolve: ReturnType<typeof buildMockSubscription>[],
+    createResolve?: ReturnType<typeof buildMockSubscription>,
+  ) => buildClient({ paymentResolve: firstPaymentWithoutSub(), listResolve, createResolve });
 
   test("first-payment paid, subscriptionId=null → list is empty → ensureSubscription creates new sub → Created event with the new sub-id", async () => {
-    const newlyCreatedSub = buildMockSubscription({
-      id: "sub_just_created",
-      metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-    });
-    const client = buildClient({
-      paymentResolve: buildMockPayment({
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-      }),
-      listResolve: [],
-      createResolve: newlyCreatedSub,
-    });
+    const client = mandateClient([], newSub("sub_just_created"));
 
     const event = await verify(client)("id=tr_first_paid_001", {});
 
@@ -218,43 +199,18 @@ describe("verifyAndParseMollieWebhook — mandate-setup-flow (= first-payment-pa
       amount: { currency: "EUR", value: "9.99" },
       interval: "1 month",
       description: "Pro-Abo monatlich",
-      metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
+      metadata: PRO_METADATA,
     });
   });
 
   test("the created subscription's event carries the first payment as providerCheckoutId", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-      }),
-      listResolve: [],
-      createResolve: buildMockSubscription({
-        id: "sub_just_created",
-        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-      }),
-    });
+    const client = mandateClient([], newSub("sub_just_created"));
     const event = await verify(client)("id=tr_first_paid_001", {});
     expect(event).toMatchObject({ providerCheckoutId: "tr_test_001" });
   });
 
   test("Replay (Mollie sends webhook again) → list finds existing active sub for priceId → no second create", async () => {
-    const existingSub = buildMockSubscription({
-      id: "sub_already_there",
-      status: "active",
-      metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-    });
-    const client = buildClient({
-      paymentResolve: buildMockPayment({
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-      }),
-      listResolve: [existingSub],
-    });
+    const client = mandateClient([newSub("sub_already_there")]);
 
     const event = await verify(client)("id=tr_first_paid_replay", {});
 
@@ -262,25 +218,12 @@ describe("verifyAndParseMollieWebhook — mandate-setup-flow (= first-payment-pa
     expect(client.customerSubscriptions.create).not.toHaveBeenCalled();
   });
 
-  test("List has sub for a DIFFERENT priceId (= App-Builder offers plan change) → still create for new priceId", async () => {
+  test("List has sub for a DIFFERENT priceId (plan change) → still create for new priceId", async () => {
     const otherPlanSub = buildMockSubscription({
       id: "sub_basic_old",
-      status: "active",
       metadata: { tenantId: "tenant-test", priceId: "plan_basic" },
     });
-    const client = buildClient({
-      paymentResolve: buildMockPayment({
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-      }),
-      listResolve: [otherPlanSub],
-      createResolve: buildMockSubscription({
-        id: "sub_pro_new",
-        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-      }),
-    });
+    const client = mandateClient([otherPlanSub], newSub("sub_pro_new"));
 
     const event = await verify(client)("id=tr_upgrade", {});
 
@@ -290,69 +233,82 @@ describe("verifyAndParseMollieWebhook — mandate-setup-flow (= first-payment-pa
 });
 
 describe("verifyAndParseMollieWebhook — error + ignore paths", () => {
-  const verify = (client: MollieClientShape) =>
-    verifyAndParseMollieWebhook(client, {
-      priceToTier: { plan_pro: "pro" },
-      priceToConfig: TEST_PRICE_CONFIG,
-    });
-
   test("body without id → throws", async () => {
-    const client = buildClient();
-    await expect(verify(client)("not-an-id-form", {})).rejects.toThrow(/no `id` field/);
+    await expect(verify(buildClient())("not-an-id-form", {})).rejects.toThrow(/no `id` field/);
   });
 
-  test("unknown ID form (no tr_/sub_ prefix) → null", async () => {
-    const client = buildClient();
-    expect(await verify(client)("id=unknown_xyz", {})).toBeNull();
+  test.each<[string, string, Parameters<typeof buildClient>[0]]>([
+    ["unknown ID form (no tr_/sub_ prefix)", "unknown_xyz", {}],
+    [
+      "Mollie-API rejects the payment fetch with 404 (garbage id, foundation 200 ignored)",
+      "tr_garbage",
+      { paymentReject: notFound("payments/tr_garbage") },
+    ],
+    [
+      "subscription fetch of an existing subscriptionId: 404",
+      "tr_test_001",
+      {
+        paymentResolve: buildMockPayment({ subscriptionId: "sub_x" }),
+        subReject: notFound("customers/cst_test_001/subscriptions/sub_x"),
+      },
+    ],
+    [
+      "payment without subscriptionId AND not first-payment-paid (one-shot, not our domain)",
+      "tr_oneshot",
+      { paymentResolve: buildMockPayment({ subscriptionId: null, sequenceType: "oneoff" }) },
+    ],
+    [
+      "first-payment-paid WITHOUT payment.metadata (no tenantId/priceId)",
+      "tr_no_metadata",
+      { paymentResolve: firstPaymentWithoutSub({ metadata: null }) },
+    ],
+    [
+      "first-payment-paid with unknown priceId (priceToConfig drift)",
+      "tr_unknown_price",
+      {
+        paymentResolve: firstPaymentWithoutSub({
+          metadata: { tenantId: "tenant-test", priceId: "plan_unknown" },
+        }),
+      },
+    ],
+    [
+      "subscription without metadata.tenantId",
+      "tr_no_tenant",
+      { subResolve: buildMockSubscription({ metadata: { priceId: "plan_pro" } }) },
+    ],
+    [
+      "priceId not in mapping",
+      "tr_test_001",
+      {
+        subResolve: buildMockSubscription({
+          metadata: { tenantId: "t", priceId: "plan_unknown" },
+        }),
+      },
+    ],
+    // Direct sub_ events are unsupported: they arrive indirectly via tr_ payment events.
+    ["sub_xxx-direct-event", "sub_direct_evt", {}],
+  ])("%s → null", async (_name, id, overrides) => {
+    expect(await verify(buildClient(overrides))(`id=${id}`, {})).toBeNull();
   });
 
-  test("Mollie-API rejectet payment-fetch (= garbage-id) → null (foundation 200 ignored)", async () => {
-    const client = buildClient({
-      paymentReject: new ClientError("not found", {
-        request: new Request("https://api.mollie.com/v2/payments/tr_garbage"),
-        response: new Response(null, { status: 404 }),
-        body: "",
-      }),
-    });
-    expect(await verify(client)("id=tr_garbage", {})).toBeNull();
-  });
-
-  test("non-404 failure of the payment fetch is rethrown (Mollie must redeliver)", async () => {
-    const client = buildClient({ paymentReject: new Error("socket hang up") });
-    await expect(verify(client)("id=tr_garbage", {})).rejects.toThrow("socket hang up");
-  });
-
-  test("subscription fetch of an existing subscriptionId: 404 → null", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({ subscriptionId: "sub_x" }),
-      subReject: new ClientError("not found", {
-        request: new Request(
-          "https://api.mollie.com/v2/customers/cst_test_001/subscriptions/sub_x",
-        ),
-        response: new Response(null, { status: 404 }),
-        body: "",
-      }),
-    });
-    expect(await verify(client)("id=tr_test_001", {})).toBeNull();
-  });
-
-  test("subscription fetch of an existing subscriptionId: non-404 failure is rethrown", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({ subscriptionId: "sub_x" }),
-      subReject: new Error("socket hang up"),
-    });
-    await expect(verify(client)("id=tr_test_001", {})).rejects.toThrow("socket hang up");
+  test.each<[string, string, Parameters<typeof buildClient>[0]]>([
+    // Mollie must redeliver.
+    ["payment fetch", "tr_garbage", { paymentReject: new Error("socket hang up") }],
+    [
+      "subscription fetch of an existing subscriptionId",
+      "tr_test_001",
+      {
+        paymentResolve: buildMockPayment({ subscriptionId: "sub_x" }),
+        subReject: new Error("socket hang up"),
+      },
+    ],
+  ])("non-404 failure of the %s is rethrown", async (_name, id, overrides) => {
+    await expect(verify(buildClient(overrides))(`id=${id}`, {})).rejects.toThrow("socket hang up");
   });
 
   test("mandate setup: a Mollie response failing schema validation is logged with ids and rethrown", async () => {
     const client = buildClient({
-      paymentResolve: buildMockPayment({
-        id: "tr_drift",
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: "tenant-test", priceId: "plan_pro" },
-      }),
+      paymentResolve: firstPaymentWithoutSub({ id: "tr_drift" }),
       listReject: new ResponseValidationError("response validation failed", {
         request: new Request("https://api.mollie.com/v2/customers/cst_test_001/subscriptions"),
         response: new Response(null, { status: 200 }),
@@ -372,37 +328,6 @@ describe("verifyAndParseMollieWebhook — error + ignore paths", () => {
     } finally {
       error.mockRestore();
     }
-  });
-
-  test("payment without subscriptionId AND not first-payment-paid → null (= one-shot, not our domain)", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({ subscriptionId: null, sequenceType: "oneoff" }),
-    });
-    expect(await verify(client)("id=tr_oneshot", {})).toBeNull();
-  });
-
-  test("first-payment-paid WITHOUT payment.metadata → null (App-Builder did not set tenantId/priceId)", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: null,
-      }),
-    });
-    expect(await verify(client)("id=tr_no_metadata", {})).toBeNull();
-  });
-
-  test("first-payment-paid with unknown priceId → null (priceToConfig drift)", async () => {
-    const client = buildClient({
-      paymentResolve: buildMockPayment({
-        subscriptionId: null,
-        sequenceType: "first",
-        status: "paid",
-        metadata: { tenantId: "tenant-test", priceId: "plan_unknown" },
-      }),
-    });
-    expect(await verify(client)("id=tr_unknown_price", {})).toBeNull();
   });
 
   test("first-payment-paid for a price without interval → null, no Mollie subscription", async () => {
@@ -430,27 +355,6 @@ describe("verifyAndParseMollieWebhook — error + ignore paths", () => {
     }
   });
 
-  test("subscription without metadata.tenantId → null", async () => {
-    const client = buildClient({
-      subResolve: buildMockSubscription({ metadata: { priceId: "plan_pro" } }),
-    });
-    expect(await verify(client)("id=tr_no_tenant", {})).toBeNull();
-  });
-
-  test("priceId not in mapping → null", async () => {
-    const client = buildClient({
-      subResolve: buildMockSubscription({
-        metadata: { tenantId: "t", priceId: "plan_unknown" },
-      }),
-    });
-    expect(await verify(client)("id=tr_test_001", {})).toBeNull();
-  });
-
-  test("sub_xxx-direct-events are currently NOT supported (= null) — App-Builder receives them indirectly via tr_xxx-payment-events", async () => {
-    const client = buildClient();
-    expect(await verify(client)("id=sub_direct_evt", {})).toBeNull();
-  });
-
   test("subscription without nextPaymentDate AND without startDate → throws (Mollie API drift)", async () => {
     const client = buildClient({
       subResolve: buildMockSubscription({ nextPaymentDate: null, startDate: null }),
@@ -460,22 +364,16 @@ describe("verifyAndParseMollieWebhook — error + ignore paths", () => {
     );
   });
 
-  test("malformed nextPaymentDate (z.B. 'invalid') → throws (Mollie-API-Drift)", async () => {
+  test("malformed nextPaymentDate → throws (Mollie-API-Drift)", async () => {
     const client = buildClient({
       subResolve: buildMockSubscription({ nextPaymentDate: "garbage-date" }),
     });
-    // Temporal.Instant.from wirft RangeError bei malformed input.
+    // Temporal.Instant.from throws RangeError on malformed input.
     await expect(verify(client)("id=tr_bad_date", {})).rejects.toThrow();
   });
 });
 
 describe("verifyAndParseMollieWebhook — no ambient Temporal global", () => {
-  const verify = (client: MollieClientShape) =>
-    verifyAndParseMollieWebhook(client, {
-      priceToTier: { plan_pro: "pro" },
-      priceToConfig: TEST_PRICE_CONFIG,
-    });
-
   test("computes currentPeriodEnd without relying on globalThis.Temporal", async () => {
     const client = buildClient();
     const savedGlobal = (globalThis as { Temporal?: unknown }).Temporal;
@@ -495,38 +393,29 @@ describe("verifyAndParseMollieWebhook — no ambient Temporal global", () => {
 // =============================================================================
 
 describe("mapMollieStatus — Mollie-status → normalized", () => {
-  test("active/canceled/completed", () => {
-    // Mollie status strings are a typed enum; casts are used here because we
-    // test the values as plain literals (analogous to how they arrive from
-    // the Mollie API as `status: string` JSON).
-    expect(mapMollieStatus("active" as never)).toBe(SubscriptionStatuses.active);
-    expect(mapMollieStatus("canceled" as never)).toBe(SubscriptionStatuses.canceled);
-    // completed = subscription is finished (all `times` charges are done) — like canceled
-    expect(mapMollieStatus("completed" as never)).toBe(SubscriptionStatuses.canceled);
-  });
-
-  test("suspended → past_due (= grace period on mandate failure)", () => {
-    expect(mapMollieStatus("suspended" as never)).toBe(SubscriptionStatuses.pastDue);
-  });
-
-  test("pending → incomplete (= mandate not yet confirmed)", () => {
-    expect(mapMollieStatus("pending" as never)).toBe(SubscriptionStatuses.incomplete);
+  // Casts because Mollie status is a typed enum while the API delivers plain strings.
+  test.each([
+    ["active", SubscriptionStatuses.active],
+    ["canceled", SubscriptionStatuses.canceled],
+    // completed = all `times` charges are done, so like canceled
+    ["completed", SubscriptionStatuses.canceled],
+    // grace period on mandate failure
+    ["suspended", SubscriptionStatuses.pastDue],
+    // mandate not yet confirmed
+    ["pending", SubscriptionStatuses.incomplete],
+  ])("%s → %s", (mollieStatus, normalized) => {
+    expect(mapMollieStatus(mollieStatus as never)).toBe(normalized);
   });
 });
 
 describe("mapMollieEventType — heuristik", () => {
-  test("subscription canceled trumps alles", () => {
-    const sub = buildMockSubscription({ status: "canceled" });
-    expect(mapMollieEventType(sub, null)).toBe(SubscriptionEventTypes.canceled);
-  });
-
-  test("active sub without payment context → updated (e.g. metadata change via API)", () => {
-    const sub = buildMockSubscription({ status: "active" });
-    expect(mapMollieEventType(sub, null)).toBe(SubscriptionEventTypes.updated);
-  });
-
-  test("pending sub without payment context → null (= nothing decided yet)", () => {
-    const sub = buildMockSubscription({ status: "pending" });
-    expect(mapMollieEventType(sub, null)).toBeNull();
+  test.each([
+    ["canceled", SubscriptionEventTypes.canceled],
+    // e.g. metadata change via API
+    ["active", SubscriptionEventTypes.updated],
+    // nothing decided yet
+    ["pending", null],
+  ])("%s sub without payment context → %s", (status, type) => {
+    expect(mapMollieEventType(buildMockSubscription({ status }), null)).toBe(type);
   });
 });
