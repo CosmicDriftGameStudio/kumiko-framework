@@ -3,8 +3,10 @@ import type {
   EntityDefinition,
   EntityEditScreenDefinition,
   ProjectionDetailScreenDefinition,
+  ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { act, fireEvent, waitFor } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { DispatcherProvider, type FeatureSchema, KumikoScreen } from "../../index.ts";
 import { FileValueList } from "../primitives/file-value-list.tsx";
 import { createMockDispatcher, render } from "./test-utils.tsx";
@@ -36,52 +38,48 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+function renderList(fileIds: string[], props: Partial<ComponentProps<typeof FileValueList>> = {}) {
+  return render(<FileValueList fileIds={fileIds} testId="files" {...props} />);
+}
+
+const clickInAct = (element: HTMLElement) =>
+  act(async () => {
+    fireEvent.click(element);
+  });
+
 describe("FileValueList", () => {
   test("lists name and download link per file, and a preview toggle only for the PDF", async () => {
-    const { findByText, getByTestId, queryByTestId } = render(
-      <FileValueList fileIds={[PDF_ID, PNG_ID]} testId="files" />,
-    );
+    const { findByText, getByTestId, queryByTestId } = renderList([PDF_ID, PNG_ID]);
     await findByText("Beleg-Foto.png");
     await findByText("Rechnung-Oktober.pdf");
-    expect(getByTestId(`files-${PDF_ID}-download`).getAttribute("href")).toBe(
-      `/api/files/${PDF_ID}`,
-    );
-    expect(getByTestId(`files-${PNG_ID}-download`).getAttribute("href")).toBe(
-      `/api/files/${PNG_ID}`,
-    );
+    for (const id of [PDF_ID, PNG_ID]) {
+      expect(getByTestId(`files-${id}-download`).getAttribute("href")).toBe(`/api/files/${id}`);
+    }
     getByTestId(`files-${PDF_ID}-preview-toggle`);
     expect(queryByTestId(`files-${PNG_ID}-preview-toggle`)).toBeNull();
   });
 
   test("the toggle mounts and hides the PDF preview container", async () => {
-    const { findByTestId, getByTestId, queryByTestId } = render(
-      <FileValueList fileIds={[PDF_ID]} testId="files" />,
-    );
+    const { findByTestId, getByTestId, queryByTestId } = renderList([PDF_ID]);
     const toggle = await findByTestId(`files-${PDF_ID}-preview-toggle`);
     expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull();
-    await act(async () => {
-      fireEvent.click(toggle);
-    });
+    await clickInAct(toggle);
     getByTestId(`file-preview-${PDF_ID}`);
-    await act(async () => {
-      fireEvent.click(toggle);
-    });
+    await clickInAct(toggle);
     await waitFor(() => expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull());
   });
 
   test("previewOpenByDefault opens only the newest file's preview, the last uploaded id", async () => {
-    const { findByTestId, getByTestId, queryByTestId } = render(
-      <FileValueList fileIds={[PDF_ID, NEWER_PDF_ID]} previewOpenByDefault testId="files" />,
-    );
+    const { findByTestId, getByTestId, queryByTestId } = renderList([PDF_ID, NEWER_PDF_ID], {
+      previewOpenByDefault: true,
+    });
     await findByTestId(`file-preview-${NEWER_PDF_ID}`);
     getByTestId(`files-${PDF_ID}-preview-toggle`);
     expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull();
   });
 
   test("without previewOpenByDefault the preview starts closed", async () => {
-    const { findByTestId, queryByTestId } = render(
-      <FileValueList fileIds={[PDF_ID]} testId="files" />,
-    );
+    const { findByTestId, queryByTestId } = renderList([PDF_ID]);
     await findByTestId(`files-${PDF_ID}-preview-toggle`);
     expect(queryByTestId(`file-preview-${PDF_ID}`)).toBeNull();
   });
@@ -92,7 +90,7 @@ describe("FileValueList", () => {
       requests += 1;
       return new Response("{}");
     }) as unknown as typeof fetch;
-    const { getByText, container } = render(<FileValueList fileIds={["../x"]} />);
+    const { getByText, container } = renderList(["../x"]);
     getByText("../x");
     expect(container.querySelector("a")).toBeNull();
     expect(requests).toBe(0);
@@ -100,15 +98,17 @@ describe("FileValueList", () => {
 });
 
 describe("FileValueList as picture gallery", () => {
+  const renderGallery = (...fileIds: string[]) =>
+    renderList(fileIds, { asImages: true, testId: "pics" });
+
   test("each photo is a button that opens the lightbox on that photo, with download in it", async () => {
-    const { findByText, getByRole, getByAltText, queryByAltText } = render(
-      <FileValueList fileIds={[PNG_ID, SECOND_PNG_ID]} asImages testId="pics" />,
+    const { findByText, getByRole, getByAltText, queryByAltText } = renderGallery(
+      PNG_ID,
+      SECOND_PNG_ID,
     );
     await findByText("Beleg-Foto.png");
     await findByText("Zweites-Foto.png");
-    await act(async () => {
-      fireEvent.click(getByRole("button", { name: "View: Zweites-Foto.png" }));
-    });
+    await clickInAct(getByRole("button", { name: "View: Zweites-Foto.png" }));
     expect(getByAltText("Zweites-Foto.png").getAttribute("src")).toBe(
       `/api/files/${SECOND_PNG_ID}`,
     );
@@ -120,24 +120,19 @@ describe("FileValueList as picture gallery", () => {
   });
 
   test("the lightbox pages through all photos of the field", async () => {
-    const { findByText, getByRole, getByLabelText, getByAltText } = render(
-      <FileValueList fileIds={[PNG_ID, SECOND_PNG_ID]} asImages testId="pics" />,
+    const { findByText, getByRole, getByLabelText, getByAltText } = renderGallery(
+      PNG_ID,
+      SECOND_PNG_ID,
     );
     await findByText("Zweites-Foto.png");
-    await act(async () => {
-      fireEvent.click(getByRole("button", { name: "View: Beleg-Foto.png" }));
-    });
+    await clickInAct(getByRole("button", { name: "View: Beleg-Foto.png" }));
     getByAltText("Beleg-Foto.png");
-    await act(async () => {
-      fireEvent.click(getByLabelText(/next/i));
-    });
+    await clickInAct(getByLabelText(/next/i));
     getByAltText("Zweites-Foto.png");
   });
 
   test("the photo stands above its name and a download link", async () => {
-    const { findByText, getByTestId, getByRole } = render(
-      <FileValueList fileIds={[PNG_ID]} asImages testId="pics" />,
-    );
+    const { findByText, getByTestId, getByRole } = renderGallery(PNG_ID);
     await findByText("Beleg-Foto.png");
     getByTestId(`pics-${PNG_ID}-image`);
     const link = getByRole("link", { name: "Download" });
@@ -146,46 +141,75 @@ describe("FileValueList as picture gallery", () => {
   });
 
   test("a non-uuid id stays plain text without a button", () => {
-    const { getByText, container } = render(<FileValueList fileIds={["../x"]} asImages />);
+    const { getByText, container } = renderGallery("../x");
     getByText("../x");
     expect(container.querySelector("button")).toBeNull();
   });
 
   test("without asImages the list has no picture buttons", async () => {
-    const { findByText, container } = render(<FileValueList fileIds={[PNG_ID]} />);
+    const { findByText, container } = renderList([PNG_ID]);
     await findByText("Beleg-Foto.png");
     expect(container.querySelector("button")).toBeNull();
   });
 });
 
+type Data = Record<string, unknown>;
+
+function renderScreen(
+  screenDef: ScreenDefinition,
+  data: Data,
+  options: { entities?: FeatureSchema["entities"]; entityId?: string } = {},
+) {
+  const schema: FeatureSchema = {
+    featureName: "demo",
+    entities: options.entities ?? {},
+    screens: [screenDef as FeatureSchema["screens"][number]],
+  };
+  const dispatcher = createMockDispatcher({
+    query: (async () => ({ isSuccess: true, data })) as never,
+  });
+  return render(
+    <DispatcherProvider dispatcher={dispatcher}>
+      <KumikoScreen
+        schema={schema}
+        qn={`demo:screen:${screenDef.id}`}
+        {...(options.entityId !== undefined && { entityId: options.entityId })}
+      />
+    </DispatcherProvider>,
+  );
+}
+
+type DetailSection = Extract<
+  ProjectionDetailScreenDefinition["layout"]["sections"][number],
+  { fields: unknown }
+>;
+
+function renderDetail(title: string, fields: DetailSection["fields"], data: Data) {
+  const screenDef = {
+    id: "expose-detail",
+    type: "projectionDetail",
+    query: "demo:query:expose",
+    singleton: true,
+    layout: { sections: [{ title, fields }] },
+  } as ProjectionDetailScreenDefinition;
+  return renderScreen(screenDef, { id: "e1", ...data });
+}
+
+const fileField = (field: string) => ({ field, renderer: { format: "file" as const } });
+
+const withAction = (field: string, actionId: string) => ({
+  ...fileField(field),
+  actions: [
+    { kind: "navigate" as const, id: actionId, label: "actions.go", screen: "expose-detail" },
+  ],
+});
+
 describe("renderer format file on read-only fields", () => {
   test("a projectionDetail layout field shows the file list instead of the raw ids", async () => {
-    const screenDef = {
-      id: "expose-detail",
-      type: "projectionDetail",
-      query: "demo:query:expose",
-      singleton: true,
-      layout: {
-        sections: [
-          { title: "Unterlagen", fields: [{ field: "exposeFiles", renderer: { format: "file" } }] },
-        ],
-      },
-    } as ProjectionDetailScreenDefinition;
-    const schema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [screenDef as FeatureSchema["screens"][number]],
-    };
-    const dispatcher = createMockDispatcher({
-      query: (async () => ({
-        isSuccess: true,
-        data: { id: "e1", exposeFiles: [PDF_ID, PNG_ID] },
-      })) as never,
-    });
-    const { findByText, getByTestId, queryByText } = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:expose-detail" />
-      </DispatcherProvider>,
+    const { findByText, getByTestId, queryByText } = renderDetail(
+      "Unterlagen",
+      [fileField("exposeFiles")],
+      { exposeFiles: [PDF_ID, PNG_ID] },
     );
     await findByText("Rechnung-Oktober.pdf");
     getByTestId(`field-value-exposeFiles-${PDF_ID}-download`);
@@ -193,27 +217,10 @@ describe("renderer format file on read-only fields", () => {
   });
 
   test("format image shows the picture above the name instead of the raw id", async () => {
-    const screenDef = {
-      id: "expose-detail",
-      type: "projectionDetail",
-      query: "demo:query:expose",
-      singleton: true,
-      layout: {
-        sections: [{ title: "Fotos", fields: [{ field: "photo", renderer: { format: "image" } }] }],
-      },
-    } as ProjectionDetailScreenDefinition;
-    const schema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [screenDef as FeatureSchema["screens"][number]],
-    };
-    const dispatcher = createMockDispatcher({
-      query: (async () => ({ isSuccess: true, data: { id: "e1", photo: PNG_ID } })) as never,
-    });
-    const { findByTestId, queryByText } = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:expose-detail" />
-      </DispatcherProvider>,
+    const { findByTestId, queryByText } = renderDetail(
+      "Fotos",
+      [{ field: "photo", renderer: { format: "image" } }],
+      { photo: PNG_ID },
     );
     const picture = await findByTestId(`field-value-photo-${PNG_ID}-image`);
     expect(picture.outerHTML).toContain(PNG_ID);
@@ -221,44 +228,10 @@ describe("renderer format file on read-only fields", () => {
   });
 
   test("a file field with actions gets its download as an outlined button, one without keeps the link", async () => {
-    const screenDef = {
-      id: "expose-detail",
-      type: "projectionDetail",
-      query: "demo:query:expose",
-      singleton: true,
-      layout: {
-        sections: [
-          {
-            title: "Unterlagen",
-            fields: [
-              {
-                field: "exposeFiles",
-                renderer: { format: "file" },
-                actions: [
-                  { kind: "navigate", id: "go", label: "actions.go", screen: "expose-detail" },
-                ],
-              },
-              { field: "otherFiles", renderer: { format: "file" } },
-            ],
-          },
-        ],
-      },
-    } as ProjectionDetailScreenDefinition;
-    const schema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [screenDef as FeatureSchema["screens"][number]],
-    };
-    const dispatcher = createMockDispatcher({
-      query: (async () => ({
-        isSuccess: true,
-        data: { id: "e1", exposeFiles: [PDF_ID], otherFiles: [PNG_ID] },
-      })) as never,
-    });
-    const { findByText, getByTestId } = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:expose-detail" />
-      </DispatcherProvider>,
+    const { findByText, getByTestId } = renderDetail(
+      "Unterlagen",
+      [withAction("exposeFiles", "go"), fileField("otherFiles")],
+      { exposeFiles: [PDF_ID], otherFiles: [PNG_ID] },
     );
     await findByText("Rechnung-Oktober.pdf");
     await findByText("Beleg-Foto.png");
@@ -269,55 +242,10 @@ describe("renderer format file on read-only fields", () => {
   });
 
   test("a file field with actions and a file sits in a primary box, one without a file shows a dash", async () => {
-    const screenDef = {
-      id: "expose-detail",
-      type: "projectionDetail",
-      query: "demo:query:expose",
-      singleton: true,
-      layout: {
-        sections: [
-          {
-            title: "Unterlagen",
-            fields: [
-              {
-                field: "exposeFiles",
-                renderer: { format: "file" },
-                actions: [
-                  { kind: "navigate", id: "go", label: "actions.go", screen: "expose-detail" },
-                ],
-              },
-              {
-                field: "emptyFiles",
-                renderer: { format: "file" },
-                actions: [
-                  {
-                    kind: "navigate",
-                    id: "go-empty",
-                    label: "actions.go",
-                    screen: "expose-detail",
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    } as ProjectionDetailScreenDefinition;
-    const schema: FeatureSchema = {
-      featureName: "demo",
-      entities: {},
-      screens: [screenDef as FeatureSchema["screens"][number]],
-    };
-    const dispatcher = createMockDispatcher({
-      query: (async () => ({
-        isSuccess: true,
-        data: { id: "e1", exposeFiles: [PDF_ID], emptyFiles: [] },
-      })) as never,
-    });
-    const { findByText, getByTestId } = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:expose-detail" />
-      </DispatcherProvider>,
+    const { findByText, getByTestId } = renderDetail(
+      "Unterlagen",
+      [withAction("exposeFiles", "go"), withAction("emptyFiles", "go-empty")],
+      { exposeFiles: [PDF_ID], emptyFiles: [] },
     );
     const fileName = await findByText("Rechnung-Oktober.pdf");
     const box = fileName.closest(".rounded-lg");
@@ -336,22 +264,12 @@ describe("renderer format file on read-only fields", () => {
       id: "thing-edit",
       type: "entityEdit",
       entity: "thing",
-      layout: {
-        sections: [{ fields: [{ field: "docs", readOnly: true, renderer: { format: "file" } }] }],
-      },
+      layout: { sections: [{ fields: [{ ...fileField("docs"), readOnly: true }] }] },
     };
-    const schema: FeatureSchema = {
-      featureName: "demo",
-      entities: { thing: entity },
-      screens: [screenDef],
-    };
-    const dispatcher = createMockDispatcher({
-      query: (async () => ({ isSuccess: true, data: { id: "t1", docs: PNG_ID } })) as never,
-    });
-    const { findByText, getByTestId, queryByText } = render(
-      <DispatcherProvider dispatcher={dispatcher}>
-        <KumikoScreen schema={schema} qn="demo:screen:thing-edit" entityId="t1" />
-      </DispatcherProvider>,
+    const { findByText, getByTestId, queryByText } = renderScreen(
+      screenDef,
+      { id: "t1", docs: PNG_ID },
+      { entities: { thing: entity }, entityId: "t1" },
     );
     await findByText("Beleg-Foto.png");
     getByTestId(`field-value-docs-${PNG_ID}-download`);
