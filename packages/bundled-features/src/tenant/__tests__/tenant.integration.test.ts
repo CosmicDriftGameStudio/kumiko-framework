@@ -432,4 +432,17 @@ describe("scenario 10: team:list userId filter and displayName sort", () => {
     const result = await queryTeam({ sort: "displayName", sortDirection });
     expect(result.rows.map((row) => row.displayName)).toEqual(expected);
   });
+
+  test.each<[string, Record<string, unknown>, (string | null)[]]>([
+    ["searches email and name by default", { search: "example" }, ["Anna", "Zoe", null]],
+    [
+      "searchFields limits the search to the name",
+      { search: "example", searchFields: ["displayName"] },
+      [],
+    ],
+    ["searchFields still finds the name", { search: "zo", searchFields: ["displayName"] }, ["Zoe"]],
+  ])("%s", async (_name, payload, expected) => {
+    const result = await queryTeam({ ...payload, sort: "displayName", sortDirection: "asc" });
+    expect(result.rows.map((row) => row.displayName)).toEqual(expected);
+  });
 });
