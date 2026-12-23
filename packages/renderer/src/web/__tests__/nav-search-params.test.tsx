@@ -9,41 +9,38 @@ import type { ReactNode } from "react";
 import { listFilterUrlKey, NavProvider, useListUrlState } from "../../index.ts";
 import { useBrowserNavApi } from "../app/nav.tsx";
 
-function setLocation(pathname: string, search: string): void {
-  window.history.replaceState(null, "", `${pathname}${search}`);
+function navAt(url: string) {
+  window.history.replaceState(null, "", url);
+  const historyLength = window.history.length;
+  return { ...renderHook(() => useBrowserNavApi()), historyLength };
 }
 
-describe("useBrowserNavApi — searchParams", () => {
-  test("reads current ?key=value pairs as a plain record", () => {
-    setLocation("/orders", "?orders.sort=createdAt&orders.dir=desc");
-    const { result } = renderHook(() => useBrowserNavApi());
-    expect(result.current.searchParams).toEqual({
-      "orders.sort": "createdAt",
-      "orders.dir": "desc",
-    });
-  });
+const composer = { screenId: "composer", entityId: "v1" };
 
-  test("empty ? suffix → empty record (no crash)", () => {
-    setLocation("/orders", "");
-    const { result } = renderHook(() => useBrowserNavApi());
-    expect(result.current.searchParams).toEqual({});
+describe("useBrowserNavApi — searchParams", () => {
+  test.each<[string, string, Record<string, string>]>([
+    [
+      "?key=value pairs as a plain record",
+      "/orders?orders.sort=createdAt&orders.dir=desc",
+      { "orders.sort": "createdAt", "orders.dir": "desc" },
+    ],
+    ["no query as an empty record", "/orders", {}],
+  ])("reads %s", (_name, url, expected) => {
+    expect(navAt(url).result.current.searchParams).toEqual(expected);
   });
 
   test("setSearchParams: writes URL via replaceState (no history push)", () => {
-    setLocation("/orders", "");
-    const initialHistoryLength = window.history.length;
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result, historyLength } = navAt("/orders");
     act(() => {
       result.current.setSearchParams({ "orders.sort": "name", "orders.dir": "asc" });
     });
     expect(window.location.search).toBe("?orders.sort=name&orders.dir=asc");
     // replaceState rather than pushState keeps the history length unchanged.
-    expect(window.history.length).toBe(initialHistoryLength);
+    expect(window.history.length).toBe(historyLength);
   });
 
   test("setSearchParams: null removes the key", () => {
-    setLocation("/orders", "?orders.sort=name&orders.dir=asc");
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result } = navAt("/orders?orders.sort=name&orders.dir=asc");
     act(() => {
       result.current.setSearchParams({ "orders.dir": null });
     });
@@ -51,8 +48,7 @@ describe("useBrowserNavApi — searchParams", () => {
   });
 
   test("setSearchParams: multiple updates atomically (sort+dir+page in a single call)", () => {
-    setLocation("/orders", "?orders.page=5");
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result } = navAt("/orders?orders.page=5");
     act(() => {
       result.current.setSearchParams({
         "orders.sort": "createdAt",
@@ -68,8 +64,7 @@ describe("useBrowserNavApi — searchParams", () => {
   });
 
   test("re-render after setSearchParams: searchParams reflects new state", () => {
-    setLocation("/orders", "");
-    const { result, rerender } = renderHook(() => useBrowserNavApi());
+    const { result, rerender } = navAt("/orders");
     act(() => {
       result.current.setSearchParams({ "orders.q": "acme" });
     });
@@ -78,8 +73,7 @@ describe("useBrowserNavApi — searchParams", () => {
   });
 
   test("path remains unchanged when calling setSearchParams", () => {
-    setLocation("/dashboard", "");
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result } = navAt("/dashboard");
     act(() => {
       result.current.setSearchParams({ "items.q": "x" });
     });
@@ -89,45 +83,31 @@ describe("useBrowserNavApi — searchParams", () => {
 
 describe("useBrowserNavApi — navigate with searchParams", () => {
   test("pushes path and query as one history entry", () => {
-    setLocation("/orders", "?orders.page=2");
-    const initialHistoryLength = window.history.length;
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result, historyLength } = navAt("/orders?orders.page=2");
     act(() => {
-      result.current.navigate(
-        { screenId: "composer", entityId: "v1" },
-        { searchParams: { channel: "instagram", tab: "photos" } },
-      );
+      result.current.navigate(composer, { searchParams: { channel: "instagram", tab: "photos" } });
     });
     expect(window.location.pathname).toBe("/composer/v1");
     expect(window.location.search).toBe("?channel=instagram&tab=photos");
-    expect(window.history.length).toBe(initialHistoryLength + 1);
+    expect(window.history.length).toBe(historyLength + 1);
     expect(result.current.searchParams).toEqual({ channel: "instagram", tab: "photos" });
   });
 
   test("same path with different params pushes, identical URL does not", () => {
-    setLocation("/composer/v1", "?channel=instagram");
-    const initialHistoryLength = window.history.length;
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result, historyLength } = navAt("/composer/v1?channel=instagram");
     act(() => {
-      result.current.navigate(
-        { screenId: "composer", entityId: "v1" },
-        { searchParams: { channel: "instagram" } },
-      );
+      result.current.navigate(composer, { searchParams: { channel: "instagram" } });
     });
-    expect(window.history.length).toBe(initialHistoryLength);
+    expect(window.history.length).toBe(historyLength);
     act(() => {
-      result.current.navigate(
-        { screenId: "composer", entityId: "v1" },
-        { searchParams: { channel: "facebook" } },
-      );
+      result.current.navigate(composer, { searchParams: { channel: "facebook" } });
     });
     expect(window.location.search).toBe("?channel=facebook");
-    expect(window.history.length).toBe(initialHistoryLength + 1);
+    expect(window.history.length).toBe(historyLength + 1);
   });
 
   test("without searchParams the target starts with an empty query", () => {
-    setLocation("/orders", "?orders.page=2");
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result } = navAt("/orders?orders.page=2");
     act(() => {
       result.current.navigate({ screenId: "customers" });
     });
@@ -136,25 +116,21 @@ describe("useBrowserNavApi — navigate with searchParams", () => {
   });
 
   test("navigating to the current path keeps the query, searchParams {} clears it", () => {
-    setLocation("/orders", "?orders.f.status=open");
-    const initialHistoryLength = window.history.length;
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result, historyLength } = navAt("/orders?orders.f.status=open");
     act(() => {
       result.current.navigate({ screenId: "orders" });
     });
     expect(window.location.search).toBe("?orders.f.status=open");
-    expect(window.history.length).toBe(initialHistoryLength);
+    expect(window.history.length).toBe(historyLength);
     act(() => {
       result.current.navigate({ screenId: "orders" }, { searchParams: {} });
     });
     expect(window.location.search).toBe("");
-    expect(window.history.length).toBe(initialHistoryLength + 1);
+    expect(window.history.length).toBe(historyLength + 1);
   });
 
   test("replace and hrefFor take the same searchParams", () => {
-    setLocation("/orders", "");
-    const initialHistoryLength = window.history.length;
-    const { result } = renderHook(() => useBrowserNavApi());
+    const { result, historyLength } = navAt("/orders");
     expect(result.current.hrefFor({ screenId: "customers" }, { searchParams: { q: "a b" } })).toBe(
       "/customers?q=a+b",
     );
@@ -163,7 +139,7 @@ describe("useBrowserNavApi — navigate with searchParams", () => {
     });
     expect(window.location.pathname).toBe("/customers");
     expect(window.location.search).toBe("?q=acme");
-    expect(window.history.length).toBe(initialHistoryLength);
+    expect(window.history.length).toBe(historyLength);
   });
 });
 
@@ -173,7 +149,7 @@ function BrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
 
 describe("navigate into a filtered list", () => {
   test("a filter passed as searchParams is the list's active filter", () => {
-    setLocation("/orders", "");
+    window.history.replaceState(null, "", "/orders");
     const { result } = renderHook(
       () => ({ nav: useBrowserNavApi(), list: useListUrlState("tasks") }),
       { wrapper: BrowserNav },

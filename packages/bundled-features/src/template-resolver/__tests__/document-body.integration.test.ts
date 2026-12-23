@@ -1,24 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type DbConnection, fetchOne } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { collectionHandlerName, TemplateResolverHandlers } from "../web/qualified-names.ts";
 import { documentBodyFixture } from "./document-body-fixture";
-
-let stack: TestStack;
-let db: DbConnection;
 
 const systemAdmin = TestUsers.systemAdmin;
 const tenantAdmin = createTestUser({ id: 2, roles: ["TenantAdmin"], tenantId: testTenantId(30) });
@@ -41,16 +30,7 @@ const feature = createTemplateResolverFeature({
   ],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 const pdfPayload = {
   slug: "contract",
   kind: "document-pdf" as const,
@@ -59,7 +39,7 @@ const pdfPayload = {
 };
 
 async function storedSystemRow(slug: string): Promise<TemplateResourceRow | undefined> {
-  return fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+  return fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
     tenantId: SYSTEM_TENANT_ID,
     slug,
     kind: "document-pdf",
@@ -146,7 +126,7 @@ describe("template-resolver :: document body sanitizing", () => {
       },
       agent,
     );
-    const row = await fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+    const row = await fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
       tenantId: agent.tenantId,
       slug: "snippet",
       kind: "document-pdf",
@@ -172,7 +152,7 @@ describe("template-resolver :: document body sanitizing", () => {
 
   test("seedSystemTemplate throws with the plain-text reason", async () => {
     await expect(
-      seedSystemTemplate(db, {
+      seedSystemTemplate(stack.db, {
         slug: "seed-evil",
         kind: "document-pdf",
         locale: "de",

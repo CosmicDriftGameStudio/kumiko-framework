@@ -9,18 +9,16 @@ import {
   resolveAgentExposure,
 } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { AuthHandlers, createAuthEmailPasswordFeature } from "../../auth-email-password/index.ts";
 import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
 import { AuthMfaHandlers, AuthMfaQueries, createAuthMfaFeature } from "../../auth-mfa/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createCryptoShreddingFeature } from "../../crypto-shredding/index.ts";
 import {
   createPersonalAccessTokensFeature,
   PatHandlers,
 } from "../../personal-access-tokens/index.ts";
 import { createSecretsFeature } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { changeEmailWrite } from "../../user-profile/handlers/change-email.write.ts";
 import { buildAgentManifest } from "../agent-manifest.ts";
 import { buildToolCatalog, toolNameForQn } from "../tool-catalog.ts";
@@ -47,9 +45,7 @@ const SECRETS_HANDLING_FEATURE_QNS = [
 // ["SystemAdmin"], so their absence does.
 function buildSecretHandlingFeatures() {
   return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createAuthMfaFeature({
       setupTokenSecret: "test-mfa-setup-secret-at-least-32-bytes!!",
@@ -104,9 +100,7 @@ describe("credential-carrying bundled handlers opt out of agent exposure", () =>
 
   test("resolveAgentExposure reports expose:false", () => {
     const registry = createRegistry([
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createAuthEmailPasswordFeature(),
       createAuthMfaFeature({

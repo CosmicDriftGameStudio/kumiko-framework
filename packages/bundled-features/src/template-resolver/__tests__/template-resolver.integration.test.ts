@@ -1,18 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
-import { seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { seedRowViaEventStore, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   createTemplateResolverApi,
   TemplateNotFoundError,
   type TemplateResolverApi,
 } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity, templateResourcesTable } from "../table.ts";
+import { templateResourcesTable } from "../table.ts";
 import {
   type ContentFormat,
   FALLBACK_LOCALE,
@@ -22,8 +16,6 @@ import {
   type TemplateStatus,
 } from "../web/constants.ts";
 
-let stack: TestStack;
-let db: DbConnection;
 let api: TemplateResolverApi;
 
 // Fixed UUIDs for reproducible tests. The tenantId column uses the UUID type
@@ -84,15 +76,10 @@ const feature = createTemplateResolverFeature({
   ),
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-  api = createTemplateResolverApi(db, stack.registry);
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  api = createTemplateResolverApi(stack.db, stack.registry);
 });
 
 // Seeds the database directly to bypass write handlers.
@@ -111,7 +98,7 @@ async function seedTemplate(args: {
   linkedResources?: Record<string, string>;
   parentTemplateId?: string;
 }) {
-  await seedRowViaEventStore(db, templateResourcesTable, {
+  await seedRowViaEventStore(stack.db, templateResourcesTable, {
     tenantId: args.tenantId,
     slug: args.slug,
     kind: args.kind,
@@ -747,7 +734,7 @@ describe("template-resolver :: resolveLayout", () => {
       parentTemplateId: null,
     });
     const layoutWithOpenDraft = (slug: string, tenantId: string, scope: TemplateScope) =>
-      seedRowViaEventStore(db, templateResourcesTable, {
+      seedRowViaEventStore(stack.db, templateResourcesTable, {
         tenantId,
         slug,
         kind: "mail-layout",

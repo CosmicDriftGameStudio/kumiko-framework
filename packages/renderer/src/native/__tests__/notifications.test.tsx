@@ -1,20 +1,17 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { SettingsChannelState } from "@cosmicdrift/kumiko-types/notification-settings";
 import { type ReactElement, useState } from "react";
-import type { NavApi, NavTarget } from "../../app/nav.tsx";
-import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
-import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
-import { NavProvider } from "../../index.ts";
+import type { NavTarget } from "../../app/nav.tsx";
 import { createMockDispatcher } from "../../testing.ts";
-import { cleanup, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { cleanup, fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import type { NativeSystemControls } from "../system-controls.ts";
 import { mockSafeAreaContext } from "../test-setup/safe-area-mock.ts";
 
 mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 await import("../test-setup/react-native-web-alias.ts");
+const { renderNative } = await import("./native-test-utils.tsx");
 const { NativeToastHost } = await import("../toast.tsx");
-const { SystemControlsContext } = await import("../system-controls.ts");
-const { kumikoDefaultTranslations } = await import("../../i18n-defaults.ts");
 const { createNotificationScreens, NotificationHomeNotice, useNotificationsHint } = await import(
   "../notifications/index.tsx"
 );
@@ -68,6 +65,7 @@ function device(over: Partial<Row>): Row {
 }
 
 const mine = { tenantId: "t-1", tenantName: "Alpha" };
+const beta = { tenantId: "t-2", tenantName: "Beta" };
 type Mode = "immediate" | "never" | "collected";
 const state = (own: Mode | null, effective: Mode): SettingsChannelState => ({
   channel: "push",
@@ -112,75 +110,98 @@ function settings(tenants = [mine], effective: "immediate" | "never" = "immediat
   };
 }
 
+function otherDevice(over: Partial<Row>): Row {
+  return device({ current: false, ...over });
+}
+
+type Settings = ReturnType<typeof settings>;
+type Entry = Settings["categories"][number]["perTenant"][number];
+
+function mapEntries(base: Settings, change: (entry: Entry) => Entry): Settings {
+  return {
+    ...base,
+    categories: base.categories.map((category) => ({
+      ...category,
+      perTenant: category.perTenant.map(change),
+    })),
+  };
+}
+
+function mapEmail(
+  base: Settings,
+  change: (channel: SettingsChannelState, tenantId: string) => SettingsChannelState,
+): Settings {
+  return mapEntries(base, (entry) => ({
+    ...entry,
+    channels: entry.channels.map((channel) =>
+      channel.channel === "email" ? change(channel, entry.tenantId) : channel,
+    ),
+  }));
+}
+
+type Push = NonNullable<NativeSystemControls["push"]>;
+
+/** `allowed` answers both the system dialog and the later permission check. */
+function pushStub(allowed: boolean, over: Partial<Push> = {}): Push {
+  return {
+    requestPermission: async () => allowed,
+    isPermissionGranted: async () => allowed,
+    getDeviceToken: async () => undefined,
+    subscribeOpened: () => () => {},
+    ...over,
+  };
+}
+
 type Calls = { type: string; payload: unknown }[];
 
-function mount(
-  node: ReactElement,
-  options: {
-    readonly settings?: ReturnType<typeof settings>;
-    readonly devices?: readonly Row[];
-    readonly writes?: Calls;
-    readonly navigations?: NavTarget[];
-    readonly push?: Parameters<typeof SystemControlsContext>[0]["value"]["push"];
-    readonly searchParams?: Record<string, string>;
-    readonly failAnswer?: boolean;
-    readonly goesTo?: readonly { sessionId: string; name: string; current: boolean }[];
-    /** Negative: the planned send lies in the past, so the question comes up at once. */
-    readonly sendsInMs?: number;
-  } = {},
-): void {
-  const nav: NavApi = {
-    route: undefined,
-    navigate: (target) => {
-      options.navigations?.push(target);
-    },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: options.searchParams ?? {},
-    setSearchParams: () => {},
-  };
+type MountOptions = {
+  settings?: Settings;
+  devices?: readonly Row[];
+  writes?: Calls;
+  navigations?: NavTarget[];
+  push?: Push;
+  searchParams?: Record<string, string>;
+  failAnswer?: boolean;
+  goesTo?: readonly { sessionId: string; name: string; current: boolean }[];
+  /** Negative: the planned send lies in the past, so the question comes up at once. */
+  sendsInMs?: number;
+};
+
+const notSent = (sessionId: string, name: string, kind: string, reason: string) => ({
+  sessionId,
+  name,
+  kind,
+  current: false,
+  reason,
+});
+
+/** `options` is read at call time, so a test can change the device list after mounting. */
+function mount(node: ReactElement, options: MountOptions = {}): void {
   const dispatcher = createMockDispatcher({
     query: (type) => {
       if (type === "channel-push:query:my-devices") {
-        return {
-          isSuccess: true,
-          data: { rows: options.devices ?? [], nextCursor: null, administrationCount: 1 },
-        };
+        const rows = options.devices ?? [];
+        return { isSuccess: true, data: { rows, nextCursor: null, administrationCount: 1 } };
       }
       return { isSuccess: true, data: options.settings ?? settings() };
     },
     write: (type, payload) => {
       options.writes?.push({ type, payload });
       if (type === "channel-push:write:answer-test" && options.failAnswer === true) {
-        return {
-          isSuccess: false,
-          error: { code: "unprocessable", httpStatus: 422, i18nKey: "", message: "Not now" },
-        };
+        const error = { code: "unprocessable", httpStatus: 422, i18nKey: "", message: "Not now" };
+        return { isSuccess: false, error };
       }
       if (type === "channel-push:write:send-test") {
+        const goesTo = options.goesTo ?? [{ sessionId: "s-1", name: "iPhone 17", current: true }];
         return {
           isSuccess: true,
           data: {
             sendsAt: new Date(Date.now() + (options.sendsInMs ?? 10_000)).toISOString(),
             delaySeconds: 10,
-            goesTo: (
-              options.goesTo ?? [{ sessionId: "s-1", name: "iPhone 17", current: true }]
-            ).map((device) => ({ ...device, kind: "phone_or_tablet" })),
+            goesTo: goesTo.map((target) => ({ ...target, kind: "phone_or_tablet" })),
             notSent: [
-              {
-                sessionId: "s-2",
-                name: "iPad Air",
-                kind: "phone_or_tablet",
-                current: false,
-                reason: "permission_off",
-              },
-              {
-                sessionId: "s-3",
-                name: "Chrome",
-                kind: "browser",
-                current: false,
-                reason: "browser",
-              },
+              notSent("s-2", "iPad Air", "phone_or_tablet", "permission_off"),
+              notSent("s-3", "Chrome", "browser", "browser"),
             ],
           },
         };
@@ -188,20 +209,17 @@ function mount(
       return { isSuccess: true, data: { results: [{ ...mine, status: "written" }] } };
     },
   });
-  render(
-    <LocaleProvider
-      resolver={createStaticLocaleResolver()}
-      fallbackBundles={[kumikoDefaultTranslations, { en: featureTexts }]}
-    >
-      <NavProvider value={nav}>
-        <SystemControlsContext value={{ push: options.push }}>
-          <DispatcherProvider dispatcher={dispatcher}>
-            <NativeToastHost>{node}</NativeToastHost>
-          </DispatcherProvider>
-        </SystemControlsContext>
-      </NavProvider>
-    </LocaleProvider>,
-  );
+  renderNative(<NativeToastHost>{node}</NativeToastHost>, {
+    nav: {
+      navigate: (target) => {
+        options.navigations?.push(target);
+      },
+      searchParams: options.searchParams ?? {},
+    },
+    controls: { push: options.push },
+    dispatcher,
+    translations: { en: featureTexts },
+  });
 }
 
 function SettingsScreen({
@@ -229,6 +247,25 @@ function DevicesScreen({ hasAlarms = false }: { readonly hasAlarms?: boolean }):
   return <Screen />;
 }
 
+const byId = (testId: string) => screen.getByTestId(testId);
+const gone = (testId: string) => expect(screen.queryByTestId(testId)).toBeNull();
+const textOf = async (testId: string) => (await screen.findByTestId(testId)).textContent;
+const click = async (testId: string) => fireEvent.click(await screen.findByTestId(testId));
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const written = (writes: Calls) => waitFor(() => expect(writes).toHaveLength(1));
+
+async function openMailChoice(): Promise<void> {
+  await click("notification-outage-email");
+  await screen.findByTestId("notification-mail-choice");
+}
+
+function noticeSettings(): Settings {
+  const base = settings();
+  const [category] = base.categories;
+  if (category === undefined) throw new Error("category missing");
+  return { ...base, categories: [{ ...category, kind: "notice" }] };
+}
+
 describe("notification settings", () => {
   test("the quiet hours switch saves the night window and names the time zone", async () => {
     const writes: Calls = [];
@@ -243,26 +280,19 @@ describe("notification settings", () => {
         quietHoursTimeZone: "Asia/Tokyo",
       },
     });
-    expect((await screen.findByTestId("notification-quiet-hours-note")).textContent).toContain(
-      "Asia/Tokyo",
-    );
-    fireEvent.click(screen.getByTestId("notification-quiet-hours-switch"));
+    expect(await textOf("notification-quiet-hours-note")).toContain("Asia/Tokyo");
+    fireEvent.click(byId("notification-quiet-hours-switch"));
+    const payload = { enabled: true, from: "22:00", to: "07:00" };
     await waitFor(() =>
-      expect(writes).toEqual([
-        {
-          type: "delivery:write:set-quiet-hours",
-          payload: { enabled: true, from: "22:00", to: "07:00" },
-        },
-      ]),
+      expect(writes).toEqual([{ type: "delivery:write:set-quiet-hours", payload }]),
     );
   });
 
   test("a push switch writes the category for the current administration and offers undo", async () => {
     const writes: Calls = [];
     mount(<SettingsScreen />, { writes });
-    const toggle = await screen.findByTestId("notification-outage-push-switch");
-    fireEvent.click(toggle);
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await click("notification-outage-push-switch");
+    await written(writes);
     expect(writes[0]).toEqual({
       type: "delivery:write:set-preference",
       payload: {
@@ -277,19 +307,18 @@ describe("notification settings", () => {
 
   test("with two administrations it writes for all and says so", async () => {
     const writes: Calls = [];
-    const two = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
-    mount(<SettingsScreen />, { writes, settings: two });
+    mount(<SettingsScreen />, { writes, settings: settings([mine, beta]) });
     await screen.findByText(
       "Applies to both administrations; you set them one by one on the computer.",
     );
-    fireEvent.click(screen.getByTestId("notification-outage-push-switch"));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    fireEvent.click(byId("notification-outage-push-switch"));
+    await written(writes);
     expect(writes[0]?.payload).toMatchObject({ scope: "all-memberships" });
   });
 
   test("a category received in only one of two administrations is written only there", async () => {
     const writes: Calls = [];
-    const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
+    const base = settings([mine, beta]);
     const onlyAlpha = {
       ...base,
       categories: base.categories.map((category) => ({
@@ -298,53 +327,43 @@ describe("notification settings", () => {
       })),
     };
     mount(<SettingsScreen />, { writes, settings: onlyAlpha });
-    fireEvent.click(await screen.findByTestId("notification-outage-push-switch"));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await click("notification-outage-push-switch");
+    await written(writes);
     expect(writes[0]?.payload).toMatchObject({ scope: "all-memberships", tenantIds: ["t-1"] });
   });
 
   test("with no category left a calm sentence stands, and a blocked address is still named", async () => {
-    const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
+    const base = settings([mine, beta]);
     mount(<SettingsScreen hasAlarms={false} />, {
       settings: { ...base, categories: [], emailBlockedTenantIds: ["t-2"] } as never,
     });
     await screen.findByText("There is nothing for you to set here right now.");
-    expect((await screen.findByTestId("notification-mail-blocked-note")).textContent).toContain(
-      "Beta",
-    );
+    expect(await textOf("notification-mail-blocked-note")).toContain("Beta");
     expect(screen.queryByText(/Here you choose, just for yourself/)).toBeNull();
   });
 
   test("the devices row names how many phones are without alerts", async () => {
-    mount(<SettingsScreen />, {
-      devices: [
-        device({}),
-        device({ sessionId: "s-2", current: false, notifications: "off_on_device" }),
-      ],
-    });
+    const off = otherDevice({ sessionId: "s-2", notifications: "off_on_device" });
+    mount(<SettingsScreen />, { devices: [device({}), off] });
     await screen.findByText("1 of 2 without alarms");
   });
 
   test("an app with alarms says per topic whether it rings, an app without does not", async () => {
     mount(<SettingsScreen />);
-    const ringing = await screen.findByTestId("notification-outage-push");
-    expect(ringing.textContent).toContain("With sound. outage.hint");
+    expect(await textOf("notification-outage-push")).toContain("With sound. outage.hint");
     cleanup();
     mount(<SettingsScreen />, { settings: settings([mine], "immediate", false) });
-    expect((await screen.findByTestId("notification-outage-push")).textContent).toContain(
-      "Quiet. outage.hint",
-    );
+    expect(await textOf("notification-outage-push")).toContain("Quiet. outage.hint");
     cleanup();
     mount(<SettingsScreen hasAlarms={false} />, { settings: noticeSettings() });
-    const plain = (await screen.findByTestId("notification-outage-push")).textContent ?? "";
+    const plain = (await textOf("notification-outage-push")) ?? "";
     expect(plain).toContain("outage.hint");
     expect(plain).not.toMatch(/With sound|Quiet/);
   });
 
   test("the mail row opens the choice page with the three options", async () => {
     mount(<SettingsScreen />);
-    fireEvent.click(await screen.findByTestId("notification-outage-email"));
-    await screen.findByTestId("notification-mail-choice");
+    await openMailChoice();
     screen.getByText("Right away");
     screen.getByText("Never");
   });
@@ -356,42 +375,36 @@ function collectedSettings(
   nextAtByTenant: Record<string, string>,
   collecting: readonly string[],
   possible = true,
-): ReturnType<typeof settings> {
-  const base = settings([...tenants]);
+): Settings {
+  const base = mapEmail(settings([...tenants]), (channel, tenantId) =>
+    collecting.includes(tenantId)
+      ? { ...channel, own: "collected", effective: "collected" }
+      : channel,
+  );
+  const perTenant = (value: string) =>
+    Object.fromEntries(tenants.map((tenant) => [tenant.tenantId, value]));
   return {
     ...base,
     categories: base.categories.map((category) => ({
       ...category,
       collectedChannels: possible ? ["email"] : [],
-      perTenant: category.perTenant.map((entry) => ({
-        ...entry,
-        channels: entry.channels.map((channel) =>
-          channel.channel === "email" && collecting.includes(entry.tenantId)
-            ? { ...channel, own: "collected" as const, effective: "collected" as const }
-            : channel,
-        ),
-      })),
     })),
     collectedMail: {
       hours: [9, 15],
-      lastAtByTenant: Object.fromEntries(
-        tenants.map((tenant) => [tenant.tenantId, "2026-12-18T08:00:00Z"]),
-      ),
+      lastAtByTenant: perTenant("2026-12-18T08:00:00Z"),
       nextAtByTenant,
-      timeZoneByTenant: Object.fromEntries(
-        tenants.map((tenant) => [tenant.tenantId, "Europe/Berlin"]),
-      ),
+      timeZoneByTenant: perTenant("Europe/Berlin"),
     },
   };
 }
 
 describe("collected mail", () => {
   const noon = "2026-12-18T10:00:00Z";
+  const nextAtEleven = { "t-1": "2026-12-18T11:00:00Z" };
 
   test("is one more option in the mail choice, with the times in the hint", async () => {
     mount(<SettingsScreen />, { settings: collectedSettings([mine], {}, []) });
-    fireEvent.click(await screen.findByTestId("notification-outage-email"));
-    await screen.findByTestId("notification-mail-choice");
+    await openMailChoice();
     screen.getByText("Collected");
     screen.getByText("Everything new comes in one email at 9:00 AM and 3:00 PM.");
     const labels = ["Right away", "Only if unread", "Collected", "Never"].map((label) =>
@@ -402,50 +415,41 @@ describe("collected mail", () => {
 
   test("is not offered where the category does not allow it", async () => {
     mount(<SettingsScreen />, { settings: collectedSettings([mine], {}, [], false) });
-    fireEvent.click(await screen.findByTestId("notification-outage-email"));
-    await screen.findByTestId("notification-mail-choice");
+    await openMailChoice();
     expect(screen.queryByText("Collected")).toBeNull();
   });
 
   test("picking it writes the email channel with mode collected", async () => {
     const writes: Calls = [];
     mount(<SettingsScreen />, { writes, settings: collectedSettings([mine], {}, []) });
-    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    await click("notification-outage-email");
     fireEvent.click(await screen.findByText("Collected"));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await written(writes);
     expect(writes[0]?.payload).toMatchObject({ channel: "email", mode: "collected" });
   });
 
   test("the overview row names the chosen kind", async () => {
-    mount(<SettingsScreen />, {
-      settings: collectedSettings([mine], { "t-1": "2026-12-18T11:00:00Z" }, ["t-1"]),
-    });
-    expect((await screen.findByTestId("notification-outage-email")).textContent).toContain(
-      "Collected",
-    );
+    mount(<SettingsScreen />, { settings: collectedSettings([mine], nextAtEleven, ["t-1"]) });
+    expect(await textOf("notification-outage-email")).toContain("Collected");
   });
 
   test("the page names the next collected email only while the kind is chosen", async () => {
     setSystemTime(new Date(noon));
-    const next = { "t-1": "2026-12-18T11:00:00Z" };
-    mount(<SettingsScreen />, { settings: collectedSettings([mine], next, ["t-1"]) });
-    expect((await screen.findByTestId("notification-collected-next")).textContent).toContain(
-      "Next collected email:",
-    );
-    expect((await screen.findByTestId("notification-collected-last")).textContent).toMatch(
+    mount(<SettingsScreen />, { settings: collectedSettings([mine], nextAtEleven, ["t-1"]) });
+    expect(await textOf("notification-collected-next")).toContain("Next collected email:");
+    expect(await textOf("notification-collected-last")).toMatch(
       /^Last collected email: today, 9:00\sAM$/,
     );
     cleanup();
-    mount(<SettingsScreen />, { settings: collectedSettings([mine], next, []) });
+    mount(<SettingsScreen />, { settings: collectedSettings([mine], nextAtEleven, []) });
     await screen.findByTestId("notification-settings-page");
-    expect(screen.queryByTestId("notification-collected-next")).toBeNull();
-    expect(screen.queryByTestId("notification-collected-last")).toBeNull();
+    gone("notification-collected-next");
+    gone("notification-collected-last");
   });
 
   test("the notes stand directly under the collected row, once, not under the other rows", async () => {
     setSystemTime(new Date(noon));
-    const next = { "t-1": "2026-12-18T11:00:00Z" };
-    const base = collectedSettings([mine], next, ["t-1"]);
+    const base = collectedSettings([mine], nextAtEleven, ["t-1"]);
     const [first] = base.categories;
     if (first === undefined) throw new Error("fixture has a category");
     const second = {
@@ -469,7 +473,6 @@ describe("collected mail", () => {
 
   test("with several administrations the earliest one among those that collect counts", async () => {
     setSystemTime(new Date(noon));
-    const beta = { tenantId: "t-2", tenantName: "Beta" };
     const gamma = { tenantId: "t-3", tenantName: "Gamma" };
     const next = {
       "t-1": "2026-12-19T11:00:00Z",
@@ -479,60 +482,53 @@ describe("collected mail", () => {
     mount(<SettingsScreen />, {
       settings: collectedSettings([mine, beta, gamma], next, ["t-1", "t-2"]),
     });
-    const both = (await screen.findByTestId("notification-collected-next")).textContent;
+    const both = await textOf("notification-collected-next");
     cleanup();
     mount(<SettingsScreen />, {
       settings: collectedSettings([beta], { "t-2": next["t-2"] }, ["t-2"]),
     });
-    const only = (await screen.findByTestId("notification-collected-next")).textContent;
-    expect(both).toBe(only);
+    expect(both).toBe(await textOf("notification-collected-next"));
   });
 
   test("under a fixed default of immediate it is locked", async () => {
-    const base = collectedSettings([mine], {}, []);
-    const fixed = {
-      ...base,
-      categories: base.categories.map((category) => ({
-        ...category,
-        perTenant: category.perTenant.map((entry) => ({
-          ...entry,
-          channels: entry.channels.map((channel) =>
-            channel.channel === "email"
-              ? {
-                  ...channel,
-                  effective: "immediate" as const,
-                  teamDefault: "immediate" as const,
-                  locked: true,
-                }
-              : channel,
-          ),
-        })),
-      })),
-    };
+    const fixed = mapEmail(collectedSettings([mine], {}, []), (channel) => ({
+      ...channel,
+      effective: "immediate",
+      teamDefault: "immediate",
+      locked: true,
+    }));
     const writes: Calls = [];
     mount(<SettingsScreen />, { writes, settings: fixed });
-    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    await click("notification-outage-email");
     fireEvent.click(await screen.findByText("Collected"));
     fireEvent.click(screen.getByText("Never"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await pause(0);
     expect(writes).toHaveLength(0);
   });
 });
 
+function mailDiffersInBeta(locked: boolean): Settings {
+  return mapEmail(settings([mine, beta]), (channel, tenantId) =>
+    tenantId === "t-2"
+      ? { ...channel, effective: "never", ...(locked && { teamDefault: "never", locked }) }
+      : channel,
+  );
+}
+
 describe("mail choice page head", () => {
   test("says why no option is ticked and for whom the choice counts", async () => {
     mount(<SettingsScreen />, { settings: mailDiffersInBeta(false) });
-    fireEvent.click(await screen.findByTestId("notification-outage-email"));
+    await click("notification-outage-email");
     screen.getByText("Applies right now");
-    expect((await screen.findByTestId("notification-mail-now-t-1")).textContent).toContain("Alpha");
+    expect(await textOf("notification-mail-now-t-1")).toContain("Alpha");
     screen.getByText("By email, for all administrations");
-    expect(screen.queryByTestId("notification-mail-fixed")).toBeNull();
+    gone("notification-mail-fixed");
   });
 
   test("adds that fixed values stay when an administration has one", async () => {
     mount(<SettingsScreen />, { settings: mailDiffersInBeta(true) });
-    fireEvent.click(await screen.findByTestId("notification-outage-email"));
-    expect((await screen.findByTestId("notification-mail-fixed")).textContent).toBe(
+    await click("notification-outage-email");
+    expect(await textOf("notification-mail-fixed")).toBe(
       "Fixed defaults stay in force. Less is not possible there.",
     );
     const rows = screen.getAllByTestId(/^notification-mail-now-/).map((row) => row.textContent);
@@ -547,60 +543,33 @@ describe("test alarm", () => {
     mount(<SettingsScreen />, { writes, searchParams: { test: "1" } });
     await screen.findByTestId("notification-test-plan");
     expect(writes[0]?.type).toBe("channel-push:write:send-test");
-    expect(screen.getByTestId("notification-test-skipped-s-2").textContent).toContain(
+    expect(byId("notification-test-skipped-s-2").textContent).toContain(
       "Alarms switched off on the device",
     );
-    screen.getByTestId("notification-test-goes-s-1");
-    expect(screen.queryByTestId("notification-test-skipped-s-3")).toBeNull();
+    byId("notification-test-goes-s-1");
+    gone("notification-test-skipped-s-3");
   });
 });
 
 describe("my devices", () => {
   test("the own device comes first without a sign-out, others offer one", async () => {
-    mount(<DevicesScreen />, {
-      devices: [
-        device({
-          sessionId: "s-2",
-          name: "iPad Air",
-          current: false,
-          notifications: "off_on_device",
-        }),
-        device({}),
-      ],
-    });
-    const own = await screen.findByTestId("my-device-s-1");
-    expect(own.textContent).not.toContain("Sign out");
-    expect(screen.getByTestId("my-device-s-2").textContent).toContain("Sign out");
+    const ipad = { sessionId: "s-2", name: "iPad Air", notifications: "off_on_device" as const };
+    mount(<DevicesScreen />, { devices: [otherDevice(ipad), device({})] });
+    expect(await textOf("my-device-s-1")).not.toContain("Sign out");
+    expect(byId("my-device-s-2").textContent).toContain("Sign out");
   });
 });
 
 describe("home notice", () => {
   test("a refused permission shows the red card with the way to the settings", async () => {
-    mount(<NotificationHomeNotice />, {
-      devices: [device({ notifications: "off_on_device" })],
-      push: {
-        requestPermission: async () => false,
-        isPermissionGranted: async () => false,
-        getDeviceToken: async () => undefined,
-        subscribeOpened: () => () => {},
-      },
-    });
+    const devices = [device({ notifications: "off_on_device" })];
+    mount(<NotificationHomeNotice />, { devices, push: pushStub(false) });
     await screen.findByText("Open settings");
   });
 
   test("an open question from another device is asked on this one", async () => {
-    mount(<NotificationHomeNotice />, {
-      devices: [
-        device({
-          lastTest: {
-            at: "2026-12-17T10:00:00Z",
-            outcome: "accepted",
-            answer: null,
-            answerOpen: true,
-          },
-        }),
-      ],
-    });
+    const lastTest = { ...OPEN_QUESTION, at: "2026-12-17T10:00:00Z" };
+    mount(<NotificationHomeNotice />, { devices: [device({ lastTest })] });
     await screen.findByText("Yes");
   });
 });
@@ -622,26 +591,24 @@ function Redrawable({ children }: { readonly children: ReactElement }): ReactEle
   );
 }
 
+const homeWithRegistration = (
+  <>
+    <NotificationHomeNotice />
+    <NativePushRegistration />
+  </>
+);
+
 describe("home notice, question and permission", () => {
   test("a failing permission check neither throws nor keeps the device list from reloading", async () => {
-    const options = { devices: [] as Row[] };
-    mount(
-      <NotificationHomeNotice />,
-      Object.assign(options, {
-        push: {
-          requestPermission: async () => true,
-          isPermissionGranted: async () => {
-            await new Promise((resolve) => setTimeout(resolve, 50));
-            options.devices = [
-              device({ lastTest: { ...OPEN_QUESTION, at: "2026-12-17T09:00:00Z" } }),
-            ];
-            throw new Error("binding failed");
-          },
-          getDeviceToken: async () => undefined,
-          subscribeOpened: () => () => {},
-        },
-      }),
-    );
+    const options: MountOptions = { devices: [] };
+    options.push = pushStub(true, {
+      isPermissionGranted: async () => {
+        await pause(50);
+        options.devices = [device({ lastTest: { ...OPEN_QUESTION, at: "2026-12-17T09:00:00Z" } })];
+        throw new Error("binding failed");
+      },
+    });
+    mount(<NotificationHomeNotice />, options);
     await screen.findByText("Yes");
   });
 
@@ -653,12 +620,9 @@ describe("home notice, question and permission", () => {
       </>,
     );
     for (const answer of ["rang", "silent", "nothing"]) {
-      const tile = await screen.findByTestId(`notification-test-answer-${answer}`);
-      expect(tile.textContent).not.toMatch(/^[A-Za-z]/);
+      expect(await textOf(`notification-test-answer-${answer}`)).not.toMatch(/^[A-Za-z]/);
     }
-    expect(screen.getByTestId("notification-test-outcome-silent").textContent).not.toMatch(
-      /^[A-Za-z]/,
-    );
+    expect(byId("notification-test-outcome-silent").textContent).not.toMatch(/^[A-Za-z]/);
   });
 
   test("the question stays on a redraw and after an answer that failed", async () => {
@@ -670,34 +634,24 @@ describe("home notice, question and permission", () => {
       { writes, failAnswer: true, devices: [device({ lastTest: OPEN_QUESTION })] },
     );
     await screen.findByText("Yes");
-    fireEvent.click(screen.getByTestId("redraw"));
-    fireEvent.click(screen.getByTestId("redraw"));
+    fireEvent.click(byId("redraw"));
+    fireEvent.click(byId("redraw"));
     screen.getByText("Yes");
     fireEvent.click(screen.getByText("Yes"));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await written(writes);
     await screen.findByText("Not now");
     screen.getByText("Yes");
   });
 
   test("a later test from another device is asked again after the first one was answered", async () => {
-    const writes: Calls = [];
     const later = { ...OPEN_QUESTION, at: "2026-12-17T12:30:00Z" };
     const first = { ...OPEN_QUESTION, at: "2026-12-17T12:00:00Z" };
-    const options = { writes, devices: [device({ lastTest: first })] };
-    mount(
-      <>
-        <NotificationHomeNotice />
-        <NativePushRegistration />
-      </>,
-      Object.assign(options, {
-        push: {
-          requestPermission: async () => true,
-          isPermissionGranted: async () => true,
-          getDeviceToken: async () => undefined,
-          subscribeOpened: () => () => {},
-        },
-      }),
-    );
+    const options: MountOptions = {
+      writes: [],
+      devices: [device({ lastTest: first })],
+      push: pushStub(true),
+    };
+    mount(homeWithRegistration, options);
     fireEvent.click(await screen.findByText("Yes"));
     await waitFor(() => expect(screen.queryByText("Yes")).toBeNull());
     options.devices = [device({ lastTest: later })];
@@ -707,80 +661,54 @@ describe("home notice, question and permission", () => {
 
   test("the red card comes as soon as this device reported itself as off", async () => {
     const writes: Calls = [];
-    const options = { writes, devices: [device({ notifications: "unknown" })] };
-    mount(
-      <>
-        <NotificationHomeNotice />
-        <NativePushRegistration />
-      </>,
-      Object.assign(options, {
-        push: {
-          requestPermission: async () => {
-            // The report comes after the first read of the device list.
-            await new Promise((resolve) => setTimeout(resolve, 50));
-            options.devices = [device({ notifications: "off_on_device" })];
-            return false;
-          },
-          isPermissionGranted: async () => false,
-          getDeviceToken: async () => undefined,
-          subscribeOpened: () => () => {},
-        },
-      }),
-    );
+    const options: MountOptions = { writes, devices: [device({ notifications: "unknown" })] };
+    options.push = pushStub(false, {
+      requestPermission: async () => {
+        // The report comes after the first read of the device list.
+        await pause(50);
+        options.devices = [device({ notifications: "off_on_device" })];
+        return false;
+      },
+    });
+    mount(homeWithRegistration, options);
     await screen.findByText("Open settings");
     expect(writes.map((call) => call.type)).toEqual([REGISTER_DEVICE_HANDLER]);
   });
 
   test("a first start with the system dialog open shows no card", async () => {
-    mount(<NotificationHomeNotice />, {
-      devices: [device({ notifications: "unknown" })],
-      push: {
-        requestPermission: async () => false,
-        isPermissionGranted: async () => false,
-        getDeviceToken: async () => undefined,
-        subscribeOpened: () => () => {},
-      },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const devices = [device({ notifications: "unknown" })];
+    mount(<NotificationHomeNotice />, { devices, push: pushStub(false) });
+    await pause(50);
     expect(screen.queryByText("Open settings")).toBeNull();
   });
 
   test("allowed without ever having refused shows no green card", async () => {
-    mount(<NotificationHomeNotice />, {
-      devices: [device({ notifications: "on" })],
-      push: {
-        requestPermission: async () => true,
-        isPermissionGranted: async () => true,
-        getDeviceToken: async () => undefined,
-        subscribeOpened: () => () => {},
-      },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const devices = [device({ notifications: "on" })];
+    mount(<NotificationHomeNotice />, { devices, push: pushStub(true) });
+    await pause(50);
     expect(screen.queryByText("Test alarm in 10 seconds")).toBeNull();
   });
 });
 
 describe("home notice, after the answer", () => {
+  const askedAt = (at: string) => [device({ lastTest: { ...OPEN_QUESTION, at } })];
+
   test("yes says it works in the place of the question", async () => {
-    mount(<NotificationHomeNotice hasAlarms />, {
-      devices: [device({ lastTest: { ...OPEN_QUESTION, at: "2026-12-17T13:00:00Z" } })],
-    });
+    mount(<NotificationHomeNotice hasAlarms />, { devices: askedAt("2026-12-17T13:00:00Z") });
     await screen.findByText("Did it ring?");
-    fireEvent.click(screen.getByTestId("notification-test-answer-rang"));
+    fireEvent.click(byId("notification-test-answer-rang"));
     await screen.findByTestId("notification-test-outcome-rang");
-    expect(screen.queryByTestId("notification-test-outcome-help")).toBeNull();
+    gone("notification-test-outcome-help");
     expect(screen.queryByText("Did it ring?")).toBeNull();
   });
 
   test("no sound stays with the way to the help, and can be put off", async () => {
-    mount(<NotificationHomeNotice hasAlarms />, {
-      devices: [device({ lastTest: { ...OPEN_QUESTION, at: "2026-12-17T13:30:00Z" } })],
-    });
-    fireEvent.click(await screen.findByTestId("notification-test-answer-silent"));
+    mount(<NotificationHomeNotice hasAlarms />, { devices: askedAt("2026-12-17T13:30:00Z") });
+    await click("notification-test-answer-silent");
     await screen.findByTestId("notification-test-outcome-silent");
     screen.getByText("Switch sound on");
-    fireEvent.click(screen.getByTestId("notification-test-outcome-dismiss"));
-    expect(screen.queryByTestId("notification-test-outcome-silent")).toBeNull();
+    fireEvent.click(byId("notification-test-outcome-dismiss"));
+    gone("notification-test-outcome-silent");
     expect(screen.queryByText("Did it ring?")).toBeNull();
   });
 
@@ -793,18 +721,20 @@ describe("home notice, after the answer", () => {
 });
 
 describe("devices list and help", () => {
-  test("a device with the answer outstanding is yellow and asks to open the app there", async () => {
-    mount(<DevicesScreen />, {
-      devices: [
-        device({}),
-        device({
-          sessionId: "s-3",
-          name: "iPad Air",
-          current: false,
-          lastTest: { ...OPEN_QUESTION, answerOpen: false },
-        }),
-      ],
+  const unconfirmedIpad = otherDevice({
+    sessionId: "s-3",
+    name: "iPad Air",
+    lastTest: { ...OPEN_QUESTION, answerOpen: false },
+  });
+  const answeredPixel = (answer: "rang" | "silent") =>
+    otherDevice({
+      sessionId: "s-5",
+      name: "Pixel",
+      lastTest: { ...OPEN_QUESTION, answer, answerOpen: false },
     });
+
+  test("a device with the answer outstanding is yellow and asks to open the app there", async () => {
+    mount(<DevicesScreen />, { devices: [device({}), unconfirmedIpad] });
     const row = await screen.findByTestId("my-device-s-3");
     expect(row.textContent).toContain("Notifications allowed, test not confirmed");
     expect(row.textContent).toContain("Open the app there and say whether it arrived.");
@@ -813,51 +743,23 @@ describe("devices list and help", () => {
 
   test("an app with alarms asks whether it rang and names the last test an alarm", async () => {
     mount(<DevicesScreen hasAlarms />, {
-      devices: [
-        device({}),
-        device({
-          sessionId: "s-3",
-          name: "iPad Air",
-          current: false,
-          lastTest: { ...OPEN_QUESTION, answerOpen: false },
-        }),
-        device({
-          sessionId: "s-5",
-          name: "Pixel",
-          current: false,
-          lastTest: { ...OPEN_QUESTION, answer: "rang", answerOpen: false },
-        }),
-      ],
+      devices: [device({}), unconfirmedIpad, answeredPixel("rang")],
     });
-    const unconfirmed = await screen.findByTestId("my-device-s-3");
-    expect(unconfirmed.textContent).toContain("Open the app there and say whether it rang.");
-    const answered = await screen.findByTestId("my-device-s-5");
-    expect(answered.textContent).toContain("Last test alarm");
+    expect(await textOf("my-device-s-3")).toContain("Open the app there and say whether it rang.");
+    expect(await textOf("my-device-s-5")).toContain("Last test alarm");
   });
 
   test("an app without alarms never says alarm for a device with an answered test", async () => {
-    mount(<DevicesScreen />, {
-      devices: [
-        device({}),
-        device({
-          sessionId: "s-5",
-          name: "Pixel",
-          current: false,
-          lastTest: { ...OPEN_QUESTION, answer: "silent", answerOpen: false },
-        }),
-      ],
-    });
+    mount(<DevicesScreen />, { devices: [device({}), answeredPixel("silent")] });
     const row = await screen.findByTestId("my-device-s-5");
     expect(row.textContent).toContain("Last test notification");
     expect(row.textContent).not.toMatch(/alarm/i);
   });
 
   test("a browser says there are none, without a state", async () => {
-    mount(<DevicesScreen />, {
-      devices: [device({ sessionId: "s-4", name: "Chrome", kind: "browser", current: false })],
-    });
-    const row = await screen.findByTestId("my-device-s-4");
-    expect(row.textContent).toContain("There are no notifications in the browser");
+    const browser = otherDevice({ sessionId: "s-4", name: "Chrome", kind: "browser" });
+    mount(<DevicesScreen />, { devices: [browser] });
+    expect(await textOf("my-device-s-4")).toContain("There are no notifications in the browser");
   });
 
   test("the switch is the one element with a state and a tap toggles once", async () => {
@@ -866,8 +768,8 @@ describe("devices list and help", () => {
     const toggle = await screen.findByTestId("notification-outage-push-switch");
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     fireEvent.click(toggle);
-    await waitFor(() => expect(writes).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await written(writes);
+    await pause(50);
     expect(writes).toHaveLength(1);
   });
 });
@@ -878,140 +780,77 @@ function HintProbe(): ReactElement {
 
 describe("account hint", () => {
   test("counts the phones without notifications", async () => {
-    mount(<HintProbe />, {
-      devices: [device({ notifications: "off_on_device" })],
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId("hint").textContent).toBe("1 device without notifications"),
-    );
+    mount(<HintProbe />, { devices: [device({ notifications: "off_on_device" })] });
+    await waitFor(() => expect(byId("hint").textContent).toBe("1 device without notifications"));
   });
 });
 
-function mailDiffersInBeta(locked: boolean): ReturnType<typeof settings> {
-  const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
-  return {
-    ...base,
-    categories: base.categories.map((category) => ({
-      ...category,
-      perTenant: category.perTenant.map((entry) =>
-        entry.tenantId === "t-2"
-          ? {
-              ...entry,
-              channels: entry.channels.map((channel) =>
-                channel.channel === "email"
-                  ? {
-                      ...channel,
-                      effective: "never" as const,
-                      ...(locked && { teamDefault: "never" as never, locked }),
-                    }
-                  : channel,
-              ),
-            }
-          : entry,
-      ),
-    })),
-  };
-}
-
-function noticeSettings(): ReturnType<typeof settings> {
-  const base = settings();
-  const [category] = base.categories;
-  if (category === undefined) throw new Error("category missing");
-  return { ...base, categories: [{ ...category, kind: "notice" }] };
-}
-
 describe("own address that mails came back from", () => {
   test("names the administration it is about, and is silent otherwise", async () => {
-    const base = settings([mine, { tenantId: "t-2", tenantName: "Beta" }]);
-    const blockedInBeta = {
-      ...base,
-      categories: base.categories.map((category) => ({
-        ...category,
-        perTenant: category.perTenant.map((entry) => ({
-          ...entry,
-          emailBlocked: entry.tenantId === "t-2",
-        })),
-      })),
-    };
+    const base = settings([mine, beta]);
+    const blockedInBeta = mapEntries(base, (entry) => ({
+      ...entry,
+      emailBlocked: entry.tenantId === "t-2",
+    }));
     mount(<SettingsScreen />, { settings: blockedInBeta });
-    const note = await screen.findByTestId("notification-mail-blocked-note");
-    expect(note.textContent).toContain("Beta");
+    expect(await textOf("notification-mail-blocked-note")).toContain("Beta");
     cleanup();
     mount(<SettingsScreen />, { settings: base });
     await screen.findByTestId("notification-settings-page");
-    expect(screen.queryByTestId("notification-mail-blocked-note")).toBeNull();
+    gone("notification-mail-blocked-note");
   });
 });
 
 describe("texts that only the app can promise", () => {
   test("the lock screen sentence is the app's own and absent without it", async () => {
-    mount(
-      <SettingsScreen
-        hasAlarms={false}
-        lockScreenNote="Nothing private shows on the lock screen."
-      />,
-      {
-        settings: noticeSettings(),
-      },
-    );
-    const note = await screen.findByTestId("notification-push-note");
-    expect(note.textContent).toBe("Nothing private shows on the lock screen.");
+    const note = "Nothing private shows on the lock screen.";
+    mount(<SettingsScreen hasAlarms={false} lockScreenNote={note} />, {
+      settings: noticeSettings(),
+    });
+    expect(await textOf("notification-push-note")).toBe(note);
     cleanup();
     mount(<SettingsScreen hasAlarms={false} />, { settings: noticeSettings() });
     await screen.findByTestId("notification-settings-page");
-    expect(screen.queryByTestId("notification-push-note")).toBeNull();
+    gone("notification-push-note");
   });
 
   test("without the alarms option the page says what it is for; with it, it does not", async () => {
     mount(<SettingsScreen hasAlarms={false} />, { settings: noticeSettings() });
-    const intro = await screen.findByTestId("notification-scope-note");
-    expect(intro.textContent).toBe(
+    expect(await textOf("notification-scope-note")).toBe(
       "In Pulse you always see everything. Here you choose, just for yourself, what else reaches you.",
     );
     cleanup();
     mount(<SettingsScreen />);
     await screen.findByTestId("notification-settings-page");
-    expect(screen.queryByTestId("notification-scope-note")).toBeNull();
+    gone("notification-scope-note");
   });
 });
 
 describe("devices list wording", () => {
   test("names the way to switch on for both platforms (the same path), neutral without one", async () => {
-    const off = { current: false, notifications: "off_on_device" as const };
+    const off = (sessionId: string, name: string, platform: Row["platform"]) =>
+      otherDevice({ sessionId, name, platform, notifications: "off_on_device" });
     mount(<DevicesScreen />, {
       devices: [
         device({}),
-        device({ sessionId: "s-5", name: "Galaxy", platform: "android", ...off }),
-        device({ sessionId: "s-6", name: "iPad", platform: "ios", ...off }),
-        device({ sessionId: "s-7", name: "Old", platform: null, ...off }),
+        off("s-5", "Galaxy", "android"),
+        off("s-6", "iPad", "ios"),
+        off("s-7", "Old", null),
       ],
     });
-    const android = await screen.findByTestId("my-device-s-5");
-    expect(android.textContent).toContain(
-      "Switch on there: Settings, Apps, this app, Notifications",
-    );
-    expect(screen.getByTestId("my-device-s-6").textContent).toContain(
-      "Switch on there: Settings, Apps, this app, Notifications",
-    );
-    expect(screen.getByTestId("my-device-s-7").textContent).toContain(
+    const path = "Switch on there: Settings, Apps, this app, Notifications";
+    expect(await textOf("my-device-s-5")).toContain(path);
+    expect(byId("my-device-s-6").textContent).toContain(path);
+    expect(byId("my-device-s-7").textContent).toContain(
       "in the device settings under the notifications of this app",
     );
   });
 
   test("an app with alarms says so when the test was not confirmed", async () => {
-    mount(<DevicesScreen hasAlarms />, {
-      devices: [
-        device({}),
-        device({
-          sessionId: "s-3",
-          name: "iPad Air",
-          current: false,
-          lastTest: { ...OPEN_QUESTION, at: "2026-12-17T12:00:00Z", answerOpen: false },
-        }),
-      ],
-    });
-    const row = await screen.findByTestId("my-device-s-3");
-    expect(row.textContent).toContain("Alarms allowed, test not confirmed");
+    const lastTest = { ...OPEN_QUESTION, at: "2026-12-17T12:00:00Z", answerOpen: false };
+    const ipad = otherDevice({ sessionId: "s-3", name: "iPad Air", lastTest });
+    mount(<DevicesScreen hasAlarms />, { devices: [device({}), ipad] });
+    expect(await textOf("my-device-s-3")).toContain("Alarms allowed, test not confirmed");
   });
 });
 
@@ -1019,81 +858,74 @@ describe("test question", () => {
   const second = { sessionId: "s-2", name: "iPad Air", current: false };
   const third = { sessionId: "s-8", name: "Galaxy Tab", current: false };
   const own = { sessionId: "s-1", name: "iPhone 17", current: true };
+  const sentAlready = { searchParams: { test: "1" }, sendsInMs: -4000 };
 
   test("asks about this device and names the one other device", async () => {
-    mount(<SettingsScreen />, {
-      searchParams: { test: "1" },
-      sendsInMs: -4000,
-      goesTo: [own, second],
-    });
-    const question = await screen.findByTestId("notification-test-question");
-    expect(question.textContent).toContain("Did your iPhone 17 ring?");
-    expect(screen.getByTestId("notification-test-question-others").textContent).toBe(
+    mount(<SettingsScreen />, { ...sentAlready, goesTo: [own, second] });
+    expect(await textOf("notification-test-question")).toContain("Did your iPhone 17 ring?");
+    expect(byId("notification-test-question-others").textContent).toBe(
       "The test alarm also went to your iPad Air. It asks you the same when you open the app there.",
     );
   });
 
   test("names several other devices in the plural", async () => {
-    mount(<SettingsScreen />, {
-      searchParams: { test: "1" },
-      sendsInMs: -4000,
-      goesTo: [own, second, third],
-    });
+    mount(<SettingsScreen />, { ...sentAlready, goesTo: [own, second, third] });
     await screen.findByTestId("notification-test-question");
-    expect(screen.getByTestId("notification-test-question-others").textContent).toBe(
+    expect(byId("notification-test-question-others").textContent).toBe(
       "The test alarm also went to your devices iPad Air and Galaxy Tab. They ask you the same when you open the app there.",
     );
   });
 
   test("offers help after nothing arrived only when the app brought a way to it", async () => {
-    mount(<SettingsScreen onRequestHelp={() => {}} />, {
-      searchParams: { test: "1" },
-      sendsInMs: -4000,
-    });
+    mount(<SettingsScreen onRequestHelp={() => {}} />, sentAlready);
     fireEvent.click(await screen.findByText("Nothing arrived"));
     await screen.findByTestId("notification-test-nothing");
-    screen.getByTestId("notification-test-help");
+    byId("notification-test-help");
     cleanup();
-    mount(<SettingsScreen />, { searchParams: { test: "1" }, sendsInMs: -4000 });
+    mount(<SettingsScreen />, sentAlready);
     fireEvent.click(await screen.findByText("Nothing arrived"));
     await screen.findByTestId("notification-test-nothing");
-    expect(screen.queryByTestId("notification-test-help")).toBeNull();
+    gone("notification-test-help");
   });
 });
 
-const DENIED_PUSH = {
-  requestPermission: async () => false,
-  isPermissionGranted: async () => false,
-  getDeviceToken: async () => undefined,
-  subscribeOpened: () => () => {},
-};
-
 describe("one word per app", () => {
-  test.each([
-    { hasAlarms: true, word: "alarm" },
-    { hasAlarms: false, word: "notification" },
-  ])("with hasAlarms $hasAlarms every mask says $word", async ({ hasAlarms }) => {
-    const wrong = hasAlarms ? /notification/i : /alarm/i;
+  test.each<[boolean, string, RegExp, string, string, string]>([
+    [
+      true,
+      "alarm",
+      /notification/i,
+      "Test alarm",
+      "Alarms switched off on the device",
+      "This iPhone gets no alarms.",
+    ],
+    [
+      false,
+      "notification",
+      /alarm/i,
+      "Send test notification",
+      "Notifications switched off on the device",
+      "This iPhone gets no notifications.",
+    ],
+  ])("with hasAlarms %s every mask says %s", async (hasAlarms, _word, wrong, button, off, home) => {
     const own = device({ notifications: "off_on_device" });
 
     mount(<SettingsScreen hasAlarms={hasAlarms} />);
     const row = await screen.findByTestId("notification-test-row");
-    expect(row.textContent).toContain(hasAlarms ? "Test alarm" : "Send test notification");
+    expect(row.textContent).toContain(button);
     expect(row.textContent).not.toMatch(wrong);
     cleanup();
 
     mount(<DevicesScreen hasAlarms={hasAlarms} />, { devices: [own] });
-    const devices = await screen.findByTestId("my-device-s-1");
-    expect(devices.textContent).toContain(
-      hasAlarms ? "Alarms switched off on the device" : "Notifications switched off on the device",
-    );
+    expect(await textOf("my-device-s-1")).toContain(off);
     cleanup();
 
-    mount(<NotificationHomeNotice hasAlarms={hasAlarms} />, { devices: [own], push: DENIED_PUSH });
+    mount(<NotificationHomeNotice hasAlarms={hasAlarms} />, {
+      devices: [own],
+      push: pushStub(false),
+    });
     await screen.findByText("Open settings");
-    screen.getByText(
-      hasAlarms ? "This iPhone gets no alarms." : "This iPhone gets no notifications.",
-    );
+    screen.getByText(home);
     cleanup();
   });
 });

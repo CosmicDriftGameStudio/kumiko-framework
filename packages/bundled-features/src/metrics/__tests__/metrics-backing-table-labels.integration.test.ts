@@ -1,13 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRows } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { seedRows, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createMetricsFeature } from "../feature.ts";
 import { defineMetric, type MetricResult } from "../types.ts";
 import { metricQueryName } from "../web/constants.ts";
@@ -54,14 +49,11 @@ const ticketsPerTeam = defineMetric({
 
 const admin = createTestUser({ id: 7301, tenantId: TENANT_A, roles: ["TenantAdmin"] });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [teamsFeature, ticketsFeature, createMetricsFeature({ metrics: [ticketsPerTeam] })],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [teamsFeature, ticketsFeature, createMetricsFeature({ metrics: [ticketsPerTeam] })],
-  });
-  await unsafeCreateEntityTable(stack.db, teamEntity, "team");
-  await unsafeCreateEntityTable(stack.db, backingEntity, "ticket");
   await seedRows(stack.db, teamTable, [{ id: TEAM_SUPPORT, tenantId: TENANT_A, name: "Support" }], {
     projectionOnly: "fixture plants a projection row without its event",
   });
@@ -74,10 +66,6 @@ beforeAll(async () => {
     ],
     { projectionOnly: "fixture plants a projection row without its event" },
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("metric reference labels over a backing table", () => {

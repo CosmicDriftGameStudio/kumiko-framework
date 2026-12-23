@@ -9,14 +9,9 @@
 // reach the runtime path behind the guard and pin it to a fail-closed deny
 // instead of a 500.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { expectErrorIncludes, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import type { OwnershipRule } from "@cosmicdrift/kumiko-types/ownership";
 import { defineEntityQueryHandler, defineEntityWriteHandler } from "../engine/entity-handlers.ts";
 import { createEntity, createTextField, defineFeature } from "../engine/index.ts";
@@ -74,17 +69,12 @@ const member = createTestUser({
   roles: ["Member"],
 });
 
-let stack: TestStack;
 let seeded: { id: string; version: number };
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [memosFeature] });
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
-  memoWriteAccess["Member"] = ownerWhereRule;
-});
+const stack = setupTestStackForSuite(() => ({ features: [memosFeature] }));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  memoWriteAccess["Member"] = ownerWhereRule;
 });
 
 beforeEach(async () => {

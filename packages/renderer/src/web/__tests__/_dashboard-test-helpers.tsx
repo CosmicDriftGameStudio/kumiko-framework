@@ -28,7 +28,7 @@ export type Handler = (
 
 export const FEATURE = "demo";
 
-function BrowserNav({
+export function BrowserNav({
   children,
   features,
 }: {
@@ -38,6 +38,11 @@ function BrowserNav({
   const nav = useBrowserNavApi({ hasWorkspaces: false, ...(features && { features }) });
   return <NavProvider value={nav}>{children}</NavProvider>;
 }
+
+export const dashboard = (
+  id: string,
+  ...panels: DashboardScreenDefinition["panels"][number][]
+): DashboardScreenDefinition => ({ id, type: "dashboard", panels });
 
 export function renderDashboard(
   dashboard: DashboardScreenDefinition,

@@ -12,32 +12,21 @@
 // internal request's env (2nd `app.fetch` arg), independent of hop count.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
-import { exportDownloadTokenEntity } from "../schema/download-token.ts";
-import { exportJobEntity } from "../schema/export-job.ts";
 
 const tenant = testTenantId(1);
 
@@ -49,13 +38,9 @@ async function buildStack(trustedProxyHops: number): Promise<TestStack> {
     features: [
       createConfigFeature(),
       createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
+      ...userDataRightsFeatures(),
       createFileFoundationFeature(),
       createFileProviderInMemoryFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
     ],
     extraContext: ({ registry }) => ({
       configResolver: resolver,
@@ -65,10 +50,6 @@ async function buildStack(trustedProxyHops: number): Promise<TestStack> {
     anonymousAccess: { defaultTenantId: tenant },
     trustedProxyHops,
   });
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
   return stack;
 }

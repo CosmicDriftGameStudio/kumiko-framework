@@ -1,13 +1,12 @@
 // Every anonymous handler here keeps personal-data keys out of its own input schema,
 // so the static boot check passes and only the runtime gate can stop the write.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables, seedRows } from "@cosmicdrift/kumiko-testing/helpers";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRows,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { deriveEntityTableMeta } from "../../db/entity-table-meta.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -638,20 +637,10 @@ const featureA = defineFeature("intakea", (r) => {
 });
 
 describe("public-intake runtime gate", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [featureB, featureA],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-    });
-    await unsafeCreateEntityTable(stack.db, contactEntity);
-    await unsafeCreateEntityTable(stack.db, probeEntity);
-    await unsafeCreateEntityTable(stack.db, leadEntity, "intakeLead");
-    await unsafeCreateEntityTable(stack.db, globalContactEntity, "globalContact");
-  });
-
-  afterAll(() => stack.cleanup());
+  const stack = setupTestStackForSuite(() => ({
+    features: [featureB, featureA],
+    anonymousAccess: { defaultTenantId: TENANT_ID },
+  }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [

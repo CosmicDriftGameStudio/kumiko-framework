@@ -1,8 +1,8 @@
 // The event write path keeps the caller's tenant scope: a dispatched command in tenant scope cannot land a
 // projection row in another tenant (Postgres rejects it), while an explicit system scope can.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import {
@@ -126,15 +126,7 @@ const systemFeature = defineFeature("wpsys", (r) => {
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature, systemFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature, systemFeature] }));
 
 const labelsIn = async (tenantId: string): Promise<string[]> =>
   (await selectMany<{ label: string; tenantId: string }>(stack.db, noteTable))

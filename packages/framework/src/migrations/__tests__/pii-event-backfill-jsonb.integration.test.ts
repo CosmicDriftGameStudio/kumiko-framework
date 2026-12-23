@@ -2,8 +2,9 @@
 // annotation or before a KMS existed). The backfill serializes and encrypts it under the
 // owner's key, in created and updated events.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { resetBlindIndexKeyForTests } from "../../crypto/blind-index.ts";
 import {
@@ -64,18 +65,11 @@ const feature = defineFeature("jbf", (r) => {
   });
 });
 
-let stack: TestStack;
 const kms = new InMemoryKmsAdapter();
 
 type EventRow = { type: string; payload: Record<string, unknown> };
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 beforeEach(async () => {
   await resetEventStore(stack, [TABLE]);

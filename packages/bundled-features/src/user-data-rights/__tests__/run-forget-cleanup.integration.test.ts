@@ -14,9 +14,7 @@
 // the unit test (policy-to-strategy.test.ts), not here. This covers only the
 // end-to-end default path (delete).
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -35,20 +33,11 @@ import {
   resetPiiSubjectKmsForTests,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import {
   createUserFeature,
@@ -61,7 +50,6 @@ import {
 } from "../../user/index.ts";
 import { seedUser as seedUserViaExecutor } from "../../user/seeding.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import { UserDataRightsHandlers, UserDataRightsJobs } from "../web/constants.ts";
@@ -71,8 +59,6 @@ import {
   expectEmailsShredded,
   setupSubjectKmsForTest,
 } from "./forget-shredding-test-helpers.ts";
-
-let stack: TestStack;
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -87,36 +73,20 @@ const ALICE_ID = uuid(1);
 const BOB_ID = uuid(2);
 const FUTURE_USER_ID = uuid(3);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
-      createUserDataRightsDefaultsFeature(),
-    ],
-    jobs: { consumerLane: "worker" },
-  });
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createFilesFeature(),
+    ...userDataRightsFeatures(),
+    createUserDataRightsDefaultsFeature(),
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  // The sessions feature is mounted, so the defaults' user-session hook runs
-  // during Forget and requires this table.
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
+beforeAll(async () => {
   // The tenant feature is not in this stack, so create the membership table
   // directly from its entity.
   await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  // fileRef is driven by buildEntityTable (softDelete), so push the real entity
-  // table instead of using hand-written SQL to include is_deleted/deleted_at/deleted_by_id.
-  await unsafePushTables(stack.db, { fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

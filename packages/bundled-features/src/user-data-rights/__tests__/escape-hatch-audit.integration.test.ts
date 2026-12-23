@@ -7,9 +7,7 @@
 // declared raw-SQL use is actually attributed and audited instead of
 // landing on the anonymous "<unattributed>" fallback.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
+import { beforeAll, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -21,20 +19,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createTzContext } from "@cosmicdrift/kumiko-framework/time";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
+import { createUserFeature } from "../../user/index.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
 import { createForgetSeeders } from "./forget-test-helpers.ts";
 
@@ -66,22 +55,11 @@ const seed = (db: unknown) =>
   createForgetSeeders(db as any, { write: async () => {} });
 
 describe("escape-hatch audit :: real run-forget-cleanup job forwards _escapeHatchAuditSink + systemUser.id", () => {
-  let stack: TestStack;
+  const stack = setupTestStackForSuite(() => ({
+    features: [createUserFeature(), ...userDataRightsFeatures(), auditedFeature],
+  }));
 
   beforeAll(async () => {
-    stack = await setupTestStack({
-      features: [
-        createUserFeature(),
-        createDataRetentionFeature(),
-        createComplianceProfilesFeature(),
-        createAuthFoundationFeature(),
-        createSessionsFeature(),
-        createUserDataRightsFeature(),
-        auditedFeature,
-      ],
-    });
-    await unsafeCreateEntityTable(stack.db, userEntity);
-    await unsafeCreateEntityTable(stack.db, tenantRetentionOverrideEntity);
     await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
     await asRawClient(stack.db).unsafe(`
       CREATE TABLE IF NOT EXISTS test_audited_entity (
@@ -89,10 +67,6 @@ describe("escape-hatch audit :: real run-forget-cleanup job forwards _escapeHatc
         tenant_id UUID NOT NULL
       )
     `);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   test("declared hook's unsafeRaw use is reported with a qualified handler + the job's systemUser as actor", async () => {

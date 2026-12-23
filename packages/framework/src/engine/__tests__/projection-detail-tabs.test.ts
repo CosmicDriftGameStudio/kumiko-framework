@@ -1,194 +1,103 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
-import { registerStubQueryHandler } from "./stub-query-handler.ts";
+import {
+  editScreen,
+  projectionDetail,
+  stubQuery,
+  stubWrite,
+  textEntity,
+  validateBoot,
+} from "./boot-fixtures.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
+type Rest = NonNullable<Parameters<typeof projectionDetail>[3]>;
+type Layout = NonNullable<Rest["layout"]>;
+
+const OVERVIEW = { id: "overview", title: "Overview", fields: ["description"] };
+const HISTORY = { id: "history", title: "History", fields: ["notes"] };
+const TABS: Layout = { mode: "tabs", sections: [OVERVIEW, HISTORY] };
+const tabs = (...sections: Extract<Layout, { sections: unknown }>["sections"]): Layout => ({
+  mode: "tabs",
+  sections,
+});
+
+const boot = (feature: ReturnType<typeof defineFeature>) => () => validateBoot([feature]);
+
+function detail(rest: Rest, withArchive = false) {
+  return defineFeature("app", (r) => {
+    r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
+    if (withArchive) {
+      r.writeHandler(stubWrite("archive", { access: { roles: ["Admin"] }, data: null }));
+    }
+    r.screen(projectionDetail("rent-detail", "app:query:rent:detail", [], rest));
+  });
+}
+
+type EditLayout = NonNullable<NonNullable<Parameters<typeof editScreen>[3]>["layout"]>;
+
+const column = (id: string, title: string) => ({ id, title, columns: 1, fields: ["name"] });
+const EDIT_HISTORY = column("history", "History");
+
+function entityEdit(...sections: EditLayout["sections"]) {
+  return defineFeature("app", (r) => {
+    r.entity(textEntity("rent", ["name"]));
+    r.screen(editScreen("rent-edit", "rent", [], { layout: { mode: "tabs", sections } }));
+  });
 }
 
 // Akten-Layout: projectionDetail `layout.mode: "tabs"` + `header`/`metrics`.
 describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
-  test("mode: tabs with only one section throws", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          mode: "tabs",
-          sections: [{ id: "overview", title: "Overview", fields: ["description"] }],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/tabs need at least 2 sections/);
+  test.each<[string, Layout, RegExp]>([
+    ["mode: tabs with only one section", tabs(OVERVIEW), /tabs need at least 2 sections/],
+    [
+      "tabs section without a title",
+      tabs({ id: "overview", fields: ["description"] }, HISTORY),
+      /sections\[0\] has no title/,
+    ],
+    [
+      "tabs section without an id",
+      tabs({ title: "Overview", fields: ["description"] }, HISTORY),
+      /sections\[0\] \("Overview"\) has no id/,
+    ],
+    [
+      "tabs section id that is not kebab-case",
+      tabs({ ...OVERVIEW, id: "Overview" }, HISTORY),
+      /must be kebab-case/,
+    ],
+    [
+      "duplicate tab ids",
+      tabs(OVERVIEW, HISTORY, { id: "overview", title: "Again", fields: ["notes"] }),
+      /duplicate tab id "overview"/,
+    ],
+  ])("%s throws", (_case, layout, message) => {
+    expect(boot(detail({ layout }))).toThrow(message);
   });
 
-  test("tabs section without a title throws", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          mode: "tabs",
-          sections: [
-            { id: "overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/sections\[0\] has no title/);
-  });
-
-  test("tabs section without an id throws", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          mode: "tabs",
-          sections: [
-            { title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/sections\[0\] \("Overview"\) has no id/);
-  });
-
-  test("tabs section id that is not kebab-case throws", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          mode: "tabs",
-          sections: [
-            { id: "Overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/must be kebab-case/);
-  });
-
-  test("duplicate tab ids throw", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          mode: "tabs",
-          sections: [
-            { id: "overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-            { id: "overview", title: "Again", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/duplicate tab id "overview"/);
-  });
-
-  // entityEdit joined projectionDetail as a tabs host. It renders
-  // every tab mounted and validates across all of them on submit, so a
-  // required field on an unopened tab surfaces instead of blocking silently.
+  // entityEdit joined projectionDetail as a tabs host. It renders every tab mounted and validates
+  // all of them on submit, so a required field on an unopened tab surfaces.
   test("mode: tabs on entityEdit boots", () => {
-    const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: {
-          mode: "tabs",
-          sections: [
-            { id: "overview", title: "Overview", columns: 1, fields: ["name"] },
-            { id: "history", title: "History", columns: 1, fields: ["name"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(boot(entityEdit(column("overview", "Overview"), EDIT_HISTORY))).not.toThrow();
   });
 
   test("mode: tabs on entityEdit enforces the same per-tab id as projectionDetail", () => {
-    const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: {
-          mode: "tabs",
-          sections: [
-            { title: "Overview", columns: 1, fields: ["name"] },
-            { id: "history", title: "History", columns: 1, fields: ["name"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(
+    const noId = { title: "Overview", columns: 1, fields: ["name"] };
+    expect(boot(entityEdit(noId, EDIT_HISTORY))).toThrow(
       /Screen "rent-edit" \(entityEdit\).*sections\[0\] \("Overview"\) has no id/s,
     );
   });
 
   test("mode: tabs on entityEdit with a single section throws", () => {
-    const feature = defineFeature("app", (r) => {
-      r.entity(
-        createEntity({
-          name: "rent",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.screen({
-        id: "rent-edit",
-        type: "entityEdit",
-        entity: "rent",
-        layout: {
-          mode: "tabs",
-          sections: [{ id: "overview", title: "Overview", columns: 1, fields: ["name"] }],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/tabs need at least 2 sections/);
+    expect(boot(entityEdit(column("overview", "Overview")))).toThrow(
+      /tabs need at least 2 sections/,
+    );
   });
 
   // The other three edit-screen types have no jump-to-erroring-tab path, so a
   // required field on a hidden tab would still block their submit in silence.
   test("mode: tabs on actionForm still throws", () => {
+    const reason = (id: string, title: string) => ({ id, title, columns: 1, fields: ["reason"] });
     const feature = defineFeature("app", (r) => {
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({ reason: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("archive", { schema: z.object({ reason: z.string() }) }));
       r.screen({
         id: "rent-action",
         type: "actionForm",
@@ -196,286 +105,136 @@ describe("validateBoot — projectionDetail tabs (fw record-layout)", () => {
         fields: { reason: { type: "text" } } as never,
         layout: {
           mode: "tabs",
-          sections: [
-            { id: "overview", title: "Overview", columns: 1, fields: ["reason"] },
-            { id: "history", title: "History", columns: 1, fields: ["reason"] },
-          ] as never,
+          sections: [reason("overview", "Overview"), reason("history", "History")] as never,
         },
       });
     });
-    expect(() => validateBoot([feature])).toThrow(
+    expect(boot(feature)).toThrow(
       /Screen "rent-action" \(actionForm\) sets mode: "tabs" — tabs are only supported on projectionDetail and entityEdit/,
     );
   });
 
+  const PLAIN: Layout = { sections: [{ title: "s", fields: ["description"] }] };
+  const balance = { field: "balance", label: "rent.balance" };
+
   test("metric with its own label needs no fieldLabels entry", () => {
-    const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        metrics: [{ field: "balance", label: "rent.balance" }],
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(boot(detail({ layout: PLAIN, metrics: [balance] }))).not.toThrow();
   });
 
   test("metric with an empty label throws — no fallback to the raw column name", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: { sections: [{ title: "s", fields: ["description"] }] },
-        metrics: [{ field: "balance", label: "" }],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/metric "balance" has no "label"/);
+    const metrics = [{ field: "balance", label: "" }];
+    expect(boot(detail({ layout: PLAIN, metrics }))).toThrow(/metric "balance" has no "label"/);
   });
 
   test("metric navigate.tab with no screen/entity — unknown section id throws", () => {
-    const feature = defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        metrics: [{ field: "balance", label: "rent.balance", navigate: { tab: "unknown" } }],
-        layout: {
-          mode: "tabs",
-          sections: [
-            { id: "overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(
+    const metrics = [{ ...balance, navigate: { tab: "unknown" } }];
+    expect(boot(detail({ metrics, layout: TABS }))).toThrow(
       /navigates to tab "unknown", which is not a section id on this screen/,
     );
   });
 
   test("metric navigate.tab with no screen/entity — a known section id boots cleanly", () => {
-    const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        metrics: [{ field: "balance", label: "rent.balance", navigate: { tab: "history" } }],
-        layout: {
-          mode: "tabs",
-          sections: [
-            { id: "overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+    const metrics = [{ ...balance, navigate: { tab: "history" } }];
+    expect(boot(detail({ metrics, layout: TABS }))).not.toThrow();
   });
 
   test("valid tabs + header + metrics declaration boots cleanly", () => {
-    const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        header: { title: "name", subtitle: "address", status: "state" },
-        metrics: [
-          { field: "balance", label: "rent.balance" },
-          { field: "overdueDays", label: "rent.overdueDays" },
-        ],
-        fieldLabels: { balance: "rent.balance" },
-        layout: {
-          mode: "tabs",
-          sections: [
-            { id: "overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
+    const feature = detail({
+      header: { title: "name", subtitle: "address", status: "state" },
+      metrics: [balance, { field: "overdueDays", label: "rent.overdueDays" }],
+      fieldLabels: { balance: "rent.balance" },
+      layout: TABS,
     });
-    expect(() => validateBoot([feature])).not.toThrow();
+    expect(boot(feature)).not.toThrow();
   });
 });
 
 describe("header action showOnTabs", () => {
-  function screenWith(showOnTabs: readonly string[], mode: "tabs" | undefined = "tabs") {
-    return defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "archive",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        actions: [
-          {
-            id: "archive",
-            label: "rent.archive",
-            handler: "app:write:archive",
-            showOnTabs,
-          },
-        ],
-        layout: {
-          ...(mode !== undefined && { mode }),
-          sections: [
-            { id: "overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-  }
+  const screenWith = (showOnTabs: readonly string[]) => {
+    const action = { id: "archive", label: "rent.archive", handler: "app:write:archive" };
+    return boot(detail({ actions: [{ ...action, showOnTabs }], layout: TABS }, true));
+  };
 
   test("known tab ids boot cleanly", () => {
-    expect(() => validateBoot([screenWith(["history"])])).not.toThrow();
+    expect(screenWith(["history"])).not.toThrow();
   });
 
   test("an unknown tab id fails boot", () => {
-    expect(() => validateBoot([screenWith(["nope"])])).toThrow(
+    expect(screenWith(["nope"])).toThrow(
       /showOnTabs \["nope"\], but "nope" is not a section id on this screen/,
     );
   });
 
   test("an empty list fails boot", () => {
-    expect(() => validateBoot([screenWith([])])).toThrow(/at least one/);
+    expect(screenWith([])).toThrow(/at least one/);
   });
 });
 
 describe("metric and summary showOnTabs", () => {
   function screenWith(
     extra: { readonly metric?: readonly string[]; readonly summary?: readonly string[] },
-    mode: "tabs" | "none" = "tabs",
+    layout: Layout = TABS,
   ) {
-    return defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        metrics: [
-          {
-            field: "balance",
-            label: "rent.balance",
-            ...(extra.metric !== undefined && { showOnTabs: extra.metric }),
-          },
-        ],
-        fieldLabels: { balance: "rent.balance" },
-        summary: {
-          field: "line",
-          ...(extra.summary !== undefined && { showOnTabs: extra.summary }),
+    const feature = detail({
+      metrics: [
+        {
+          field: "balance",
+          label: "rent.balance",
+          ...(extra.metric !== undefined && { showOnTabs: extra.metric }),
         },
-        layout: {
-          ...(mode !== "none" && { mode }),
-          sections: [
-            { id: "overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
+      ],
+      fieldLabels: { balance: "rent.balance" },
+      summary: {
+        field: "line",
+        ...(extra.summary !== undefined && { showOnTabs: extra.summary }),
+      },
+      layout,
     });
+    return boot(feature);
   }
 
   test("known tab ids boot cleanly", () => {
-    expect(() =>
-      validateBoot([screenWith({ metric: ["history"], summary: ["overview"] })]),
-    ).not.toThrow();
+    expect(screenWith({ metric: ["history"], summary: ["overview"] })).not.toThrow();
   });
 
   test("an unknown metric tab id fails boot", () => {
-    expect(() => validateBoot([screenWith({ metric: ["nope"] })])).toThrow(
+    expect(screenWith({ metric: ["nope"] })).toThrow(
       /metric "balance" sets showOnTabs \["nope"\], but "nope" is not a section id/,
     );
   });
 
   test("an unknown summary tab id fails boot", () => {
-    expect(() => validateBoot([screenWith({ summary: ["nope"] })])).toThrow(
+    expect(screenWith({ summary: ["nope"] })).toThrow(
       /summary sets showOnTabs \["nope"\], but "nope" is not a section id/,
     );
   });
 
   test("showOnTabs without tabs mode fails boot", () => {
-    expect(() => validateBoot([screenWith({ metric: ["history"] }, "none")])).toThrow(
-      /needs layout.mode "tabs"/,
-    );
+    const noTabs: Layout = { sections: [OVERVIEW, HISTORY] };
+    expect(screenWith({ metric: ["history"] }, noTabs)).toThrow(/needs layout.mode "tabs"/);
   });
 });
 
 describe("initialTab and footerHint", () => {
-  function screenWith(extra: Record<string, unknown>, mode: "tabs" | "single" = "tabs") {
-    return defineFeature("app", (r) => {
-      registerStubQueryHandler(r, "rent:detail");
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        ...extra,
-        layout: {
-          mode,
-          sections: [
-            { id: "overview", title: "Overview", fields: ["description"] },
-            { id: "history", title: "History", fields: ["notes"] },
-          ],
-        },
-      });
-    });
-  }
+  const screenWith = (rest: Rest, mode: "tabs" | "single" = "tabs") =>
+    boot(detail({ ...rest, layout: { mode, sections: [OVERVIEW, HISTORY] } }));
   const rule = (tab: string) => ({ when: { field: "state", eq: "open" }, tab });
 
   test("rules naming an existing tab boot cleanly", () => {
-    expect(() => validateBoot([screenWith({ initialTab: [rule("history")] })])).not.toThrow();
+    expect(screenWith({ initialTab: [rule("history")] })).not.toThrow();
   });
 
   test("an unknown tab id fails boot", () => {
-    expect(() => validateBoot([screenWith({ initialTab: [rule("nope")] })])).toThrow(
-      /initialTab names tab "nope"/,
-    );
+    expect(screenWith({ initialTab: [rule("nope")] })).toThrow(/initialTab names tab "nope"/);
   });
 
   test("initialTab without tabs mode fails boot", () => {
-    expect(() => validateBoot([screenWith({ initialTab: [rule("history")] }, "single")])).toThrow(
+    expect(screenWith({ initialTab: [rule("history")] }, "single")).toThrow(
       /initialTab without layout.mode "tabs"/,
     );
   });
 
   test("footerHint without footerActions fails boot", () => {
-    expect(() => validateBoot([screenWith({ footerHint: "rent.hint" })])).toThrow(
-      /footerHint without footerActions/,
-    );
+    expect(screenWith({ footerHint: "rent.hint" })).toThrow(/footerHint without footerActions/);
   });
 });

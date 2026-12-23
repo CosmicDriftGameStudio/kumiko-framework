@@ -11,7 +11,6 @@
 // assertion below go red.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import { type SessionUser, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -31,26 +30,18 @@ import {
   setupTestStack,
   type TestStack,
   unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import {
-  createDataRetentionFeature,
-  tenantRetentionOverrideEntity,
-} from "../../data-retention/index.ts";
 import {
   createFileFoundationFeature,
   makeTenantStorageProviderResolver,
 } from "../../file-foundation/index.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
 import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
-import { createUserFeature, userEntity, userTable } from "../../user/index.ts";
+import { createUserFeature, userTable } from "../../user/index.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { runForgetCleanup } from "../run-forget-cleanup.ts";
 import {
   createForgetSeeders,
@@ -97,11 +88,7 @@ beforeAll(async () => {
       createFilesFeature(),
       createFileFoundationFeature(),
       createTestFileProviderFeature(provider, "test"),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
+      ...userDataRightsFeatures(),
       createUserDataRightsDefaultsFeature(),
     ],
     // No `files:` option on purpose — buildServer must resolve the upload
@@ -122,10 +109,6 @@ beforeAll(async () => {
     handlerName: "test-608-e2e",
   });
 
-  await unsafeCreateEntityTable(db, userEntity);
-  await unsafeCreateEntityTable(db, userSessionEntity);
-  await unsafeCreateEntityTable(db, tenantRetentionOverrideEntity);
-  await unsafePushTables(db, { fileRefsTable, configValuesTable });
   await unsafeCreateEntityTable(db, tenantMembershipEntity);
 });
 

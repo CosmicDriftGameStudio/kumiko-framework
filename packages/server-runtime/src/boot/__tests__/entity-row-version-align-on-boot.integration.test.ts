@@ -2,7 +2,7 @@
 // their last lifecycle event. The prod shape is built with the event-store `append`, which bypasses
 // the projection pipeline exactly like the old live path did.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   alignLiveRowVersionsWithStreams,
   buildEntityTable,
@@ -12,12 +12,8 @@ import {
 import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { append } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import {
   alignEntityRowVersionsOnBoot,
@@ -66,16 +62,8 @@ const parcelFeature = defineFeature("parcels", (r) => {
 });
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [parcelFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, parcelEntity, "aligned-parcel");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [parcelFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_aligned_parcels"]);

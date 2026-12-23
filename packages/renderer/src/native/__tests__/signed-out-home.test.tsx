@@ -1,6 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { ReactNode } from "react";
-import { BackHandler, Dimensions, Platform, Pressable, Text } from "react-native";
+import type { ComponentProps, ReactNode } from "react";
 import {
   act,
   cleanup,
@@ -16,6 +15,7 @@ mockSafeAreaContext({ top: 0, left: 0, right: 0, bottom: 0 });
 
 mockNativeStack();
 await import("../test-setup/react-native-web-alias.ts");
+const { BackHandler, Dimensions, Platform, Pressable, Text } = await import("react-native");
 const { KumikoNativeRoot } = await import("../kumiko-native-root.tsx");
 const { settledEndReason } = await import("../kumiko-native-app.tsx");
 
@@ -36,17 +36,6 @@ function Welcome({ openSignIn }: { readonly openSignIn: () => void }): ReactNode
   );
 }
 
-test("without a session the app's own page shows, and the sign-in leads back to it", () => {
-  render(<KumikoNativeRoot serverUrl={SERVER} signedOutHome={Welcome} />);
-  expect(screen.queryByTestId("login-email")).toBeNull();
-
-  fireEvent.click(screen.getByTestId("welcome"));
-  screen.getByTestId("login-email");
-
-  fireEvent.click(screen.getByTestId("login-back"));
-  screen.getByTestId("welcome");
-});
-
 function SignUpWelcome({ openSignUp }: { readonly openSignUp: () => void }): ReactNode {
   return (
     <Pressable testID="start-free" onPress={openSignUp}>
@@ -55,34 +44,24 @@ function SignUpWelcome({ openSignUp }: { readonly openSignUp: () => void }): Rea
   );
 }
 
-test("openSignUp leads straight to the sign-up page", () => {
-  render(
-    <KumikoNativeRoot
-      serverUrl={SERVER}
-      signedOutHome={SignUpWelcome}
-      accountActions={{ signUp: true }}
-    />,
-  );
-  fireEvent.click(screen.getByTestId("start-free"));
-  expect(screen.queryByTestId("login-email")).toBeNull();
-  expect(screen.getByTestId("email-request-intro").textContent).toContain("activation link");
-});
+function Brand(): ReactNode {
+  return <Text testID="sign-in-brand">Acme</Text>;
+}
 
-test("from the directly opened sign-up the arrow leads back to the start page", () => {
-  render(
-    <KumikoNativeRoot
-      serverUrl={SERVER}
-      signedOutHome={SignUpWelcome}
-      accountActions={{ signUp: true }}
-    />,
-  );
-  fireEvent.click(screen.getByTestId("start-free"));
-  expect(screen.getByTestId("email-request-back").getAttribute("aria-label")).toBe("Back");
-  fireEvent.click(screen.getByTestId("email-request-back"));
-  screen.getByTestId("start-free");
-});
+type RootProps = Partial<ComponentProps<typeof KumikoNativeRoot>>;
 
-test("from the directly opened sign-up the Android back key leads back to the start page", () => {
+function renderRoot(props: RootProps = {}): void {
+  render(<KumikoNativeRoot serverUrl={SERVER} {...props} />);
+}
+
+const signUpApp: RootProps = { signedOutHome: SignUpWelcome, accountActions: { signUp: true } };
+
+const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+const type = (testId: string, value: string) =>
+  fireEvent.change(screen.getByTestId(testId), { target: { value } });
+const textOf = (testId: string) => screen.getByTestId(testId).textContent;
+
+function onAndroidWithBackKey(run: (pressBack: () => void) => void): void {
   const previousOs = Platform.OS;
   Platform.OS = "android";
   let press: ((event: never) => boolean | null | undefined) | undefined;
@@ -91,46 +70,67 @@ test("from the directly opened sign-up the Android back key leads back to the st
     return { remove: () => {} };
   });
   try {
-    render(
-      <KumikoNativeRoot
-        serverUrl={SERVER}
-        signedOutHome={SignUpWelcome}
-        accountActions={{ signUp: true }}
-      />,
+    run(() =>
+      act(() => {
+        expect(press?.(undefined as never)).toBe(true);
+      }),
     );
-    fireEvent.click(screen.getByTestId("start-free"));
-    act(() => {
-      expect(press?.(undefined as never)).toBe(true);
-    });
-    screen.getByTestId("start-free");
   } finally {
     listen.mockRestore();
     Platform.OS = previousOs;
   }
+}
+
+test("without a session the app's own page shows, and the sign-in leads back to it", () => {
+  renderRoot({ signedOutHome: Welcome });
+  expect(screen.queryByTestId("login-email")).toBeNull();
+
+  click("welcome");
+  screen.getByTestId("login-email");
+
+  click("login-back");
+  screen.getByTestId("welcome");
+});
+
+test("openSignUp leads straight to the sign-up page", () => {
+  renderRoot(signUpApp);
+  click("start-free");
+  expect(screen.queryByTestId("login-email")).toBeNull();
+  expect(textOf("email-request-intro")).toContain("activation link");
+});
+
+test("from the directly opened sign-up the arrow leads back to the start page", () => {
+  renderRoot(signUpApp);
+  click("start-free");
+  expect(screen.getByTestId("email-request-back").getAttribute("aria-label")).toBe("Back");
+  click("email-request-back");
+  screen.getByTestId("start-free");
+});
+
+test("from the directly opened sign-up the Android back key leads back to the start page", () => {
+  onAndroidWithBackKey((pressBack) => {
+    renderRoot(signUpApp);
+    click("start-free");
+    pressBack();
+    screen.getByTestId("start-free");
+  });
 });
 
 test("from the directly opened sign-up, having an account leads to the sign-in", () => {
-  render(
-    <KumikoNativeRoot
-      serverUrl={SERVER}
-      signedOutHome={SignUpWelcome}
-      signInBrand={<Text>Acme</Text>}
-      accountActions={{ signUp: true }}
-    />,
-  );
-  fireEvent.click(screen.getByTestId("start-free"));
-  fireEvent.click(screen.getByTestId("email-request-have-account"));
+  renderRoot({ ...signUpApp, signInBrand: <Text>Acme</Text> });
+  click("start-free");
+  click("email-request-have-account");
   screen.getByTestId("login-email");
 });
 
 test("openSignUp opens the sign-in when the app has no sign-up", () => {
-  render(<KumikoNativeRoot serverUrl={SERVER} signedOutHome={SignUpWelcome} />);
-  fireEvent.click(screen.getByTestId("start-free"));
+  renderRoot({ signedOutHome: SignUpWelcome });
+  click("start-free");
   screen.getByTestId("login-email");
 });
 
 test("without a page of its own the app starts on the sign-in, which leads nowhere back", () => {
-  render(<KumikoNativeRoot serverUrl={SERVER} />);
+  renderRoot();
   screen.getByTestId("login-email");
   expect(screen.queryByTestId("login-back")).toBeNull();
 });
@@ -146,13 +146,7 @@ test("a session the server ended goes straight to the sign-in", async () => {
     setItem: async () => {},
     removeItem: async () => {},
   };
-  render(
-    <KumikoNativeRoot
-      serverUrl={SERVER}
-      signedOutHome={Welcome}
-      systemControls={{ secureStorage }}
-    />,
-  );
+  renderRoot({ signedOutHome: Welcome, systemControls: { secureStorage } });
   await waitFor(() => screen.getByTestId("login-session-expired"));
 });
 
@@ -163,68 +157,41 @@ test("a refused request after a password change does not turn it into an expired
 });
 
 test("the Android back key closes an inner step first, then the sign-in", () => {
-  const previousOs = Platform.OS;
-  Platform.OS = "android";
-  let press: ((event: never) => boolean | null | undefined) | undefined;
-  const listen = spyOn(BackHandler, "addEventListener").mockImplementation((_event, handler) => {
-    press = handler;
-    return { remove: () => {} };
-  });
-  try {
-    render(
-      <KumikoNativeRoot
-        serverUrl={SERVER}
-        signedOutHome={Welcome}
-        accountActions={{ signUp: true }}
-      />,
-    );
-    fireEvent.click(screen.getByTestId("welcome"));
-    fireEvent.click(screen.getByTestId("login-sign-up"));
+  onAndroidWithBackKey((pressBack) => {
+    renderRoot({ signedOutHome: Welcome, accountActions: { signUp: true } });
+    click("welcome");
+    click("login-sign-up");
     expect(screen.queryByTestId("login-email")).toBeNull();
 
-    act(() => {
-      expect(press?.(undefined as never)).toBe(true);
-    });
+    pressBack();
     screen.getByTestId("login-email");
 
-    act(() => {
-      expect(press?.(undefined as never)).toBe(true);
-    });
+    pressBack();
     screen.getByTestId("welcome");
-  } finally {
-    listen.mockRestore();
-    Platform.OS = previousOs;
-  }
+  });
 });
 
-function Brand(): ReactNode {
-  return <Text testID="sign-in-brand">Acme</Text>;
-}
-
 test("without signInBrand the sign-in shows no brand and no intro line", () => {
-  render(<KumikoNativeRoot serverUrl={SERVER} accountActions={{ signUp: true }} />);
+  renderRoot({ accountActions: { signUp: true } });
   expect(screen.queryByTestId("sign-in-brand")).toBeNull();
   expect(screen.queryByTestId("login-intro")).toBeNull();
-  expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
+  expect(textOf("login-sign-up")).toBe("Sign up for free");
 });
 
 test("with signInBrand the sign-in shows the brand, the intro and the account links", () => {
-  render(
-    <KumikoNativeRoot
-      serverUrl={SERVER}
-      signInBrand={<Brand />}
-      signInBackdrop={<Text testID="sign-in-backdrop">dots</Text>}
-      accountActions={{ signUp: true, resetPassword: true }}
-    />,
-  );
-  expect(screen.getByTestId("sign-in-backdrop").textContent).toBe("dots");
-  expect(screen.getByTestId("sign-in-brand").textContent).toBe("Acme");
-  expect(screen.getByTestId("login-intro").textContent).toBe("Sign in to your account.");
-  expect(screen.getByTestId("login-forgot-password").textContent).toBe("Forgot password?");
-  expect(screen.getByTestId("login-sign-up").textContent).toBe("Sign up for free");
+  renderRoot({
+    signInBrand: <Brand />,
+    signInBackdrop: <Text testID="sign-in-backdrop">dots</Text>,
+    accountActions: { signUp: true, resetPassword: true },
+  });
+  expect(textOf("sign-in-backdrop")).toBe("dots");
+  expect(textOf("sign-in-brand")).toBe("Acme");
+  expect(textOf("login-intro")).toBe("Sign in to your account.");
+  expect(textOf("login-forgot-password")).toBe("Forgot password?");
+  expect(textOf("login-sign-up")).toBe("Sign up for free");
 });
 
-function renderAtWidth(width: number, props: { readonly brand: boolean }): void {
+function renderAtWidth(width: number, props: RootProps): void {
   const dimensions = spyOn(Dimensions, "get").mockReturnValue({
     width,
     height: 800,
@@ -232,77 +199,57 @@ function renderAtWidth(width: number, props: { readonly brand: boolean }): void 
     fontScale: 1,
   });
   try {
-    render(
-      <KumikoNativeRoot
-        serverUrl={SERVER}
-        {...(props.brand && { signInBrand: <Brand /> })}
-        signInAside={<Text testID="aside-content">Pitch</Text>}
-      />,
-    );
+    renderRoot({ ...props, signInAside: <Text testID="aside-content">Pitch</Text> });
   } finally {
     dimensions.mockRestore();
   }
 }
 
 test("with signInBrand and signInAside a wide window shows the aside beside the card", () => {
-  renderAtWidth(1180, { brand: true });
+  renderAtWidth(1180, { signInBrand: <Brand /> });
   screen.getByTestId("sign-in-aside");
   screen.getByTestId("aside-content");
 });
 
 test("signInAside needs signInBrand", () => {
-  renderAtWidth(1180, { brand: false });
+  renderAtWidth(1180, {});
   expect(screen.queryByTestId("sign-in-aside")).toBeNull();
 });
 
 test("the brand sign-in button pressed too early says what is missing", () => {
-  render(<KumikoNativeRoot serverUrl={SERVER} signInBrand={<Brand />} />);
+  renderRoot({ signInBrand: <Brand /> });
   expect(screen.queryByTestId("login-submit-incomplete")).toBeNull();
-  fireEvent.click(screen.getByTestId("login-submit"));
-  expect(screen.getByTestId("login-submit-incomplete").textContent).toBe(
-    "Fill in all fields correctly first.",
-  );
+  click("login-submit");
+  expect(textOf("login-submit-incomplete")).toBe("Fill in all fields correctly first.");
 });
 
 test("the too-early hint goes away once the form is valid and does not return when a field is emptied again", () => {
-  render(<KumikoNativeRoot serverUrl={SERVER} signInBrand={<Brand />} />);
-  fireEvent.click(screen.getByTestId("login-submit"));
+  renderRoot({ signInBrand: <Brand /> });
+  click("login-submit");
   screen.getByTestId("login-submit-incomplete");
-  fireEvent.change(screen.getByTestId("login-email"), { target: { value: "a@example.test" } });
-  fireEvent.change(screen.getByTestId("login-password"), { target: { value: "secret-pass-1" } });
+  type("login-email", "a@example.test");
+  type("login-password", "secret-pass-1");
   expect(screen.queryByTestId("login-submit-incomplete")).toBeNull();
-  fireEvent.change(screen.getByTestId("login-password"), { target: { value: "" } });
+  type("login-password", "");
   expect(screen.queryByTestId("login-submit-incomplete")).toBeNull();
-  fireEvent.click(screen.getByTestId("login-submit"));
+  click("login-submit");
   screen.getByTestId("login-submit-incomplete");
 });
 
 test("with signInBrand the forgot-password link leads to the reset page, still with the brand", () => {
-  render(
-    <KumikoNativeRoot
-      serverUrl={SERVER}
-      signInBrand={<Brand />}
-      accountActions={{ resetPassword: true }}
-    />,
-  );
-  fireEvent.click(screen.getByTestId("login-forgot-password"));
+  renderRoot({ signInBrand: <Brand />, accountActions: { resetPassword: true } });
+  click("login-forgot-password");
   expect(screen.queryByTestId("login-email")).toBeNull();
-  expect(screen.getByTestId("email-request-intro").textContent).toContain("reset the password");
-  expect(screen.getByTestId("sign-in-brand").textContent).toBe("Acme");
+  expect(textOf("email-request-intro")).toContain("reset the password");
+  expect(textOf("sign-in-brand")).toBe("Acme");
 });
 
 test("with signInBrand the sign-up page offers the way back to the sign-in", () => {
-  render(
-    <KumikoNativeRoot
-      serverUrl={SERVER}
-      signInBrand={<Brand />}
-      accountActions={{ signUp: true }}
-    />,
-  );
-  fireEvent.click(screen.getByTestId("login-sign-up"));
-  expect(screen.getByTestId("email-request-intro").textContent).toContain("activation link");
-  expect(screen.getByTestId("email-request-have-account").textContent).toBe("Sign in");
-  fireEvent.click(screen.getByTestId("email-request-have-account"));
+  renderRoot({ signInBrand: <Brand />, accountActions: { signUp: true } });
+  click("login-sign-up");
+  expect(textOf("email-request-intro")).toContain("activation link");
+  expect(textOf("email-request-have-account")).toBe("Sign in");
+  click("email-request-have-account");
   screen.getByTestId("login-email");
 });
 

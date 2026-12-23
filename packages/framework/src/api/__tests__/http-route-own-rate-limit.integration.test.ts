@@ -1,8 +1,8 @@
 // r.httpRoute({ rateLimit }): the route's own per-IP limit, enforced through
 // the server's rate-limit resolver before the handler (and guards) run.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineFeature } from "../../engine/index.ts";
 
 let handlerCalls = 0;
@@ -33,15 +33,7 @@ const limitedFeature = defineFeature("rl-route", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [limitedFeature], trustedProxyHops: 1 });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [limitedFeature], trustedProxyHops: 1 }));
 
 beforeEach(async () => {
   handlerCalls = 0;

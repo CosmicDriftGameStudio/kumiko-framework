@@ -9,9 +9,8 @@
 // createFileProviderForTenant throws "ctx.config is missing", causing every
 // export to become "failed".
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createSystemUser, type JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
@@ -23,40 +22,27 @@ import {
   resetTestTables,
   runInSystemRowLevelSecurityScope,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
 } from "../../auth-email-password/__tests__/auth-mail-stack.ts";
 import { createChannelEmailFeature } from "../../channel-email/feature.ts";
 import { createInMemoryTransport } from "../../channel-email/types.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+import { createConfigResolver } from "../../config/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../../delivery/tables.ts";
+import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity, tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
-import { exportDownloadTokenEntity } from "../schema/download-token.ts";
-import { EXPORT_JOB_STATUS, exportJobEntity, exportJobsTable } from "../schema/export-job.ts";
+import { EXPORT_JOB_STATUS, exportJobsTable } from "../schema/export-job.ts";
 import { UserDataRightsJobs } from "../web/constants.ts";
 
 const TENANT = "00000000-0000-4000-8000-0000000009a1";
@@ -75,52 +61,40 @@ const EXPORT_DOWNLOAD_URL = "https://app.test/user-export/by-token";
 const emailTransport = createInMemoryTransport();
 const RECIPIENT_EMAIL = "export-cron@example.test";
 
-let stack: TestStack;
 let notifyFactory: unknown;
 let lastFixtureEventId = 0n;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createFileFoundationFeature(),
-      createFileProviderInMemoryFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => RECIPIENT_EMAIL,
-      }),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      // appExportDownloadUrl set → the default export-ready mail is enabled, so
-      // this also proves the export cron's mail bridge end-to-end.
-      createUserDataRightsFeature({
-        appExportDownloadUrl: EXPORT_DOWNLOAD_URL,
-        mailDefaults: { appName: "Acme" },
-      }),
-    ],
-    extraContext: (deps) => {
-      const delivery = createDeliveryTestContext(deps);
-      notifyFactory = delivery["_notifyFactory"];
-      return delivery;
-    },
-  });
-  await unsafePushTables(stack.db, { configValuesTable, notificationPreferencesTable });
-  await seedAuthMailTemplates(stack);
-  await unsafeCreateEntityTable(stack.db, exportJobEntity);
-  await unsafeCreateEntityTable(stack.db, exportDownloadTokenEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createFileFoundationFeature(),
+    createFileProviderInMemoryFeature(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => RECIPIENT_EMAIL,
+    }),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    // appExportDownloadUrl set → the default export-ready mail is enabled, so
+    // this also proves the export cron's mail bridge end-to-end.
+    createUserDataRightsFeature({
+      appExportDownloadUrl: EXPORT_DOWNLOAD_URL,
+      mailDefaults: { appName: "Acme" },
+    }),
+  ],
+  extraContext: (deps) => {
+    const delivery = createDeliveryTestContext(deps);
+    notifyFactory = delivery["_notifyFactory"];
+    return delivery;
+  },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedAuthMailTemplates(stack);
 });
 
 beforeEach(async () => {

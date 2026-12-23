@@ -23,7 +23,7 @@ import {
   type DataTableRowAction,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -150,14 +150,7 @@ function renderListScreen(): void {
     >
       <DispatcherProvider dispatcher={stubDispatcher()}>
         <NavProvider
-          value={{
-            route: { screenId: "icon-fixture:screen:widget-list" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          value={createStubNav({ route: { screenId: "icon-fixture:screen:widget-list" } })}
         >
           <PrimitivesProvider value={testPrimitives}>
             <KumikoScreen schema={buildSchema()} qn="icon-fixture:screen:widget-list" />

@@ -19,145 +19,110 @@ function customScreen(
   return { type: "custom", renderer: {}, ...overrides };
 }
 
+function navEntry(featureName: string, id: string, screen = `${featureName}:screen:${id}`) {
+  return { id, label: `${featureName}:nav.${id}`, screen };
+}
+
+const shop = feature({
+  featureName: "shop",
+  screens: [customScreen({ id: "catalog" })],
+  navs: [navEntry("shop", "catalog")],
+});
+
+function restrictedDashboard(role: string): FeatureSchema {
+  return feature({
+    featureName: "admin",
+    screens: [customScreen({ id: "dashboard", access: { roles: [role] } })],
+    navs: [navEntry("admin", "dashboard")],
+  });
+}
+
+const unplacedDashboard = feature({
+  featureName: "admin",
+  screens: [customScreen({ id: "dashboard", access: { roles: ["SystemAdmin"] } })],
+});
+
+// No nav entry — this is auth-mfa's dormant custom-screen convention.
+const dormantMfa = feature({
+  featureName: "auth-mfa",
+  screens: [
+    customScreen({
+      id: "auth-mfa-enable",
+      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+    }),
+  ],
+});
+
 describe("firstOpenScreenQn", () => {
-  test("picks an open screen that is placed in nav", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "shop",
-        screens: [customScreen({ id: "catalog" })],
-        navs: [{ id: "catalog", label: "shop:nav.catalog", screen: "shop:screen:catalog" }],
-      }),
-    ];
-    expect(firstOpenScreenQn(features)).toBe("shop:screen:catalog");
-  });
-
-  test("skips a dormant open screen that has no nav entry", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "auth-mfa",
-        screens: [
-          customScreen({
-            id: "auth-mfa-enable",
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          }),
-        ],
-        // No nav entry — this is auth-mfa's dormant custom-screen convention.
-      }),
-      feature({
-        featureName: "shop",
-        screens: [customScreen({ id: "catalog" })],
-        navs: [{ id: "catalog", label: "shop:nav.catalog", screen: "shop:screen:catalog" }],
-      }),
-    ];
-    expect(firstOpenScreenQn(features)).toBe("shop:screen:catalog");
-  });
-
-  test("skips role-restricted screens even when placed in nav", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "admin",
-        screens: [customScreen({ id: "dashboard", access: { roles: ["Admin"] } })],
-        navs: [{ id: "dashboard", label: "admin:nav.dashboard", screen: "admin:screen:dashboard" }],
-      }),
-    ];
-    expect(firstOpenScreenQn(features)).toBeUndefined();
-  });
-
-  test("returns undefined when no screen is both open and nav-placed", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "auth-mfa",
-        screens: [
-          customScreen({
-            id: "auth-mfa-enable",
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          }),
-        ],
-      }),
-    ];
-    expect(firstOpenScreenQn(features)).toBeUndefined();
-  });
-
-  test("resolves a bare screen id in nav to the qualified screen name", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "shop",
-        screens: [customScreen({ id: "catalog" })],
-        navs: [{ id: "catalog", label: "shop:nav.catalog", screen: "catalog" }],
-      }),
-    ];
-    expect(firstOpenScreenQn(features)).toBe("shop:screen:catalog");
+  test.each<[string, FeatureSchema[], string | undefined]>([
+    ["picks an open screen that is placed in nav", [shop], "shop:screen:catalog"],
+    ["skips a dormant open screen without nav entry", [dormantMfa, shop], "shop:screen:catalog"],
+    [
+      "skips role-restricted screens even when placed in nav",
+      [restrictedDashboard("Admin")],
+      undefined,
+    ],
+    ["returns undefined when no screen is both open and nav-placed", [dormantMfa], undefined],
+    [
+      "resolves a bare screen id in nav to the qualified screen name",
+      [{ ...shop, navs: [navEntry("shop", "catalog", "catalog")] }],
+      "shop:screen:catalog",
+    ],
+  ])("%s", (_name, features, expected) => {
+    expect(firstOpenScreenQn(features)).toBe(expected);
   });
 });
 
 describe("firstLandingScreenQnForProjectedSchema", () => {
-  test("SystemAdmin-only schema (screen restricted + placed in nav): firstOpenScreenQn is undefined, projected landing returns it", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "admin",
-        screens: [customScreen({ id: "dashboard", access: { roles: ["SystemAdmin"] } })],
-        navs: [{ id: "dashboard", label: "admin:nav.dashboard", screen: "admin:screen:dashboard" }],
-      }),
-    ];
+  test("SystemAdmin-only schema: firstOpenScreenQn is undefined, projected landing returns it", () => {
+    const features = [restrictedDashboard("SystemAdmin")];
     expect(firstOpenScreenQn(features)).toBeUndefined();
     expect(firstLandingScreenQnForProjectedSchema(features)).toBe("admin:screen:dashboard");
   });
 
-  test("mixed schema (restricted declared first, open second, both in nav): projected landing still prefers the open screen", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "admin",
-        screens: [customScreen({ id: "dashboard", access: { roles: ["SystemAdmin"] } })],
-        navs: [{ id: "dashboard", label: "admin:nav.dashboard", screen: "admin:screen:dashboard" }],
-      }),
-      feature({
-        featureName: "shop",
-        screens: [customScreen({ id: "catalog" })],
-        navs: [{ id: "catalog", label: "shop:nav.catalog", screen: "shop:screen:catalog" }],
-      }),
-    ];
-    expect(firstLandingScreenQnForProjectedSchema(features)).toBe("shop:screen:catalog");
-  });
-
-  test("restricted screen not placed in nav is never returned", () => {
-    const features: readonly FeatureSchema[] = [
-      feature({
-        featureName: "admin",
-        screens: [customScreen({ id: "dashboard", access: { roles: ["SystemAdmin"] } })],
-      }),
-    ];
-    expect(firstLandingScreenQnForProjectedSchema(features)).toBeUndefined();
+  test.each<[string, FeatureSchema[], string | undefined]>([
+    [
+      "restricted declared first, open second: still prefers the open screen",
+      [restrictedDashboard("SystemAdmin"), shop],
+      "shop:screen:catalog",
+    ],
+    ["restricted screen not placed in nav is never returned", [unplacedDashboard], undefined],
+  ])("%s", (_name, features, expected) => {
+    expect(firstLandingScreenQnForProjectedSchema(features)).toBe(expected);
   });
 });
 
 describe("resolveRootScreenQn", () => {
-  const features: readonly FeatureSchema[] = [
-    feature({
-      featureName: "shop",
-      screens: [customScreen({ id: "catalog" })],
-      navs: [{ id: "catalog", label: "shop:nav.catalog", screen: "shop:screen:catalog" }],
-    }),
-  ];
-
-  test("projected schema, explicit screen missing from the projection: falls back to the first reachable screen", () => {
-    expect(resolveRootScreenQn(features, "shop:screen:missing", true)).toBe("shop:screen:catalog");
-  });
-
-  test("projected schema, explicit screen present: keeps the explicit screen", () => {
-    expect(resolveRootScreenQn(features, "shop:screen:catalog", true)).toBe("shop:screen:catalog");
-  });
-
-  test("unprojected schema, explicit screen missing: keeps the explicit screen unchanged", () => {
-    expect(resolveRootScreenQn(features, "shop:screen:missing", false)).toBe("shop:screen:missing");
-  });
-
-  test("projected schema, explicit screen missing and nothing reachable: undefined (no-open-screen banner)", () => {
-    const noLandingFeatures: readonly FeatureSchema[] = [
-      feature({
-        featureName: "admin",
-        screens: [customScreen({ id: "dashboard", access: { roles: ["SystemAdmin"] } })],
-      }),
-    ];
-    expect(resolveRootScreenQn(noLandingFeatures, "admin:screen:missing", true)).toBeUndefined();
+  test.each<[string, FeatureSchema[], string, boolean, string | undefined]>([
+    [
+      "projected, explicit screen missing: falls back to the first reachable screen",
+      [shop],
+      "shop:screen:missing",
+      true,
+      "shop:screen:catalog",
+    ],
+    [
+      "projected, explicit screen present: keeps it",
+      [shop],
+      "shop:screen:catalog",
+      true,
+      "shop:screen:catalog",
+    ],
+    [
+      "unprojected, explicit screen missing: keeps it unchanged",
+      [shop],
+      "shop:screen:missing",
+      false,
+      "shop:screen:missing",
+    ],
+    [
+      "projected, nothing reachable: undefined (no-open-screen banner)",
+      [unplacedDashboard],
+      "admin:screen:missing",
+      true,
+      undefined,
+    ],
+  ])("%s", (_name, features, explicit, projected, expected) => {
+    expect(resolveRootScreenQn(features, explicit, projected)).toBe(expected);
   });
 });

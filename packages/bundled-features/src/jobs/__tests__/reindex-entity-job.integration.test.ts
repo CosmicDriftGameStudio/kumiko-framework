@@ -6,7 +6,7 @@
 // inbound-mail-foundation's retention job test calls its sweep function
 // directly rather than round-tripping through the queue.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   asRawClient,
   buildEntityTable,
@@ -23,12 +23,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, testDatabaseUrl } from "@cosmicdrift/kumiko-testing/helpers";
 
 import { createJobsFeature } from "../feature.ts";
 import { reindexEntityJob } from "../handlers/reindex-entity.job.ts";
@@ -72,7 +67,6 @@ const widgetFeature = defineFeature("reindex-job-test", (r) => {
   r.entity(widgetEntity);
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
 const noopLogger: JobContext["obs"]["log"] = {
@@ -85,14 +79,7 @@ const noopLogger: JobContext["obs"]["log"] = {
   },
 };
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [widgetFeature, createJobsFeature()] });
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [widgetFeature, createJobsFeature()] }));
 
 describe("jobs feature: reindexEntity registration", () => {
   test("registers reindexEntity as jobs:job:reindex-entity — the name jobs:write:trigger dispatches by", () => {
@@ -297,7 +284,6 @@ describe("reindexEntityJob under a server statement_timeout", () => {
   const SCAN_SLEEP_SECONDS = 0.5;
 
   test("the batch scan runs without the pool's statement_timeout, also through the gated unsafeRaw runner", async () => {
-    await unsafeCreateEntityTable(stack.db, slowWidgetEntity, "slow-widget");
     const executor = createEventStoreExecutor(slowWidgetTable, slowWidgetEntity, {
       entityName: "slow-widget",
     });

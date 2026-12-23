@@ -5,19 +5,12 @@ import type {
   RowAction,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { stubDispatcher } from "../../__tests__/stub-dispatcher.ts";
+import { createStubNav } from "../../testing.ts";
 import { compactHeaderPrimary, primaryHeaderAction } from "../header-actions.ts";
-import type { NavApi } from "../nav.tsx";
 import { buildRecordActions } from "../row-actions.ts";
 import { buildProjectionToolbarActions } from "../toolbar-actions.ts";
 
-const nav: NavApi = {
-  route: undefined,
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const nav = createStubNav();
 
 describe("buildRecordActions default write payload", () => {
   const archive: RowAction = {

@@ -1,31 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { Project } from "ts-morph";
 import { parseSourceFile } from "../parse.ts";
 import { renderFeatureFile } from "../render.ts";
+import { memoryProject, parseSource } from "./source-fixtures.ts";
 
-function createProject() {
-  return new Project({
-    skipAddingFilesFromTsConfig: true,
-    skipFileDependencyResolution: true,
-    useInMemoryFileSystem: true,
-  });
-}
-
-function featureWithOptions(optionsSource: string): string {
-  return `
+function parseOptions(options: string) {
+  return parseSource(`
 const EXT_MY_EXTENSION = "my-extension";
 defineFeature("fn-options", (r) => {
-  r.applyExtension({ name: EXT_MY_EXTENSION, entity: "photo", ${optionsSource.slice(1, -1)} });
+  r.applyExtension({ name: EXT_MY_EXTENSION, entity: "photo", ${options} });
 });
-`;
+`);
 }
 
-function parseOptions(optionsSource: string) {
-  const sf = createProject().createSourceFile("inline.ts", featureWithOptions(optionsSource));
-  return parseSourceFile(sf);
-}
-
-const FUNCTION_VALUES: ReadonlyArray<readonly [string, string]> = [
+const FUNCTION_VALUES: [string, string][] = [
   ["typed arrow", "(x: Foo) => x.bar"],
   ["untyped arrow", "(x) => x.bar"],
   ["async arrow", "async (x) => await x.bar()"],
@@ -33,50 +20,40 @@ const FUNCTION_VALUES: ReadonlyArray<readonly [string, string]> = [
 ];
 
 describe("useExtension options with function values", () => {
-  for (const [label, fnSource] of FUNCTION_VALUES) {
-    test(`${label}: keys stay visible and the function is kept as __raw`, () => {
-      const result = parseOptions(`{ label: "x", isPublic: ${fnSource} }`);
-      expect(result.errors).toEqual([]);
-      expect(result.patterns).toHaveLength(1);
-      expect(result.patterns[0]).toMatchObject({
-        kind: "useExtension",
-        options: { label: "x", isPublic: { __raw: fnSource } },
-      });
+  test.each(FUNCTION_VALUES)("%s: keys stay visible and the function is __raw", (_label, fn) => {
+    const result = parseOptions(`label: "x", isPublic: ${fn}`);
+    expect(result.errors).toEqual([]);
+    expect(result.patterns).toHaveLength(1);
+    expect(result.patterns[0]).toMatchObject({
+      kind: "useExtension",
+      options: { label: "x", isPublic: { __raw: fn } },
     });
+  });
 
-    test(`${label}: render roundtrip keeps the function text`, () => {
-      const first = parseOptions(`{ isPublic: ${fnSource} }`);
-      const rendered = renderFeatureFile({
-        featureName: "fn-options",
-        patterns: first.patterns,
-        imports: ['const EXT_MY_EXTENSION = "my-extension";'],
-      });
-      expect(rendered).toContain(fnSource);
-      const second = parseSourceFile(createProject().createSourceFile("again.ts", rendered));
-      expect(second.errors).toEqual([]);
-      expect(second.patterns[0]).toMatchObject({
-        options: { isPublic: { __raw: fnSource } },
-      });
+  test.each(FUNCTION_VALUES)("%s: render roundtrip keeps the function text", (_label, fn) => {
+    const rendered = renderFeatureFile({
+      featureName: "fn-options",
+      patterns: parseOptions(`isPublic: ${fn}`).patterns,
+      imports: ['const EXT_MY_EXTENSION = "my-extension";'],
     });
-  }
+    expect(rendered).toContain(fn);
+    const second = parseSource(rendered);
+    expect(second.errors).toEqual([]);
+    expect(second.patterns[0]).toMatchObject({ options: { isPublic: { __raw: fn } } });
+  });
 });
 
 describe("useExtension name imported from a package specifier", () => {
   test("reads the name from an `export declare const` literal type in a .d.ts", () => {
-    const project = createProject();
+    const project = memoryProject();
     const fs = project.getFileSystem();
+    const pkg = "/node_modules/ext-pkg";
     fs.writeFileSync(
-      "/node_modules/ext-pkg/package.json",
+      `${pkg}/package.json`,
       JSON.stringify({ name: "ext-pkg", types: "./index.d.ts" }),
     );
-    fs.writeFileSync(
-      "/node_modules/ext-pkg/index.d.ts",
-      'export { EXT_FROM_DTS } from "./names.js";\n',
-    );
-    fs.writeFileSync(
-      "/node_modules/ext-pkg/names.d.ts",
-      'export declare const EXT_FROM_DTS: "from-dts";\n',
-    );
+    fs.writeFileSync(`${pkg}/index.d.ts`, 'export { EXT_FROM_DTS } from "./names.js";\n');
+    fs.writeFileSync(`${pkg}/names.d.ts`, 'export declare const EXT_FROM_DTS: "from-dts";\n');
     const sf = project.createSourceFile(
       "/app/feature.ts",
       `
@@ -97,44 +74,36 @@ defineFeature("pkg-name", (r) => {
 });
 
 describe("r.secret options with function values", () => {
-  const SECRET_REDACTS: ReadonlyArray<readonly [string, string]> = [
+  test.each<[string, string]>([
     ["expression arrow without parameter", '() => "••••••••"'],
     ["block body with parameter", "(plaintext) => { return plaintext.slice(0, 2); }"],
-  ];
-
-  for (const [label, redactSource] of SECRET_REDACTS) {
-    test(`${label}: parsed as __raw and render roundtrip is stable`, () => {
-      const source = `
+  ])("%s: parsed as __raw and render roundtrip is stable", (_label, redact) => {
+    const first = parseSource(`
 defineFeature("secret-fn", (r) => {
-  r.secret({ name: "api-key", label: "API key", redact: ${redactSource} });
+  r.secret({ name: "api-key", label: "API key", redact: ${redact} });
 });
-`;
-      const first = parseSourceFile(createProject().createSourceFile("secret.ts", source));
-      expect(first.errors).toEqual([]);
-      expect(first.patterns[0]).toMatchObject({
-        kind: "secret",
-        shortName: "api-key",
-        options: { label: "API key", redact: { __raw: redactSource } },
-      });
-      const rendered = renderFeatureFile({
-        featureName: "secret-fn",
-        patterns: first.patterns,
-        imports: [],
-      });
-      expect(rendered).toContain(redactSource);
-      const second = parseSourceFile(createProject().createSourceFile("again.ts", rendered));
-      expect(second.errors).toEqual([]);
-      expect(second.patterns[0]).toMatchObject({
-        options: { redact: { __raw: redactSource } },
-      });
+`);
+    expect(first.errors).toEqual([]);
+    expect(first.patterns[0]).toMatchObject({
+      kind: "secret",
+      shortName: "api-key",
+      options: { label: "API key", redact: { __raw: redact } },
     });
-  }
+    const rendered = renderFeatureFile({
+      featureName: "secret-fn",
+      patterns: first.patterns,
+      imports: [],
+    });
+    expect(rendered).toContain(redact);
+    const second = parseSource(rendered);
+    expect(second.errors).toEqual([]);
+    expect(second.patterns[0]).toMatchObject({ options: { redact: { __raw: redact } } });
+  });
 
   test("metric options still reject function values", () => {
-    const sf = createProject().createSourceFile(
-      "metric.ts",
+    const result = parseSource(
       'defineFeature("m", (r) => { r.metric({ name: "x", help: "h", fn: () => 1 }); });',
     );
-    expect(parseSourceFile(sf).errors).not.toEqual([]);
+    expect(result.errors).not.toEqual([]);
   });
 });

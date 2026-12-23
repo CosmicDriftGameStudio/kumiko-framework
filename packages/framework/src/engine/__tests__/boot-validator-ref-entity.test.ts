@@ -1,128 +1,71 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../factories.ts";
+import {
+  listScreen,
+  projectionDetail,
+  projectionList,
+  stubQuery,
+  textEntity,
+  validateBoot,
+} from "./boot-fixtures.ts";
 
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
+type Columns = Parameters<typeof projectionList>[2];
+
+const owners = defineFeature("owners", (r) => {
+  r.entity(textEntity("owner", ["name"], "Owners"));
+});
+
+function ledgerList(columns: Columns, { withTenant = false } = {}) {
+  return defineFeature("ledger", (r) => {
+    if (withTenant) r.entity(textEntity("tenant", ["name"], "Tenants"));
+    r.queryHandler(stubQuery("schedule:list"));
+    r.screen(projectionList("schedule-list", "ledger:query:schedule:list", columns));
+  });
 }
 
-const openToAllAccess = {
-  access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-};
+type DetailSection = Parameters<typeof projectionDetail>[3];
 
-// refEntity on projectionList/relatedList columns and projectionDetail
-// fields must resolve to a registered entity, same as a reference facet
-// — a typo or an unmounted target feature is otherwise a silent
-// render-time break instead of a boot error.
+function rentDetail(layout: NonNullable<DetailSection>["layout"]) {
+  return defineFeature("app", (r) => {
+    r.queryHandler(stubQuery("rent:detail", { result: { description: "x" } }));
+    r.queryHandler(stubQuery("rent:payments"));
+    r.screen(projectionDetail("rent-detail", "app:query:rent:detail", [], { layout }));
+  });
+}
+
+// A refEntity typo or an unmounted target feature would otherwise only break at render time.
 describe("validateBoot refEntity targets", () => {
   test("projectionList column with a typo'd refEntity throws", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.entity(
-        createEntity({
-          name: "tenant",
-          table: "Tenants",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        ...openToAllAccess,
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: [{ field: "tenantId", refEntity: "tenat" }],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(
+    const columns = [{ field: "tenantId", refEntity: "tenat" }];
+    expect(() => validateBoot([ledgerList(columns, { withTenant: true })])).toThrow(
       /column "tenantId" \(refEntity\) targets entity "tenat", which does not resolve to a registered entity\. Known entities in feature "ledger": tenant\./,
     );
   });
 
-  test("projectionList column refEntity targeting an unmounted feature names the missing feature", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        ...openToAllAccess,
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: [{ field: "ownerId", refEntity: "owners:owner" }],
-      });
-    });
+  test("projectionList column refEntity targeting an unmounted feature names that feature", () => {
+    const feature = ledgerList([{ field: "ownerId", refEntity: "owners:owner" }]);
     expect(() => validateBoot([feature])).toThrow(
       /column "ownerId" \(refEntity\) targets entity "owners:owner", but feature "owners" is not mounted.*r\.requires\(\{ features: \["owners"\] \}\)/,
     );
   });
 
-  test("projectionList column refEntity typo on a mounted feature lists that feature's entities", () => {
-    const owners = defineFeature("owners", (r) => {
-      r.entity(
-        createEntity({
-          name: "owner",
-          table: "Owners",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-    });
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        ...openToAllAccess,
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: [{ field: "ownerId", refEntity: "owners:ownr" }],
-      });
-    });
+  test("projectionList refEntity typo on a mounted feature lists that feature's entities", () => {
+    const feature = ledgerList([{ field: "ownerId", refEntity: "owners:ownr" }]);
     expect(() => validateBoot([feature, owners])).toThrow(
       /targets entity "owners:ownr".*Known entities in feature "owners": owner\./,
     );
   });
 
   test("projectionDetail relatedList column with an unknown refEntity throws", () => {
-    const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        ...openToAllAccess,
-      });
-      r.queryHandler({
-        name: "rent:payments",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        ...openToAllAccess,
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          sections: [
-            {
-              kind: "relatedList",
-              title: "Payments",
-              query: "app:query:rent:payments",
-              columns: [{ field: "payerId", refEntity: "payer" }],
-            },
-          ],
+    const feature = rentDetail({
+      sections: [
+        {
+          kind: "relatedList",
+          title: "Payments",
+          query: "app:query:rent:payments",
+          columns: [{ field: "payerId", refEntity: "payer" }],
         },
-      });
+      ],
     });
     expect(() => validateBoot([feature])).toThrow(
       /section "Payments" \(relatedList\) column "payerId" \(refEntity\) targets entity "payer", which does not resolve to a registered entity/,
@@ -130,87 +73,28 @@ describe("validateBoot refEntity targets", () => {
   });
 
   test("projectionDetail field-section field with an unknown refEntity throws", () => {
-    const feature = defineFeature("app", (r) => {
-      r.queryHandler({
-        name: "rent:detail",
-        schema: z.object({}),
-        handler: async () => ({ description: "x" }),
-        ...openToAllAccess,
-      });
-      r.screen({
-        id: "rent-detail",
-        type: "projectionDetail",
-        query: "app:query:rent:detail",
-        layout: {
-          sections: [
-            {
-              id: "overview",
-              title: "Overview",
-              fields: [{ field: "ownerId", refEntity: "owner" }],
-            },
-          ],
-        },
-      });
-    });
+    const fields = [{ field: "ownerId", refEntity: "owner" }];
+    const feature = rentDetail({ sections: [{ id: "overview", title: "Overview", fields }] });
     expect(() => validateBoot([feature])).toThrow(
       /field "ownerId" \(refEntity\) targets entity "owner", which does not resolve to a registered entity/,
     );
   });
 
   test("same-feature shorthand and cross-feature refEntity targets pass boot", () => {
-    const owners = defineFeature("owners", (r) => {
-      r.entity(
-        createEntity({
-          name: "owner",
-          table: "Owners",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-    });
-    const feature = defineFeature("ledger", (r) => {
-      r.entity(
-        createEntity({
-          name: "tenant",
-          table: "Tenants",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        ...openToAllAccess,
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: [
-          { field: "tenantId", refEntity: "tenant" },
-          { field: "ownerId", refEntity: "owners:owner" },
-        ],
-      });
-    });
+    const columns = [
+      { field: "tenantId", refEntity: "tenant" },
+      { field: "ownerId", refEntity: "owners:owner" },
+    ];
+    const feature = ledgerList(columns, { withTenant: true });
     expect(() => validateBoot([feature, owners])).not.toThrow();
   });
 
   test("entityList column with a typo'd refEntity throws", () => {
     const feature = defineFeature("ledger", (r) => {
-      r.entity(
-        createEntity({
-          name: "tenant",
-          table: "Tenants",
-          fields: {
-            ownerId: createTextField({ personal: false, reason: "test_fixture" }),
-          },
-        }),
+      r.entity(textEntity("tenant", ["ownerId"], "Tenants"));
+      r.screen(
+        listScreen("tenant-list", "tenant", [{ field: "ownerId", refEntity: "owners:ownr" }]),
       );
-      r.screen({
-        id: "tenant-list",
-        type: "entityList",
-        entity: "tenant",
-        columns: [{ field: "ownerId", refEntity: "owners:ownr" }],
-      });
     });
     expect(() => validateBoot([feature])).toThrow(
       /Screen "tenant-list" \(entityList\) column "ownerId" \(refEntity\) targets entity "owners:ownr"/,
@@ -220,19 +104,8 @@ describe("validateBoot refEntity targets", () => {
   test("dashboard list-panel column with a typo'd refEntity throws, a valid one boots", () => {
     const build = (refEntity: string) =>
       defineFeature("ledger", (r) => {
-        r.entity(
-          createEntity({
-            name: "tenant",
-            table: "Tenants",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          ...openToAllAccess,
-        });
+        r.entity(textEntity("tenant", ["name"], "Tenants"));
+        r.queryHandler(stubQuery("schedule:list"));
         r.screen({
           id: "overview",
           type: "dashboard",

@@ -2,7 +2,7 @@
 // is read from the file store of its own key space. Without a provider resolver the context's
 // `files` only reaches the job tenant, so the system tenant's file is unreachable: an inline image
 // is then skipped with a warning instead of failing the whole mail.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
@@ -15,8 +15,8 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { fileContextForTenant } from "../../file-foundation/index.ts";
 import { createEmailAttachmentReader } from "../channel-context.ts";
 
@@ -26,18 +26,13 @@ const provider = createInMemoryFileProvider();
 const jobTenantId = testTenantId(1);
 const uploader = createTestUser({ id: 1, tenantId: jobTenantId, roles: ["Admin"] });
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature()],
     files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function uploadLogo(

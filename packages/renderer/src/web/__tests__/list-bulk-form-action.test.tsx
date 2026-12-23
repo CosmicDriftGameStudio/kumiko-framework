@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import { useListBulk } from "../../app/list-bulk-actions.ts";
 import type { Dispatcher } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { DataTable } from "./_primitives-helpers.tsx";
 import { createMockDispatcher, fireEvent, render, screen, waitFor } from "./test-utils.tsx";
 
@@ -38,14 +39,10 @@ function ListThenForm({
   return (
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId },
           navigate: (target) => setScreenId("screenId" in target ? target.screenId : screenId),
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         {screenId === "property-list" ? (
           <BulkList dispatcher={dispatcher} {...(visible !== undefined && { visible })} />
@@ -136,14 +133,10 @@ describe("list bulk form action", () => {
     render(
       <DispatcherProvider dispatcher={dispatcher}>
         <NavProvider
-          value={{
+          value={createStubNav({
             route: { screenId: "property-list" },
             navigate: (target) => targets.push(target),
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
+          })}
         >
           <BulkList dispatcher={dispatcher} screenRef="props:screen:swap-company" />
         </NavProvider>

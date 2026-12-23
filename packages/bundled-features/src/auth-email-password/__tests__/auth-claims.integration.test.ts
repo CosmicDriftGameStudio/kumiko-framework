@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
@@ -9,24 +9,16 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthErrors, AuthHandlers } from "../web/constants.ts";
 
@@ -58,7 +50,6 @@ function makeBillingFeature(plans: Map<TenantId, string>) {
   });
 }
 
-let stack: TestStack;
 const systemAdmin = TestUsers.systemAdmin;
 const encryptionKey = randomBytes(32).toString("base64");
 const tenantA = testTenantId(1);
@@ -70,15 +61,13 @@ const tenantB = testTenantId(2);
 const segmentsByUserAndTenant = new Map<string, string>();
 const plansByTenant = new Map<TenantId, string>();
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       makeProfileFeature({
         getSegment: (userId, tenantId) => segmentsByUserAndTenant.get(`${userId}|${tenantId}`),
@@ -94,15 +83,7 @@ beforeAll(async () => {
         [AuthErrors.noMembership]: 403,
       },
     },
-  });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {
@@ -279,14 +260,7 @@ describe("scenario 2.5: reserved separator + multi-feature isolation", () => {
     });
 
     const localStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature(),
-        polluter,
-        clean,
-      ],
+      features: [...identityFeatures(), createAuthEmailPasswordFeature(), polluter, clean],
       extraContext: { configResolver: localResolver },
       authConfig: {
         membershipQuery: "tenant:query:memberships",
@@ -298,10 +272,6 @@ describe("scenario 2.5: reserved separator + multi-feature isolation", () => {
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const hash = await hashPassword("pw-long-enough");
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
@@ -371,14 +341,7 @@ describe("scenario 2.6: multi-feature drift warnings fire independently", () => 
     });
 
     const localStack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
-        createAuthEmailPasswordFeature(),
-        featA,
-        featB,
-      ],
+      features: [...identityFeatures(), createAuthEmailPasswordFeature(), featA, featB],
       extraContext: { configResolver: localResolver, log: testLogger },
       authConfig: {
         membershipQuery: "tenant:query:memberships",
@@ -390,10 +353,6 @@ describe("scenario 2.6: multi-feature drift warnings fire independently", () => 
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const hash = await hashPassword("pw-long-enough");
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
@@ -458,9 +417,7 @@ describe("scenario 3: a broken claims hook does not break login", () => {
 
     const localStack = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthEmailPasswordFeature(),
         brokenFeature,
         healthyFeature,
@@ -476,10 +433,6 @@ describe("scenario 3: a broken claims hook does not break login", () => {
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const hash = await hashPassword("pw-long-enough");
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
@@ -545,9 +498,7 @@ describe("scenario 3b: a claims hook with failing SQL does not poison the login 
 
     const localStack = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthEmailPasswordFeature(),
         brokenSqlFeature,
         membershipCountFeature,
@@ -559,10 +510,6 @@ describe("scenario 3b: a claims hook with failing SQL does not poison the login 
       },
     });
     try {
-      await unsafeCreateEntityTable(localStack.db, userEntity);
-      await unsafeCreateEntityTable(localStack.db, tenantEntity);
-      await unsafePushTables(localStack.db, { configValuesTable, tenantMembershipsTable });
-
       const created = await localStack.http.writeOk<{ id: string }>(
         UserHandlers.create,
         {

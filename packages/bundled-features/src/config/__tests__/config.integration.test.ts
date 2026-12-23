@@ -1,12 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
-import {
-  asRawClient,
-  type DbConnection,
-  seedConfigValues,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
+import { asRawClient, seedConfigValues, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   createSeed,
@@ -20,12 +15,11 @@ import {
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  expectErrorIncludes,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import {
   createConfigAccessor,
@@ -37,9 +31,6 @@ import { configValueEntity, configValuesTable } from "../table.ts";
 import { ConfigHandlers, ConfigQueries } from "../web/constants.ts";
 
 // --- Setup ---
-
-let stack: TestStack;
-let db: DbConnection;
 let resolver: ConfigResolver;
 
 const systemAdmin = TestUsers.systemAdmin;
@@ -329,11 +320,11 @@ const transportFeature = defineFeature("transport", (r) => {
 
 const testEncryptionKey = randomBytes(32).toString("base64");
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(testEncryptionKey);
   resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
       configFeature,
       appFeature,
@@ -355,18 +346,8 @@ beforeAll(async () => {
       configEncryption: encryption,
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
     }),
-  });
-  db = stack.db;
-
-  await unsafePushTables(db, { configValuesTable });
-  // setupTestStack already calls createEventsTable + createArchivedStreamsTable
-  // for us; nothing extra needed for the config-changed event-store writes.
+  };
 });
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
 // --- Scenario 1: System URL — einmal pro System ---
 
 describe("scenario 1: system-scoped service URL", () => {
@@ -376,7 +357,7 @@ describe("scenario 1: system-scoped service URL", () => {
       resolver,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     const value = await configFn("app:config:service-url");
     expect(value).toBe("https://default.example.com");
@@ -397,7 +378,7 @@ describe("scenario 1: system-scoped service URL", () => {
       resolver,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     const value = await configFn("app:config:service-url");
     expect(value).toBe("https://custom.example.com");
@@ -422,7 +403,7 @@ describe("scenario 1: system-scoped service URL", () => {
 // that rejected the operator on a `privileged` key with config.errors.systemOnly.
 describe("Settings-Hub system-scope write by a human SystemAdmin", () => {
   const sysAccessor = () =>
-    createConfigAccessor(stack.registry, resolver, systemAdmin.tenantId, systemAdmin.id, db);
+    createConfigAccessor(stack.registry, resolver, systemAdmin.tenantId, systemAdmin.id, stack.db);
 
   test("saves a privileged boolean (billing-live) and reads it back", async () => {
     await stack.http.writeOk(
@@ -480,7 +461,7 @@ describe("Settings-Hub system-scope write by a human SystemAdmin", () => {
       systemAdmin,
     );
     // Corrupt the projection version so it no longer matches the stream.
-    await asRawClient(db).unsafe(
+    await asRawClient(stack.db).unsafe(
       "UPDATE read_config_values SET version = version + 5 WHERE key = 'integration:config:billing-live'",
     );
 
@@ -537,7 +518,7 @@ describe("scenario 2: tenant-scoped mail server with system fallback", () => {
       resolver,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     const value = await configFn("app:config:mail-server");
     expect(value).toBe("smtp.default.com");
@@ -560,7 +541,7 @@ describe("scenario 2: tenant-scoped mail server with system fallback", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configT1("app:config:mail-server")).toBe("smtp.company.com");
 
@@ -569,7 +550,7 @@ describe("scenario 2: tenant-scoped mail server with system fallback", () => {
       resolver,
       "00000000-0000-4000-8000-000000000002",
       otherTenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configT2("app:config:mail-server")).toBe("smtp.company.com");
   });
@@ -591,7 +572,7 @@ describe("scenario 2: tenant-scoped mail server with system fallback", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configT1("app:config:mail-server")).toBe("smtp.tenant1.com");
 
@@ -600,7 +581,7 @@ describe("scenario 2: tenant-scoped mail server with system fallback", () => {
       resolver,
       "00000000-0000-4000-8000-000000000002",
       otherTenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configT2("app:config:mail-server")).toBe("smtp.company.com");
   });
@@ -620,7 +601,7 @@ describe("scenario 2: tenant-scoped mail server with system fallback", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn("app:config:mail-server")).toBe("smtp.company.com");
   });
@@ -644,7 +625,7 @@ describe("scenario 3: tenant mail signature", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       normalUser.id,
-      db,
+      stack.db,
     );
     expect(await configFn("invoicing:config:mail-signature")).toBe(
       "Mit freundlichen Grüßen, Firma ABC",
@@ -682,7 +663,7 @@ describe("scenario 4: tenant invoice pattern (Billing role)", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       billingUser.id,
-      db,
+      stack.db,
     );
     expect(await configFn("invoicing:config:invoice-pattern")).toBe("RE-{year}/{number}");
   });
@@ -709,7 +690,7 @@ describe("scenario 5: user-scoped push notifications", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       normalUser.id,
-      db,
+      stack.db,
     );
     expect(await configFn("notifications:config:push-enabled")).toBe(true);
   });
@@ -730,7 +711,7 @@ describe("scenario 5: user-scoped push notifications", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       normalUser.id,
-      db,
+      stack.db,
     );
     expect(await configUser("notifications:config:push-enabled")).toBe(false);
 
@@ -740,7 +721,7 @@ describe("scenario 5: user-scoped push notifications", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configOther("notifications:config:push-enabled")).toBe(true);
   });
@@ -763,7 +744,7 @@ describe("scenario 5: user-scoped push notifications", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configAdmin("notifications:config:push-enabled")).toBe(false);
 
@@ -773,7 +754,7 @@ describe("scenario 5: user-scoped push notifications", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       normalUser.id,
-      db,
+      stack.db,
     );
     expect(await configUser("notifications:config:push-enabled")).toBe(false);
   });
@@ -788,7 +769,7 @@ describe("scenario 6: feature number setting per tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       normalUser.id,
-      db,
+      stack.db,
     );
     const value = await configFn("orders:config:max-order-count");
     expect(value).toBe(100);
@@ -810,7 +791,7 @@ describe("scenario 6: feature number setting per tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       normalUser.id,
-      db,
+      stack.db,
     );
     const maxOrders = await configFn("orders:config:max-order-count");
 
@@ -834,14 +815,14 @@ describe("scenario 6: feature number setting per tenant", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       normalUser.id,
-      db,
+      stack.db,
     );
     const configT2 = createConfigAccessor(
       stack.registry,
       resolver,
       "00000000-0000-4000-8000-000000000002",
       otherTenantAdmin.id,
-      db,
+      stack.db,
     );
 
     expect(await configT1("orders:config:max-order-count")).toBe(50);
@@ -858,7 +839,7 @@ describe("ctx.config() in handler context", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       tenantAdmin.id,
-      db,
+      stack.db,
     );
 
     const maxOrders = await configFn("orders:config:max-order-count");
@@ -900,7 +881,7 @@ describe("ctx.config() in handler context", () => {
       resolver,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn(configKeyDemoFeature.exports.betaEnabled)).toBe(false);
 
@@ -1160,13 +1141,15 @@ describe("encrypted config", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       systemAdmin.id,
-      db,
+      stack.db,
     );
     const value = await configFn("integration:config:api-secret");
     expect(value).toBe("sk-super-secret-key-12345");
 
     // Verify raw DB value is NOT plaintext
-    const [raw] = await selectMany(db, configValuesTable, { key: "integration:config:api-secret" });
+    const [raw] = await selectMany(stack.db, configValuesTable, {
+      key: "integration:config:api-secret",
+    });
     const rawValue = raw?.value as string;
     expect(rawValue).not.toBe("sk-super-secret-key-12345");
     expect(rawValue).not.toContain("sk-super-secret");
@@ -1197,7 +1180,7 @@ describe("encrypted config", () => {
       resolver,
       "00000000-0000-4000-8000-000000000001",
       systemAdmin.id,
-      db,
+      stack.db,
     );
     const value = await configFn("integration:config:api-secret");
     expect(value).toBe("sk-super-secret-key-12345");
@@ -1210,7 +1193,7 @@ describe("encrypted config", () => {
       noCipherResolver,
       "00000000-0000-4000-8000-000000000001",
       systemAdmin.id,
-      db,
+      stack.db,
     );
     await expect(configFn("integration:config:api-secret")).rejects.toThrow(
       /encrypted but no cipher/,
@@ -1239,7 +1222,7 @@ describe("configValue lifecycle events", () => {
   // the latest one of the writing tenant, since other tenants set the same key.
   async function eventsOfConfigKey(key: string) {
     const events = await selectMany<ConfigEventRow>(
-      db,
+      stack.db,
       eventsTable,
       { aggregateType: "config-value", tenantId: tenantAdmin.tenantId },
       { orderBy: [{ col: "id" }] },
@@ -1281,7 +1264,7 @@ describe("configValue lifecycle events", () => {
       { key: "invoicing:config:mail-signature" },
       tenantAdmin,
     );
-    const events = await selectMany<ConfigEventRow>(db, eventsTable, {
+    const events = await selectMany<ConfigEventRow>(stack.db, eventsTable, {
       aggregateType: "config-value",
     });
     const deletes = events.filter(
@@ -1295,7 +1278,7 @@ describe("configValue lifecycle events", () => {
 
   test("reset of a number key that was never set succeeds as a no-op", async () => {
     const key = "orders:config:unset-quota";
-    const eventsBefore = await selectMany<ConfigEventRow>(db, eventsTable, {
+    const eventsBefore = await selectMany<ConfigEventRow>(stack.db, eventsTable, {
       aggregateType: "config-value",
     });
 
@@ -1306,10 +1289,10 @@ describe("configValue lifecycle events", () => {
       resolver,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn(key)).toBeUndefined();
-    const eventsAfter = await selectMany<ConfigEventRow>(db, eventsTable, {
+    const eventsAfter = await selectMany<ConfigEventRow>(stack.db, eventsTable, {
       aggregateType: "config-value",
     });
     expect(eventsAfter.length).toBe(eventsBefore.length);
@@ -1325,7 +1308,7 @@ describe("configValue lifecycle events", () => {
       { key: "integration:config:lifecycle-probe", value: "alpha" },
       tenantAdmin,
     );
-    const events = await selectMany<ConfigEventRow>(db, eventsTable, {
+    const events = await selectMany<ConfigEventRow>(stack.db, eventsTable, {
       aggregateType: "config-value",
     });
     const created = events.filter(
@@ -1370,7 +1353,7 @@ describe("configValue lifecycle events", () => {
       { key: "integration:config:api-secret", value: "rotated-secret-987" },
       systemAdmin,
     );
-    const events = await selectMany<ConfigEventRow>(db, eventsTable, {
+    const events = await selectMany<ConfigEventRow>(stack.db, eventsTable, {
       aggregateType: "config-value",
     });
     const created = events.filter(
@@ -1493,7 +1476,7 @@ describe("scenario 8: app-boot overrides", () => {
       // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
       freshTenant as any,
       "00000000-0000-4000-8000-0000000000aa",
-      db,
+      stack.db,
     );
     expect(value).toBe(250);
   });
@@ -1516,7 +1499,7 @@ describe("scenario 8: app-boot overrides", () => {
       keyDef,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     // Row wins: 77, not 250.
     expect(value).toBe(77);
@@ -1534,7 +1517,7 @@ describe("scenario 8: app-boot overrides", () => {
       // biome-ignore lint/suspicious/noExplicitAny: TenantId brand for a throwaway test value
       freshTenant as any,
       "00000000-0000-4000-8000-000000000999",
-      db,
+      stack.db,
     );
     expect(value).toBe(100); // keyDef.default
   });
@@ -1558,7 +1541,7 @@ describe("scenario 9: computed resolver", () => {
       keyDef,
       otherTenantAdmin.tenantId, // ends in 0002 → Pro
       otherTenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(value).toBe(500);
   });
@@ -1572,7 +1555,7 @@ describe("scenario 9: computed resolver", () => {
       keyDef,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(value).toBe(50);
   });
@@ -1588,7 +1571,7 @@ describe("scenario 9: computed resolver", () => {
       keyDef,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     // computed would return 50, row says 999 → row wins.
     expect(value).toBe(999);
@@ -1624,7 +1607,7 @@ describe("scenario 10: getWithSource reports source-of-truth", () => {
       keyDef,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(traced.value).toBe(77);
     expect(traced.source).toBe("tenant-row");
@@ -1641,7 +1624,7 @@ describe("scenario 10: getWithSource reports source-of-truth", () => {
       // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
       freshTenant as any,
       "00000000-0000-4000-8000-0000000000dd",
-      db,
+      stack.db,
     );
     expect(traced.value).toBe(100); // keyDef.default
     expect(traced.source).toBe("default");
@@ -1660,7 +1643,7 @@ describe("scenario 10: getWithSource reports source-of-truth", () => {
       // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
       freshTenant as any,
       "00000000-0000-4000-8000-0000000000ee",
-      db,
+      stack.db,
     );
     expect(traced.value).toBe(333);
     expect(traced.source).toBe("app-override");
@@ -1676,7 +1659,7 @@ describe("scenario 10: getWithSource reports source-of-truth", () => {
       // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
       freshTenant as any,
       "00000000-0000-4000-8000-0000000000ff",
-      db,
+      stack.db,
     );
     expect(traced.source).toBe("computed");
     expect(traced.value).toBe(50); // basic plan
@@ -1692,7 +1675,7 @@ describe("scenario 10: getWithSource reports source-of-truth", () => {
       // biome-ignore lint/suspicious/noExplicitAny: throwaway TenantId brand
       freshTenant as any,
       "00000000-0000-4000-8000-000000000011",
-      db,
+      stack.db,
     );
     expect(traced.value).toBeUndefined();
     expect(traced.source).toBe("missing");
@@ -1701,13 +1684,19 @@ describe("scenario 10: getWithSource reports source-of-truth", () => {
   test("get() and getWithSource() return equivalent values for the same cascade", async () => {
     const keyDef = stack.registry.getConfigKey(TENANT_KEY);
     if (!keyDef) throw new Error("key missing");
-    const flat = await resolver.get(TENANT_KEY, keyDef, tenantAdmin.tenantId, tenantAdmin.id, db);
+    const flat = await resolver.get(
+      TENANT_KEY,
+      keyDef,
+      tenantAdmin.tenantId,
+      tenantAdmin.id,
+      stack.db,
+    );
     const traced = await resolver.getWithSource(
       TENANT_KEY,
       keyDef,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(traced.value).toBe(flat);
   });
@@ -1730,7 +1719,13 @@ describe("scenario 11: config seeding", () => {
     const seedDefs = stack.registry
       .getAllConfigSeeds()
       .filter((s) => s.key.startsWith("seeddemo:"));
-    await seedConfigValues(seedDefs, configValuesTable, configValueEntity, stack.registry, db);
+    await seedConfigValues(
+      seedDefs,
+      configValuesTable,
+      configValueEntity,
+      stack.registry,
+      stack.db,
+    );
   });
 
   test("returns seed value when no row exists", async () => {
@@ -1739,7 +1734,7 @@ describe("scenario 11: config seeding", () => {
       resolver,
       T1,
       "00000000-0000-4000-8000-0000000000aa",
-      db,
+      stack.db,
     );
     expect(await configFn(SEED_THEME)).toBe("dark");
   });
@@ -1750,7 +1745,7 @@ describe("scenario 11: config seeding", () => {
       resolver,
       T1,
       "00000000-0000-4000-8000-0000000000aa",
-      db,
+      stack.db,
     );
     expect(await configFn(SEED_MAINT)).toBe(true);
   });
@@ -1763,7 +1758,7 @@ describe("scenario 11: config seeding", () => {
       keyDef,
       T2,
       "00000000-0000-4000-8000-0000000000bb",
-      db,
+      stack.db,
     );
     expect(traced.value).toBe("dark");
     expect(traced.source).toBe("system-row");
@@ -1778,7 +1773,7 @@ describe("scenario 11: config seeding", () => {
       resolverWithOverride,
       T3,
       "00000000-0000-4000-8000-0000000000cc",
-      db,
+      stack.db,
     );
     expect(await configFn(SEED_THEME)).toBe("dark");
   });
@@ -1790,7 +1785,7 @@ describe("scenario 11: config seeding", () => {
       resolver,
       tenantAdmin.tenantId,
       tenantAdmin.id,
-      db,
+      stack.db,
     );
     expect(await configFn(SEED_THEME)).toBe("red");
   });

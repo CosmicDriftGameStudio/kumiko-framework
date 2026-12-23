@@ -2,7 +2,7 @@
 // role cannot use the 400-vs-403 difference as an oracle for what a valid
 // value looks like.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { defineFeature, type SecretKeyHandle } from "@cosmicdrift/kumiko-framework/engine";
 import { ValidationError } from "@cosmicdrift/kumiko-framework/errors";
@@ -13,17 +13,12 @@ import {
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   runInRowLevelSecurityScope,
+  setupTestStackForSuite,
   tenantRowLevelSecurityScope,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createSecretsFeature } from "../feature.ts";
 import { createSecretsContext } from "../secrets-context.ts";
-import { tenantSecretsTable } from "../table.ts";
 import { isInvalidSecretValueError } from "../write-gate.ts";
 
 const INVALID_VALUE = "not-a-url";
@@ -42,28 +37,23 @@ const urlKeyFeature = defineFeature("secrets-url-test", (r) => {
 const tenantAdmin = createTestUser({ roles: ["TenantAdmin"] });
 const systemAdmin = createTestUser({ roles: ["SystemAdmin"] });
 
-let stack: TestStack;
 let programmaticSecrets: SecretsContext;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const provider = createEnvMasterKeyProvider({
     env: {
       KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
       KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
     },
   });
-  stack = await setupTestStack({
+
+  return {
     features: [createSecretsFeature({ roles: ["TenantAdmin", "SystemAdmin"] }), urlKeyFeature],
     extraContext: ({ db, registry }) => {
       programmaticSecrets = createSecretsContext({ db, masterKeyProvider: provider, registry });
       return { secrets: programmaticSecrets };
     },
-  });
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("secrets:write:set with an invalid value", () => {

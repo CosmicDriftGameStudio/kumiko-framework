@@ -19,11 +19,7 @@ import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumik
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { reindexEntity, type SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
 const widgetEntity = createEntity({
@@ -87,9 +83,6 @@ const admin = TestUsers.admin;
 
 beforeAll(async () => {
   stack = await setupTestStack({ features: [widgetFeature, contactFeature] });
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
-  await unsafeCreateEntityTable(stack.db, gadgetEntity, "gadget");
-  await unsafeCreateEntityTable(stack.db, contactEntity, "contact");
   // Shared across both pii tests below (not per-test) — reindexEntity scans
   // the whole tenant table regardless of which test created which row, so a
   // fresh KMS instance per test would make earlier rows' subject keys
@@ -399,7 +392,6 @@ describe("reindexEntity connection lifecycle", () => {
   test("a reindex abandoned while its adapter stalls does not keep the database open after cleanup", async () => {
     const ownStack = await setupTestStack({ features: [widgetFeature] });
     try {
-      await unsafeCreateEntityTable(ownStack.db, widgetEntity);
       const created = await seedExecutor().create(
         { name: "Stalled Widget" },
         admin,

@@ -1,17 +1,13 @@
 // longText `find: "fuzzy"`: the decrypted body goes into the search index; list search then runs
 // under the same tenant, ownership and soft-delete rules as any other list.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   liveMeiliConnection,
   meiliAvailable,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { Meilisearch } from "meilisearch";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "../crypto/index.ts";
 import { buildEntityTable, createEventStoreExecutor, selectMany } from "../db/index.ts";
@@ -74,18 +70,9 @@ const bob = createTestUser({
   roles: ["Member"],
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [feature],
-  });
-  await unsafeCreateEntityTable(stack.db, memoEntity, "memo");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [feature],
+}));
 
 beforeEach(() => {
   configurePiiSubjectKms(new InMemoryKmsAdapter());

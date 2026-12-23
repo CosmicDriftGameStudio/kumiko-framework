@@ -8,19 +8,14 @@ import {
   SYSTEM_USER_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createFilesFeature, fileRefEntity } from "@cosmicdrift/kumiko-framework/files";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import {
   createTestEnvelopeCipher,
   type ManualClock,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -30,12 +25,9 @@ import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createChannelInAppFeature, inAppMessagesTable } from "../../channel-in-app/index.ts";
 import { createChannelTelegramFeature } from "../../channel-telegram/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
+import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import { configValueEntity, createConfigFeature } from "../../config/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
@@ -50,25 +42,19 @@ import {
   makeTenantStorageProviderResolver,
 } from "../../file-foundation/index.ts";
 import { createFileProviderInMemoryFeature } from "../../file-provider-inmemory/index.ts";
-import { noteEntryEntity, noteMentionEntity } from "../../notes-history/entity.ts";
 import { createNotesHistoryFeature } from "../../notes-history/feature.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
 import { tenantSecretsTable } from "../../secrets/table.ts";
-import { createSessionsFeature, userSessionEntity } from "../../sessions/index.ts";
+import { createSessionsFeature } from "../../sessions/index.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
-import { createTierEngineFeature, tierAssignmentEntity } from "../../tier-engine/index.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
+import { createTierEngineFeature } from "../../tier-engine/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { createUserDataRightsFeature } from "../../user-data-rights/feature.ts";
-import {
-  helpdeskReplyEntity,
-  helpdeskReplyTable,
-  helpdeskRequestEntity,
-  helpdeskRequestTable,
-} from "../entity.ts";
+import { helpdeskReplyTable, helpdeskRequestTable } from "../entity.ts";
 import { createHelpdeskFeature } from "../feature.ts";
 import type { HelpdeskOptions } from "../options.ts";
 
@@ -196,24 +182,6 @@ export async function createHelpdeskTestStack(
     },
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
     trustedProxyHops: 1,
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, configValueEntity);
-  await unsafeCreateEntityTable(stack.db, fileRefEntity, "file-ref");
-  if (stackOptions.tierEngine) await unsafeCreateEntityTable(stack.db, tierAssignmentEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntryEntity);
-  await unsafeCreateEntityTable(stack.db, noteMentionEntity);
-  await unsafeCreateEntityTable(stack.db, helpdeskRequestEntity);
-  await unsafeCreateEntityTable(stack.db, helpdeskReplyEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    inAppMessagesTable,
-    tenant_secrets: tenantSecretsTable,
   });
   await seedAuthMailTemplates(stack);
   const buildStorageProvider = makeTenantStorageProviderResolver({

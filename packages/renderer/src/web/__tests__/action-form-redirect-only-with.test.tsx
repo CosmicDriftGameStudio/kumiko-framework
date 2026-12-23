@@ -3,6 +3,7 @@ import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/u
 import userEvent from "@testing-library/user-event";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 type Redirect = Exclude<ActionFormScreenDefinition["redirect"], string | undefined>;
@@ -46,14 +47,11 @@ async function submitWith(
       dispatcher={createMockDispatcher({ write: async () => ({ isSuccess: true, data }) })}
     >
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "demo:screen:send" },
           navigate,
-          replace: () => {},
           hrefFor: () => "#",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={schema}

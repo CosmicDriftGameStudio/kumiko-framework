@@ -12,10 +12,9 @@ import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { kumikoDefaultTranslations } from "../../i18n-defaults.ts";
 import { type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 let capturedProps: DataTableProps | undefined;
@@ -69,11 +68,8 @@ function stubDispatcher(): Dispatcher {
 // and toggling a facet would never reach a second query() call.
 function StatefulNav({ children }: { readonly children: ReactNode }): ReactNode {
   const [params, setParams] = useState<Record<string, string>>({});
-  const value: NavApi = {
+  const value = createStubNav({
     route: { screenId: "unused" },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
     searchParams: params,
     setSearchParams: (updates) => {
       setParams((prev) => {
@@ -85,7 +81,7 @@ function StatefulNav({ children }: { readonly children: ReactNode }): ReactNode 
         return next;
       });
     },
-  };
+  });
   return <NavProvider value={value}>{children}</NavProvider>;
 }
 

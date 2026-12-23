@@ -10,27 +10,17 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantInvitationEntity } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { softDeleteUserViaEventStore } from "../../user/testing.ts";
 import { createSessionsFeature } from "../feature.ts";
-import { userSessionEntity, userSessionTable } from "../schema/user-session.ts";
+import { userSessionTable } from "../schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../session-callbacks.ts";
 import { sessionCallbacksFromLateBound } from "../testing.ts";
 import { makeSessionHelpers } from "./test-helpers.ts";
@@ -60,9 +50,7 @@ beforeAll(async () => {
 
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
@@ -79,12 +67,6 @@ beforeAll(async () => {
   if (!creator) throw new Error("sessionCreator missing from bound auth config");
   sessionCreator = creator;
   h = makeSessionHelpers(stack, TENANT_A, sessionCreator);
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
 });
 
 afterAll(async () => {

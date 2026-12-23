@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-
+import { describe, expect, test } from "bun:test";
 import { asRawClient, configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
 import {
   createAnonymousUser,
@@ -12,41 +11,25 @@ import {
   deleteRowViaEventStore,
   expectErrorIncludes,
   seedRowViaEventStore,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers as AuthEmailPasswordHandlers } from "../../auth-email-password/web/constants.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../../tenant-lifecycle/lifecycle-gate.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { base32Decode } from "../base32.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
 import { signMfaChallengeToken } from "../mfa-challenge-token.ts";
-import { userMfaEntity } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
-
-let stack: TestStack;
 
 const SETUP_TOKEN_SECRET = "test-mfa-setup-secret-at-least-32-bytes-long!!";
 const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
@@ -57,7 +40,7 @@ const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 // not from event.user.
 const GUEST: SessionUser = createAnonymousUser("00000000-0000-4000-8000-000000000001" as TenantId);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher();
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -66,13 +49,11 @@ beforeAll(async () => {
     issuer: "Kumiko Test",
     challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       authMfaFeature,
       createAuthEmailPasswordFeature({
         mfaStatusChecker: mfaStatusCheckerFromFeature(authMfaFeature),
@@ -83,17 +64,7 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthEmailPasswordHandlers.login,
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function enableMfaFor(

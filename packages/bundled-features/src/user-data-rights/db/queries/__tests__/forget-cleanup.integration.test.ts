@@ -3,30 +3,20 @@
 // run-forget-cleanup.integration.test.ts suite exercises the full
 // pipeline; this is the narrow seam for the ambient-global regression).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../../../user/index.ts";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { createUserFeature, USER_STATUS, userTable } from "../../../../user/index.ts";
 import { selectUsersDueForForgetCleanup } from "../forget-cleanup.ts";
-
-let stack: TestStack;
 
 const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [createUserFeature()] });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [createUserFeature()] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, eventsTable]);

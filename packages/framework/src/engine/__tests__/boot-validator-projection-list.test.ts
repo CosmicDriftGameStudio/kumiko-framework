@@ -4,1023 +4,391 @@ import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import { defineEntityListHandler } from "../entity-handlers.ts";
 import { createEntity, createTextField } from "../factories.ts";
+import type { ProjectionListScreenDefinition } from "../types/screen.ts";
+import { projectionList, stubQuery, stubWrite, textEntity } from "./boot-fixtures.ts";
 
-describe("validateBoot — projectionList screens", () => {
-  test("rejects hand-written searchable:true when the query schema has no search param (3a)", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        searchable: true,
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/searchable: true.*"search"/);
-  });
+type Registrar = Parameters<Parameters<typeof defineFeature>[1]>[0];
+type ScreenPart = Partial<ProjectionListScreenDefinition>;
 
-  test("requires defaultSort when the query schema accepts search (3b)", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ search: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/defaultSort required/);
-  });
+const NONE = z.object({});
+const SEARCH = z.object({ search: z.string().optional() });
+const SEARCH_AND_SORT = z.object({ search: z.string().optional(), sort: z.string().optional() });
+const FILTER = z.object({ filter: z.unknown().optional() });
+const FILTERS = z.object({ filters: z.unknown().optional() });
+const BY_DESCRIPTION = { field: "description", dir: "asc" } as const;
+const STATUS_SELECT = {
+  field: "status",
+  type: "select",
+  label: "Status",
+  options: [{ value: "active", label: "Active" }],
+} as const;
+const STATUS_BOOLEAN = {
+  field: "status",
+  type: "boolean",
+  label: "Status",
+  trueLabel: "On",
+  falseLabel: "Off",
+} as const;
+const STATUS = { columns: ["status"] };
+const DUE = { columns: ["dueAt"] };
 
-  test("requires defaultSort when the query schema accepts sort (3b)", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ sort: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/defaultSort required/);
-  });
-
-  test("passes when search/sort are active and defaultSort is set", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ search: z.string().optional(), sort: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        searchable: true,
-        defaultSort: { field: "description", dir: "asc" },
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("passes when the schema offers neither search nor sort and no defaultSort is set", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("rejects hand-written searchable:false when the query schema accepts search and the screen isn't whitelisted", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ search: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        searchable: false,
-        defaultSort: { field: "description", dir: "asc" },
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/searchable: false disables it/);
-  });
-
-  test("passes hand-written searchable:false on a whitelisted screen id even when the schema accepts search", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({ search: z.string().optional() }),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "download-attempt-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        searchable: false,
-      });
-      r.translations({
-        keys: { "screen:download-attempt-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("rejects hand-authored sortable on a projectionList screen", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        sortable: true,
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/sortable is derived/);
-  });
-
-  test("rejects hand-authored paginated on a projectionList screen", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
-        paginated: false,
-      });
-      r.translations({
-        keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(/paginated is derived/);
-  });
-
-  // Incidental finding: the "at most one rowClick:true" cap (already
-  // enforced for entityList) didn't run for projectionList — a boot-time
-  // gap, not a rendering one (the renderer only wires the first match, see
-  // ProjectionListBody), but two conflicting rowClick actions on the same
-  // screen should still fail loud instead of silently picking one.
-  describe("projectionList rowAction rowClick", () => {
-    function makeFeature(rowClickCount: number) {
-      return defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({ id: "schedule-detail", type: "custom", renderer: { react: "stub" } });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["description"],
-          rowActions: Array.from({ length: rowClickCount }, (_, i) => ({
-            kind: "navigate" as const,
-            id: `open-${i}`,
-            label: "actions.open",
-            screen: "schedule-detail",
-            rowClick: true,
-          })),
-        });
-        r.translations({
-          keys: {
-            "screen:schedule-list.title": { de: "Liste", en: "List" },
-            "screen:schedule-detail.title": { de: "Detail", en: "Detail" },
-          },
-        });
-      });
-    }
-
-    test("one rowClick navigate action passes boot", () => {
-      expect(() => validateBoot([makeFeature(1)])).not.toThrow();
-    });
-
-    test("more than one rowClick action per list is rejected", () => {
-      expect(() => validateBoot([makeFeature(2)])).toThrow(
-        /at most one may fire on a row-body click/i,
-      );
-    });
-
-    function makeMixedFeature(withNavigateRowClick: boolean) {
-      return defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({ id: "schedule-detail", type: "custom", renderer: { react: "stub" } });
-        r.screen({
-          id: "schedule-rename",
-          type: "actionForm",
-          handler: "ledger:write:schedule:rename",
-          fields: { description: { type: "text", required: true } },
-          layout: { sections: [{ fields: ["description"] }] },
-        });
-        r.writeHandler({
-          name: "schedule:rename",
-          schema: z.object({ description: z.string() }),
-          handler: async () => ({ isSuccess: true as const, data: {} }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["description"],
-          rowActions: [
-            {
-              kind: "drawer",
-              id: "rename",
-              label: "actions.rename",
-              screen: "schedule-rename",
-              rowClick: true,
-            },
-            ...(withNavigateRowClick
-              ? [
-                  {
-                    kind: "navigate" as const,
-                    id: "open",
-                    label: "actions.open",
-                    screen: "schedule-detail",
-                    rowClick: true,
-                  },
-                ]
-              : []),
-          ],
-        });
-        r.translations({
-          keys: {
-            "screen:schedule-list.title": { de: "Liste", en: "List" },
-            "screen:schedule-detail.title": { de: "Detail", en: "Detail" },
-            "screen:schedule-rename.title": { de: "Umbenennen", en: "Rename" },
-            "ledger:entity:__action-form__:field:description": { de: "Text", en: "Text" },
-          },
-        });
-      });
-    }
-
-    test("a drawer rowClick action passes boot", () => {
-      expect(() => validateBoot([makeMixedFeature(false)])).not.toThrow();
-    });
-
-    test("a drawer and a navigate rowClick action together are rejected", () => {
-      expect(() => validateBoot([makeMixedFeature(true)])).toThrow(
-        /at most one may fire on a row-body click/i,
-      );
-    });
-  });
-
-  describe("projectionList writeHandler actions point at a registered write-handler", () => {
-    function makeFeature(
-      placement: "rowAction" | "toolbarAction",
-      handlerQn: string,
-      register: boolean,
-    ) {
-      const action = {
-        kind: "writeHandler" as const,
-        id: "sync",
-        label: "actions.sync",
-        handler: handlerQn,
-      };
-      return defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        if (register) {
-          r.writeHandler({
-            name: "sync",
-            schema: z.object({}),
-            handler: async () => ({ isSuccess: true as const, data: null }),
-            access: { roles: ["Admin"] },
-          });
-        }
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["description"],
-          ...(placement === "rowAction" ? { rowActions: [action] } : { toolbarActions: [action] }),
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-    }
-
-    test.each(["rowAction", "toolbarAction"] as const)(
-      "%s with a registered handler passes boot",
-      (placement) => {
-        expect(() =>
-          validateBoot([makeFeature(placement, "ledger:write:sync", true)]),
-        ).not.toThrow();
-      },
-    );
-
-    test.each(["rowAction", "toolbarAction"] as const)(
-      "%s with an unknown handler is a boot error",
-      (placement) => {
-        expect(() => validateBoot([makeFeature(placement, "ledger:write:ghost", false)])).toThrow(
-          new RegExp(
-            `\\(projectionList\\) ${placement} "sync" handler "ledger:write:ghost" is not a registered write-handler`,
-          ),
-        );
-      },
-    );
-  });
-
-  // filter/facets are new on ProjectionListScreenDefinition — no
-  // entity to check field-existence against, so validation is either
-  // structural (filter) or checked against the declared columns (facets),
-  // plus the same "does the bound query's schema actually accept this
-  // param" check already does for search/sort.
-  describe("projectionList filter + facets", () => {
-    test('filter.op "in" requires an array value', () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filter: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["description"],
-          filter: { field: "status", op: "in", value: "not-an-array" },
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/filter\.op "in" requires/);
-    });
-
-    test('filter declared but the query schema has no "filter" parameter', () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["description"],
-          filter: { field: "status", op: "eq", value: "active" },
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/no "filter" parameter/);
-    });
-
-    test("a facet referencing a field that isn't a declared column is rejected", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["description"],
-          facets: [
-            {
-              field: "status",
-              type: "select",
-              label: "Status",
-              options: [{ value: "active", label: "Active" }],
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/not a declared column/);
-    });
-
-    test("optionTonesField on a projectionList facet is rejected: there is no record to read", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["status"],
-          facets: [
-            {
-              field: "status",
-              type: "select",
-              label: "Status",
-              display: "chips",
-              optionTonesField: "tones",
-              options: [{ value: "active", label: "Active" }],
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/optionTonesField/);
-    });
-
-    test("duplicate facet fields are rejected", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["status"],
-          facets: [
-            {
-              field: "status",
-              type: "boolean",
-              label: "Status",
-              trueLabel: "On",
-              falseLabel: "Off",
-            },
-            {
-              field: "status",
-              type: "boolean",
-              label: "Status",
-              trueLabel: "On",
-              falseLabel: "Off",
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/more than once/);
-    });
-
-    test("a select facet with an empty options list is rejected", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["status"],
-          facets: [{ field: "status", type: "select", label: "Status", options: [] }],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/empty options list/);
-    });
-
-    test('facets declared but the query schema has no "filters" parameter', () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["status"],
-          facets: [
-            {
-              field: "status",
-              type: "boolean",
-              label: "Status",
-              trueLabel: "On",
-              falseLabel: "Off",
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/no "filters" parameter/);
-    });
-
-    test("a valid filter + facets declaration on a schema that accepts both passes boot", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filter: z.unknown().optional(), filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["status"],
-          filter: { field: "tier", op: "eq", value: "gold" },
-          facets: [
-            {
-              field: "status",
-              type: "boolean",
-              label: "Status",
-              trueLabel: "On",
-              falseLabel: "Off",
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).not.toThrow();
-    });
-
-    // a dateRange facet sends its two bounds as the top-level params
-    // it names, so `filters` is the wrong thing to require — the declared
-    // param names are.
-    test("a dateRange facet on a query that can't narrow by time is rejected at boot", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ from: z.iso.datetime().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["dueAt"],
-          facets: [
-            {
-              field: "dueAt",
-              type: "dateRange",
-              label: "Due",
-              params: { from: "from", to: "to" },
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/no "to" parameter/);
-    });
-
-    test('a dateRange facet does NOT require a "filters" parameter', () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({
-            since: z.iso.datetime().optional(),
-            until: z.iso.datetime().optional(),
-          }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["dueAt"],
-          facets: [
-            {
-              field: "dueAt",
-              type: "dateRange",
-              label: "Due",
-              params: { from: "since", to: "until" },
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).not.toThrow();
-    });
-
-    test("a dateRange facet naming a reserved list-payload key is rejected", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ limit: z.number().optional(), to: z.iso.datetime().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["dueAt"],
-          facets: [
-            {
-              field: "dueAt",
-              type: "dateRange",
-              label: "Due",
-              params: { from: "limit", to: "to" },
-            },
-          ],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/reserved list-payload key/);
-    });
-
-    describe("param facet", () => {
-      function featureWithParamFacet(
-        schema: z.ZodObject,
-        field: string,
-      ): ReturnType<typeof defineFeature> {
-        return defineFeature("ledger", (r) => {
-          r.queryHandler({
-            name: "schedule:list",
-            schema,
-            handler: async () => ({ rows: [], nextCursor: null }),
-            access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          });
-          r.screen({
-            id: "schedule-list",
-            type: "projectionList",
-            query: "ledger:query:schedule:list",
-            columns: ["dueAt"],
-            facets: [{ field, type: "param", label: "Token" }],
-          });
-          r.translations({
-            keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-          });
-        });
-      }
-
-      test('a param facet needs no "filters" parameter when the query accepts its field', () => {
-        const feature = featureWithParamFacet(
-          z.object({ tokenId: z.string().optional() }),
-          "tokenId",
-        );
-        expect(() => validateBoot([feature])).not.toThrow();
-      });
-
-      test("a param facet on a field the query does not accept is rejected", () => {
-        const feature = featureWithParamFacet(z.object({}), "tokenId");
-        expect(() => validateBoot([feature])).toThrow(
-          /param facet "tokenId".*no "tokenId" parameter/,
-        );
-      });
-
-      test("a param facet naming a reserved list-payload key is rejected", () => {
-        const feature = featureWithParamFacet(z.object({ limit: z.number().optional() }), "limit");
-        expect(() => validateBoot([feature])).toThrow(/reserved list-payload key/);
-      });
-    });
-
-    function featureWithDateRangeFacets(
-      facets: ReadonlyArray<{ field: string; from: string; to: string }>,
-    ): ReturnType<typeof defineFeature> {
-      return defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({
-            from: z.iso.datetime().optional(),
-            to: z.iso.datetime().optional(),
-            since: z.iso.datetime().optional(),
-            until: z.iso.datetime().optional(),
-          }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: [...new Set(facets.map((f) => f.field))],
-          facets: facets.map((f) => ({
-            field: f.field,
-            type: "dateRange" as const,
-            label: f.field,
-            params: { from: f.from, to: f.to },
-          })),
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-    }
-
-    test("two dateRange facets sharing a param name are rejected", () => {
-      const feature = featureWithDateRangeFacets([
-        { field: "createdAt", from: "from", to: "to" },
-        { field: "updatedAt", from: "from", to: "to" },
-      ]);
-      expect(() => validateBoot([feature])).toThrow(/already uses/);
-    });
-
-    test("two dateRange facets with distinct fields and params boot", () => {
-      const feature = featureWithDateRangeFacets([
-        { field: "createdAt", from: "from", to: "to" },
-        { field: "updatedAt", from: "since", to: "until" },
-      ]);
-      expect(() => validateBoot([feature])).not.toThrow();
-    });
-
-    test("a reference facet targeting an unknown entity is rejected", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["tenant"],
-          facets: [{ field: "tenant", type: "reference", label: "Tenant", entity: "tenant" }],
-        });
-        r.translations({
-          keys: { "screen:schedule-list.title": { de: "Liste", en: "List" } },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(/does not resolve to a registered entity/);
-    });
-
-    test("a reference facet targeting a known entity passes boot", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.entity(
-          createEntity({
-            name: "tenant",
-            table: "Tenants",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.queryHandler({
-          name: "tenant:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["tenant"],
-          facets: [{ field: "tenant", type: "reference", label: "Tenant", entity: "tenant" }],
-        });
-        r.translations({
-          keys: {
-            "screen:schedule-list.title": { de: "Liste", en: "List" },
-            "ledger:entity:tenant:field:name": { de: "Name", en: "Name" },
-          },
-        });
-      });
-      expect(() => validateBoot([feature])).not.toThrow();
-    });
-
-    test("a reference facet whose target entity has no list query handler throws", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.entity(
-          createEntity({
-            name: "tenant",
-            table: "Tenants",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          columns: ["tenant"],
-          facets: [{ field: "tenant", type: "reference", label: "Tenant", entity: "tenant" }],
-        });
-        r.translations({
-          keys: {
-            "screen:schedule-list.title": { de: "Liste", en: "List" },
-            "ledger:entity:tenant:field:name": { de: "Name", en: "Name" },
-          },
-        });
-      });
-      expect(() => validateBoot([feature])).toThrow(
-        /loads its options from query "ledger:query:tenant:list", which is not a registered query handler/,
-      );
-    });
-
-    test("a reference facet filtering by an id field with no same-named column boots (displays a different label column)", () => {
-      const feature = defineFeature("ledger", (r) => {
-        r.entity(
-          createEntity({
-            name: "property",
-            table: "Properties",
-            fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-          }),
-        );
-        r.queryHandler({
-          name: "property:list",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.queryHandler({
-          name: "schedule:list",
-          schema: z.object({ filters: z.unknown().optional() }),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "schedule-list",
-          type: "projectionList",
-          query: "ledger:query:schedule:list",
-          // Filters by propertyId, displays propertyLabel — no "propertyId"
-          // column exists, and none should be required for a reference facet.
-          columns: ["propertyLabel"],
-          facets: [
-            { field: "propertyId", type: "reference", label: "Property", entity: "property" },
-          ],
-        });
-        r.translations({
-          keys: {
-            "screen:schedule-list.title": { de: "Liste", en: "List" },
-            "ledger:entity:property:field:name": { de: "Name", en: "Name" },
-          },
-        });
-      });
-      expect(() => validateBoot([feature])).not.toThrow();
-    });
-  });
-
-  describe("entity-convention list query over an entity without searchable fields", () => {
-    const listAccess = {
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    };
-    const plainEntity = createEntity({
-      name: "plain",
-      table: "plain_things",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    });
-    const searchableEntity = createEntity({
-      name: "searchable",
-      table: "searchable_things",
-      fields: {
-        name: createTextField({ personal: false, reason: "test_fixture", searchable: true }),
-      },
-    });
-
-    function featureFor(
-      entityName: string,
-      entity: typeof plainEntity,
-      searchable: boolean | undefined,
-    ) {
-      return defineFeature("ledger", (r) => {
-        r.entity({ ...entity, name: entityName });
-        r.queryHandler(defineEntityListHandler(entityName, entity, listAccess));
-        r.screen({
-          id: "thing-list",
-          type: "projectionList",
-          query: `ledger:query:${entityName}:list`,
-          columns: ["name"],
-          defaultSort: { field: "name", dir: "asc" },
-          ...(searchable !== undefined && { searchable }),
-        });
-        r.translations({
-          keys: {
-            "screen:thing-list.title": { de: "Liste", en: "List" },
-            [`ledger:entity:${entityName}:field:name`]: { de: "Name", en: "Name" },
-          },
-        });
-      });
-    }
-
-    test("an explicit searchable: false needs no whitelist entry", () => {
-      expect(() => validateBoot([featureFor("plain", plainEntity, false)])).not.toThrow();
-    });
-
-    test("the derived (omitted) searchable boots", () => {
-      expect(() => validateBoot([featureFor("plain", plainEntity, undefined)])).not.toThrow();
-    });
-
-    test("searchable: true over an entity without searchable fields is rejected", () => {
-      expect(() => validateBoot([featureFor("plain", plainEntity, true)])).toThrow(
-        /lists an entity with no searchable field/,
-      );
-    });
-
-    test("a searchable entity still rejects searchable: false outside the whitelist", () => {
-      expect(() => validateBoot([featureFor("searchable", searchableEntity, false)])).toThrow(
-        /searchable: false disables it/,
-      );
-    });
-  });
+const dateRange = (field: string, from: string, to: string) =>
+  ({ field, type: "dateRange", label: field, params: { from, to } }) as const;
+const datetime = () => z.iso.datetime().optional();
+const ALL_RANGE_PARAMS = z.object({
+  from: datetime(),
+  to: datetime(),
+  since: datetime(),
+  until: datetime(),
 });
 
-describe("validateBoot — projectionList toolbarAction drawer", () => {
-  test("a drawer toolbarAction naming a missing screen fails boot", () => {
-    const feature = defineFeature("ledger", (r) => {
-      r.queryHandler({
-        name: "schedule:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "schedule-list",
-        type: "projectionList",
-        query: "ledger:query:schedule:list",
-        columns: ["description"],
+// Every key the accepted cases need; the raw validator demands translations.
+function translate(r: Registrar) {
+  const keys = [
+    "screen:schedule-list.title",
+    "screen:download-attempt-list.title",
+    "screen:schedule-detail.title",
+    "screen:schedule-rename.title",
+    "screen:thing-list.title",
+    "ledger:entity:__action-form__:field:description",
+    "ledger:entity:tenant:field:name",
+    "ledger:entity:property:field:name",
+    "ledger:entity:plain:field:name",
+    "ledger:entity:searchable:field:name",
+  ];
+  r.translations({ keys: Object.fromEntries(keys.map((key) => [key, { de: key, en: key }])) });
+}
+
+function scheduleFeature(
+  screen: ScreenPart,
+  schema: z.ZodObject = NONE,
+  setup?: (r: Registrar) => void,
+) {
+  return defineFeature("ledger", (r) => {
+    r.queryHandler(stubQuery("schedule:list", { schema }));
+    setup?.(r);
+    translate(r);
+    r.screen(
+      projectionList("schedule-list", "ledger:query:schedule:list", ["description"], screen),
+    );
+  });
+}
+
+describe("validateBoot — projectionList screens", () => {
+  test.each<[string, ScreenPart, z.ZodObject, RegExp]>([
+    [
+      "hand-written searchable:true when the query schema has no search param (3a)",
+      { searchable: true },
+      NONE,
+      /searchable: true.*"search"/,
+    ],
+    [
+      "a missing defaultSort when the schema accepts search (3b)",
+      {},
+      SEARCH,
+      /defaultSort required/,
+    ],
+    [
+      "a missing defaultSort when the schema accepts sort (3b)",
+      {},
+      z.object({ sort: z.string().optional() }),
+      /defaultSort required/,
+    ],
+    [
+      "searchable:false when the schema accepts search and the screen isn't whitelisted",
+      { searchable: false, defaultSort: BY_DESCRIPTION },
+      SEARCH,
+      /searchable: false disables it/,
+    ],
+    ["hand-authored sortable", { sortable: true }, NONE, /sortable is derived/],
+    ["hand-authored paginated", { paginated: false }, NONE, /paginated is derived/],
+    [
+      'filter.op "in" without an array value',
+      { filter: { field: "status", op: "in", value: "not-an-array" } },
+      FILTER,
+      /filter\.op "in" requires/,
+    ],
+    [
+      'a filter when the query schema has no "filter" parameter',
+      { filter: { field: "status", op: "eq", value: "active" } },
+      NONE,
+      /no "filter" parameter/,
+    ],
+    [
+      "a facet on a field that isn't a declared column",
+      { facets: [STATUS_SELECT] },
+      FILTERS,
+      /not a declared column/,
+    ],
+    [
+      "optionTonesField on a facet (there is no record to read)",
+      { ...STATUS, facets: [{ ...STATUS_SELECT, display: "chips", optionTonesField: "tones" }] },
+      FILTERS,
+      /optionTonesField/,
+    ],
+    [
+      "duplicate facet fields",
+      { ...STATUS, facets: [STATUS_BOOLEAN, STATUS_BOOLEAN] },
+      FILTERS,
+      /more than once/,
+    ],
+    [
+      "a select facet with an empty options list",
+      { ...STATUS, facets: [{ ...STATUS_SELECT, options: [] }] },
+      FILTERS,
+      /empty options list/,
+    ],
+    [
+      'facets when the query schema has no "filters" parameter',
+      { ...STATUS, facets: [STATUS_BOOLEAN] },
+      NONE,
+      /no "filters" parameter/,
+    ],
+    // A dateRange facet sends its bounds as top-level params, so those are required, not `filters`.
+    [
+      "a dateRange facet on a query that can't narrow by time",
+      { ...DUE, facets: [dateRange("dueAt", "from", "to")] },
+      z.object({ from: datetime() }),
+      /no "to" parameter/,
+    ],
+    [
+      "a dateRange facet naming a reserved list-payload key",
+      { ...DUE, facets: [dateRange("dueAt", "limit", "to")] },
+      z.object({ limit: z.number().optional(), to: datetime() }),
+      /reserved list-payload key/,
+    ],
+    [
+      "a param facet on a field the query does not accept",
+      { ...DUE, facets: [{ field: "tokenId", type: "param", label: "Token" }] },
+      NONE,
+      /param facet "tokenId".*no "tokenId" parameter/,
+    ],
+    [
+      "a param facet naming a reserved list-payload key",
+      { ...DUE, facets: [{ field: "limit", type: "param", label: "Token" }] },
+      z.object({ limit: z.number().optional() }),
+      /reserved list-payload key/,
+    ],
+    [
+      "two dateRange facets sharing a param name",
+      {
+        columns: ["createdAt", "updatedAt"],
+        facets: [dateRange("createdAt", "from", "to"), dateRange("updatedAt", "from", "to")],
+      },
+      ALL_RANGE_PARAMS,
+      /already uses/,
+    ],
+    [
+      "a reference facet targeting an unknown entity",
+      {
+        columns: ["tenant"],
+        facets: [{ field: "tenant", type: "reference", label: "Tenant", entity: "tenant" }],
+      },
+      FILTERS,
+      /does not resolve to a registered entity/,
+    ],
+    [
+      "a drawer toolbarAction naming a missing screen",
+      {
         toolbarActions: [
           { kind: "drawer", id: "add-note", label: "actions.addNote", screen: "ghost-form" },
         ],
-      });
-    });
-    expect(() => validateBoot([feature])).toThrow(
+      },
+      NONE,
       /\(projectionList\) toolbarAction "add-note" drawer-target "ghost-form" does not resolve/,
+    ],
+  ])("rejects %s", (_name, screen, schema, message) => {
+    expect(() => validateBoot([scheduleFeature(screen, schema)])).toThrow(message);
+  });
+
+  test.each<[string, ScreenPart, z.ZodObject]>([
+    [
+      "active search/sort with a defaultSort",
+      { searchable: true, defaultSort: BY_DESCRIPTION },
+      SEARCH_AND_SORT,
+    ],
+    ["neither search nor sort and no defaultSort", {}, NONE],
+    [
+      "searchable:false on a whitelisted screen id although the schema accepts search",
+      { id: "download-attempt-list", searchable: false },
+      SEARCH,
+    ],
+    [
+      "a filter + facets on a schema that accepts both",
+      { ...STATUS, filter: { field: "tier", op: "eq", value: "gold" }, facets: [STATUS_BOOLEAN] },
+      z.object({ filter: z.unknown().optional(), filters: z.unknown().optional() }),
+    ],
+    [
+      'a dateRange facet without a "filters" parameter',
+      { ...DUE, facets: [dateRange("dueAt", "since", "until")] },
+      z.object({ since: datetime(), until: datetime() }),
+    ],
+    [
+      'a param facet without a "filters" parameter when the query accepts its field',
+      { ...DUE, facets: [{ field: "tokenId", type: "param", label: "Token" }] },
+      z.object({ tokenId: z.string().optional() }),
+    ],
+    [
+      "two dateRange facets with distinct fields and params",
+      {
+        columns: ["createdAt", "updatedAt"],
+        facets: [dateRange("createdAt", "from", "to"), dateRange("updatedAt", "since", "until")],
+      },
+      ALL_RANGE_PARAMS,
+    ],
+  ])("accepts %s", (_name, screen, schema) => {
+    expect(() => validateBoot([scheduleFeature(screen, schema)])).not.toThrow();
+  });
+});
+
+describe("validateBoot — projectionList reference facets", () => {
+  function referenceBoot(entity: string, field: string, column: string, hasListQuery: boolean) {
+    const facet = { field, type: "reference", label: "Label", entity } as const;
+    const feature = scheduleFeature({ columns: [column], facets: [facet] }, FILTERS, (r) => {
+      r.entity(textEntity(entity, ["name"], "referenced_things"));
+      if (hasListQuery) r.queryHandler(stubQuery(`${entity}:list`));
+    });
+    return () => validateBoot([feature]);
+  }
+
+  test("a reference facet targeting a known entity passes boot", () => {
+    expect(referenceBoot("tenant", "tenant", "tenant", true)).not.toThrow();
+  });
+
+  test("a reference facet whose target entity has no list query handler throws", () => {
+    expect(referenceBoot("tenant", "tenant", "tenant", false)).toThrow(
+      /loads its options from query "ledger:query:tenant:list", which is not a registered query handler/,
     );
+  });
+
+  // Filters by propertyId but displays propertyLabel: no "propertyId" column may be required.
+  test("a reference facet on an id field with no same-named column boots", () => {
+    expect(referenceBoot("property", "propertyId", "propertyLabel", true)).not.toThrow();
+  });
+});
+
+// The "at most one rowClick:true" cap once ran for entityList only; two conflicting row
+// clicks must fail loud instead of the renderer silently picking the first.
+describe("validateBoot — projectionList rowAction rowClick", () => {
+  const open = (id: string) =>
+    ({
+      kind: "navigate",
+      id,
+      label: "actions.open",
+      screen: "schedule-detail",
+      rowClick: true,
+    }) as const;
+  const rename = {
+    kind: "drawer",
+    id: "rename",
+    label: "actions.rename",
+    screen: "schedule-rename",
+    rowClick: true,
+  } as const;
+
+  function rowClickFeature(screen: ScreenPart) {
+    return scheduleFeature(screen, NONE, (r) => {
+      r.screen({ id: "schedule-detail", type: "custom", renderer: { react: "stub" } });
+      r.screen({
+        id: "schedule-rename",
+        type: "actionForm",
+        handler: "ledger:write:schedule:rename",
+        fields: { description: { type: "text", required: true } },
+        layout: { sections: [{ fields: ["description"] }] },
+      });
+      r.writeHandler(
+        stubWrite("schedule:rename", { schema: z.object({ description: z.string() }) }),
+      );
+    });
+  }
+
+  test.each<[string, ScreenPart]>([
+    ["one rowClick navigate action", { rowActions: [open("open-0")] }],
+    ["a drawer rowClick action", { rowActions: [rename] }],
+  ])("%s passes boot", (_name, screen) => {
+    expect(() => validateBoot([rowClickFeature(screen)])).not.toThrow();
+  });
+
+  test.each<[string, ScreenPart]>([
+    ["two navigate rowClick actions", { rowActions: [open("open-0"), open("open-1")] }],
+    ["a drawer and a navigate rowClick action", { rowActions: [rename, open("open")] }],
+  ])("rejects %s", (_name, screen) => {
+    expect(() => validateBoot([rowClickFeature(screen)])).toThrow(
+      /at most one may fire on a row-body click/i,
+    );
+  });
+});
+
+describe("validateBoot — projectionList writeHandler actions", () => {
+  const sync = (handler: string) =>
+    ({ kind: "writeHandler", id: "sync", label: "actions.sync", handler }) as const;
+
+  test.each<[string, ScreenPart]>([
+    ["rowAction", { rowActions: [sync("ledger:write:sync")] }],
+    ["toolbarAction", { toolbarActions: [sync("ledger:write:sync")] }],
+  ])("%s with a registered handler passes boot", (_placement, screen) => {
+    const feature = scheduleFeature(screen, NONE, (r) => {
+      r.writeHandler(stubWrite("sync", { access: { roles: ["Admin"] }, data: null }));
+    });
+    expect(() => validateBoot([feature])).not.toThrow();
+  });
+
+  test.each<[string, ScreenPart, RegExp]>([
+    [
+      "rowAction",
+      { rowActions: [sync("ledger:write:ghost")] },
+      /\(projectionList\) rowAction "sync" handler "ledger:write:ghost" is not a registered write-handler/,
+    ],
+    [
+      "toolbarAction",
+      { toolbarActions: [sync("ledger:write:ghost")] },
+      /\(projectionList\) toolbarAction "sync" handler "ledger:write:ghost" is not a registered write-handler/,
+    ],
+  ])("%s with an unknown handler is a boot error", (_placement, screen, message) => {
+    expect(() => validateBoot([scheduleFeature(screen)])).toThrow(message);
+  });
+});
+
+describe("validateBoot — entity-convention list query over an entity without searchable fields", () => {
+  const listAccess = {
+    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+  };
+  const plain = textEntity("plain", ["name"], "plain_things");
+  const searchableEntity = createEntity({
+    name: "searchable",
+    table: "searchable_things",
+    fields: {
+      name: createTextField({ personal: false, reason: "test_fixture", searchable: true }),
+    },
+  });
+
+  function listBoot(entity: typeof plain, searchable: boolean | undefined) {
+    const feature = defineFeature("ledger", (r) => {
+      r.entity(entity);
+      translate(r);
+      r.queryHandler(defineEntityListHandler(entity.name, entity, listAccess));
+      r.screen(
+        projectionList("thing-list", `ledger:query:${entity.name}:list`, ["name"], {
+          defaultSort: { field: "name", dir: "asc" },
+          ...(searchable !== undefined && { searchable }),
+        }),
+      );
+    });
+    return () => validateBoot([feature]);
+  }
+
+  test.each([
+    ["an explicit searchable: false (needs no whitelist entry)", false],
+    ["the derived (omitted) searchable", undefined],
+  ])("%s boots", (_name, searchable) => {
+    expect(listBoot(plain, searchable)).not.toThrow();
+  });
+
+  test("searchable: true over an entity without searchable fields is rejected", () => {
+    expect(listBoot(plain, true)).toThrow(/lists an entity with no searchable field/);
+  });
+
+  test("a searchable entity still rejects searchable: false outside the whitelist", () => {
+    expect(listBoot(searchableEntity, false)).toThrow(/searchable: false disables it/);
   });
 });

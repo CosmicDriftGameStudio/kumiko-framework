@@ -4,7 +4,7 @@
 // preauth-confirm → the minted JWT actually authenticates a follow-up
 // request. That end-to-end seam is the thing a mocked test would fake.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { configureEntityFieldEncryption, selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -15,50 +15,39 @@ import {
   createTestEnvelopeCipher,
   expectSuccess,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   AuthErrors as AuthEmailPasswordErrors,
   AuthHandlers as AuthEmailPasswordHandlers,
   createAuthEmailPasswordFeature,
 } from "../../auth-email-password/index.ts";
 import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
-import { ConfigHandlers, createConfigFeature } from "../../config/index.ts";
+import { ConfigHandlers } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, UserHandlers } from "../../user/index.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { base32Decode } from "../base32.ts";
 import { mfaRequiredConfigHandle } from "../config.ts";
 import { createAuthMfaFeature } from "../feature.ts";
 import { mfaStatusCheckerFromFeature } from "../feature-exports.ts";
-import { userMfaEntity, userMfaTable } from "../schema/user-mfa.ts";
-import { userMfaEmailEntity } from "../schema/user-mfa-email.ts";
+import { userMfaTable } from "../schema/user-mfa.ts";
 import { currentTotpCode } from "../totp.ts";
 import { AuthMfaHandlers } from "../web/constants.ts";
-
-let stack: TestStack;
 
 const CHALLENGE_TOKEN_SECRET = "integration-test-challenge-token-secret-not-real-0001";
 const SETUP_TOKEN_SECRET = "integration-test-setup-token-secret-not-real-0002";
 const TENANT_ID: TenantId = testTenantId(420);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   configureEntityFieldEncryption(encryption);
   const resolver = createConfigResolver({ cipher: encryption });
@@ -68,11 +57,9 @@ beforeAll(async () => {
     challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
   });
 
-  stack = await setupTestStack({
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
       authMfaFeature,
@@ -91,18 +78,7 @@ beforeAll(async () => {
       mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
       mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
     },
-  });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

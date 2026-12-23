@@ -15,22 +15,18 @@ import {
   MFA_ENABLE_SCREEN_ID,
   MFA_REGENERATE_RECOVERY_SCREEN_ID,
 } from "../auth-mfa/index.ts";
-import { createConfigFeature } from "../config/feature.ts";
 import { createPersonalAccessTokensFeature } from "../personal-access-tokens/index.ts";
 import {
   createSessionsFeature,
   SESSION_MINE_SCREEN_ID,
   SessionHandlers,
 } from "../sessions/index.ts";
-import { createTenantFeature } from "../tenant/index.ts";
-import { createUserFeature } from "../user/feature.ts";
 import { testAuthMfaOptions } from "./auth-mfa-test-options.ts";
+import { identityFeatures } from "./feature-bundles.ts";
 
 function bootFeatures() {
   return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
+    ...identityFeatures(),
     createAuthFoundationFeature(),
     createPersonalAccessTokensFeature({ scopes: {} }),
     createSessionsFeature(),

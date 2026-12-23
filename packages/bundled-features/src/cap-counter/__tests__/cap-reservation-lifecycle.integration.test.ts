@@ -1,14 +1,9 @@
 // Reservation lifecycle of withCapEnforcement over real HTTP: gate order before the reservation,
 // TTL sweep of orphaned reservations, a release after a committed confirm, and wrapper composition.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import {
-  createTenantDb,
-  type DbConnection,
-  insertOne,
-  selectMany,
-} from "@cosmicdrift/kumiko-framework/db";
+import { createTenantDb, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
   defineFeature,
@@ -18,12 +13,7 @@ import { RateLimitError } from "@cosmicdrift/kumiko-framework/errors";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type {
   RateLimitConfig,
   RateLimitDecision,
@@ -224,25 +214,12 @@ const capGateFeature = defineFeature("capgate", (r) => {
 // =============================================================================
 
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
-
-let stack: TestStack;
-let db: DbConnection;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createCapCounterFeature(), capGateFeature],
-    extraContext: { rateLimit: countingRateLimiter },
-  });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, capCounterEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), capGateFeature],
+  extraContext: { rateLimit: countingRateLimiter },
+}));
 beforeEach(async () => {
-  await resetTestTables(db, [capCounterTable, eventsTable, capReservationsTable]);
+  await resetTestTables(stack.db, [capCounterTable, eventsTable, capReservationsTable]);
   handlerRuns = 0;
   softHitNotifications.length = 0;
   rateLimitBuckets.clear();
@@ -260,14 +237,14 @@ function readCounter(user: ReturnType<typeof userFor>, capName: string) {
 
 async function rollingUsage(tenantNumber: number, capName: string) {
   const tenantId = testTenantId(tenantNumber);
-  return readRollingCapUsage(createTenantDb({ db, tenantId }), tenantId, {
+  return readRollingCapUsage(createTenantDb({ db: stack.db, tenantId }), tenantId, {
     capName,
     windowDays: ROLLING_WINDOW_DAYS,
   });
 }
 
 async function reservationRows(tenantNumber: number) {
-  return selectMany(db, capReservationsTable, { tenantId: testTenantId(tenantNumber) });
+  return selectMany(stack.db, capReservationsTable, { tenantId: testTenantId(tenantNumber) });
 }
 
 // Puts the counter at 11, the soft threshold of limit 10 with the burstable profile.
@@ -346,14 +323,14 @@ describe("withCapEnforcement - expired reservations", () => {
     );
     const now = Temporal.Now.instant();
     const orphan = { tenantId, capName: GATED_CAP, kind: "calendar", periodStartIso: PERIOD };
-    await insertOne(db, capReservationsTable, {
+    await insertOne(stack.db, capReservationsTable, {
       ...orphan,
       id: generateId(),
       amount: 2,
       expiresAt: now.subtract({ minutes: 1 }),
       createdAt: now.subtract({ minutes: 61 }),
     });
-    await insertOne(db, capReservationsTable, {
+    await insertOne(stack.db, capReservationsTable, {
       ...orphan,
       id: generateId(),
       amount: 1,
@@ -451,7 +428,9 @@ describe("withRollingCapEnforcement - reservation lifecycle", () => {
 
     expect(await rollingUsage(tenantNumber, ROLLING_CAP)).toBe(1);
     expect(await reservationRows(tenantNumber)).toHaveLength(0);
-    const events = await selectMany(db, eventsTable, { tenantId: testTenantId(tenantNumber) });
+    const events = await selectMany(stack.db, eventsTable, {
+      tenantId: testTenantId(tenantNumber),
+    });
     expect(events.map((event) => event["type"]).sort()).toEqual([
       "cap-counter:event:rolling-incremented",
       "cap-counter:event:rolling-incremented",
@@ -495,7 +474,7 @@ describe("withRollingCapEnforcement - reservation lifecycle", () => {
     const now = Temporal.Now.instant();
     // Whole milliseconds, so the stored timestamp round-trips to the same string.
     const reservedAt = Temporal.Instant.fromEpochMilliseconds(now.epochMilliseconds - 61 * 60_000);
-    await insertOne(db, capReservationsTable, {
+    await insertOne(stack.db, capReservationsTable, {
       id: generateId(),
       tenantId,
       capName: ROLLING_CAP,
@@ -512,7 +491,7 @@ describe("withRollingCapEnforcement - reservation lifecycle", () => {
     // 2 orphaned - 2 expired + 1 new
     expect(await rollingUsage(tenantNumber, ROLLING_CAP)).toBe(1);
     expect(await reservationRows(tenantNumber)).toHaveLength(0);
-    const released = (await selectMany(db, eventsTable, { tenantId })).filter(
+    const released = (await selectMany(stack.db, eventsTable, { tenantId })).filter(
       (event) => event["type"] === ROLLING_RELEASED_EVENT_QN,
     );
     expect(released).toHaveLength(1);

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { NotificationRecordMapping } from "@cosmicdrift/kumiko-types/config";
-import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField } from "../index.ts";
 import { createRegistry } from "../registry.ts";
 import { templateVariable } from "../template-variables.ts";
+import { stubWrite } from "./boot-fixtures.ts";
 
 const contactEntity = createEntity({
   name: "contact",
@@ -21,12 +21,7 @@ function contactMailer(
 ) {
   return defineFeature("contacts", (r) => {
     r.entity(contactEntity);
-    r.writeHandler({
-      name: "ping",
-      schema: z.object({}),
-      access: { roles: ["TenantAdmin"] },
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-    });
+    r.writeHandler(stubWrite("ping", { access: { roles: ["TenantAdmin"] } }));
     r.notification({
       name: "hello",
       ...(options.withVariables === false

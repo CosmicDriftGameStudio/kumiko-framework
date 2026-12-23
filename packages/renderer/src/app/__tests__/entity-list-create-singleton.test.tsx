@@ -19,7 +19,7 @@ import { DispatcherProvider } from "../../context/dispatcher-context.tsx";
 import type { Dispatcher } from "../../headless/index.ts";
 import { createStaticLocaleResolver, LocaleProvider } from "../../i18n.tsx";
 import { type ButtonProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -106,16 +106,7 @@ describe("entityList '+ Neu' target excludes singleton entityEdit screens", () =
     render(
       <LocaleProvider resolver={createStaticLocaleResolver({ locale: "de-DE" })}>
         <DispatcherProvider dispatcher={stubDispatcher()}>
-          <NavProvider
-            value={{
-              route: { screenId: "orgs:org-list" },
-              navigate: () => {},
-              replace: () => {},
-              hrefFor: () => "",
-              searchParams: {},
-              setSearchParams: () => {},
-            }}
-          >
+          <NavProvider value={createStubNav({ route: { screenId: "orgs:org-list" } })}>
             <PrimitivesProvider value={testPrimitives}>
               <KumikoScreen schema={buildSchema()} qn="orgs:screen:org-list" />
             </PrimitivesProvider>

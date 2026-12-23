@@ -2,12 +2,11 @@
 // session tenant of the user who asks. That user is a member of it, so the membership
 // scope of the resolver never swallows the confirmation.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createInMemoryTransport } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
@@ -16,8 +15,6 @@ import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
-  deliveryAttemptsTable,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createMailFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/mail-foundation";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
@@ -27,13 +24,11 @@ import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-featu
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
 import {
   createTenantFeature,
-  tenantMembershipEntity,
   tenantMembershipsTable,
 } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import {
   createUserFeature,
   USER_STATUS,
-  userEntity,
   userTable,
 } from "@cosmicdrift/kumiko-bundled-features/user";
 import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
@@ -42,13 +37,11 @@ import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { resolveMailOption } from "../boot-options/mail-option.ts";
 
 const REQUEST_DELETION = "user-data-rights:write:request-deletion";
@@ -63,47 +56,35 @@ const mail = resolveMailOption(
   { envSource: {}, isProduction: false, authMailFrom: undefined },
 );
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createFilesFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createMailFoundationFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    mail.feature,
+    createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
+    localeDe(),
+    createUserDataRightsDefaultsFeature(),
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    configResolver,
+    configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
+  }),
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createFilesFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createMailFoundationFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      mail.feature,
-      createUserDataRightsFeature({ mailDefaults: { appName: "Acme" } }),
-      localeDe(),
-      createUserDataRightsDefaultsFeature(),
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      configResolver,
-      configAccessorFactory: createConfigAccessorFactory(deps.registry, configResolver),
-    }),
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    notificationPreferencesTable,
-    deliveryAttemptsTable,
-  });
   await seedNotificationTemplates(stack.db, stack.registry);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

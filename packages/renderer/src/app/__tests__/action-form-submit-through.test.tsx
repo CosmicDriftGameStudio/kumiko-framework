@@ -17,12 +17,12 @@ import {
   type InputProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { ActionFormBody } from "../action-form-body.tsx";
 import { type ActionNotice, ActionNoticeProvider } from "../client-actions.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import { type NavApi, NavProvider, type NavTarget, useNavigateWithInitialValues } from "../nav.tsx";
+import { NavProvider, type NavTarget, useNavigateWithInitialValues } from "../nav.tsx";
 
 const noop = (): ReactNode => null;
 const passChildren = ({ children }: { readonly children?: ReactNode }): ReactNode => children;
@@ -175,17 +175,13 @@ function App({
   } as FeatureSchema;
   const [screenId, setScreenId] = useState("home");
   opener.go = setScreenId;
-  const nav: NavApi = {
+  const nav = createStubNav({
     route: { screenId },
     navigate: (target: NavTarget) => {
       opener.navigations.push(target);
       if ("screenId" in target) setScreenId(target.screenId);
     },
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  });
   return (
     <LocaleProvider
       resolver={createStaticLocaleResolver({ locale: "de-DE" })}

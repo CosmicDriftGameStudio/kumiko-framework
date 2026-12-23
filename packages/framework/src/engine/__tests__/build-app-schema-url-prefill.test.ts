@@ -4,75 +4,56 @@ import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 import type { EntityDefinition } from "../types/fields.ts";
 import type { ScreenDefinition } from "../types/screen.ts";
+import { listScreen } from "./boot-fixtures.ts";
 
-const leaseEntity = {
-  name: "lease",
-  fields: { name: { type: "text" }, iban: { type: "text" } },
-} as unknown as EntityDefinition;
-const itemEntity = {
-  name: "item",
-  fields: { leaseId: { type: "text" }, note: { type: "text" } },
-} as unknown as EntityDefinition;
+const TEXT = { type: "text" } as const;
+
+function entity(name: string, ...fields: string[]): EntityDefinition {
+  return {
+    name,
+    fields: Object.fromEntries(fields.map((field) => [field, TEXT])),
+  } as unknown as EntityDefinition;
+}
+
+const navigate = <const TExtra extends object>(id: string, screen: string, extra: TExtra) =>
+  ({ kind: "navigate", id, label: id, screen, ...extra }) as const;
+
+const relatedItems = <const TExtra extends object>(extra: TExtra) =>
+  ({
+    kind: "relatedList",
+    title: "Items",
+    query: "leases:query:lease:items",
+    columns: ["name"],
+    ...extra,
+  }) as const;
 
 const leasesFeature = defineFeature("leases", (r) => {
-  r.entity(leaseEntity);
-  r.entity(itemEntity);
-  r.screen({
-    id: "lease-list",
-    type: "entityList",
-    entity: "lease",
-    columns: ["name"],
-    rowActions: [
-      {
-        kind: "navigate",
-        id: "add-item",
-        label: "add",
-        screen: "item-create",
-        params: { map: { leaseId: "id" } },
-      },
-      {
-        kind: "navigate",
-        id: "pay",
-        label: "pay",
-        screen: "record-payment",
-        params: { pick: ["name"] },
-      },
-      {
-        kind: "navigate",
-        id: "edit",
-        label: "edit",
-        screen: "lease-edit",
-        params: { pick: ["iban"] },
-      },
-      {
-        kind: "drawer",
-        id: "note",
-        label: "note",
-        screen: "drawer-only-form",
-        params: { pick: ["note"] },
-      },
-    ],
-  });
+  r.entity(entity("lease", "name", "iban"));
+  r.entity(entity("item", "leaseId", "note"));
+  r.screen(
+    listScreen("lease-list", "lease", ["name"], {
+      rowActions: [
+        navigate("add-item", "item-create", { params: { map: { leaseId: "id" } } }),
+        navigate("pay", "record-payment", { params: { pick: ["name"] } }),
+        navigate("edit", "lease-edit", { params: { pick: ["iban"] } }),
+        {
+          kind: "drawer",
+          id: "note",
+          label: "note",
+          screen: "drawer-only-form",
+          params: { pick: ["note"] },
+        },
+      ],
+    }),
+  );
   r.screen({
     id: "lease-edit",
     type: "entityEdit",
     entity: "lease",
     layout: { sections: [{ title: "x", fields: ["name", "iban"] }] },
     actions: [
-      {
-        kind: "navigate",
-        id: "item-from-lease",
-        label: "item",
-        screen: "item-from-lease",
-        params: { pick: ["name"] },
-      },
-      {
-        kind: "navigate",
-        id: "pay-party",
-        label: "pay",
-        screen: "record-payment",
-        params: { map: { partyId: "id" } },
-      },
+      navigate("item-from-lease", "item-from-lease", { params: { pick: ["name"] } }),
+      navigate("pay-party", "record-payment", { params: { map: { partyId: "id" } } }),
     ],
   });
   r.screen({
@@ -81,82 +62,31 @@ const leasesFeature = defineFeature("leases", (r) => {
     query: "leases:query:lease:detail",
     layout: {
       sections: [
-        {
-          kind: "relatedList",
-          title: "Items",
-          query: "leases:query:lease:items",
-          columns: ["name"],
+        relatedItems({
           toolbarActions: [
-            {
-              kind: "navigate",
-              id: "quick-note",
-              label: "Quick note",
-              screen: "item-toolbar-note",
-              params: { map: { leaseId: "id" } },
-            },
-            {
-              kind: "navigate",
-              id: "silent-add",
-              label: "Silent add",
-              screen: "item-toolbar-silent",
-            },
+            navigate("quick-note", "item-toolbar-note", { params: { map: { leaseId: "id" } } }),
+            navigate("silent-add", "item-toolbar-silent", {}),
           ],
-        },
-        {
-          kind: "relatedList",
-          title: "Custom-key items",
-          query: "leases:query:lease:items",
-          columns: ["name"],
+        }),
+        relatedItems({
           parentParam: "customParentId",
-          toolbarActions: [
-            {
-              kind: "navigate",
-              id: "silent-add-custom",
-              label: "Silent add",
-              screen: "item-toolbar-custom-parent",
-            },
-          ],
-        },
-        {
-          kind: "relatedList",
-          title: "Filter-field items",
-          query: "leases:query:lease:items",
-          columns: ["name"],
+          toolbarActions: [navigate("silent-add-custom", "item-toolbar-custom-parent", {})],
+        }),
+        relatedItems({
           parentParam: "ignoredParentParam",
           parentFilter: { field: "leaseRef" },
-          toolbarActions: [
-            {
-              kind: "navigate",
-              id: "silent-add-filter-field",
-              label: "Silent add",
-              screen: "item-toolbar-filter-field",
-            },
-          ],
-        },
+          toolbarActions: [navigate("silent-add-filter-field", "item-toolbar-filter-field", {})],
+        }),
       ],
     },
     steps: {
       field: "nextSteps",
-      actions: [
-        {
-          kind: "navigate",
-          id: "step-note",
-          label: "Step note",
-          screen: "item-from-step",
-          params: { map: { stepRef: "id" } },
-        },
-      ],
+      actions: [navigate("step-note", "item-from-step", { params: { map: { stepRef: "id" } } })],
     },
     banner: {
       field: "notice",
       actions: [
-        {
-          kind: "navigate",
-          id: "banner-note",
-          label: "Banner note",
-          screen: "item-from-banner",
-          params: { map: { bannerRef: "id" } },
-        },
+        navigate("banner-note", "item-from-banner", { params: { map: { bannerRef: "id" } } }),
       ],
     },
     metrics: [
@@ -167,59 +97,28 @@ const leasesFeature = defineFeature("leases", (r) => {
       },
     ],
   });
-  r.screen({
-    id: "item-create",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
-  r.screen({
-    id: "item-from-lease",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
-  r.screen({
-    id: "item-toolbar-note",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
-  r.screen({
-    id: "item-toolbar-silent",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
-  r.screen({
-    id: "item-toolbar-custom-parent",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
-  r.screen({
-    id: "item-toolbar-filter-field",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
-  r.screen({
-    id: "item-from-step",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
-  r.screen({
-    id: "item-from-banner",
-    type: "entityEdit",
-    entity: "item",
-    layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
-  });
+  for (const id of [
+    "item-create",
+    "item-from-lease",
+    "item-toolbar-note",
+    "item-toolbar-silent",
+    "item-toolbar-custom-parent",
+    "item-toolbar-filter-field",
+    "item-from-step",
+    "item-from-banner",
+  ]) {
+    r.screen({
+      id,
+      type: "entityEdit",
+      entity: "item",
+      layout: { sections: [{ title: "x", fields: ["leaseId", "note"] }] },
+    });
+  }
   r.screen({
     id: "record-payment",
     type: "actionForm",
     handler: "leases:write:payment:record",
-    fields: { name: { type: "text" }, partyId: { type: "text" }, iban: { type: "text" } },
+    fields: { name: TEXT, partyId: TEXT, iban: TEXT },
     layout: { sections: [{ title: "x", fields: ["name", "partyId", "iban"] }] },
     urlPrefillFields: ["iban"],
   } as ScreenDefinition);
@@ -227,57 +126,73 @@ const leasesFeature = defineFeature("leases", (r) => {
     id: "drawer-only-form",
     type: "actionForm",
     handler: "leases:write:item:note",
-    fields: { note: { type: "text" } },
+    fields: { note: TEXT },
     layout: { sections: [{ title: "x", fields: ["note"] }] },
   });
 });
 
 const billingFeature = defineFeature("billing", (r) => {
-  r.entity({ name: "invoice", fields: { payee: { type: "text" } } } as unknown as EntityDefinition);
-  r.screen({
-    id: "invoice-list",
-    type: "entityList",
-    entity: "invoice",
-    columns: ["payee"],
-    rowActions: [
-      {
-        kind: "navigate",
-        id: "pay",
-        label: "pay",
-        screen: "record-payment",
-        params: { map: { name: "payee" } },
-      },
-      {
-        kind: "navigate",
-        id: "pay-by-qn",
-        label: "pay",
-        screen: "leases:screen:record-payment",
-        params: { map: { invoiceId: "id" } },
-      },
-    ],
-  });
+  r.entity(entity("invoice", "payee"));
+  r.screen(
+    listScreen("invoice-list", "invoice", ["payee"], {
+      rowActions: [
+        navigate("pay", "record-payment", { params: { map: { name: "payee" } } }),
+        navigate("pay-by-qn", "leases:screen:record-payment", {
+          params: { map: { invoiceId: "id" } },
+        }),
+      ],
+    }),
+  );
 });
 
 const leaseReportFeature = defineFeature("lease-reports", (r) => {
+  r.screen(
+    listScreen("lease-report", "lease", ["name"], {
+      rowActions: [navigate("open-lease", "lease-edit", { params: { pick: ["iban"] } })],
+    }),
+  );
+});
+
+const twoStepFeature = defineFeature("two-step", (r) => {
+  const form = (id: string, redirect?: { screen: string; handOff?: true }) =>
+    r.screen({
+      id,
+      type: "actionForm",
+      handler: "two-step:write:check",
+      fields: { code: TEXT },
+      layout: { sections: [{ fields: ["code"] }] },
+      ...(redirect && { redirect: { ...redirect, searchParams: { code: "code" } } }),
+    });
+  form("step-one", { screen: "step-two", handOff: true });
+  form("plain-one", { screen: "plain-two" });
+  form("plain-two");
+  // "name" stays out of the prefill: the redirect does not write it.
   r.screen({
-    id: "lease-report",
-    type: "entityList",
-    entity: "lease",
-    columns: ["name"],
-    rowActions: [
-      {
-        kind: "navigate",
-        id: "open-lease",
-        label: "open",
-        screen: "lease-edit",
-        params: { pick: ["iban"] },
-      },
-    ],
+    id: "step-two",
+    type: "actionForm",
+    handler: "two-step:write:check",
+    fields: { code: TEXT, name: TEXT },
+    layout: { sections: [{ fields: ["code", "name"] }] },
   });
 });
 
-function urlPrefillFieldsOf(featureName: string, screenId: string): unknown {
-  const app = buildAppSchema(createRegistry([leasesFeature, billingFeature, leaseReportFeature]));
+const linkFeature = defineFeature("link-form", (r) => {
+  r.screen({
+    id: "pair",
+    type: "actionForm",
+    handler: "link-form:write:check",
+    fields: { userCode: TEXT, name: TEXT },
+    layout: { sections: [{ fields: ["userCode", "name"] }] },
+    linkPrefillFields: ["userCode"],
+  });
+});
+
+function urlPrefillFieldsOf(
+  features: Parameters<typeof createRegistry>[0],
+  featureName: string,
+  screenId: string,
+): unknown {
+  const app = buildAppSchema(createRegistry(features));
   const screen = app.features
     .find((f) => f.featureName === featureName)
     ?.screens.find((s) => s.id.endsWith(`:${screenId}`) || s.id === screenId);
@@ -285,132 +200,58 @@ function urlPrefillFieldsOf(featureName: string, screenId: string): unknown {
   return "urlPrefillFields" in screen ? screen.urlPrefillFields : undefined;
 }
 
+const leaseApp = [leasesFeature, billingFeature, leaseReportFeature];
+
 describe("buildAppSchema — urlPrefillFields derived from navigate params", () => {
-  test("a cross-entity entityEdit-create target gets exactly the declared params keys", () => {
-    expect(urlPrefillFieldsOf("leases", "item-create")).toEqual(["leaseId", "note"]);
-  });
-
-  test("keys from several sources and features are unioned, a cross-feature QN target included; an authored value is overwritten", () => {
-    expect(urlPrefillFieldsOf("leases", "record-payment")).toEqual([
-      "invoiceId",
-      "name",
-      "partyId",
-    ]);
-  });
-
-  test("a form no navigate params targets gets an empty list — drawer params do not count", () => {
-    expect(urlPrefillFieldsOf("leases", "drawer-only-form")).toEqual([]);
-  });
-
-  test("a same-entity entityEdit target opens in update mode and gets no URL prefill", () => {
-    expect(urlPrefillFieldsOf("leases", "lease-edit")).toEqual([]);
-  });
-
-  test("non-form screens carry no urlPrefillFields", () => {
-    expect(urlPrefillFieldsOf("leases", "lease-list")).toBeUndefined();
-  });
-
-  test("a relatedList toolbarAction's params.map target gets the mapped field", () => {
-    expect(urlPrefillFieldsOf("leases", "item-toolbar-note")).toEqual(["leaseId"]);
-  });
-
-  test("a relatedList toolbarAction without params still contributes the implicit parent-id field", () => {
-    expect(urlPrefillFieldsOf("leases", "item-toolbar-silent")).toEqual(["id"]);
-  });
-
-  test("a relatedList toolbarAction without params uses the section's own parentParam key", () => {
-    expect(urlPrefillFieldsOf("leases", "item-toolbar-custom-parent")).toEqual(["customParentId"]);
-  });
-
-  test("a relatedList toolbarAction without params prefers parentFilter.field over parentParam", () => {
-    expect(urlPrefillFieldsOf("leases", "item-toolbar-filter-field")).toEqual(["leaseRef"]);
-  });
-
-  test("an entityList rowAction in another feature targeting the same entity's entityEdit opens in update mode", () => {
-    expect(urlPrefillFieldsOf("leases", "lease-edit")).toEqual([]);
-  });
-
-  test("an entityEdit action targeting another entity's entityEdit opens create and reads the params", () => {
-    expect(urlPrefillFieldsOf("leases", "item-from-lease")).toEqual(["name"]);
-  });
-
-  test("a steps action's params.map target gets the mapped field", () => {
-    expect(urlPrefillFieldsOf("leases", "item-from-step")).toEqual(["stepRef"]);
-  });
-
-  test("a banner action's params.map target gets the mapped field", () => {
-    expect(urlPrefillFieldsOf("leases", "item-from-banner")).toEqual(["bannerRef"]);
+  test.each<[string, string, string[] | undefined]>([
+    [
+      "a cross-entity entityEdit-create target gets exactly the declared params keys",
+      "item-create",
+      ["leaseId", "note"],
+    ],
+    // The authored ["iban"] is overwritten.
+    [
+      "keys from several sources and features are unioned, a cross-feature QN target included",
+      "record-payment",
+      ["invoiceId", "name", "partyId"],
+    ],
+    ["a form only drawer params target gets an empty list", "drawer-only-form", []],
+    [
+      "a same-entity entityEdit target, also from another feature, opens in update mode without prefill",
+      "lease-edit",
+      [],
+    ],
+    ["non-form screens carry no urlPrefillFields", "lease-list", undefined],
+    ["a relatedList toolbarAction's params.map target", "item-toolbar-note", ["leaseId"]],
+    ["a toolbarAction without params adds the implicit parent id", "item-toolbar-silent", ["id"]],
+    [
+      "a toolbarAction without params uses the section's parentParam",
+      "item-toolbar-custom-parent",
+      ["customParentId"],
+    ],
+    [
+      "a toolbarAction without params prefers parentFilter.field over parentParam",
+      "item-toolbar-filter-field",
+      ["leaseRef"],
+    ],
+    ["an entityEdit action into another entity opens create", "item-from-lease", ["name"]],
+    ["a steps action's params.map target", "item-from-step", ["stepRef"]],
+    ["a banner action's params.map target", "item-from-banner", ["bannerRef"]],
+  ])("%s", (_name, screenId, expected) => {
+    expect(urlPrefillFieldsOf(leaseApp, "leases", screenId)).toEqual(expected);
   });
 });
 
-describe("buildAppSchema — urlPrefillFields derived from an actionForm redirect", () => {
-  const twoStepFeature = defineFeature("two-step", (r) => {
-    r.screen({
-      id: "step-one",
-      type: "actionForm",
-      handler: "two-step:write:check",
-      fields: { code: { type: "text" } },
-      layout: { sections: [{ fields: ["code"] }] },
-      redirect: { screen: "step-two", searchParams: { code: "code" }, handOff: true },
-    });
-    r.screen({
-      id: "plain-one",
-      type: "actionForm",
-      handler: "two-step:write:check",
-      fields: { code: { type: "text" } },
-      layout: { sections: [{ fields: ["code"] }] },
-      redirect: { screen: "plain-two", searchParams: { code: "code" } },
-    });
-    r.screen({
-      id: "plain-two",
-      type: "actionForm",
-      handler: "two-step:write:confirm",
-      fields: { code: { type: "text" } },
-      layout: { sections: [{ fields: ["code"] }] },
-    });
-    r.screen({
-      id: "step-two",
-      type: "actionForm",
-      handler: "two-step:write:confirm",
-      fields: { code: { type: "text" }, name: { type: "text" } },
-      layout: { sections: [{ fields: ["code", "name"] }] },
-    });
+describe("buildAppSchema — urlPrefillFields from actionForm redirect and linkPrefillFields", () => {
+  test.each<[string, string[]]>([
+    ["step-two", ["code"]],
+    ["step-one", []],
+    ["plain-two", []],
+  ])("only a handOff redirect target may prefill what the redirect writes: %s", (id, expected) => {
+    expect(urlPrefillFieldsOf([twoStepFeature], "two-step", id)).toEqual(expected);
   });
 
-  test("the redirect target may prefill the params the redirect writes", () => {
-    const app = buildAppSchema(createRegistry([twoStepFeature]));
-    const screens = app.features.find((f) => f.featureName === "two-step")?.screens ?? [];
-    const prefill = (id: string): unknown => {
-      const screen = screens.find((s) => s.id === id);
-      return screen !== undefined && "urlPrefillFields" in screen
-        ? screen.urlPrefillFields
-        : undefined;
-    };
-    expect(prefill("step-two")).toEqual(["code"]);
-    expect(prefill("step-one")).toEqual([]);
-    expect(prefill("plain-two")).toEqual([]);
-  });
-});
-
-describe("buildAppSchema — urlPrefillFields from linkPrefillFields", () => {
-  const linkFeature = defineFeature("link-form", (r) => {
-    r.screen({
-      id: "pair",
-      type: "actionForm",
-      handler: "link-form:write:check",
-      fields: { userCode: { type: "text" }, name: { type: "text" } },
-      layout: { sections: [{ fields: ["userCode", "name"] }] },
-      linkPrefillFields: ["userCode"],
-    });
-  });
-
-  test("only the named field may be filled from a link", () => {
-    const app = buildAppSchema(createRegistry([linkFeature]));
-    const screen = app.features
-      .find((f) => f.featureName === "link-form")
-      ?.screens.find((s) => s.id === "pair");
-    expect(screen !== undefined && "urlPrefillFields" in screen && screen.urlPrefillFields).toEqual(
-      ["userCode"],
-    );
+  test("only the field named in linkPrefillFields may be filled from a link", () => {
+    expect(urlPrefillFieldsOf([linkFeature], "link-form", "pair")).toEqual(["userCode"]);
   });
 });

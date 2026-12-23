@@ -2,7 +2,7 @@ import { handlerTranslationKeys } from "@cosmicdrift/kumiko-framework/engine";
 
 // English-only, per convention (see cap-overview/i18n.ts) — de/es coverage
 // lives exclusively in the locale-de/locale-es packages' harvested
-// strings.ts + en-catalog.ts, not inline here.
+// strings.ts, not inline here.
 type LocalizedString = { readonly en: string };
 
 export const BILLING_FOUNDATION_I18N: Readonly<Record<string, LocalizedString>> = {

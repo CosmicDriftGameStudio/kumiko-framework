@@ -1,40 +1,29 @@
 // An app with the `oauth` option answers every 401 on /api/mcp with a pointer to its protected
 // resource metadata, and serves that document anonymously (RFC 9728).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { McpOAuthDiscovery } from "@cosmicdrift/kumiko-framework/api";
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createWorkerEntrypoint } from "@cosmicdrift/kumiko-framework/entrypoint";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack, testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
-import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity, apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
+import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
 const TENANT: TenantId = testTenantId(52);
@@ -53,7 +42,6 @@ const FEATURE_NAMES: ReadonlySet<string> = new Set([
   "mcp-server",
 ]);
 
-let stack: TestStack;
 let helpers: ReturnType<typeof makeSessionHelpers>;
 
 function ping(token?: string): Promise<Response> {
@@ -73,9 +61,7 @@ async function bootWith(oauth: McpOAuthDiscovery): Promise<void> {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const failed = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: {} }),
@@ -97,13 +83,12 @@ async function bootWith(oauth: McpOAuthDiscovery): Promise<void> {
   await failed.cleanup();
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
@@ -141,16 +126,11 @@ beforeAll(async () => {
           raw,
         ),
     },
-  });
-  for (const entity of [userEntity, tenantEntity, userSessionEntity, apiTokenEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
-  helpers = makeSessionHelpers(stack, TENANT);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  helpers = makeSessionHelpers(stack, TENANT);
 });
 
 const CHALLENGE = `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp", scope="mcp:read"`;
@@ -211,9 +191,7 @@ describe("OAuth discovery without a resolvable anonymous tenant", () => {
     const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
     const noTenant = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthEmailPasswordFeature(),
         createSessionsFeature(),
         createPersonalAccessTokensFeature({ kinds: ["mcp"], scopes: {} }),

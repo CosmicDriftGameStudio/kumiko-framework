@@ -4,33 +4,48 @@ import { createTenantConfig } from "../config-helpers.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createRegistry } from "../registry.ts";
 
-function featureWithPreview(fieldNames: readonly string[]) {
-  return defineFeature("letters", (r) => {
-    r.config({
-      keys: {
-        street: createTenantConfig("text", {
-          mask: {
-            title: "letters.street",
-            preview: {
-              title: "letters.preview",
-              emptyHint: "letters.preview.empty",
-              head: [{ fields: fieldNames }],
-            },
-          },
-        }),
-        city: createTenantConfig("text", { mask: { title: "letters.city" } }),
-      },
-    });
+type ConfigKey = ReturnType<typeof createTenantConfig>;
+
+const previewKey = (
+  title: string,
+  fields: readonly string[],
+  rest: { readonly group?: string; readonly previewTitle?: string } = {},
+): ConfigKey => {
+  const previewTitle = rest.previewTitle ?? "letters.preview";
+  return createTenantConfig("text", {
+    ...(rest.group && { group: rest.group }),
+    mask: {
+      title,
+      preview: { title: previewTitle, emptyHint: `${previewTitle}.empty`, head: [{ fields }] },
+    },
   });
+};
+
+const plainKey = (title: string, group?: string): ConfigKey =>
+  createTenantConfig("text", { ...(group && { group }), mask: { title } });
+
+const letters = (keys: Record<string, ConfigKey>) =>
+  defineFeature("letters", (r) => {
+    r.config({ keys });
+  });
+
+const featureWithPreview = (fieldNames: readonly string[]) =>
+  letters({
+    street: previewKey("letters.street", fieldNames),
+    city: plainKey("letters.city"),
+  });
+
+function configScreen(id: string, ...features: ReturnType<typeof defineFeature>[]) {
+  const screen = buildConfigFeatureSchema(createRegistry(features)).screens.find(
+    (s) => s.id === id,
+  );
+  if (screen?.type !== "configEdit") throw new Error("no configEdit screen");
+  return screen;
 }
 
 describe("config screen preview", () => {
   test("is carried onto the generated screen with the screen's field ids", () => {
-    const schema = buildConfigFeatureSchema(
-      createRegistry([featureWithPreview(["street", "city"])]),
-    );
-    const screen = schema.screens.find((s) => s.id === "letters-tenant");
-    if (screen?.type !== "configEdit") throw new Error("no configEdit screen");
+    const screen = configScreen("letters-tenant", featureWithPreview(["street", "city"]));
     expect(screen.preview?.head).toEqual([{ fields: ["street", "city"] }]);
     expect(Object.keys(screen.fields)).toEqual(expect.arrayContaining(["street", "city"]));
   });
@@ -42,27 +57,11 @@ describe("config screen preview", () => {
   });
 
   test("a camelCase key name in the preview resolves to the screen's kebab field id", () => {
-    const feature = defineFeature("letters", (r) => {
-      r.config({
-        keys: {
-          streetName: createTenantConfig("text", {
-            mask: {
-              title: "letters.street",
-              preview: {
-                title: "letters.preview",
-                emptyHint: "letters.preview.empty",
-                head: [{ fields: ["streetName", "cityName"] }],
-              },
-            },
-          }),
-          cityName: createTenantConfig("text", { mask: { title: "letters.city" } }),
-        },
-      });
+    const feature = letters({
+      streetName: previewKey("letters.street", ["streetName", "cityName"]),
+      cityName: plainKey("letters.city"),
     });
-    const screen = buildConfigFeatureSchema(createRegistry([feature])).screens.find(
-      (s) => s.id === "letters-tenant",
-    );
-    if (screen?.type !== "configEdit") throw new Error("no configEdit screen");
+    const screen = configScreen("letters-tenant", feature);
     expect(screen.preview?.head).toEqual([{ fields: ["street-name", "city-name"] }]);
     expect(Object.keys(screen.fields)).toEqual(
       expect.arrayContaining(["street-name", "city-name"]),
@@ -73,34 +72,17 @@ describe("config screen preview", () => {
     const owner = defineFeature("alpha", (r) => {
       r.config({
         keys: {
-          streetName: createTenantConfig("text", {
+          streetName: previewKey("alpha.street", ["streetName", "cityName"], {
             group: "shared-letters",
-            mask: {
-              title: "alpha.street",
-              preview: {
-                title: "alpha.preview",
-                emptyHint: "alpha.preview.empty",
-                head: [{ fields: ["streetName", "cityName"] }],
-              },
-            },
+            previewTitle: "alpha.preview",
           }),
         },
       });
     });
     const other = defineFeature("beta", (r) => {
-      r.config({
-        keys: {
-          cityName: createTenantConfig("text", {
-            group: "shared-letters",
-            mask: { title: "beta.city" },
-          }),
-        },
-      });
+      r.config({ keys: { cityName: plainKey("beta.city", "shared-letters") } });
     });
-    const screen = buildConfigFeatureSchema(createRegistry([owner, other])).screens.find(
-      (s) => s.id === "shared-letters-tenant",
-    );
-    if (screen?.type !== "configEdit") throw new Error("no configEdit screen");
+    const screen = configScreen("shared-letters-tenant", owner, other);
     expect(screen.preview?.head).toEqual([{ fields: ["alpha-street-name", "beta-city-name"] }]);
     expect(Object.keys(screen.fields)).toEqual(
       expect.arrayContaining(["alpha-street-name", "beta-city-name"]),

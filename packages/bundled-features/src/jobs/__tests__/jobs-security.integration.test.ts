@@ -1,7 +1,7 @@
 // Security integration tests for jobs operator HTTP surface.
 // Real HTTP via setupTestStack — no mocks.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "@cosmicdrift/kumiko-framework/db";
 import {
   defineFeature,
@@ -9,16 +9,11 @@ import {
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { rolesOf, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { rolesOf, seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createJobsFeature } from "../feature.ts";
-import { jobRunLogsTable, jobRunsTable } from "../job-run-table.ts";
+import { jobRunsTable } from "../job-run-table.ts";
 import {
   JOB_RUN_DETAIL_SCREEN_ID,
   JOB_RUNS_SCREEN_ID,
@@ -32,22 +27,13 @@ const noopJobFeature = defineFeature("jobs-sec-app", (r) => {
   r.job({ name: "ping", trigger: { manual: true }, handler: async () => {} });
 });
 
-let stack: TestStack;
-
 const systemAdmin = TestUsers.systemAdmin;
 const tenantAdmin: SessionUser = createTestUser({ id: 3, roles: ["TenantAdmin"] });
 const regularUser: SessionUser = createTestUser({ id: 4, roles: ["User"] });
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), noopJobFeature, createJobsFeature()],
-  });
-  await unsafePushTables(stack.db, { jobRunsTable, jobRunLogsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), noopJobFeature, createJobsFeature()],
+}));
 
 describe("access matrix: jobs operator surface is SystemAdmin-only", () => {
   test("list, detail, catalog, trigger, retry handlers share SystemAdmin", () => {

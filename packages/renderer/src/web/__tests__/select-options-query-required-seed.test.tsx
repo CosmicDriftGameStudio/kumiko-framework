@@ -7,6 +7,7 @@ import type { SelectFieldDef } from "@cosmicdrift/kumiko-types/fields";
 import userEvent from "@testing-library/user-event";
 import type { Dispatcher } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const OPTIONS_QUERY = "catalog:query:model-options";
@@ -50,16 +51,7 @@ describe("required optionsQuery select with a default row", () => {
     });
     render(
       <DispatcherProvider dispatcher={dispatcher}>
-        <NavProvider
-          value={{
-            route: { screenId: "catalog:screen:pick-model" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "catalog:screen:pick-model" } })}>
           <KumikoScreen
             schema={{ featureName: "catalog", entities: {}, screens: [modelForm] }}
             qn="catalog:screen:pick-model"

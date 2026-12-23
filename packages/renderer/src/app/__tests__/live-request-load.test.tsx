@@ -17,7 +17,7 @@ import {
   LiveEventsProvider,
 } from "../../index.ts";
 import { type DataTableProps, PrimitivesProvider } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { render as renderWeb } from "../../web/__tests__/test-utils.tsx";
 import { WebDashboardBody } from "../../web/app/dashboard-body.tsx";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
@@ -163,16 +163,7 @@ function appShell(options: {
           <AppFeaturesProvider features={features}>
             <LiveEventsProvider value={feed.subscribe}>
               <UserRolesProvider roles={["Admin"]}>
-                <NavProvider
-                  value={{
-                    route: { screenId: routeScreenId },
-                    navigate: () => {},
-                    replace: () => {},
-                    hrefFor: () => "",
-                    searchParams: {},
-                    setSearchParams: () => {},
-                  }}
-                >
+                <NavProvider value={createStubNav({ route: { screenId: routeScreenId } })}>
                   <PrimitivesProvider value={stubPrimitives}>{children}</PrimitivesProvider>
                 </NavProvider>
               </UserRolesProvider>

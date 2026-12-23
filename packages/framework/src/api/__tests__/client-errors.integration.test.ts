@@ -1,19 +1,12 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createLogger, setProcessLogger } from "../../logging/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 
-let stack: TestStack;
 let logLines: Record<string, unknown>[];
 let nextIp = 0;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [], trustedProxyHops: 1 });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [], trustedProxyHops: 1 }));
 
 beforeEach(async () => {
   await stack.redis.flushNamespace();

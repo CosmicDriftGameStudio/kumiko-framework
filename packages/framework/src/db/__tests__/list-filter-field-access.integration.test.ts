@@ -7,13 +7,8 @@
 // the response"), and a sort on an unreadable field must fall back silently
 // to the default id-ASC order.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineFeature } from "../../engine/define-feature.ts";
 import { createEntity, createTextField } from "../../engine/factories.ts";
 import { from } from "../../engine/ownership.ts";
@@ -65,16 +60,7 @@ type ListResult = {
 };
 
 describe("list() field-level read access gates filter/sort", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [filterNotesFeature] });
-    await unsafeCreateEntityTable(stack.db, filterNoteEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [filterNotesFeature] }));
 
   beforeEach(async () => {
     await resetTestTables(stack.db, [eventsTable, "fa_filter_notes"]);

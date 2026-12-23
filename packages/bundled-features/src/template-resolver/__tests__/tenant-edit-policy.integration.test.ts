@@ -9,15 +9,10 @@ import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import sharp from "sharp";
 import { createTemplateResolverApi } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
-import { templateResourceEntity } from "../table.ts";
 import {
   collectionHandlerName,
   collectionQueryName,
@@ -68,7 +63,6 @@ describe("template edit policy :: no tenantEditable (default)", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [createTemplateResolverFeature()] });
-    await unsafeCreateEntityTable(stack.db, templateResourceEntity);
     systemOverrideId = await upsertAs(stack, systemAdmin, OPEN_SLUG, {
       tenantIdOverride: tenantAdmin.tenantId,
       status: "active",
@@ -146,7 +140,6 @@ describe("template edit policy :: no tenantEditable (default)", () => {
       ],
     });
     try {
-      await unsafeCreateEntityTable(withCollection.db, templateResourceEntity);
       const listName = collectionQueryName("closed-prompts", "list");
       const setName = collectionHandlerName("closed-prompts");
       const entry = { slug: "greeting", locale: "de", title: "Hallo", content: "x" };
@@ -184,7 +177,6 @@ describe("template edit policy :: no tenantEditable (default)", () => {
       ],
     });
     try {
-      await unsafeCreateEntityTable(opened.db, templateResourceEntity);
       await opened.http.writeOk(
         collectionHandlerName("open-prompts"),
         { slug: "greeting", locale: "de", title: "Hallo", content: "x" },
@@ -216,7 +208,6 @@ describe("template edit policy :: tenantEditable for one mail slug", () => {
       ],
       files: { storageProvider: provider },
     });
-    await unsafeCreateEntityTable(stack.db, templateResourceEntity);
     for (const slug of [OPEN_SLUG, CLOSED_SLUG]) {
       await stack.http.writeOk(
         TemplateResolverHandlers.upsertSystem,
@@ -553,7 +544,6 @@ describe("template edit policy :: read handlers follow the tenantEditable roles"
         }),
       ],
     });
-    await unsafeCreateEntityTable(stack.db, templateResourceEntity);
     for (const slug of [OPEN_SLUG, CLOSED_SLUG]) {
       await stack.http.writeOk(
         TemplateResolverHandlers.upsertSystem,

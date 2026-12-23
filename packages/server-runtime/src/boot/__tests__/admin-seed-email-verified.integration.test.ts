@@ -1,7 +1,7 @@
 // The auth.admin seed is an operator-created account: under strict email verification it must log in
 // without a verification mail.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   AuthErrors,
   AuthHandlers,
@@ -22,7 +22,7 @@ import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-featu
 import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { TenantId } from "@cosmicdrift/kumiko-types/identifiers";
 import { resolveSeedShortcuts } from "../../boot-options/seed-shortcuts.ts";
 import { applyStandardBootSeeds } from "../shared-boot-steps.ts";
@@ -31,42 +31,34 @@ const TENANT_ID = "00000000-0000-4000-8000-0000000000a1" as TenantId;
 const ADMIN_EMAIL = "seed-admin@example.com";
 const ADMIN_PASSWORD = "seed-admin-pw-1234567";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: createInMemoryTransport(),
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        emailVerification: {
-          hmacSecret: Buffer.alloc(32, 7).toString("base64"),
-          tokenTtlMinutes: 60,
-          mode: "strict",
-          appUrl: "https://app.example.com/verify",
-        },
-      }),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-    },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: createInMemoryTransport(),
+      resolveEmail: async () => "unused@test.local",
+    }),
+    createAuthEmailPasswordFeature({
+      emailVerification: {
+        hmacSecret: Buffer.alloc(32, 7).toString("base64"),
+        tokenTtlMinutes: 60,
+        mode: "strict",
+        appUrl: "https://app.example.com/verify",
+      },
+    }),
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+  },
+}));
 
 describe("auth.admin seed under emailVerificationMode strict", () => {
   test("the seeded admin logs in", async () => {

@@ -1,23 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type DbConnection, fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { describe, expect, test } from "bun:test";
+import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedNotificationTemplates, seedSystemTemplate } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -27,10 +19,6 @@ const RENAMED_AWAY = "mailer:notify:old-name";
 const UNMOUNTED = "elsewhere:notify:unknown";
 const CONDITIONAL = "mailer:notify:conditional";
 const EDITED_BODY = "<p>Edited by a system admin</p>";
-
-let stack: TestStack;
-let db: DbConnection;
-
 const tenantAdmin = createTestUser({
   id: 301,
   roles: ["TenantAdmin"],
@@ -56,7 +44,7 @@ const mailerFeature = defineFeature("mailer", (r) => {
 });
 
 function row(tenantId: string, slug: string) {
-  return fetchOne<TemplateResourceRow>(db, templateResourcesTable, {
+  return fetchOne<TemplateResourceRow>(stack.db, templateResourcesTable, {
     tenantId,
     slug,
     kind: "mail",
@@ -65,7 +53,7 @@ function row(tenantId: string, slug: string) {
 }
 
 async function seedSystem(slug: string) {
-  return seedSystemTemplate(db, {
+  return seedSystemTemplate(stack.db, {
     slug,
     kind: "mail",
     locale: "en",
@@ -75,25 +63,16 @@ async function seedSystem(slug: string) {
   });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createTemplateResolverFeature({
-        tenantEditable: tenantEditableTemplates(["mail"], [REMOVED]),
-      }),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      mailerFeature,
-    ],
-  });
-  db = stack.db;
-  await unsafeCreateEntityTable(db, templateResourceEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createTemplateResolverFeature({
+      tenantEditable: tenantEditableTemplates(["mail"], [REMOVED]),
+    }),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    mailerFeature,
+  ],
+}));
 describe("seedNotificationTemplates orphan cleanup", () => {
   test("deletes system rows of removed and renamed notifications, keeps the rest", async () => {
     const removed = await seedSystem(REMOVED);
@@ -115,12 +94,12 @@ describe("seedNotificationTemplates orphan cleanup", () => {
       tenantAdmin,
     );
 
-    await seedNotificationTemplates(db, stack.registry);
+    await seedNotificationTemplates(stack.db, stack.registry);
 
     expect(await row(SYSTEM_TENANT_ID, REMOVED)).toBeUndefined();
     expect(await row(SYSTEM_TENANT_ID, RENAMED_AWAY)).toBeUndefined();
     for (const id of [removed.id, renamedAway.id]) {
-      const events = await selectMany(db, eventsTable, { aggregateId: id });
+      const events = await selectMany(stack.db, eventsTable, { aggregateId: id });
       expect(events.map((event) => String(event["type"])).some((t) => t.endsWith("deleted"))).toBe(
         true,
       );
@@ -146,7 +125,7 @@ describe("seedNotificationTemplates orphan cleanup", () => {
       TestUsers.systemAdmin,
     );
 
-    await seedNotificationTemplates(db, stack.registry);
+    await seedNotificationTemplates(stack.db, stack.registry);
 
     expect((await row(SYSTEM_TENANT_ID, CONDITIONAL))?.content).toBe(EDITED_BODY);
   });
@@ -167,7 +146,7 @@ describe("seedNotificationTemplates orphan cleanup", () => {
       TestUsers.systemAdmin,
     );
 
-    await seedNotificationTemplates(db, stack.registry);
+    await seedNotificationTemplates(stack.db, stack.registry);
 
     expect(await row(SYSTEM_TENANT_ID, RENAMED_AWAY)).toBeUndefined();
   });

@@ -3,7 +3,7 @@
 // (userId, tenantId) pair, and every later rebuild of the membership projection failed on
 // read_tenant_memberships_unique. The old seed path is the plain executor create used here.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   createEventStoreExecutor,
   entityEventName,
@@ -23,20 +23,11 @@ import {
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
-import { createTenantFeature } from "../feature.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { tenantMembershipEntity, tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity, tenantTable } from "../schema/tenant.ts";
+import { tenantTable } from "../schema/tenant.ts";
 import { seedTenantMembership } from "../seeding.ts";
 import { backfillTenantStreamTenants } from "../stream-tenant-backfill.ts";
 
@@ -50,16 +41,9 @@ const membershipExecutor = createEventStoreExecutor(
   { entityName: "tenant-membership" },
 );
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: identityFeatures(),
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [
@@ -69,10 +53,6 @@ beforeEach(async () => {
     eventsTable,
     archivedStreamsTable,
   ]);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 function memberTenantDb(tenantId: TenantId) {

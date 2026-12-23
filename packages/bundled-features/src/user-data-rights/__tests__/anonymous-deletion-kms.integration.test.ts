@@ -3,7 +3,7 @@
 // find the user through the email_bidx column and send the verification email
 // to the plaintext address (previously, the ciphertext address made delivery fail).
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   configureBlindIndexKey,
@@ -18,25 +18,19 @@ import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
   resetTestTables,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { createInMemoryTransport } from "../../channel-email/index.ts";
 import {
   createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
 import { createDataRetentionFeature } from "../../data-retention/index.ts";
 import { createDeliveryTestContext } from "../../delivery/index.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
-import { tenantMembershipEntity } from "../../tenant/membership-table.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 import {
@@ -56,35 +50,28 @@ const tenantA = testTenantId(1);
 
 const transport = createInMemoryTransport();
 
-let stack: TestStack;
 let aliceId: string;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createUserFeature(),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature({
-        deletionTokenSecret: DELETION_SECRET,
-        deletionVerifyUrl: VERIFY_URL,
-        mailDefaults: { appName: "Acme" },
-      }),
-      ...deletionMailFeatures(transport),
-    ],
-    extraContext: (deps) => createDeliveryTestContext(deps),
-    anonymousAccess: { defaultTenantId: tenantA },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await prepareDeletionMailStack(stack);
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createUserFeature(),
+    createDataRetentionFeature(),
+    createComplianceProfilesFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createUserDataRightsFeature({
+      deletionTokenSecret: DELETION_SECRET,
+      deletionVerifyUrl: VERIFY_URL,
+      mailDefaults: { appName: "Acme" },
+    }),
+    ...deletionMailFeatures(transport),
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps),
+  anonymousAccess: { defaultTenantId: tenantA },
+}));
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await prepareDeletionMailStack(stack);
 });
 
 beforeEach(async () => {

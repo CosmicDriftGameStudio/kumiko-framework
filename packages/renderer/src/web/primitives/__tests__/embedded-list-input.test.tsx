@@ -4,7 +4,7 @@
 
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { act, type ReactElement, useState } from "react";
+import { act, useState } from "react";
 import type { FieldIssue } from "../../../headless/index.ts";
 import type { EmbeddedListColumn, EmbeddedListInputProps } from "../../../index.ts";
 import {
@@ -12,32 +12,34 @@ import {
   kumikoDefaultTranslations,
   LocaleProvider,
 } from "../../../index.ts";
-import { setViewportWidth } from "../../__tests__/test-utils.tsx";
+import { atViewportWidth, setViewportWidth } from "../../__tests__/test-utils.tsx";
 import { computeScrollAffordance, EmbeddedListInput } from "../embedded-list-input.tsx";
 
-function renderWithLocale(ui: ReactElement) {
+function renderWithLocale(props: Partial<EmbeddedListInputProps>, locale?: string) {
   return render(
     <LocaleProvider
-      resolver={createStaticLocaleResolver()}
+      resolver={createStaticLocaleResolver(locale === undefined ? undefined : { locale })}
       fallbackBundles={[kumikoDefaultTranslations]}
     >
-      {ui}
+      <EmbeddedListInput {...baseProps(props)} />
     </LocaleProvider>,
   );
 }
 
-const COLUMNS: readonly EmbeddedListColumn[] = [
-  { field: "description", label: "Description", type: "text", required: true, derived: false },
-  { field: "quantity", label: "Qty", type: "number", required: true, derived: false },
-  {
-    field: "amount",
-    label: "Amount",
-    type: "money",
-    required: false,
-    derived: true,
-  },
-];
+function column(
+  field: string,
+  label: string,
+  type: EmbeddedListColumn["type"],
+  extra: Partial<EmbeddedListColumn> = {},
+): EmbeddedListColumn {
+  return { field, label, type, required: false, derived: false, ...extra };
+}
 
+const COLUMNS: readonly EmbeddedListColumn[] = [
+  column("description", "Description", "text", { required: true }),
+  column("quantity", "Qty", "number", { required: true }),
+  column("amount", "Amount", "money", { derived: true }),
+];
 const LABELS = {
   addLabel: "Add row",
   actionsLabel: "Actions",
@@ -88,76 +90,86 @@ function ControlledFocusHarness({
   );
 }
 
+const ONE_ROW = [{ description: "A", quantity: 1, amount: 100 }];
+const TWO_ROWS = [...ONE_ROW, { description: "B", quantity: 2, amount: 200 }];
+
+const desktop = () => within(screen.getByTestId("lines-desktop"));
+const totalsText = () => desktop().getByTestId("lines-totals").textContent;
+const disabledOf = (testId: string) =>
+  (desktop().getByTestId(testId) as HTMLButtonElement).disabled;
+
+function control(cellId: string, selector = "input"): HTMLElement {
+  const found = desktop().getByTestId(`lines-cell-${cellId}`).querySelector<HTMLElement>(selector);
+  if (found === null) throw new Error(`expected ${selector} inside cell ${cellId}`);
+  return found;
+}
+
+const pressKey = (element: HTMLElement, key: "Tab" | "Enter") =>
+  fireEvent.keyDown(element, { key, code: key });
+
+const onMobile = (run: () => void) => atViewportWidth(500, run);
+
 describe("EmbeddedListInput — header + rows", () => {
   test("renders one header cell per column and one row per data row, with values", () => {
-    const rows = [
-      { description: "Widget A", quantity: 2, amount: 1000 },
-      { description: "Widget B", quantity: 5, amount: 2500 },
-    ];
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    desktop.getByText("Description");
-    desktop.getByText("Qty");
-    desktop.getByText("Amount");
+    renderWithLocale({
+      rows: [
+        { description: "Widget A", quantity: 2, amount: 1000 },
+        { description: "Widget B", quantity: 5, amount: 2500 },
+      ],
+    });
+    desktop().getByText("Description");
+    desktop().getByText("Qty");
+    desktop().getByText("Amount");
 
-    const row0 = within(desktop.getByTestId("lines-row-0"));
+    const row0 = within(desktop().getByTestId("lines-row-0"));
     expect((row0.getByDisplayValue("Widget A") as HTMLInputElement).value).toBe("Widget A");
     expect((row0.getByDisplayValue("2") as HTMLInputElement).value).toBe("2");
 
-    const row1 = within(desktop.getByTestId("lines-row-1"));
+    const row1 = within(desktop().getByTestId("lines-row-1"));
     expect((row1.getByDisplayValue("Widget B") as HTMLInputElement).value).toBe("Widget B");
   });
 });
 
 describe("EmbeddedListInput — desktop/mobile are mutually exclusive mounts", () => {
   const rows = [{ description: "Widget A", quantity: 2, amount: 1000 }];
+  const amountCells = () => document.querySelectorAll('[data-cell-id="lines-0-amount"]').length;
 
   test("desktop viewport mounts only the table, not the card layout", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
+    renderWithLocale({ rows });
     screen.getByTestId("lines-desktop");
     expect(screen.queryByTestId("lines-mobile")).toBeNull();
-    expect(document.querySelectorAll('[data-cell-id="lines-0-amount"]').length).toBe(1);
+    expect(amountCells()).toBe(1);
   });
 
   test("mobile viewport mounts only the card layout, not the table", () => {
-    const originalWidth = window.innerWidth;
-    setViewportWidth(500);
-    try {
-      renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
+    onMobile(() => {
+      renderWithLocale({ rows });
       screen.getByTestId("lines-mobile");
       expect(screen.queryByTestId("lines-desktop")).toBeNull();
-      expect(document.querySelectorAll('[data-cell-id="lines-0-amount"]').length).toBe(1);
-    } finally {
-      setViewportWidth(originalWidth);
-    }
+      expect(amountCells()).toBe(1);
+    });
   });
 
+  // A useEffect-based isMobile hook would mount the table first and swap it out; effects flush
+  // inside render(), so only spying on createElement proves that no <table> was ever built.
   test("mobile viewport at mount never creates the desktop table — no mount-then-discard flicker", () => {
-    // The old useIsMobile hook only set its value in a useEffect, so the
-    // very first render always mounted the desktop table (isMobile=false)
-    // before an effect swapped in the mobile cards — even on a phone. Since
-    // effects flush synchronously inside render()'s act(), a plain post-
-    // render DOM assertion can't tell the two implementations apart (both
-    // end up correct); spying on document.createElement across the whole
-    // render call is the only way to prove a <table> was never built at all.
-    const originalWidth = window.innerWidth;
-    setViewportWidth(500);
-    const createElementSpy = spyOn(document, "createElement");
-    try {
-      renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
-      screen.getByTestId("lines-mobile");
-      expect(screen.queryByTestId("lines-desktop")).toBeNull();
-      expect(createElementSpy.mock.calls.some(([tag]) => tag === "table")).toBe(false);
-    } finally {
-      setViewportWidth(originalWidth);
-      createElementSpy.mockRestore();
-    }
+    onMobile(() => {
+      const createElementSpy = spyOn(document, "createElement");
+      try {
+        renderWithLocale({ rows });
+        screen.getByTestId("lines-mobile");
+        expect(screen.queryByTestId("lines-desktop")).toBeNull();
+        expect(createElementSpy.mock.calls.some(([tag]) => tag === "table")).toBe(false);
+      } finally {
+        createElementSpy.mockRestore();
+      }
+    });
   });
 
   test("resizing past the breakpoint after mount swaps the table for the card layout", async () => {
     const originalWidth = window.innerWidth;
     try {
-      renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
+      renderWithLocale({ rows });
       screen.getByTestId("lines-desktop");
 
       await act(async () => {
@@ -167,7 +179,7 @@ describe("EmbeddedListInput — desktop/mobile are mutually exclusive mounts", (
 
       expect(screen.queryByTestId("lines-desktop")).toBeNull();
       screen.getByTestId("lines-mobile");
-      expect(document.querySelectorAll('[data-cell-id="lines-0-amount"]').length).toBe(1);
+      expect(amountCells()).toBe(1);
     } finally {
       setViewportWidth(originalWidth);
     }
@@ -175,165 +187,110 @@ describe("EmbeddedListInput — desktop/mobile are mutually exclusive mounts", (
 });
 
 describe("EmbeddedListInput — row mutation callbacks", () => {
-  const rows = [
-    { description: "A", quantity: 1, amount: 100 },
-    { description: "B", quantity: 2, amount: 200 },
-    { description: "C", quantity: 3, amount: 300 },
-  ];
+  const rows = [...TWO_ROWS, { description: "C", quantity: 3, amount: 300 }];
 
   test("duplicate/remove/move fire with the clicked row's index", () => {
     const onDuplicateRow = mock((_i: number) => {});
     const onRemoveRow = mock((_i: number) => {});
     const onMoveRow = mock((_from: number, _to: number) => {});
-    renderWithLocale(
-      <EmbeddedListInput {...baseProps({ rows, onDuplicateRow, onRemoveRow, onMoveRow })} />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
+    renderWithLocale({ rows, onDuplicateRow, onRemoveRow, onMoveRow });
+    const click = (action: string) =>
+      fireEvent.click(desktop().getByTestId(`lines-row-1-${action}`));
 
-    fireEvent.click(desktop.getByTestId("lines-row-1-duplicate"));
+    click("duplicate");
     expect(onDuplicateRow).toHaveBeenLastCalledWith(1);
-
-    fireEvent.click(desktop.getByTestId("lines-row-1-move-up"));
+    click("move-up");
     expect(onMoveRow).toHaveBeenLastCalledWith(1, 0);
-
-    fireEvent.click(desktop.getByTestId("lines-row-1-move-down"));
+    click("move-down");
     expect(onMoveRow).toHaveBeenLastCalledWith(1, 2);
-
-    fireEvent.click(desktop.getByTestId("lines-row-1-remove"));
+    click("remove");
     expect(onRemoveRow).toHaveBeenLastCalledWith(1);
   });
 
   test("onCellChange fires with rowIndex/field/value on edit", () => {
     const onCellChange = mock((_r: number, _f: string, _v: unknown) => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onCellChange })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const input = within(desktop.getByTestId("lines-row-0")).getByDisplayValue("A");
+    renderWithLocale({ rows, onCellChange });
+    const input = within(desktop().getByTestId("lines-row-0")).getByDisplayValue("A");
     fireEvent.change(input, { target: { value: "Updated" } });
     expect(onCellChange).toHaveBeenCalledWith(0, "description", "Updated");
   });
 });
 
 describe("EmbeddedListInput — min/max item limits", () => {
-  const rows = [
-    { description: "A", quantity: 1, amount: 100 },
-    { description: "B", quantity: 2, amount: 200 },
-  ];
-
-  test("add row is disabled once maxItems is reached", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, maxItems: 2 })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    expect((desktop.getByTestId("lines-add") as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  test("add row stays enabled below maxItems", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, maxItems: 5 })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    expect((desktop.getByTestId("lines-add") as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  test("remove is disabled once row count would drop below minItems", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, minItems: 2 })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    expect((desktop.getByTestId("lines-row-0-remove") as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  test("remove stays enabled above minItems", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, minItems: 1 })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    expect((desktop.getByTestId("lines-row-0-remove") as HTMLButtonElement).disabled).toBe(false);
+  test.each<[string, Partial<EmbeddedListInputProps>, string, boolean]>([
+    ["add row is disabled once maxItems is reached", { maxItems: 2 }, "lines-add", true],
+    ["add row stays enabled below maxItems", { maxItems: 5 }, "lines-add", false],
+    [
+      "remove is disabled once row count would drop below minItems",
+      { minItems: 2 },
+      "lines-row-0-remove",
+      true,
+    ],
+    ["remove stays enabled above minItems", { minItems: 1 }, "lines-row-0-remove", false],
+  ])("%s", (_name, limit, testId, disabled) => {
+    renderWithLocale({ rows: TWO_ROWS, ...limit });
+    expect(disabledOf(testId)).toBe(disabled);
   });
 });
 
 describe("EmbeddedListInput — derived cells", () => {
   test("a derived column renders its cell disabled", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const amountCell = desktop.getByTestId("lines-cell-0-amount");
-    const input = amountCell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the amount cell");
-    expect(input.disabled).toBe(true);
+    renderWithLocale({ rows: ONE_ROW });
+    expect((control("0-amount") as HTMLInputElement).disabled).toBe(true);
   });
 });
 
 describe("EmbeddedListInput — issue rendering", () => {
-  function issue(path: string, message: string): FieldIssue {
-    return { path, code: "custom", i18nKey: message };
-  }
+  const issue = (path: string, message: string): FieldIssue => ({
+    path,
+    code: "custom",
+    i18nKey: message,
+  });
+  const cellIssue = (message: string) => ({
+    cellIssues: { "0.description": [issue("lines.0.description", message)] },
+  });
 
-  test("cellIssues render under the matching cell", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          rows,
-          cellIssues: { "0.description": [issue("lines.0.description", "Required")] },
-        })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    within(desktop.getByTestId("lines-cell-0-description-errors")).getByText("Required");
+  test.each<[string, Partial<EmbeddedListInputProps>, string, string]>([
+    [
+      "cellIssues render under the matching cell",
+      cellIssue("Required"),
+      "lines-cell-0-description-errors",
+      "Required",
+    ],
+    [
+      "rowIssues render under the matching row",
+      { rowIssues: { 0: [issue("lines.0", "Row incomplete")] } },
+      "lines-row-0-issues",
+      "Row incomplete",
+    ],
+    [
+      "listIssues render at the list level",
+      { listIssues: [issue("lines", "Too few lines")] },
+      "lines-list-issues",
+      "Too few lines",
+    ],
+  ])("%s", (_name, issues, testId, message) => {
+    renderWithLocale({ rows: ONE_ROW, ...issues });
+    within(desktop().getByTestId(testId)).getByText(message);
   });
 
   // A long validation message in a narrow cell must wrap instead of
   // widening the column into horizontal scroll.
   test("cellIssues in the desktop table are width-constrained and wrap", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          rows,
-          cellIssues: {
-            "0.description": [
-              issue(
-                "lines.0.description",
-                "This is a deliberately long validation message that must wrap instead of widening the table",
-              ),
-            ],
-          },
-        })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const container = desktop.getByTestId("lines-cell-0-description-errors");
+    const long =
+      "This is a deliberately long validation message that must wrap instead of widening the table";
+    renderWithLocale({ rows: ONE_ROW, ...cellIssue(long) });
+    const container = desktop().getByTestId("lines-cell-0-description-errors");
     expect(container.className).toContain("max-w-[16rem]");
     expect(container.className).toContain("whitespace-normal");
     expect(container.className).toContain("break-words");
-  });
-
-  test("rowIssues render under the matching row", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          rows,
-          rowIssues: { 0: [issue("lines.0", "Row incomplete")] },
-        })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    within(desktop.getByTestId("lines-row-0-issues")).getByText("Row incomplete");
-  });
-
-  test("listIssues render at the list level", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          rows,
-          listIssues: [issue("lines", "Too few lines")],
-        })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    within(desktop.getByTestId("lines-list-issues")).getByText("Too few lines");
   });
 });
 
 describe("EmbeddedListInput — empty state", () => {
   test("shows emptyLabel + CTA button, click fires onAddRow", () => {
     const onAddRow = mock(() => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows: [], onAddRow })} />);
+    renderWithLocale({ rows: [], onAddRow });
     screen.getByText("No lines yet");
     const cta = screen.getByTestId("lines-empty-add");
     within(cta).getByText("Add first line");
@@ -344,440 +301,219 @@ describe("EmbeddedListInput — empty state", () => {
 
 describe("EmbeddedListInput — totals", () => {
   test("renders each total's label and value", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 1234 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          rows,
-          totals: [{ field: "amount", label: "Grand total", value: 1234 }],
-        })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const totals = desktop.getByTestId("lines-totals");
-    within(totals).getByText("Grand total");
-    // Money total formats via Intl.NumberFormat (EUR) — assert the digits
-    // it must contain rather than pinning the exact locale/space glyphs.
-    expect(totals.textContent).toContain("12");
-    expect(totals.textContent).toContain("34");
+    renderWithLocale({
+      rows: [{ description: "A", quantity: 1, amount: 1234 }],
+      totals: [{ field: "amount", label: "Grand total", value: 1234 }],
+    });
+    within(desktop().getByTestId("lines-totals")).getByText("Grand total");
+    // Money formats via Intl.NumberFormat (EUR): assert digits, not locale-specific glyphs.
+    expect(totalsText()).toContain("12");
+    expect(totalsText()).toContain("34");
   });
 
   test("a plain number total renders as a locale-formatted number", () => {
-    const rows = [{ description: "A", quantity: 7, amount: 100 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          rows,
-          columns: [
-            {
-              field: "description",
-              label: "Description",
-              type: "text",
-              required: true,
-              derived: false,
-            },
-            { field: "quantity", label: "Qty", type: "number", required: true, derived: false },
-          ],
-          totals: [{ field: "quantity", label: "Total qty", value: 7 }],
-        })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const totals = desktop.getByTestId("lines-totals");
-    within(totals).getByText("7");
+    renderWithLocale({
+      rows: [{ description: "A", quantity: 7, amount: 100 }],
+      columns: COLUMNS.slice(0, 2),
+      totals: [{ field: "quantity", label: "Total qty", value: 7 }],
+    });
+    within(desktop().getByTestId("lines-totals")).getByText("7");
   });
 });
 
-describe("EmbeddedListInput — tab-to-add-row", () => {
-  // COLUMNS' last column ("amount") is derived, so its control is rendered
-  // disabled and never focusable/keydown-reachable in a real browser — the
-  // append-row handler must live on "quantity", the last EDITABLE column.
-  test("Tab on the last editable cell of the last row (no maxItems limit) fires onAddRow and prevents default", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
+// The last column ("amount") is derived, so its control is disabled and unreachable via Tab/Enter
+// in a real browser: the append-row handler belongs on "quantity", the last EDITABLE column.
+describe.each(["Tab", "Enter"] as const)("EmbeddedListInput — %s-to-add-row", (key) => {
+  // preventDefault also matters for a wrapping form, which must not see Enter as submit.
+  test("on the last editable cell of the last row fires onAddRow and prevents default", () => {
     const onAddRow = mock(() => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onAddRow })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastEditableCell = desktop.getByTestId("lines-cell-0-quantity");
-    const input = lastEditableCell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the last editable cell");
-
-    // fireEvent returns false when the event's default was prevented —
-    // same return-value convention as native dispatchEvent.
-    const notPrevented = fireEvent.keyDown(input, { key: "Tab", code: "Tab" });
+    renderWithLocale({ rows: ONE_ROW, onAddRow });
+    // fireEvent returns false when the event's default was prevented.
+    const notPrevented = pressKey(control("0-quantity"), key);
     expect(onAddRow).toHaveBeenCalledTimes(1);
     expect(notPrevented).toBe(false);
   });
 
-  test("Tab does not fire onAddRow once maxItems is reached", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
+  test("does not fire onAddRow once maxItems is reached", () => {
     const onAddRow = mock(() => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onAddRow, maxItems: 1 })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastEditableCell = desktop.getByTestId("lines-cell-0-quantity");
-    const input = lastEditableCell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the last editable cell");
+    renderWithLocale({ rows: ONE_ROW, onAddRow, maxItems: 1 });
+    pressKey(control("0-quantity"), key);
+    expect(onAddRow).not.toHaveBeenCalled();
+  });
+});
 
-    fireEvent.keyDown(input, { key: "Tab", code: "Tab" });
+describe("EmbeddedListInput — keys that must not add a row", () => {
+  test("Tab on the derived trailing cell ('amount') does not fire onAddRow — it isn't the last editable column", () => {
+    const onAddRow = mock(() => {});
+    renderWithLocale({ rows: ONE_ROW, onAddRow });
+    pressKey(control("0-amount"), "Tab");
     expect(onAddRow).not.toHaveBeenCalled();
   });
 
-  // Regression: a derived trailing column (e.g. "amount") used to be treated
-  // as the last cell (columns.length - 1), but its control is disabled and
-  // unreachable via Tab/Enter in a real browser — the handler must attach
-  // to "quantity" (last editable), not "amount" (last, but derived).
-  test("Tab on the derived trailing cell ('amount') does not fire onAddRow — it isn't the last editable column", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
+  test("Enter on a select trigger in the last cell does not append a row", () => {
+    const columns = [column("status", "Status", "select", { options: ["open"] })];
     const onAddRow = mock(() => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onAddRow })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const derivedCell = desktop.getByTestId("lines-cell-0-amount");
-    const input = derivedCell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the derived cell");
-
-    fireEvent.keyDown(input, { key: "Tab", code: "Tab" });
+    renderWithLocale({ columns, rows: [{ status: "open" }], onAddRow });
+    pressKey(control("0-status", "button"), "Enter");
     expect(onAddRow).not.toHaveBeenCalled();
   });
 });
 
 describe("EmbeddedListInput — paste", () => {
-  test("a two-row, two-column tab-separated paste fires onPasteCells with the parsed grid", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
+  function paste(text: string) {
     const onPasteCells = mock(
       (_r: number, _c: number, _grid: readonly (readonly string[])[]) => {},
     );
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onPasteCells })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const cell = desktop.getByTestId("lines-cell-0-description");
-    const input = cell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the cell");
+    renderWithLocale({ rows: ONE_ROW, onPasteCells });
+    const clipboardData = { getData: (format: string) => (format === "text" ? text : "") };
+    fireEvent.paste(control("0-description"), { clipboardData });
+    return onPasteCells;
+  }
 
-    const clipboardData = {
-      getData: (format: string) => (format === "text" ? "Widget\t5\nGadget\t9" : ""),
-    };
-    fireEvent.paste(input, { clipboardData });
-
+  test("a two-row, two-column tab-separated paste fires onPasteCells with the parsed grid", () => {
+    const onPasteCells = paste("Widget\t5\nGadget\t9");
     expect(onPasteCells).toHaveBeenCalledTimes(1);
-    const [rowIndex, columnIndex, grid] = onPasteCells.mock.calls[0] as [
-      number,
-      number,
-      readonly (readonly string[])[],
-    ];
-    expect(rowIndex).toBe(0);
-    expect(columnIndex).toBe(0);
-    expect(grid).toEqual([
-      ["Widget", "5"],
-      ["Gadget", "9"],
+    expect(onPasteCells.mock.calls[0]).toEqual([
+      0,
+      0,
+      [
+        ["Widget", "5"],
+        ["Gadget", "9"],
+      ],
     ]);
   });
 
   test("a single-value paste does not call onPasteCells", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    const onPasteCells = mock(
-      (_r: number, _c: number, _grid: readonly (readonly string[])[]) => {},
-    );
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onPasteCells })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const cell = desktop.getByTestId("lines-cell-0-description");
-    const input = cell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the cell");
-
-    const clipboardData = { getData: (format: string) => (format === "text" ? "Solo" : "") };
-    fireEvent.paste(input, { clipboardData });
-    expect(onPasteCells).not.toHaveBeenCalled();
+    expect(paste("Solo")).not.toHaveBeenCalled();
   });
 });
 
-describe("EmbeddedListInput — Enter-to-add-row", () => {
-  test("Enter on a select trigger in the last cell does not append a row", () => {
-    const columns: readonly EmbeddedListColumn[] = [
-      {
-        field: "status",
-        label: "Status",
-        type: "select",
-        required: false,
-        derived: false,
-        options: ["open"],
-      },
-    ];
-    const rows = [{ status: "open" }];
-    const onAddRow = mock(() => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows, onAddRow })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const trigger = desktop.getByTestId("lines-cell-0-status").querySelector("button");
-    if (trigger === null) throw new Error("expected a select trigger button");
-    fireEvent.keyDown(trigger, { key: "Enter", code: "Enter" });
-    expect(onAddRow).not.toHaveBeenCalled();
-  });
-
-  test("Enter on the last editable cell of the last row fires onAddRow and prevents default, same as Tab", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    const onAddRow = mock(() => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onAddRow })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastEditableCell = desktop.getByTestId("lines-cell-0-quantity");
-    const input = lastEditableCell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the last editable cell");
-
-    const notPrevented = fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
-    expect(onAddRow).toHaveBeenCalledTimes(1);
-    // false = event.preventDefault() was called — same convention the
-    // existing Tab test relies on. A form wrapping this field must not see
-    // Enter as a submit trigger.
-    expect(notPrevented).toBe(false);
-  });
-
-  test("Enter does not fire onAddRow once maxItems is reached", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    const onAddRow = mock(() => {});
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onAddRow, maxItems: 1 })} />);
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastEditableCell = desktop.getByTestId("lines-cell-0-quantity");
-    const input = lastEditableCell.querySelector("input");
-    if (input === null) throw new Error("expected an <input> inside the last editable cell");
-
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
-    expect(onAddRow).not.toHaveBeenCalled();
-  });
-});
+/** Tabs out of the "desc" cell, which appends a row and moves the focus into it. */
+function tabIntoNewRow(columns: readonly EmbeddedListColumn[], row: Record<string, unknown>) {
+  render(
+    <LocaleProvider
+      resolver={createStaticLocaleResolver()}
+      fallbackBundles={[kumikoDefaultTranslations]}
+    >
+      <ControlledFocusHarness columns={columns} initialRows={[row]} />
+    </LocaleProvider>,
+  );
+  pressKey(control(`0-${columns.at(-1)?.field}`), "Tab");
+}
 
 describe("EmbeddedListInput — auto-focus into wrapped cell types", () => {
-  test("a date first-column focuses the inner DateField input, not the wrapper div", () => {
-    const columns: readonly EmbeddedListColumn[] = [
-      { field: "due", label: "Due", type: "date", required: false, derived: false },
-      { field: "desc", label: "Desc", type: "text", required: false, derived: false },
-    ];
-    renderWithLocale(
-      <ControlledFocusHarness columns={columns} initialRows={[{ due: "", desc: "x" }]} />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastInput = desktop.getByTestId("lines-cell-0-desc").querySelector("input");
-    if (lastInput === null) throw new Error("expected an <input> in the last cell");
-    fireEvent.keyDown(lastInput, { key: "Tab", code: "Tab" });
+  const desc = column("desc", "Desc", "text");
 
-    const newDueCell = desktop.getByTestId("lines-cell-1-due");
-    expect(newDueCell.tagName).not.toBe("INPUT");
-    const focusable = newDueCell.querySelector("input");
+  test.each<[string, EmbeddedListColumn, unknown]>([
+    ["date", column("due", "Due", "date"), ""],
+    ["timestamp", column("loggedAt", "Logged at", "timestamp"), ""],
+    ["money", column("amount", "Amount", "money"), 0],
+  ])("a %s first-column focuses the inner input, not the wrapper div", (_type, first, value) => {
+    tabIntoNewRow([first, desc], { [first.field]: value, desc: "x" });
+    const cell = desktop().getByTestId(`lines-cell-1-${first.field}`);
+    expect(cell.tagName).not.toBe("INPUT");
+    const focusable = cell.querySelector("input");
     expect(focusable).not.toBeNull();
     expect(document.activeElement).toBe(focusable);
   });
+
+  // The hidden name-input is a no-op focus target: the focus must land on the operable trigger.
+  test.each<[string, EmbeddedListColumn, string]>([
+    ["select", column("unit", "Unit", "select", { options: ["hour", "day"] }), "hour"],
+    [
+      "reference",
+      column("product", "Product", "reference", {
+        referenceOptions: [{ value: "p1", label: "Widget" }],
+      }),
+      "p1",
+    ],
+  ])(
+    "a %s first-column focuses the combobox trigger button, not the hidden name-input or the wrapper div",
+    (_type, first, value) => {
+      tabIntoNewRow([first, desc], { [first.field]: value, desc: "x" });
+      const cell = desktop().getByTestId(`lines-cell-1-${first.field}`);
+      const hiddenInput = cell.querySelector('input[type="hidden"]');
+      const trigger = cell.querySelector("button");
+      expect(hiddenInput).not.toBeNull();
+      expect(trigger).not.toBeNull();
+      expect(document.activeElement).not.toBe(hiddenInput);
+      expect(document.activeElement).toBe(trigger);
+    },
+  );
 
   test("a readOnly leading column is skipped: focus lands on the first editable cell of the new row", () => {
-    const columns: readonly EmbeddedListColumn[] = [
-      {
-        field: "label",
-        label: "Label",
-        type: "text",
-        required: false,
-        derived: false,
-        readOnly: true,
-      },
-      { field: "note", label: "Note", type: "text", required: false, derived: false },
+    const columns = [
+      column("label", "Label", "text", { readOnly: true }),
+      column("note", "Note", "text"),
     ];
-    renderWithLocale(
-      <ControlledFocusHarness columns={columns} initialRows={[{ label: "A", note: "x" }]} />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastInput = desktop.getByTestId("lines-cell-0-note").querySelector("input");
-    const lastControl = lastInput ?? desktop.getByTestId("lines-cell-0-note");
-    fireEvent.keyDown(lastControl, { key: "Tab", code: "Tab" });
-
-    const newNoteCell = desktop.getByTestId("lines-cell-1-note");
-    const focusable =
-      newNoteCell.tagName === "INPUT" ? newNoteCell : newNoteCell.querySelector("input");
-    expect(document.activeElement).toBe(focusable);
-  });
-
-  test("a timestamp first-column focuses the inner TimestampInput date field, not the wrapper div", () => {
-    const columns: readonly EmbeddedListColumn[] = [
-      { field: "loggedAt", label: "Logged at", type: "timestamp", required: false, derived: false },
-      { field: "desc", label: "Desc", type: "text", required: false, derived: false },
-    ];
-    renderWithLocale(
-      <ControlledFocusHarness columns={columns} initialRows={[{ loggedAt: "", desc: "x" }]} />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastInput = desktop.getByTestId("lines-cell-0-desc").querySelector("input");
-    if (lastInput === null) throw new Error("expected an <input> in the last cell");
-    fireEvent.keyDown(lastInput, { key: "Tab", code: "Tab" });
-
-    const newLoggedAtCell = desktop.getByTestId("lines-cell-1-loggedAt");
-    expect(newLoggedAtCell.tagName).not.toBe("INPUT");
-    const focusable = newLoggedAtCell.querySelector("input");
-    expect(focusable).not.toBeNull();
-    expect(document.activeElement).toBe(focusable);
-  });
-
-  test("a money first-column focuses the inner MoneyInput input, not the wrapper div", () => {
-    const columns: readonly EmbeddedListColumn[] = [
-      { field: "amount", label: "Amount", type: "money", required: false, derived: false },
-      { field: "desc", label: "Desc", type: "text", required: false, derived: false },
-    ];
-    renderWithLocale(
-      <ControlledFocusHarness columns={columns} initialRows={[{ amount: 0, desc: "x" }]} />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastInput = desktop.getByTestId("lines-cell-0-desc").querySelector("input");
-    if (lastInput === null) throw new Error("expected an <input> in the last cell");
-    fireEvent.keyDown(lastInput, { key: "Tab", code: "Tab" });
-
-    const newAmountCell = desktop.getByTestId("lines-cell-1-amount");
-    const focusable = newAmountCell.querySelector("input");
-    expect(focusable).not.toBeNull();
-    expect(document.activeElement).toBe(focusable);
-  });
-
-  test("a select first-column focuses the combobox trigger button, not the hidden name-input or the wrapper div", () => {
-    const columns: readonly EmbeddedListColumn[] = [
-      {
-        field: "unit",
-        label: "Unit",
-        type: "select",
-        required: false,
-        derived: false,
-        options: ["hour", "day"],
-      },
-      { field: "desc", label: "Desc", type: "text", required: false, derived: false },
-    ];
-    renderWithLocale(
-      <ControlledFocusHarness columns={columns} initialRows={[{ unit: "hour", desc: "x" }]} />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastInput = desktop.getByTestId("lines-cell-0-desc").querySelector("input");
-    if (lastInput === null) throw new Error("expected an <input> in the last cell");
-    fireEvent.keyDown(lastInput, { key: "Tab", code: "Tab" });
-
-    const newUnitCell = desktop.getByTestId("lines-cell-1-unit");
-    const hiddenInput = newUnitCell.querySelector('input[type="hidden"]');
-    const trigger = newUnitCell.querySelector("button");
-    expect(hiddenInput).not.toBeNull();
-    expect(trigger).not.toBeNull();
-    // Must not land on the hidden input (a no-op focus target) — must be
-    // the actual combobox trigger the user can operate.
-    expect(document.activeElement).not.toBe(hiddenInput);
-    expect(document.activeElement).toBe(trigger);
-  });
-
-  test("a reference first-column focuses the combobox trigger button, not the hidden name-input or the wrapper div", () => {
-    const columns: readonly EmbeddedListColumn[] = [
-      {
-        field: "product",
-        label: "Product",
-        type: "reference",
-        required: false,
-        derived: false,
-        referenceOptions: [{ value: "p1", label: "Widget" }],
-      },
-      { field: "desc", label: "Desc", type: "text", required: false, derived: false },
-    ];
-    renderWithLocale(
-      <ControlledFocusHarness columns={columns} initialRows={[{ product: "p1", desc: "x" }]} />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const lastInput = desktop.getByTestId("lines-cell-0-desc").querySelector("input");
-    if (lastInput === null) throw new Error("expected an <input> in the last cell");
-    fireEvent.keyDown(lastInput, { key: "Tab", code: "Tab" });
-
-    const newProductCell = desktop.getByTestId("lines-cell-1-product");
-    const hiddenInput = newProductCell.querySelector('input[type="hidden"]');
-    const trigger = newProductCell.querySelector("button");
-    expect(hiddenInput).not.toBeNull();
-    expect(trigger).not.toBeNull();
-    expect(document.activeElement).not.toBe(hiddenInput);
-    expect(document.activeElement).toBe(trigger);
+    tabIntoNewRow(columns, { label: "A", note: "x" });
+    expect(document.activeElement).toBe(control("1-note"));
   });
 });
 
 describe("EmbeddedListInput — currency", () => {
-  const currencyColumns: readonly EmbeddedListColumn[] = [
-    { field: "description", label: "Description", type: "text", required: true, derived: false },
-    { field: "amount", label: "Amount", type: "money", required: false, derived: false },
+  const columns = [
+    column("description", "Description", "text", { required: true }),
+    column("amount", "Amount", "money"),
   ];
+  const rows = [{ description: "A", amount: 150000 }];
+  const totals = [{ field: "amount", label: "Total", value: 150000 }];
 
   test("currency prop formats the totals row in that currency instead of the EUR default", () => {
-    const rows = [{ description: "A", amount: 150000 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          columns: currencyColumns,
-          rows,
-          currency: "USD",
-          totals: [{ field: "amount", label: "Total", value: 150000 }],
-        })}
-      />,
-    );
-    const totals = within(screen.getByTestId("lines-desktop")).getByTestId("lines-totals");
-    expect(totals.textContent).toContain("$");
-    expect(totals.textContent).not.toContain("€");
+    renderWithLocale({ columns, rows, currency: "USD", totals });
+    expect(totalsText()).toContain("$");
+    expect(totalsText()).not.toContain("€");
   });
 
   test("currency prop is passed through to money-cell MoneyInput", () => {
-    const rows = [{ description: "A", amount: 150000 }];
-    renderWithLocale(
-      <EmbeddedListInput {...baseProps({ columns: currencyColumns, rows, currency: "USD" })} />,
-    );
-    const cell = within(screen.getByTestId("lines-desktop")).getByTestId("lines-cell-0-amount");
-    const input = cell.querySelector("input") as HTMLInputElement;
-    expect(input.value).toBe("1,500.00");
-    expect(cell.textContent).toContain("$");
+    renderWithLocale({ columns, rows, currency: "USD" });
+    expect((control("0-amount") as HTMLInputElement).value).toBe("1,500.00");
+    expect(desktop().getByTestId("lines-cell-0-amount").textContent).toContain("$");
   });
 
   test("without a currency prop, totals row still formats as EUR (backward-compatible default)", () => {
-    const rows = [{ description: "A", amount: 150000 }];
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          columns: currencyColumns,
-          rows,
-          totals: [{ field: "amount", label: "Total", value: 150000 }],
-        })}
-      />,
-    );
-    const totals = within(screen.getByTestId("lines-desktop")).getByTestId("lines-totals");
-    expect(totals.textContent).toContain("€");
+    renderWithLocale({ columns, rows, totals });
+    expect(totalsText()).toContain("€");
   });
 });
 
 describe("EmbeddedListInput — totals follow the app locale, not the browser locale", () => {
   test("a de-DE app locale formats both the money total and a plain number total with '.' thousands / ',' decimal", () => {
-    const rows = [{ description: "A", quantity: 1234.5, amount: 150099 }];
-    render(
-      <LocaleProvider
-        resolver={createStaticLocaleResolver({ locale: "de-DE" })}
-        fallbackBundles={[kumikoDefaultTranslations]}
-      >
-        <EmbeddedListInput
-          {...baseProps({
-            rows,
-            currency: "EUR",
-            totals: [
-              { field: "amount", label: "Sum", value: 150099 },
-              { field: "quantity", label: "Qty total", value: 1234.5 },
-            ],
-          })}
-        />
-      </LocaleProvider>,
+    renderWithLocale(
+      {
+        rows: [{ description: "A", quantity: 1234.5, amount: 150099 }],
+        currency: "EUR",
+        totals: [
+          { field: "amount", label: "Sum", value: 150099 },
+          { field: "quantity", label: "Qty total", value: 1234.5 },
+        ],
+      },
+      "de-DE",
     );
-    const totals = within(screen.getByTestId("lines-desktop")).getByTestId("lines-totals");
-    // de-DE: money "1.500,99 €", plain number "1.234,5" — both use "." as
-    // the thousands separator and "," as the decimal separator.
-    expect(totals.textContent).toContain("1.500,99");
-    expect(totals.textContent).toContain("1.234,5");
+    expect(totalsText()).toContain("1.500,99");
+    expect(totalsText()).toContain("1.234,5");
   });
 });
 
 describe("EmbeddedListInput — desktop table width", () => {
-  const columns: readonly EmbeddedListColumn[] = [
-    { field: "description", label: "Description", type: "text", required: true, derived: false },
-    { field: "quantity", label: "Qty", type: "number", required: true, derived: false },
-    { field: "amount", label: "Amount", type: "money", required: false, derived: false },
-    { field: "from", label: "From", type: "date", required: false, derived: false },
-    { field: "kind", label: "Kind", type: "select", required: false, derived: false },
+  const columns = [
+    column("description", "Description", "text", { required: true }),
+    column("quantity", "Qty", "number", { required: true }),
+    column("amount", "Amount", "money"),
+    column("from", "From", "date"),
+    column("kind", "Kind", "select"),
   ];
 
-  test("the table is fixed-layout, fills its container and never shrinks below the column sum", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: [{}] })} />);
-    const table = screen.getByTestId("lines-desktop").querySelector("table");
+  function renderTable(props: Partial<EmbeddedListInputProps> = {}) {
+    renderWithLocale({ columns, rows: [{}], ...props });
+    const layout = screen.getByTestId("lines-desktop");
+    const table = layout.querySelector("table");
     if (table === null) throw new Error("expected a <table> in the desktop layout");
+    return { layout, table };
+  }
+
+  test("the table is fixed-layout, fills its container and never shrinks below the column sum", () => {
+    const { table } = renderTable();
     expect(table.className).toContain("w-full");
     expect(table.className).toContain("table-fixed");
     expect(table.className).not.toContain("min-w-max");
@@ -787,58 +523,37 @@ describe("EmbeddedListInput — desktop table width", () => {
 
   test("header labels truncate inside their fixed column instead of overlapping the neighbour", () => {
     const longLabel = "Vorauszahlungsbetrag";
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({
-          columns: [
-            { field: "quantity", label: longLabel, type: "number", required: true, derived: false },
-          ],
-          rows: [{}],
-        })}
-      />,
-    );
-    const header = within(screen.getByTestId("lines-desktop")).getByText(longLabel);
+    renderTable({ columns: [column("quantity", longLabel, "number", { required: true })] });
+    const header = desktop().getByText(longLabel);
     expect(header.className).toContain("truncate");
     expect(header.getAttribute("title")).toBe(longLabel);
   });
 
   test("the minimum width omits the actions column when the list is disabled", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: [{}], disabled: true })} />);
-    const table = screen.getByTestId("lines-desktop").querySelector("table");
-    expect(table?.style.minWidth).toBe("51.5rem");
+    expect(renderTable({ disabled: true }).table.style.minWidth).toBe("51.5rem");
   });
 
   test("short-value columns get a fixed <col> width, text columns none, scroll container scrolls", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: [{}] })} />);
-    const desktop = screen.getByTestId("lines-desktop");
-    const cols = desktop.querySelectorAll("col");
-    expect(cols).toHaveLength(columns.length + 1);
-    expect(cols[0]?.style.width).toBe("");
-    expect(cols[1]?.style.width).toBe("7.5rem");
-    expect(cols[2]?.style.width).toBe("10rem");
-    expect(cols[3]?.style.width).toBe("10rem");
-    expect(cols[4]?.style.width).toBe("12rem");
-    expect(cols[columns.length]?.style.width).toBe("8.5rem");
-    for (const header of desktop.querySelectorAll("th")) expect(header.style.width).toBe("");
+    const { layout } = renderTable();
+    const widths = Array.from(layout.querySelectorAll("col"), (col) => col.style.width);
+    expect(widths).toEqual(["", "7.5rem", "10rem", "10rem", "12rem", "8.5rem"]);
+    for (const header of layout.querySelectorAll("th")) expect(header.style.width).toBe("");
     expect(screen.getByTestId("lines-desktop-scroll").className).toContain("overflow-x-auto");
   });
 
   test("the table minimum width is the sum of every column floor, so narrow containers scroll", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: [{}] })} />);
-    const table = screen.getByTestId("lines-desktop").querySelector("table");
-    const colWidths = Array.from(screen.getByTestId("lines-desktop").querySelectorAll("col")).map(
-      (col) => Number.parseFloat(col.style.width || "12"),
-    );
-    const floor = colWidths.reduce((sum, rem) => sum + rem, 0);
-    expect(Number.parseFloat(table?.style.minWidth ?? "0")).toBeGreaterThanOrEqual(floor);
+    const { layout, table } = renderTable();
+    const floor = Array.from(layout.querySelectorAll("col"), (col) =>
+      Number.parseFloat(col.style.width || "12"),
+    ).reduce((sum, rem) => sum + rem, 0);
+    expect(Number.parseFloat(table.style.minWidth)).toBeGreaterThanOrEqual(floor);
   });
 
   test("the actions column sticks to the right edge in header and body", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: [{}] })} />);
-    const desktop = screen.getByTestId("lines-desktop");
-    const headers = desktop.querySelectorAll("th");
-    expect(headers[columns.length]?.className).toContain("sticky");
-    expect(headers[columns.length]?.className).toContain("right-0");
+    const { layout } = renderTable();
+    const headerCell = layout.querySelectorAll("th")[columns.length];
+    expect(headerCell?.className).toContain("sticky");
+    expect(headerCell?.className).toContain("right-0");
     const actionsCell = screen.getByTestId("lines-row-0-remove").closest("td");
     expect(actionsCell?.className).toContain("sticky");
     expect(actionsCell?.className).toContain("right-0");
@@ -846,80 +561,47 @@ describe("EmbeddedListInput — desktop table width", () => {
   });
 
   test("cell controls may shrink below their intrinsic width", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: [{}] })} />);
+    renderTable();
     const cell = screen.getByTestId("lines-cell-0-kind");
     expect(cell.querySelector("[data-cell-id]")?.className).toContain("min-w-0");
   });
 });
 
-// happy-dom performs no layout — scrollWidth/clientWidth/getBoundingClientRect
-// always read 0, so the affordance decision itself (computeScrollAffordance)
-// is the only piece of this behavior a unit test can actually exercise; the rest
-// of this describe block covers what's left: that the DOM only exposes one
-// real scroll container, and that a fresh table always opens scrolled left.
+// happy-dom performs no layout (widths read 0), so computeScrollAffordance is the only testable
+// part of the affordance; the rest checks the single scroll container and its start position.
 describe("EmbeddedListInput — horizontal scroll", () => {
-  describe("computeScrollAffordance", () => {
-    test("no affordance when content fits (scrollWidth <= clientWidth)", () => {
-      expect(computeScrollAffordance(0, 500, 500)).toEqual({
-        canScrollLeft: false,
-        canScrollRight: false,
-      });
-    });
-
-    test("scrolled fully left: only the right affordance shows", () => {
-      expect(computeScrollAffordance(0, 1200, 700)).toEqual({
-        canScrollLeft: false,
-        canScrollRight: true,
-      });
-    });
-
-    test("scrolled to the middle: both affordances show", () => {
-      expect(computeScrollAffordance(250, 1200, 700)).toEqual({
-        canScrollLeft: true,
-        canScrollRight: true,
-      });
-    });
-
-    test("scrolled fully right: only the left affordance shows", () => {
-      expect(computeScrollAffordance(500, 1200, 700)).toEqual({
-        canScrollLeft: true,
-        canScrollRight: false,
-      });
-    });
-
-    test("sub-pixel rounding at the right edge (499.7px) does not falsely report more to scroll", () => {
-      expect(computeScrollAffordance(499.7, 1200, 700)).toEqual({
-        canScrollLeft: true,
-        canScrollRight: false,
-      });
+  test.each<[string, number, number, number, boolean, boolean]>([
+    ["no affordance when content fits (scrollWidth <= clientWidth)", 0, 500, 500, false, false],
+    ["scrolled fully left: only the right affordance shows", 0, 1200, 700, false, true],
+    ["scrolled to the middle: both affordances show", 250, 1200, 700, true, true],
+    ["scrolled fully right: only the left affordance shows", 500, 1200, 700, true, false],
+    ["sub-pixel rounding at the right edge does not report more", 499.7, 1200, 700, true, false],
+  ])("computeScrollAffordance: %s", (_name, left, width, client, canScrollLeft, canScrollRight) => {
+    expect(computeScrollAffordance(left, width, client)).toEqual({
+      canScrollLeft,
+      canScrollRight,
     });
   });
 
   test("the desktop table has exactly one horizontally-scrollable container, and it neutralizes the vendored table wrapper's own overflow", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
-    const desktop = screen.getByTestId("lines-desktop");
-
-    const scrollContainers = desktop.querySelectorAll('[data-testid="lines-desktop-scroll"]');
+    renderWithLocale({ rows: ONE_ROW });
+    const scrollContainers = screen
+      .getByTestId("lines-desktop")
+      .querySelectorAll('[data-testid="lines-desktop-scroll"]');
     expect(scrollContainers.length).toBe(1);
     const scrollContainer = scrollContainers[0] as HTMLElement;
     expect(scrollContainer.className).toContain("overflow-x-auto");
-    // Guards the trap: without this, ui/table.tsx's own
-    // `data-slot=table-container` wrapper (also overflow-x-auto) would
-    // absorb the actual scrolling, leaving our ref permanently at
-    // scrollLeft=0 and the affordance/reset logic silently dead.
+    // Without this, ui/table.tsx's own `data-slot=table-container` wrapper (also overflow-x-auto)
+    // would absorb the scrolling and the affordance/reset logic would be silently dead.
     expect(scrollContainer.className).toContain(
       "[&_[data-slot=table-container]]:overflow-x-visible",
     );
-
-    const nestedTableContainers = scrollContainer.querySelectorAll('[data-slot="table-container"]');
-    expect(nestedTableContainers.length).toBe(1);
+    expect(scrollContainer.querySelectorAll('[data-slot="table-container"]').length).toBe(1);
   });
 
   test("the add-row button sits outside the scroll container so it stays visible while the columns scroll", () => {
     const onAddRow = mock(() => {});
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows, onAddRow })} />);
+    renderWithLocale({ rows: ONE_ROW, onAddRow });
     const add = screen.getByTestId("lines-add");
     expect(screen.getByTestId("lines-desktop-scroll").contains(add)).toBe(false);
     expect(screen.getByTestId("lines-desktop").contains(add)).toBe(true);
@@ -928,218 +610,152 @@ describe("EmbeddedListInput — horizontal scroll", () => {
   });
 
   test("a fresh desktop table always mounts scrolled fully left", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
-    const scrollContainer = screen.getByTestId("lines-desktop-scroll");
-    expect(scrollContainer.scrollLeft).toBe(0);
+    renderWithLocale({ rows: ONE_ROW });
+    expect(screen.getByTestId("lines-desktop-scroll").scrollLeft).toBe(0);
   });
 
   test("a scrolled-right container never carries its position into the next mount (e.g. a reopened dialog)", () => {
-    const rows = [{ description: "A", quantity: 1, amount: 100 }];
-    const { unmount } = renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
+    const { unmount } = renderWithLocale({ rows: ONE_ROW });
     const firstContainer = screen.getByTestId("lines-desktop-scroll");
     firstContainer.scrollLeft = 200;
     expect(firstContainer.scrollLeft).toBe(200);
     unmount();
 
-    renderWithLocale(<EmbeddedListInput {...baseProps({ rows })} />);
-    const secondContainer = screen.getByTestId("lines-desktop-scroll");
-    expect(secondContainer.scrollLeft).toBe(0);
+    renderWithLocale({ rows: ONE_ROW });
+    expect(screen.getByTestId("lines-desktop-scroll").scrollLeft).toBe(0);
   });
 });
 
 describe("EmbeddedListInput — accessible names", () => {
-  const ALL_TYPE_COLUMNS: readonly EmbeddedListColumn[] = [
-    { field: "text", label: "Description", type: "text", required: false, derived: false },
-    { field: "num", label: "Qty", type: "number", required: false, derived: false },
-    { field: "flag", label: "Billable", type: "boolean", required: false, derived: false },
-    { field: "day", label: "Day", type: "date", required: false, derived: false },
-    { field: "at", label: "Starts", type: "timestamp", required: false, derived: false },
-    { field: "amount", label: "Amount", type: "money", required: false, derived: false },
-    {
-      field: "kind",
-      label: "Kind",
-      type: "select",
-      required: false,
-      derived: false,
-      options: ["a", "b"],
-    },
-    {
-      field: "owner",
-      label: "Owner",
-      type: "reference",
-      required: false,
-      derived: false,
-      referenceOptions: [{ value: "u1", label: "Una" }],
-    },
+  const columns = [
+    column("text", "Description", "text"),
+    column("num", "Qty", "number"),
+    column("flag", "Billable", "boolean"),
+    column("day", "Day", "date"),
+    column("at", "Starts", "timestamp"),
+    column("amount", "Amount", "money"),
+    column("kind", "Kind", "select", { options: ["a", "b"] }),
+    column("owner", "Owner", "reference", { referenceOptions: [{ value: "u1", label: "Una" }] }),
   ];
-  const ROWS = [{ text: "x" }];
+  const rows = [{ text: "x" }];
 
-  function expectEveryCellControlNamed(container: HTMLElement): void {
-    within(container).getByRole("textbox", { name: "Description, row 1" });
-    within(container).getByRole("textbox", { name: "Qty, row 1" });
-    within(container).getByRole("checkbox", { name: "Billable, row 1" });
-    within(container).getByRole("textbox", { name: "Day, row 1" });
-    within(container).getByRole("textbox", { name: "Starts, row 1" });
-    within(container).getByRole("textbox", { name: "Amount, row 1" });
-    within(container).getByRole("button", { name: "Kind, row 1" });
-    within(container).getByRole("button", { name: "Owner, row 1" });
+  function expectEveryCellControlNamed(layout: "desktop" | "mobile"): void {
+    const container = within(screen.getByTestId(`lines-${layout}`));
+    for (const [role, label] of [
+      ["textbox", "Description"],
+      ["textbox", "Qty"],
+      ["checkbox", "Billable"],
+      ["textbox", "Day"],
+      ["textbox", "Starts"],
+      ["textbox", "Amount"],
+      ["button", "Kind"],
+      ["button", "Owner"],
+    ] as const) {
+      container.getByRole(role, { name: `${label}, row 1` });
+    }
   }
 
   test("every desktop cell control carries the column label and row number as its name", () => {
-    renderWithLocale(
-      <EmbeddedListInput {...baseProps({ columns: ALL_TYPE_COLUMNS, rows: ROWS })} />,
-    );
-    expectEveryCellControlNamed(screen.getByTestId("lines-desktop"));
+    renderWithLocale({ columns, rows });
+    expectEveryCellControlNamed("desktop");
   });
 
   test("every mobile card cell control is named too", () => {
-    const originalWidth = window.innerWidth;
-    setViewportWidth(500);
-    try {
-      renderWithLocale(
-        <EmbeddedListInput {...baseProps({ columns: ALL_TYPE_COLUMNS, rows: ROWS })} />,
-      );
-      expectEveryCellControlNamed(screen.getByTestId("lines-mobile"));
-    } finally {
-      setViewportWidth(originalWidth);
-    }
+    onMobile(() => {
+      renderWithLocale({ columns, rows });
+      expectEveryCellControlNamed("mobile");
+    });
   });
 
   test("the row-actions column header uses the translated actionsLabel", () => {
-    renderWithLocale(
-      <EmbeddedListInput {...baseProps({ rows: ROWS, actionsLabel: "Aktionen" })} />,
-    );
-    within(screen.getByTestId("lines-desktop")).getByRole("columnheader", { name: "Aktionen" });
+    renderWithLocale({ rows, actionsLabel: "Aktionen" });
+    desktop().getByRole("columnheader", { name: "Aktionen" });
   });
 });
 
 describe("EmbeddedListInput — read-only cells, fixed rows, segmented select", () => {
-  const checkColumns: readonly EmbeddedListColumn[] = [
-    {
-      field: "text",
-      label: "Checkpoint",
-      type: "text",
-      required: true,
-      derived: false,
-      readOnly: true,
-    },
-    {
-      field: "result",
-      label: "Result",
-      type: "select",
-      required: false,
-      derived: false,
-      options: ["ok", "bad"],
-      optionLabels: { ok: "OK", bad: "Defect" },
-      display: "radio",
-    },
-    { field: "note", label: "Note", type: "text", required: false, derived: false },
+  const result = column("result", "Result", "select", {
+    options: ["ok", "bad"],
+    optionLabels: { ok: "OK", bad: "Defect" },
+    display: "radio",
+  });
+  const columns = [
+    column("text", "Checkpoint", "text", { required: true, readOnly: true }),
+    result,
+    column("note", "Note", "text"),
   ];
-  const checkRows = [{ text: "Brakes", result: "", note: "" }];
+  const rows = [{ text: "Brakes", result: "", note: "" }];
+  const withResult = (patch: Partial<EmbeddedListColumn>) =>
+    columns.map((c) => (c === result ? { ...c, ...patch } : c));
+
+  const noteCell = () =>
+    desktop()
+      .getByTestId("lines-row-0")
+      .querySelector('[data-cell-id="lines-0-note"]') as HTMLInputElement;
 
   test("a readOnly cell is plain text while its sibling cells stay editable", () => {
-    renderWithLocale(
-      <EmbeddedListInput {...baseProps({ columns: checkColumns, rows: checkRows })} />,
-    );
-    const row = within(screen.getByTestId("lines-desktop")).getByTestId("lines-row-0");
-    expect(within(row).queryByDisplayValue("Brakes")).toBeNull();
-    within(row).getByText("Brakes");
-    const note = row.querySelector('[data-cell-id="lines-0-note"]') as HTMLInputElement;
-    expect(note.disabled).toBe(false);
+    renderWithLocale({ columns, rows });
+    const row = within(desktop().getByTestId("lines-row-0"));
+    expect(row.queryByDisplayValue("Brakes")).toBeNull();
+    row.getByText("Brakes");
+    expect(noteCell().disabled).toBe(false);
   });
 
   test("fixedRows removes add, remove, duplicate and move but keeps cells editable", () => {
     const onCellChange = mock((_r: number, _f: string, _v: unknown) => {});
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({ columns: checkColumns, rows: checkRows, fixedRows: true, onCellChange })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
+    renderWithLocale({ columns, rows, fixedRows: true, onCellChange });
     expect(screen.queryByTestId("lines-add")).toBeNull();
-    expect(desktop.queryByTestId("lines-row-0-remove")).toBeNull();
-    expect(desktop.queryByTestId("lines-row-0-duplicate")).toBeNull();
-    expect(desktop.queryByTestId("lines-row-0-move-up")).toBeNull();
-    const note = desktop
-      .getByTestId("lines-row-0")
-      .querySelector('[data-cell-id="lines-0-note"]') as HTMLInputElement;
-    fireEvent.change(note, { target: { value: "worn" } });
+    for (const action of ["remove", "duplicate", "move-up"]) {
+      expect(desktop().queryByTestId(`lines-row-0-${action}`)).toBeNull();
+    }
+    fireEvent.change(noteCell(), { target: { value: "worn" } });
     expect(onCellChange).toHaveBeenCalledWith(0, "note", "worn");
   });
 
   test("fixedRows: Tab in the last editable cell does not append a row", () => {
     const onAddRow = mock(() => {});
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({ columns: checkColumns, rows: checkRows, fixedRows: true, onAddRow })}
-      />,
-    );
-    const note = within(screen.getByTestId("lines-desktop"))
-      .getByTestId("lines-row-0")
-      .querySelector('[data-cell-id="lines-0-note"]') as HTMLInputElement;
-    fireEvent.keyDown(note, { key: "Tab" });
+    renderWithLocale({ columns, rows, fixedRows: true, onAddRow });
+    fireEvent.keyDown(noteCell(), { key: "Tab" });
     expect(onAddRow).not.toHaveBeenCalled();
   });
 
   test("a select cell with display radio renders segments and reports the chosen option", () => {
     const onCellChange = mock((_r: number, _f: string, _v: unknown) => {});
-    renderWithLocale(
-      <EmbeddedListInput
-        {...baseProps({ columns: checkColumns, rows: checkRows, onCellChange })}
-      />,
-    );
-    const desktop = within(screen.getByTestId("lines-desktop"));
-    const group = desktop.getByTestId("segmented-lines-0-result");
+    renderWithLocale({ columns, rows, onCellChange });
+    const group = desktop().getByTestId("segmented-lines-0-result");
     expect(group.getAttribute("aria-label")).toContain("Result");
-    fireEvent.click(desktop.getByTestId("segmented-lines-0-result-bad"));
+    fireEvent.click(desktop().getByTestId("segmented-lines-0-result-bad"));
     expect(onCellChange).toHaveBeenCalledWith(0, "result", "bad");
   });
 
   test("a select cell without display stays a dropdown", () => {
-    const columns = checkColumns.map((c) =>
-      c.field === "result" ? { ...c, display: undefined } : c,
-    );
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: checkRows })} />);
+    renderWithLocale({ columns: withResult({ display: undefined }), rows });
     expect(screen.queryByTestId("segmented-lines-0-result")).toBeNull();
   });
 
   test("a readOnly radio cell renders the option label as plain text", () => {
-    const columns = checkColumns.map((c) => (c.field === "result" ? { ...c, readOnly: true } : c));
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows: checkRows })} />);
+    renderWithLocale({ columns: withResult({ readOnly: true }), rows });
     expect(screen.queryByTestId("segmented-lines-0-result-ok")).toBeNull();
   });
 });
 
 describe("EmbeddedListInput — readOnly cells as plain text", () => {
   const longText = "Schutzeinrichtungen auf Funktion pruefen und dokumentieren";
-  const columns: readonly EmbeddedListColumn[] = [
-    {
-      field: "label",
-      label: "Check",
-      type: "text",
-      required: false,
-      derived: false,
-      readOnly: true,
-    },
-    {
-      field: "kind",
-      label: "Kind",
-      type: "select",
-      required: false,
-      derived: false,
+  const columns = [
+    column("label", "Check", "text", { readOnly: true }),
+    column("kind", "Kind", "select", {
       readOnly: true,
       options: ["a", "b"],
       optionLabels: { a: "Alpha", b: "Beta" },
-    },
-    { field: "due", label: "Due", type: "date", required: false, derived: false, readOnly: true },
-    { field: "note", label: "Note", type: "text", required: false, derived: false },
+    }),
+    column("due", "Due", "date", { readOnly: true }),
+    column("note", "Note", "text"),
   ];
   const rows = [{ label: longText, kind: "b", due: "2026-04-25", note: "n1" }];
 
   test("renders formatted text without input or disabled control; neighbor stays an input", () => {
-    renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows })} />);
-    const row = within(within(screen.getByTestId("lines-desktop")).getByTestId("lines-row-0"));
+    renderWithLocale({ columns, rows });
+    const row = within(desktop().getByTestId("lines-row-0"));
     const textCell = row.getByTestId("lines-cell-0-label");
     expect(textCell.textContent).toBe(longText);
     expect(textCell.querySelector("input, button")).toBeNull();
@@ -1150,26 +766,20 @@ describe("EmbeddedListInput — readOnly cells as plain text", () => {
   });
 
   test("an empty readOnly cell renders empty text", () => {
-    renderWithLocale(
-      <EmbeddedListInput {...baseProps({ columns, rows: [{ label: "", note: "x" }] })} />,
-    );
+    renderWithLocale({ columns, rows: [{ label: "", note: "x" }] });
     const cell = screen.getByTestId("lines-cell-0-label");
     expect(cell.textContent).toBe("");
     expect(cell.querySelector("input")).toBeNull();
   });
 
   test("mobile card layout also renders plain text", () => {
-    const originalWidth = window.innerWidth;
-    setViewportWidth(500);
-    try {
-      renderWithLocale(<EmbeddedListInput {...baseProps({ columns, rows })} />);
+    onMobile(() => {
+      renderWithLocale({ columns, rows });
       const mobile = within(screen.getByTestId("lines-mobile"));
       // The read-only first text column becomes the card title: "<row number> <value>".
       expect(mobile.getByTestId("lines-row-0-title").textContent).toBe(`1 ${longText}`);
       expect(mobile.getByText("Beta").tagName).toBe("DIV");
       expect(mobile.queryByDisplayValue(longText)).toBeNull();
-    } finally {
-      setViewportWidth(originalWidth);
-    }
+    });
   });
 });

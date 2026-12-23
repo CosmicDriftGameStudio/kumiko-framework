@@ -2,7 +2,7 @@
 // backfill and wait for it. Real events in a real database: an aborted run
 // leaves the stored payloads untouched, a run that is not aborted rewrites them.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configureBlindIndexKey,
   configurePiiSubjectKms,
@@ -22,8 +22,9 @@ import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { startPiiEventBackfillOnBoot } from "../pii-event-backfill-on-boot";
 
 const TABLE = "read_backfill_boot_contacts";
@@ -44,15 +45,7 @@ const crmFeature = defineFeature("crm", (r) => {
   );
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [crmFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [crmFeature] }));
 
 beforeEach(async () => {
   await resetEventStore(stack, [TABLE]);

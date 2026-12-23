@@ -13,11 +13,10 @@ import {
   type FormProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 const noop = (): ReactNode => null;
@@ -92,14 +91,7 @@ describe("projectionDetail query errors", () => {
       layout: { sections: [{ title: "s", fields: ["name"] }] },
     } as FeatureSchema["screens"][number];
     const schema: FeatureSchema = { featureName: "app", entities: {}, screens: [screenDef] };
-    const navApi: NavApi = {
-      route: { screenId: "app:screen:profile" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
+    const navApi = createStubNav({ route: { screenId: "app:screen:profile" } });
     const { getByTestId, queryByTestId } = render(
       <LocaleProvider
         resolver={createStaticLocaleResolver({ locale: "de-DE" })}

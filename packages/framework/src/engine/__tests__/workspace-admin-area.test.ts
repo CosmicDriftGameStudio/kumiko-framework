@@ -32,20 +32,19 @@ const hostFeature = (
   });
 
 describe("collectAdminArea", () => {
-  const alpha = navFeature("alpha", [
-    { id: "a-late", order: 30, adminArea: "tenant" },
-    { id: "a-same", order: 10, adminArea: "tenant" },
-  ]);
+  const tagged = (id: string, order: number) => ({ id, order, adminArea: "tenant" as const });
+  const alpha = navFeature("alpha", [tagged("a-late", 30), tagged("a-same", 10)]);
   const beta = navFeature("beta", [
-    { id: "b-same", order: 10, adminArea: "tenant" },
-    { id: "b-early", order: 5, adminArea: "tenant" },
+    tagged("b-same", 10),
+    tagged("b-early", 5),
     { id: "b-platform", order: 1, adminArea: "platform" },
     { id: "b-untagged", order: 2 },
   ]);
+  const mainNavs = (...hosts: ReturnType<typeof hostFeature>[]) =>
+    createRegistry([alpha, beta, ...hosts]).getWorkspaceNavs("host:workspace:main");
 
   test("lists tagged navs by order, ties in registration order", () => {
-    const registry = createRegistry([alpha, beta, hostFeature("tenant")]);
-    expect(registry.getWorkspaceNavs("host:workspace:main")).toEqual([
+    expect(mainNavs(hostFeature("tenant"))).toEqual([
       "beta:nav:b-early",
       "alpha:nav:a-same",
       "beta:nav:b-same",
@@ -54,8 +53,7 @@ describe("collectAdminArea", () => {
   });
 
   test("explicit nav entries come first and appear once", () => {
-    const registry = createRegistry([alpha, beta, hostFeature("tenant", ["alpha:nav:a-late"])]);
-    expect(registry.getWorkspaceNavs("host:workspace:main")).toEqual([
+    expect(mainNavs(hostFeature("tenant", ["alpha:nav:a-late"]))).toEqual([
       "alpha:nav:a-late",
       "beta:nav:b-early",
       "alpha:nav:a-same",
@@ -64,36 +62,28 @@ describe("collectAdminArea", () => {
   });
 
   test("navs of another area and untagged navs are not collected", () => {
-    const registry = createRegistry([alpha, beta, hostFeature("platform")]);
-    expect(registry.getWorkspaceNavs("host:workspace:main")).toEqual(["beta:nav:b-platform"]);
+    expect(mainNavs(hostFeature("platform"))).toEqual(["beta:nav:b-platform"]);
   });
 
   test("a workspace without collectAdminArea stays unchanged", () => {
-    const registry = createRegistry([
-      alpha,
-      beta,
+    const navs = mainNavs(
       hostFeature(undefined, ["beta:nav:b-untagged"]),
       hostFeature("tenant", undefined, "other"),
-    ]);
-    expect(registry.getWorkspaceNavs("host:workspace:main")).toEqual(["beta:nav:b-untagged"]);
+    );
+    expect(navs).toEqual(["beta:nav:b-untagged"]);
   });
 
   test("the nav allowlist contains collected navs only for collected areas", () => {
+    const navDef = (id: string, adminArea: "tenant" | "platform") => ({
+      id,
+      label: "x",
+      screen: "x:screen:x",
+      adminArea,
+      featureName: "x",
+    });
     const navDefs = new Map<string, NavDefinition & { readonly featureName: string }>([
-      [
-        "alpha:nav:a-same",
-        { id: "a-same", label: "x", screen: "x:screen:x", adminArea: "tenant", featureName: "x" },
-      ],
-      [
-        "beta:nav:b-platform",
-        {
-          id: "b-platform",
-          label: "x",
-          screen: "x:screen:x",
-          adminArea: "platform",
-          featureName: "x",
-        },
-      ],
+      ["alpha:nav:a-same", navDef("a-same", "tenant")],
+      ["beta:nav:b-platform", navDef("b-platform", "platform")],
     ]);
     const workspaces = new Map<string, WorkspaceDefinition & { readonly featureName: string }>([
       [

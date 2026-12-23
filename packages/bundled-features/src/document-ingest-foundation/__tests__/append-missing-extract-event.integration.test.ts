@@ -1,7 +1,7 @@
 // A provider job that died after creating the extract leaves a stream with only its created event.
 // The catch-up helper appends the missing terminal event once, in the foundation's stream.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -15,17 +15,8 @@ import {
   createInMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { appendMissingDocumentExtractEvent } from "../append-missing-extract-event.ts";
 import {
   documentExtractFailedPayloadSchema,
@@ -64,27 +55,18 @@ const testProviderFeature = defineFeature("test-extract-events", (r) => {
 const admin = TestUsers.admin;
 const pdfBytes = new TextEncoder().encode("%PDF-1.4 minimal");
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createFilesFeature(),
+    ...tenantLifecycleFeatures(),
+    createDocumentIngestFoundationFeature(),
+    testProviderFeature,
+  ],
+  files: { storageProvider: createInMemoryFileProvider() },
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createFilesFeature(),
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createDocumentIngestFoundationFeature(),
-      testProviderFeature,
-    ],
-    files: { storageProvider: createInMemoryFileProvider() },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
   await stack.eventDispatcher?.ensureRegistered();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(() => {

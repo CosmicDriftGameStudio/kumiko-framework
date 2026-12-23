@@ -9,6 +9,7 @@ import {
   NavProvider,
   TextFileSaverProvider,
 } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { saveCsvTextAsFile, saveTextAsFile } from "../lib/save-text-file.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
@@ -47,16 +48,7 @@ function renderWithResult(data: unknown): void {
     <DispatcherProvider
       dispatcher={createMockDispatcher({ write: async () => ({ isSuccess: true, data }) })}
     >
-      <NavProvider
-        value={{
-          route: { screenId: "crm:screen:import" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
-      >
+      <NavProvider value={createStubNav({ route: { screenId: "crm:screen:import" } })}>
         <TextFileSaverProvider saver={saveCsvTextAsFile} mimeSaver={saveTextAsFile}>
           <KumikoScreen
             schema={{ featureName: "crm", entities: {}, screens: [importForm] }}

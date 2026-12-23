@@ -1,14 +1,13 @@
 // Drives the real tenant-lifecycle destruction sweep: a direct hook call with a raw DbRunner
 // hides the TenantDb shape the "app-data" stage actually passes.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   decryptPiiValueForSubject,
   InMemoryKmsAdapter,
   PII_ERASED_SENTINEL,
 } from "@cosmicdrift/kumiko-framework/crypto";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
 import {
   asRawClient,
   createEventStoreExecutor,
@@ -19,23 +18,15 @@ import {
 import { createSystemUser, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, loadAggregate } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipEntity } from "../../tenant/index.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
@@ -49,38 +40,15 @@ const SET_PROFILE = "compliance-profiles:write:set-profile";
 const documentExtractCrud = createEventStoreExecutor(documentExtractsTable, documentExtractEntity, {
   entityName: "document-extract",
 });
-
-let stack: TestStack;
-let db: DbConnection;
-
 const tenantA = TestUsers.admin;
 const tenantB = TestUsers.otherTenant;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createDocumentIngestFoundationFeature(),
-    ],
-  });
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, tenantEntity);
-  await unsafeCreateEntityTable(db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(db, tenantMembershipEntity);
-  await unsafeCreateEntityTable(db, documentExtractEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
+const stack = setupTestStackForSuite(() => ({
+  features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
+}));
 beforeEach(async () => {
   stack.events.reset();
-  await resetTestTables(db, [tenantTable, tenantComplianceProfileTable]);
+  await resetTestTables(stack.db, [tenantTable, tenantComplianceProfileTable]);
   await withEsMaintenance(stack.db, (tx) =>
     asRawClient(tx).unsafe(
       `TRUNCATE kumiko_events, read_document_extracts RESTART IDENTITY CASCADE`,
@@ -99,7 +67,7 @@ async function seedTenant(user: typeof tenantA): Promise<void> {
 
 async function seedDocumentExtract(tenantId: TenantId, fileRefId: string): Promise<string> {
   const user = createSystemUser(tenantId);
-  const tdb = createTenantDb({ db, tenantId });
+  const tdb = createTenantDb({ db: stack.db, tenantId });
   const result = await documentExtractCrud.create(
     {
       fileRefId,
@@ -127,14 +95,14 @@ describe("document-ingest-foundation :: tenant destruction", () => {
 
       await seedDestroyingTenant(stack, tenantA.tenantId);
 
-      const finalStatus = await driveDestructionToCompletion(stack, db, tenantA.tenantId);
+      const finalStatus = await driveDestructionToCompletion(stack, stack.db, tenantA.tenantId);
       expect(finalStatus).toBe("destroyed");
 
       const decryptCreatedPages = async (aggregateId: string): Promise<string> => {
         const events = await selectMany<{
           type: string;
           payload: Record<string, unknown> | null;
-        }>(db, eventsTable, { aggregateId });
+        }>(stack.db, eventsTable, { aggregateId });
         const created = events.find((event) => event.type === "document-extract.created");
         return decryptPiiValueForSubject(
           kms,
@@ -146,15 +114,19 @@ describe("document-ingest-foundation :: tenant destruction", () => {
       expect(await decryptCreatedPages(idA)).toBe(PII_ERASED_SENTINEL);
       expect(await decryptCreatedPages(idB)).not.toBe(PII_ERASED_SENTINEL);
 
-      const rowsA = await selectMany(db, documentExtractsTable, { tenantId: tenantA.tenantId });
+      const rowsA = await selectMany(stack.db, documentExtractsTable, {
+        tenantId: tenantA.tenantId,
+      });
       expect(rowsA).toHaveLength(0);
 
-      const rowsB = await selectMany(db, documentExtractsTable, { tenantId: tenantB.tenantId });
+      const rowsB = await selectMany(stack.db, documentExtractsTable, {
+        tenantId: tenantB.tenantId,
+      });
       expect(rowsB).toHaveLength(1);
 
       // Proves this went through the executor (rebuild-safe forget), not a raw
       // deleteMany — the forgotten row's aggregate carries a `.forgotten` event.
-      const events = await loadAggregate(db, idA, tenantA.tenantId);
+      const events = await loadAggregate(stack.db, idA, tenantA.tenantId);
       expect(events.some((e) => e.type === "document-extract.forgotten")).toBe(true);
     } finally {
       resetPiiSubjectKmsForTests();

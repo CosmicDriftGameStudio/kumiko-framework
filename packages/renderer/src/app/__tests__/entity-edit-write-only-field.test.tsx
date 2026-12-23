@@ -20,7 +20,7 @@ import {
   type InputProps,
   PrimitivesProvider,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
 import { NavProvider } from "../nav.tsx";
@@ -150,16 +150,7 @@ function mountEdit(record: Readonly<Record<string, unknown>>, apiKeyRequired = f
       fallbackBundles={[kumikoDefaultTranslations]}
     >
       <DispatcherProvider dispatcher={stubDispatcher(record)}>
-        <NavProvider
-          value={{
-            route: { screenId: "widgets:widget-edit" },
-            navigate: () => {},
-            replace: () => {},
-            hrefFor: () => "",
-            searchParams: {},
-            setSearchParams: () => {},
-          }}
-        >
+        <NavProvider value={createStubNav({ route: { screenId: "widgets:widget-edit" } })}>
           <PrimitivesProvider value={testPrimitives}>
             <KumikoScreen
               schema={buildSchema(apiKeyRequired)}

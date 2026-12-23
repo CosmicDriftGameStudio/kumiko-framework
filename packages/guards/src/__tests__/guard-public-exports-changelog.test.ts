@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Project } from "ts-morph";
 import {
@@ -21,86 +20,120 @@ import {
   runPublicExportsChangelogCli,
   writeBaseline,
 } from "../guard-public-exports-changelog";
+import { useTempDirs, writeFiles } from "./source-fixtures";
 
 const REAL_FRAMEWORK_ROOT = join(import.meta.dir, "../../../..");
+const BASELINE_FILE = ".kumiko-public-exports-baseline.json";
+const PKG = "packages/framework";
+const AUTH_ENTRY = `${PKG}/src/auth/index.ts`;
+const CHANGELOG = `${PKG}/src/changes.json`;
+const LOGIN = "export const login = () => 1;\n";
+const LOGIN_AND_LOGOUT = `${LOGIN}export const logout = () => 2;\n`;
 
-function tmpDir(prefix: string): string {
-  return mkdtempSync(join(tmpdir(), prefix));
+const tempDir = useTempDirs();
+const diskProject = () => new Project({ useInMemoryFileSystem: false });
+
+const frozen = (packages: Record<string, Record<string, string[]>>, asOfVersion = "1.0.0") => ({
+  format: 1,
+  generated: "2026-01-01",
+  asOfVersion,
+  packages,
+});
+const BOTH_FROZEN = frozen({ framework: { "./auth": ["login", "logout"] } });
+
+const authPackage = (version: string): string =>
+  JSON.stringify({
+    name: "@cosmicdrift/kumiko-framework",
+    version,
+    exports: { "./auth": { types: "./src/auth/index.ts", default: "./src/auth/index.ts" } },
+  });
+
+// A mini framework package with one "./auth" entry, optionally with a frozen baseline.
+function frameworkRepo(options: { source?: string; version?: string; baseline?: unknown }) {
+  const { source = LOGIN, version = "1.5.0", baseline } = options;
+  const cwd = tempDir("public-exports-", {
+    [`${PKG}/package.json`]: authPackage(version),
+    [AUTH_ENTRY]: source,
+  });
+  const baselinePath = join(cwd, BASELINE_FILE);
+  if (baseline !== undefined) writeFileSync(baselinePath, JSON.stringify(baseline));
+  return { cwd, project: diskProject(), baselinePath };
 }
+
+const breakingChangelog = (version: string): string =>
+  JSON.stringify([
+    {
+      version,
+      type: "breaking",
+      title: "logout removed",
+      migration: "use login() lifecycle instead",
+    },
+  ]);
+
+const writtenBaseline = (baselinePath: string) => JSON.parse(readFileSync(baselinePath, "utf-8"));
 
 describe("exportNamesForEntry", () => {
   test("collects export names from a simple file, sorted", () => {
-    const dir = tmpDir("public-exports-entry-");
-    try {
-      const file = join(dir, "entry.ts");
-      writeFileSync(file, "export const foo = 1;\nexport function bar() {}\n");
-      const project = new Project({ useInMemoryFileSystem: false });
-      expect(exportNamesForEntry(project, file)).toEqual(["bar", "foo"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const source = "export const foo = 1;\nexport function bar() {}\n";
+    const dir = tempDir("public-exports-entry-", { "entry.ts": source });
+    expect(exportNamesForEntry(diskProject(), join(dir, "entry.ts"))).toEqual(["bar", "foo"]);
   });
 
   test("resolves re-exports through a barrel (export * from)", () => {
-    const dir = tmpDir("public-exports-barrel-");
-    try {
-      writeFileSync(join(dir, "inner.ts"), "export const innerThing = 1;\n");
-      const entry = join(dir, "index.ts");
-      writeFileSync(entry, 'export * from "./inner";\nexport const ownThing = 2;\n');
-      const project = new Project({ useInMemoryFileSystem: false });
-      expect(exportNamesForEntry(project, entry)).toEqual(["innerThing", "ownThing"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDir("public-exports-barrel-", {
+      "inner.ts": "export const innerThing = 1;\n",
+      "index.ts": 'export * from "./inner";\nexport const ownThing = 2;\n',
+    });
+    const names = exportNamesForEntry(diskProject(), join(dir, "index.ts"));
+    expect(names).toEqual(["innerThing", "ownThing"]);
   });
 });
 
 describe("diffExports", () => {
+  type Surface = Record<string, Record<string, string[]>>;
   test("nothing missing → no findings", () => {
     const baseline = { framework: { "./auth": ["Foo", "bar"] } };
     expect(diffExports(baseline, baseline)).toEqual([]);
   });
 
-  test("one name missing from a key", () => {
-    const baseline = { framework: { "./auth": ["Foo", "bar"] } };
-    const current = { framework: { "./auth": ["Foo"] } };
-    expect(diffExports(baseline, current)).toEqual([
-      { pkg: "framework", key: "./auth", names: ["bar"] },
-    ]);
-  });
-
-  test("a whole key disappeared", () => {
-    const baseline = {
-      framework: { "./auth": ["Foo", "bar"], "./api": ["Baz"] },
-    };
-    const current = { framework: { "./api": ["Baz"] } };
-    expect(diffExports(baseline, current)).toEqual([
-      { pkg: "framework", key: "./auth", names: ["Foo", "bar"] },
-    ]);
-  });
-
-  test("baseline has a key current does not know about at all (pkg missing)", () => {
-    const baseline = { "bundled-features": { "./audit": ["AuditLog"] } };
-    const current = {};
-    expect(diffExports(baseline, current)).toEqual([
-      { pkg: "bundled-features", key: "./audit", names: ["AuditLog"] },
-    ]);
+  test.each<[string, Surface, Surface, string, string, string[]]>([
+    [
+      "one name missing from a key",
+      { framework: { "./auth": ["Foo", "bar"] } },
+      { framework: { "./auth": ["Foo"] } },
+      "framework",
+      "./auth",
+      ["bar"],
+    ],
+    [
+      "a whole key disappeared",
+      { framework: { "./auth": ["Foo", "bar"], "./api": ["Baz"] } },
+      { framework: { "./api": ["Baz"] } },
+      "framework",
+      "./auth",
+      ["Foo", "bar"],
+    ],
+    [
+      "current does not know the package at all",
+      { "bundled-features": { "./audit": ["AuditLog"] } },
+      {},
+      "bundled-features",
+      "./audit",
+      ["AuditLog"],
+    ],
+  ])("%s", (_name, baseline, current, pkg, key, names) => {
+    expect(diffExports(baseline, current)).toEqual([{ pkg, key, names }]);
   });
 });
 
 describe("owningChangelogPath", () => {
-  test("framework → always the single core changelog, regardless of key", () => {
-    expect(owningChangelogPath("framework", "./auth")).toBe("packages/framework/src/changes.json");
-    expect(owningChangelogPath("framework", "./api")).toBe("packages/framework/src/changes.json");
-  });
-
-  test("bundled-features → per-feature changelog, feature = first path segment", () => {
-    expect(owningChangelogPath("bundled-features", "./audit/web")).toBe(
-      "packages/bundled-features/src/audit/changes.json",
-    );
-    expect(owningChangelogPath("bundled-features", "./audit")).toBe(
-      "packages/bundled-features/src/audit/changes.json",
-    );
+  test.each<[Parameters<typeof owningChangelogPath>[0], string, string]>([
+    ["framework", "./auth", "packages/framework/src/changes.json"],
+    ["framework", "./api", "packages/framework/src/changes.json"],
+    ["bundled-features", "./audit/web", "packages/bundled-features/src/audit/changes.json"],
+    ["bundled-features", "./audit", "packages/bundled-features/src/audit/changes.json"],
+  ])("%s %s → %s", (pkg, key, path) => {
+    expect(owningChangelogPath(pkg, key)).toBe(path);
   });
 });
 
@@ -116,219 +149,93 @@ describe("compareVersionsLocal", () => {
 
   test("a prerelease sorts below its release, canaries by timestamp", () => {
     expect(compareVersionsLocal("1.0.0-rc.1", "1.0.0")).toBeLessThan(0);
-    expect(compareVersionsLocal("0.425.0-next-20261118090000-abc1234", "0.424.1")).toBeGreaterThan(
-      0,
-    );
-    expect(
-      compareVersionsLocal(
-        "0.425.0-next-20261118090000-ffff000",
-        "0.425.0-next-20261118143000-0000abc",
-      ),
-    ).toBeLessThan(0);
+    const canary = "0.425.0-next-20261118090000-abc1234";
+    expect(compareVersionsLocal(canary, "0.424.1")).toBeGreaterThan(0);
+    const earlier = "0.425.0-next-20261118090000-ffff000";
+    const later = "0.425.0-next-20261118143000-0000abc";
+    expect(compareVersionsLocal(earlier, later)).toBeLessThan(0);
   });
 });
 
 describe("isCoveredByChangelog", () => {
-  test("no entry → not covered", () => {
-    expect(isCoveredByChangelog([], "1.0.0")).toBe(false);
+  const breaking = (version: string, title?: string) => ({
+    type: "breaking",
+    version,
+    ...(title !== undefined && { title }),
   });
 
-  test("only an improvement entry with a higher version → not covered (wrong type)", () => {
-    expect(isCoveredByChangelog([{ type: "improvement", version: "2.0.0" }], "1.0.0")).toBe(false);
+  test.each<[string, Parameters<typeof isCoveredByChangelog>[0], boolean]>([
+    ["no entry", [], false],
+    ["only a higher improvement (wrong type)", [{ type: "improvement", version: "2.0.0" }], false],
+    ["a breaking entry below asOfVersion", [breaking("0.9.0")], false],
+    // Production case: the fix's own entry lands at the still-unbumped current version.
+    ["a breaking entry at exactly asOfVersion", [breaking("1.0.0")], true],
+    ["a breaking entry above asOfVersion", [breaking("1.0.1")], true],
+  ])("%s → %p", (_name, entries, covered) => {
+    expect(isCoveredByChangelog(entries, "1.0.0")).toBe(covered);
   });
 
-  test("a breaking entry below asOfVersion → not covered", () => {
-    expect(isCoveredByChangelog([{ type: "breaking", version: "0.9.0" }], "1.0.0")).toBe(false);
-  });
-
-  test("a breaking entry at exactly asOfVersion → covered (production case: the fix's own entry lands at the still-unbumped current version)", () => {
-    expect(isCoveredByChangelog([{ type: "breaking", version: "1.0.0" }], "1.0.0")).toBe(true);
-  });
-
-  test("a breaking entry above asOfVersion → covered", () => {
-    expect(isCoveredByChangelog([{ type: "breaking", version: "1.0.1" }], "1.0.0")).toBe(true);
-  });
-
-  test("breaking entry at asOfVersion that does not name the drop → not covered", () => {
-    expect(
-      isCoveredByChangelog(
-        [{ type: "breaking", version: "1.0.0", title: "unrelated API change" }],
-        "1.0.0",
-        ["logout"],
-      ),
-    ).toBe(false);
-  });
-
-  test("breaking entry that names the dropped export in title → covered", () => {
-    expect(
-      isCoveredByChangelog(
-        [{ type: "breaking", version: "1.0.0", title: "logout removed from auth" }],
-        "1.0.0",
-        ["logout"],
-      ),
-    ).toBe(true);
+  test.each<[string, boolean]>([
+    ["unrelated API change", false],
+    ["logout removed from auth", true],
+  ])("breaking entry titled '%s' covers a dropped logout: %p", (title, covered) => {
+    const entries = [breaking("1.0.0", title)];
+    expect(isCoveredByChangelog(entries, "1.0.0", ["logout"])).toBe(covered);
   });
 });
 
-// End-to-end: a mini package + entry file + baseline, simulating a rename
-// (one of two exports disappears), verified against evaluatePublicExportsChangelog.
 describe("evaluatePublicExportsChangelog — end to end", () => {
-  function buildFixture(): {
-    cwd: string;
-    project: Project;
-    baselinePath: string;
-  } {
-    const cwd = tmpDir("public-exports-e2e-");
-    const baselinePath = join(cwd, ".kumiko-public-exports-baseline.json");
-    const pkgDir = join(cwd, "packages/framework");
-    mkdirSync(join(pkgDir, "src"), { recursive: true });
-    writeFileSync(
-      join(pkgDir, "package.json"),
-      JSON.stringify({
-        name: "@cosmicdrift/kumiko-framework",
-        version: "1.5.0",
-        exports: {
-          "./auth": {
-            types: "./src/auth/index.ts",
-            default: "./src/auth/index.ts",
-          },
-        },
-      }),
-    );
-    mkdirSync(join(pkgDir, "src/auth"), { recursive: true });
-    writeFileSync(
-      join(pkgDir, "src/auth/index.ts"),
-      "export const login = () => 1;\nexport const logout = () => 2;\n",
-    );
-    writeFileSync(
-      baselinePath,
-      JSON.stringify({
-        format: 1,
-        generated: "2026-01-01",
-        asOfVersion: "1.0.0",
-        packages: { framework: { "./auth": ["login", "logout"] } },
-      }),
-    );
-    const project = new Project({ useInMemoryFileSystem: false });
-    return { cwd, project, baselinePath };
-  }
+  const evaluate = (repo: { cwd: string; project: Project; baselinePath: string }) =>
+    evaluatePublicExportsChangelog({ ...repo, mode: "check" });
+  // `logout` disappeared compared to the baseline, as after a rename.
+  const renamedRepo = () => frameworkRepo({ source: LOGIN, baseline: BOTH_FROZEN });
 
   test("a renamed export without a matching breaking entry is a finding", () => {
-    const { cwd, project, baselinePath } = buildFixture();
-    try {
-      // simulate rename: `logout` disappears
-      writeFileSync(
-        join(cwd, "packages/framework/src/auth/index.ts"),
-        "export const login = () => 1;\n",
-      );
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-      });
-      expect(result.findings).toHaveLength(1);
-      const finding = result.findings[0]!;
-      expect(finding.names).toEqual(["logout"]);
-      expect(finding.changelogPath).toBe("packages/framework/src/changes.json");
-      expect(() => JSON.parse(finding.snippet)).not.toThrow();
-      const parsed = JSON.parse(finding.snippet);
-      expect(parsed.type).toBe("breaking");
-      expect(parsed.version).toBe("1.5.0");
-      expect(finding.cliHint).toContain(".changeset/");
-      expect(finding.cliHint).toContain("feature: framework");
-      expect(finding.cliHint).toContain("logout");
-      expect(finding.cliHint).toContain("--write-baseline");
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const result = evaluate(renamedRepo());
+
+    expect(result.findings).toHaveLength(1);
+    const finding = result.findings[0]!;
+    expect(finding.names).toEqual(["logout"]);
+    expect(finding.changelogPath).toBe(CHANGELOG);
+    expect(() => JSON.parse(finding.snippet)).not.toThrow();
+    expect(JSON.parse(finding.snippet)).toMatchObject({ type: "breaking", version: "1.5.0" });
+    expect(finding.cliHint).toContain(".changeset/");
+    expect(finding.cliHint).toContain("feature: framework");
+    expect(finding.cliHint).toContain("logout");
+    expect(finding.cliHint).toContain("--write-baseline");
   });
 
-  test("a renamed export with a matching breaking entry is still a finding until the baseline is refrozen", () => {
-    const { cwd, project, baselinePath } = buildFixture();
-    try {
-      writeFileSync(
-        join(cwd, "packages/framework/src/auth/index.ts"),
-        "export const login = () => 1;\n",
-      );
-      writeFileSync(
-        join(cwd, "packages/framework/src/changes.json"),
-        JSON.stringify([
-          {
-            version: "1.5.0",
-            type: "breaking",
-            title: "logout removed",
-            migration: "use login() lifecycle instead",
-          },
-        ]),
-      );
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-      });
-      expect(result.findings).toHaveLength(1);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("a matching breaking entry is still a finding until the baseline is refrozen", () => {
+    const repo = renamedRepo();
+    writeFiles(repo.cwd, { [CHANGELOG]: breakingChangelog("1.5.0") });
+    expect(evaluate(repo).findings).toHaveLength(1);
   });
 
   test("no baseline file → missing status, not silently green", () => {
-    const cwd = tmpDir("public-exports-nobaseline-");
-    try {
-      mkdirSync(join(cwd, "packages/framework/src/auth"), { recursive: true });
-      writeFileSync(
-        join(cwd, "packages/framework/package.json"),
-        JSON.stringify({
-          version: "1.0.0",
-          exports: {
-            "./auth": {
-              types: "./src/auth/index.ts",
-              default: "./src/auth/index.ts",
-            },
-          },
-        }),
-      );
-      writeFileSync(join(cwd, "packages/framework/src/auth/index.ts"), "export const x = 1;\n");
-      const project = new Project({ useInMemoryFileSystem: false });
-      const baselinePath = join(cwd, ".kumiko-public-exports-baseline.json");
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-      });
-      expect(result.baselineStatus).toBe("missing");
-      expect(result.findings).toEqual([]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const result = evaluate(frameworkRepo({ version: "1.0.0" }));
+    expect(result.baselineStatus).toBe("missing");
+    expect(result.findings).toEqual([]);
   });
 
-  test("check mode without a baseline file fails the CLI and points at --write-baseline", async () => {
-    const cwd = tmpDir("public-exports-cli-nobaseline-");
+  test("check mode without a baseline fails the CLI and points at --write-baseline", async () => {
+    const cwd = tempDir("public-exports-cli-nobaseline-", {
+      "package.json": JSON.stringify({ name: "kumiko-framework" }),
+      "bun.lock": "{}",
+      "kumiko.json": JSON.stringify({
+        kind: "framework",
+        sourceRoots: ["packages/*/src"],
+        testGlobs: ["packages/*/src/**/*.test.ts"],
+      }),
+      "tsconfig.json": JSON.stringify({ compilerOptions: {} }),
+      [`${PKG}/package.json`]: JSON.stringify({
+        version: "1.0.0",
+        exports: { ".": "./src/index.ts" },
+      }),
+      [`${PKG}/src/index.ts`]: "export const x = 1;\n",
+    });
     const errors: string[] = [];
     const originalError = console.error;
     try {
-      writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "kumiko-framework" }));
-      writeFileSync(join(cwd, "bun.lock"), "{}");
-      writeFileSync(
-        join(cwd, "kumiko.json"),
-        JSON.stringify({
-          kind: "framework",
-          sourceRoots: ["packages/*/src"],
-          testGlobs: ["packages/*/src/**/*.test.ts"],
-        }),
-      );
-      writeFileSync(join(cwd, "tsconfig.json"), JSON.stringify({ compilerOptions: {} }));
-      const pkgDir = join(cwd, "packages/framework");
-      mkdirSync(join(pkgDir, "src"), { recursive: true });
-      writeFileSync(
-        join(pkgDir, "package.json"),
-        JSON.stringify({ version: "1.0.0", exports: { ".": "./src/index.ts" } }),
-      );
-      writeFileSync(join(pkgDir, "src/index.ts"), "export const x = 1;\n");
       console.error = (msg: unknown) => {
         errors.push(String(msg));
       };
@@ -336,170 +243,71 @@ describe("evaluatePublicExportsChangelog — end to end", () => {
       expect(errors.join("\n")).toContain("--write-baseline");
     } finally {
       console.error = originalError;
-      rmSync(cwd, { recursive: true, force: true });
     }
   });
 
   test("--no-baseline mode always returns clean, regardless of drift", () => {
-    const { cwd, project, baselinePath } = buildFixture();
-    try {
-      writeFileSync(
-        join(cwd, "packages/framework/src/auth/index.ts"),
-        "export const login = () => 1;\n",
-      );
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "no-baseline",
-        baselinePath,
-      });
-      expect(result.baselineStatus).toBe("skipped");
-      expect(result.findings).toEqual([]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const result = evaluatePublicExportsChangelog({ ...renamedRepo(), mode: "no-baseline" });
+    expect(result.baselineStatus).toBe("skipped");
+    expect(result.findings).toEqual([]);
   });
 
-  test("bundled-features package.json missing → skipped, not treated as all-exports-removed", () => {
-    const { cwd, project, baselinePath } = buildFixture();
-    try {
-      // baseline references only framework, bundled-features is absent from
-      // this checkout entirely — must not appear as a flood of findings.
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-      });
-      expect(result.scans.map((s) => s.pkg)).toEqual(["framework"]);
-      expect(result.findings).toEqual([]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("a missing bundled-features package is skipped, not treated as all-exports-removed", () => {
+    const repo = frameworkRepo({ source: LOGIN_AND_LOGOUT, baseline: BOTH_FROZEN });
+    const result = evaluate(repo);
+    expect(result.scans.map((s) => s.pkg)).toEqual(["framework"]);
+    expect(result.findings).toEqual([]);
   });
 });
 
-// writeBaseline is the ratchet gate (mirrors check-complexity.ts): refreezing
-// the baseline to drop a name requires a qualifying breaking changes.json
-// entry against the OLD baseline's asOfVersion, or the write is refused.
+// The ratchet gate: refreezing the baseline to drop a name needs a qualifying breaking entry
+// against the OLD baseline's asOfVersion, or the write is refused.
 describe("writeBaseline", () => {
-  function buildRefreezeFixture(): {
-    cwd: string;
-    project: Project;
-    baselinePath: string;
-  } {
-    const cwd = tmpDir("public-exports-writebaseline-");
-    const baselinePath = join(cwd, ".kumiko-public-exports-baseline.json");
-    const pkgDir = join(cwd, "packages/framework");
-    mkdirSync(join(pkgDir, "src/auth"), { recursive: true });
-    writeFileSync(
-      join(pkgDir, "package.json"),
-      JSON.stringify({
-        name: "@cosmicdrift/kumiko-framework",
-        version: "1.5.0",
-        exports: {
-          "./auth": {
-            types: "./src/auth/index.ts",
-            default: "./src/auth/index.ts",
-          },
-        },
-      }),
-    );
-    writeFileSync(join(pkgDir, "src/auth/index.ts"), "export const login = () => 1;\n");
-    writeFileSync(
-      baselinePath,
-      JSON.stringify({
-        format: 1,
-        generated: "2026-01-01",
-        asOfVersion: "1.0.0",
-        packages: { framework: { "./auth": ["login", "logout"] } },
-      }),
-    );
-    const project = new Project({ useInMemoryFileSystem: false });
-    return { cwd, project, baselinePath };
+  const droppedLogout = () => frameworkRepo({ baseline: BOTH_FROZEN });
+  type ChangesetSpec = { type?: string; feature?: string; title?: string; migration?: string };
+
+  async function pendingFrom(cwd: string, spec: ChangesetSpec) {
+    const { type = "breaking", feature = "framework" } = spec;
+    const { title = "Drop logout", migration = "use login" } = spec;
+    const affects = type === "breaking" ? "affects: all\n" : "";
+    writeFiles(cwd, {
+      ".changeset/drop.md": `---\n"@cosmicdrift/kumiko-framework": minor\n---\n\n${title}\n\n<!-- kumiko-changes\nfeature: ${feature}\ntype: ${type}\ntitle: ${title}\nmigration: ${migration}\n${affects}-->\n`,
+    });
+    const parse = await loadChangesetParser(REAL_FRAMEWORK_ROOT);
+    return pendingBreakingChangesIn(join(cwd, ".changeset"), parse);
   }
 
-  function writeChangeset(
-    cwd: string,
-    type: string,
-    feature: string,
-    title = "Drop logout",
-    migration = "use login",
-  ): void {
-    mkdirSync(join(cwd, ".changeset"), { recursive: true });
-    writeFileSync(
-      join(cwd, ".changeset/drop.md"),
-      `---\n"@cosmicdrift/kumiko-framework": minor\n---\n\n${title}\n\n<!-- kumiko-changes\nfeature: ${feature}\ntype: ${type}\ntitle: ${title}\nmigration: ${migration}\n${type === "breaking" ? "affects: all\n" : ""}-->\n`,
-    );
-  }
-
-  test("writeBaseline accepts a drop covered by an open breaking changeset of the owning feature", async () => {
-    const { cwd, project, baselinePath } = buildRefreezeFixture();
-    const parseChangesetChanges = await loadChangesetParser(REAL_FRAMEWORK_ROOT);
-    try {
-      writeChangeset(cwd, "breaking", "framework");
-      const pending = pendingBreakingChangesIn(join(cwd, ".changeset"), parseChangesetChanges);
-      expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(0);
-      const written = JSON.parse(readFileSync(baselinePath, "utf-8"));
-      expect(written.packages.framework["./auth"]).toEqual(["login"]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("accepts a drop covered by an open breaking changeset of the owning feature", async () => {
+    const { cwd, project, baselinePath } = droppedLogout();
+    const pending = await pendingFrom(cwd, {});
+    expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(0);
+    expect(writtenBaseline(baselinePath).packages.framework["./auth"]).toEqual(["login"]);
   });
 
-  test("writeBaseline refuses when the breaking changeset does not name the dropped export", async () => {
-    const { cwd, project, baselinePath } = buildRefreezeFixture();
-    const parseChangesetChanges = await loadChangesetParser(REAL_FRAMEWORK_ROOT);
-    try {
-      writeChangeset(cwd, "breaking", "framework", "Session handling changed", "log in again");
-      const pending = pendingBreakingChangesIn(join(cwd, ".changeset"), parseChangesetChanges);
-      expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(1);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  const UNRELATED = "Session handling changed";
+  test.each<[string, ChangesetSpec, number]>([
+    [
+      "refuses a breaking changeset that does not name the dropped export",
+      { title: UNRELATED, migration: "log in again" },
+      1,
+    ],
+    [
+      "accepts a breaking changeset naming the dropped export only in its migration",
+      { title: UNRELATED, migration: "replace logout with login" },
+      0,
+    ],
+    ["refuses a breaking changeset of another feature", { feature: "audit" }, 1],
+  ])("%s", async (_name, spec, exitCode) => {
+    const { cwd, project, baselinePath } = droppedLogout();
+    const pending = await pendingFrom(cwd, spec);
+    expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(exitCode);
   });
 
-  test("writeBaseline accepts a breaking changeset that names the dropped export only in its migration", async () => {
-    const { cwd, project, baselinePath } = buildRefreezeFixture();
-    const parseChangesetChanges = await loadChangesetParser(REAL_FRAMEWORK_ROOT);
-    try {
-      writeChangeset(
-        cwd,
-        "breaking",
-        "framework",
-        "Session handling changed",
-        "replace logout with login",
-      );
-      const pending = pendingBreakingChangesIn(join(cwd, ".changeset"), parseChangesetChanges);
-      expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(0);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
-  });
-
-  test("writeBaseline refuses when the open changeset is not breaking", async () => {
-    const { cwd, project, baselinePath } = buildRefreezeFixture();
-    const parseChangesetChanges = await loadChangesetParser(REAL_FRAMEWORK_ROOT);
-    try {
-      writeChangeset(cwd, "improvement", "framework");
-      const pending = pendingBreakingChangesIn(join(cwd, ".changeset"), parseChangesetChanges);
-      expect(pending.size).toBe(0);
-      expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(1);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
-  });
-
-  test("writeBaseline refuses when the breaking changeset belongs to another feature", async () => {
-    const { cwd, project, baselinePath } = buildRefreezeFixture();
-    const parseChangesetChanges = await loadChangesetParser(REAL_FRAMEWORK_ROOT);
-    try {
-      writeChangeset(cwd, "breaking", "audit");
-      const pending = pendingBreakingChangesIn(join(cwd, ".changeset"), parseChangesetChanges);
-      expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(1);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("refuses when the open changeset is not breaking", async () => {
+    const { cwd, project, baselinePath } = droppedLogout();
+    const pending = await pendingFrom(cwd, { type: "improvement" });
+    expect(pending.size).toBe(0);
+    expect(writeBaseline(cwd, project, baselinePath, pending)).toBe(1);
   });
 
   test("loadPendingBreakingChanges loads the real parser from the framework root", async () => {
@@ -508,143 +316,51 @@ describe("writeBaseline", () => {
   });
 
   test("loadPendingBreakingChanges fails loudly when the parser module is missing", async () => {
-    const cwd = tmpDir("public-exports-noparser-");
-    try {
-      await expect(loadPendingBreakingChanges(cwd)).rejects.toThrow("changeset parser not found");
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const cwd = tempDir("public-exports-noparser-");
+    await expect(loadPendingBreakingChanges(cwd)).rejects.toThrow("changeset parser not found");
   });
 
-  test("writeBaseline refuses to drop a name when no qualifying breaking entry exists", () => {
-    const { cwd, project, baselinePath } = buildRefreezeFixture();
-    try {
-      const exitCode = writeBaseline(cwd, project, baselinePath);
-      expect(exitCode).toBe(1);
-      const written = JSON.parse(readFileSync(baselinePath, "utf-8"));
-      expect(written.packages.framework["./auth"]).toEqual(["login", "logout"]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("refuses to drop a name when no qualifying breaking entry exists", () => {
+    const { cwd, project, baselinePath } = droppedLogout();
+    expect(writeBaseline(cwd, project, baselinePath)).toBe(1);
+    const written = writtenBaseline(baselinePath);
+    expect(written.packages.framework["./auth"]).toEqual(["login", "logout"]);
   });
 
-  test("writeBaseline succeeds and drops the name when a qualifying breaking entry exists", () => {
-    const { cwd, project, baselinePath } = buildRefreezeFixture();
-    try {
-      writeFileSync(
-        join(cwd, "packages/framework/src/changes.json"),
-        JSON.stringify([
-          {
-            version: "1.0.0",
-            type: "breaking",
-            title: "logout removed",
-            migration: "use login() lifecycle instead",
-          },
-        ]),
-      );
-      const exitCode = writeBaseline(cwd, project, baselinePath);
-      expect(exitCode).toBe(0);
-      const written = JSON.parse(readFileSync(baselinePath, "utf-8"));
-      expect(written.packages.framework["./auth"]).toEqual(["login"]);
-      expect(written.asOfVersion).toBe("1.5.0");
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("drops the name when a qualifying breaking entry exists", () => {
+    const { cwd, project, baselinePath } = droppedLogout();
+    writeFiles(cwd, { [CHANGELOG]: breakingChangelog("1.0.0") });
+    expect(writeBaseline(cwd, project, baselinePath)).toBe(0);
+    const written = writtenBaseline(baselinePath);
+    expect(written.packages.framework["./auth"]).toEqual(["login"]);
+    expect(written.asOfVersion).toBe("1.5.0");
   });
 
-  test("writeBaseline preserves a package absent from this run's scans instead of dropping its baseline section", () => {
-    // Old baseline knows about bundled-features, but this checkout has no
-    // packages/bundled-features/package.json (partial/standalone checkout)
-    // — its section must survive the refreeze untouched, not vanish.
-    const cwd = tmpDir("public-exports-writebaseline-partial-");
-    const baselinePath = join(cwd, ".kumiko-public-exports-baseline.json");
-    try {
-      const pkgDir = join(cwd, "packages/framework");
-      mkdirSync(join(pkgDir, "src/auth"), { recursive: true });
-      writeFileSync(
-        join(pkgDir, "package.json"),
-        JSON.stringify({
-          name: "@cosmicdrift/kumiko-framework",
-          version: "1.5.0",
-          exports: {
-            "./auth": {
-              types: "./src/auth/index.ts",
-              default: "./src/auth/index.ts",
-            },
-          },
-        }),
-      );
-      writeFileSync(
-        join(pkgDir, "src/auth/index.ts"),
-        "export const login = () => 1;\nexport const logout = () => 2;\n",
-      );
-      writeFileSync(
-        baselinePath,
-        JSON.stringify({
-          format: 1,
-          generated: "2026-01-01",
-          asOfVersion: "1.5.0",
-          packages: {
-            framework: { "./auth": ["login", "logout"] },
-            "bundled-features": { "./audit": ["AuditLog"] },
-          },
-        }),
-      );
-      const project = new Project({ useInMemoryFileSystem: false });
-      const exitCode = writeBaseline(cwd, project, baselinePath);
-      expect(exitCode).toBe(0);
-      const written = JSON.parse(readFileSync(baselinePath, "utf-8"));
-      expect(written.packages["bundled-features"]).toEqual({
-        "./audit": ["AuditLog"],
-      });
-      expect(written.packages.framework["./auth"]).toEqual(["login", "logout"]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("preserves the baseline section of a package absent from this run's scans", () => {
+    // A partial checkout without packages/bundled-features/package.json.
+    const audit = { "./audit": ["AuditLog"] };
+    const baseline = frozen({ ...BOTH_FROZEN.packages, "bundled-features": audit }, "1.5.0");
+    const { cwd, project, baselinePath } = frameworkRepo({ source: LOGIN_AND_LOGOUT, baseline });
+    expect(writeBaseline(cwd, project, baselinePath)).toBe(0);
+    const written = writtenBaseline(baselinePath);
+    expect(written.packages["bundled-features"]).toEqual(audit);
+    expect(written.packages.framework["./auth"]).toEqual(["login", "logout"]);
   });
 
-  test("writeBaseline with no prior baseline file performs a bootstrap freeze without requiring any changelog entry", () => {
-    const cwd = tmpDir("public-exports-bootstrap-");
-    try {
-      const baselinePath = join(cwd, ".kumiko-public-exports-baseline.json");
-      const pkgDir = join(cwd, "packages/framework");
-      mkdirSync(join(pkgDir, "src/auth"), { recursive: true });
-      writeFileSync(
-        join(pkgDir, "package.json"),
-        JSON.stringify({
-          name: "@cosmicdrift/kumiko-framework",
-          version: "1.0.0",
-          exports: {
-            "./auth": {
-              types: "./src/auth/index.ts",
-              default: "./src/auth/index.ts",
-            },
-          },
-        }),
-      );
-      writeFileSync(
-        join(pkgDir, "src/auth/index.ts"),
-        "export const login = () => 1;\nexport const logout = () => 2;\n",
-      );
-      const project = new Project({ useInMemoryFileSystem: false });
-      const exitCode = writeBaseline(cwd, project, baselinePath);
-      expect(exitCode).toBe(0);
-      const written = JSON.parse(readFileSync(baselinePath, "utf-8"));
-      expect(written.packages.framework["./auth"]).toEqual(["login", "logout"]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  test("without a prior baseline it bootstraps without any changelog entry", () => {
+    const { cwd, project, baselinePath } = frameworkRepo({
+      source: LOGIN_AND_LOGOUT,
+      version: "1.0.0",
+    });
+    expect(writeBaseline(cwd, project, baselinePath)).toBe(0);
+    const written = writtenBaseline(baselinePath);
+    expect(written.packages.framework["./auth"]).toEqual(["login", "logout"]);
   });
 });
 
 describe("runPublicExportsChangelogCli — consumer repo", () => {
   test("no framework root resolvable → hint and exit 0, nothing scanned", async () => {
-    const cwd = tmpDir("public-exports-consumer-");
-    try {
-      expect(await runPublicExportsChangelogCli([], cwd)).toBe(0);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    expect(await runPublicExportsChangelogCli([], tempDir("public-exports-consumer-"))).toBe(0);
   });
 
   test("unknown flag → exit 1", async () => {
@@ -653,86 +369,53 @@ describe("runPublicExportsChangelogCli — consumer repo", () => {
 });
 
 describe("evaluatePublicExportsChangelog — format drift + empty cwd", () => {
-  function miniFramework(cwd: string): void {
-    const pkgDir = join(cwd, "packages/framework");
-    mkdirSync(join(pkgDir, "src/auth"), { recursive: true });
-    writeFileSync(
-      join(pkgDir, "package.json"),
-      JSON.stringify({
-        name: "@cosmicdrift/kumiko-framework",
-        version: "1.0.0",
-        exports: {
-          "./auth": {
-            types: "./src/auth/index.ts",
-            default: "./src/auth/index.ts",
-          },
-        },
-      }),
-    );
-    writeFileSync(join(pkgDir, "src/auth/index.ts"), "export const login = () => 1;\n");
-  }
+  const evaluate = (cwd: string) =>
+    evaluatePublicExportsChangelog({
+      cwd,
+      project: diskProject(),
+      mode: "check",
+      baselinePath: join(cwd, BASELINE_FILE),
+    });
 
   test("malformed baseline JSON → format drift, no throw", () => {
-    const cwd = tmpDir("public-exports-badfmt-");
-    try {
-      miniFramework(cwd);
-      writeFileSync(join(cwd, ".kumiko-public-exports-baseline.json"), "{not json");
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project: new Project({ useInMemoryFileSystem: false }),
-        mode: "check",
-        baselinePath: join(cwd, ".kumiko-public-exports-baseline.json"),
-      });
-      expect(result.baselineStatus).toBe("format-drift");
-      expect(result.findings).toEqual([]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const { cwd } = frameworkRepo({ version: "1.0.0" });
+    writeFiles(cwd, { [BASELINE_FILE]: "{not json" });
+    const result = evaluate(cwd);
+    expect(result.baselineStatus).toBe("format-drift");
+    expect(result.findings).toEqual([]);
   });
 
   test("empty cwd with no packages → findings (vacuity fail), not green", () => {
-    const cwd = tmpDir("public-exports-empty-");
-    try {
-      writeFileSync(
-        join(cwd, ".kumiko-public-exports-baseline.json"),
-        JSON.stringify({ format: 1, generated: "2026-01-01", asOfVersion: "1.0.0", packages: {} }),
-      );
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project: new Project({ useInMemoryFileSystem: false }),
-        mode: "check",
-        baselinePath: join(cwd, ".kumiko-public-exports-baseline.json"),
-      });
-      expect(result.scans).toEqual([]);
-      expect(result.findings.length).toBeGreaterThan(0);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const cwd = tempDir("public-exports-empty-", {
+      [BASELINE_FILE]: JSON.stringify(frozen({})),
+    });
+    const result = evaluate(cwd);
+    expect(result.scans).toEqual([]);
+    expect(result.findings.length).toBeGreaterThan(0);
   });
 });
 
 describe("mentionsExportName", () => {
-  test("a longer identifier containing the name does not mention it", () => {
-    expect(mentionsExportName("getUserById removed", "getUser")).toBe(false);
-    expect(mentionsExportName("AUTH_COOKIE_BASE_URL renamed", "AUTH_COOKIE_BASE")).toBe(false);
-    expect(mentionsExportName("FooBarConfig renamed", "Foo")).toBe(false);
-  });
-
-  test("the exact identifier next to punctuation or whitespace is mentioned", () => {
-    expect(mentionsExportName("removed `getUser`, use getUserById", "getUser")).toBe(true);
-    expect(mentionsExportName("getUser", "getUser")).toBe(true);
-  });
-
-  test("names with regex metacharacters are matched literally", () => {
-    expect(mentionsExportName("$ctx and more", "$ctx")).toBe(true);
-    expect(mentionsExportName("xctx", "$ctx")).toBe(false);
+  test.each<[string, string, boolean]>([
+    ["getUserById removed", "getUser", false],
+    ["AUTH_COOKIE_BASE_URL renamed", "AUTH_COOKIE_BASE", false],
+    ["FooBarConfig renamed", "Foo", false],
+    ["removed `getUser`, use getUserById", "getUser", true],
+    ["getUser", "getUser", true],
+    // Regex metacharacters are matched literally.
+    ["$ctx and more", "$ctx", true],
+    ["xctx", "$ctx", false],
+  ])("'%s' mentions %s: %p", (text, name, mentioned) => {
+    expect(mentionsExportName(text, name)).toBe(mentioned);
   });
 });
 
 describe("coverage requires every dropped export to be named", () => {
+  const BOTH = ["createX", "createY"];
+
   test("changelog: one named export of two does not cover the drop", () => {
     const entries = [{ type: "breaking", version: "1.0.0", title: "createX removed" }];
-    expect(isCoveredByChangelog(entries, "1.0.0", ["createX", "createY"])).toBe(false);
+    expect(isCoveredByChangelog(entries, "1.0.0", BOTH)).toBe(false);
   });
 
   test("changelog: names spread over several qualifying entries cover the drop", () => {
@@ -740,7 +423,7 @@ describe("coverage requires every dropped export to be named", () => {
       { type: "breaking", version: "1.0.0", title: "createX removed" },
       { type: "breaking", version: "1.0.0", detail: "createY removed too" },
     ];
-    expect(isCoveredByChangelog(entries, "1.0.0", ["createX", "createY"])).toBe(true);
+    expect(isCoveredByChangelog(entries, "1.0.0", BOTH)).toBe(true);
   });
 
   test("changelog: a substring mention (FooBarConfig) does not cover Foo", () => {
@@ -748,15 +431,13 @@ describe("coverage requires every dropped export to be named", () => {
     expect(isCoveredByChangelog(entries, "1.0.0", ["Foo"])).toBe(false);
   });
 
-  test("open changeset: getUserById does not cover a dropped getUser", () => {
-    const pending = new Map([["framework", ["getUserById removed"]]]);
-    expect(isCoveredByPendingChangeset(pending, "framework", ["getUser"])).toBe(false);
-  });
-
-  test("open changeset: naming only some of the dropped exports does not cover", () => {
-    const pending = new Map([["framework", ["getUser removed"]]]);
-    expect(isCoveredByPendingChangeset(pending, "framework", ["getUser", "getTenant"])).toBe(false);
-    expect(isCoveredByPendingChangeset(pending, "framework", ["getUser"])).toBe(true);
+  test.each<[string, string, string[], boolean]>([
+    ["getUserById does not cover a dropped getUser", "getUserById removed", ["getUser"], false],
+    ["naming only some drops", "getUser removed", ["getUser", "getTenant"], false],
+    ["naming the dropped export", "getUser removed", ["getUser"], true],
+  ])("open changeset: %s", (_name, text, dropped, covered) => {
+    const pending = new Map([["framework", [text]]]);
+    expect(isCoveredByPendingChangeset(pending, "framework", dropped)).toBe(covered);
   });
 });
 
@@ -765,143 +446,58 @@ describe("pendingFeaturesFor", () => {
     ["files", ["filesFeature removed"]],
     ["framework", ["getUser removed"]],
   ]);
+  const featuresFor = (root: string) =>
+    pendingFeaturesFor(root, "bundled-features", "./legacy-files", pending);
 
   test("an existing bundled feature folder only accepts its own blocks", () => {
-    const root = tmpDir("pending-features-");
-    try {
-      mkdirSync(join(root, "packages/bundled-features/src/legacy-files"), { recursive: true });
-      expect(pendingFeaturesFor(root, "bundled-features", "./legacy-files", pending)).toEqual([
-        "legacy-files",
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = tempDir("pending-features-");
+    mkdirSync(join(root, "packages/bundled-features/src/legacy-files"), { recursive: true });
+    expect(featuresFor(root)).toEqual(["legacy-files"]);
   });
 
   test("a removed bundled feature folder accepts the block of any feature", () => {
-    const root = tmpDir("pending-features-");
-    try {
-      expect(pendingFeaturesFor(root, "bundled-features", "./legacy-files", pending)).toEqual([
-        "files",
-        "framework",
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(featuresFor(tempDir("pending-features-"))).toEqual(["files", "framework"]);
   });
 
   test("framework drops stay on the framework feature", () => {
-    expect(pendingFeaturesFor(REAL_FRAMEWORK_ROOT, "framework", "./db", pending)).toEqual([
-      "framework",
-    ]);
+    const features = pendingFeaturesFor(REAL_FRAMEWORK_ROOT, "framework", "./db", pending);
+    expect(features).toEqual(["framework"]);
   });
 });
 
 describe("check mode ratchets drops against the baseline of the merge-base", () => {
-  const baseBaseline = {
-    format: 1,
-    generated: "2026-01-01",
-    asOfVersion: "1.0.0",
-    packages: { framework: { "./auth": ["login", "logout"] } },
-  };
-
+  const LOGOUT_EDITED_OUT = frozen({ framework: { "./auth": ["login"] } });
   // Current code exports only `login`; the PR baseline is whatever the PR made of it.
-  function buildFixture(prBaseline: unknown | undefined): {
-    cwd: string;
-    project: Project;
-    baselinePath: string;
-  } {
-    const cwd = tmpDir("public-exports-base-");
-    const baselinePath = join(cwd, ".kumiko-public-exports-baseline.json");
-    const pkgDir = join(cwd, "packages/framework");
-    mkdirSync(join(pkgDir, "src/auth"), { recursive: true });
-    writeFileSync(
-      join(pkgDir, "package.json"),
-      JSON.stringify({
-        name: "@cosmicdrift/kumiko-framework",
-        version: "1.5.0",
-        exports: { "./auth": { types: "./src/auth/index.ts", default: "./src/auth/index.ts" } },
-      }),
-    );
-    writeFileSync(join(pkgDir, "src/auth/index.ts"), "export const login = () => 1;\n");
-    if (prBaseline !== undefined) writeFileSync(baselinePath, JSON.stringify(prBaseline));
-    return { cwd, project: new Project({ useInMemoryFileSystem: false }), baselinePath };
-  }
+  const prRepo = (prBaseline?: unknown) => frameworkRepo({ baseline: prBaseline });
+  const check = (
+    repo: ReturnType<typeof prRepo>,
+    extra: { baseBaseline?: typeof BOTH_FROZEN; pendingBreakingChanges?: Map<string, string[]> },
+  ) => evaluatePublicExportsChangelog({ ...repo, mode: "check", ...extra }).findings;
 
   test("a baseline hand-edited to omit the dropped name is still a finding", () => {
-    const edited = { ...baseBaseline, packages: { framework: { "./auth": ["login"] } } };
-    const { cwd, project, baselinePath } = buildFixture(edited);
-    try {
-      const withoutBase = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-      });
-      expect(withoutBase.findings).toEqual([]);
-
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-        baseBaseline,
-      });
-      expect(result.findings.map((f) => f.names)).toEqual([["logout"]]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const repo = prRepo(LOGOUT_EDITED_OUT);
+    expect(check(repo, {})).toEqual([]);
+    const findings = check(repo, { baseBaseline: BOTH_FROZEN });
+    expect(findings.map((f) => f.names)).toEqual([["logout"]]);
   });
 
   test("a deleted baseline re-frozen as bootstrap is still a finding", () => {
-    const { cwd, project, baselinePath } = buildFixture(undefined);
-    try {
-      expect(writeBaseline(cwd, project, baselinePath)).toBe(0);
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-        baseBaseline,
-      });
-      expect(result.findings.map((f) => f.names)).toEqual([["logout"]]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const repo = prRepo();
+    expect(writeBaseline(repo.cwd, repo.project, repo.baselinePath)).toBe(0);
+    const findings = check(repo, { baseBaseline: BOTH_FROZEN });
+    expect(findings.map((f) => f.names)).toEqual([["logout"]]);
   });
 
   test("a drop named by an open breaking changeset passes the ratchet", () => {
-    const edited = { ...baseBaseline, packages: { framework: { "./auth": ["login"] } } };
-    const { cwd, project, baselinePath } = buildFixture(edited);
-    try {
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-        baseBaseline,
-        pendingBreakingChanges: new Map([["framework", ["logout removed"]]]),
-      });
-      expect(result.findings).toEqual([]);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const findings = check(prRepo(LOGOUT_EDITED_OUT), {
+      baseBaseline: BOTH_FROZEN,
+      pendingBreakingChanges: new Map([["framework", ["logout removed"]]]),
+    });
+    expect(findings).toEqual([]);
   });
 
   test("a baseline refrozen with the drop is reported once, not twice", () => {
-    const { cwd, project, baselinePath } = buildFixture(baseBaseline);
-    try {
-      const result = evaluatePublicExportsChangelog({
-        cwd,
-        project,
-        mode: "check",
-        baselinePath,
-        baseBaseline,
-      });
-      expect(result.findings).toHaveLength(1);
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    expect(check(prRepo(BOTH_FROZEN), { baseBaseline: BOTH_FROZEN })).toHaveLength(1);
   });
 });
 
@@ -912,55 +508,32 @@ describe("readBaseBaseline", () => {
   }
 
   function repoWithCommit(files: Record<string, string>): string {
-    const cwd = tmpDir("public-exports-git-");
+    const cwd = tempDir("public-exports-git-", { "README.md": "x", ...files });
     git(cwd, "init", "-q", "-b", "main");
     git(cwd, "config", "user.email", "t@example.com");
     git(cwd, "config", "user.name", "t");
     git(cwd, "config", "commit.gpgsign", "false");
-    writeFileSync(join(cwd, "README.md"), "x");
-    for (const [name, content] of Object.entries(files)) writeFileSync(join(cwd, name), content);
     git(cwd, "add", ".");
     git(cwd, "commit", "-q", "-m", "base");
     return cwd;
   }
 
-  const baselineJson = JSON.stringify({
-    format: 1,
-    generated: "2026-01-01",
-    asOfVersion: "1.0.0",
-    packages: { framework: { "./auth": ["login"] } },
-  });
-
   test("reads the baseline committed on the base, not the working-tree copy", () => {
-    const cwd = repoWithCommit({ ".kumiko-public-exports-baseline.json": baselineJson });
-    try {
-      writeFileSync(join(cwd, ".kumiko-public-exports-baseline.json"), "{}");
-      const read = readBaseBaseline(cwd, "main");
-      expect(read.kind).toBe("ok");
-      expect(read.kind === "ok" ? read.baseline.packages : undefined).toEqual({
-        framework: { "./auth": ["login"] },
-      });
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const packages = { framework: { "./auth": ["login"] } };
+    const cwd = repoWithCommit({ [BASELINE_FILE]: JSON.stringify(frozen(packages)) });
+    writeFiles(cwd, { [BASELINE_FILE]: "{}" });
+    const read = readBaseBaseline(cwd, "main");
+    expect(read.kind).toBe("ok");
+    expect(read.kind === "ok" ? read.baseline.packages : undefined).toEqual(packages);
   });
 
   test("a base without a baseline is absent (bootstrap)", () => {
-    const cwd = repoWithCommit({});
-    try {
-      expect(readBaseBaseline(cwd, "main")).toEqual({ kind: "absent" });
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    expect(readBaseBaseline(repoWithCommit({}), "main")).toEqual({ kind: "absent" });
   });
 
   test("an unknown ref or an option-looking ref is an error, not a silent pass", () => {
     const cwd = repoWithCommit({});
-    try {
-      expect(readBaseBaseline(cwd, "no-such-ref").kind).toBe("error");
-      expect(readBaseBaseline(cwd, "--all").kind).toBe("error");
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    expect(readBaseBaseline(cwd, "no-such-ref").kind).toBe("error");
+    expect(readBaseBaseline(cwd, "--all").kind).toBe("error");
   });
 });

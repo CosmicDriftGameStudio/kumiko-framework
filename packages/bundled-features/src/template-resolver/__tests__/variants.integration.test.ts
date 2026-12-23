@@ -4,28 +4,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTemplateResolverApi } from "../api.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import { seedSystemTemplate } from "../seeding.ts";
-import {
-  type TemplateResourceRow,
-  templateResourceEntity,
-  templateResourcesTable,
-} from "../table.ts";
+import { type TemplateResourceRow, templateResourcesTable } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 
 const LOCALE = "de";
@@ -50,18 +35,9 @@ type PublishResult = { published: unknown[]; failed: { slug: string; reason: str
 
 async function boot(tenantEditable: Parameters<typeof createTemplateResolverFeature>[0]) {
   const stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(tenantEditable),
-    ],
+    features: [...identityFeatures(), createTemplateResolverFeature(tenantEditable)],
     extraContext: () => ({ configResolver: createConfigResolver() }),
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   for (const slug of [BASE, PLAIN_BASE]) {
     await stack.http.writeOk(
       TemplateResolverHandlers.upsertSystem,

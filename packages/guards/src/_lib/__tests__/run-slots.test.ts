@@ -1,26 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { useTempDirs } from "../../__tests__/source-fixtures";
 import { acquireGuardRunSlot, type GuardRunSlotOptions } from "../run-slots";
 
+const tempDir = useTempDirs();
 let slotsDir: string;
 
 beforeEach(() => {
-  slotsDir = mkdtempSync(join(tmpdir(), "guard-slots-test-"));
-});
-
-afterEach(() => {
-  rmSync(slotsDir, { recursive: true, force: true });
+  slotsDir = tempDir("guard-slots-test-");
 });
 
 function options(overrides: GuardRunSlotOptions): GuardRunSlotOptions {
@@ -33,15 +21,20 @@ function options(overrides: GuardRunSlotOptions): GuardRunSlotOptions {
   };
 }
 
+const alive = (pid: number, overrides: GuardRunSlotOptions = {}) =>
+  options({ pid, isPidAlive: () => true, ...overrides });
+const mustNotWait = (message: string) => (): never => {
+  throw new Error(message);
+};
+const slotExists = () => existsSync(join(slotsDir, "slot-0"));
+
 describe("acquireGuardRunSlot", () => {
   test("with one slot the second acquire waits until the first releases", () => {
-    const releaseFirst = acquireGuardRunSlot(options({ pid: 111, isPidAlive: () => true }));
+    const releaseFirst = acquireGuardRunSlot(alive(111));
     const logged: string[] = [];
     let sleeps = 0;
     const releaseSecond = acquireGuardRunSlot(
-      options({
-        pid: 222,
-        isPidAlive: () => true,
+      alive(222, {
         log: (line) => logged.push(line),
         sleep: () => {
           sleeps++;
@@ -51,7 +44,7 @@ describe("acquireGuardRunSlot", () => {
     );
     expect(sleeps).toBe(3);
     expect(logged).toEqual(["→ waiting for a free guard slot (1 in use)"]);
-    expect(existsSync(join(slotsDir, "slot-0"))).toBe(true);
+    expect(slotExists()).toBe(true);
     releaseSecond();
     expect(readdirSync(slotsDir)).toEqual([]);
   });
@@ -63,9 +56,7 @@ describe("acquireGuardRunSlot", () => {
       options({
         pid: 222,
         isPidAlive: (pid) => pid !== 999,
-        sleep: () => {
-          throw new Error("must not wait for an orphaned slot");
-        },
+        sleep: mustNotWait("must not wait for an orphaned slot"),
       }),
     );
     expect(readdirSync(slotsDir)).toEqual(["slot-0"]);
@@ -94,15 +85,8 @@ describe("acquireGuardRunSlot", () => {
   test("CI disables the limit", () => {
     const environment = { CI: "true", KUMIKO_GUARD_SLOTS: "1" };
     const first = acquireGuardRunSlot(options({ environment, pid: 111 }));
-    const second = acquireGuardRunSlot(
-      options({
-        environment,
-        pid: 222,
-        sleep: () => {
-          throw new Error("must not wait in CI");
-        },
-      }),
-    );
+    const sleep = mustNotWait("must not wait in CI");
+    const second = acquireGuardRunSlot(options({ environment, pid: 222, sleep }));
     expect(readdirSync(slotsDir)).toEqual([]);
     first();
     second();
@@ -114,44 +98,30 @@ describe("acquireGuardRunSlot", () => {
   });
 
   test("release leaves a slot alone that was taken over by another pid", () => {
-    const release = acquireGuardRunSlot(options({ pid: 111, isPidAlive: () => true }));
+    const release = acquireGuardRunSlot(alive(111));
     writeFileSync(join(slotsDir, "slot-0", "pid"), "222");
     release();
-    expect(existsSync(join(slotsDir, "slot-0"))).toBe(true);
+    expect(slotExists()).toBe(true);
   });
 
   test("a slot older than the max age is orphaned even if its pid is alive", () => {
-    const release111 = acquireGuardRunSlot(options({ pid: 111, isPidAlive: () => true }));
+    const release111 = acquireGuardRunSlot(alive(111));
     const release = acquireGuardRunSlot(
-      options({
-        pid: 222,
-        isPidAlive: () => true,
+      alive(222, {
         now: () => Date.now() + 3 * 60 * 60_000,
-        sleep: () => {
-          throw new Error("must not wait for a stale slot");
-        },
+        sleep: mustNotWait("must not wait for a stale slot"),
       }),
     );
     release111();
-    expect(existsSync(join(slotsDir, "slot-0"))).toBe(true);
+    expect(slotExists()).toBe(true);
     release();
     expect(readdirSync(slotsDir)).toEqual([]);
   });
 
   test("a live owner running longer than 15 minutes keeps its slot", () => {
-    const release111 = acquireGuardRunSlot(options({ pid: 111, isPidAlive: () => true }));
-    expect(() =>
-      acquireGuardRunSlot(
-        options({
-          pid: 222,
-          isPidAlive: () => true,
-          now: () => Date.now() + 20 * 60_000,
-          sleep: () => {
-            throw new Error("waited");
-          },
-        }),
-      ),
-    ).toThrow("waited");
+    const release111 = acquireGuardRunSlot(alive(111));
+    const later = { now: () => Date.now() + 20 * 60_000, sleep: mustNotWait("waited") };
+    expect(() => acquireGuardRunSlot(alive(222, later))).toThrow("waited");
     expect(readdirSync(slotsDir)).toEqual(["slot-0"]);
     release111();
   });

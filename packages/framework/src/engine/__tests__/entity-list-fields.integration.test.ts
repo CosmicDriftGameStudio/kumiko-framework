@@ -1,12 +1,8 @@
 // `fields` on entity-list: the SQL reads only id, version and the named fields,
 // and the cursor still works when the sort column is not part of the selection.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
@@ -61,17 +57,9 @@ const listFieldsFeature = defineFeature("listfields", (r) => {
   );
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [listFieldsFeature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "list-note");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [listFieldsFeature], systemHooks: [] }));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_list_fields_notes"]);

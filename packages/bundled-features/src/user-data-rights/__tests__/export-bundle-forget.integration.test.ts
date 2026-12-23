@@ -2,38 +2,27 @@
 // Art. 17 forget run must delete it and fail closed like the file binaries when storage is down.
 // No user-data-rights-defaults feature is mounted, proving the deletion does not depend on it.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { fetchOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import {
   createFilesFeature,
   createInMemoryFileProvider,
-  fileRefsTable,
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigAccessorFactory } from "../../config/feature.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
+import { createConfigResolver } from "../../config/index.ts";
 import { createFileFoundationFeature } from "../../file-foundation/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { createUserFeature, USER_STATUS, userTable } from "../../user/index.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
 import { EXPORT_JOB_ERROR_USER_ERASED, runExportJobs } from "../run-export-jobs.ts";
 import { downloadAttemptsTable } from "../schema/download-attempt.ts";
@@ -66,13 +55,12 @@ type JobRow = {
   readonly startedAt: unknown;
 };
 
-let stack: TestStack;
 let base: InMemoryFileProvider;
 let failDeletes = false;
 let provider: InMemoryFileProvider;
 let beforeExportWrite: (() => Promise<void>) | null = null;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(async () => {
   base = createInMemoryFileProvider();
   provider = {
     ...base,
@@ -90,31 +78,21 @@ beforeAll(async () => {
   const configResolver = createConfigResolver({
     appOverrides: new Map([["file-foundation:config:provider", "test"]]),
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
+      ...identityFeatures(),
       createFilesFeature(),
       createFileFoundationFeature(),
       createTestFileProviderFeature(provider, "test"),
-      createDataRetentionFeature(),
-      createComplianceProfilesFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createUserDataRightsFeature(),
+      ...userDataRightsFeatures(),
     ],
     extraContext: ({ registry }) => ({
       configResolver,
       configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
     }),
     jobs: { consumerLane: "worker" },
-  });
-  await unsafePushTables(stack.db, { configValuesTable, fileRefsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   createInMemoryLoginRateLimiter,
@@ -20,35 +20,23 @@ import {
   createTestEnvelopeCipher,
   resetBlindIndexKeyForTests,
   resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { SessionQueries } from "../../sessions/constants.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { deleteMembershipViaEventStore } from "../../tenant/testing.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { USER_STATUS, UserHandlers, UserQueries } from "../../user/index.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { softDeleteUserViaEventStore, updateUserViaEventStore } from "../../user/testing.ts";
 import { createPersonalAccessTokensFeature } from "../feature.ts";
-import { apiTokenEntity, apiTokenTable } from "../schema/api-token.ts";
+import { apiTokenTable } from "../schema/api-token.ts";
 import {
   API_TOKEN_SOURCE,
   PAT_DEFAULT_EXPIRES_IN_DAYS,
@@ -67,7 +55,6 @@ import type { PatScopeConfig } from "../web/scopes.ts";
 // Only the PAT gate reads this; every tenant has the feature on.
 const ALL_FEATURES_ON: ReadonlySet<string> = new Set(["personal-access-tokens"]);
 
-let stack: TestStack;
 let h: ReturnType<typeof makeSessionHelpers>;
 
 // `personal-access-tokens:query:mine` is now a paged handler — every caller
@@ -125,15 +112,13 @@ async function mintToken(
   return res.token;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({ scopes: SCOPES }),
@@ -165,18 +150,11 @@ beforeAll(async () => {
     // /api/files) — proves the guard blocks a PAT there even though the
     // route is actually mounted and reachable for a JWT/cookie caller.
     files: { storageProvider: createInMemoryFileProvider() },
-  });
-  h = makeSessionHelpers(stack, TENANT);
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, apiTokenEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(() => {
+  h = makeSessionHelpers(stack, TENANT);
 });
 
 async function actorFor(email: string): Promise<SessionUser> {

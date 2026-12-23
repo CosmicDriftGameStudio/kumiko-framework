@@ -1,7 +1,7 @@
 // scope "system": a SystemAdmin working inside an ordinary tenant manages the platform-wide
 // secrets (stored under SYSTEM_TENANT_ID); everyone else is turned away on all three handlers.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
@@ -10,11 +10,7 @@ import {
   type MasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createSecretsFeature } from "../feature.ts";
 import { createSecretsContext } from "../secrets-context.ts";
 import { tenantSecretsTable } from "../table.ts";
@@ -49,9 +45,7 @@ const VALUE = "platform-wide-secret-value";
 
 type ListRow = { key: string; redactedPreview: string | null };
 
-let stack: TestStack;
-
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const provider: MasterKeyProvider = createEnvMasterKeyProvider({
     env: {
       KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
@@ -59,7 +53,7 @@ beforeAll(async () => {
     },
   });
   // The SystemAdmin role has to be part of the handler access rule; scope system then narrows it per call.
-  stack = await setupTestStack({
+  return {
     authConfig: {
       membershipQuery: "secrets:query:nonexistent",
       tokenVerifier: async (raw) => (raw === SYSTEM_ADMIN_TOKEN ? tokenSystemAdmin : null),
@@ -68,12 +62,7 @@ beforeAll(async () => {
     extraContext: ({ db, registry }) => ({
       secrets: createSecretsContext({ db, masterKeyProvider: provider, registry }),
     }),
-  });
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("secrets scope system", () => {

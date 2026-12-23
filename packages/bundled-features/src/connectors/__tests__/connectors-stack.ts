@@ -8,20 +8,12 @@ import {
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createFilesTenantDataFeature } from "../../files-tenant-data/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   CONNECTOR_CLIENT_ID,
@@ -90,8 +82,6 @@ export async function setupConnectorsStack(
     now: TEST_NOW,
     ...(trustedProxyHops !== undefined && { trustedProxyHops }),
   });
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
   return stack;
 }
 

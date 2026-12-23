@@ -101,4 +101,7 @@ jobs:
     with:
       image-name: {{appName}}
       dockerfile: deploy/Dockerfile
+{{#buildLayerCache}}
+      gha-cache: true
+{{/buildLayerCache}}
     secrets: inherit

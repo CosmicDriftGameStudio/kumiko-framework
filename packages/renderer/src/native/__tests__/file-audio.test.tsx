@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import {
   act,
   cleanup,
@@ -88,20 +87,38 @@ function measureTimelineAs(width: number): void {
   };
 }
 
-function Wrapped({
-  controls,
-  server,
-  children,
-}: {
-  readonly controls: Controls;
-  readonly server: FileServer;
-  readonly children: ReactNode;
-}): ReactNode {
-  return (
+function renderFiles(controls: Controls, fileName = "memo.m4a", mimeType = "audio/mp4") {
+  return render(
     <SystemControlsContext value={controls}>
-      <NativeFileServerContext value={server}>{children}</NativeFileServerContext>
-    </SystemControlsContext>
+      <NativeFileServerContext value={serverFor(fileName, mimeType)}>
+        <NativeFileValueList fileIds={["a1"]} testId="files" />
+      </NativeFileServerContext>
+    </SystemControlsContext>,
   );
+}
+
+const renderPlayer = (player: Player) => renderFiles({ createAudioPlayer: () => player });
+
+const textOf = (testId: string) => screen.getByTestId(testId).textContent;
+const elapsed = () => textOf("files-a1-elapsed");
+const remaining = () => textOf("files-a1-remaining");
+const absent = (testId: string) => expect(screen.queryByTestId(testId)).toBeNull();
+const timeline = () => screen.getByRole("slider", { name: "Position" });
+
+const at = (x: number) => ({ clientX: x, pageX: x, clientY: 5, pageY: 5, identifier: 1 });
+// Halfway along the usable bar: 8 px padding plus 100 of 200 px.
+const MIDDLE = 108;
+
+const touchStart = (slider: HTMLElement, x: number) =>
+  fireEvent.touchStart(slider, { touches: [at(x)], changedTouches: [at(x)], timeStamp: 1 });
+const touchMove = (slider: HTMLElement, x: number) =>
+  fireEvent.touchMove(slider, { touches: [at(x)], changedTouches: [at(x)], timeStamp: 2 });
+const touchEnd = (slider: HTMLElement, x: number, timeStamp = 2) =>
+  fireEvent.touchEnd(slider, { touches: [], changedTouches: [at(x)], timeStamp });
+
+function tapMiddle(slider: HTMLElement): void {
+  touchStart(slider, MIDDLE);
+  touchEnd(slider, MIDDLE);
 }
 
 describe("formatAudioDuration", () => {
@@ -128,15 +145,11 @@ describe("audio in a file row", () => {
   test("an audio file shows a play button and its length; the player gets the token URL", async () => {
     const player = fakePlayer({ playing: false, durationSeconds: 83 });
     const createAudioPlayer = mock(() => player);
-    render(
-      <Wrapped controls={{ createAudioPlayer }} server={serverFor("memo.m4a", "audio/mp4")}>
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderFiles({ createAudioPlayer });
     await findReadyPlayButton();
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:00");
-    expect(screen.getByTestId("files-a1-remaining").textContent).toBe("-1:23");
-    expect(screen.queryByTestId("files-a1-duration")).toBeNull();
+    expect(elapsed()).toBe("0:00");
+    expect(remaining()).toBe("-1:23");
+    absent("files-a1-duration");
     expect(createAudioPlayer).toHaveBeenCalledWith({
       url: "https://srv.test/api/files/a1",
       headers: AUTH_HEADERS,
@@ -146,14 +159,7 @@ describe("audio in a file row", () => {
   test("the button plays, then pauses once the player reports playing", async () => {
     const user = userEvent.setup();
     const player = fakePlayer({ playing: false, durationSeconds: 10 });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderPlayer(player);
     await user.click(await findReadyPlayButton());
     expect(player.play).toHaveBeenCalledTimes(1);
     act(() => player.emit({ playing: true, durationSeconds: 10 }));
@@ -163,111 +169,67 @@ describe("audio in a file row", () => {
 
   test("a length that is not known yet shows the single dash and no timeline", async () => {
     const player = fakePlayer({ playing: false, durationSeconds: undefined });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderPlayer(player);
     await waitFor(() => expect(player.subscribe).toHaveBeenCalled());
-    expect(screen.getByTestId("files-a1-duration").textContent).toBe("–");
-    expect(screen.queryByTestId("files-a1-track")).toBeNull();
+    expect(textOf("files-a1-duration")).toBe("–");
+    absent("files-a1-track");
   });
 
   test("while it plays the timeline counts the time gone and the time left", async () => {
     const player = fakePlayer({ playing: false, durationSeconds: 14 });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderPlayer(player);
     await findReadyPlayButton();
     act(() => player.emit({ playing: true, durationSeconds: 14, positionSeconds: 5 }));
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:05");
-    expect(screen.getByTestId("files-a1-remaining").textContent).toBe("-0:09");
+    expect(elapsed()).toBe("0:05");
+    expect(remaining()).toBe("-0:09");
     act(() => player.emit({ playing: false, durationSeconds: 14, positionSeconds: 0 }));
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:00");
-    expect(screen.getByTestId("files-a1-remaining").textContent).toBe("-0:14");
+    expect(elapsed()).toBe("0:00");
+    expect(remaining()).toBe("-0:14");
   });
 
   test("a paused recording shows where it stands", async () => {
-    const player = fakePlayer({ playing: false, durationSeconds: 14, positionSeconds: 5 });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderPlayer(fakePlayer({ playing: false, durationSeconds: 14, positionSeconds: 5 }));
     await findReadyPlayButton();
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:05");
+    expect(elapsed()).toBe("0:05");
     expect(screen.getByRole("slider").getAttribute("aria-label")).toBe("Position");
   });
 
   test("tapping the timeline jumps there and the handle stays until the player reports the place", async () => {
     measureTimelineAs(BAR_WIDTH);
     const player = fakePlayer({ playing: true, durationSeconds: 100, positionSeconds: 10 });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    const report = (positionSeconds: number) =>
+      act(() => player.emit({ playing: true, durationSeconds: 100, positionSeconds }));
+    renderPlayer(player);
     await findReadyPlayButton();
-    const slider = screen.getByRole("slider", { name: "Position" });
-    // Halfway along the usable bar: 8 px padding plus 100 of 200 px.
-    const point = { clientX: 108, pageX: 108, clientY: 5, pageY: 5, identifier: 1 };
-    fireEvent.touchStart(slider, { touches: [point], changedTouches: [point], timeStamp: 1 });
-    fireEvent.touchEnd(slider, { touches: [], changedTouches: [point], timeStamp: 2 });
+    tapMiddle(timeline());
     expect(player.seekTo).toHaveBeenCalledWith(50);
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:50");
+    expect(elapsed()).toBe("0:50");
     // A report from before the jump arrives late: the handle must not jump back.
-    act(() => player.emit({ playing: true, durationSeconds: 100, positionSeconds: 10.3 }));
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:50");
-    act(() => player.emit({ playing: true, durationSeconds: 100, positionSeconds: 50.2 }));
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:50");
-    act(() => player.emit({ playing: true, durationSeconds: 100, positionSeconds: 60 }));
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("1:00");
+    report(10.3);
+    expect(elapsed()).toBe("0:50");
+    report(50.2);
+    expect(elapsed()).toBe("0:50");
+    report(60);
+    expect(elapsed()).toBe("1:00");
   });
 
   test("a jump the player never reports releases the handle even while position reports keep coming", async () => {
     measureTimelineAs(BAR_WIDTH);
     const player = fakePlayer({ playing: true, durationSeconds: 100, positionSeconds: 10 });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderPlayer(player);
     await findReadyPlayButton();
-    const slider = screen.getByRole("slider", { name: "Position" });
-    const point = { clientX: 108, pageX: 108, clientY: 5, pageY: 5, identifier: 1 };
+    const slider = timeline();
     jest.useFakeTimers();
     try {
-      fireEvent.touchStart(slider, { touches: [point], changedTouches: [point], timeStamp: 1 });
-      fireEvent.touchEnd(slider, { touches: [], changedTouches: [point], timeStamp: 2 });
-      expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:50");
-      for (let reported = 10.5; reported <= 12; reported += 0.5) {
+      tapMiddle(slider);
+      expect(elapsed()).toBe("0:50");
+      for (const positionSeconds of [10.5, 11, 11.5, 12, 12.5]) {
         act(() => {
-          player.emit({ playing: true, durationSeconds: 100, positionSeconds: reported });
+          player.emit({ playing: true, durationSeconds: 100, positionSeconds });
           jest.advanceTimersByTime(500);
         });
       }
-      act(() => {
-        player.emit({ playing: true, durationSeconds: 100, positionSeconds: 12.5 });
-        jest.advanceTimersByTime(500);
-      });
-      expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("0:13");
+      expect(elapsed()).toBe("0:13");
     } finally {
       jest.useRealTimers();
     }
@@ -275,66 +237,38 @@ describe("audio in a file row", () => {
 
   test("a player that cannot jump shows its length instead of a timeline", async () => {
     const { seekTo: _seekTo, ...player } = fakePlayer({ playing: false, durationSeconds: 100 });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderPlayer(player);
     await screen.findByText("1:40");
-    expect(screen.queryByTestId("files-a1-track")).toBeNull();
+    absent("files-a1-track");
   });
 
   test("dragging the handle moves the time gone with the finger and jumps on release", async () => {
     measureTimelineAs(BAR_WIDTH);
     const player = fakePlayer({ playing: false, durationSeconds: 100, positionSeconds: 0 });
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderPlayer(player);
     await findReadyPlayButton();
-    const slider = screen.getByRole("slider", { name: "Position" });
-    const at = (x: number) => ({ clientX: x, pageX: x, clientY: 5, pageY: 5, identifier: 1 });
-    fireEvent.touchStart(slider, { touches: [at(8)], changedTouches: [at(8)], timeStamp: 1 });
-    fireEvent.touchMove(slider, { touches: [at(158)], changedTouches: [at(158)], timeStamp: 2 });
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("1:15");
-    expect(screen.getByTestId("files-a1-remaining").textContent).toBe("-0:25");
+    const slider = timeline();
+    touchStart(slider, 8);
+    touchMove(slider, 158);
+    expect(elapsed()).toBe("1:15");
+    expect(remaining()).toBe("-0:25");
     expect(player.seekTo).not.toHaveBeenCalled();
-    fireEvent.touchEnd(slider, { touches: [], changedTouches: [at(158)], timeStamp: 3 });
+    touchEnd(slider, 158, 3);
     expect(player.seekTo).toHaveBeenCalledWith(75);
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("1:15");
+    expect(elapsed()).toBe("1:15");
     act(() => player.emit({ playing: false, durationSeconds: 100, positionSeconds: 75 }));
-    expect(screen.getByTestId("files-a1-elapsed").textContent).toBe("1:15");
+    expect(elapsed()).toBe("1:15");
   });
 
   test("a file recognised by its audio MIME type gets the button too", async () => {
-    render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => fakePlayer({ playing: false, durationSeconds: 3 }) }}
-        server={serverFor("recording", "audio/mpeg")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    const player = fakePlayer({ playing: false, durationSeconds: 3 });
+    renderFiles({ createAudioPlayer: () => player }, "recording", "audio/mpeg");
     await screen.findByTestId("files-a1-play");
   });
 
   test("the player is released when the row goes away", async () => {
     const player = fakePlayer({ playing: false, durationSeconds: 3 });
-    const view = render(
-      <Wrapped
-        controls={{ createAudioPlayer: () => player }}
-        server={serverFor("memo.m4a", "audio/mp4")}
-      >
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    const view = renderPlayer(player);
     await findReadyPlayButton();
     view.unmount();
     expect(player.release).toHaveBeenCalledTimes(1);
@@ -342,24 +276,16 @@ describe("audio in a file row", () => {
 
   test("a document gets no play button", async () => {
     const createAudioPlayer = mock(() => fakePlayer({ playing: false, durationSeconds: 3 }));
-    render(
-      <Wrapped controls={{ createAudioPlayer }} server={serverFor("a.pdf", "application/pdf")}>
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderFiles({ createAudioPlayer }, "a.pdf", "application/pdf");
     await screen.findByText("a.pdf");
-    expect(screen.queryByTestId("files-a1-play")).toBeNull();
+    absent("files-a1-play");
     expect(createAudioPlayer).not.toHaveBeenCalled();
   });
 
   test("without a binding the audio file has no button", async () => {
-    render(
-      <Wrapped controls={{}} server={serverFor("memo.m4a", "audio/mp4")}>
-        <NativeFileValueList fileIds={["a1"]} testId="files" />
-      </Wrapped>,
-    );
+    renderFiles({});
     await screen.findByText("memo.m4a");
-    expect(screen.queryByTestId("files-a1-play")).toBeNull();
-    expect(screen.queryByTestId("files-a1-duration")).toBeNull();
+    absent("files-a1-play");
+    absent("files-a1-duration");
   });
 });

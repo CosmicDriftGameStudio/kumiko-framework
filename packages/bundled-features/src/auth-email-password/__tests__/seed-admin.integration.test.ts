@@ -10,46 +10,29 @@
 //   4. Roles are assigned correctly per tenant (different role lists per
 //      membership).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable, type StoredEvent } from "@cosmicdrift/kumiko-framework/event-store";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/feature.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { verifyPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedAdmin } from "../testing.ts";
-
-let stack: TestStack;
 
 const TENANT_DEV: TenantId = "00000000-0000-4000-8000-000000000d11" as TenantId;
 const TENANT_BETA: TenantId = "00000000-0000-4000-8000-000000000be1" as TenantId;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-    extraContext: { configResolver: resolver },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
 
-afterAll(async () => {
-  await stack.cleanup();
+  return {
+    features: identityFeatures(),
+    extraContext: { configResolver: resolver },
+  };
 });
 
 beforeEach(async () => {

@@ -1,28 +1,11 @@
-// Boot-validator tests for PII annotations and retention.
-//
-// Required validations (error / throw):
-//   - Mutual exclusion: pii / userOwned / tenantOwned are exclusive per field.
-//   - userOwned.ownerField must exist and be a reference field.
-//   - retention.reference must target an existing field or framework timestamp
-//     (createdAt/updatedAt/lastSeenAt/deletedAt).
-//
-// Heuristic warnings (console.warn, no throw):
-//   - Field names such as email/name/phone without a pii annotation.
-//   - Field names such as body/text/content without a userOwned annotation.
-//   - blockDelete strategy without anonymize fields.
-//   - userOwned.ownerField targets a reference whose target is not user.
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type {
   EntityFieldDefinition,
   EntityLongTextFieldDef,
   EntityTextFieldDef,
   FieldDefinition,
 } from "@cosmicdrift/kumiko-types/fields";
-
-//
-// An allowPlaintext marker suppresses heuristic warnings.
-
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import * as z from "zod";
+import type { BootWarning } from "../boot-validator/boot-warning.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
 import {
@@ -43,152 +26,173 @@ import {
   createTimestampField,
   createTzField,
 } from "../factories.ts";
+import { stubQuery } from "./boot-fixtures.ts";
 import { plaintextText } from "./plaintext-fields.ts";
 
-// The new personal/find union can no longer express some flag combinations
-// on purpose (e.g. two subjects on one field) — these tests deliberately
-// construct the raw, rejected shape to prove the boot-validator still throws.
+// The factories cannot express the rejected shapes (two subjects, no personal stance), so
+// these tests cast raw literals to prove the boot-validator still throws.
 const rawField = <T>(f: T) => f as unknown as EntityTextFieldDef;
 const rawLongTextField = <T>(f: T) => f as unknown as EntityLongTextFieldDef;
 
-// The heuristics under test only fire without a personal stance, which
-// the factories cannot produce.
+type EntitySpec = Parameters<typeof createEntity>[0];
+type Fields = EntitySpec["fields"];
 
-// Stubs an empty `<entity>:list` query handler so the reference-field boot
-// validator's check passes. This is needed when a test uses a reference field;
-// otherwise the validator reports "no list-query-handler is registered there".
-// biome-ignore lint/suspicious/noExplicitAny: The registrar type is generic, so any is sufficient here.
-function stubListHandler(r: any, entityName: string): void {
-  r.queryHandler({
-    name: `${entityName}:list`,
-    schema: z.object({}),
-    handler: async () => ({ rows: [], nextCursor: null }) as never,
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
+const boot = (name: string, fields: Fields, rest: Partial<EntitySpec> = {}) =>
+  validateBoot([
+    defineFeature("test", (r) => {
+      r.entity(createEntity({ name, fields, ...rest }));
+    }),
+  ]);
+
+// A reference field needs a list query on its target, or the reference validator fails first.
+const bootWithReferenceTarget = (target: string, targetFields: Fields, entity: EntitySpec) =>
+  validateBoot([
+    defineFeature("test", (r) => {
+      r.entity(createEntity({ name: target, fields: targetFields }));
+      r.queryHandler(stubQuery(`${target}:list`));
+      r.entity(createEntity(entity));
+    }),
+  ]);
+
+const ownedBody = (of: string) =>
+  createLongTextField({ personal: { of, whenAbsent: "tenant" }, find: "none" });
+const businessText = createTextField({ personal: false, reason: "is_business_data" });
+
+let warnSpy: ReturnType<typeof spyOn>;
+
+const warnCall = (...parts: string[]) =>
+  warnSpy.mock.calls.find((args: unknown[]) =>
+    parts.every((part) => String(args[0]).includes(part)),
+  );
+
+function silenceConsoleWarn() {
+  beforeEach(() => {
+    warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warnSpy.mockRestore();
   });
 }
 
 describe("validateBoot — PII annotations", () => {
-  let warnSpy: ReturnType<typeof spyOn>;
+  silenceConsoleWarn();
 
-  beforeEach(() => {
-    warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    warnSpy.mockRestore();
-  });
-
-  test("pii: true passes on text field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
+  test.each<[string, string, Fields]>([
+    ["pii on a text field", "user", { email: createTextField({ personal: "self", find: "none" }) }],
+    [
+      "tenantOwned on a text field",
+      "branding",
+      { brandColor: createTextField({ personal: "tenant", find: "none" }) },
+    ],
+    [
+      "sensitive with a pii subject annotation",
+      "vault",
+      { apiToken: createTextField({ personal: "self", find: "secret" }) },
+    ],
+    [
+      "userOwned.ownerField on a text field (ES userId-by-convention)",
+      "comment",
+      { body: ownedBody("authorId"), authorId: { ...plaintextText } },
+    ],
+    ["pii on a number field", "payslip", { gross: createNumberField({ personal: "self" }) }],
+    [
+      "pii on a select field",
+      "profile",
+      { gender: createSelectField({ options: ["male", "female"] as const, personal: "self" }) },
+    ],
+    [
+      "pii on a multiSelect field",
+      "profile",
+      { diet: createMultiSelectField({ options: ["vegan", "halal"] as const, personal: "self" }) },
+    ],
+    ["pii on a date field", "profile", { dateOfBirth: createDateField({ personal: "self" }) }],
+    [
+      "pii on a timestamp field",
+      "session",
+      { lastLoginAt: createTimestampField({ personal: "self" }) },
+    ],
+    ["pii on a tz field", "profile", { homeTz: createTzField({ personal: "self" }) }],
+    [
+      "pii on a locatedTimestamp field",
+      "shift",
+      { startsAt: createLocatedTimestampField({ personal: "self" }) },
+    ],
+    [
+      "embedded field whose text sub-fields state a plaintext stance",
+      "order",
+      {
+        customerAddress: createEmbeddedField({
+          street: { type: "text", allowPlaintext: "is_business_data" },
         }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("tenantOwned: true passes on text field", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "branding",
-          fields: {
-            brandColor: createTextField({
-              personal: "tenant",
-              find: "none",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+      },
+    ],
+    [
+      // Boolean fields have no PiiAnnotations at compile time; the runtime stays silent.
+      "pii on a boolean field is ignored at runtime",
+      "thing",
+      {
+        isPublic: { ...createBooleanField(), pii: true } as ReturnType<typeof createBooleanField>,
+      },
+    ],
+  ])("%s boots", (_name, entity, fields) => {
+    expect(() => boot(entity, fields)).not.toThrow();
   });
 
   test("userOwned with valid ownerField on reference passes", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
-        }),
-      );
-      stubListHandler(r, "user");
-      r.entity(
-        createEntity({
+    expect(() =>
+      bootWithReferenceTarget(
+        "user",
+        { email: createTextField({ personal: "self", find: "none" }) },
+        {
           name: "comment",
-          fields: {
-            body: createLongTextField({
-              personal: { of: "authorId", whenAbsent: "tenant" },
-              find: "none",
-            }),
-            authorId: { type: "reference", entity: "user" },
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+          fields: { body: ownedBody("authorId"), authorId: { type: "reference", entity: "user" } },
+        },
+      ),
+    ).not.toThrow();
   });
 
-  test("multiple subject annotations on same field throw", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            confused: rawField({
-              ...plaintextText,
-              pii: true,
-              tenantOwned: true,
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/multiple subject-key annotations/);
-  });
-
-  test("naked sensitive (no pii/encrypted) throws — event log needs ciphertext-at-rest", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "vault",
-          fields: {
-            apiToken: { ...plaintextText, sensitive: true },
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/sensitive: true.*without ciphertext-at-rest/);
-  });
-
-  test("sensitive with pii subject annotation passes", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "vault",
-          fields: {
-            apiToken: createTextField({
-              personal: "self",
-              find: "secret",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+  test.each<[string, Fields, RegExp]>([
+    [
+      "multiple subject annotations on the same field",
+      { confused: rawField({ ...plaintextText, pii: true, tenantOwned: true }) },
+      /multiple subject-key annotations/,
+    ],
+    [
+      // The event log needs ciphertext-at-rest.
+      "naked sensitive (no pii/encrypted)",
+      { apiToken: { ...plaintextText, sensitive: true } },
+      /sensitive: true.*without ciphertext-at-rest/,
+    ],
+    [
+      "userOwned.ownerField pointing to a non-existent field",
+      { body: createLongTextField({ personal: { of: "ghostField" }, find: "none" }) },
+      /personal\.of "ghostField" but no such field exists/,
+    ],
+    [
+      "userOwned.ownerField pointing to a non-id-capable field",
+      {
+        body: createLongTextField({ personal: { of: "isPublic" }, find: "none" }),
+        isPublic: { type: "boolean" },
+      },
+      /must be a reference or text \(userId\) field, got type "boolean"/,
+    ],
+    [
+      "a personal annotation on an embedded field",
+      {
+        customerAddress: createEmbeddedField(
+          { street: { type: "text", allowPlaintext: "test_fixture" } },
+          { personal: "self" },
+        ),
+      },
+      /embedded and carries a personal annotation/,
+    ],
+    [
+      "a text sub-field of an embedded field without a stance",
+      { customerAddress: createEmbeddedField({ street: { type: "text" } }) },
+      /text sub-field "street" without a stance/,
+    ],
+  ])("%s throws", (_name, fields, error) => {
+    expect(() => boot("thing", fields)).toThrow(error);
   });
 
   test("sensitive with encrypted passes", () => {
@@ -196,138 +200,58 @@ describe("validateBoot — PII annotations", () => {
       "0123456789abcdef0123456789abcdef",
     ).toString("base64");
     try {
-      const feature = defineFeature("test", (r) => {
-        r.entity(
-          createEntity({
-            name: "vault",
-            fields: {
-              apiToken: { ...plaintextText, sensitive: true, encrypted: true },
-            },
-          }),
-        );
-      });
-      expect(() => validateBoot([feature])).not.toThrow();
+      expect(() =>
+        boot("vault", { apiToken: { ...plaintextText, sensitive: true, encrypted: true } }),
+      ).not.toThrow();
     } finally {
       delete process.env["KUMIKO_SECRETS_MASTER_KEY_V1"];
     }
   });
 
-  test("userOwned.ownerField pointing to non-existent field throws", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "comment",
-          fields: {
-            body: createLongTextField({
-              personal: { of: "ghostField" },
-              find: "none",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(
-      /personal\.of "ghostField" but no such field exists/,
-    );
-  });
-
-  test("userOwned.ownerField on a text field passes (ES userId-by-convention)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "comment",
-          fields: {
-            body: createLongTextField({
-              personal: { of: "authorId", whenAbsent: "tenant" },
-              find: "none",
-            }),
-            authorId: { ...plaintextText },
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
   describe("nullable owner needs whenAbsent", () => {
-    function commentFeature(withWhenAbsent: boolean, ownerRequired: boolean) {
-      return defineFeature("test", (r) => {
-        r.entity(
-          createEntity({
-            name: "comment",
-            fields: {
-              body: withWhenAbsent
-                ? createLongTextField({
-                    personal: { of: "authorId", whenAbsent: "tenant" },
-                    find: "none",
-                  })
-                : createLongTextField({ personal: { of: "authorId" }, find: "none" }),
-              authorId: { ...plaintextText, ...(ownerRequired && { required: true }) },
-            },
-          }),
-        );
-      });
-    }
+    const commentBoot = (
+      body: EntityLongTextFieldDef,
+      owner: Partial<EntityTextFieldDef> = {},
+      rest: Partial<EntitySpec> = {},
+    ) => boot("comment", { body, authorId: { ...plaintextText, ...owner } }, rest);
+    const bodyWithoutFallback = createLongTextField({
+      personal: { of: "authorId" },
+      find: "none",
+    });
+    const selfBody = createLongTextField({
+      personal: { of: "authorId", whenAbsent: "self" },
+      find: "none",
+    });
 
     test("nullable owner without whenAbsent throws and names the fix", () => {
-      expect(() => validateBoot([commentFeature(false, false)])).toThrow(
+      expect(() => commentBoot(bodyWithoutFallback)).toThrow(
         /"authorId" is not required.*Declare \{ personal: \{ of: "authorId", whenAbsent: "tenant" \} \}.*or make "authorId" required: true/,
       );
     });
 
     test("nullable owner with whenAbsent tenant passes", () => {
-      expect(() => validateBoot([commentFeature(true, false)])).not.toThrow();
+      expect(() => commentBoot(ownedBody("authorId"))).not.toThrow();
     });
 
     test('nullable owner with whenAbsent "self" passes; the fix hint names both values', () => {
-      const feature = defineFeature("test", (r) => {
-        r.entity(
-          createEntity({
-            name: "comment",
-            fields: {
-              body: createLongTextField({
-                personal: { of: "authorId", whenAbsent: "self" },
-                find: "none",
-              }),
-              authorId: { ...plaintextText },
-            },
-          }),
-        );
-      });
-      expect(() => validateBoot([feature])).not.toThrow();
-      expect(() => validateBoot([commentFeature(false, false)])).toThrow(
+      expect(() => commentBoot(selfBody)).not.toThrow();
+      expect(() => commentBoot(bodyWithoutFallback)).toThrow(
         /whenAbsent: "tenant".*whenAbsent: "self"/,
       );
     });
 
-    test('whenAbsent "self" on a serial-id entity throws — the record key could never be shredded', () => {
-      const feature = defineFeature("test", (r) => {
-        r.entity(
-          createEntity({
-            name: "comment",
-            idType: "serial",
-            fields: {
-              body: createLongTextField({
-                personal: { of: "authorId", whenAbsent: "self" },
-                find: "none",
-              }),
-              authorId: { ...plaintextText },
-            },
-          }),
-        );
-      });
-      expect(() => validateBoot([feature])).toThrow(/"body".*whenAbsent: "self"/);
+    test('whenAbsent "self" on a serial-id entity throws (record key is unshreddable)', () => {
+      expect(() => commentBoot(selfBody, {}, { idType: "serial" })).toThrow(
+        /"body".*whenAbsent: "self"/,
+      );
     });
 
     test("required owner without whenAbsent passes", () => {
-      expect(() => validateBoot([commentFeature(false, true)])).not.toThrow();
+      expect(() => commentBoot(bodyWithoutFallback, { required: true })).not.toThrow();
     });
 
     test('whenAbsent "plaintext" throws — entity fields have no plaintext fallback', () => {
-      const resolved = createLongTextField({
-        personal: { of: "authorId", whenAbsent: "tenant" },
-        find: "none",
-      });
+      const resolved = ownedBody("authorId");
       const feature = defineFeature("test", (r) => {
         r.entity({
           name: "comment",
@@ -345,230 +269,117 @@ describe("validateBoot — PII annotations", () => {
     });
   });
 
-  test("userOwned.ownerField pointing to a non-id-capable field throws", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "comment",
-          fields: {
-            body: createLongTextField({
-              personal: { of: "isPublic" },
-              find: "none",
-            }),
-            isPublic: { type: "boolean" },
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(
-      /must be a reference or text \(userId\) field, got type "boolean"/,
-    );
+  type Kind = BootWarning["kind"];
+  const warningsOfKind = (kind: Kind, result: ReturnType<typeof validateBoot>) =>
+    result.warnings.filter((warning) => warning.kind === kind);
+  const warning = (kind: Kind, message: string) => ({
+    kind,
+    feature: "test",
+    message: expect.stringContaining(message),
   });
 
   test("userOwned.ownerField referencing non-user entity warns", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(createEntity({ name: "employee", fields: { name: { ...plaintextText } } }));
-      stubListHandler(r, "employee");
-      r.entity(
-        createEntity({
-          name: "personalNote",
-          fields: {
-            body: createLongTextField({
-              personal: { of: "employeeId", whenAbsent: "tenant" },
-              find: "none",
-            }),
-            employeeId: { type: "reference", entity: "employee" },
-          },
-        }),
-      );
-    });
-    const { warnings } = validateBoot([feature]);
-    expect(warnings.filter((warning) => warning.kind === "pii/owner-not-user-reference")).toEqual([
+    const result = bootWithReferenceTarget(
+      "employee",
+      { name: { ...plaintextText } },
       {
-        kind: "pii/owner-not-user-reference",
-        feature: "test",
-        message: expect.stringContaining(
-          '[Feature test] personal.of "employeeId" on entity "personalNote" targets reference "employee"',
-        ),
+        name: "personalNote",
+        fields: {
+          body: ownedBody("employeeId"),
+          employeeId: { type: "reference", entity: "employee" },
+        },
       },
-    ]);
-  });
-
-  test("PII-name heuristic warns when a non-text email field has no pii annotation", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            email: createNumberField(),
-          },
-        }),
-      );
-    });
-    const { warnings } = validateBoot([feature]);
-    expect(warnings.filter((warning) => warning.kind === "pii/unannotated-personal-name")).toEqual([
-      {
-        kind: "pii/unannotated-personal-name",
-        feature: "test",
-        message: expect.stringContaining(
-          '[Feature test] Field "email" on entity "thing" has a PII-typical name',
-        ),
-      },
-    ]);
-  });
-
-  test("user-content-name heuristic warns when body field has no userOwned annotation", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            body: createNumberField(),
-          },
-        }),
-      );
-    });
-    const { warnings } = validateBoot([feature]);
-    expect(warnings.filter((warning) => warning.kind === "pii/unannotated-personal-name")).toEqual([
-      {
-        kind: "pii/unannotated-personal-name",
-        feature: "test",
-        message: expect.stringContaining(
-          '[Feature test] Field "body" on entity "thing" has a user-content-typical name',
-        ),
-      },
-    ]);
-  });
-
-  test("user-reference-name heuristic warns when authorId field has no subjectRef annotation", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            authorId: createNumberField(),
-          },
-        }),
-      );
-    });
-    const { warnings } = validateBoot([feature]);
-    expect(warnings.filter((warning) => warning.kind === "pii/unannotated-personal-name")).toEqual([
-      {
-        kind: "pii/unannotated-personal-name",
-        feature: "test",
-        message: expect.stringContaining(
-          '[Feature test] Field "authorId" on entity "thing" has a user-reference-typical name',
-        ),
-      },
-    ]);
-  });
-
-  test("subjectRef: true on authorId field silences user-reference-name heuristic warning", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            authorId: createTextField({
-              personal: "ref",
-            }),
-          },
-        }),
-      );
-    });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes("user-reference-typical name"),
     );
-    expect(matchingWarn).toBeUndefined();
+    expect(warningsOfKind("pii/owner-not-user-reference", result)).toEqual([
+      warning(
+        "pii/owner-not-user-reference",
+        '[Feature test] personal.of "employeeId" on entity "personalNote" targets reference "employee"',
+      ),
+    ]);
   });
 
-  const userReferenceHintWarningFor = (fieldName: string) =>
-    warnSpy.mock.calls.find((args: unknown[]) => {
-      const message = String(args[0]);
-      return (
-        message.includes(`Field "${fieldName}"`) && message.includes("user-reference-typical name")
-      );
-    });
+  test.each([
+    ["email", 'Field "email" on entity "thing" has a PII-typical name'],
+    ["body", 'Field "body" on entity "thing" has a user-content-typical name'],
+    ["authorId", 'Field "authorId" on entity "thing" has a user-reference-typical name'],
+  ])("name heuristic warns for an unannotated %s field", (field, message) => {
+    const result = boot("thing", { [field]: createNumberField() });
+    expect(warningsOfKind("pii/unannotated-personal-name", result)).toEqual([
+      warning("pii/unannotated-personal-name", `[Feature test] ${message}`),
+    ]);
+  });
 
-  function defineCommentFeatureWithBodyOwnedBy(ownerFieldName: "authorId" | "ownerId") {
-    return defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            email: createTextField({ personal: "self", find: "none" }),
-          },
-        }),
-      );
-      stubListHandler(r, "user");
-      r.entity(
-        createEntity({
-          name: "comment",
-          fields: {
-            body: createLongTextField({
-              personal: { of: ownerFieldName, whenAbsent: "tenant" },
-              find: "none",
-            }),
-            authorId: { type: "reference", entity: "user" },
-            ownerId: { type: "reference", entity: "user" },
-          },
-        }),
-      );
-    });
-  }
+  test.each<[string, string, Fields, string]>([
+    [
+      "subjectRef on authorId",
+      "thing",
+      { authorId: createTextField({ personal: "ref" }) },
+      "user-reference-typical name",
+    ],
+    ["an allowPlaintext marker", "company", { name: businessText }, "PII-typical name"],
+    [
+      "pii on an email field",
+      "user",
+      { email: createTextField({ personal: "self", find: "none" }) },
+      "PII-typical name",
+    ],
+    [
+      // "name" alone is too broad (product.name, tenant.name).
+      'a plain "name" field',
+      "product",
+      { name: createNumberField() },
+      "PII-typical name",
+    ],
+  ])("%s does not trigger the heuristic warning", (_name, entity, fields, text) => {
+    boot(entity, fields);
+    expect(warnCall(text)).toBeUndefined();
+  });
 
-  test("owner field referenced by another field's personal.of does not trigger the user-reference-name warning", () => {
-    validateBoot([defineCommentFeatureWithBodyOwnedBy("authorId")]);
-    expect(userReferenceHintWarningFor("authorId")).toBeUndefined();
-    const anyAuthorIdWarning = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes('Field "authorId"'),
+  test("displayName stays in the PII hints", () => {
+    boot("person", { displayName: createNumberField() });
+    expect(warnCall("PII-typical name")).toBeDefined();
+  });
+
+  const bootCommentOwnedBy = (ownerField: "authorId" | "ownerId") =>
+    bootWithReferenceTarget(
+      "user",
+      { email: createTextField({ personal: "self", find: "none" }) },
+      {
+        name: "comment",
+        fields: {
+          body: ownedBody(ownerField),
+          authorId: { type: "reference", entity: "user" },
+          ownerId: { type: "reference", entity: "user" },
+        },
+      },
     );
-    expect(anyAuthorIdWarning).toBeUndefined();
+  const referenceHint = (field: string) =>
+    warnCall(`Field "${field}"`, "user-reference-typical name");
+
+  test("an owner field named by personal.of does not trigger the user-reference warning", () => {
+    bootCommentOwnedBy("authorId");
+    expect(referenceHint("authorId")).toBeUndefined();
+    expect(warnCall('Field "authorId"')).toBeUndefined();
   });
 
-  test("user-reference-named field not referenced by any personal.of still warns", () => {
-    validateBoot([defineCommentFeatureWithBodyOwnedBy("ownerId")]);
-    expect(userReferenceHintWarningFor("authorId")).toBeDefined();
-    expect(userReferenceHintWarningFor("ownerId")).toBeUndefined();
-  });
-
-  test("allowPlaintext marker silences PII-name heuristic warning", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "company",
-          fields: {
-            name: createTextField({
-              personal: false,
-              reason: "is_business_data",
-            }),
-          },
-        }),
-      );
-    });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes("PII-typical name"),
-    );
-    expect(matchingWarn).toBeUndefined();
+  test("a user-reference-named field not named by any personal.of still warns", () => {
+    bootCommentOwnedBy("ownerId");
+    expect(referenceHint("authorId")).toBeDefined();
+    expect(referenceHint("ownerId")).toBeUndefined();
   });
 
   describe("text fields without a personal stance", () => {
-    const bootWithField = (field: unknown) =>
+    const bootBilling = (fields: Fields) =>
       validateBoot([
         defineFeature("billing", (r) => {
-          r.entity(createEntity({ name: "invoice", fields: { title: rawField(field) } }));
+          r.entity(createEntity({ name: "invoice", fields }));
         }),
       ]);
 
-    test.each([
-      ["text", { type: "text", required: true }],
-      ["longText", { type: "longText", required: true }],
-    ] as const)(
+    test.each(["text", "longText"])(
       "a raw { type: %s } literal throws naming feature, entity and field",
-      (type, field) => {
-        expect(() => bootWithField(field)).toThrow(
+      (type) => {
+        expect(() => bootBilling({ title: rawField({ type, required: true }) })).toThrow(
           new RegExp(
             `\\[Feature billing\\] Field "title" on entity "invoice" \\(type "${type}"\\) declares no personal stance`,
           ),
@@ -576,56 +387,31 @@ describe("validateBoot — PII annotations", () => {
       },
     );
 
-    test("a PII-typical name does not replace the stance: the text field still throws", () => {
-      expect(() =>
-        validateBoot([
-          defineFeature("billing", (r) => {
-            r.entity(
-              createEntity({ name: "invoice", fields: { email: rawField({ type: "text" }) } }),
-            );
-          }),
-        ]),
-      ).toThrow(/declares no personal stance/);
-    });
-
-    test("an empty allowPlaintext is no stance", () => {
-      expect(() => bootWithField({ type: "text", allowPlaintext: "" })).toThrow(
+    test.each<[string, string, unknown]>([
+      ["a PII-typical name does not replace the stance", "email", { type: "text" }],
+      ["an empty allowPlaintext is no stance", "title", { type: "text", allowPlaintext: "" }],
+    ])("%s", (_name, field, literal) => {
+      expect(() => bootBilling({ [field]: rawField(literal) })).toThrow(
         /declares no personal stance/,
       );
     });
 
-    test.each([
+    test.each<[string, FieldDefinition]>([
       ["self", createTextField({ personal: "self", find: "none" })],
       ["tenant", createTextField({ personal: "tenant", find: "none" })],
       ["ref", createTextField({ personal: "ref" })],
       ["of", createTextField({ personal: { of: "ownerId" }, find: "none" })],
-      ["false with reason", createTextField({ personal: false, reason: "is_business_data" })],
+      ["false with reason", businessText],
       ["longText self", createLongTextField({ personal: "self", find: "none" })],
       ["longText false", createLongTextField({ personal: false, reason: "is_business_data" })],
-    ] as const)("the %s stance from the factory boots", (_name, field) => {
-      expect(() =>
-        validateBoot([
-          defineFeature("billing", (r) => {
-            r.entity(
-              createEntity({
-                name: "invoice",
-                fields: {
-                  title: field,
-                  ownerId: createTextField({ personal: "ref", required: true }),
-                },
-              }),
-            );
-          }),
-        ]),
-      ).not.toThrow();
+    ])("the %s stance from the factory boots", (_name, title) => {
+      const ownerId = createTextField({ personal: "ref", required: true });
+      expect(() => bootBilling({ title, ownerId })).not.toThrow();
     });
   });
 
   describe("file fields without a personal annotation", () => {
-    const fileFieldWarning = () =>
-      warnSpy.mock.calls.find((args: unknown[]) => String(args[0]).includes("File field"));
-
-    const bootWithField = (field: FieldDefinition) =>
+    const bootStatement = (field: FieldDefinition) =>
       validateBoot(
         [
           defineFeature("test", (r) => {
@@ -646,626 +432,167 @@ describe("validateBoot — PII annotations", () => {
       ["files", createFilesField()],
       ["images", createImagesField()],
     ] as const)("warns for an unannotated %s field", (_type, field) => {
-      const { warnings } = bootWithField(field);
-      expect(
-        warnings.filter((warning) => warning.kind === "pii/unannotated-personal-name"),
-      ).toEqual([
-        {
-          kind: "pii/unannotated-personal-name",
-          feature: "test",
-          message: expect.stringContaining(
-            '[Feature test] File field "pdfFile" on entity "statement" has no personal annotation',
-          ),
-        },
+      expect(warningsOfKind("pii/unannotated-personal-name", bootStatement(field))).toEqual([
+        warning(
+          "pii/unannotated-personal-name",
+          '[Feature test] File field "pdfFile" on entity "statement" has no personal annotation',
+        ),
       ]);
     });
 
-    test("personal annotation silences the warning", () => {
-      bootWithField(createFileField({ personal: "self" }));
-      expect(fileFieldWarning()).toBeUndefined();
+    test.each([
+      ["a personal annotation", createFileField({ personal: "self" })],
+      [
+        "an explicit business-data stance",
+        createFileField({ personal: false, reason: "is_business_data" }),
+      ],
+    ])("%s silences the warning", (_name, field) => {
+      bootStatement(field);
+      expect(warnCall("File field")).toBeUndefined();
     });
-
-    test("an explicit business-data stance silences the warning", () => {
-      bootWithField(createFileField({ personal: false, reason: "is_business_data" }));
-      expect(fileFieldWarning()).toBeUndefined();
-    });
-  });
-
-  test("pii: true on email field silences PII-name heuristic warning", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
-        }),
-      );
-    });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes("PII-typical name"),
-    );
-    expect(matchingWarn).toBeUndefined();
-  });
-
-  // --- PII annotations on further field defs ---
-
-  test("pii: true on number field passes (z.B. salary, kontostand)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "payslip",
-          fields: {
-            grossAmount: createNumberField({
-              personal: "self",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("pii: true on select field passes (z.B. gender, marital status)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "profile",
-          fields: {
-            gender: createSelectField({
-              options: ["male", "female", "diverse", "prefer-not-to-say"] as const,
-              personal: "self",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("pii: true on multiSelect field passes (z.B. dietary restrictions)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "profile",
-          fields: {
-            dietaryRestrictions: createMultiSelectField({
-              options: ["vegan", "vegetarian", "halal", "kosher", "gluten-free"] as const,
-              personal: "self",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("pii: true on date field passes (z.B. dateOfBirth)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "profile",
-          fields: {
-            dateOfBirth: createDateField({
-              personal: "self",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("pii: true on timestamp field passes (z.B. lastLoginAt)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "session",
-          fields: {
-            lastLoginAt: createTimestampField({
-              personal: "self",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("pii: true on tz field passes (Standort verraet Person)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "profile",
-          fields: {
-            homeTz: createTzField({
-              personal: "self",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("pii: true on locatedTimestamp field passes (z.B. employee shift)", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "shift",
-          fields: {
-            startsAt: createLocatedTimestampField({
-              personal: "self",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("a personal annotation on an embedded field fails the boot", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "order",
-          fields: {
-            customerAddress: createEmbeddedField(
-              { street: { type: "text", allowPlaintext: "test_fixture" } },
-              { personal: "self" },
-            ),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/embedded and carries a personal annotation/);
-  });
-
-  test("a text sub-field of an embedded field without a stance fails the boot", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "order",
-          fields: { customerAddress: createEmbeddedField({ street: { type: "text" } }) },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/text sub-field "street" without a stance/);
-  });
-
-  test("an embedded field whose text sub-fields state a plaintext stance boots", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "order",
-          fields: {
-            customerAddress: createEmbeddedField({
-              street: { type: "text", allowPlaintext: "is_business_data" },
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  // --- Edge cases ---
-
-  test("pii on boolean field is ignored at runtime (TS prevents it at compile, runtime is silent)", () => {
-    // Boolean-FieldDef has no PiiAnnotations intersection. TypeScript
-    // would reject `pii: true` on createBooleanField(). The runtime cast
-    // simulates programmatically constructed FieldDefs; the validator should
-    // tolerate them silently (no error and no false warning).
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            isPublic: { ...createBooleanField(), pii: true } as ReturnType<
-              typeof createBooleanField
-            >,
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test('"name" alone is NOT in PII direct hints (too broad — product.name, tenant.name)', () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: {
-            name: createNumberField(),
-          },
-        }),
-      );
-    });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes("PII-typical name"),
-    );
-    expect(matchingWarn).toBeUndefined();
-  });
-
-  test("displayName / firstName / lastName / fullName remain in PII hints", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "person",
-          fields: {
-            displayName: createNumberField(),
-          },
-        }),
-      );
-    });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes("PII-typical name"),
-    );
-    expect(matchingWarn).toBeDefined();
   });
 });
 
 describe("validateBoot — retention", () => {
-  let warnSpy: ReturnType<typeof spyOn>;
+  silenceConsoleWarn();
 
-  beforeEach(() => {
-    warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-  });
+  const noAnonymize = 'strategy="blockDelete" but no field has an anonymize-function';
+  const bootBlockDelete = (entity: string, fields: Fields) =>
+    boot(entity, fields, { retention: { keepFor: "10y", strategy: "blockDelete" } });
 
-  afterEach(() => {
-    warnSpy.mockRestore();
-  });
-
-  test("retention with hardDelete + valid reference field passes", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "session",
-          fields: {
-            lastSeenAt: { type: "timestamp" },
-          },
-          retention: { keepFor: "30d", strategy: "hardDelete", reference: "lastSeenAt" },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("retention.reference pointing to framework createdAt passes", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "auditEvent",
-          fields: {
-            note: { ...plaintextText },
-          },
-          retention: { keepFor: "1y", strategy: "hardDelete", reference: "createdAt" },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+  test.each<[string, Fields, string]>([
+    ["a declared field", { lastSeenAt: { type: "timestamp" } }, "lastSeenAt"],
+    ["the framework createdAt", { note: { ...plaintextText } }, "createdAt"],
+  ])("retention.reference pointing to %s passes", (_name, fields, reference) => {
+    const retention = { keepFor: "30d", strategy: "hardDelete", reference } as const;
+    expect(() => boot("session", fields, { retention })).not.toThrow();
   });
 
   test("retention.reference pointing to non-existent field throws", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            note: { ...plaintextText },
-          },
-          retention: { keepFor: "30d", strategy: "hardDelete", reference: "ghostField" },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(
+    const retention = { keepFor: "30d", strategy: "hardDelete", reference: "ghostField" } as const;
+    expect(() => boot("thing", { note: { ...plaintextText } }, { retention })).toThrow(
       /retention\.reference "ghostField" does not exist/,
     );
   });
 
   test("blockDelete without any anonymize-fields warns", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          fields: {
-            invoiceNumber: createTextField({
-              personal: false,
-              reason: "is_business_data",
-            }),
-            customerName: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
-          retention: { keepFor: "10y", strategy: "blockDelete" },
-        }),
-      );
+    bootBlockDelete("invoice", {
+      invoiceNumber: businessText,
+      customerName: createTextField({ personal: "self", find: "none" }),
     });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes('strategy="blockDelete" but no field has an anonymize-function'),
-    );
-    expect(matchingWarn).toBeDefined();
-    expect(String(matchingWarn?.[0])).toContain(
+    const call = warnCall(noAnonymize);
+    expect(call).toBeDefined();
+    expect(String(call?.[0])).toContain(
       "the data-retention cron anonymizes nothing and the row keeps its PII",
     );
-    expect(String(matchingWarn?.[0])).not.toContain("Forget will return error");
+    expect(String(call?.[0])).not.toContain("Forget will return error");
   });
 
-  test("blockDelete without any subject-annotated field stays silent", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "lease",
-          fields: {
-            reference: createTextField({
-              personal: false,
-              reason: "is_business_data",
-            }),
-          },
-          retention: { keepFor: "10y", strategy: "blockDelete" },
+  test.each<[string, Fields]>([
+    ["no subject-annotated field", { reference: businessText }],
+    [
+      "at least one anonymize-field",
+      {
+        invoiceNumber: businessText,
+        customerName: createTextField({
+          personal: "self",
+          find: "none",
+          anonymize: () => "[ANONYMIZED]",
         }),
-      );
-    });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes('strategy="blockDelete" but no field has an anonymize-function'),
-    );
-    expect(matchingWarn).toBeUndefined();
+      },
+    ],
+  ])("blockDelete with %s stays silent", (_name, fields) => {
+    bootBlockDelete("lease", fields);
+    expect(warnCall(noAnonymize)).toBeUndefined();
   });
 
-  test("blockDelete with only a subjectRef-only field does not warn about EXT_USER_DATA delete hook", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "lease",
-          fields: {
-            authorId: createTextField({
-              personal: "ref",
-            }),
-          },
-          retention: { keepFor: "10y", strategy: "blockDelete" },
-        }),
-      );
-    });
-    validateBoot([feature]);
-    const anonymizeWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes('strategy="blockDelete" but no field has an anonymize-function'),
-    );
-    expect(anonymizeWarn).toBeUndefined();
-    const extWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes("EXT_USER_DATA delete hook"),
-    );
-    expect(extWarn).toBeUndefined();
+  test("blockDelete with only a subjectRef field does not warn about a delete hook", () => {
+    bootBlockDelete("lease", { authorId: createTextField({ personal: "ref" }) });
+    expect(warnCall(noAnonymize)).toBeUndefined();
+    expect(warnCall("EXT_USER_DATA delete hook")).toBeUndefined();
   });
 
   test.each([
-    ["self", { personal: "self" as const, find: "none" as const }],
+    ["self", createTextField({ personal: "self", find: "none" })],
     [
       "userOwned",
-      { personal: { of: "authorId", whenAbsent: "tenant" } as const, find: "none" as const },
+      createTextField({ personal: { of: "authorId", whenAbsent: "tenant" }, find: "none" }),
     ],
-    ["tenantOwned", { personal: "tenant" as const, find: "none" as const }],
-  ])(
-    "blockDelete warns when subjectRef coexists with anonymizable %s field",
-    (_label, personal) => {
-      const feature = defineFeature("test", (r) => {
-        r.entity(
-          createEntity({
-            name: "lease",
-            fields: {
-              authorId: createTextField({ personal: "ref" }),
-              subjectField: createTextField(personal),
-            },
-            retention: { keepFor: "10y", strategy: "blockDelete" },
-          }),
-        );
-      });
-      validateBoot([feature]);
-      const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-        String(args[0]).includes('strategy="blockDelete" but no field has an anonymize-function'),
-      );
-      expect(matchingWarn).toBeDefined();
-    },
-  );
+    ["tenantOwned", createTextField({ personal: "tenant", find: "none" })],
+  ])("blockDelete warns when subjectRef coexists with anonymizable %s field", (_name, field) => {
+    bootBlockDelete("lease", {
+      authorId: createTextField({ personal: "ref" }),
+      subjectField: field,
+    });
+    expect(warnCall(noAnonymize)).toBeDefined();
+  });
 
   test('retention.keepFor with invalid format "30days" fails the boot', () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "thing",
-          fields: {
-            note: createTextField({
-              personal: false,
-              reason: "is_business_data",
-            }),
-          },
-          retention: { keepFor: "30days", strategy: "hardDelete" },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/keepFor="30days" has an invalid format/);
+    const retention = { keepFor: "30days", strategy: "hardDelete" } as const;
+    expect(() => boot("thing", { note: businessText }, { retention })).toThrow(
+      /keepFor="30days" has an invalid format/,
+    );
   });
 
-  test('retention.keepFor with valid format "30d" / "10y" / "6m" / "1w" / "24h" passes silently', () => {
-    const validFormats = ["30d", "10y", "6m", "1w", "24h"];
-    for (const keepFor of validFormats) {
-      const feature = defineFeature("test", (r) => {
-        r.entity(
-          createEntity({
-            name: "thing",
-            fields: {
-              note: createTextField({
-                personal: false,
-                reason: "is_business_data",
-              }),
-            },
-            retention: { keepFor, strategy: "hardDelete" },
-          }),
-        );
-      });
-      validateBoot([feature]);
-    }
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes("has an invalid format"),
-    );
-    expect(matchingWarn).toBeUndefined();
-  });
-
-  test("blockDelete with at least one anonymize-field is silent", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "invoice",
-          fields: {
-            invoiceNumber: createTextField({
-              personal: false,
-              reason: "is_business_data",
-            }),
-            customerName: createTextField({
-              personal: "self",
-              find: "none",
-              anonymize: () => "[ANONYMIZED]",
-            }),
-          },
-          retention: { keepFor: "10y", strategy: "blockDelete" },
-        }),
-      );
-    });
-    validateBoot([feature]);
-    const matchingWarn = warnSpy.mock.calls.find((args: unknown[]) =>
-      String(args[0]).includes('strategy="blockDelete" but no field has an anonymize-function'),
-    );
-    expect(matchingWarn).toBeUndefined();
+  test.each(["30d", "10y", "6m", "1w", "24h"])("retention.keepFor %s is silent", (keepFor) => {
+    boot("thing", { note: businessText }, { retention: { keepFor, strategy: "hardDelete" } });
+    expect(warnCall("has an invalid format")).toBeUndefined();
   });
 });
 
 describe("validateBoot — lookupable / blind-index", () => {
-  test("lookupable on subject-annotated text field passes", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "exact",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
+  test.each<[string, Fields]>([
+    [
+      "lookupable on a subject-annotated text field",
+      { email: createTextField({ personal: "self", find: "exact" }) },
+    ],
+    [
+      "searchable combined with a subject annotation",
+      { displayName: createTextField({ personal: "self", find: "fuzzy" }) },
+    ],
+  ])("%s passes", (_name, fields) => {
+    expect(() => boot("user", fields)).not.toThrow();
   });
 
-  test("lookupable without subject annotation throws", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "doc",
-          fields: {
-            slug: rawField({
-              ...plaintextText,
-              lookupable: true,
-            }),
-          },
+  test.each<[string, Fields, RegExp]>([
+    [
+      "lookupable without a subject annotation",
+      { slug: rawField({ ...plaintextText, lookupable: true }) },
+      /find:.*without a subject annotation/,
+    ],
+    [
+      "lookupable on a non-text field",
+      {
+        bio: rawLongTextField({ ...ownedBody("ownerId"), lookupable: true }),
+        ownerId: { ...plaintextText, required: true },
+      },
+      /only apply to text fields/,
+    ],
+    [
+      "sortable combined with a subject annotation",
+      { email: createTextField({ personal: "self", find: "none", sortable: true }) },
+      /sortable/,
+    ],
+    [
+      "searchable combined with sensitive",
+      {
+        passwordHash: rawField({
+          ...plaintextText,
+          pii: true,
+          sensitive: true,
+          searchable: true,
         }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/find:.*without a subject annotation/);
-  });
-
-  test("lookupable on non-text field throws", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "person",
-          fields: {
-            bio: rawLongTextField({
-              ...createLongTextField({
-                personal: { of: "ownerId", whenAbsent: "tenant" },
-                find: "none",
-              }),
-              lookupable: true,
-            }),
-            ownerId: { ...plaintextText, required: true },
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/only apply to text fields/);
-  });
-
-  test("searchable combined with a subject annotation passes", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            displayName: createTextField({
-              personal: "self",
-              find: "fuzzy",
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("sortable combined with a subject annotation throws", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-              sortable: true,
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/sortable/);
-  });
-
-  test("searchable combined with sensitive throws", () => {
-    const feature = defineFeature("test", (r) => {
-      r.entity(
-        createEntity({
-          name: "user",
-          fields: {
-            passwordHash: rawField({
-              ...plaintextText,
-              pii: true,
-              sensitive: true,
-              searchable: true,
-            }),
-          },
-        }),
-      );
-    });
-    expect(() => validateBoot([feature])).toThrow(/sensitive.*searchable/);
+      },
+      /sensitive.*searchable/,
+    ],
+  ])("%s throws", (_name, fields, error) => {
+    expect(() => boot("user", fields)).toThrow(error);
   });
 });
 
 describe("validateBoot — writeOnly fields", () => {
   const bootWith = (field: EntityTextFieldDef | EntityLongTextFieldDef | Record<string, unknown>) =>
-    validateBoot([
-      defineFeature("test", (r) => {
-        r.entity(createEntity({ name: "conn", fields: { apiKey: field as EntityTextFieldDef } }));
-      }),
-    ]);
+    boot("conn", { apiKey: field as EntityTextFieldDef });
 
   test("writeOnly on a find: secret text field passes", () => {
     expect(() =>
@@ -1290,16 +617,16 @@ describe("validateBoot — writeOnly fields", () => {
     ).toThrow(/only applies to text fields/);
   });
 
-  test.each(["default", "searchable", "sortable", "filterable", "lookupable"] as const)(
-    "writeOnly combined with %s throws",
-    (flag) => {
-      const value = flag === "default" ? "x" : true;
-      expect(() =>
-        bootWith({
-          ...createTextField({ personal: "tenant", find: "secret", writeOnly: true }),
-          [flag]: value,
-        }),
-      ).toThrow(new RegExp(`writeOnly: true } with { ${flag} }`));
-    },
-  );
+  test.each([
+    ["default", "x"],
+    ["searchable", true],
+    ["sortable", true],
+    ["filterable", true],
+    ["lookupable", true],
+  ])("writeOnly combined with %s throws", (flag, value) => {
+    const secret = createTextField({ personal: "tenant", find: "secret", writeOnly: true });
+    expect(() => bootWith({ ...secret, [flag]: value })).toThrow(
+      new RegExp(`writeOnly: true } with { ${flag} }`),
+    );
+  });
 });

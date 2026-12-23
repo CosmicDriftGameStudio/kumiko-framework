@@ -1,19 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createTemplateResolverFeature } from "../feature.ts";
 import type { OverviewResponse } from "../index.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverHandlers, TemplateResolverQueries } from "../web/qualified-names.ts";
 import { tenantEditableTemplates } from "./tenant-editable-fixture.ts";
 
@@ -22,8 +13,6 @@ const MULTI_SLUG = "overridden-by-multi";
 const systemAdmin = TestUsers.systemAdmin;
 const adminOf = (index: number) =>
   createTestUser({ id: 200 + index, roles: ["TenantAdmin"], tenantId: testTenantId(index) });
-
-let stack: TestStack;
 
 const mailPayload = {
   slug: SLUG,
@@ -40,20 +29,16 @@ async function overview(user: ReturnType<typeof adminOf> | typeof systemAdmin) {
   return (await stack.http.queryOk(TemplateResolverQueries.overview, {}, user)) as OverviewResponse;
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createTemplateResolverFeature({
+      tenantEditable: tenantEditableTemplates(["mail"], [SLUG, MULTI_SLUG]),
+    }),
+  ],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature({
-        tenantEditable: tenantEditableTemplates(["mail"], [SLUG, MULTI_SLUG]),
-      }),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   // Index 1 is the SystemAdmin test user's own tenant, which would put its override into the admin's own view.
   for (const index of [2, 3]) {
     await seedTenant(stack.db, { id: testTenantId(index), key: `ovb-${index}`, name: `T${index}` });
@@ -64,10 +49,6 @@ beforeAll(async () => {
     { ...mailPayload, status: "active" },
     adminOf(2),
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("template-resolver :: overview overriddenBy", () => {

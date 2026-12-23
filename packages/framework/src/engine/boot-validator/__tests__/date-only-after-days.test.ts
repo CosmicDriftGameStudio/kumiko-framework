@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import type { ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEntity,
@@ -11,10 +10,6 @@ import {
   createTimestampField,
 } from "../../factories.ts";
 import { normalizeListColumn } from "../../screen-helpers.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const rowsSchema = z.object({

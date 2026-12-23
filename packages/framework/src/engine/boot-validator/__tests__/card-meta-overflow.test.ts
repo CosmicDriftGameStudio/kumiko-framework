@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { EditRelatedListSection, ListColumnSpec } from "@cosmicdrift/kumiko-types/screen";
+import { listScreen } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import {
   createEntity,
@@ -7,7 +8,6 @@ import {
   createSelectField,
   createTextField,
 } from "../../factories.ts";
-
 import { collectCardMetaOverflow, validateCardMetaOverflow } from "../card-meta-overflow.ts";
 
 const text = () => createTextField({ personal: false, reason: "test_fixture" });
@@ -128,18 +128,16 @@ describe("collectCardMetaOverflow", () => {
   test("an entityList expandableRow is reported with its location", () => {
     const feature = defineFeature("exp", (r) => {
       r.entity(entity);
-      r.screen({
-        id: "item-list",
-        type: "entityList",
-        entity: "item",
-        columns: ["name"],
-        expandableRow: {
-          kind: "relatedList",
-          title: "Posts",
-          query: "exp:query:post:list",
-          columns: ["t", "a", "b", "c", "d"],
-        },
-      });
+      r.screen(
+        listScreen("item-list", "item", ["name"], {
+          expandableRow: {
+            kind: "relatedList",
+            title: "Posts",
+            query: "exp:query:post:list",
+            columns: ["t", "a", "b", "c", "d"],
+          },
+        }),
+      );
     });
     expect(collectCardMetaOverflow([feature])).toEqual([
       {

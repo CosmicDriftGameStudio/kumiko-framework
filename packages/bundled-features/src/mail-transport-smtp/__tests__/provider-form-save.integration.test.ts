@@ -2,7 +2,7 @@
 // password in one /api/batch call. The server must take that mix of config and
 // secrets commands as one unit: all stored, or nothing.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   buildConfigFeatureSchema,
@@ -10,24 +10,15 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/feature.ts";
-import {
-  createSecretsContext,
-  createSecretsFeature,
-  tenantSecretsTable,
-} from "../../secrets/index.ts";
+import { createSecretsContext, createSecretsFeature } from "../../secrets/index.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createMailTransportSmtpFeature } from "../feature.ts";
 
 const PROVIDER_FIELD = "mail-foundation-provider";
@@ -37,7 +28,6 @@ const PASSWORD_FIELD = "mail-transport-smtp-smtp-password";
 type StoredConfig = Record<string, { readonly value: unknown } | undefined>;
 type StoredSecret = { readonly key: string };
 
-let stack: TestStack;
 let form: ConfigEditScreenDefinition;
 
 function adminFor(tenantNumber: number) {
@@ -60,7 +50,7 @@ function secretKeyOf(field: string): string {
   return key;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver({
     cipher: createTestEnvelopeCipher(randomBytes(32).toString("base64")),
   });
@@ -70,7 +60,8 @@ beforeAll(async () => {
       KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION: "1",
     },
   });
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createTenantFeature(),
@@ -84,19 +75,15 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       secrets: createSecretsContext({ db, masterKeyProvider, registry }),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenant_secrets: tenantSecretsTable });
+  };
+});
 
+beforeAll(() => {
   const generated = buildConfigFeatureSchema(stack.registry).screens.find(
     (screen) => screen.id === "mail-foundation-tenant",
   );
   if (generated?.type !== "configEdit") throw new Error("provider form missing");
   form = generated;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("mail provider form :: one save over /api/batch", () => {

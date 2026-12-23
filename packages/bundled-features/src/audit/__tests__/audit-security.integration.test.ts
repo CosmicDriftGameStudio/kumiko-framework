@@ -1,7 +1,7 @@
 // Security integration tests for audit-log HTTP surface.
 // Real HTTP via setupTestStack — no mocks.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
@@ -24,24 +24,13 @@ import {
 } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { rolesOf, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { SYSTEM_TENANT_ID, SYSTEM_USER_ID } from "@cosmicdrift/kumiko-types/identifiers";
 import * as z from "zod";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { createAuditFeature } from "../feature.ts";
 import { AUDIT_LOG_SCREEN_ID, AuditQueries, AuditScopes } from "../web/constants.ts";
@@ -130,7 +119,6 @@ const restrictedFeature = defineFeature("audit-sec-restricted", (r) => {
   });
 });
 
-let stack: TestStack;
 let TENANT_ID: TenantId;
 let tenantAdminId: string;
 let hrAdminId: string;
@@ -149,28 +137,9 @@ function regularUser(): SessionUser {
   return createTestUser({ id: 42, tenantId: TENANT_ID, roles: ["User"] });
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      widgetFeature,
-      restrictedFeature,
-      createAuditFeature(),
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, widgetEntity);
-  await unsafeCreateEntityTable(stack.db, dossierEntity);
-  await unsafeCreateEntityTable(stack.db, memoEntity);
-  await unsafePushTables(stack.db, { tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...identityFeatures(), widgetFeature, restrictedFeature, createAuditFeature()],
+}));
 
 beforeEach(async () => {
   await resetEventStore(stack, ["audit_sec_widgets", "audit_sec_dossiers", "audit_sec_memos"]);

@@ -1,7 +1,7 @@
 // Boot rule: a projectionDetail section `width` needs layout.sectionStyle "cards".
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
@@ -20,12 +20,7 @@ function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly st
 
 function detailWith(layout: Record<string, unknown>, screenOptions: Record<string, unknown> = {}) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:detail",
-      schema: z.object({}),
-      handler: async () => ({ rows: [] }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(stubQuery("order:detail", { result: { rows: [] } }));
     r.screen({
       id: "order-detail",
       type: "projectionDetail",

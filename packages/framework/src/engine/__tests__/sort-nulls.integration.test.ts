@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { defineFeature } from "../define-feature.ts";
 import { createEntity, createTextField, createTimestampField } from "../factories.ts";
@@ -39,7 +35,6 @@ describe("sortNulls on a sortable field", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [leadFeature] });
-    await unsafeCreateEntityTable(stack.db, leadEntity);
     const leads = [
       { name: "manual-1" },
       {
@@ -144,7 +139,6 @@ describe("insertedAt cursor over rows created in one burst", () => {
 
   beforeAll(async () => {
     stack = await setupTestStack({ features: [burstFeature] });
-    await unsafeCreateEntityTable(stack.db, burstEntity);
     await Promise.all(
       Array.from({ length: BURST_SIZE }, (_, index) =>
         stack.http.writeOk(

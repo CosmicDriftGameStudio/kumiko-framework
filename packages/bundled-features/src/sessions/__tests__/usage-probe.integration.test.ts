@@ -14,20 +14,12 @@ import {
   patchFileInstanceofForBunTest,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { createConfigFeature } from "../../config/index.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { logAttempt } from "../../delivery/attempt-log.ts";
 import { createDeliveryFeature } from "../../delivery/feature.ts";
-import { deliveryAttemptsTable } from "../../delivery/tables.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createSessionsFeature } from "../feature.ts";
 import { USAGE_PROBE_QUERY, usageProbeAnswerSchema } from "../index.ts";
 
@@ -50,9 +42,7 @@ describe("sessions usage probe", () => {
   beforeAll(async () => {
     stack = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthFoundationFeature(),
         createSessionsFeature({ lastActivityProbeSecret: SECRET }),
       ],
@@ -138,9 +128,7 @@ describe("sessions usage probe with files-storage-tracking and delivery mounted"
     configurePiiSubjectKms(new InMemoryKmsAdapter());
     stack = await setupTestStack({
       features: [
-        createConfigFeature(),
-        createUserFeature(),
-        createTenantFeature(),
+        ...identityFeatures(),
         createAuthFoundationFeature(),
         createFilesFeature(),
         filesStorageTrackingFeature,
@@ -151,7 +139,6 @@ describe("sessions usage probe with files-storage-tracking and delivery mounted"
       files: { storageProvider: createInMemoryFileProvider() },
       now: Temporal.Now.instant(),
     });
-    await unsafePushTables(stack.db, { configValuesTable, deliveryAttemptsTable });
   });
   afterAll(async () => {
     await stack.cleanup();

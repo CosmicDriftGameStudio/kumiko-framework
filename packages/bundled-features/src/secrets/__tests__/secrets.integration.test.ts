@@ -4,7 +4,7 @@
 // (samples/secrets-demo) shows the broader rotation + cross-feature flow;
 // this test covers just the feature's own handlers.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -12,11 +12,7 @@ import {
   type MasterKeyProvider,
 } from "@cosmicdrift/kumiko-framework/secrets";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createSecretsFeature } from "../feature.ts";
 import { createSecretsContext } from "../secrets-context.ts";
 import { type StoredEnvelope, tenantSecretsTable } from "../table.ts";
@@ -39,10 +35,9 @@ const declared = createDeclaredKeysFeature();
 const PLAIN_KEY = declared.keys.plain.name;
 const SYSTEM_ONLY_KEY = declared.keys.systemOnly.name;
 
-let stack: TestStack;
 let secretsContext: ReturnType<typeof createSecretsContext>;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const provider: MasterKeyProvider = createEnvMasterKeyProvider({
     env: {
       KUMIKO_SECRETS_MASTER_KEY_V1: randomBytes(32).toString("base64"),
@@ -50,7 +45,7 @@ beforeAll(async () => {
     },
   });
 
-  stack = await setupTestStack({
+  return {
     features: [createSecretsFeature({ roles: ["TenantAdmin", "SystemAdmin"] }), declared.feature],
     extraContext: ({ db, registry }) => {
       secretsContext = createSecretsContext({
@@ -60,17 +55,7 @@ beforeAll(async () => {
       });
       return { secrets: secretsContext };
     },
-  });
-  // Post-ES: the pre-ES audit table is gone — read-audit rides on the
-  // events-table as tenantSecretRead domain-events. Only the projection
-  // table (tenant_secrets) still needs an explicit push here, since it
-  // belongs to an ES entity (and entity-tables aren't auto-pushed by
-  // setupTestStack).
-  await unsafePushTables(stack.db, { tenant_secrets: tenantSecretsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("secrets feature — CRUD round-trip", () => {

@@ -1,12 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { getStreamVersion } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { documentIngestAggregateId } from "../aggregate-id.ts";
 import { createDocumentIngestFoundationFeature } from "../feature.ts";
 import { reportIngestProgress } from "../report-ingest-progress.ts";
@@ -14,23 +11,9 @@ import { documentIngestProgressTable } from "../tables.ts";
 
 const admin = TestUsers.admin;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createComplianceProfilesFeature(),
-      createTenantFeature(),
-      createTenantLifecycleFeature(),
-      createDocumentIngestFoundationFeature(),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [...tenantLifecycleFeatures(), createDocumentIngestFoundationFeature()],
+}));
 
 function report(fileRefId: string, pagesDone: number, pagesTotal: number) {
   return reportIngestProgress(createTenantDb({ db: stack.db, tenantId: admin.tenantId }), {

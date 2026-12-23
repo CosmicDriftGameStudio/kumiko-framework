@@ -1,664 +1,515 @@
 import { describe, expect, test } from "bun:test";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import * as z from "zod";
 import { requiredKeysFromScreen } from "../../i18n/required-surface-keys.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
+import type { FeatureDefinition } from "../types/index.ts";
 import type {
   DashboardScreenDefinition,
   DashboardScreenPanel,
   DashboardTextPanel,
   DashboardValueFormat,
 } from "../types/screen.ts";
+import { stubQuery, stubWrite, translate } from "./boot-fixtures.ts";
 import { dashboardFeature, STAT_PANEL } from "./dashboard-feature-fixture.ts";
 
-describe("validateBoot — dashboard screens", () => {
-  test("accepts a valid stat + list panel set", () => {
-    const feature = dashboardFeature([
-      STAT_PANEL,
-      {
-        kind: "list",
-        id: "latest",
-        label: "demo:dashboard:panel:latest",
-        query: "demo:query:incident:latest",
-        columns: [{ field: "name", label: "demo:dashboard:col:name" }],
-      },
-    ]);
-    expect(() => validateBoot([feature])).not.toThrow();
+type Panel = DashboardScreenDefinition["panels"][number];
+type Extra = Record<string, unknown>;
+
+const LABEL = "demo:dashboard:panel:latest";
+const LATEST = "demo:query:incident:latest";
+const GROUP_LABEL = "demo:dashboard:group:net-worth";
+const COUNT_GATE = { query: "demo:query:incident:open-count", field: "count", eq: 0 };
+const GHOST_GATE = { ...COUNT_GATE, query: "demo:query:ghost" };
+const ITEMS_GATE = { query: "catalog:query:items:status", field: "enabled", eq: true } as const;
+const CUSTOM_COMPONENT = { react: { __component: "demo-custom" } };
+
+// One cast for all panels, because many cases feed the validator deliberately invalid shapes.
+const panelOf = (fields: object): Panel => fields as Panel;
+
+const list = (extra: Extra = {}) =>
+  panelOf({ kind: "list", id: "latest", label: LABEL, query: LATEST, columns: ["name"], ...extra });
+
+const statGroup = (extra: Extra = {}) =>
+  panelOf({
+    kind: "stat-group",
+    id: "net-worth",
+    label: GROUP_LABEL,
+    stats: [STAT_PANEL],
+    ...extra,
   });
 
-  test("rejects an empty panels list", () => {
-    const feature = dashboardFeature([]);
-    expect(() => validateBoot([feature])).toThrow(/empty panels list/);
+const chart = (kind: string, extra: Extra = {}) =>
+  panelOf({
+    kind: "chart",
+    id: "c",
+    label: LABEL,
+    chart: kind,
+    query: LATEST,
+    ...extra,
   });
 
-  test("rejects duplicate panel ids", () => {
-    const feature = dashboardFeature([STAT_PANEL, STAT_PANEL]);
-    expect(() => validateBoot([feature])).toThrow(/duplicate panel id/);
+const custom = (extra: Extra = {}) =>
+  panelOf({ kind: "custom", id: "custom-panel", component: CUSTOM_COMPONENT, ...extra });
+
+const feedLike = (kind: "feed" | "progress-list", extra: Extra = {}) =>
+  panelOf({ kind, id: kind, label: LABEL, query: LATEST, ...extra });
+
+const board = (...panels: Panel[]) => dashboardFeature(panels);
+
+const regionFilter = (extra: Extra = {}) => ({
+  id: "region",
+  label: "demo:dashboard:filter:region",
+  kind: "select" as const,
+  ...extra,
+});
+
+const EU_OPTION = { value: "eu", label: "demo:dashboard:filter:region" };
+
+const filtered = (extra: Extra = {}) => dashboardFeature([STAT_PANEL], regionFilter(extra));
+
+const boardWith = (screenProps: Parameters<typeof dashboardFeature>[2]) =>
+  dashboardFeature([STAT_PANEL], undefined, screenProps);
+
+const csv = (...entries: Extra[]) =>
+  boardWith({
+    headerActions: entries.map((entry) => ({
+      kind: "exportCsv" as const,
+      id: "export",
+      label: LABEL,
+      query: "demo:query:incident:open-count",
+      ...entry,
+    })),
   });
 
-  test("accepts span half/full and rejects anything else", () => {
-    const list = (span: string) =>
-      dashboardFeature([
-        {
-          kind: "list",
-          id: "latest",
-          label: "demo:dashboard:panel:latest",
-          query: "demo:query:incident:latest",
-          columns: ["name"],
-          span: span as "half",
-        },
-      ]);
-    expect(() => validateBoot([list("half")])).not.toThrow();
-    expect(() => validateBoot([list("full")])).not.toThrow();
-    expect(() => validateBoot([list("two-thirds")])).not.toThrow();
-    expect(() => validateBoot([list("quarter")])).toThrow(
-      /expected "half", "full", "third" or "two-thirds"/,
-    );
+const nav = (...entries: Extra[]) =>
+  boardWith({
+    headerNavigation: entries.map((entry) => ({
+      kind: "navigate" as const,
+      id: "go",
+      label: LABEL,
+      screen: "overview",
+      ...entry,
+    })),
   });
 
-  test("accepts span on a stat-group and rejects anything but half/full", () => {
-    const group = (span: string) =>
-      dashboardFeature([
-        {
-          kind: "stat-group",
-          id: "totals",
-          label: "demo:dashboard:panel:latest",
-          span: span as "half",
-          stats: [STAT_PANEL],
-        },
-      ]);
-    expect(() => validateBoot([group("half")])).not.toThrow();
-    expect(() => validateBoot([group("third")])).not.toThrow();
-    expect(() => validateBoot([group("quarter")])).toThrow(
-      /expected "half", "full", "third" or "two-thirds"/,
-    );
-  });
+const gatedNav = (disabled: typeof COUNT_GATE, screen = "overview") =>
+  nav({ screen, disabled, disabledReason: LABEL });
 
-  test("rejects a stat panel with empty valueField", () => {
-    const feature = dashboardFeature([{ ...STAT_PANEL, valueField: "" }]);
-    expect(() => validateBoot([feature])).toThrow(/empty valueField/);
-  });
+function typedStatusQuery(r: FeatureRegistrar): void {
+  const outputSchema = z.object({ enabled: z.boolean() });
+  r.queryHandler(stubQuery("items:status", { result: { enabled: true }, outputSchema }));
+}
 
-  test("rejects a list panel without columns", () => {
-    const feature = dashboardFeature([
-      {
-        kind: "list",
-        id: "latest",
-        label: "demo:dashboard:panel:latest",
-        query: "demo:query:incident:latest",
-        columns: [],
-      },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/empty columns list/);
-  });
+const statusGate = (field: string) => ({
+  visibleWhen: { query: "catalog:query:items:status", field, eq: true },
+});
 
-  test("requiredKeysFromScreen collects panel and column labels", () => {
-    const screen: DashboardScreenDefinition = {
-      id: "overview",
-      type: "dashboard",
-      panels: [
-        STAT_PANEL,
-        {
-          kind: "list",
-          id: "latest",
-          label: "demo:dashboard:panel:latest",
-          query: "demo:query:incident:latest",
-          columns: [{ field: "name", label: "demo:dashboard:col:name" }],
-        },
-      ],
-    };
-    const keys = requiredKeysFromScreen("demo", screen);
-    expect(keys).toContain("screen:overview.title");
-    expect(keys).toContain("demo:dashboard:panel:open-incidents");
-    expect(keys).toContain("demo:dashboard:panel:latest");
-    expect(keys).toContain("demo:dashboard:col:name");
-  });
+const typedNavCatalog = defineFeature("catalog", typedStatusQuery);
 
-  test("requiredKeysFromScreen collects headerNavigation label and disabledReason, and row action disabledReason", () => {
-    const screen: DashboardScreenDefinition = {
-      id: "overview",
-      type: "dashboard",
-      panels: [STAT_PANEL],
-      headerNavigation: [
-        {
-          kind: "navigate",
-          id: "go",
-          label: "demo:dashboard:nav:go",
-          screen: "other",
-          disabled: true,
-          disabledReason: "demo:dashboard:nav:go-reason",
-        },
-      ],
-      actions: [
-        {
-          kind: "clientAction",
-          id: "copy",
-          label: "demo:dashboard:action:copy",
-          action: "demo:copy",
-          disabled: true,
-          disabledReason: { key: "demo:dashboard:action:copy-reason", params: {} },
-        },
-      ],
-    };
-    const keys = requiredKeysFromScreen("demo", screen);
-    expect(keys).toContain("demo:dashboard:nav:go");
-    expect(keys).toContain("demo:dashboard:nav:go-reason");
-    expect(keys).toContain("demo:dashboard:action:copy-reason");
-  });
+function projectionScreen(r: FeatureRegistrar, id: string, query: string, extra: Extra = {}) {
+  r.screen({ id, type: "projectionList", query, columns: ["name"], ...extra });
+}
 
-  test("accepts a stat-group, feed, progress-list and custom panel", () => {
-    const feature = dashboardFeature(
+type BootCase = [string, FeatureDefinition[]];
+type RejectCase = [string, FeatureDefinition[], RegExp];
+
+const bootsCleanly = (_name: string, features: FeatureDefinition[]) => {
+  expect(() => validateBoot(features)).not.toThrow();
+};
+const failsBoot = (_name: string, features: FeatureDefinition[], message: RegExp) => {
+  expect(() => validateBoot(features)).toThrow(message);
+};
+
+describe("requiredKeysFromScreen", () => {
+  type Screen = Omit<DashboardScreenDefinition, "id" | "type">;
+  const latestList = list({ columns: [{ field: "name", label: "demo:dashboard:col:name" }] });
+
+  test.each<[string, Screen, string[], string[]]>([
+    [
+      "panel and column labels",
+      { panels: [STAT_PANEL, latestList] },
       [
-        {
-          kind: "stat-group",
-          id: "net-worth",
-          label: "demo:dashboard:group:net-worth",
-          stats: [STAT_PANEL],
-        },
-        {
-          kind: "feed",
-          id: "upcoming",
-          label: "demo:dashboard:panel:latest",
-          query: "demo:query:incident:latest",
-        },
-        {
-          kind: "progress-list",
-          id: "progress",
-          label: "demo:dashboard:panel:latest",
-          query: "demo:query:incident:latest",
-        },
-        {
-          kind: "custom",
-          id: "custom-panel",
-          component: { react: { __component: "demo-custom" } },
-        },
+        "screen:overview.title",
+        "demo:dashboard:panel:open-incidents",
+        LABEL,
+        "demo:dashboard:col:name",
       ],
+      [],
+    ],
+    [
+      "headerNavigation label and disabledReason, and row action disabledReason",
       {
-        id: "region",
-        label: "demo:dashboard:filter:region",
-        kind: "select",
-        options: [{ value: "eu", label: "demo:dashboard:filter:region" }],
-      },
-    );
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("rejects a stat-group with an empty stats list", () => {
-    const feature = dashboardFeature([
-      { kind: "stat-group", id: "net-worth", label: "demo:dashboard:group:net-worth", stats: [] },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/empty stats list/);
-  });
-
-  test("rejects a duplicate id nested inside a stat-group", () => {
-    const feature = dashboardFeature([
-      STAT_PANEL,
-      {
-        kind: "stat-group",
-        id: "net-worth",
-        label: "demo:dashboard:group:net-worth",
-        stats: [STAT_PANEL],
-      },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/duplicate panel id/);
-  });
-
-  test("checks a custom panel's visibleWhen and a record-less headerNavigation gate against registered queries", () => {
-    const gate = { query: "demo:query:incident:open-count", field: "count", eq: 0 };
-    const custom = (visibleWhen: typeof gate) =>
-      dashboardFeature([
-        {
-          kind: "custom",
-          id: "c",
-          component: { react: { __component: "demo-custom" } },
-          visibleWhen,
-        },
-      ]);
-    const nav = (target: string, disabled: typeof gate) =>
-      dashboardFeature([STAT_PANEL], undefined, {
+        panels: [STAT_PANEL],
         headerNavigation: [
           {
             kind: "navigate",
             id: "go",
-            label: "demo:dashboard:panel:latest",
-            screen: target,
-            disabled,
-            disabledReason: "demo:dashboard:panel:latest",
+            label: "demo:dashboard:nav:go",
+            screen: "other",
+            disabled: true,
+            disabledReason: "demo:dashboard:nav:go-reason",
           },
         ],
-      });
-    expect(() => validateBoot([custom(gate)])).not.toThrow();
-    expect(() => validateBoot([custom({ ...gate, query: "demo:query:ghost" })])).toThrow(
-      /custom-panel|panel "c" visibleWhen/,
-    );
-    expect(() => validateBoot([nav("overview", gate)])).not.toThrow();
-    expect(() => validateBoot([nav("overview", { ...gate, query: "demo:query:ghost" })])).toThrow(
-      /headerNavigation "go" disabled/,
-    );
-    expect(() => validateBoot([nav("ghost-screen", gate)])).toThrow(/headerNavigation "go"/);
-  });
-
-  describe("headerActions ids and queries", () => {
-    const csv = (...entries: ReadonlyArray<Record<string, unknown>>) =>
-      dashboardFeature([STAT_PANEL], undefined, {
-        headerActions: entries.map((entry) => ({
-          kind: "exportCsv" as const,
-          id: "export",
-          label: "demo:dashboard:panel:latest",
-          query: "demo:query:incident:open-count",
-          ...entry,
-        })),
-      });
-
-    test("accepts a CSV action on a registered query", () => {
-      expect(() => validateBoot([csv({})])).not.toThrow();
-    });
-
-    test("rejects duplicate headerActions ids", () => {
-      expect(() => validateBoot([csv({}, {})])).toThrow(/headerActions "export" is declared twice/);
-      expect(() => validateBoot([csv({}, { id: "other" })])).not.toThrow();
-    });
-
-    test("rejects a visibleWhen or disabled gate on an unregistered query", () => {
-      const gate = { query: "demo:query:ghost", field: "count", eq: 0 };
-      expect(() => validateBoot([csv({ visibleWhen: gate })])).toThrow(
-        /headerActions "export" visibleWhen/,
-      );
-      expect(() => validateBoot([csv({ disabled: gate })])).toThrow(
-        /headerActions "export" disabled/,
-      );
-    });
-
-    test("rejects a CSV action on an unregistered query", () => {
-      expect(() => validateBoot([csv({ query: "demo:query:ghost" })])).toThrow(
-        /headerActions "export"/,
-      );
-    });
-  });
-
-  describe("headerNavigation visibleWhen and ids", () => {
-    const gate = { query: "demo:query:incident:open-count", field: "count", eq: 0 };
-    const nav = (...entries: ReadonlyArray<Record<string, unknown>>) =>
-      dashboardFeature([STAT_PANEL], undefined, {
-        headerNavigation: entries.map((entry) => ({
-          kind: "navigate" as const,
-          id: "go",
-          label: "demo:dashboard:panel:latest",
-          screen: "overview",
-          ...entry,
-        })),
-      });
-
-    test("accepts a valid visibleWhen gate", () => {
-      expect(() => validateBoot([nav({ visibleWhen: gate })])).not.toThrow();
-    });
-
-    test("rejects a visibleWhen on an unregistered query", () => {
-      expect(() =>
-        validateBoot([nav({ visibleWhen: { ...gate, query: "demo:query:ghost" } })]),
-      ).toThrow(/headerNavigation "go" visibleWhen/);
-    });
-
-    test("rejects a visibleWhen field the query does not output", () => {
-      const typedCatalog = defineFeature("catalog", (r) => {
-        r.queryHandler({
-          name: "items:status",
-          schema: z.object({}),
-          handler: async () => ({ enabled: true }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-          outputSchema: z.object({ enabled: z.boolean() }),
-        });
-      });
-      const typed = (field: string) =>
-        nav({ visibleWhen: { query: "catalog:query:items:status", field, eq: true } });
-      expect(() => validateBoot([typed("enabled"), typedCatalog])).not.toThrow();
-      expect(() => validateBoot([typed("ghost"), typedCatalog])).toThrow(
-        /headerNavigation "go" visibleWhen references field "ghost"/,
-      );
-    });
-
-    test("rejects an incomplete visibleWhen", () => {
-      expect(() => validateBoot([nav({ visibleWhen: { ...gate, field: "" } })])).toThrow(
-        /headerNavigation "go" visibleWhen needs a non-empty query and field/,
-      );
-    });
-
-    test("rejects duplicate headerNavigation ids", () => {
-      expect(() => validateBoot([nav({}, {})])).toThrow(/headerNavigation "go" is declared twice/);
-      expect(() => validateBoot([nav({}, { id: "other" })])).not.toThrow();
-    });
-  });
-
-  test("rejects a custom panel without a react/native component", () => {
-    const feature = dashboardFeature([{ kind: "custom", id: "custom-panel", component: {} }]);
-    expect(() => validateBoot([feature])).toThrow(/has no component/);
-  });
-
-  test("rejects a filter that sets neither options nor optionsQuery", () => {
-    const feature = dashboardFeature([STAT_PANEL], {
-      id: "region",
-      label: "demo:dashboard:filter:region",
-      kind: "select",
-    });
-    expect(() => validateBoot([feature])).toThrow(/exactly one of/);
-  });
-
-  test("rejects a filter that sets both options and optionsQuery", () => {
-    const feature = dashboardFeature([STAT_PANEL], {
-      id: "region",
-      label: "demo:dashboard:filter:region",
-      kind: "select",
-      options: [{ value: "eu", label: "demo:dashboard:filter:region" }],
-      optionsQuery: "demo:query:folder:list",
-    });
-    expect(() => validateBoot([feature])).toThrow(/exactly one of/);
-  });
-
-  test("rejects a filter with an empty options list", () => {
-    const feature = dashboardFeature([STAT_PANEL], {
-      id: "region",
-      label: "demo:dashboard:filter:region",
-      kind: "select",
-      options: [],
-    });
-    expect(() => validateBoot([feature])).toThrow(/filter.options is empty/);
-  });
-
-  test("rejects a filter with an empty optionsQuery", () => {
-    const feature = dashboardFeature([STAT_PANEL], {
-      id: "region",
-      label: "demo:dashboard:filter:region",
-      kind: "select",
-      optionsQuery: "",
-    });
-    expect(() => validateBoot([feature])).toThrow(/filter.optionsQuery is empty/);
-  });
-
-  test("requiredKeysFromScreen collects stat-group child and filter labels, but not custom panel keys", () => {
-    const screen: DashboardScreenDefinition = {
-      id: "overview",
-      type: "dashboard",
-      filter: {
-        id: "region",
-        label: "demo:dashboard:filter:region",
-        kind: "select",
-        options: [{ value: "eu", label: "demo:dashboard:col:name" }],
+        actions: [
+          {
+            kind: "clientAction",
+            id: "copy",
+            label: "demo:dashboard:action:copy",
+            action: "demo:copy",
+            disabled: true,
+            disabledReason: { key: "demo:dashboard:action:copy-reason", params: {} },
+          },
+        ],
       },
-      panels: [
-        {
-          kind: "stat-group",
-          id: "net-worth",
-          label: "demo:dashboard:group:net-worth",
-          stats: [STAT_PANEL],
-        },
-        {
-          kind: "custom",
-          id: "custom-panel",
-          component: { react: { __component: "demo-custom" } },
-        },
+      [
+        "demo:dashboard:nav:go",
+        "demo:dashboard:nav:go-reason",
+        "demo:dashboard:action:copy-reason",
       ],
-    };
-    const keys = requiredKeysFromScreen("demo", screen);
-    expect(keys).toContain("demo:dashboard:group:net-worth");
-    expect(keys).toContain("demo:dashboard:panel:open-incidents");
-    expect(keys).toContain("demo:dashboard:filter:region");
-    expect(keys).toContain("demo:dashboard:col:name");
-    expect(keys).not.toContain("custom-panel");
+      [],
+    ],
+    [
+      "stat-group child and filter labels, but not custom panel keys",
+      {
+        filter: regionFilter({ options: [{ value: "eu", label: "demo:dashboard:col:name" }] }),
+        panels: [statGroup(), custom()],
+      },
+      [
+        GROUP_LABEL,
+        "demo:dashboard:panel:open-incidents",
+        "demo:dashboard:filter:region",
+        "demo:dashboard:col:name",
+      ],
+      ["custom-panel"],
+    ],
+    [
+      "a set panel label of a screen panel",
+      { panels: [{ kind: "screen", id: "items", screen: "catalog:screen:items", label: LABEL }] },
+      [LABEL],
+      [],
+    ],
+    [
+      "timeRange, scope and chart keys",
+      {
+        timeRange: {
+          id: "range",
+          options: [
+            { value: "7d", label: "demo:dashboard:range:7d" },
+            { value: "30d", label: "demo:dashboard:range:30d" },
+          ],
+          default: "7d",
+        },
+        scope: { badge: "demo:dashboard:scope:badge", notice: "demo:dashboard:scope:notice" },
+        panels: [
+          chart("stacked-bars", {
+            subtitle: "demo:dashboard:chart:subtitle",
+            emptyLabel: "demo:dashboard:chart:empty",
+            emptyHint: "demo:dashboard:chart:empty-hint",
+          }),
+        ],
+      },
+      [
+        "demo:dashboard:range:7d",
+        "demo:dashboard:range:30d",
+        "demo:dashboard:scope:badge",
+        "demo:dashboard:scope:notice",
+        "demo:dashboard:chart:subtitle",
+        "demo:dashboard:chart:empty",
+        "demo:dashboard:chart:empty-hint",
+      ],
+      [],
+    ],
+    [
+      "the stat-group subtitle and range labels",
+      {
+        panels: [
+          statGroup({ subtitle: "demo:dashboard:group:net-worth-sub" }),
+          chart("stacked-area", {
+            ranges: {
+              options: [
+                { value: "1y", label: "demo:dashboard:range:1y", months: 12 },
+                { value: "max", label: "demo:dashboard:range:max" },
+              ],
+              default: "1y",
+            },
+          }),
+        ],
+      },
+      ["demo:dashboard:group:net-worth-sub", "demo:dashboard:range:1y", "demo:dashboard:range:max"],
+      [],
+    ],
+    [
+      "text and list entries, but not code",
+      {
+        panels: [
+          {
+            kind: "text",
+            id: "help",
+            label: "demo:help:title",
+            blocks: [
+              { kind: "heading", text: "demo:help:heading" },
+              { kind: "list", items: ["demo:help:item-1", "demo:help:item-2"] },
+              { kind: "code", code: "demo:not-a-key" },
+            ],
+          },
+        ],
+      },
+      ["demo:help:title", "demo:help:heading", "demo:help:item-1", "demo:help:item-2"],
+      ["demo:not-a-key"],
+    ],
+  ])("collects %s", (_name, screen, present, absent) => {
+    const keys = [
+      ...requiredKeysFromScreen("demo", { id: "overview", type: "dashboard", ...screen }),
+    ];
+    expect(keys).toEqual(expect.arrayContaining(present));
+    expect(keys.filter((key) => absent.includes(key))).toEqual([]);
   });
 });
 
-const catalogFeature = defineFeature("catalog", (r) => {
-  r.queryHandler({
-    name: "items:list",
-    schema: z.object({}),
-    handler: async () => ({ rows: [], nextCursor: null }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  r.queryHandler({
-    name: "items:status",
-    schema: z.object({}),
-    handler: async () => ({ enabled: true }),
-    access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-  });
-  r.screen({
-    id: "items",
-    type: "projectionList",
-    query: "catalog:query:items:list",
-    columns: ["name"],
-  });
-  r.screen({
-    id: "items-overview",
-    type: "dashboard",
-    panels: [STAT_PANEL],
-  });
-  r.translations({
-    keys: {
-      "screen:items.title": { de: "Artikel", en: "Items" },
-      "screen:items-overview.title": { de: "Übersicht", en: "Overview" },
-      "demo:dashboard:panel:open-incidents": { de: "Offene Vorfälle", en: "Open incidents" },
-    },
-  });
-});
+describe("validateBoot — dashboard screens", () => {
+  test.each<BootCase>([
+    [
+      "a valid stat + list panel set",
+      [board(STAT_PANEL, list({ columns: [{ field: "name", label: "demo:dashboard:col:name" }] }))],
+    ],
+    ["span half on a list", [board(list({ span: "half" }))]],
+    ["span full on a list", [board(list({ span: "full" }))]],
+    ["span two-thirds on a list", [board(list({ span: "two-thirds" }))]],
+    ["span half on a stat-group", [board(statGroup({ span: "half" }))]],
+    ["span third on a stat-group", [board(statGroup({ span: "third" }))]],
+    [
+      "a stat-group, feed, progress-list and custom panel",
+      [
+        dashboardFeature(
+          [statGroup(), feedLike("feed"), feedLike("progress-list"), custom()],
+          regionFilter({ options: [EU_OPTION] }),
+        ),
+      ],
+    ],
+    [
+      "a custom panel visibleWhen on a registered query",
+      [board(custom({ visibleWhen: COUNT_GATE }))],
+    ],
+    ["a headerNavigation disabled gate on a registered query", [gatedNav(COUNT_GATE)]],
+    ["a CSV header action on a registered query", [csv({})]],
+    ["headerActions with distinct ids", [csv({}, { id: "other" })]],
+    ["a valid headerNavigation visibleWhen gate", [nav({ visibleWhen: COUNT_GATE })]],
+    [
+      "a headerNavigation visibleWhen field the query outputs",
+      [nav(statusGate("enabled")), typedNavCatalog],
+    ],
+    ["headerNavigation entries with distinct ids", [nav({}, { id: "other" })]],
+  ])("accepts %s", bootsCleanly);
 
-function screenPanelFeature(panel: DashboardScreenPanel) {
-  return dashboardFeature([STAT_PANEL, panel]);
-}
+  test.each<RejectCase>([
+    ["an empty panels list", [board()], /empty panels list/],
+    ["duplicate panel ids", [board(STAT_PANEL, STAT_PANEL)], /duplicate panel id/],
+    [
+      "span quarter on a list",
+      [board(list({ span: "quarter" }))],
+      /expected "half", "full", "third" or "two-thirds"/,
+    ],
+    [
+      "span quarter on a stat-group",
+      [board(statGroup({ span: "quarter" }))],
+      /expected "half", "full", "third" or "two-thirds"/,
+    ],
+    [
+      "an empty valueField",
+      [board(panelOf({ ...STAT_PANEL, valueField: "" }))],
+      /empty valueField/,
+    ],
+    ["a list panel without columns", [board(list({ columns: [] }))], /empty columns list/],
+    ["a stat-group with empty stats", [board(statGroup({ stats: [] }))], /empty stats list/],
+    ["a duplicate id inside a stat-group", [board(STAT_PANEL, statGroup())], /duplicate panel id/],
+    [
+      "a custom panel visibleWhen on an unregistered query",
+      [board(custom({ id: "c", visibleWhen: GHOST_GATE }))],
+      /custom-panel|panel "c" visibleWhen/,
+    ],
+    [
+      "a headerNavigation disabled gate on an unregistered query",
+      [gatedNav(GHOST_GATE)],
+      /headerNavigation "go" disabled/,
+    ],
+    [
+      "a gated headerNavigation to an unknown screen",
+      [gatedNav(COUNT_GATE, "ghost-screen")],
+      /headerNavigation "go"/,
+    ],
+    ["duplicate headerActions ids", [csv({}, {})], /headerActions "export" is declared twice/],
+    [
+      "a headerActions visibleWhen on an unregistered query",
+      [csv({ visibleWhen: GHOST_GATE })],
+      /headerActions "export" visibleWhen/,
+    ],
+    [
+      "a headerActions disabled gate on an unregistered query",
+      [csv({ disabled: GHOST_GATE })],
+      /headerActions "export" disabled/,
+    ],
+    [
+      "a CSV action on an unregistered query",
+      [csv({ query: "demo:query:ghost" })],
+      /headerActions "export"/,
+    ],
+    [
+      "a headerNavigation visibleWhen on an unregistered query",
+      [nav({ visibleWhen: GHOST_GATE })],
+      /headerNavigation "go" visibleWhen/,
+    ],
+    [
+      "a headerNavigation visibleWhen field the query does not output",
+      [nav(statusGate("ghost")), typedNavCatalog],
+      /headerNavigation "go" visibleWhen references field "ghost"/,
+    ],
+    [
+      "an incomplete headerNavigation visibleWhen",
+      [nav({ visibleWhen: { ...COUNT_GATE, field: "" } })],
+      /headerNavigation "go" visibleWhen needs a non-empty query and field/,
+    ],
+    ["duplicate headerNavigation ids", [nav({}, {})], /headerNavigation "go" is declared twice/],
+    [
+      "a custom panel without a react/native component",
+      [board(custom({ component: {} }))],
+      /has no component/,
+    ],
+    ["a filter with neither options nor optionsQuery", [filtered()], /exactly one of/],
+    [
+      "a filter with both options and optionsQuery",
+      [filtered({ options: [EU_OPTION], optionsQuery: "demo:query:folder:list" })],
+      /exactly one of/,
+    ],
+    ["a filter with empty options", [filtered({ options: [] })], /filter.options is empty/],
+    [
+      "a filter with an empty optionsQuery",
+      [filtered({ optionsQuery: "" })],
+      /filter.optionsQuery is empty/,
+    ],
+  ])("rejects %s", failsBoot);
+});
 
 describe("validateBoot — dashboard screen panels", () => {
-  test("accepts a cross-feature projectionList target with a registered visibleWhen query", () => {
-    const feature = screenPanelFeature({
-      kind: "screen",
-      id: "items",
-      screen: "catalog:screen:items",
-      label: "demo:dashboard:panel:latest",
-      visibleWhen: { query: "catalog:query:items:status", field: "enabled", eq: true },
-    });
-    expect(() => validateBoot([feature, catalogFeature])).not.toThrow();
-  });
-
-  test("accepts a same-feature short id", () => {
-    const feature = defineFeature("demo", (r) => {
-      r.queryHandler({
-        name: "items:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "items",
-        type: "projectionList",
-        query: "demo:query:items:list",
-        columns: ["name"],
-      });
-      r.screen({
-        id: "overview",
-        type: "dashboard",
-        panels: [{ kind: "screen", id: "items", screen: "items" }],
-      });
-      r.translations({
-        keys: {
-          "screen:items.title": { de: "Artikel", en: "Items" },
-          "screen:overview.title": { de: "Übersicht", en: "Overview" },
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("rejects a target that resolves to no registered screen", () => {
-    const feature = screenPanelFeature({
-      kind: "screen",
-      id: "items",
-      screen: "catalog:screen:ghost",
-    });
-    expect(() => validateBoot([feature, catalogFeature])).toThrow(
-      /screen-panel "items" screen "catalog:screen:ghost" does not resolve/,
+  const catalog = defineFeature("catalog", (r) => {
+    r.queryHandler(stubQuery("items:list"));
+    r.queryHandler(stubQuery("items:status", { result: { enabled: true } }));
+    projectionScreen(r, "items", "catalog:query:items:list");
+    r.screen({ id: "items-overview", type: "dashboard", panels: [STAT_PANEL] });
+    translate(
+      r,
+      "screen:items.title",
+      "screen:items-overview.title",
+      "demo:dashboard:panel:open-incidents",
     );
   });
 
-  test("rejects a short id that only exists in another feature", () => {
-    const feature = screenPanelFeature({ kind: "screen", id: "items", screen: "items" });
-    expect(() => validateBoot([feature, catalogFeature])).toThrow(/checked "demo:screen:items"/);
+  const typedCatalog = defineFeature("catalog", (r) => {
+    r.queryHandler(stubQuery("items:list"));
+    typedStatusQuery(r);
+    projectionScreen(r, "items", "catalog:query:items:list");
+    translate(r, "screen:items.title");
   });
 
-  test("rejects embedding a dashboard (no nesting)", () => {
-    const feature = screenPanelFeature({
-      kind: "screen",
-      id: "nested",
-      screen: "catalog:screen:items-overview",
-    });
-    expect(() => validateBoot([feature, catalogFeature])).toThrow(
-      /of type "dashboard", which can't be embedded/,
+  const embed = (extra: Extra = {}) =>
+    board(
+      STAT_PANEL,
+      panelOf({ kind: "screen", id: "items", screen: "catalog:screen:items", ...extra }),
     );
-  });
 
-  test("rejects a visibleWhen query that is not registered", () => {
-    const feature = screenPanelFeature({
-      kind: "screen",
-      id: "items",
-      screen: "catalog:screen:items",
-      visibleWhen: { query: "catalog:query:items:ghost", field: "enabled", eq: true },
-    });
-    expect(() => validateBoot([feature, catalogFeature])).toThrow(
-      /screen-panel "items" visibleWhen query "catalog:query:items:ghost" is not a registered query-handler/,
-    );
-  });
-
-  describe("visibleWhen field against the query outputSchema", () => {
-    const typedCatalog = defineFeature("catalog", (r) => {
-      r.queryHandler({
-        name: "items:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "items:status",
-        schema: z.object({}),
-        handler: async () => ({ enabled: true }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        outputSchema: z.object({ enabled: z.boolean() }),
-      });
-      r.screen({
-        id: "items",
-        type: "projectionList",
-        query: "catalog:query:items:list",
-        columns: ["name"],
-      });
-      r.translations({ keys: { "screen:items.title": { de: "Artikel", en: "Items" } } });
-    });
-
-    test("rejects a visibleWhen field missing from the declared outputSchema", () => {
-      const feature = screenPanelFeature({
-        kind: "screen",
-        id: "items",
-        screen: "catalog:screen:items",
-        label: "demo:dashboard:panel:latest",
-        visibleWhen: { query: "catalog:query:items:status", field: "enable", eq: true },
-      });
-      expect(() => validateBoot([feature, typedCatalog])).toThrow(
-        /screen-panel "items" visibleWhen references field "enable" which is not present in query "catalog:query:items:status"'s outputSchema/,
-      );
-    });
-
-    test("accepts a visibleWhen field present in the declared outputSchema", () => {
-      const feature = screenPanelFeature({
-        kind: "screen",
-        id: "items",
-        screen: "catalog:screen:items",
-        label: "demo:dashboard:panel:latest",
-        visibleWhen: { query: "catalog:query:items:status", field: "enabled", eq: true },
-      });
-      expect(() => validateBoot([feature, typedCatalog])).not.toThrow();
-    });
-  });
-
-  test("rejects a visibleWhen with an empty field", () => {
-    const feature = screenPanelFeature({
-      kind: "screen",
-      id: "items",
-      screen: "catalog:screen:items",
-      visibleWhen: { query: "catalog:query:items:status", field: "", eq: true },
-    });
-    expect(() => validateBoot([feature, catalogFeature])).toThrow(
-      /visibleWhen needs a non-empty query and field/,
-    );
-  });
-
-  describe("embedded actionForm redirect/cancelTarget", () => {
-    function formFeature(extra: Record<string, unknown>) {
-      return defineFeature("forms", (r) => {
-        r.writeHandler({
-          name: "restock",
-          schema: { _type: "stub" } as never,
-          handler: async () => ({ isSuccess: true, data: {} }) as never,
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "restock",
-          type: "actionForm",
-          handler: "forms:write:restock",
-          fields: { note: { type: "text" } } as never,
-          layout: { sections: [{ fields: ["note"] }] },
-          ...extra,
-        } as never);
-        r.queryHandler({
-          name: "done",
-          schema: z.object({}),
-          handler: async () => ({ rows: [], nextCursor: null }),
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
-        r.screen({
-          id: "restock-done",
-          type: "projectionList",
-          query: "forms:query:done",
-          columns: ["name"],
-        });
-        r.translations({
-          keys: {
-            "screen:restock.title": { de: "Nachfüllen", en: "Restock" },
-            "screen:restock-done.title": { de: "Erledigt", en: "Done" },
-            "forms:entity:__action-form__:field:note": { de: "Notiz", en: "Note" },
-          },
-        });
-      });
-    }
-    const panel = { kind: "screen", id: "restock", screen: "forms:screen:restock" } as const;
-
-    test("a target with a redirect throws", () => {
-      expect(() =>
-        validateBoot([screenPanelFeature(panel), formFeature({ redirect: "restock-done" })]),
-      ).toThrow(/embeds "forms:screen:restock", which sets redirect\/cancelTarget/);
-    });
-
-    test("a target with a cancelTarget throws", () => {
-      expect(() =>
-        validateBoot([screenPanelFeature(panel), formFeature({ cancelTarget: "restock-done" })]),
-      ).toThrow(/which sets redirect\/cancelTarget/);
-    });
-
-    test("a target without redirect and with cancelTarget false boots", () => {
-      expect(() =>
-        validateBoot([screenPanelFeature(panel), formFeature({ cancelTarget: false })]),
-      ).not.toThrow();
-    });
-  });
-
-  test("requiredKeysFromScreen collects a set panel label from the screen", () => {
-    const screen: DashboardScreenDefinition = {
+  const sameFeature = defineFeature("demo", (r) => {
+    r.queryHandler(stubQuery("items:list"));
+    projectionScreen(r, "items", "demo:query:items:list");
+    r.screen({
       id: "overview",
       type: "dashboard",
-      panels: [
-        {
-          kind: "screen",
-          id: "items",
-          screen: "catalog:screen:items",
-          label: "demo:dashboard:panel:latest",
-        },
-      ],
-    };
-    expect(requiredKeysFromScreen("demo", screen)).toContain("demo:dashboard:panel:latest");
+      panels: [{ kind: "screen", id: "items", screen: "items" }],
+    });
+    translate(r, "screen:items.title", "screen:overview.title");
   });
+
+  function forms(extra: Extra) {
+    return defineFeature("forms", (r) => {
+      r.writeHandler(stubWrite("restock", { schema: { _type: "stub" } as never }));
+      r.screen({
+        id: "restock",
+        type: "actionForm",
+        handler: "forms:write:restock",
+        fields: { note: { type: "text" } } as never,
+        layout: { sections: [{ fields: ["note"] }] },
+        ...extra,
+      } as never);
+      r.queryHandler(stubQuery("done"));
+      projectionScreen(r, "restock-done", "forms:query:done");
+      translate(
+        r,
+        "screen:restock.title",
+        "screen:restock-done.title",
+        "forms:entity:__action-form__:field:note",
+      );
+    });
+  }
+  const formPanel = embed({ id: "restock", screen: "forms:screen:restock" });
+
+  test.each<BootCase>([
+    [
+      "a cross-feature projectionList target with a registered visibleWhen query",
+      [embed({ label: LABEL, visibleWhen: ITEMS_GATE }), catalog],
+    ],
+    ["a same-feature short id", [sameFeature]],
+    [
+      "a visibleWhen field present in the declared outputSchema",
+      [embed({ label: LABEL, ...statusGate("enabled") }), typedCatalog],
+    ],
+    [
+      "an actionForm target without redirect and with cancelTarget false",
+      [formPanel, forms({ cancelTarget: false })],
+    ],
+  ])("accepts %s", bootsCleanly);
+
+  test.each<RejectCase>([
+    [
+      "a target that resolves to no registered screen",
+      [embed({ screen: "catalog:screen:ghost" }), catalog],
+      /screen-panel "items" screen "catalog:screen:ghost" does not resolve/,
+    ],
+    [
+      "a short id that only exists in another feature",
+      [embed({ screen: "items" }), catalog],
+      /checked "demo:screen:items"/,
+    ],
+    [
+      "embedding a dashboard (no nesting)",
+      [embed({ id: "nested", screen: "catalog:screen:items-overview" }), catalog],
+      /of type "dashboard", which can't be embedded/,
+    ],
+    [
+      "a visibleWhen query that is not registered",
+      [embed({ visibleWhen: { ...ITEMS_GATE, query: "catalog:query:items:ghost" } }), catalog],
+      /screen-panel "items" visibleWhen query "catalog:query:items:ghost" is not a registered query-handler/,
+    ],
+    [
+      "a visibleWhen field missing from the declared outputSchema",
+      [embed({ label: LABEL, ...statusGate("enable") }), typedCatalog],
+      /screen-panel "items" visibleWhen references field "enable" which is not present in query "catalog:query:items:status"'s outputSchema/,
+    ],
+    [
+      "a visibleWhen with an empty field",
+      [embed(statusGate("")), catalog],
+      /visibleWhen needs a non-empty query and field/,
+    ],
+    [
+      "an actionForm target with a redirect",
+      [formPanel, forms({ redirect: "restock-done" })],
+      /embeds "forms:screen:restock", which sets redirect\/cancelTarget/,
+    ],
+    [
+      "an actionForm target with a cancelTarget",
+      [formPanel, forms({ cancelTarget: "restock-done" })],
+      /which sets redirect\/cancelTarget/,
+    ],
+  ])("rejects %s", failsBoot);
 });
 
 describe("validateBoot — dashboard timeRange, scope and new panel fields", () => {
@@ -669,384 +520,260 @@ describe("validateBoot — dashboard timeRange, scope and new panel fields", () 
       { value: "30d", label: "demo:dashboard:range:30d" },
     ],
     default: "7d",
-  } as const;
+  };
+  const timeRange = (extra: Extra) => boardWith({ timeRange: { ...TIME_RANGE, ...extra } });
+  const iconKey = "no-such-icon" as never;
+  const stat = (extra: Extra) => panelOf({ ...STAT_PANEL, ...extra });
+  const kpis = (child: Extra, group: Extra = {}) =>
+    statGroup({ id: "kpis", label: undefined, stats: [{ ...STAT_PANEL, ...child }], ...group });
+  const valueFormat = (format: Extra) => stat({ valueFormat: { kind: "currency", ...format } });
+  const recent = (extra: Extra) => list({ id: "recent", columns: ["title"], ...extra });
+  const percent = { kind: "percent", currency: "EUR" } as unknown as DashboardValueFormat;
 
-  test("accepts a valid timeRange and scope", () => {
-    const feature = dashboardFeature([STAT_PANEL], undefined, {
-      timeRange: TIME_RANGE,
-      scope: { badge: "demo:dashboard:scope:badge", notice: "demo:dashboard:scope:notice" },
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("rejects a timeRange without options", () => {
-    const feature = dashboardFeature([STAT_PANEL], undefined, {
-      timeRange: { ...TIME_RANGE, options: [] },
-    });
-    expect(() => validateBoot([feature])).toThrow(/timeRange\.options is empty/);
-  });
-
-  test("rejects a timeRange default that is not among the options", () => {
-    const feature = dashboardFeature([STAT_PANEL], undefined, {
-      timeRange: { ...TIME_RANGE, default: "90d" },
-    });
-    expect(() => validateBoot([feature])).toThrow(/default "90d" is not among the options/);
-  });
-
-  test("rejects duplicate timeRange option values", () => {
-    const feature = dashboardFeature([STAT_PANEL], undefined, {
-      timeRange: {
-        ...TIME_RANGE,
-        options: [
-          { value: "7d", label: "demo:dashboard:range:7d" },
-          { value: "7d", label: "demo:dashboard:range:30d" },
-        ],
-      },
-    });
-    expect(() => validateBoot([feature])).toThrow(/duplicate value "7d"/);
-  });
-
-  test("rejects a timeRange id that collides with the filter id", () => {
-    const feature = dashboardFeature(
-      [STAT_PANEL],
-      {
-        id: "range",
-        label: "demo:dashboard:filter:region",
-        kind: "select",
-        options: [{ value: "eu", label: "demo:dashboard:filter:region" }],
-      },
-      { timeRange: TIME_RANGE },
-    );
-    expect(() => validateBoot([feature])).toThrow(/collides with the filter id/);
-  });
-
-  test("accepts a label-less stat-group and every chart kind with their query refs", () => {
-    const feature = dashboardFeature([
-      {
-        kind: "stat-group",
-        id: "kpis",
-        stats: [{ ...STAT_PANEL, id: "a", sparklineField: "points", ignoreScreenFilter: true }],
-      },
-      ...(["timeseries", "stacked-bars", "segment-bars", "stacked-area"] as const).map((chart) => ({
-        kind: "chart" as const,
-        id: `chart-${chart}`,
-        label: "demo:dashboard:panel:latest",
-        chart,
-        query: "demo:query:incident:latest",
-      })),
-    ]);
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("accepts valueFormat on stat and chart panels and scrollable on stacked-area", () => {
-    const feature = dashboardFeature([
-      { ...STAT_PANEL, valueFormat: { kind: "currency", currency: "EUR", fractionDigits: 0 } },
-      {
-        kind: "chart",
-        id: "area",
-        label: "demo:dashboard:panel:latest",
-        chart: "stacked-area",
-        query: "demo:query:incident:latest",
-        valueFormat: { kind: "currency", currency: "EUR" },
-        scrollable: true,
-      },
-    ]);
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test.each([
-    ["lowercase", { kind: "currency", currency: "eur" }],
-    ["too long", { kind: "currency", currency: "EURO" }],
-    ["negative digits", { kind: "currency", currency: "EUR", fractionDigits: -1 }],
-    ["fractional digits", { kind: "currency", currency: "EUR", fractionDigits: 1.5 }],
-    ["too many digits", { kind: "currency", currency: "EUR", fractionDigits: 5 }],
-  ] as const)("rejects an invalid valueFormat (%s)", (_name, valueFormat) => {
-    const feature = dashboardFeature([{ ...STAT_PANEL, valueFormat }]);
-    expect(() => validateBoot([feature])).toThrow(/valueFormat/);
-  });
-
-  test("rejects a valueFormat whose kind is not currency", () => {
-    const valueFormat = { kind: "percent", currency: "EUR" } as unknown as DashboardValueFormat;
-    const feature = dashboardFeature([{ ...STAT_PANEL, valueFormat }]);
-    expect(() => validateBoot([feature])).toThrow(/valueFormat\.kind "percent" must be "currency"/);
-  });
-
-  test("rejects an invalid valueFormat on a stat-group child", () => {
-    const feature = dashboardFeature([
-      {
-        kind: "stat-group",
-        id: "kpis",
-        stats: [{ ...STAT_PANEL, valueFormat: { kind: "currency", currency: "€" } }],
-      },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/valueFormat\.currency/);
-  });
-
-  test("dashboard/stat-icon-key-invalid on a stat and a stat-group child", () => {
-    const iconKey = "no-such-icon" as never;
-    expect(() => validateBoot([dashboardFeature([{ ...STAT_PANEL, iconKey }])])).toThrow(
-      /iconKey "no-such-icon"/,
-    );
-    expect(() =>
-      validateBoot([
-        dashboardFeature([{ kind: "stat-group", id: "kpis", stats: [{ ...STAT_PANEL, iconKey }] }]),
-      ]),
-    ).toThrow(/iconKey "no-such-icon"/);
-    expect(() =>
-      validateBoot([dashboardFeature([{ ...STAT_PANEL, iconKey: "dashboard" }])]),
-    ).not.toThrow();
-  });
-
-  test("dashboard/stat-icon-key-invalid on a list and a stat-group panel", () => {
-    const iconKey = "no-such-icon" as never;
-    const list = {
-      kind: "list" as const,
-      id: "recent",
-      label: "demo:dashboard:panel:latest",
-      query: "demo:query:incident:latest",
-      columns: ["title"],
-    };
-    expect(() => validateBoot([dashboardFeature([{ ...list, iconKey }])])).toThrow(
-      /list "recent" has iconKey "no-such-icon"/,
-    );
-    expect(() =>
-      validateBoot([
-        dashboardFeature([{ kind: "stat-group", id: "kpis", iconKey, stats: [STAT_PANEL] }]),
-      ]),
-    ).toThrow(/stat-group "kpis" has iconKey "no-such-icon"/);
-    expect(() => validateBoot([dashboardFeature([{ ...list, iconKey: "mail" }])])).not.toThrow();
-    expect(() =>
-      validateBoot([
-        dashboardFeature([
-          { kind: "stat-group", id: "kpis", iconKey: "calendar", stats: [STAT_PANEL] },
-        ]),
-      ]),
-    ).not.toThrow();
-  });
-
-  test("rejects scrollable on every chart kind except stacked-area", () => {
-    for (const chart of ["timeseries", "stacked-bars", "segment-bars"] as const) {
-      const feature = dashboardFeature([
-        {
-          kind: "chart",
-          id: "c",
-          label: "demo:dashboard:panel:latest",
-          chart,
-          query: "demo:query:incident:latest",
-          scrollable: true,
-        },
-      ]);
-      expect(() => validateBoot([feature])).toThrow(/only "stacked-area" supports it/);
-    }
-  });
-
-  test("a chart panel with an unregistered query is still rejected", () => {
-    const feature = dashboardFeature([
-      {
-        kind: "chart",
-        id: "ghost",
-        label: "demo:dashboard:panel:latest",
-        chart: "stacked-bars",
-        query: "demo:query:incident:ghost",
-      },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/ghost/);
-  });
-
-  test("requiredKeysFromScreen collects the new i18n keys", () => {
-    const screen: DashboardScreenDefinition = {
-      id: "overview",
-      type: "dashboard",
-      timeRange: TIME_RANGE,
-      scope: { badge: "demo:dashboard:scope:badge", notice: "demo:dashboard:scope:notice" },
-      panels: [
-        {
-          kind: "chart",
-          id: "c",
-          label: "demo:dashboard:panel:latest",
-          chart: "stacked-bars",
-          query: "demo:query:incident:latest",
-          subtitle: "demo:dashboard:chart:subtitle",
-          emptyLabel: "demo:dashboard:chart:empty",
-          emptyHint: "demo:dashboard:chart:empty-hint",
-        },
+  test.each<BootCase>([
+    [
+      "a valid timeRange and scope",
+      [
+        boardWith({
+          timeRange: TIME_RANGE,
+          scope: { badge: "demo:dashboard:scope:badge", notice: "demo:dashboard:scope:notice" },
+        }),
       ],
-    };
-    const keys = requiredKeysFromScreen("demo", screen);
-    for (const key of [
-      "demo:dashboard:range:7d",
-      "demo:dashboard:range:30d",
-      "demo:dashboard:scope:badge",
-      "demo:dashboard:scope:notice",
-      "demo:dashboard:chart:subtitle",
-      "demo:dashboard:chart:empty",
-      "demo:dashboard:chart:empty-hint",
-    ]) {
-      expect(keys).toContain(key);
-    }
-  });
+    ],
+    [
+      "a label-less stat-group and every chart kind with their query refs",
+      [
+        board(
+          kpis({ id: "a", sparklineField: "points", ignoreScreenFilter: true }),
+          chart("timeseries", { id: "chart-timeseries" }),
+          chart("stacked-bars", { id: "chart-stacked-bars" }),
+          chart("segment-bars", { id: "chart-segment-bars" }),
+          chart("stacked-area", { id: "chart-stacked-area" }),
+        ),
+      ],
+    ],
+    [
+      "valueFormat on stat and chart panels and scrollable on stacked-area",
+      [
+        board(
+          valueFormat({ currency: "EUR", fractionDigits: 0 }),
+          chart("stacked-area", {
+            valueFormat: { kind: "currency", currency: "EUR" },
+            scrollable: true,
+          }),
+        ),
+      ],
+    ],
+    ["a known iconKey on a stat", [board(stat({ iconKey: "dashboard" }))]],
+    ["a known iconKey on a list", [board(recent({ iconKey: "mail" }))]],
+    ["a known iconKey on a stat-group", [board(kpis({}, { iconKey: "calendar" }))]],
+  ])("accepts %s", bootsCleanly);
+
+  test.each<RejectCase>([
+    ["a timeRange without options", [timeRange({ options: [] })], /timeRange\.options is empty/],
+    [
+      "a timeRange default that is not among the options",
+      [timeRange({ default: "90d" })],
+      /default "90d" is not among the options/,
+    ],
+    [
+      "duplicate timeRange option values",
+      [
+        timeRange({
+          options: [
+            { value: "7d", label: "demo:dashboard:range:7d" },
+            { value: "7d", label: "demo:dashboard:range:30d" },
+          ],
+        }),
+      ],
+      /duplicate value "7d"/,
+    ],
+    [
+      "a timeRange id that collides with the filter id",
+      [
+        dashboardFeature([STAT_PANEL], regionFilter({ id: "range", options: [EU_OPTION] }), {
+          timeRange: TIME_RANGE,
+        }),
+      ],
+      /collides with the filter id/,
+    ],
+    ["a lowercase currency", [board(valueFormat({ currency: "eur" }))], /valueFormat/],
+    ["a too long currency", [board(valueFormat({ currency: "EURO" }))], /valueFormat/],
+    [
+      "negative fractionDigits",
+      [board(valueFormat({ currency: "EUR", fractionDigits: -1 }))],
+      /valueFormat/,
+    ],
+    [
+      "non-integer fractionDigits",
+      [board(valueFormat({ currency: "EUR", fractionDigits: 1.5 }))],
+      /valueFormat/,
+    ],
+    [
+      "too many fractionDigits",
+      [board(valueFormat({ currency: "EUR", fractionDigits: 5 }))],
+      /valueFormat/,
+    ],
+    [
+      "a valueFormat whose kind is not currency",
+      [board(stat({ valueFormat: percent }))],
+      /valueFormat\.kind "percent" must be "currency"/,
+    ],
+    [
+      "an invalid valueFormat on a stat-group child",
+      [board(kpis({ valueFormat: { kind: "currency", currency: "€" } }))],
+      /valueFormat\.currency/,
+    ],
+    ["an unknown iconKey on a stat", [board(stat({ iconKey }))], /iconKey "no-such-icon"/],
+    [
+      "an unknown iconKey on a stat-group child",
+      [board(kpis({ iconKey }))],
+      /iconKey "no-such-icon"/,
+    ],
+    [
+      "an unknown iconKey on a list",
+      [board(recent({ iconKey }))],
+      /list "recent" has iconKey "no-such-icon"/,
+    ],
+    [
+      "an unknown iconKey on a stat-group",
+      [board(kpis({}, { iconKey }))],
+      /stat-group "kpis" has iconKey "no-such-icon"/,
+    ],
+    [
+      "scrollable on timeseries",
+      [board(chart("timeseries", { scrollable: true }))],
+      /only "stacked-area" supports it/,
+    ],
+    [
+      "scrollable on stacked-bars",
+      [board(chart("stacked-bars", { scrollable: true }))],
+      /only "stacked-area" supports it/,
+    ],
+    [
+      "scrollable on segment-bars",
+      [board(chart("segment-bars", { scrollable: true }))],
+      /only "stacked-area" supports it/,
+    ],
+    [
+      "a chart panel with an unregistered query",
+      [board(chart("stacked-bars", { id: "ghost", query: "demo:query:incident:ghost" }))],
+      /ghost/,
+    ],
+  ])("rejects %s", failsBoot);
 });
 
 describe("validateBoot — dashboard panel gates, stat-group subtitle and stacked-area extras", () => {
   const GATE = { query: "demo:query:portfolio:state", field: "state", eq: "filled" } as const;
-  const AREA = {
-    kind: "chart",
-    id: "plan",
-    label: "demo:dashboard:panel:latest",
-    chart: "stacked-area",
-    query: "demo:query:incident:latest",
-  } as const;
+  const SUBTITLE = "demo:dashboard:group:net-worth-sub";
   const RANGES = {
     options: [
       { value: "1y", label: "demo:dashboard:range:1y", months: 12 },
       { value: "max", label: "demo:dashboard:range:max" },
     ],
     default: "1y",
-  } as const;
+  };
+  const DAY_RANGES = {
+    default: "7d",
+    options: [
+      { value: "24h", label: "demo:dashboard:range:1y", days: 1 },
+      { value: "7d", label: "demo:dashboard:range:max", days: 7 },
+      { value: "all", label: "demo:dashboard:range:max" },
+    ],
+  };
 
-  function gatedFeature(panels: DashboardScreenDefinition["panels"]) {
+  function gated(...panels: Panel[]) {
     return defineFeature("demo", (r) => {
-      r.queryHandler({
-        name: "incident:open-count",
-        schema: z.object({}),
-        handler: async () => ({ count: 3 }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "incident:latest",
-        schema: z.object({}),
-        handler: async () => ({ rows: [] }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "portfolio:state",
-        schema: z.object({}),
-        handler: async () => ({ state: "filled" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        outputSchema: z.object({ state: z.string() }),
-      });
+      r.queryHandler(stubQuery("incident:open-count", { result: { count: 3 } }));
+      r.queryHandler(stubQuery("incident:latest", { result: { rows: [] } }));
+      const outputSchema = z.object({ state: z.string() });
+      r.queryHandler(stubQuery("portfolio:state", { result: { state: "filled" }, outputSchema }));
       r.screen({ id: "overview", type: "dashboard", panels });
-      r.translations({
-        keys: {
-          "screen:overview.title": { de: "Übersicht", en: "Overview" },
-          "demo:dashboard:panel:open-incidents": { de: "Offene Vorfälle", en: "Open incidents" },
-          "demo:dashboard:panel:latest": { de: "Neueste", en: "Latest" },
-          "demo:dashboard:group:net-worth": { de: "Vermögen", en: "Net worth" },
-          "demo:dashboard:group:net-worth-sub": { de: "Ohne Ordnerfilter", en: "All folders" },
-          "demo:dashboard:range:1y": { de: "1 Jahr", en: "1 year" },
-          "demo:dashboard:range:max": { de: "Max", en: "Max" },
-          "demo:dashboard:marker:payoff": { de: "Ablösung", en: "Payoff" },
-          "demo:dashboard:unit:ms": { de: "ms", en: "ms" },
-        },
-      });
+      translate(
+        r,
+        "screen:overview.title",
+        "demo:dashboard:panel:open-incidents",
+        LABEL,
+        GROUP_LABEL,
+        SUBTITLE,
+        "demo:dashboard:range:1y",
+        "demo:dashboard:range:max",
+        "demo:dashboard:marker:payoff",
+        "demo:dashboard:unit:ms",
+      );
     });
   }
 
-  test("accepts visibleWhen on stat, stat-group, feed, progress-list, chart and list panels", () => {
-    const feature = gatedFeature([
-      { ...STAT_PANEL, visibleWhen: GATE },
-      {
-        kind: "stat-group",
-        id: "net-worth",
-        label: "demo:dashboard:group:net-worth",
-        subtitle: "demo:dashboard:group:net-worth-sub",
-        visibleWhen: GATE,
-        stats: [{ ...STAT_PANEL, id: "child" }],
-      },
-      {
-        kind: "feed",
-        id: "feed",
-        label: "demo:dashboard:panel:latest",
-        query: "demo:query:incident:latest",
-        visibleWhen: GATE,
-      },
-      {
-        kind: "progress-list",
-        id: "progress",
-        label: "demo:dashboard:panel:latest",
-        query: "demo:query:incident:latest",
-        visibleWhen: GATE,
-      },
-      { ...AREA, visibleWhen: GATE },
-      {
-        kind: "list",
-        id: "list",
-        label: "demo:dashboard:panel:latest",
-        query: "demo:query:incident:latest",
-        columns: [{ field: "name", label: "demo:dashboard:panel:latest" }],
-        visibleWhen: GATE,
-      },
-    ]);
-    expect(() => validateBoot([feature])).not.toThrow();
+  const area = (extra: Extra = {}) => chart("stacked-area", { id: "plan", ...extra });
+  const bars = (extra: Extra) => area({ chart: "stacked-bars", ...extra });
+  const line = (extra: Extra) => area({ chart: "timeseries", ...extra });
+  const gatedGroup = (extra: Extra) => statGroup({ id: "kpis", label: undefined, ...extra });
+  const oneOption = (option: Extra) => ({
+    ranges: {
+      default: "x",
+      options: [{ value: "x", label: "demo:dashboard:range:1y", ...option }],
+    },
+  });
+  const yearOption = (months: number) => ({
+    ...RANGES,
+    options: [{ value: "1y", label: "demo:dashboard:range:1y", months }],
   });
 
-  test("rejects a panel gate whose query is not registered", () => {
-    const feature = gatedFeature([
-      { ...STAT_PANEL, visibleWhen: { ...GATE, query: "demo:query:portfolio:ghost" } },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(
-      /panel "open-incidents" visibleWhen query "demo:query:portfolio:ghost" is not a registered query-handler/,
-    );
-  });
-
-  test("rejects a panel gate field missing from the outputSchema", () => {
-    const feature = gatedFeature([
-      {
-        kind: "feed",
-        id: "feed",
-        label: "demo:dashboard:panel:latest",
-        query: "demo:query:incident:latest",
-        visibleWhen: { ...GATE, field: "status" },
-      },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(
-      /panel "feed" visibleWhen references field "status" which is not present/,
-    );
-  });
-
-  test("rejects a panel gate with an empty field", () => {
-    const feature = gatedFeature([
-      {
-        kind: "stat-group",
-        id: "kpis",
-        visibleWhen: { ...GATE, field: "" },
-        stats: [STAT_PANEL],
-      },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/visibleWhen needs a non-empty query and field/);
-  });
-
-  test("rejects visibleWhen on a stat-group child", () => {
-    const feature = gatedFeature([
-      { kind: "stat-group", id: "kpis", stats: [{ ...STAT_PANEL, visibleWhen: GATE }] },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/child "open-incidents" sets visibleWhen/);
-  });
-
-  test("rejects a stat-group subtitle without label", () => {
-    const feature = gatedFeature([
-      {
-        kind: "stat-group",
-        id: "kpis",
-        subtitle: "demo:dashboard:group:net-worth-sub",
-        stats: [STAT_PANEL],
-      },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/sets subtitle without label/);
-  });
-
-  test("accepts markerKinds, legendTotals, ranges and seriesColors on stacked-area", () => {
-    const feature = gatedFeature([
-      {
-        ...AREA,
-        seriesColors: { remaining: "var(--color-debt)" },
-        markerKinds: { payoff: { tone: "positive" }, extra: { color: "var(--color-extra)" } },
-        legendTotals: false,
-        ranges: RANGES,
-      },
-    ]);
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
+  test.each<BootCase>([
+    [
+      "visibleWhen on stat, stat-group, feed, progress-list, chart and list panels",
+      [
+        gated(
+          panelOf({ ...STAT_PANEL, visibleWhen: GATE }),
+          statGroup({
+            subtitle: SUBTITLE,
+            visibleWhen: GATE,
+            stats: [{ ...STAT_PANEL, id: "child" }],
+          }),
+          feedLike("feed", { visibleWhen: GATE }),
+          feedLike("progress-list", { visibleWhen: GATE }),
+          area({ visibleWhen: GATE }),
+          list({ id: "list", columns: [{ field: "name", label: LABEL }], visibleWhen: GATE }),
+        ),
+      ],
+    ],
+    [
+      "markerKinds, legendTotals, ranges and seriesColors on stacked-area",
+      [
+        gated(
+          area({
+            seriesColors: { remaining: "var(--color-debt)" },
+            markerKinds: { payoff: { tone: "positive" }, extra: { color: "var(--color-extra)" } },
+            legendTotals: false,
+            ranges: RANGES,
+          }),
+        ),
+      ],
+    ],
+    ["ranges on stacked-bars", [gated(bars({ ranges: RANGES }))]],
+    ["day ranges on timeseries", [gated(line({ ranges: DAY_RANGES }))]],
+    ["brush on stacked-area", [gated(area({ brush: true }))]],
+    ["unit on timeseries", [gated(line({ unit: "demo:dashboard:unit:ms" }))]],
+    ["markerLabels on stacked-area", [gated(area({ markerLabels: true }))]],
+    [
+      "dateFormat, initialWindow, markerLegend and a marker kind label on stacked-area",
+      [
+        gated(
+          area({
+            dateFormat: "day",
+            initialWindow: "from-today",
+            brush: true,
+            markerLegend: "legend",
+            markerKinds: { payoff: { tone: "positive", label: "demo:dashboard:marker:payoff" } },
+          }),
+        ),
+      ],
+    ],
+    [
+      "initialWindow from-today with ranges",
+      [gated(area({ initialWindow: "from-today", ranges: RANGES }))],
+    ],
+  ])("accepts %s", bootsCleanly);
 
   test.each([
     ["markerKinds", { markerKinds: { payoff: { tone: "positive" } } }],
@@ -1056,381 +783,232 @@ describe("validateBoot — dashboard panel gates, stat-group subtitle and stacke
     ["initialWindow", { initialWindow: "from-today" }],
     ["markerLegend", { markerLegend: "legend" }],
     ["markerLabels", { markerLabels: true }],
-  ] as const)("rejects %s on a chart kind other than stacked-area", (prop, extra) => {
-    const feature = gatedFeature([{ ...AREA, chart: "stacked-bars", ...extra }]);
-    expect(() => validateBoot([feature])).toThrow(
+  ])("rejects %s on a chart kind other than stacked-area", (prop, extra) => {
+    expect(() => validateBoot([gated(bars(extra))])).toThrow(
       new RegExp(`sets ${prop} on chart "stacked-bars"`),
     );
   });
 
-  test("accepts ranges on stacked-bars but still rejects them on segment-bars", () => {
-    expect(() =>
-      validateBoot([gatedFeature([{ ...AREA, chart: "stacked-bars", ranges: RANGES }])]),
-    ).not.toThrow();
-    expect(() =>
-      validateBoot([gatedFeature([{ ...AREA, chart: "segment-bars", ranges: RANGES }])]),
-    ).toThrow(/sets ranges on chart "segment-bars"/);
-  });
-
-  test.each([
-    ["empty options", { ...RANGES, options: [] }, /ranges\.options is empty/],
+  test.each<[string, Panel, RegExp]>([
     [
-      "unknown default",
-      { ...RANGES, default: "5y" },
+      "a panel gate whose query is not registered",
+      panelOf({ ...STAT_PANEL, visibleWhen: { ...GATE, query: "demo:query:portfolio:ghost" } }),
+      /panel "open-incidents" visibleWhen query "demo:query:portfolio:ghost" is not a registered query-handler/,
+    ],
+    [
+      "a panel gate field missing from the outputSchema",
+      feedLike("feed", { visibleWhen: { ...GATE, field: "status" } }),
+      /panel "feed" visibleWhen references field "status" which is not present/,
+    ],
+    [
+      "a panel gate with an empty field",
+      gatedGroup({ visibleWhen: { ...GATE, field: "" } }),
+      /visibleWhen needs a non-empty query and field/,
+    ],
+    [
+      "visibleWhen on a stat-group child",
+      gatedGroup({ stats: [{ ...STAT_PANEL, visibleWhen: GATE }] }),
+      /child "open-incidents" sets visibleWhen/,
+    ],
+    [
+      "a stat-group subtitle without label",
+      gatedGroup({ subtitle: SUBTITLE }),
+      /sets subtitle without label/,
+    ],
+    [
+      "ranges on segment-bars",
+      area({ chart: "segment-bars", ranges: RANGES }),
+      /sets ranges on chart "segment-bars"/,
+    ],
+    [
+      "empty range options",
+      area({ ranges: { ...RANGES, options: [] } }),
+      /ranges\.options is empty/,
+    ],
+    [
+      "an unknown range default",
+      area({ ranges: { ...RANGES, default: "5y" } }),
       /ranges\.default "5y" is not among the options/,
     ],
     [
-      "duplicate value",
-      { ...RANGES, options: [RANGES.options[0], RANGES.options[0]] },
+      "a duplicate range value",
+      area({ ranges: { ...RANGES, options: [RANGES.options[0], RANGES.options[0]] } }),
       /ranges\.options has duplicate value "1y"/,
     ],
     [
       "fractional months",
-      { ...RANGES, options: [{ value: "1y", label: "demo:dashboard:range:1y", months: 1.5 }] },
+      area({ ranges: yearOption(1.5) }),
       /option "1y" months "1.5" must be a positive integer/,
     ],
     [
       "zero months",
-      { ...RANGES, options: [{ value: "1y", label: "demo:dashboard:range:1y", months: 0 }] },
+      area({ ranges: yearOption(0) }),
       /option "1y" months "0" must be a positive integer/,
     ],
-  ] as const)("rejects invalid ranges (%s)", (_name, ranges, message) => {
-    const feature = gatedFeature([{ ...AREA, ranges }]);
-    expect(() => validateBoot([feature])).toThrow(message);
-  });
-
-  describe("timeseries ranges", () => {
-    const LINE = { ...AREA, chart: "timeseries" } as const;
-    const DAY_RANGES = {
-      default: "7d",
-      options: [
-        { value: "24h", label: "demo:dashboard:range:1y", days: 1 },
-        { value: "7d", label: "demo:dashboard:range:max", days: 7 },
-        { value: "all", label: "demo:dashboard:range:max" },
-      ],
-    };
-
-    test("accepts day ranges on timeseries", () => {
-      expect(() => validateBoot([gatedFeature([{ ...LINE, ranges: DAY_RANGES }])])).not.toThrow();
-    });
-
-    test("rejects brush and initialWindow beside ranges on timeseries", () => {
-      expect(() =>
-        validateBoot([gatedFeature([{ ...LINE, ranges: DAY_RANGES, brush: true }])]),
-      ).toThrow(/sets brush on chart "timeseries"/);
-      expect(() =>
-        validateBoot([
-          gatedFeature([{ ...LINE, ranges: DAY_RANGES, initialWindow: "from-today" }]),
-        ]),
-      ).toThrow(/sets initialWindow on chart "timeseries"/);
-    });
-
-    test.each([
-      [
-        "months and days together",
-        LINE,
-        { value: "x", label: "demo:dashboard:range:1y", months: 1, days: 1 },
-        /option "x" sets both months and days/,
-      ],
-      [
-        "months on timeseries",
-        LINE,
-        { value: "x", label: "demo:dashboard:range:1y", months: 1 },
-        /option "x" sets months on a timeseries chart/,
-      ],
-      [
-        "days on stacked-area",
-        AREA,
-        { value: "x", label: "demo:dashboard:range:1y", days: 7 },
-        /option "x" sets days on a stacked-area chart/,
-      ],
-      [
-        "fractional days",
-        LINE,
-        { value: "x", label: "demo:dashboard:range:1y", days: 1.5 },
-        /option "x" days "1.5" must be a positive integer/,
-      ],
-    ] as const)("rejects %s", (_name, chart, option, message) => {
-      const feature = gatedFeature([{ ...chart, ranges: { default: "x", options: [option] } }]);
-      expect(() => validateBoot([feature])).toThrow(message);
-    });
-  });
-
-  test("accepts brush on stacked-area and rejects a non-boolean brush", () => {
-    expect(() => validateBoot([gatedFeature([{ ...AREA, brush: true }])])).not.toThrow();
-    const feature = gatedFeature([{ ...AREA, brush: "yes" as unknown as boolean }]);
-    expect(() => validateBoot([feature])).toThrow(/non-boolean brush/);
-  });
-
-  test("accepts unit on timeseries and rejects it on other chart kinds", () => {
-    const timeseries = { ...AREA, chart: "timeseries", unit: "demo:dashboard:unit:ms" } as const;
-    expect(() => validateBoot([gatedFeature([timeseries])])).not.toThrow();
-    const feature = gatedFeature([{ ...timeseries, chart: "stacked-bars" }]);
-    expect(() => validateBoot([feature])).toThrow(/sets unit on chart "stacked-bars"/);
-  });
-
-  test("accepts markerLabels on stacked-area and rejects a non-boolean markerLabels", () => {
-    expect(() => validateBoot([gatedFeature([{ ...AREA, markerLabels: true }])])).not.toThrow();
-    const feature = gatedFeature([{ ...AREA, markerLabels: "yes" as unknown as boolean }]);
-    expect(() => validateBoot([feature])).toThrow(/non-boolean markerLabels/);
-  });
-
-  test("accepts dateFormat, initialWindow, markerLegend and a marker kind label on stacked-area", () => {
-    const feature = gatedFeature([
-      {
-        ...AREA,
-        dateFormat: "day",
-        initialWindow: "from-today",
-        brush: true,
-        markerLegend: "legend",
-        markerKinds: { payoff: { tone: "positive", label: "demo:dashboard:marker:payoff" } },
-      },
-    ]);
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("accepts initialWindow from-today with ranges and rejects it without ranges or brush", () => {
-    expect(() =>
-      validateBoot([gatedFeature([{ ...AREA, initialWindow: "from-today", ranges: RANGES }])]),
-    ).not.toThrow();
-    const feature = gatedFeature([{ ...AREA, initialWindow: "from-today" }]);
-    expect(() => validateBoot([feature])).toThrow(/"from-today" needs ranges or brush/);
-  });
-
-  test.each([
-    ["dateFormat", { dateFormat: "year" }, /dateFormat "year" must be one of day, month/],
     [
-      "initialWindow",
-      { initialWindow: "today" },
+      "brush beside ranges on timeseries",
+      line({ ranges: DAY_RANGES, brush: true }),
+      /sets brush on chart "timeseries"/,
+    ],
+    [
+      "initialWindow beside ranges on timeseries",
+      line({ ranges: DAY_RANGES, initialWindow: "from-today" }),
+      /sets initialWindow on chart "timeseries"/,
+    ],
+    [
+      "months and days together",
+      line(oneOption({ months: 1, days: 1 })),
+      /option "x" sets both months and days/,
+    ],
+    [
+      "months on timeseries",
+      line(oneOption({ months: 1 })),
+      /option "x" sets months on a timeseries chart/,
+    ],
+    [
+      "days on stacked-area",
+      area(oneOption({ days: 7 })),
+      /option "x" sets days on a stacked-area chart/,
+    ],
+    [
+      "fractional days",
+      line(oneOption({ days: 1.5 })),
+      /option "x" days "1.5" must be a positive integer/,
+    ],
+    ["a non-boolean brush", area({ brush: "yes" }), /non-boolean brush/],
+    [
+      "unit on stacked-bars",
+      bars({ unit: "demo:dashboard:unit:ms" }),
+      /sets unit on chart "stacked-bars"/,
+    ],
+    ["a non-boolean markerLabels", area({ markerLabels: "yes" }), /non-boolean markerLabels/],
+    [
+      "initialWindow from-today without ranges or brush",
+      area({ initialWindow: "from-today" }),
+      /"from-today" needs ranges or brush/,
+    ],
+    [
+      "an invalid dateFormat",
+      area({ dateFormat: "year" }),
+      /dateFormat "year" must be one of day, month/,
+    ],
+    [
+      "an invalid initialWindow",
+      area({ initialWindow: "today" }),
       /initialWindow "today" must be one of default-range, from-today/,
     ],
-    ["markerLegend", { markerLegend: "table" }, /markerLegend "table" must be one of list, legend/],
-  ] as const)("rejects an invalid %s value", (_prop, extra, message) => {
-    const feature = gatedFeature([{ ...AREA, ...(extra as object) }]);
-    expect(() => validateBoot([feature])).toThrow(message);
-  });
-
-  test("rejects an empty marker kind label", () => {
-    const feature = gatedFeature([
-      { ...AREA, markerKinds: { payoff: { tone: "positive", label: " " } } },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(
+    [
+      "an invalid markerLegend",
+      area({ markerLegend: "table" }),
+      /markerLegend "table" must be one of list, legend/,
+    ],
+    [
+      "an empty marker kind label",
+      area({ markerKinds: { payoff: { tone: "positive", label: " " } } }),
       /markerKinds\["payoff"\]\.label must be a non-empty i18n key/,
-    );
-  });
-
-  test("rejects a marker kind without tone and color", () => {
-    const feature = gatedFeature([{ ...AREA, markerKinds: { payoff: {} } }]);
-    expect(() => validateBoot([feature])).toThrow(
+    ],
+    [
+      "a marker kind without tone and color",
+      area({ markerKinds: { payoff: {} } }),
       /markerKinds\["payoff"\] needs a tone or a color/,
-    );
-  });
-
-  test("rejects an empty seriesColors entry", () => {
-    const feature = gatedFeature([{ ...AREA, seriesColors: { remaining: " " } }]);
-    expect(() => validateBoot([feature])).toThrow(
+    ],
+    [
+      "an empty seriesColors entry",
+      area({ seriesColors: { remaining: " " } }),
       /seriesColors\["remaining"\] must be a non-empty CSS color/,
-    );
-  });
-
-  test("requiredKeysFromScreen collects the stat-group subtitle and range labels", () => {
-    const screen: DashboardScreenDefinition = {
-      id: "overview",
-      type: "dashboard",
-      panels: [
-        {
-          kind: "stat-group",
-          id: "net-worth",
-          label: "demo:dashboard:group:net-worth",
-          subtitle: "demo:dashboard:group:net-worth-sub",
-          stats: [STAT_PANEL],
-        },
-        { ...AREA, ranges: RANGES },
-      ],
-    };
-    const keys = requiredKeysFromScreen("demo", screen);
-    for (const key of [
-      "demo:dashboard:group:net-worth-sub",
-      "demo:dashboard:range:1y",
-      "demo:dashboard:range:max",
-    ]) {
-      expect(keys).toContain(key);
-    }
+    ],
+  ])("rejects %s", (_name, panel, message) => {
+    expect(() => validateBoot([gated(panel)])).toThrow(message);
   });
 });
 
 describe("validateBoot — dashboard screen-panel fallback and text panels", () => {
-  const GATE = { query: "catalog:query:items:status", field: "enabled", eq: true } as const;
   const fallbackCatalog = defineFeature("catalog", (r) => {
-    r.queryHandler({
-      name: "items:list",
-      schema: z.object({}),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    r.queryHandler({
-      name: "items:status",
-      schema: z.object({}),
-      handler: async () => ({ enabled: true }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    for (const id of ["items", "items-hint"]) {
-      r.screen({
-        id,
-        type: "projectionList",
-        query: "catalog:query:items:list",
-        columns: ["name"],
-      });
-    }
+    r.queryHandler(stubQuery("items:list"));
+    r.queryHandler(stubQuery("items:status", { result: { enabled: true } }));
+    projectionScreen(r, "items", "catalog:query:items:list");
+    projectionScreen(r, "items-hint", "catalog:query:items:list");
     r.screen({ id: "items-board", type: "dashboard", panels: [STAT_PANEL] });
-    r.screen({
-      id: "items-gated",
-      type: "projectionList",
-      query: "catalog:query:items:list",
-      columns: ["name"],
-      visibleWhen: GATE,
+    projectionScreen(r, "items-gated", "catalog:query:items:list", { visibleWhen: ITEMS_GATE });
+    translate(
+      r,
+      "screen:items.title",
+      "screen:items-hint.title",
+      "screen:items-gated.title",
+      "screen:items-board.title",
+      "demo:dashboard:panel:open-incidents",
+    );
+  });
+
+  const panelWith = (extra: Partial<DashboardScreenPanel>) =>
+    board(STAT_PANEL, {
+      kind: "screen",
+      id: "items",
+      screen: "catalog:screen:items",
+      ...extra,
     });
-    r.translations({
-      keys: {
-        "screen:items.title": { de: "Artikel", en: "Items" },
-        "screen:items-hint.title": { de: "Hinweis", en: "Hint" },
-        "screen:items-gated.title": { de: "Gesperrt", en: "Gated" },
-        "screen:items-board.title": { de: "Board", en: "Board" },
-        "demo:dashboard:panel:open-incidents": { de: "Offene Vorfälle", en: "Open incidents" },
-      },
-    });
-  });
-
-  const panelWith = (extra: Partial<DashboardScreenPanel>): DashboardScreenPanel => ({
-    kind: "screen",
-    id: "items",
-    screen: "catalog:screen:items",
-    ...extra,
-  });
-
-  test("accepts a fallback with visibleWhen", () => {
-    const feature = screenPanelFeature(
-      panelWith({ visibleWhen: GATE, fallback: "catalog:screen:items-hint" }),
-    );
-    expect(() => validateBoot([feature, fallbackCatalog])).not.toThrow();
-  });
-
-  test("rejects a fallback without visibleWhen", () => {
-    const feature = screenPanelFeature(panelWith({ fallback: "catalog:screen:items-hint" }));
-    expect(() => validateBoot([feature, fallbackCatalog])).toThrow(
-      /screen-panel "items" declares fallback without visibleWhen/,
-    );
-  });
-
-  test("rejects a fallback that resolves to no registered screen", () => {
-    const feature = screenPanelFeature(
-      panelWith({ visibleWhen: GATE, fallback: "catalog:screen:ghost" }),
-    );
-    expect(() => validateBoot([feature, fallbackCatalog])).toThrow(
-      /screen-panel "items" fallback "catalog:screen:ghost" does not resolve/,
-    );
-  });
-
-  test("rejects a fallback with its own visibleWhen", () => {
-    const feature = screenPanelFeature(
-      panelWith({ visibleWhen: GATE, fallback: "catalog:screen:items-gated" }),
-    );
-    expect(() => validateBoot([feature, fallbackCatalog])).toThrow(
-      /fallback "catalog:screen:items-gated" has its own visibleWhen/,
-    );
-  });
-
-  test("rejects a fallback that cannot be embedded", () => {
-    const feature = screenPanelFeature(
-      panelWith({ visibleWhen: GATE, fallback: "catalog:screen:items-board" }),
-    );
-    expect(() => validateBoot([feature, fallbackCatalog])).toThrow(
-      /embeds "catalog:screen:items-board" of type "dashboard", which can't be embedded/,
-    );
-  });
+  const gatedFallback = (fallback: string) => panelWith({ visibleWhen: ITEMS_GATE, fallback });
 
   const TEXT: DashboardTextPanel = {
     kind: "text",
     id: "help",
-    label: "demo:dashboard:panel:latest",
+    label: LABEL,
     blocks: [
       { kind: "heading", text: "demo:dashboard:panel:open-incidents" },
       { kind: "code", code: "curl -H 'x: y' https://example.test" },
     ],
   };
 
-  test("accepts a text panel with a registered visibleWhen query", () => {
-    const feature = defineFeature("demo", (r) => {
-      r.queryHandler({
-        name: "incident:open-count",
-        schema: z.object({}),
-        handler: async () => ({ count: 3 }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.screen({
-        id: "overview",
-        type: "dashboard",
-        panels: [
-          {
-            ...TEXT,
-            visibleWhen: { query: "demo:query:incident:open-count", field: "count", eq: 3 },
-          },
-        ],
-      });
-      r.translations({
-        keys: {
-          "screen:overview.title": { de: "Übersicht", en: "Overview" },
-          "demo:dashboard:panel:latest": { de: "Neueste", en: "Latest" },
-          "demo:dashboard:panel:open-incidents": { de: "Offene Vorfälle", en: "Open incidents" },
-        },
-      });
-    });
-    expect(() => validateBoot([feature])).not.toThrow();
-  });
-
-  test("rejects a text panel with empty blocks", () => {
-    const feature = dashboardFeature([STAT_PANEL, { ...TEXT, blocks: [] }]);
-    expect(() => validateBoot([feature])).toThrow(/text-panel "help" has no blocks and no query/);
-  });
-
-  test("rejects a list block without items", () => {
-    const feature = dashboardFeature([
-      STAT_PANEL,
-      { ...TEXT, blocks: [{ kind: "list", items: [] }] },
-    ]);
-    expect(() => validateBoot([feature])).toThrow(/list block without items/);
-  });
-
-  test("rejects a duplicate panel id between a text and a stat panel", () => {
-    const feature = dashboardFeature([STAT_PANEL, { ...TEXT, id: STAT_PANEL.id }]);
-    expect(() => validateBoot([feature])).toThrow(/duplicate panel id/);
-  });
-
-  test("requires translations for text and list entries but not for code", () => {
-    const keys = requiredKeysFromScreen("demo", {
+  const gatedText = defineFeature("demo", (r) => {
+    r.queryHandler(stubQuery("incident:open-count", { result: { count: 3 } }));
+    r.screen({
       id: "overview",
       type: "dashboard",
-      panels: [
-        {
-          kind: "text",
-          id: "help",
-          label: "demo:help:title",
-          blocks: [
-            { kind: "heading", text: "demo:help:heading" },
-            { kind: "list", items: ["demo:help:item-1", "demo:help:item-2"] },
-            { kind: "code", code: "demo:not-a-key" },
-          ],
-        },
-      ],
+      panels: [{ ...TEXT, visibleWhen: { ...COUNT_GATE, eq: 3 } }],
     });
-    expect(keys).toEqual(
-      expect.arrayContaining([
-        "demo:help:title",
-        "demo:help:heading",
-        "demo:help:item-1",
-        "demo:help:item-2",
-      ]),
-    );
-    expect(keys).not.toContain("demo:not-a-key");
+    translate(r, "screen:overview.title", LABEL, "demo:dashboard:panel:open-incidents");
   });
+
+  test.each<BootCase>([
+    ["a fallback with visibleWhen", [gatedFallback("catalog:screen:items-hint"), fallbackCatalog]],
+    ["a text panel with a registered visibleWhen query", [gatedText]],
+  ])("accepts %s", bootsCleanly);
+
+  test.each<RejectCase>([
+    [
+      "a fallback without visibleWhen",
+      [panelWith({ fallback: "catalog:screen:items-hint" }), fallbackCatalog],
+      /screen-panel "items" declares fallback without visibleWhen/,
+    ],
+    [
+      "a fallback that resolves to no registered screen",
+      [gatedFallback("catalog:screen:ghost"), fallbackCatalog],
+      /screen-panel "items" fallback "catalog:screen:ghost" does not resolve/,
+    ],
+    [
+      "a fallback with its own visibleWhen",
+      [gatedFallback("catalog:screen:items-gated"), fallbackCatalog],
+      /fallback "catalog:screen:items-gated" has its own visibleWhen/,
+    ],
+    [
+      "a fallback that cannot be embedded",
+      [gatedFallback("catalog:screen:items-board"), fallbackCatalog],
+      /embeds "catalog:screen:items-board" of type "dashboard", which can't be embedded/,
+    ],
+    [
+      "a text panel with empty blocks",
+      [board(STAT_PANEL, { ...TEXT, blocks: [] })],
+      /text-panel "help" has no blocks and no query/,
+    ],
+    [
+      "a list block without items",
+      [board(STAT_PANEL, { ...TEXT, blocks: [{ kind: "list", items: [] }] })],
+      /list block without items/,
+    ],
+    [
+      "a duplicate panel id between a text and a stat panel",
+      [board(STAT_PANEL, { ...TEXT, id: STAT_PANEL.id })],
+      /duplicate panel id/,
+    ],
+  ])("rejects %s", failsBoot);
 });

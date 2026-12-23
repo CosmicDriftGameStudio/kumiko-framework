@@ -1,12 +1,12 @@
 // An app without any anonymousUpload field: an anonymous caller gets the 401 even with a large
 // body, not the 413 of the opted-in cap. Real HTTP via setupTestStack.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createFileField, defineFeature } from "../../engine/index.ts";
 import { testTenantId } from "../../seeding/seed-users.ts";
 import { createFilesFeature } from "../feature.ts";
@@ -22,18 +22,15 @@ const closedFeature = defineFeature("closedupload", (r) => {
   });
 });
 
-let stack: TestStack;
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
-  stack = await setupTestStack({
+
+  return {
     features: [createFilesFeature(), closedFeature],
     files: { storageProvider: createInMemoryFileProvider() },
     anonymousAccess: { defaultTenantId: testTenantId(1) },
     trustedProxyHops: 1,
-  });
-});
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("an anonymous upload in an app without anonymousUpload fields", () => {

@@ -3,964 +3,521 @@
 // for a fully literal but unrecognized value, report a ParseError.
 
 import { describe, expect, test } from "bun:test";
-import { Project } from "ts-morph";
-import { parseSourceFile } from "../parse.ts";
 import type { FeaturePattern } from "../patterns.ts";
 import { renderFeatureFile } from "../render.ts";
+import { featureSource, findPattern, parseSource } from "./source-fixtures.ts";
 
-let fileCounter = 0;
-
-function parse(source: string) {
-  const project = new Project({
-    skipAddingFilesFromTsConfig: true,
-    skipFileDependencyResolution: true,
-    useInMemoryFileSystem: true,
-  });
-  fileCounter += 1;
-  const sf = project.createSourceFile(`f-${fileCounter}.ts`, source);
-  const result = parseSourceFile(sf);
-  return result;
-}
-
-function findPattern<K extends FeaturePattern["kind"]>(
-  patterns: readonly FeaturePattern[],
-  kind: K,
-): Extract<FeaturePattern, { kind: K }> {
-  const found = patterns.find((p) => p.kind === kind);
-  if (!found) throw new Error(`no ${kind} pattern found`);
-  return found as Extract<FeaturePattern, { kind: K }>;
-}
+type Kind = "writeHandler" | "queryHandler" | "streamHandler" | "hook";
 
 const DEFAULT_IMPORTS = [
   'import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";',
   'import * as z from "zod";',
 ] as const;
 
-describe.each<{
-  readonly title: string;
-  readonly preamble: string;
-  readonly access: string;
-}>([
-  {
-    title: "access: ADMIN, imported const (object form)",
-    preamble: 'import { ADMIN } from "./access-consts";',
-    access: "ADMIN",
-  },
-  {
-    title: 'access: LOCAL, same-file const { roles: ["Admin"] }',
-    preamble: 'const LOCAL = { roles: ["Admin"] };',
-    access: "LOCAL",
-  },
-  {
-    title: "access: { roles: [ROLE_X] }, partially-literal object",
-    preamble: 'import { ROLE_X } from "./roles";',
-    access: "{ roles: [ROLE_X] }",
-  },
-])("$title", ({ preamble, access }) => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-${preamble}
+function source(body: string, ...preamble: string[]): string {
+  return featureSource(body, {
+    preamble: `${['import { z } from "zod";', ...preamble].join("\n")}\n`,
+  });
+}
 
-defineFeature("f", (r) => {
-  r.writeHandler({
+function handlerCall(kind: Kind, fields: string, handler = "async () => {}"): string {
+  return `  r.${kind}({
     name: "x",
     schema: z.object({}),
-    handler: async () => {},
-    access: ${access},
+    handler: ${handler},
+    ${fields}
+  });`;
+}
+
+const ADMINS = 'access: { roles: ["Admin"] },';
+const STREAM = 'async function* () { yield "token"; }';
+
+function hookCall(escapeHatch: string): string {
+  return `  r.hook({ type: "postSave", target: "task", handler: async (event, ctx) => {}, ${escapeHatch} });`;
+}
+
+// Without `imports` the renderer's default imports apply.
+function roundtrip(input: string, imports?: readonly string[]) {
+  const result = parseSource(input);
+  const rendered = renderFeatureFile({
+    featureName: result.featureName ?? "",
+    patterns: result.patterns,
+    ...(imports && { imports: [...DEFAULT_IMPORTS, ...imports] }),
   });
-});
-`;
-  const result = parse(source);
+  const reparsed = parseSource(rendered);
+  expect(reparsed.errors).toEqual([]);
+  return { rendered, patterns: reparsed.patterns };
+}
 
-  test("keeps the whole initializer verbatim as a raw sentinel", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern).toMatchObject({ access: { __raw: access } });
-  });
+function parsedPattern<K extends FeaturePattern["kind"]>(input: string, kind: K) {
+  const result = parseSource(input);
+  expect(result.errors).toEqual([]);
+  return findPattern(result.patterns, kind);
+}
 
-  test("render → parse roundtrip keeps the reference verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [...DEFAULT_IMPORTS, preamble],
-    });
-    expect(rendered).toContain(`access: ${access},`);
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "writeHandler");
-    expect(reparsedPattern).toMatchObject({ access: { __raw: access } });
-  });
-});
+type HeaderCase = {
+  readonly kind: Kind;
+  readonly source: string;
+  readonly expected: object;
+  readonly imports?: readonly string[];
+  readonly rendered?: string;
+};
 
-describe('rateLimit: { disabled: true, reason: "x" }, fully literal RateLimitDisabled', () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
+function accessReference(access: string, preamble: string): HeaderCase {
+  return {
+    kind: "writeHandler",
+    source: source(handlerCall("writeHandler", `access: ${access},`), preamble),
+    expected: { access: { __raw: access } },
+    imports: [preamble],
+    rendered: `access: ${access},`,
+  };
+}
 
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: ["Admin"] },
-    rateLimit: { disabled: true, reason: "x" },
-  });
-});
-`;
-  const result = parse(source);
+const BOTH_LIMITS = {
+  rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 600 },
+  additionalRateLimits: [
+    { per: { payloadField: "email" }, scope: "ip", limit: 3, windowSeconds: 86400 },
+  ],
+};
+const QUERY_BUCKET = {
+  additionalRateLimits: [
+    { per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 },
+  ],
+};
+const BUCKET_LIST = `[{ per: "user", limit: 2, windowSeconds: 3600 }, { per: "tenant+handler", limit: 3, windowSeconds: 3600, cost: 2 }]`;
+const MIXED_LIST = `[{ per: "user+handler", limit: 10, windowSeconds: 60 }, APPROVAL_RATE_LIMIT]`;
 
-  test("parses into a structured RateLimitDisabled value, not a raw sentinel", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern).toMatchObject({ rateLimit: { disabled: true, reason: "x" } });
-  });
+function withRateLimit(rateLimit: string): string {
+  return source(handlerCall("writeHandler", `${ADMINS}\n    rateLimit: ${rateLimit},`));
+}
 
-  test("render → parse roundtrip preserves the structured value", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-    });
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "writeHandler");
-    expect(reparsedPattern).toMatchObject({ rateLimit: { disabled: true, reason: "x" } });
-  });
-});
+function rawList(list: string): HeaderCase {
+  return {
+    kind: "writeHandler",
+    source: withRateLimit(list),
+    expected: { rateLimit: { __raw: list } },
+    rendered: `rateLimit: ${list},`,
+  };
+}
 
-describe("additionalRateLimits on a write handler", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
+const ROUNDTRIP_CASES: ReadonlyArray<[string, HeaderCase]> = [
+  [
+    "access: ADMIN, imported const (object form)",
+    accessReference("ADMIN", 'import { ADMIN } from "./access-consts";'),
+  ],
+  [
+    'access: LOCAL, same-file const { roles: ["Admin"] }',
+    accessReference("LOCAL", 'const LOCAL = { roles: ["Admin"] };'),
+  ],
+  [
+    "access: { roles: [ROLE_X] }, partially-literal object",
+    accessReference("{ roles: [ROLE_X] }", 'import { ROLE_X } from "./roles";'),
+  ],
+  [
+    "a fully literal RateLimitDisabled stays structured",
+    {
+      kind: "writeHandler",
+      source: withRateLimit('{ disabled: true, reason: "x" }'),
+      expected: { rateLimit: { disabled: true, reason: "x" } },
+    },
+  ],
+  [
+    "additionalRateLimits on a write handler",
+    {
+      kind: "writeHandler",
+      source: source(`  r.writeHandler({
     name: "x",
     schema: z.object({ email: z.string() }),
     handler: async () => {},
     access: { roles: ["anonymous"] },
     rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 600 },
     additionalRateLimits: [{ per: { payloadField: "email" }, scope: "ip", limit: 3, windowSeconds: 86400 }],
-  });
-});
-`;
-  const expected = {
-    rateLimit: { per: "ip+handler", limit: 5, windowSeconds: 600 },
-    additionalRateLimits: [
-      { per: { payloadField: "email" }, scope: "ip", limit: 3, windowSeconds: 86400 },
-    ],
-  };
-  const result = parse(source);
-
-  test("parses both limits into the pattern", () => {
-    expect(result.errors).toEqual([]);
-    expect(findPattern(result.patterns, "writeHandler")).toMatchObject(expected);
-  });
-
-  test("render → parse roundtrip keeps both limits", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-    });
-    expect(rendered).toContain("additionalRateLimits:");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "writeHandler")).toMatchObject(expected);
-  });
-});
-
-describe("additionalRateLimits on a query handler", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.queryHandler({
+  });`),
+      expected: BOTH_LIMITS,
+      rendered: "additionalRateLimits:",
+    },
+  ],
+  [
+    "additionalRateLimits with its scope on a query handler",
+    {
+      kind: "queryHandler",
+      source: source(`  r.queryHandler({
     name: "lookup",
     schema: z.object({ caseId: z.string() }),
     handler: async () => ({}),
     access: { roles: ["anonymous"] },
     rateLimit: { per: "ip", limit: 30, windowSeconds: 60 },
     additionalRateLimits: [{ per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 }],
-  });
-});
-`;
-  const expected = {
-    additionalRateLimits: [
-      { per: { payloadField: "caseId" }, scope: "ip", limit: 3, windowSeconds: 86400 },
-    ],
-  };
-  const result = parse(source);
-
-  test("parses the bucket with its scope into the query pattern", () => {
-    expect(result.errors).toEqual([]);
-    expect(findPattern(result.patterns, "queryHandler")).toMatchObject(expected);
-  });
-
-  test("render → parse roundtrip keeps the bucket", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-    });
-    expect(rendered).toContain("additionalRateLimits:");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "queryHandler")).toMatchObject(expected);
-  });
-});
-
-describe("rateLimit as a list of buckets", () => {
-  const handlerWith = (rateLimit: string) => `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: ["Admin"] },
-    rateLimit: ${rateLimit},
-  });
-});
-`;
-  const expected = {
-    rateLimit: [
-      { per: "user", limit: 2, windowSeconds: 3600 },
-      { per: "tenant+handler", limit: 3, windowSeconds: 3600, cost: 2 },
-    ],
-  };
-  const result = parse(
-    handlerWith(
-      `[{ per: "user", limit: 2, windowSeconds: 3600 }, { per: "tenant+handler", limit: 3, windowSeconds: 3600, cost: 2 }]`,
-    ),
-  );
-
-  test("parses into a structured list, not a raw sentinel", () => {
-    expect(result.errors).toEqual([]);
-    expect(findPattern(result.patterns, "writeHandler")).toMatchObject(expected);
-  });
-
-  test("render → parse roundtrip keeps the list", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-    });
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "writeHandler")).toMatchObject(expected);
-  });
-
-  describe.each([
-    [
-      "a literal bucket next to a constant",
-      `[{ per: "user+handler", limit: 10, windowSeconds: 60 }, APPROVAL_RATE_LIMIT]`,
-    ],
-    ["only constants", "[USER_LIMIT, APPROVAL_RATE_LIMIT]"],
-  ])("a list with %s", (_label, source) => {
-    const mixed = parse(handlerWith(source));
-
-    test("keeps the whole list verbatim as one raw reference", () => {
-      expect(mixed.errors).toEqual([]);
-      expect(findPattern(mixed.patterns, "writeHandler")).toMatchObject({
-        rateLimit: { __raw: source },
-      });
-    });
-
-    test("render → parse roundtrip re-emits the list verbatim", () => {
-      const rendered = renderFeatureFile({
-        featureName: mixed.featureName ?? "",
-        patterns: mixed.patterns,
-      });
-      expect(rendered).toContain(`rateLimit: ${source},`);
-      expect(parse(rendered).errors).toEqual([]);
-    });
-  });
-
-  test("an empty list or a list with an unknown per is not recognised", () => {
-    expect(parse(handlerWith("[]")).errors).not.toEqual([]);
-    expect(
-      parse(handlerWith(`[{ per: "planet", limit: 2, windowSeconds: 60 }]`)).errors,
-    ).not.toEqual([]);
-  });
-});
-
-describe('access: { roles: ["anonymous"], personalData: PD }, non-literal sub-value', () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { PD } from "./pd";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: ["anonymous"], personalData: PD },
-  });
-});
-`;
-  const result = parse(source);
-
-  test("keeps the whole initializer verbatim instead of narrowing to { roles }", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern).toMatchObject({
-      access: { __raw: '{ roles: ["anonymous"], personalData: PD }' },
-    });
-  });
-});
-
-describe("shorthand access property, value previously lost", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-const access = { roles: ["Admin"] };
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access,
-  });
-});
-`;
-  const result = parse(source);
-
-  test("access is kept as a raw sentinel referencing the shorthand binding", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern).toMatchObject({ access: { __raw: "access" } });
-  });
-});
-
-describe("positional form, both access and rateLimit authored as references", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { ADMIN } from "./access-consts";
-import { LIMIT } from "./rate-limits";
-
-defineFeature("f", (r) => {
-  r.writeHandler({ name: "x", schema: z.object({}), handler: async () => {}, access: ADMIN, rateLimit: LIMIT });
-});
-`;
-  const result = parse(source);
-
-  test("both header fields are kept as raw sentinels", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern).toMatchObject({
-      access: { __raw: "ADMIN" },
-      rateLimit: { __raw: "LIMIT" },
-    });
-  });
-
-  test("render → parse roundtrip keeps both references verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
+  });`),
+      expected: QUERY_BUCKET,
+      rendered: "additionalRateLimits:",
+    },
+  ],
+  [
+    "rateLimit as a literal list of buckets stays a structured list",
+    {
+      kind: "writeHandler",
+      source: withRateLimit(BUCKET_LIST),
+      expected: {
+        rateLimit: [
+          { per: "user", limit: 2, windowSeconds: 3600 },
+          { per: "tenant+handler", limit: 3, windowSeconds: 3600, cost: 2 },
+        ],
+      },
+    },
+  ],
+  ["a list with a literal bucket next to a constant stays one raw reference", rawList(MIXED_LIST)],
+  [
+    "a list with only constants stays one raw reference",
+    rawList("[USER_LIMIT, APPROVAL_RATE_LIMIT]"),
+  ],
+  [
+    "positional form with access and rateLimit authored as references",
+    {
+      kind: "writeHandler",
+      source: source(
+        '  r.writeHandler({ name: "x", schema: z.object({}), handler: async () => {}, access: ADMIN, rateLimit: LIMIT });',
+        'import { ADMIN } from "./access-consts";',
+        'import { LIMIT } from "./rate-limits";',
+      ),
+      expected: { access: { __raw: "ADMIN" }, rateLimit: { __raw: "LIMIT" } },
       imports: [
-        ...DEFAULT_IMPORTS,
         'import { ADMIN } from "./access-consts";',
         'import { LIMIT } from "./rate-limits";',
       ],
-    });
-    expect(rendered).toContain("access: ADMIN,");
-    expect(rendered).toContain("rateLimit: LIMIT,");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "writeHandler");
-    expect(reparsedPattern).toMatchObject({
-      access: { __raw: "ADMIN" },
-      rateLimit: { __raw: "LIMIT" },
-    });
+      rendered: "access: ADMIN,\n    rateLimit: LIMIT,",
+    },
+  ],
+  [
+    "streamHandler with a literal escapeHatch",
+    {
+      kind: "streamHandler",
+      source: source(
+        handlerCall(
+          "streamHandler",
+          `${ADMINS}\n    escapeHatch: { reason: "r", grants: ["systemIdentity"] },`,
+          STREAM,
+        ),
+      ),
+      expected: { escapeHatch: { reason: "r", grants: ["systemIdentity"] } },
+      rendered: 'escapeHatch: { reason: "r", grants: ["systemIdentity"] },',
+    },
+  ],
+  [
+    "streamHandler with escapeHatch.grants",
+    {
+      kind: "streamHandler",
+      source: source(
+        handlerCall(
+          "streamHandler",
+          `${ADMINS}\n    escapeHatch: { reason: "r", grants: ["unsafeRaw"] },`,
+          STREAM,
+        ),
+      ),
+      expected: { escapeHatch: { reason: "r", grants: ["unsafeRaw"] } },
+      rendered: 'grants: ["unsafeRaw"]',
+    },
+  ],
+  [
+    "queryHandler with raw access",
+    {
+      kind: "queryHandler",
+      source: source(
+        handlerCall("queryHandler", "access: ADMIN,", "async () => ({})"),
+        'import { ADMIN } from "./access-consts";',
+      ),
+      expected: { access: { __raw: "ADMIN" } },
+      imports: ['import { ADMIN } from "./access-consts";'],
+      rendered: "access: ADMIN,",
+    },
+  ],
+  [
+    "hook escapeHatch with a non-literal reason",
+    {
+      kind: "hook",
+      source: source(
+        hookCall("escapeHatch: { reason: REASON }"),
+        'import { REASON } from "./reasons";',
+      ),
+      expected: { escapeHatch: { __raw: "{ reason: REASON }" } },
+      imports: ['import { REASON } from "./reasons";'],
+      rendered: "escapeHatch: { reason: REASON },",
+    },
+  ],
+  [
+    "agent authored as a reference",
+    {
+      kind: "queryHandler",
+      source: source(
+        handlerCall("queryHandler", `${ADMINS}\n    agent: AGENT_HINTS,`, "async () => ({})"),
+        'import { AGENT_HINTS } from "./agent-hints";',
+      ),
+      expected: { agent: { __raw: "AGENT_HINTS" } },
+      imports: ['import { AGENT_HINTS } from "./agent-hints";'],
+      rendered: "agent: AGENT_HINTS,",
+    },
+  ],
+];
+
+describe.each(ROUNDTRIP_CASES)("%s", (_title, header) => {
+  test("parses the header field", () => {
+    expect(parsedPattern(header.source, header.kind)).toMatchObject(header.expected);
+  });
+
+  test("render → parse roundtrip keeps it", () => {
+    const { rendered, patterns } = roundtrip(header.source, header.imports);
+    expect(rendered).toContain(header.rendered ?? "");
+    expect(findPattern(patterns, header.kind)).toMatchObject(header.expected);
   });
 });
 
-describe("positional form, options argument is a bare identifier", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-const OPTS = { access: { roles: ["Admin"] } };
-
-defineFeature("f", (r) => {
-  r.writeHandler("x", z.object({}), async () => {}, OPTS);
-});
-`;
-  const result = parse(source);
-
-  test("kept as an opaque pattern instead of silently dropping the header", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern.handlerName).toBeUndefined();
-    expect((pattern as { source: { raw: string } }).source.raw).toContain(
-      'r.writeHandler("x", z.object({}), async () => {}, OPTS)',
-    );
-  });
-
-  test("render → parse roundtrip keeps the call verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [...DEFAULT_IMPORTS, 'const OPTS = { access: { roles: ["Admin"] } };'],
-    });
-    expect(rendered).toContain('r.writeHandler("x", z.object({}), async () => {}, OPTS)');
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "writeHandler");
-    expect(reparsedPattern.handlerName).toBeUndefined();
-  });
-});
-
-describe("fully literal but unrecognized access shape", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: "Admin" },
-  });
-});
-`;
-  const result = parse(source);
-
-  test("ParseErrors instead of silently dropping access", () => {
-    expect(result.patterns.some((p) => p.kind === "writeHandler")).toBe(false);
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]?.methodName).toBe("writeHandler");
-    expect(result.errors[0]?.reason).toContain("access");
-  });
-});
-
-describe("escapeHatch: { reason: REASON }, non-literal reason", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { REASON } from "./reasons";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: ["Admin"] },
-    escapeHatch: { reason: REASON },
-  });
-});
-`;
-  const result = parse(source);
-
-  test("keeps the whole initializer verbatim", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern).toMatchObject({ escapeHatch: { __raw: "{ reason: REASON }" } });
-  });
-});
-
-describe("streamHandler with a literal escapeHatch", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.streamHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async function* () { yield "token"; },
-    access: { roles: ["Admin"] },
-    escapeHatch: { reason: "r", grants: ["systemIdentity"] },
-  });
-});
-`;
-  const result = parse(source);
-
-  test("escapeHatch is kept as a structured value", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "streamHandler");
-    expect(pattern).toMatchObject({ escapeHatch: { reason: "r", grants: ["systemIdentity"] } });
-  });
-
-  test("render → parse roundtrip keeps escapeHatch", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-    });
-    expect(rendered).toContain('escapeHatch: { reason: "r", grants: ["systemIdentity"] },');
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "streamHandler");
-    expect(reparsedPattern).toMatchObject({
-      escapeHatch: { reason: "r", grants: ["systemIdentity"] },
-    });
-  });
-});
-
-describe("queryHandler with raw access", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { ADMIN } from "./access-consts";
-
-defineFeature("f", (r) => {
-  r.queryHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => ({}),
-    access: ADMIN,
-  });
-});
-`;
-  const result = parse(source);
-
-  test("keeps access as a raw sentinel", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "queryHandler");
-    expect(pattern).toMatchObject({ access: { __raw: "ADMIN" } });
-  });
-
-  test("render → parse roundtrip keeps the reference verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [...DEFAULT_IMPORTS, 'import { ADMIN } from "./access-consts";'],
-    });
-    expect(rendered).toContain("access: ADMIN,");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "queryHandler");
-    expect(reparsedPattern).toMatchObject({ access: { __raw: "ADMIN" } });
-  });
-});
-
-describe("hook escapeHatch: { reason: REASON }, non-literal reason", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { REASON } from "./reasons";
-
-defineFeature("f", (r) => {
-  r.hook({ type: "postSave", target: "task", handler: async (event, ctx) => {}, escapeHatch: { reason: REASON } });
-});
-`;
-  const result = parse(source);
-
-  test("keeps the whole initializer verbatim", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "hook");
-    expect(pattern).toMatchObject({ escapeHatch: { __raw: "{ reason: REASON }" } });
-  });
-
-  test("render → parse roundtrip keeps the reference verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [...DEFAULT_IMPORTS, 'import { REASON } from "./reasons";'],
-    });
-    expect(rendered).toContain("escapeHatch: { reason: REASON },");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "hook");
-    expect(reparsedPattern).toMatchObject({ escapeHatch: { __raw: "{ reason: REASON }" } });
-  });
-});
-
-describe("hook shorthand escapeHatch property", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-const escapeHatch = { reason: "bulk reindex" };
-
-defineFeature("f", (r) => {
-  r.hook({ type: "postSave", target: "task", handler: async (event, ctx) => {}, escapeHatch });
-});
-`;
-  const result = parse(source);
-
-  test("escapeHatch is kept as a raw sentinel referencing the shorthand binding", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "hook");
-    expect(pattern).toMatchObject({ escapeHatch: { __raw: "escapeHatch" } });
-  });
-});
-
-describe("existing literal cases still produce structured values", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: ["Admin"] },
+const PARSE_ONLY_CASES: ReadonlyArray<[string, Kind, string, object]> = [
+  [
+    "a non-literal access sub-value keeps the whole initializer instead of narrowing to { roles }",
+    "writeHandler",
+    source(
+      handlerCall("writeHandler", 'access: { roles: ["anonymous"], personalData: PD },'),
+      'import { PD } from "./pd";',
+    ),
+    { access: { __raw: '{ roles: ["anonymous"], personalData: PD }' } },
+  ],
+  [
+    "shorthand access is kept as a raw sentinel referencing the binding",
+    "writeHandler",
+    source(handlerCall("writeHandler", "access,"), 'const access = { roles: ["Admin"] };'),
+    { access: { __raw: "access" } },
+  ],
+  [
+    "escapeHatch with a non-literal reason keeps the whole initializer",
+    "writeHandler",
+    source(
+      handlerCall("writeHandler", `${ADMINS}\n    escapeHatch: { reason: REASON },`),
+      'import { REASON } from "./reasons";',
+    ),
+    { escapeHatch: { __raw: "{ reason: REASON }" } },
+  ],
+  [
+    "hook shorthand escapeHatch is kept as a raw sentinel",
+    "hook",
+    source(hookCall("escapeHatch"), 'const escapeHatch = { reason: "bulk reindex" };'),
+    { escapeHatch: { __raw: "escapeHatch" } },
+  ],
+  [
+    "literal access/rateLimit/agent stay plain structured values, no sentinel",
+    "writeHandler",
+    source(
+      handlerCall(
+        "writeHandler",
+        `${ADMINS}
     rateLimit: { per: "user", limit: 5, windowSeconds: 60 },
-    agent: { expose: true, risk: "high" },
-  });
-});
-`;
-  const result = parse(source);
-
-  test("access/rateLimit/agent are plain structured values, no sentinel", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern).toMatchObject({
+    agent: { expose: true, risk: "high" },`,
+      ),
+    ),
+    {
       access: { roles: ["Admin"] },
       rateLimit: { per: "user", limit: 5, windowSeconds: 60 },
       agent: { expose: true, risk: "high" },
-    });
-  });
+    },
+  ],
+];
+
+test.each(PARSE_ONLY_CASES)("%s", (_title, kind, input, expected) => {
+  expect(parsedPattern(input, kind)).toMatchObject(expected);
 });
 
-describe("object form with a top-level spread", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
+test("an empty list or a list with an unknown per is not recognised", () => {
+  expect(parseSource(withRateLimit("[]")).errors).not.toEqual([]);
+  expect(
+    parseSource(withRateLimit(`[{ per: "planet", limit: 2, windowSeconds: 60 }]`)).errors,
+  ).not.toEqual([]);
+});
 
-const BASE = { description: "shared" };
+type OpaqueCase = {
+  readonly kind: Kind;
+  readonly source: string;
+  readonly verbatim: string;
+  readonly imports: readonly string[];
+};
 
-defineFeature("f", (r) => {
-  r.writeHandler({
+function opaqueWrite(extra: string, verbatim: string, ...imports: string[]): OpaqueCase {
+  return {
+    kind: "writeHandler",
+    source: source(handlerCall("writeHandler", `${ADMINS}\n    ${extra}`), ...imports),
+    verbatim,
+    imports,
+  };
+}
+
+const OPTS = 'const OPTS = { access: { roles: ["Admin"] } };';
+const BASE_OPTS = 'const BASE_OPTS = { description: "shared" };';
+const ADMIN_CONST = 'const ADMIN = { roles: ["Admin"] };';
+const PIPELINE_IMPORT = 'import { stepsPipeline } from "@cosmicdrift/kumiko-framework/engine";';
+
+const OPAQUE_CASES: ReadonlyArray<[string, OpaqueCase]> = [
+  [
+    "positional form whose options argument is a bare identifier",
+    {
+      kind: "writeHandler",
+      source: source('  r.writeHandler("x", z.object({}), async () => {}, OPTS);', OPTS),
+      verbatim: 'r.writeHandler("x", z.object({}), async () => {}, OPTS)',
+      imports: [OPTS],
+    },
+  ],
+  [
+    "object form with a top-level spread",
+    {
+      kind: "writeHandler",
+      source: source(
+        `  r.writeHandler({
     ...BASE,
     name: "x",
     schema: z.object({}),
     handler: async () => {},
-    access: { roles: ["Admin"] },
-  });
-});
-`;
-  const result = parse(source);
+    ${ADMINS}
+  });`,
+        'const BASE = { description: "shared" };',
+      ),
+      verbatim: "...BASE,",
+      imports: ['const BASE = { description: "shared" };'],
+    },
+  ],
+  [
+    "positional options with a top-level spread",
+    {
+      kind: "writeHandler",
+      source: source(
+        '  r.writeHandler({ name: "x", schema: z.object({}), handler: async () => {}, ...BASE_OPTS, access: ADMIN });',
+        BASE_OPTS,
+        ADMIN_CONST,
+      ),
+      verbatim: "...BASE_OPTS, access: ADMIN",
+      imports: [BASE_OPTS, ADMIN_CONST],
+    },
+  ],
+  [
+    "inline queryHandler with outputSchema",
+    {
+      kind: "queryHandler",
+      source: source(
+        handlerCall(
+          "queryHandler",
+          `${ADMINS}\n    outputSchema: z.object({ id: z.string() }),`,
+          "async () => ({})",
+        ),
+      ),
+      verbatim: "outputSchema: z.object({ id: z.string() }),",
+      imports: [],
+    },
+  ],
+  [
+    "inline writeHandler with a perform pipeline",
+    opaqueWrite("perform: stepsPipeline([]),", "perform: stepsPipeline([]),", PIPELINE_IMPORT),
+  ],
+];
 
-  test("kept as an opaque pattern instead of dropping the spread", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern.handlerName).toBeUndefined();
+describe.each(OPAQUE_CASES)("%s", (_title, opaque) => {
+  test("is kept as an opaque pattern instead of dropping part of the header", () => {
+    const pattern = parsedPattern(opaque.source, opaque.kind);
+    expect((pattern as { handlerName?: string }).handlerName).toBeUndefined();
+    expect((pattern as { source: { raw: string } }).source.raw).toContain(opaque.verbatim);
   });
 
   test("render → parse roundtrip keeps the call verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [...DEFAULT_IMPORTS, 'const BASE = { description: "shared" };'],
-    });
-    expect(rendered).toContain("...BASE,");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "writeHandler").handlerName).toBeUndefined();
-  });
-});
-
-describe("positional options with a top-level spread", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-const BASE_OPTS = { description: "shared" };
-const ADMIN = { roles: ["Admin"] };
-
-defineFeature("f", (r) => {
-  r.writeHandler({ name: "x", schema: z.object({}), handler: async () => {}, ...BASE_OPTS, access: ADMIN });
-});
-`;
-  const result = parse(source);
-
-  test("kept as an opaque pattern instead of dropping the spread", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern.handlerName).toBeUndefined();
-  });
-
-  test("render → parse roundtrip keeps the call verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [
-        ...DEFAULT_IMPORTS,
-        'const BASE_OPTS = { description: "shared" };',
-        'const ADMIN = { roles: ["Admin"] };',
-      ],
-    });
-    expect(rendered).toContain("...BASE_OPTS, access: ADMIN");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "writeHandler").handlerName).toBeUndefined();
-  });
-});
-
-describe("inline queryHandler with outputSchema", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.queryHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => ({}),
-    access: { roles: ["Admin"] },
-    outputSchema: z.object({ id: z.string() }),
-  });
-});
-`;
-  const result = parse(source);
-
-  test("kept as an opaque pattern instead of dropping outputSchema", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "queryHandler");
-    expect(pattern.handlerName).toBeUndefined();
-  });
-
-  test("render → parse roundtrip keeps outputSchema verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [...DEFAULT_IMPORTS],
-    });
-    expect(rendered).toContain("outputSchema: z.object({ id: z.string() }),");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "queryHandler").handlerName).toBeUndefined();
-  });
-});
-
-describe("inline writeHandler with a perform pipeline", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { stepsPipeline } from "@cosmicdrift/kumiko-framework/engine";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: ["Admin"] },
-    perform: stepsPipeline([]),
-  });
-});
-`;
-  const result = parse(source);
-
-  test("kept as an opaque pattern instead of dropping perform", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "writeHandler");
-    expect(pattern.handlerName).toBeUndefined();
-  });
-
-  test("render → parse roundtrip keeps perform verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [
-        ...DEFAULT_IMPORTS,
-        'import { stepsPipeline } from "@cosmicdrift/kumiko-framework/engine";',
-      ],
-    });
-    expect(rendered).toContain("perform: stepsPipeline([]),");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "writeHandler").handlerName).toBeUndefined();
+    const { rendered, patterns } = roundtrip(opaque.source, opaque.imports);
+    expect(rendered).toContain(opaque.verbatim);
+    const pattern = findPattern(patterns, opaque.kind);
+    expect((pattern as { handlerName?: string }).handlerName).toBeUndefined();
   });
 });
 
 describe("description / unsafeSkipTransitionGuard authored non-literally", () => {
-  const HEAD = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { DESC, SKIP } from "./consts";
-`;
-  const objectForm = (extra: string) => `${HEAD}
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    ${extra}
-  });
-});
-`;
-  const positionalForm = (extra: string) => `${HEAD}
-defineFeature("f", (r) => {
-  r.writeHandler("x", z.object({}), async () => {}, { ${extra} });
-});
-`;
+  const CONSTS = 'import { DESC, SKIP } from "./consts";';
+  const objectForm = (extra: string) => source(handlerCall("writeHandler", extra), CONSTS);
+  const positionalForm = (extra: string) =>
+    source(`  r.writeHandler("x", z.object({}), async () => {}, { ${extra} });`, CONSTS);
 
-  const cases: ReadonlyArray<readonly [string, string]> = [
+  const EXTRAS: ReadonlyArray<[string, string]> = [
     ["description: DESC (identifier)", "description: DESC,"],
     ["shorthand description", "description,"],
     ["description with template substitution", `description: \`a \${DESC}\`,`],
     ["unsafeSkipTransitionGuard: SKIP (identifier)", "unsafeSkipTransitionGuard: SKIP,"],
     ["shorthand unsafeSkipTransitionGuard", "unsafeSkipTransitionGuard,"],
   ];
+  const BOTH_FORMS = EXTRAS.flatMap(([label, extra]): [string, string, string][] => [
+    [`${label} (object form)`, extra, objectForm(extra)],
+    [`${label} (positional form)`, extra, positionalForm(extra)],
+  ]);
 
-  for (const [label, extra] of cases) {
-    for (const [form, build] of [
-      ["object form", objectForm],
-      ["positional form", positionalForm],
-    ] as const) {
-      test(`${label} (${form}) falls back to the opaque pattern and survives a roundtrip`, () => {
-        const result = parse(build(extra));
-        expect(result.errors).toEqual([]);
-        const pattern = findPattern(result.patterns, "writeHandler");
-        expect(pattern.handlerName).toBeUndefined();
-        const rendered = renderFeatureFile({
-          featureName: result.featureName ?? "",
-          patterns: result.patterns,
-          imports: [...DEFAULT_IMPORTS, 'import { DESC, SKIP } from "./consts";'],
-        });
-        expect(rendered).toContain(extra.replace(/,$/, ""));
-        const reparsed = parse(rendered);
-        expect(reparsed.errors).toEqual([]);
-      });
-    }
-  }
+  test.each(BOTH_FORMS)(
+    "%s falls back to the opaque pattern and survives a roundtrip",
+    (_label, extra, input) => {
+      expect(parsedPattern(input, "writeHandler").handlerName).toBeUndefined();
+      const { rendered } = roundtrip(input, [CONSTS]);
+      expect(rendered).toContain(extra.replace(/,$/, ""));
+    },
+  );
 
   test("backtick description without substitution is read as a string", () => {
-    const result = parse(objectForm("description: `Creates a task.`,"));
-    expect(findPattern(result.patterns, "writeHandler")).toMatchObject({
+    const objectInput = objectForm("description: `Creates a task.`,");
+    expect(findPattern(parseSource(objectInput).patterns, "writeHandler")).toMatchObject({
       handlerName: "x",
       description: "Creates a task.",
     });
-    const positional = parse(positionalForm("description: `Creates a task.`"));
-    expect(findPattern(positional.patterns, "writeHandler")).toMatchObject({
+    const positionalInput = positionalForm("description: `Creates a task.`");
+    expect(findPattern(parseSource(positionalInput).patterns, "writeHandler")).toMatchObject({
       description: "Creates a task.",
     });
   });
 
   test("literal unsafeSkipTransitionGuard is read in the positional form", () => {
-    const result = parse(positionalForm("unsafeSkipTransitionGuard: true"));
-    expect(findPattern(result.patterns, "writeHandler")).toMatchObject({
+    const input = positionalForm("unsafeSkipTransitionGuard: true");
+    expect(findPattern(parseSource(input).patterns, "writeHandler")).toMatchObject({
       handlerName: "x",
       unsafeSkipTransitionGuard: true,
     });
   });
 });
 
+function headerInput(field: string, literal: string): string {
+  return source(handlerCall("writeHandler", `${ADMINS}\n    ${field}: ${literal},`));
+}
+
+// [title, kind, field named in the error, source]
+const UNRECOGNIZED: ReadonlyArray<[string, Kind, string, string]> = [
+  [
+    'access: { roles: "Admin" }',
+    "writeHandler",
+    "access",
+    source(handlerCall("writeHandler", 'access: { roles: "Admin" },')),
+  ],
+  ["agent", "writeHandler", "agent", headerInput("agent", '{ risk: "extreme" }')],
+  [
+    "rateLimit with an extra key",
+    "writeHandler",
+    "rateLimit",
+    headerInput("rateLimit", "{ disabled: true, reason: 'x', extra: 1 }"),
+  ],
+  [
+    "rateLimit: { disabled: false }",
+    "writeHandler",
+    "rateLimit",
+    headerInput("rateLimit", "{ disabled: false }"),
+  ],
+  ["escapeHatch", "writeHandler", "escapeHatch", headerInput("escapeHatch", "{ reason: 1 }")],
+  [
+    "hook escapeHatch: { reason: 1 }",
+    "hook",
+    "escapeHatch",
+    source(hookCall("escapeHatch: { reason: 1 }")),
+  ],
+];
+
 describe("fully literal but unrecognized header values report a ParseError naming the field", () => {
-  const unrecognizedHeaders: readonly [string, string][] = [
-    ["agent", '{ risk: "extreme" }'],
-    ["rateLimit", "{ disabled: true, reason: 'x', extra: 1 }"],
-    ["rateLimit", "{ disabled: false }"],
-    ["escapeHatch", "{ reason: 1 }"],
-  ];
-
-  for (const [field, literal] of unrecognizedHeaders) {
-    test(`writeHandler ${field}: ${literal}`, () => {
-      const result = parse(`
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.writeHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => {},
-    access: { roles: ["Admin"] },
-    ${field}: ${literal},
-  });
-});
-`);
-      expect(result.patterns.some((p) => p.kind === "writeHandler")).toBe(false);
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]?.reason).toContain(field);
-    });
-  }
-
-  test("hook escapeHatch: { reason: 1 }", () => {
-    const result = parse(`
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-
-defineFeature("f", (r) => {
-  r.hook({ type: "postSave", target: "task", handler: async (event, ctx) => {}, escapeHatch: { reason: 1 } });
-});
-`);
-    expect(result.patterns.some((p) => p.kind === "hook")).toBe(false);
+  test.each(UNRECOGNIZED)("%s", (_title, kind, field, input) => {
+    const result = parseSource(input);
+    expect(result.patterns.some((p) => p.kind === kind)).toBe(false);
     expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]?.reason).toContain("escapeHatch");
-  });
-});
-
-describe("agent authored as a reference", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-import { AGENT_HINTS } from "./agent-hints";
-
-defineFeature("f", (r) => {
-  r.queryHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async () => ({}),
-    access: { roles: ["Admin"] },
-    agent: AGENT_HINTS,
-  });
-});
-`;
-  const result = parse(source);
-
-  test("is kept as a raw sentinel", () => {
-    expect(result.errors).toEqual([]);
-    expect(findPattern(result.patterns, "queryHandler")).toMatchObject({
-      agent: { __raw: "AGENT_HINTS" },
-    });
-  });
-
-  test("render → parse roundtrip keeps the reference verbatim", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-      imports: [...DEFAULT_IMPORTS, 'import { AGENT_HINTS } from "./agent-hints";'],
-    });
-    expect(rendered).toContain("agent: AGENT_HINTS,");
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    expect(findPattern(reparsed.patterns, "queryHandler")).toMatchObject({
-      agent: { __raw: "AGENT_HINTS" },
-    });
-  });
-});
-
-describe("escapeHatch.grants", () => {
-  const source = `
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-defineFeature("f", (r) => {
-  r.streamHandler({
-    name: "x",
-    schema: z.object({}),
-    handler: async function* () { yield "token"; },
-    access: { roles: ["Admin"] },
-    escapeHatch: { reason: "r", grants: ["unsafeRaw"] },
-  });
-});
-`;
-  const result = parse(source);
-
-  test("grants stay on the structured escapeHatch", () => {
-    expect(result.errors).toEqual([]);
-    const pattern = findPattern(result.patterns, "streamHandler");
-    expect(pattern).toMatchObject({ escapeHatch: { reason: "r", grants: ["unsafeRaw"] } });
-  });
-
-  test("render → parse roundtrip keeps grants", () => {
-    const rendered = renderFeatureFile({
-      featureName: result.featureName ?? "",
-      patterns: result.patterns,
-    });
-    expect(rendered).toContain('grants: ["unsafeRaw"]');
-    const reparsed = parse(rendered);
-    expect(reparsed.errors).toEqual([]);
-    const reparsedPattern = findPattern(reparsed.patterns, "streamHandler");
-    expect(reparsedPattern).toMatchObject({ escapeHatch: { reason: "r", grants: ["unsafeRaw"] } });
+    expect(result.errors[0]?.methodName).toBe(kind);
+    expect(result.errors[0]?.reason).toContain(field);
   });
 });

@@ -1,13 +1,9 @@
 // r.job trigger { catchUp: true } — the job gets its own event consumer
 // (job:<jobQn>, cursor from the beginning) and a deterministic job id per event.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack, testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { selectMany } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -93,18 +89,10 @@ const catchUpFixtureFeature = defineFeature("catch-up-fixture", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [catchUpFixtureFeature],
-    jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("catch-up-fixture") },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [catchUpFixtureFeature],
+  jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("catch-up-fixture") },
+}));
 
 async function emitPing(): Promise<string> {
   const pingId = generateId();

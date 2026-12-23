@@ -4,7 +4,7 @@
 // configured, so a later refactor can't silently re-introduce the
 // ciphertext leak.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -14,21 +14,15 @@ import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
 import { tenantMembershipsTable } from "../membership-table.ts";
-import { tenantEntity } from "../schema/tenant.ts";
 import { seedTenant, seedTenantMembership } from "../seeding.ts";
 import { TenantQueries } from "../web/constants.ts";
 
@@ -43,20 +37,13 @@ class CountingKmsAdapter extends InMemoryKmsAdapter {
   }
 }
 
-let stack: TestStack;
-
 function tenantAdmin(userId: string): SessionUser {
   return { id: userId, tenantId, roles: ["TenantAdmin"] };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: identityFeatures(),
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, tenantMembershipsTable, eventsTable]);
@@ -65,10 +52,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   resetPiiSubjectKmsForTests();
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("members query — decrypt-on-read with an active KMS", () => {

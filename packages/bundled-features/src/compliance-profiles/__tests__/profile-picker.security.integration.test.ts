@@ -1,36 +1,23 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { access } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, rolesOf } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  rolesOf,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createComplianceProfilesFeature } from "../feature.ts";
-import {
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../schema/profile-selection.ts";
+import { tenantComplianceProfileTable } from "../schema/profile-selection.ts";
 import {
   COMPLIANCE_PROFILE_SCREEN_ID,
   ComplianceProfileHandlers,
   ComplianceProfileQueries,
 } from "../web/constants.ts";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createComplianceProfilesFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createComplianceProfilesFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [tenantComplianceProfileTable, eventsTable]);

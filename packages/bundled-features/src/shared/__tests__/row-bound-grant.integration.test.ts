@@ -5,12 +5,12 @@
 // the only way to show that `commitAnchor` can actually be atomic and that two
 // simultaneous redemptions of the same grant leave exactly one winner.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { executeRawQuery } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { redeemRowBoundGrant, signRowBoundGrant } from "../row-bound-grant.ts";
 
@@ -101,8 +101,6 @@ const grantDemoFeature = defineFeature("grantdemo", (r) => {
   });
 });
 
-let stack: TestStack;
-
 function grantFor(anchor: string): string {
   return signRowBoundGrant({
     subject: ROW_ID,
@@ -126,19 +124,16 @@ async function readRow(): Promise<{ anchor: string | null; note: string | null }
   return rows[0];
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [grantDemoFeature],
+  anonymousAccess: { defaultTenantId: testTenantId(1) },
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [grantDemoFeature],
-    anonymousAccess: { defaultTenantId: testTenantId(1) },
-  });
   await executeRawQuery(
     stack.db,
     `CREATE TABLE IF NOT EXISTS ${TABLE} (id uuid PRIMARY KEY, anchor uuid, note text)`,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

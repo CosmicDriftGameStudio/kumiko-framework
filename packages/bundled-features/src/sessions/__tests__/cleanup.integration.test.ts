@@ -2,23 +2,21 @@
 // scheduling is pinned in session-store-registration.test.ts. Here we pin the semantics: old
 // expired/revoked rows go, live rows stay, batching + signal work.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 
 import { selectMany, sql } from "@cosmicdrift/kumiko-framework/db";
 import type { AppContext, JobContext } from "@cosmicdrift/kumiko-framework/engine";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRow,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createSessionsFeature } from "../feature.ts";
 import { cleanupJob } from "../handlers/cleanup.job.ts";
-import { userSessionEntity, userSessionTable } from "../schema/user-session.ts";
+import { userSessionTable } from "../schema/user-session.ts";
 
 type Log = NonNullable<AppContext["log"]>;
 function silentLogger(): Log {
@@ -35,19 +33,9 @@ function silentLogger(): Log {
 
 const TENANT = testTenantId(1);
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createAuthFoundationFeature(), createSessionsFeature(), createUserFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, userEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createAuthFoundationFeature(), createSessionsFeature(), createUserFeature()],
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userSessionTable]);

@@ -4,10 +4,7 @@
 // systemStream/tenancy.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  configValuesTable,
-  createConfigFeature,
-} from "@cosmicdrift/kumiko-bundled-features/config";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { backfillAggregateStreamTenants } from "@cosmicdrift/kumiko-bundled-features/shared/stream-tenant-backfill";
 import {
   createTenantFeature,
@@ -17,11 +14,7 @@ import {
   tenantMembershipsTable,
   tenantTable,
 } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import {
-  createUserFeature,
-  userEntity,
-  userTable,
-} from "@cosmicdrift/kumiko-bundled-features/user";
+import { createUserFeature, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
 import {
   createEventStoreExecutor,
@@ -46,8 +39,6 @@ import {
   drainEventConsumers,
   setupTestStack,
   type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import {
   runStreamTenantBackfillOnBoot,
@@ -92,9 +83,6 @@ beforeAll(async () => {
       rankingFields: ["name"],
     },
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   await createEsOperationsTable(stack.db);
 });
 

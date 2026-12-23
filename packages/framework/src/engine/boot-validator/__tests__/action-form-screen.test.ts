@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubQuery, stubWrite, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import type { RowFieldExtractor } from "../../types/screen.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 // A non-CRUD write-handler-backed form. Boot checks that the handler is
 // non-empty and registered, fields are non-empty and typed, the layout is
@@ -62,19 +57,9 @@ describe("actionForm screen", () => {
     return defineFeature("shop", (r) => {
       // Registers the write handler referenced by the action form. A direct stub is
       // used instead of `defineEntityWriteHandler`, which requires an existing entity.
-      r.writeHandler({
-        name: "invoice:approve",
-        schema: { _type: "stub" } as never,
-        handler: async () => ({ isSuccess: true, data: {} }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.writeHandler(stubWrite("invoice:approve", { schema: { _type: "stub" } as never }));
       for (const query of override.queries ?? []) {
-        r.queryHandler({
-          name: query,
-          schema: z.object({}),
-          handler: async () => ({}),
-          access: { roles: ["Admin"] },
-        });
+        r.queryHandler(stubQuery(query, { access: { roles: ["Admin"] }, result: {} }));
       }
       r.screen({
         id: "approve-invoice",
@@ -100,12 +85,7 @@ describe("actionForm screen", () => {
         });
       }
       if (override.extraDetailScreens?.length) {
-        r.queryHandler({
-          name: "order:detail",
-          schema: z.object({}),
-          handler: async () => [],
-          access: { roles: ["Admin"] },
-        });
+        r.queryHandler(stubQuery("order:detail", { access: { roles: ["Admin"] }, result: [] }));
       }
       for (const extra of override.extraDetailScreens ?? []) {
         r.screen({
@@ -196,12 +176,7 @@ describe("actionForm screen", () => {
     // secretMint and secretMint's confirm step all share.
     function mintFeature(fields: Record<string, unknown>, confirmFields?: Record<string, unknown>) {
       return defineFeature("shop", (r) => {
-        r.writeHandler({
-          name: "token:mint",
-          schema: { _type: "stub" } as never,
-          handler: async () => ({ isSuccess: true, data: {} }) as never,
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        });
+        r.writeHandler(stubWrite("token:mint", { schema: { _type: "stub" } as never }));
         r.screen({
           id: "mint-token",
           type: "secretMint",
@@ -905,24 +880,20 @@ describe("actionForm load", () => {
     readonly drawerParams?: RowFieldExtractor;
   }) {
     return defineFeature("shop", (r) => {
-      r.queryHandler({
-        name: "products",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.queryHandler({
-        name: "product:detail",
-        schema: z.object({ id: z.string() }),
-        handler: async () => ({ id: "p1", name: "Pen" }),
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-      r.writeHandler({
-        name: "rename",
-        schema: z.object({ id: z.string(), name: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: null }),
-        access: { roles: ["Admin"] },
-      });
+      r.queryHandler(stubQuery("products"));
+      r.queryHandler(
+        stubQuery("product:detail", {
+          schema: z.object({ id: z.string() }),
+          result: { id: "p1", name: "Pen" },
+        }),
+      );
+      r.writeHandler(
+        stubWrite("rename", {
+          schema: z.object({ id: z.string(), name: z.string() }),
+          access: { roles: ["Admin"] },
+          data: null,
+        }),
+      );
       r.screen({
         id: "product-projection",
         type: "projectionList",

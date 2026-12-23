@@ -1,30 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
+import { stubQuery, stubWrite, validateBoot } from "./boot-fixtures.ts";
 
 function settingsFeature(
   load: { readonly singleton?: boolean; readonly idParam?: string },
   querySchema: z.ZodType = z.object({}),
 ) {
   return defineFeature("app", (r) => {
-    r.queryHandler({
-      name: "settings",
-      schema: querySchema,
-      handler: async () => ({ domain: "status.example.de" }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
-    r.writeHandler({
-      name: "save-settings",
-      schema: z.object({ domain: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.queryHandler(
+      stubQuery("settings", { schema: querySchema, result: { domain: "status.example.de" } }),
+    );
+    r.writeHandler(stubWrite("save-settings", { schema: z.object({ domain: z.string() }) }));
     r.screen({
       id: "settings",
       type: "actionForm",

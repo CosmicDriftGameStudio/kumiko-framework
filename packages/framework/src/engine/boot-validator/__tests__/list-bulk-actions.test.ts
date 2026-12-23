@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
+import { stubWrite, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
-import { createEntity, createTextField } from "../../factories.ts";
 import { MAX_BULK_SELECTION } from "../../types/screen.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
 const rowsSchema = z.object({
@@ -30,12 +24,7 @@ const KINDS: ScreenKind[] = ["entityList", "projectionList", "relatedList"];
 // agent-authored features that the type system never sees.
 function featureWith(kind: ScreenKind, bulkActions: unknown) {
   return defineFeature("shop", (r) => {
-    r.entity(
-      createEntity({
-        name: "item",
-        fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      }),
-    );
+    r.entity(textEntity("item", ["name"]));
     r.queryHandler({
       name: "item:rows",
       schema: z.object({}),
@@ -58,18 +47,8 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       access: OPEN_TO_ALL,
       outputSchema: zipOutput,
     });
-    r.writeHandler({
-      name: "item:archive",
-      schema: z.object({ id: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
-    r.writeHandler({
-      name: "item:rename",
-      schema: z.object({ name: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
+    r.writeHandler(stubWrite("item:archive", { schema: z.object({ id: z.string() }) }));
+    r.writeHandler(stubWrite("item:rename", { schema: z.object({ name: z.string() }) }));
     const idsSchemas = {
       "bulk-rename": z.array(z.string()).max(MAX_BULK_SELECTION),
       "bulk-unbounded": z.array(z.string()),
@@ -83,19 +62,17 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
         .pipe(z.array(z.string()).max(MAX_BULK_SELECTION)),
     };
     for (const [name, ids] of Object.entries(idsSchemas)) {
-      r.writeHandler({
-        name: `item:${name}`,
-        schema: z.object({ ids, name: z.string() }),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(
+        stubWrite(`item:${name}`, {
+          schema: z.object({ ids, name: z.string() }),
+        }),
+      );
     }
-    r.writeHandler({
-      name: "item:bulk-missing-ids",
-      schema: z.object({ name: z.string() }),
-      handler: async () => ({ isSuccess: true as const, data: {} }),
-      access: OPEN_TO_ALL,
-    });
+    r.writeHandler(
+      stubWrite("item:bulk-missing-ids", {
+        schema: z.object({ name: z.string() }),
+      }),
+    );
     const bounded = z.array(z.string()).max(MAX_BULK_SELECTION);
     const pipedSchemas = {
       "bulk-transform-bounded": z
@@ -114,12 +91,7 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       }),
     };
     for (const [name, schema] of Object.entries(pipedSchemas)) {
-      r.writeHandler({
-        name: `item:${name}`,
-        schema,
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(stubWrite(`item:${name}`, { schema }));
     }
     const unionSchemas = {
       "bulk-union-unbounded": z.union([
@@ -137,12 +109,7 @@ function featureWith(kind: ScreenKind, bulkActions: unknown) {
       "bulk-union-non-object": z.union([z.object({ ids: bounded, name: z.string() }), z.string()]),
     };
     for (const [name, schema] of Object.entries(unionSchemas)) {
-      r.writeHandler({
-        name: `item:${name}`,
-        schema,
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: OPEN_TO_ALL,
-      });
+      r.writeHandler(stubWrite(`item:${name}`, { schema }));
     }
     const idsScreenNames = [
       ...Object.keys(idsSchemas),

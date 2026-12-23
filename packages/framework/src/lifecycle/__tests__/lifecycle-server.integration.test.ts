@@ -1,9 +1,8 @@
 // Full-stack proof for lifecycle ↔ buildServer wiring.
 // Drives drain() directly — SIGTERM plumbing has its own unit test.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite, sharedWidgetEntity } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineFeature } from "../../engine/index.ts";
 import { createLifecycle, type Lifecycle } from "../lifecycle.ts";
 
@@ -20,11 +19,10 @@ const widgetFeature = defineFeature("lifecycle-probe", (r) => {
   });
 });
 
-let stack: TestStack;
 let lifecycle: Lifecycle;
 let hookOrder: string[];
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   lifecycle = createLifecycle({ startReady: true });
   hookOrder = [];
 
@@ -34,18 +32,16 @@ beforeAll(async () => {
     hookOrder.push("probe-before-boot");
   });
 
-  stack = await setupTestStack({ features: [widgetFeature], lifecycle });
+  return { features: [widgetFeature], lifecycle };
+});
 
+beforeAll(() => {
   if (!stack.lifecycle) throw new Error("lifecycle not wired through setupTestStack");
   if (!stack.eventDispatcher) throw new Error("eventDispatcher not built — MSP missing?");
 });
 
 afterEach(() => {
   hookOrder.length = 0;
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("lifecycle — /health/ready live state", () => {

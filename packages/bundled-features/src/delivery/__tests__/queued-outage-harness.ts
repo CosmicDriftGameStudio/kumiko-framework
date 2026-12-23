@@ -6,34 +6,15 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
-import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DeliveryHandlers, DeliveryJobs } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
-import {
-  deliveryAbsencesTable,
-  deliveryAttemptsTable,
-  deliveryHoldsTable,
-  deliveryWithdrawalsTable,
-  notificationAddressBlocksTable,
-  notificationAddressOptOutsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
-} from "../tables.ts";
+import { deliveryAttemptsTable } from "../tables.ts";
 import { type CreateDeliveryTestContextOptions, createDeliveryTestContext } from "../testing.ts";
 import type { ChannelResult, DeliveryService } from "../types.ts";
 import { createRecordingJobRunner, type DispatchedJob } from "./delivery-job-context.ts";
@@ -110,6 +91,10 @@ export type QueuedOutageStack = { readonly stack: TestStack; readonly service: D
 export async function setupQueuedOutageStack(
   options: Pick<CreateDeliveryTestContextOptions, "isChannelKilled"> = {},
 ): Promise<QueuedOutageStack> {
+  // One process runs several files that share these lists; what the file before left in them is not this file's.
+  mailsSent.length = 0;
+  sentCallIds.length = 0;
+  queuedJobs.length = 0;
   let service: DeliveryService | undefined;
   const stack = await setupTestStack({
     features: [
@@ -130,20 +115,6 @@ export async function setupQueuedOutageStack(
       service = scopedForTest(ctx.deliveryService);
       return ctx;
     },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    notificationAddressOptOutsTable,
-    notificationAddressBlocksTable,
-    deliveryHoldsTable,
-    deliveryWithdrawalsTable,
-    deliveryAbsencesTable,
-    inAppMessagesTable,
   });
   if (service === undefined) throw new Error("delivery service was not built");
   return { stack, service };

@@ -1,6 +1,6 @@
 // The access log must fill on the enforcing pool (row-level security on, no tenant set): the MCP
 // route runs before dispatch, so the audit scopes its own statements to the token's tenant.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createInMemoryLoginRateLimiter } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -16,32 +16,21 @@ import {
   tenantRowLevelSecurityScope,
 } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAgentToolsFeature } from "../../agent-tools/index.ts";
 import { accessLogTable } from "../../audit/access-log.ts";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { createAuthFoundationFeature, resolveTokenVerifier } from "../../auth-foundation/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/feature.ts";
-import { apiTokenEntity } from "../../personal-access-tokens/schema/api-token.ts";
 import { PatHandlers } from "../../personal-access-tokens/web/constants.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/feature.ts";
-import { userSessionEntity } from "../../sessions/schema/user-session.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createMcpServerFeature } from "../feature.ts";
 
 const TENANT_A: TenantId = testTenantId(61);
@@ -76,7 +65,6 @@ const ALL_FEATURES = new Set([
   "mcp-server",
 ]);
 
-let stack: TestStack;
 const tokens = new Map<TenantId, { token: string; actor: SessionUser }>();
 
 async function mint(tenantId: TenantId, email: string) {
@@ -120,14 +108,13 @@ const allRows = () =>
     details: Record<string, unknown>;
   }>(stack.db, accessLogTable, {});
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
-  stack = await setupTestStack({
+
+  return {
     rowLevelSecurity: "on",
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthEmailPasswordFeature(),
       createSessionsFeature(),
       createPersonalAccessTokensFeature({
@@ -160,21 +147,16 @@ beforeAll(async () => {
         ),
       patRateLimiter: createInMemoryLoginRateLimiter(120, 60_000),
     },
-  });
-  for (const entity of [userEntity, tenantEntity, userSessionEntity, apiTokenEntity, noteEntity]) {
-    await unsafeCreateEntityTable(stack.db, entity);
-  }
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable, accessLogTable });
+  };
+});
+
+beforeAll(async () => {
   await mint(TENANT_A, "a@audit.test");
   await mint(TENANT_B, "b@audit.test");
   const a = tokens.get(TENANT_A);
   if (!a) throw new Error("no token for A");
   await stack.http.writeOk("notes:write:note:create", { title: "one" }, a.actor);
   await stack.http.writeOk("notes:write:note:create", { title: "two" }, a.actor);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("token access log on the enforcing pool", () => {

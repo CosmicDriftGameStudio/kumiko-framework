@@ -2,8 +2,8 @@
 // rate-limit resolver before the body limit, verify() and the handler. The probe feature
 // declares no rateLimit itself, so the resolver only exists because an extra route asks for it.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createRegistry, defineFeature } from "../../engine/index.ts";
 import { type ExtraRouteDefinition, signatureRoute } from "../extra-route.ts";
@@ -88,15 +88,11 @@ const extraRoutes: readonly ExtraRouteDefinition[] = [
   }),
 ];
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [probe], extraRoutes, trustedProxyHops: 1 });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [probe],
+  extraRoutes,
+  trustedProxyHops: 1,
+}));
 
 beforeEach(async () => {
   handlerCalls = 0;

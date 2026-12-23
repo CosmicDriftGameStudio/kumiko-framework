@@ -11,9 +11,8 @@
 // same stream), leaving a regression to `event.user` undetected—the exact seam
 // where production fails.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createRegistry,
@@ -32,36 +31,22 @@ import {
   createLateBoundHolder,
   createTestEnvelopeCipher,
   resetTestTables,
+  setupTestStackForSuite,
   updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { identityFeatures, userDataRightsFeatures } from "../../__tests__/feature-bundles.ts";
 import { createAuthEmailPasswordFeature } from "../../auth-email-password/feature.ts";
 import { AuthHandlers } from "../../auth-email-password/web/constants.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createDataRetentionFeature } from "../../data-retention/index.ts";
-import { createSessionsFeature } from "../../sessions/index.ts";
-import { userSessionEntity, userSessionTable } from "../../sessions/schema/user-session.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
 import { createSessionCallbacks, type SessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { sessionCallbacksFromLateBound, withMintedSession } from "../../sessions/testing.ts";
 import { hashPassword } from "../../shared/index.ts";
-import { createTenantFeature, tenantMembershipsTable } from "../../tenant/index.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
+import { tenantMembershipsTable } from "../../tenant/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
-import { createUserFeature, USER_STATUS, userEntity, userTable } from "../../user/index.ts";
+import { USER_STATUS, userTable } from "../../user/index.ts";
 import { UserHandlers } from "../../user/web/constants.ts";
-import { createUserDataRightsFeature } from "../feature.ts";
 import { backfillUserLifecycleEvents, updateUserLifecycle } from "../lib/update-user-lifecycle.ts";
 
 const RESTRICT = "user-data-rights:write:restrict-account";
@@ -74,31 +59,20 @@ const T_ACTIVE: TenantId = testTenantId(2);
 const ALICE_EMAIL = "alice.rebuild@example.com";
 const ALICE_PW = "alice-pw-long-enough";
 
-let stack: TestStack;
 let registry: Registry;
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
 const encryptionKey = randomBytes(32).toString("base64");
 
 function buildFeatures() {
-  return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
-    createAuthEmailPasswordFeature(),
-    createAuthFoundationFeature(),
-    createSessionsFeature(),
-    createUserDataRightsFeature(),
-  ];
+  return [...identityFeatures(), ...userDataRightsFeatures(), createAuthEmailPasswordFeature()];
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(encryptionKey);
   const resolver = createConfigResolver({ cipher: encryption });
   const bound = sessionCallbacksFromLateBound(callbacks);
 
-  stack = await setupTestStack({
+  return {
     features: buildFeatures(),
     extraContext: { configResolver: resolver, configEncryption: encryption },
     authConfig: {
@@ -106,21 +80,15 @@ beforeAll(async () => {
       membershipQuery: "tenant:query:memberships",
       loginHandler: AuthHandlers.login,
     },
-  });
+  };
+});
+
+beforeAll(async () => {
   callbacks.set(createSessionCallbacks({ db: stack.db }));
   // Separate registry for the rebuild; it contains the implicit read_users projection.
   registry = createRegistry(buildFeatures());
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
   await createProjectionStateTable(stack.db);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

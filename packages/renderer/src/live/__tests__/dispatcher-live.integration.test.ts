@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { generateToken } from "@cosmicdrift/kumiko-framework/api";
 import {
   buildEntityTable,
@@ -9,12 +9,11 @@ import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumik
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { resetTestTables, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  resetTestTables,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createLiveDispatcher } from "../index.ts";
 
@@ -70,7 +69,6 @@ const itemFeature = defineFeature("dlive", (r) => {
   });
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
 // Wire dispatcher-live's `fetch` to Hono's in-memory `app.request`. Also
@@ -117,14 +115,7 @@ async function buildFetch(): Promise<{
   return { fetch: fetchImpl, csrfToken, authJwt };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [itemFeature] });
-  await unsafeCreateEntityTable(stack.db, itemEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [itemFeature] }));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [itemTable, eventsTable]);

@@ -29,14 +29,9 @@ import {
   setupTestStack,
   type TestDb,
   type TestStack,
-  unsafeCreateEntityTable,
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   requireCredentialSecretOnFetch,
   resetInboundInMemory,
@@ -44,9 +39,6 @@ import {
 } from "../../inbound-provider-inmemory/feature.ts";
 import { createInboundProviderInMemoryFeature } from "../../inbound-provider-inmemory/index.ts";
 import { createSecretsContext, tenantSecretsTable } from "../../secrets/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   createInboundMailFoundationFeature,
   createInboundMailSupervisor,
@@ -57,11 +49,7 @@ import {
   type InboundMailProviderPlugin,
   inboundCredentialSecretKey,
   inboundMessagesProjectionTable,
-  ingestFailureEntity,
   mailAccountsProjectionTable,
-  quarantineEntity,
-  seenMessageEntity,
-  syncCursorEntity,
 } from "../index.ts";
 
 const OAUTH_PROVIDER_KEY = "oauth-rls";
@@ -105,21 +93,12 @@ let secrets: ReturnType<typeof createSecretsContext>;
 beforeAll(async () => {
   stack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
+      ...tenantLifecycleFeatures(),
       createInboundMailFoundationFeature(),
       createInboundProviderInMemoryFeature(),
       oauthProviderFeature,
     ],
   });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, syncCursorEntity);
-  await unsafeCreateEntityTable(stack.db, seenMessageEntity);
-  await unsafeCreateEntityTable(stack.db, quarantineEntity);
-  await unsafeCreateEntityTable(stack.db, ingestFailureEntity);
   configurePiiSubjectKms(new InMemoryKmsAdapter());
 
   secretsDb = await createTestDb({ applicationRole: true });

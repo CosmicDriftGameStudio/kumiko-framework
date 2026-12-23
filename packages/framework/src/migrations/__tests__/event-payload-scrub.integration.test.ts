@@ -1,9 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   decryptPiiFieldValues,
@@ -94,16 +90,10 @@ const REASON = "legacy plaintext notes copied from mails before the field was de
 type Contact = { readonly id: string; readonly name: string; readonly note: string | null };
 
 describe("scrubEventPayloadFields", () => {
-  let stack: TestStack;
+  const stack = setupTestStackForSuite(() => ({ features: [contactFeature] }));
 
   beforeAll(async () => {
-    stack = await setupTestStack({ features: [contactFeature] });
-    await unsafeCreateEntityTable(stack.db, contactEntity);
     await createSnapshotsTable(stack.db);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
   });
 
   async function create(name: string, note: string): Promise<{ id: string; version: number }> {

@@ -116,12 +116,38 @@ exec 3<>"/dev/tcp/127.0.0.1/$1"
 PROBE
 }
 
+image_keys=()
+[[ "${INPUT_POSTGRES}" = true ]] && image_keys+=(postgres)
+[[ "${INPUT_REDIS}" = true ]] && image_keys+=(redis)
+[[ "${INPUT_MEILISEARCH}" = true ]] && image_keys+=(meilisearch)
+[[ "${INPUT_OBJECT_STORAGE}" = true ]] && image_keys+=(rustfs aws-cli)
+[[ "${INPUT_GREENMAIL:-false}" = true ]] && image_keys+=(greenmail)
+
+# All pulls run at once; every one is awaited, so a failure names each missing image and leaves no pull behind.
+pull_dir=$(mktemp -d)
+trap 'rm -rf "$pull_dir"' EXIT
+declare -A pull_pid images
+for key in "${image_keys[@]}"; do
+  pull_image "$key" >"$pull_dir/$key" &
+  pull_pid[$key]=$!
+done
+failed_pulls=()
+for key in "${image_keys[@]}"; do
+  wait "${pull_pid[$key]}" || failed_pulls+=("$key")
+done
+[[ "${#failed_pulls[@]}" -eq 0 ]] || fail "could not pull: ${failed_pulls[*]}"
+for key in "${image_keys[@]}"; do
+  images[$key]=$(<"$pull_dir/$key")
+done
+pull_seconds=$SECONDS
+
 run_label_args=(--label "kumiko-ci.run=$run_label")
 pg_port="" redis_port="" meili_port="" minio_port="" gm_imap_port="" gm_imaps_port="" gm_smtp_port="" gm_smtps_port=""
 env_lines=()
 
+# Every container is started before the first readiness wait, so the services boot side by side.
 if [ "${INPUT_POSTGRES}" = true ]; then
-  image=$(pull_image postgres)
+  image=${images[postgres]}
   pg_container="kumiko-ci-pg-$suffix"
   # Throwaway credentials, plain text on purpose: same values as docker-compose and the test defaults.
   # fsync/synchronous_commit/full_page_writes off: the container is ephemeral, and with durability on
@@ -136,6 +162,52 @@ if [ "${INPUT_POSTGRES}" = true ]; then
     "$image" \
     -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c checkpoint_timeout=1h -c max_connections=300 >/dev/null
   pg_port=$(published_port "$pg_container" 5432)
+fi
+
+if [[ "${INPUT_REDIS}" = true ]]; then
+  image=${images[redis]}
+  redis_container="kumiko-ci-redis-$suffix"
+  docker run -d --name "$redis_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_REDIS_PORT}" 6379)" "$image" >/dev/null
+  redis_port=$(published_port "$redis_container" 6379)
+fi
+
+if [[ "${INPUT_MEILISEARCH}" = true ]]; then
+  image=${images[meilisearch]}
+  meili_container="kumiko-ci-meili-$suffix"
+  docker run -d --name "$meili_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_MEILISEARCH_PORT}" 7700)" \
+    -e MEILI_MASTER_KEY=kumiko-dev-key -e MEILI_ENV=development \
+    "$image" >/dev/null
+  meili_port=$(published_port "$meili_container" 7700)
+fi
+
+if [[ "${INPUT_OBJECT_STORAGE}" = true ]]; then
+  image=${images[rustfs]}
+  aws_image=${images[aws-cli]}
+  minio_container="kumiko-ci-minio-$suffix"
+  docker run -d --name "$minio_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_OBJECT_STORAGE_PORT}" 9000)" \
+    -e RUSTFS_ACCESS_KEY=kumiko -e RUSTFS_SECRET_KEY=kumiko-dev-secret \
+    "$image" /data >/dev/null
+  minio_port=$(published_port "$minio_container" 9000)
+fi
+
+if [[ "${INPUT_GREENMAIL:-false}" = true ]]; then
+  image=${images[greenmail]}
+  gm_container="kumiko-ci-greenmail-$suffix"
+  # hostname=0.0.0.0: greenmail binds to localhost inside the container by default, which docker's port publishing cannot reach.
+  # starttlsenabled=false: 2.1.16+ offers STARTTLS on plain IMAP; imapflow would upgrade and fail on the self-signed certificate.
+  # Throwaway credentials, same as the dev greenmail the live suites document.
+  # SMTPS is published on the fixed host port 465: the mail client takes implicit TLS from the port number
+  # (smtp-client.ts), so a random host port would be sent over STARTTLS and never connect.
+  docker run -d --name "$gm_container" "${run_label_args[@]}" -p 3025 -p 3143 -p 3993 -p 465:3465 \
+    -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.setup.starttlsenabled=false -Dgreenmail.users=testuser:testpass@example.com,quarantineuser:testpass@example.com,contentuser:testpass@example.com" \
+    "$image" >/dev/null
+  gm_smtp_port=$(published_port "$gm_container" 3025)
+  gm_imap_port=$(published_port "$gm_container" 3143)
+  gm_imaps_port=$(published_port "$gm_container" 3993)
+  gm_smtps_port=$(published_port "$gm_container" 3465)
+fi
+
+if [ "${INPUT_POSTGRES}" = true ]; then
   for _ in $(seq 1 60); do
     [[ "$(docker inspect -f '{{.State.Health.Status}}' "$pg_container" 2>/dev/null)" = healthy ]] && break
     sleep 2
@@ -161,10 +233,6 @@ if [ "${INPUT_POSTGRES}" = true ]; then
 fi
 
 if [[ "${INPUT_REDIS}" = true ]]; then
-  image=$(pull_image redis)
-  redis_container="kumiko-ci-redis-$suffix"
-  docker run -d --name "$redis_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_REDIS_PORT}" 6379)" "$image" >/dev/null
-  redis_port=$(published_port "$redis_container" 6379)
   for _ in $(seq 1 30); do
     docker exec "$redis_container" redis-cli ping >/dev/null 2>&1 && break
     sleep 2
@@ -175,12 +243,6 @@ if [[ "${INPUT_REDIS}" = true ]]; then
 fi
 
 if [[ "${INPUT_MEILISEARCH}" = true ]]; then
-  image=$(pull_image meilisearch)
-  meili_container="kumiko-ci-meili-$suffix"
-  docker run -d --name "$meili_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_MEILISEARCH_PORT}" 7700)" \
-    -e MEILI_MASTER_KEY=kumiko-dev-key -e MEILI_ENV=development \
-    "$image" >/dev/null
-  meili_port=$(published_port "$meili_container" 7700)
   meili_ready=false
   for _ in $(seq 1 60); do
     curl -fsS "http://127.0.0.1:${meili_port}/health" >/dev/null 2>&1 && meili_ready=true && break
@@ -196,13 +258,6 @@ if [[ "${INPUT_MEILISEARCH}" = true ]]; then
 fi
 
 if [[ "${INPUT_OBJECT_STORAGE}" = true ]]; then
-  image=$(pull_image rustfs)
-  aws_image=$(pull_image aws-cli)
-  minio_container="kumiko-ci-minio-$suffix"
-  docker run -d --name "$minio_container" "${run_label_args[@]}" -p "$(publish_arg "${INPUT_OBJECT_STORAGE_PORT}" 9000)" \
-    -e RUSTFS_ACCESS_KEY=kumiko -e RUSTFS_SECRET_KEY=kumiko-dev-secret \
-    "$image" /data >/dev/null
-  minio_port=$(published_port "$minio_container" 9000)
   # aws-cli joins the storage container's network namespace, so no shared docker network is needed.
   aws_ci() {
     docker run --rm --network "container:$minio_container" \
@@ -226,20 +281,6 @@ if [[ "${INPUT_OBJECT_STORAGE}" = true ]]; then
 fi
 
 if [[ "${INPUT_GREENMAIL:-false}" = true ]]; then
-  image=$(pull_image greenmail)
-  gm_container="kumiko-ci-greenmail-$suffix"
-  # hostname=0.0.0.0: greenmail binds to localhost inside the container by default, which docker's port publishing cannot reach.
-  # starttlsenabled=false: 2.1.16+ offers STARTTLS on plain IMAP; imapflow would upgrade and fail on the self-signed certificate.
-  # Throwaway credentials, same as the dev greenmail the live suites document.
-  # SMTPS is published on the fixed host port 465: the mail client takes implicit TLS from the port number
-  # (smtp-client.ts), so a random host port would be sent over STARTTLS and never connect.
-  docker run -d --name "$gm_container" "${run_label_args[@]}" -p 3025 -p 3143 -p 3993 -p 465:3465 \
-    -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.setup.starttlsenabled=false -Dgreenmail.users=testuser:testpass@example.com,quarantineuser:testpass@example.com,contentuser:testpass@example.com" \
-    "$image" >/dev/null
-  gm_smtp_port=$(published_port "$gm_container" 3025)
-  gm_imap_port=$(published_port "$gm_container" 3143)
-  gm_imaps_port=$(published_port "$gm_container" 3993)
-  gm_smtps_port=$(published_port "$gm_container" 3465)
   gm_ready=false
   for _ in $(seq 1 60); do
     if probe_greeting "$gm_imap_port" "* OK" && probe_greeting "$gm_smtp_port" 220 && probe_tcp "$gm_imaps_port" && probe_tcp "$gm_smtps_port"; then
@@ -277,4 +318,4 @@ url_or_empty() {
   echo "object-storage-endpoint=$(url_or_empty http://localhost: "$minio_port" "")"
 } >>"$GITHUB_OUTPUT"
 
-echo "kumiko-services up: postgres=${pg_port:--} redis=${redis_port:--} meilisearch=${meili_port:--} object-storage=${minio_port:--} greenmail=${gm_imap_port:--} run=$run_label"
+echo "kumiko-services up: postgres=${pg_port:--} redis=${redis_port:--} meilisearch=${meili_port:--} object-storage=${minio_port:--} greenmail=${gm_imap_port:--} run=$run_label pull=${pull_seconds}s total=${SECONDS}s"

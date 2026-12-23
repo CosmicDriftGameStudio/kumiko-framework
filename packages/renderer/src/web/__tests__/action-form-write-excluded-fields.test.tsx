@@ -6,6 +6,7 @@ import type {
 import { fireEvent } from "@testing-library/react";
 import type { Dispatcher } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const updateForm: ActionFormScreenDefinition = {
@@ -33,14 +34,7 @@ function renderForm(definition: ActionFormScreenDefinition, searchParams: Record
   render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
-          route: { screenId: "shop:screen:update-form" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams,
-          setSearchParams: () => {},
-        }}
+        value={createStubNav({ route: { screenId: "shop:screen:update-form" }, searchParams })}
       >
         <KumikoScreen
           schema={{ featureName: "shop", entities: {}, screens: [definition] }}

@@ -8,6 +8,7 @@ import type {
 import userEvent from "@testing-library/user-event";
 import type { Dispatcher } from "../../headless/index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const correctForm: ActionFormScreenDefinition = {
@@ -49,14 +50,10 @@ function renderParamsForm(searchParams: Record<string, string>): unknown[] {
   render(
     <DispatcherProvider dispatcher={dispatcher}>
       <NavProvider
-        value={{
+        value={createStubNav({
           route: { screenId: "billing:screen:correct-from-params" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
           searchParams,
-          setSearchParams: () => {},
-        }}
+        })}
       >
         <KumikoScreen
           schema={{ featureName: "billing", entities: {}, screens: [correctFromParamsForm] }}
@@ -79,16 +76,7 @@ function renderForm(record: Record<string, unknown>): unknown[] {
   });
   render(
     <DispatcherProvider dispatcher={dispatcher}>
-      <NavProvider
-        value={{
-          route: { screenId: "billing:screen:correct" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
-      >
+      <NavProvider value={createStubNav({ route: { screenId: "billing:screen:correct" } })}>
         <KumikoScreen
           schema={{ featureName: "billing", entities: {}, screens: [correctForm] }}
           qn="billing:screen:correct"

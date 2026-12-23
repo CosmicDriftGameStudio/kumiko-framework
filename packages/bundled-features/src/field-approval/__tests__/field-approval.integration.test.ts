@@ -1,7 +1,7 @@
 // field-approval over the real stack: executor gate (access.approve), request/approve/reject
 // handlers, version pin and the host-subject encryption of the pending value.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -15,11 +15,11 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { fieldChangeRequestAggregateId } from "../aggregate-id.ts";
 import {
@@ -111,23 +111,13 @@ type PendingRows = {
   }>;
 };
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      contactFixtureFeature,
-      createFieldApprovalFeature({ parents: ["contact"], roles: readRoles }),
-    ],
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    contactFixtureFeature,
+    createFieldApprovalFeature({ parents: ["contact"], roles: readRoles }),
+  ],
+}));
 
 beforeEach(() => {
   configurePiiSubjectKms(new InMemoryKmsAdapter());

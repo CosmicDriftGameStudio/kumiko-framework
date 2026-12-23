@@ -4,11 +4,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { type TestStack, unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { createAuditFeature } from "../../audit/feature.ts";
 import { AuditQueries } from "../../audit/web/constants.ts";
 import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { ReadinessWrites } from "../constants.ts";
 import { markEvents, setupReadinessStack } from "./readiness-test-stack.ts";
 
@@ -48,7 +47,6 @@ beforeAll(async () => {
   stack = await setupReadinessStack({
     features: [createUserFeature(), createAuditFeature(), fixtureFeature],
   });
-  await unsafeCreateEntityTable(stack.db, userEntity);
 });
 
 afterAll(async () => {

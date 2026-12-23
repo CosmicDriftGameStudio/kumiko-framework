@@ -18,11 +18,10 @@ import {
   PrimitivesProvider,
   type SectionProps,
 } from "../../primitives.tsx";
-import { createMockDispatcher, createStubPrimitives } from "../../testing.ts";
+import { createMockDispatcher, createStubNav, createStubPrimitives } from "../../testing.ts";
 import { AppFeaturesProvider } from "../app-features-context.tsx";
 import type { FeatureSchema } from "../feature-schema.ts";
 import { KumikoScreen } from "../kumiko-screen.tsx";
-import type { NavApi } from "../nav.tsx";
 import { NavProvider } from "../nav.tsx";
 
 const noop = (): ReactNode => null;
@@ -156,14 +155,7 @@ function stubDispatcher(calls: Calls, state: { name: string }): Dispatcher {
 
 async function renderOrderScreen(calls: Calls, state: { name: string }): Promise<void> {
   const schema: FeatureSchema = { featureName: "app", entities: {}, screens: [orderScreen] };
-  const navApi: NavApi = {
-    route: { screenId: "app:screen:order-detail" },
-    navigate: () => {},
-    replace: () => {},
-    hrefFor: () => "",
-    searchParams: {},
-    setSearchParams: () => {},
-  };
+  const navApi = createStubNav({ route: { screenId: "app:screen:order-detail" } });
   // Render inside act so the detail query, the commit and the mount effects
   // (store subscription, dirty reporting) settle before the test types; a
   // waitFor on the input only proves the commit, not the passive effects.

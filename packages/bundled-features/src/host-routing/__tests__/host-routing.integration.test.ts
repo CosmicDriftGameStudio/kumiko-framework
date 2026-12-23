@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   createAnonymousUser,
   defineFeature,
@@ -6,26 +6,16 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createAuthFoundationFeature,
   resolveAnonymousAccessFromRegistry,
 } from "../../auth-foundation/index.ts";
-import { configValuesTable, createConfigFeature } from "../../config/index.ts";
-import {
-  createTenantFeature,
-  TenantHandlers,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "../../tenant/index.ts";
+import { TenantHandlers } from "../../tenant/index.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
 import { createHostDispatch } from "../dispatch.ts";
 import { createHostRoutingFeature } from "../feature.ts";
 import type { HostRoutingOptions } from "../options.ts";
@@ -64,8 +54,6 @@ const probeFeature = defineFeature("hostprobe", (r) => {
   });
 });
 
-let stack: TestStack;
-
 function whoami(host: string, headers: Record<string, string> = {}) {
   return stack.http.raw(
     "POST",
@@ -83,34 +71,26 @@ async function errorCode(res: Response): Promise<string> {
 const systemQuery = (type: string, payload: unknown, tenantId: TenantId) =>
   stack.dispatcher.query(type, payload, createAnonymousUser(tenantId));
 
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    createAuthFoundationFeature(),
+    createHostRoutingFeature(options),
+    probeFeature,
+  ],
+  anonymousAccess: {},
+  enrichAnonymousAccess: (base, deps) => resolveAnonymousAccessFromRegistry(base, deps),
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthFoundationFeature(),
-      createHostRoutingFeature(options),
-      probeFeature,
-    ],
-    anonymousAccess: {},
-    enrichAnonymousAccess: (base, deps) => resolveAnonymousAccessFromRegistry(base, deps),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
   for (const tenant of [...TENANTS, DISABLED]) await seedTenant(stack.db, tenant);
   await stack.http.writeOk(TenantHandlers.disable, { id: DISABLED.id }, TestUsers.systemAdmin);
 });
 
-afterAll(async () => stack?.cleanup());
-
 async function setupApexStack(apexOptions: HostRoutingOptions): Promise<TestStack> {
   const apexStack = await setupTestStack({
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createHostRoutingFeature(apexOptions),
       probeFeature,
@@ -118,9 +98,6 @@ async function setupApexStack(apexOptions: HostRoutingOptions): Promise<TestStac
     anonymousAccess: {},
     enrichAnonymousAccess: (base, deps) => resolveAnonymousAccessFromRegistry(base, deps),
   });
-  await unsafeCreateEntityTable(apexStack.db, userEntity);
-  await unsafeCreateEntityTable(apexStack.db, tenantEntity);
-  await unsafePushTables(apexStack.db, { configValuesTable, tenantMembershipsTable });
   await seedTenant(apexStack.db, TENANTS[0]);
   return apexStack;
 }

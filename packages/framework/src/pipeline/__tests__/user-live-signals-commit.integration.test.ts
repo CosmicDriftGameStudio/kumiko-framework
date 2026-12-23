@@ -1,7 +1,7 @@
 // A live signal pushed from a write handler goes out after the commit: a rolled-back write sends
 // no frame. Real HTTP + setupTestStack, frames recorded off the SSE broker's tenant channel.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { tenantChannel } from "../../engine/constants.ts";
 import { defineFeature } from "../../engine/index.ts";
@@ -28,20 +28,16 @@ const feature = defineFeature("fixture", (r) => {
 
 type Frame = { readonly type: string; readonly data: unknown };
 
-let stack: TestStack;
 let frames: Frame[] = [];
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
+
+beforeAll(() => {
   stack.sseBroker.addClient(
     tenantChannel(admin.tenantId),
     (event) => frames.push({ type: event.type, data: event.data }),
     () => {},
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(() => {

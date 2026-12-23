@@ -6,8 +6,8 @@
 // assert. Mirrors the mail-foundation / file-foundation integration
 // test pattern.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { type DbConnection, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntityExecutor,
   defineFeature,
@@ -15,12 +15,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { rollingCapAggregateId } from "../aggregate-id.ts";
 import { CapCounterHandlers, ROLLING_INCREMENTED_EVENT_QN } from "../constants.ts";
@@ -175,23 +170,9 @@ const enforceProbeFeature = defineFeature("cap-test", (r) => {
 });
 
 // --- Setup ---
-
-let stack: TestStack;
-let db: DbConnection;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createCapCounterFeature(), enforceProbeFeature],
-  });
-  db = stack.db;
-
-  await unsafeCreateEntityTable(db, capCounterEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
+const stack = setupTestStackForSuite(() => ({
+  features: [createCapCounterFeature(), enforceProbeFeature],
+}));
 // Fixed period used for calendar-counter scenarios. Tests don't care
 // which month — just need a stable iso-string so `increment` +
 // `readCounter` hit the same aggregate.
@@ -199,7 +180,7 @@ const PERIOD = "2026-05-01T00:00:00Z";
 const { table: capCounterTable } = createEntityExecutor(capCounterEntity);
 
 beforeEach(async () => {
-  await resetTestTables(db, [capCounterTable, eventsTable]);
+  await resetTestTables(stack.db, [capCounterTable, eventsTable]);
 });
 
 const sysadmin = TestUsers.systemAdmin;
@@ -368,7 +349,7 @@ describe("scenario 5: rolling-window through dispatcher", () => {
     const admin = adminFor(901);
     await incrementRolling(admin, "ai-tokens-7d", 1500);
 
-    const events = await selectMany(db, eventsTable, {
+    const events = await selectMany(stack.db, eventsTable, {
       aggregateId: rollingCapAggregateId(admin.tenantId, "ai-tokens-7d"),
     });
     expect(events.map((e) => e["type"])).toEqual([ROLLING_INCREMENTED_EVENT_QN]);

@@ -1,9 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { selectMany } from "../../db/query.ts";
@@ -100,18 +96,8 @@ const feature = defineFeature("cascaderb", (r) => {
 const CASCADE_CHILD_PROJECTION = "cascaderb:projection:rb-cascade-child-entity";
 const SETNULL_CHILD_PROJECTION = "cascaderb:projection:rb-setnull-child-entity";
 const admin = TestUsers.admin;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature], systemHooks: [] });
-  await unsafeCreateEntityTable(stack.db, parentEntity, "rb-parent");
-  await unsafeCreateEntityTable(stack.db, cascadeChildEntity, "rb-cascade-child");
-  await unsafeCreateEntityTable(stack.db, setNullChildEntity, "rb-setnull-child");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature], systemHooks: [] }));
 
 async function createId(qn: string, payload: Record<string, unknown>): Promise<string> {
   const res = await stack.http.writeOk(qn, payload, admin);

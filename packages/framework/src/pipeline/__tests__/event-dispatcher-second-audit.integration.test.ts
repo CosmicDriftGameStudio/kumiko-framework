@@ -14,14 +14,14 @@
 //      moment delivery latency regresses from TCP-round-trip to
 //      pollIntervalMs.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { sharedWidgetEntity, waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
-  resetEventStore,
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  setupTestStackForSuite,
+  sharedWidgetEntity,
+  waitFor,
+  withEnv,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore, setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { asRawClient, selectMany, updateMany } from "../../db/query.ts";
 import { defineFeature } from "../../engine/index.ts";
 import { append, runSeedWritesAt, SEED_MODE_ENV } from "../../event-store/index.ts";
@@ -61,19 +61,11 @@ type ConsumerStateRow = {
 };
 
 const admin = TestUsers.admin;
-let stack: TestStack;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [auditFeature],
-    systemHooks: [],
-  });
-  await unsafeCreateEntityTable(stack.db, sharedWidgetEntity, "widget");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [auditFeature],
+  systemHooks: [],
+}));
 
 afterEach(async () => {
   await resetEventStore(stack, ["read_widgets"]);
@@ -192,8 +184,6 @@ describe("Second audit — LISTEN gauge", () => {
       observability: recordingProvider,
     });
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
-
       await recStack.eventDispatcher?.start();
       try {
         // Filter for gauge.set events on the LISTEN metric. Expect the
@@ -240,7 +230,6 @@ describe("Second audit — LISTEN gauge", () => {
     });
     const raw = asRawClient(recStack.db);
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
       await recStack.eventDispatcher?.start();
       try {
         // undefined_table (42P01): the pre-check fails, the LISTEN connection is untouched.
@@ -291,8 +280,6 @@ describe("Second audit — LISTEN gauge", () => {
       observability: recordingProvider,
     });
     try {
-      await unsafeCreateEntityTable(recStack.db, sharedWidgetEntity, "widget");
-
       await recStack.eventDispatcher?.start();
       try {
         const connectsWithValue1 = (): number =>

@@ -1,9 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { testTenantId } from "../../seeding/seed-users.ts";
 import { defineUnmanagedTable } from "../entity-table-meta.ts";
 import { markExecutorManagedTable } from "../executor-managed-tables.ts";
@@ -39,15 +36,10 @@ const tenantA = testTenantId(91);
 const tenantB = testTenantId(92);
 const byCode = { conflictTarget: ["tenantId", "code"] } as const;
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({ features: [] }));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [] });
   await unsafePushTables(stack.db, { slots: slotsTable });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("TenantDb.upsert", () => {

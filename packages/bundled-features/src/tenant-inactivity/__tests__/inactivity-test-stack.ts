@@ -11,11 +11,7 @@ import {
   type ManualClock,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   authMailRendererFeatures,
@@ -29,13 +25,9 @@ import {
   createComplianceProfilesFeature,
   tenantComplianceProfileTable,
 } from "../../compliance-profiles/index.ts";
-import {
-  configValuesTable,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
+import { createConfigFeature, createConfigResolver } from "../../config/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../../delivery/tables.ts";
+import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { makeSessionHelpers } from "../../sessions/__tests__/test-helpers.ts";
 import { createSessionsFeature } from "../../sessions/index.ts";
 import { userSessionTable } from "../../sessions/schema/user-session.ts";
@@ -126,7 +118,6 @@ export async function setupInactivityStack(
     jobs: { consumerLane: "worker" },
   });
   callbacks.set(createSessionCallbacks({ db: stack.db, clock }));
-  await unsafePushTables(stack.db, { configValuesTable, notificationPreferencesTable });
   await seedAuthMailTemplates(stack);
   const sessionCreator = bound.asAuthConfig().sessionCreator;
   if (!sessionCreator) throw new Error("session callbacks provide no sessionCreator");

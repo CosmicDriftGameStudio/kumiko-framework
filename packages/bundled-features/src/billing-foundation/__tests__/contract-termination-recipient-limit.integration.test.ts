@@ -2,43 +2,33 @@
 // rotating IPs must not flood one address, yet the declaration is never refused.
 // Real HTTP, real Redis rate limiter; the client IP comes from X-Forwarded-For.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createSystemUser,
   defineFeature,
   SYSTEM_TENANT_ID,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectSuccess, seedRowViaEventStore } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+  expectSuccess,
+  seedRowViaEventStore,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { Redis } from "ioredis";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferenceEntity } from "../../delivery/tables.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverApi } from "../../template-resolver/api.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
 import { seedNotificationTemplates } from "../../template-resolver/seeding.ts";
-import { templateResourceEntity, templateResourcesTable } from "../../template-resolver/table.ts";
+import { templateResourcesTable } from "../../template-resolver/table.ts";
 import { TEXT_BLOCK_KIND } from "../../template-resolver/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { createUserFeature } from "../../user/feature.ts";
 import { UserHandlers } from "../../user/index.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type {
   BillingPlanCatalog,
@@ -93,46 +83,38 @@ const mockProviderFeature = defineFeature("test-mock-recipient-limit-provider", 
   r.applyExtension({ name: "subscriptionProvider", entity: PROVIDER, ...plugin });
 });
 
-let stack: TestStack;
 let ipCounter = 0;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createBillingFoundationFeature({
-        baseUrl: "https://app.example.com",
-        catalog,
-        consumerProtection,
-      }),
-      mockProviderFeature,
-    ],
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps),
-      templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createUserFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
     }),
-    extraRoutes: [createSubscriptionWebhookRoute()],
-    anonymousAccess: { defaultTenantId: ANONYMOUS_TENANT },
-    trustedProxyHops: 1,
-    jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("recipient-limit") },
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafeCreateEntityTable(stack.db, notificationPreferenceEntity);
+    createBillingFoundationFeature({
+      baseUrl: "https://app.example.com",
+      catalog,
+      consumerProtection,
+    }),
+    mockProviderFeature,
+  ],
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps),
+    templateResolver: createTemplateResolverApi(deps.db, deps.registry),
+  }),
+  extraRoutes: [createSubscriptionWebhookRoute()],
+  anonymousAccess: { defaultTenantId: ANONYMOUS_TENANT },
+  trustedProxyHops: 1,
+  jobs: { consumerLane: "worker", queueNamePrefix: testRunQueueNamePrefix("recipient-limit") },
+}));
+
+beforeAll(async () => {
   await seedNotificationTemplates(stack.db, stack.registry);
   await seedRowViaEventStore(stack.db, templateResourcesTable, {
     tenantId: SYSTEM_TENANT_ID,
@@ -147,10 +129,6 @@ beforeAll(async () => {
     linkedResources: JSON.stringify({}),
     parentTemplateId: null,
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 async function withRawRedis<T>(run: (raw: Redis) => Promise<T>): Promise<T> {

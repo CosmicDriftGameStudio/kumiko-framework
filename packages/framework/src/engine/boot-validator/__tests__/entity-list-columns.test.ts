@@ -2,16 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import { rowMetaFieldNames } from "../../../db/table-builder.ts";
 import { LIST_ROW_META_COLUMNS } from "../../../ui-types/list-row-meta.ts";
+import { listScreen, textEntity, validateBoot } from "../../__tests__/boot-fixtures.ts";
 import { registerStubQueryHandler } from "../../__tests__/stub-query-handler.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { createTenantConfig } from "../../config-helpers.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { createEntity, createTextField } from "../../factories.ts";
 import { validateEntityListScreens } from "../entity-list-screens.ts";
-
-function validateBoot(features: Parameters<typeof validateBootRaw>[0]): void {
-  validateBootRaw(withBootValidatorFixture(features));
-}
 
 function noteFeatureWithColumn(columnName: string, options?: { readonly softDelete?: boolean }) {
   return defineFeature("notes", (r) => {
@@ -22,12 +19,7 @@ function noteFeatureWithColumn(columnName: string, options?: { readonly softDele
         softDelete: options?.softDelete,
       }),
     );
-    r.screen({
-      id: "note-list",
-      type: "entityList",
-      entity: "note",
-      columns: ["title", columnName],
-    });
+    r.screen(listScreen("note-list", "note", ["title", columnName]));
   });
 }
 
@@ -39,12 +31,7 @@ function noteFeatureWithColumn(columnName: string, options?: { readonly softDele
 describe("entityList column renderer form", () => {
   function shopFeature(renderer: unknown) {
     return defineFeature("shop", (r) => {
-      r.entity(
-        createEntity({
-          name: "product",
-          fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("product", ["name"]));
       r.screen({
         id: "product-list",
         type: "entityList",
@@ -208,12 +195,7 @@ describe("function-renderer check on other EditLayout/columns screens", () => {
 describe("entityList virtual labeled column", () => {
   function noteFeature(column: unknown) {
     return defineFeature("notes", (r) => {
-      r.entity(
-        createEntity({
-          name: "note",
-          fields: { title: createTextField({ personal: false, reason: "test_fixture" }) },
-        }),
-      );
+      r.entity(textEntity("note", ["title"]));
       r.screen({
         id: "note-list",
         type: "entityList",
@@ -406,13 +388,11 @@ describe("entityList defaultSort: every sortable field type", () => {
   function buildFeature(fieldName: string, fields: Record<string, unknown>) {
     return defineFeature("shop", (r) => {
       r.entity({ name: "product", fields: fields as never });
-      r.screen({
-        id: "product-list",
-        type: "entityList",
-        entity: "product",
-        columns: [{ field: fieldName }],
-        defaultSort: { field: fieldName, dir: "asc" },
-      });
+      r.screen(
+        listScreen("product-list", "product", [{ field: fieldName }], {
+          defaultSort: { field: fieldName, dir: "asc" },
+        }),
+      );
     });
   }
 

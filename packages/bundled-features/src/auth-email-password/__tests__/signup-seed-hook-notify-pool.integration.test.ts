@@ -2,30 +2,17 @@
 // self-signup write transaction. With every app-pool slot held by a waiting signup tx, a notify
 // that touched the app pool would deadlock; it must defer until after the commit instead.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineFeature, HookPhases, type NotifyFn } from "@cosmicdrift/kumiko-framework/engine";
-import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelEmailFeature, createInMemoryTransport } from "../../channel-email/index.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigFeature } from "../../config/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createDeliveryFeature, createDeliveryTestContext } from "../../delivery/index.ts";
-import { notificationPreferencesTable } from "../../delivery/tables.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { TenantQueries } from "../../tenant/web/constants.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity } from "../../user/schema/user.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthHandlers } from "../web/constants.ts";
 import { authMailRendererFeatures, seedAuthMailTemplates } from "./auth-mail-stack.ts";
@@ -98,55 +85,40 @@ const welcomeHookFeature = defineFeature("signup-welcome-hook-test", (r) => {
   });
 });
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...identityFeatures(),
+    ...authMailRendererFeatures(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: emailTransport,
+      resolveEmail: async () => "unused@test.local",
+    }),
+    createAuthEmailPasswordFeature({
+      signup: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/signup/complete" },
+    }),
+    welcomeHookFeature,
+  ],
+  dbPoolMax: PARALLEL_SIGNUPS,
+  outsideTransactionPoolMax: PARALLEL_SIGNUPS,
+  extraContext: (deps) => ({
+    ...createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
+    configResolver: createConfigResolver(),
+  }),
+  authConfig: {
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+    signup: {
+      requestHandler: AuthHandlers.signupRequest,
+      confirmHandler: AuthHandlers.signupConfirm,
+    },
+  },
+  trustedProxyHops: 1,
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      ...authMailRendererFeatures(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async () => "unused@test.local",
-      }),
-      createAuthEmailPasswordFeature({
-        signup: { tokenTtlMinutes: 60, appUrl: "https://app.example.com/signup/complete" },
-      }),
-      welcomeHookFeature,
-    ],
-    dbPoolMax: PARALLEL_SIGNUPS,
-    outsideTransactionPoolMax: PARALLEL_SIGNUPS,
-    extraContext: (deps) => ({
-      ...createDeliveryTestContext(deps, { tenantUserIdsQuery: TenantQueries.resolveUserIds }),
-      configResolver: createConfigResolver(),
-    }),
-    authConfig: {
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-      signup: {
-        requestHandler: AuthHandlers.signupRequest,
-        confirmHandler: AuthHandlers.signupConfirm,
-      },
-    },
-    trustedProxyHops: 1,
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    inAppMessagesTable,
-  });
   await seedAuthMailTemplates(stack);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

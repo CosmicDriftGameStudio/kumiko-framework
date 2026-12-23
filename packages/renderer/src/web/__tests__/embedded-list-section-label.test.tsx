@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { FeatureSchema } from "../../index.ts";
 import { DispatcherProvider, KumikoScreen, NavProvider } from "../../index.ts";
+import { createStubNav } from "../../testing.ts";
 import { createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 function schemaWithSectionTitle(sectionTitle: string): FeatureSchema {
@@ -36,14 +37,7 @@ function mount(sectionTitle: string): void {
   render(
     <DispatcherProvider dispatcher={createMockDispatcher()}>
       <NavProvider
-        value={{
-          route: { screenId: "demo:screen:receive" },
-          navigate: () => {},
-          replace: () => {},
-          hrefFor: () => "#",
-          searchParams: {},
-          setSearchParams: () => {},
-        }}
+        value={createStubNav({ route: { screenId: "demo:screen:receive" }, hrefFor: () => "#" })}
       >
         <KumikoScreen
           schema={schemaWithSectionTitle(sectionTitle)}

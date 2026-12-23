@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import * as z from "zod";
 import { setupTestStack, type TestStack } from "../../stack/test-stack.ts";
 import { expectRoleRestrictedHandlersDenyForeignRole } from "../access-assertions.ts";
+import { setupTestStackForSuite } from "../test-stack-for-suite.ts";
 
 const HANDLER_ROLE = "contract-role";
 
@@ -39,8 +40,6 @@ const contractFeature = defineFeature("contract", (r) => {
 const RESTRICTED_WRITE = "contract:write:restricted-write";
 const DISPATCH_ONLY_WRITE = "contract:write:internal-step";
 
-let stack: TestStack;
-
 function stackAnsweringWriteAs(
   handlerName: string,
   answeringHandlerName: string,
@@ -60,13 +59,7 @@ function stackAnsweringWriteAs(
   };
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [contractFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [contractFeature] }));
 
 describe("expectRoleRestrictedHandlersDenyForeignRole", () => {
   test("default probe is denied everywhere and openToAll handlers are not counted", async () => {

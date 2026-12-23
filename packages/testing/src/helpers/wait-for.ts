@@ -1,9 +1,13 @@
 /**
  * Polls a condition with escalating timeouts.
  *
- * Default schedule: 250ms → 1s → 3s between attempts. Tries first (already-true
- * returns immediately), then sleeps `delays[i]` after each failure before the
- * next try — so N delays yield N+1 attempts and the full backoff budget.
+ * Default schedule: attempts at 0, 10, 30, 70, 150, 250, 500, 1250 and 4250 ms.
+ * Asynchronous work in a test usually settles within tens of milliseconds, so a
+ * first sleep of 250 ms was mostly idle time. The total budget (4.25 s) and the
+ * attempts at 250, 1250 and 4250 ms are the ones of the former 250ms → 1s → 3s
+ * schedule. Tries first (already-true returns immediately), then sleeps
+ * `delays[i]` after each failure before the next try — so N delays yield N+1
+ * attempts and the full backoff budget.
  * Throws the last assertion error if all attempts fail.
  *
  * Usage (assertion form):
@@ -20,7 +24,7 @@ export async function waitFor(
   fn: () => void | boolean | Promise<void | boolean>,
   options?: { delays?: number[] },
 ): Promise<void> {
-  const delays = options?.delays ?? [250, 1000, 3000];
+  const delays = options?.delays ?? [10, 20, 40, 80, 100, 250, 750, 3000];
   if (delays.length === 0) {
     throw new Error("waitFor: empty delay schedule");
   }

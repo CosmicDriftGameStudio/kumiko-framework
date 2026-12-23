@@ -1,5 +1,5 @@
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
-import { type TestStack, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
+import type { TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import {
   authMailRendererFeatures,
   seedAuthMailTemplates,
@@ -9,9 +9,8 @@ import {
   type EmailMessage,
   type EmailTransport,
 } from "../../channel-email/index.ts";
-import { configValuesTable, createConfigFeature } from "../../config/index.ts";
+import { createConfigFeature } from "../../config/index.ts";
 import { createDeliveryFeature } from "../../delivery/index.ts";
-import { deliveryAttemptsTable, notificationPreferencesTable } from "../../delivery/tables.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 
 // The anonymous deletion verify mail goes through delivery -> channel-email and
@@ -28,11 +27,6 @@ export function deletionMailFeatures(transport: EmailTransport): FeatureDefiniti
 }
 
 export async function prepareDeletionMailStack(stack: TestStack): Promise<void> {
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    notificationPreferencesTable,
-    deliveryAttemptsTable,
-  });
   await seedAuthMailTemplates(stack);
 }
 

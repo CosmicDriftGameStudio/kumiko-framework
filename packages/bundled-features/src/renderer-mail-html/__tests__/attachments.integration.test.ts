@@ -3,7 +3,7 @@
 // Uploads go through the real multipart POST /api/files, mails are sent by the real job runner
 // into the in-memory transport, and the payload handed to delivery.send is inspected for bytes.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   BRANDING_QN,
   BRANDING_SETTINGS_SCREEN_QN,
@@ -14,7 +14,6 @@ import {
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import {
-  configValuesTable,
   createConfigAccessorFactory,
   createConfigFeature,
   createConfigResolver,
@@ -32,14 +31,9 @@ import {
   TemplateResolverHandlers,
   TemplateResolverQueries,
   type TenantEditableTemplate,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import {
-  createTenantFeature,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { makeDispatchSystemQuery } from "@cosmicdrift/kumiko-framework/api";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -59,13 +53,8 @@ import {
   createTestEnvelopeCipher,
   expectErrorIncludes,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createRendererMailHtmlFeature } from "../feature";
 
@@ -191,12 +180,12 @@ const loggedErrors: string[] = [];
 
 const transport = createInMemoryTransport();
 const provider = createInMemoryFileProvider();
-let stack: TestStack;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   patchFileInstanceofForBunTest();
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createFilesFeature(),
       createConfigFeature(),
@@ -227,15 +216,11 @@ beforeAll(async () => {
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity, "template-resource");
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
-  await seedNotificationTemplates(stack.db, stack.registry);
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await seedNotificationTemplates(stack.db, stack.registry);
 });
 
 beforeEach(() => {

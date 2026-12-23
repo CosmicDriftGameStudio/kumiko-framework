@@ -10,27 +10,17 @@
 //   1. tenant:write:create fires the postSave hook with isNew=true
 //   2. The hook creates the tier-assignment row in the NEW tenant, not in the caller tenant
 //   3. Idempotency: a tenant update does not create another row
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { configValuesTable } from "@cosmicdrift/kumiko-bundled-features/config";
-import {
-  TenantHandlers,
-  tenantMembershipsTable,
-  tenantTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { describe, expect, test } from "bun:test";
+import { TenantHandlers, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import type { TierMap } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import {
   createTierEngineFeature,
   tierAssignmentEntity,
 } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
-import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 
 const TEST_TIER_MAP: TierMap<{ readonly maxItems: number }> = {
   free: { features: [], caps: { maxItems: 1 } },
@@ -43,7 +33,6 @@ const features = composeFeatures(
   { includeBundled: true },
 );
 
-let stack: TestStack;
 const PLATFORM_TENANT = "00000000-0000-4000-8000-000000000001";
 const sysadmin = createTestUser({
   id: "platform-sysadmin",
@@ -51,18 +40,7 @@ const sysadmin = createTestUser({
   roles: ["SystemAdmin"],
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features });
-  await unsafePushTables(stack.db, {
-    config_values: configValuesTable,
-    users: userTable,
-    tenants: tenantTable,
-    tenant_memberships: tenantMembershipsTable,
-    tier_assignments: tierAssignmentTable,
-  });
-});
-
-afterAll(async () => stack?.cleanup());
+const stack = setupTestStackForSuite(() => ({ features }));
 
 describe("auto-default-tier postSave hook on tenant-create", () => {
   test("sysadmin creates a new tenant → free tier-assignment-row angelegt", async () => {

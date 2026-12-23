@@ -13,6 +13,9 @@ const mockCtx = {
   scope: {},
 } as unknown as PipelineCtx;
 
+const run = (args: Record<string, unknown>) =>
+  getStep("callFeature")!.run({ name: "inner", handler: "feat:write:h", ...args }, mockCtx);
+
 describe("buildCallFeatureStep", () => {
   it("returns a StepInstance with kind callFeature", () => {
     const step = buildCallFeatureStep("inner", {
@@ -25,10 +28,7 @@ describe("buildCallFeatureStep", () => {
   });
 
   it("stores the result key from the name arg", () => {
-    const step = buildCallFeatureStep("myCall", {
-      handler: "feat:write:h",
-      payload: {},
-    });
+    const step = buildCallFeatureStep("myCall", { handler: "feat:write:h", payload: {} });
     const def = getStep("callFeature");
     expect(def?.resultKey?.(step.args as { name: string })).toBe("myCall");
   });
@@ -40,79 +40,49 @@ describe("callFeature run", () => {
   });
 
   it("calls ctx.dispatch.write with the resolved payload and handler name", async () => {
-    const stepDef = getStep("callFeature");
-    mockWrite.mockResolvedValue({
-      isSuccess: true,
-      data: { id: "abc-123" },
+    mockWrite.mockResolvedValue({ isSuccess: true, data: { id: "abc-123" } });
+
+    const result = await run({
+      handler: "other-feature:write:handler",
+      payload: { title: "hello" },
     });
 
-    const result = await stepDef!.run(
-      {
-        name: "inner",
-        handler: "other-feature:write:handler",
-        payload: { title: "hello" },
-      },
-      mockCtx,
-    );
-
-    expect(mockWrite).toHaveBeenCalledWith("other-feature:write:handler", {
-      title: "hello",
-    });
+    expect(mockWrite).toHaveBeenCalledWith("other-feature:write:handler", { title: "hello" });
     expect(result).toEqual({ id: "abc-123" });
   });
 
   it("resolves a function payload resolver before calling ctx.dispatch.write", async () => {
-    const stepDef = getStep("callFeature");
     const payloadFn = mock((ctx: PipelineCtx) => ({
       title: (ctx.event.payload as { title: string }).title,
     }));
-    mockWrite.mockResolvedValue({
-      isSuccess: true,
-      data: { id: "abc" },
-    });
+    mockWrite.mockResolvedValue({ isSuccess: true, data: { id: "abc" } });
 
-    await stepDef!.run({ name: "inner", handler: "feat:write:h", payload: payloadFn }, mockCtx);
+    await run({ payload: payloadFn });
 
     expect(payloadFn).toHaveBeenCalledWith(mockCtx);
     expect(mockWrite).toHaveBeenCalledWith("feat:write:h", { title: "test" });
   });
 
   it("calls ctx.dispatch.writeAs when opts.as is provided", async () => {
-    const stepDef = getStep("callFeature");
     const adminUser = { id: "admin-id", tenantId: "t1", roles: ["Admin"] };
-    mockWriteAs.mockResolvedValue({
-      isSuccess: true,
-      data: { id: "abc" },
-    });
+    mockWriteAs.mockResolvedValue({ isSuccess: true, data: { id: "abc" } });
 
-    await stepDef!.run(
-      {
-        name: "inner",
-        handler: "feat:write:h",
-        payload: {},
-        as: adminUser,
-      },
-      mockCtx,
-    );
+    await run({ payload: {}, as: adminUser });
 
     expect(mockWriteAs).toHaveBeenCalledWith(adminUser, "feat:write:h", {});
     expect(mockWrite).not.toHaveBeenCalled();
   });
 
   it("preserves WriteFailure as error cause when the sub-handler returns failure", async () => {
-    const stepDef = getStep("callFeature");
     const writeError = {
       code: "validation_error",
       message: "title is required",
       details: [{ path: ["title"], message: "required" }],
     };
-    mockWrite.mockResolvedValue({
-      isSuccess: false,
-      error: writeError,
-    });
+    mockWrite.mockResolvedValue({ isSuccess: false, error: writeError });
 
     try {
-      await stepDef!.run({ name: "inner", handler: "feat:write:h", payload: {} }, mockCtx);
+      await run({ payload: {} });
       expect.unreachable("should have thrown");
     } catch (err) {
       expect((err as Error).message).toMatch(/returned failure/);

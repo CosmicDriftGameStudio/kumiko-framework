@@ -6,8 +6,8 @@
 // validator rejection). This test exercises the runtime-dispatch paths
 // through a real BullMQ worker.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { defineFeature, emitEvent, triggeredEventOf } from "../../engine/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -74,20 +74,12 @@ const orderFeature = defineFeature("multi", (r) => {
   });
 });
 
-let stack: TestStack;
-
 const adminUser = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [orderFeature],
-    jobs: { consumerLane: "worker" },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [orderFeature],
+  jobs: { consumerLane: "worker" },
+}));
 
 describe("r.job multi-trigger — runtime-dispatch", () => {
   test("Trigger 1 (order-opened) → Job runs with ctx.triggerName=multi:event:order-opened", async () => {

@@ -16,22 +16,13 @@ import {
   createTestEnvelopeCipher,
   resetPiiSubjectKmsForTests,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
 import { createChannelSlackFeature } from "../../channel-slack/feature.ts";
 import { createConfigFeature } from "../../config/feature.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { createSecretsFeature } from "../../secrets/feature.ts";
 import { createSecretsContext } from "../../secrets/secrets-context.ts";
-import { tenantSecretsTable } from "../../secrets/table.ts";
 import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { createDeliveryNotifyFactory } from "../notify-factory.ts";
 import { deliveryAttemptsTable } from "../tables.ts";
@@ -98,12 +89,6 @@ async function buildStack(jobs: StackJobs, stub: ProviderStub): Promise<TestStac
       };
     },
   });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenant_secrets: tenantSecretsTable,
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity, "tenant");
   await stack.http.writeOk(
     "secrets:write:set",
     { key: "channel-slack:webhooks.ops", value: `${stub.origin}${WEBHOOK_PATH}` },

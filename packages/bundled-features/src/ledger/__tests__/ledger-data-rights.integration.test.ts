@@ -2,7 +2,7 @@
 // the user-data hooks run against the real tenant db, tenant destroy runs through the real sweep.
 // Erasure and destroy go through the event store, so a projection rebuild must not bring rows back.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { buildEntityTable, createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -14,23 +14,12 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { folderAssignmentEntity, folderEntity } from "../../folders/entity.ts";
 import { createFoldersFeature, FoldersHandlers } from "../../folders/index.ts";
-import { createTenantFeature } from "../../tenant/index.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { TenantHandlers } from "../../tenant/web/constants.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import {
   driveDestructionToCompletion,
   seedDestroyingTenant,
@@ -38,7 +27,6 @@ import {
 import { createUserFeature } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { softDeleteUserViaEventStore } from "../../user/testing.ts";
-import { accountEntity, scheduleEntity, transactionEntity } from "../entity.ts";
 import { accountTable, scheduleTable, transactionTable } from "../executor.ts";
 import { createLedgerFeature } from "../feature.ts";
 import {
@@ -63,32 +51,15 @@ const SCHEDULE_PROJECTION = "ledger:projection:schedule-entity";
 const FOLDER_PROJECTION = "folders:projection:folder-entity";
 const FOLDER_ASSIGNMENT_PROJECTION = "folders:projection:folder-assignment-entity";
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createUserFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createLedgerFeature(),
-      createFoldersFeature({ parents: ["account"] }),
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, accountEntity);
-  await unsafeCreateEntityTable(stack.db, transactionEntity);
-  await unsafeCreateEntityTable(stack.db, scheduleEntity);
-  await unsafeCreateEntityTable(stack.db, folderEntity);
-  await unsafeCreateEntityTable(stack.db, folderAssignmentEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createUserFeature(),
+    createLedgerFeature(),
+    createFoldersFeature({ parents: ["account"] }),
+  ],
+  jobs: { consumerLane: "worker" },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [

@@ -2,12 +2,8 @@
 // report the hidden rows. It must be refused instead, and only results built by answerListAggregate
 // count as aggregates (a handler returning `{ groups }` still passes through the hooks).
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { PostQueryHookFn } from "@cosmicdrift/kumiko-types/hooks";
 import * as z from "zod";
 import {
@@ -62,17 +58,9 @@ const lookalikeFeature = defineFeature("agglook", (r) => {
 });
 
 describe("list aggregate vs postQuery hooks", () => {
-  let stack: TestStack;
   const admin = TestUsers.admin;
 
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [feature, lookalikeFeature] });
-    await unsafeCreateEntityTable(stack.db, secretNoteEntity);
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
+  const stack = setupTestStackForSuite(() => ({ features: [feature, lookalikeFeature] }));
 
   test("an aggregate on an entity with a row-filtering postQuery hook is refused, not counted", async () => {
     await stack.http.writeOk("agghook:write:note:create", { title: "visible", hidden: 0 }, admin);

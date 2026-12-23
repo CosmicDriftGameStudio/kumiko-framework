@@ -1,24 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import type { Dispatcher } from "../../headless/index.ts";
-import {
-  createStaticLocaleResolver,
-  DispatcherProvider,
-  KumikoScreen,
-  kumikoDefaultTranslations,
-  LocaleProvider,
-  NavProvider,
-} from "../../index.ts";
+import type { TranslationsByLocale } from "../../index.ts";
 import { clearFileMetaCache } from "../primitives/file-thumbnail.tsx";
 import {
-  createMockDispatcher,
   fireEvent,
-  render,
+  type MockDispatcherOptions,
+  mountScreen,
   restoreViewportWidthAfterEach,
   screen,
   setViewportWidth,
   waitFor,
 } from "./test-utils.tsx";
+
+type Preview = NonNullable<ActionFormScreenDefinition["preview"]>;
+
+const PREVIEW_QUERY = "tasks:query:set-status-preview";
+
+const taskColumns = [
+  { field: "title", label: "Task" },
+  { field: "after", label: "New status" },
+];
+const taskList = { field: "tasks", columns: taskColumns };
+const countFact = { field: "count", label: "Affected tasks", type: "number" as const };
 
 const form: ActionFormScreenDefinition = {
   id: "set-status",
@@ -30,40 +33,50 @@ const form: ActionFormScreenDefinition = {
   },
   layout: { sections: [{ fields: ["status", "note"] }] },
   preview: {
-    query: "tasks:query:set-status-preview",
+    query: PREVIEW_QUERY,
     fields: ["status"],
     title: "Preview",
     facts: [{ field: "count", label: "Affected tasks" }],
-    list: {
-      field: "tasks",
-      columns: [
-        { field: "title", label: "Task" },
-        { field: "after", label: "New status" },
-      ],
-    },
+    list: taskList,
   },
 };
 
-const memoryNav = {
-  route: { screenId: "set-status" },
-  navigate: () => {},
-  replace: () => {},
-  hrefFor: () => "",
-  searchParams: {},
-  setSearchParams: () => {},
-};
+const withPreview = (preview: Partial<Preview>): ActionFormScreenDefinition => ({
+  ...form,
+  preview: { query: PREVIEW_QUERY, fields: ["status"], ...preview },
+});
 
-function renderForm(dispatcher: Dispatcher, screenDefinition: ActionFormScreenDefinition = form) {
-  return render(
-    <DispatcherProvider dispatcher={dispatcher}>
-      <NavProvider value={memoryNav}>
-        <KumikoScreen
-          schema={{ featureName: "tasks", entities: {}, screens: [screenDefinition] }}
-          qn="tasks:screen:set-status"
-        />
-      </NavProvider>
-    </DispatcherProvider>,
-  );
+const previewWithCount = (preview: Partial<Preview>) =>
+  withPreview({ facts: [countFact], ...preview });
+
+function renderForm(
+  server: MockDispatcherOptions,
+  definition = form,
+  translations?: TranslationsByLocale,
+) {
+  return mountScreen(definition, {
+    server,
+    feature: { featureName: "tasks" },
+    appFeatures: [],
+    nav: { route: { screenId: "set-status" } },
+    ...(translations && { translations }),
+  });
+}
+
+const answering = (data: Record<string, unknown>): MockDispatcherOptions => ({
+  query: async () => ({ isSuccess: true, data }),
+});
+
+/** Records every preview query and answers it with `data`. */
+function recording(data: Record<string, unknown> = { count: 0, tasks: [] }) {
+  const queries: { type: string; payload: unknown }[] = [];
+  const server: MockDispatcherOptions = {
+    query: async (type: string, payload: unknown) => {
+      queries.push({ type, payload });
+      return { isSuccess: true, data };
+    },
+  };
+  return { server, queries };
 }
 
 function typeInto(id: string, value: string): void {
@@ -72,170 +85,114 @@ function typeInto(id: string, value: string): void {
   });
 }
 
-function factText(testId: string): string {
-  return screen.getByTestId(testId).textContent ?? "";
+async function showPreview(): Promise<HTMLElement> {
+  typeInto("status", "blocked");
+  return waitFor(() => screen.getByTestId("action-form-preview"));
 }
+
+const fact = (index: number) => screen.getByTestId(`action-form-preview-fact-${index}`);
+const factText = (index: number): string => fact(index).textContent ?? "";
+const eur = (amount: number) => ({ amount, currency: "EUR" });
+
+function footerRow(label: string): HTMLTableRowElement {
+  const row = screen.getByText(label).closest("tr");
+  if (row === null) throw new Error(`expected the ${label} footer row`);
+  return row;
+}
+
+const cellTexts = (row: HTMLElement) => Array.from(row.children).map((cell) => cell.textContent);
+
+const dtTexts = (panel: HTMLElement) =>
+  [...panel.querySelectorAll("dt")].map((dt) => dt.textContent);
 
 describe("actionForm preview", () => {
   restoreViewportWidthAfterEach();
-  test("single-line facts sit side by side as KPI tiles in one band", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          principal: { amount: 10000, currency: "EUR" },
-          total: { amount: 10500, currency: "EUR" },
-        },
-      }),
-    });
-    renderForm(dispatcher, {
-      ...form,
-      preview: {
-        query: "tasks:query:set-status-preview",
-        fields: ["status"],
-        facts: [
-          { field: "principal", label: "Principal", type: "money" },
-          { field: "total", label: "Total", type: "money", emphasize: true },
-        ],
-      },
-    });
 
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
-    const principal = screen.getByTestId("action-form-preview-fact-0");
-    const total = screen.getByTestId("action-form-preview-fact-1");
-    expect(principal.parentElement).toBe(total.parentElement);
-    expect(principal.querySelector("dd")).toBeNull();
-    expect(factText("action-form-preview-fact-0")).toBe("Principal€100.00");
-    expect(factText("action-form-preview-fact-1")).toBe("Total€105.00");
-    expect(total.className).toContain("ring-2");
-    expect(principal.className).not.toContain("ring-2");
+  test("single-line facts sit side by side as KPI tiles in one band", async () => {
+    const facts = [
+      { field: "principal", label: "Principal", type: "money" as const },
+      { field: "total", label: "Total", type: "money" as const, emphasize: true },
+    ];
+    renderForm(answering({ principal: eur(10000), total: eur(10500) }), withPreview({ facts }));
+
+    await showPreview();
+
+    expect(fact(0).parentElement).toBe(fact(1).parentElement);
+    expect(fact(0).querySelector("dd")).toBeNull();
+    expect(factText(0)).toBe("Principal€100.00");
+    expect(factText(1)).toBe("Total€105.00");
+    expect(fact(1).className).toContain("ring-2");
+    expect(fact(0).className).not.toContain("ring-2");
   });
 
-  test("a long text fact leaves the name-value list and shows its label above the text", async () => {
+  test("a long text fact leaves the name-value list and shows its label above", async () => {
     const note = "Two smoke detectors in the stairwell do not work at all.";
-    const dispatcher = createMockDispatcher({
-      query: async () => ({ isSuccess: true, data: { count: 2, note } }),
-    });
-    renderForm(dispatcher, {
-      ...form,
-      preview: {
-        query: "tasks:query:set-status-preview",
-        fields: ["status"],
-        facts: [
-          { field: "count", label: "Affected tasks", type: "number" },
-          { field: "note", label: "Note" },
-        ],
-      },
-    });
+    const facts = [countFact, { field: "note", label: "Note" }];
+    renderForm(answering({ count: 2, note }), withPreview({ facts }));
 
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
-    const count = screen.getByTestId("action-form-preview-fact-0");
-    const noteFact = screen.getByTestId("action-form-preview-fact-1");
-    expect(factText("action-form-preview-fact-0")).toBe("Affected tasks2");
-    expect(noteFact.parentElement).not.toBe(count.parentElement);
+    await showPreview();
+
+    expect(factText(0)).toBe("Affected tasks2");
+    expect(fact(1).parentElement).not.toBe(fact(0).parentElement);
     expect(screen.getByTestId("action-form-preview-fact-1-line-0").textContent).toBe(note);
   });
 
-  test("footer rows sit in the table footer under their column, formatted like the body, and the panel is no hint banner", async () => {
-    const money = (amount: number) => ({ amount, currency: "EUR" });
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          rows: [{ month: "2026-01", rent: money(103000), open: money(78115) }],
-          sumRent: money(618000),
-          sumOpen: money(593115),
-          total: money(593115),
-        },
-      }),
-    });
-    renderForm(dispatcher, {
-      ...form,
-      preview: {
-        query: "tasks:query:set-status-preview",
-        fields: ["status"],
-        title: "Claim",
-        list: {
-          field: "rows",
-          columns: [
-            { field: "month", label: "Month" },
-            { field: "rent", label: "Rent", type: "money" },
-            { field: "open", label: "Open", type: "money" },
-          ],
-          footer: [
-            { label: "Sum", cells: { rent: "sumRent", open: "sumOpen" } },
-            { label: "Total claim", cells: { open: "total" }, emphasize: true },
-          ],
-        },
-      },
-    });
+  test("footer rows sit under their column, formatted like the body, no hint banner", async () => {
+    const data = {
+      rows: [{ month: "2026-01", rent: eur(103000), open: eur(78115) }],
+      sumRent: eur(618000),
+      sumOpen: eur(593115),
+      total: eur(593115),
+    };
+    const list: NonNullable<Preview["list"]> = {
+      field: "rows",
+      columns: [
+        { field: "month", label: "Month" },
+        { field: "rent", label: "Rent", type: "money" as const },
+        { field: "open", label: "Open", type: "money" as const },
+      ],
+      footer: [
+        { label: "Sum", cells: { rent: "sumRent", open: "sumOpen" } },
+        { label: "Total claim", cells: { open: "total" }, emphasize: true },
+      ],
+    };
+    renderForm(answering(data), withPreview({ title: "Claim", list }));
 
-    typeInto("status", "blocked");
-    const panel = await screen.findByTestId("action-form-preview");
+    const panel = await showPreview();
+
     expect(panel.querySelector("[data-section-title]")?.textContent).toBe("Claim");
     expect(screen.queryByRole("status")).toBeNull();
-    const sum = screen.getByText("Sum").closest("tr");
-    if (sum === null) throw new Error("expected the Sum footer row");
+    const sum = footerRow("Sum");
     expect(sum.closest("tfoot")).not.toBeNull();
-    expect(Array.from(sum.children).map((cell) => cell.textContent)).toEqual([
-      "Sum",
-      "€6,180.00",
-      "€5,931.15",
-    ]);
-    const total = screen.getByText("Total claim").closest("tr");
-    if (total === null) throw new Error("expected the Total claim footer row");
-    expect(Array.from(total.children).map((cell) => cell.textContent)).toEqual([
-      "Total claim",
-      "",
-      "€5,931.15",
-    ]);
+    expect(cellTexts(sum)).toEqual(["Sum", "€6,180.00", "€5,931.15"]);
+    const total = footerRow("Total claim");
+    expect(cellTexts(total)).toEqual(["Total claim", "", "€5,931.15"]);
     expect(total.hasAttribute("data-emphasize")).toBe(true);
     expect(sum.hasAttribute("data-emphasize")).toBe(false);
   });
 
   test("a changed form value runs the preview query and renders facts and list", async () => {
-    const queries: { type: string; payload: unknown }[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async (type: string, payload: unknown) => {
-        queries.push({ type, payload });
-        return {
-          isSuccess: true,
-          data: {
-            count: 2,
-            tasks: [
-              { title: "Quarterly VAT filing", after: "blocked" },
-              { title: "Prepare audit", after: "blocked" },
-            ],
-          },
-        };
-      },
-    });
-    renderForm(dispatcher);
+    const tasks = [
+      { title: "Quarterly VAT filing", after: "blocked" },
+      { title: "Prepare audit", after: "blocked" },
+    ];
+    const { server, queries } = recording({ count: 2, tasks });
+    renderForm(server);
 
     expect(queries).toEqual([]);
     typeInto("note", "ignored: not a preview field");
-    typeInto("status", "blocked");
+    await showPreview();
 
-    await waitFor(() => screen.getByTestId("action-form-preview"));
-    expect(queries).toEqual([
-      { type: "tasks:query:set-status-preview", payload: { status: "blocked" } },
-    ]);
-    expect(factText("action-form-preview-fact-0")).toBe("Affected tasks2");
+    expect(queries).toEqual([{ type: PREVIEW_QUERY, payload: { status: "blocked" } }]);
+    expect(factText(0)).toBe("Affected tasks2");
     screen.getByText("Quarterly VAT filing");
     screen.getByText("Prepare audit");
   });
 
   test("on a phone each value of a preview card carries its column name", async () => {
     setViewportWidth(500);
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { count: 1, tasks: [{ title: "Quarterly VAT filing", after: "blocked" }] },
-      }),
-    });
-    renderForm(dispatcher);
+    const tasks = [{ title: "Quarterly VAT filing", after: "blocked" }];
+    renderForm(answering({ count: 1, tasks }));
     typeInto("status", "blocked");
 
     await waitFor(() => screen.getByText("Quarterly VAT filing"));
@@ -243,37 +200,18 @@ describe("actionForm preview", () => {
     expect(screen.queryByText("Task:", { exact: false })).toBeNull();
   });
 
-  test("on a phone the result column of a card stands out and a zero column is left out", async () => {
+  test("on a phone the result column of a card stands out, a zero column is left out", async () => {
     setViewportWidth(500);
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          months: [
-            {
-              period: "2026-02",
-              paid: { amount: 0, currency: "EUR" },
-              open: { amount: 103000, currency: "EUR" },
-            },
-          ],
-        },
-      }),
-    });
-    renderForm(dispatcher, {
-      ...form,
-      preview: {
-        ...form.preview,
-        query: "tasks:query:set-status-preview",
-        list: {
-          field: "months",
-          columns: [
-            { field: "period", label: "Month" },
-            { field: "paid", label: "Paid", type: "money", hideZeroOnCard: true },
-            { field: "open", label: "Open", type: "money", emphasize: true },
-          ],
-        },
-      },
-    });
+    const list = {
+      field: "months",
+      columns: [
+        { field: "period", label: "Month" },
+        { field: "paid", label: "Paid", type: "money" as const, hideZeroOnCard: true },
+        { field: "open", label: "Open", type: "money" as const, emphasize: true },
+      ],
+    };
+    const months = [{ period: "2026-02", paid: eur(0), open: eur(103000) }];
+    renderForm(answering({ months }), withPreview({ ...form.preview, list }));
     typeInto("status", "blocked");
 
     await waitFor(() => screen.getByText("2026-02"));
@@ -282,112 +220,75 @@ describe("actionForm preview", () => {
   });
 
   test("an empty list under facts shows no empty state, a list-only preview keeps it", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: { count: 0, tasks: [] },
-      }),
-    });
-    const { unmount } = renderForm(dispatcher);
+    const server = answering({ count: 0, tasks: [] });
+    const { unmount } = renderForm(server);
     typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview-fact-0"));
+    await waitFor(() => fact(0));
     expect(screen.queryByText(/no[- ]entries/i)).toBeNull();
     unmount();
 
     const { facts: _facts, ...listOnly } = form.preview ?? { query: "" };
-    renderForm(dispatcher, { ...form, preview: listOnly });
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
+    renderForm(server, { ...form, preview: listOnly });
+    await showPreview();
     screen.getByText(/no[- ]entries/i);
   });
 
   test("an emptied optional field is left out of the preview payload", async () => {
-    const queries: unknown[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async (_type: string, payload: unknown) => {
-        queries.push(payload);
-        return { isSuccess: true, data: { count: 0, tasks: [] } };
-      },
-    });
-    renderForm(dispatcher, {
-      ...form,
-      preview: { query: "tasks:query:set-status-preview", fields: ["status", "note"] },
-    });
+    const { server, queries } = recording();
+    renderForm(server, withPreview({ fields: ["status", "note"] }));
 
     typeInto("note", "draft");
     typeInto("note", "");
     typeInto("status", "blocked");
 
     await waitFor(() => expect(queries.length).toBeGreaterThan(0));
-    expect(queries.at(-1)).toEqual({ status: "blocked" });
+    expect(queries.at(-1)?.payload).toEqual({ status: "blocked" });
   });
 
   test("an untouched optional money field stays out of the preview payload", async () => {
-    const queries: unknown[] = [];
-    const dispatcher = createMockDispatcher({
-      query: async (_type: string, payload: unknown) => {
-        queries.push(payload);
-        return { isSuccess: true, data: { count: 0, tasks: [] } };
-      },
-    });
-    renderForm(dispatcher, {
-      ...form,
+    const { server, queries } = recording();
+    renderForm(server, {
+      ...withPreview({ fields: ["status", "fee"] }),
       fields: {
         ...form.fields,
         fee: { type: "money", currency: { kind: "literal", code: "EUR" } },
       },
       layout: { sections: [{ fields: ["status", "note", "fee"] }] },
-      preview: { query: "tasks:query:set-status-preview", fields: ["status", "fee"] },
     });
 
     typeInto("status", "blocked");
 
     await waitFor(() => expect(queries.length).toBeGreaterThan(0));
-    expect(queries.at(-1)).toEqual({ status: "blocked" });
+    expect(queries.at(-1)?.payload).toEqual({ status: "blocked" });
   });
 
   test("typed facts and columns render formatted: money object and date string", async () => {
-    const dispatcher = createMockDispatcher({
-      query: async () => ({
-        isSuccess: true,
-        data: {
-          total: { amount: 123450, currency: "EUR" },
-          dueOn: "2026-11-30",
-          rows: [{ label: "Rate 1", amount: { amount: 1250, currency: "EUR" } }],
-        },
-      }),
-    });
-    renderForm(dispatcher, {
-      ...form,
-      preview: {
-        query: "tasks:query:set-status-preview",
-        fields: ["status"],
-        facts: [
-          { field: "total", label: "Total", type: "money" },
-          { field: "dueOn", label: "Due", type: "date" },
-        ],
-        list: {
-          field: "rows",
-          columns: [
-            { field: "label", label: "Rate" },
-            { field: "amount", label: "Amount", type: "money" },
-          ],
-        },
-      },
-    });
+    const data = {
+      total: eur(123450),
+      dueOn: "2026-11-30",
+      rows: [{ label: "Rate 1", amount: eur(1250) }],
+    };
+    const facts = [
+      { field: "total", label: "Total", type: "money" as const },
+      { field: "dueOn", label: "Due", type: "date" as const },
+    ];
+    const columns = [
+      { field: "label", label: "Rate" },
+      { field: "amount", label: "Amount", type: "money" as const },
+    ];
+    renderForm(answering(data), withPreview({ facts, list: { field: "rows", columns } }));
 
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
-    expect(factText("action-form-preview-fact-0")).toBe("Total€1,234.50");
-    const due = factText("action-form-preview-fact-1");
-    expect(due).not.toContain("2026-11-30");
-    expect(due).toContain("2026");
+    await showPreview();
+
+    expect(factText(0)).toBe("Total€1,234.50");
+    expect(factText(1)).not.toContain("2026-11-30");
+    expect(factText(1)).toContain("2026");
     screen.getByText("€12.50");
   });
 
   test("a failing preview query shows a hint and does not block the submit", async () => {
     const writes: unknown[] = [];
-    const dispatcher = createMockDispatcher({
+    const server: MockDispatcherOptions = {
       query: async () => ({
         isSuccess: false,
         error: {
@@ -401,14 +302,12 @@ describe("actionForm preview", () => {
         writes.push(payload);
         return { isSuccess: true, data: {} };
       },
-    });
-    renderForm(dispatcher);
+    };
+    renderForm(server);
 
     typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview-error"));
-    expect(screen.getByTestId("action-form-preview-error").textContent).toContain(
-      "Preview is unavailable",
-    );
+    const error = await waitFor(() => screen.getByTestId("action-form-preview-error"));
+    expect(error.textContent).toContain("Preview is unavailable");
 
     fireEvent.click(screen.getByTestId("render-edit-submit"));
     await waitFor(() => expect(writes).toEqual([{ status: "blocked" }]));
@@ -428,31 +327,19 @@ describe("actionForm preview", () => {
       return new Response(JSON.stringify({ files }), { status: 200 });
     }) as unknown as typeof fetch;
     try {
-      const dispatcher = createMockDispatcher({
-        query: async () => ({
-          isSuccess: true,
-          data: { attachment: attachmentId, missing: null },
-        }),
-      });
-      renderForm(dispatcher, {
-        ...form,
-        preview: {
-          query: "tasks:query:set-status-preview",
-          fields: ["status"],
-          facts: [
-            { field: "attachment", label: "Attachment", type: "file" },
-            { field: "missing", label: "Other", type: "file" },
-          ],
-        },
-      });
+      const facts = [
+        { field: "attachment", label: "Attachment", type: "file" as const },
+        { field: "missing", label: "Other", type: "file" as const },
+      ];
+      const data = { attachment: attachmentId, missing: null };
+      renderForm(answering(data), withPreview({ facts }));
 
       typeInto("status", "blocked");
       await screen.findByText("Mahnung.pdf");
-      expect(
-        screen
-          .getByTestId(`action-form-preview-fact-0-files-${attachmentId}-download`)
-          .getAttribute("href"),
-      ).toBe(`/api/files/${attachmentId}`);
+      const download = screen.getByTestId(
+        `action-form-preview-fact-0-files-${attachmentId}-download`,
+      );
+      expect(download.getAttribute("href")).toBe(`/api/files/${attachmentId}`);
       expect(screen.queryByTestId("action-form-preview-fact-1")).toBeNull();
     } finally {
       globalThis.fetch = realFetch;
@@ -461,57 +348,26 @@ describe("actionForm preview", () => {
   });
 });
 
-function previewWith(extra: Partial<NonNullable<ActionFormScreenDefinition["preview"]>>) {
-  return {
-    ...form,
-    preview: {
-      query: "tasks:query:set-status-preview",
-      fields: ["status"],
-      facts: [{ field: "count", label: "Affected tasks", type: "number" as const }],
-      ...extra,
-    },
-  };
-}
-
-function answering(data: Record<string, unknown>): Dispatcher {
-  return createMockDispatcher({ query: async () => ({ isSuccess: true, data }) });
-}
-
 describe("actionForm preview display, placement and result-driven texts", () => {
   restoreViewportWidthAfterEach();
 
-  test("display list keeps a fact over 40 characters a name/value row and renders the list without a table", async () => {
+  const listDisplay = previewWithCount({ display: "list", list: taskList });
+
+  test("display list keeps a long fact as name/value row and renders no table", async () => {
     const longValue = "api.lexoffice.io:443 is the only target this app reaches afterwards";
+    const tasks = [
+      { title: "Offers", after: "Active" },
+      { title: "Time tracking", after: "Locked" },
+    ];
+    const facts = [countFact, { field: "note", label: "Note" }];
     renderForm(
-      answering({
-        count: 2,
-        note: longValue,
-        tasks: [
-          { title: "Offers", after: "Active" },
-          { title: "Time tracking", after: "Locked" },
-        ],
-      }),
-      previewWith({
-        display: "list",
-        facts: [
-          { field: "count", label: "Affected tasks", type: "number" },
-          { field: "note", label: "Note" },
-        ],
-        list: {
-          field: "tasks",
-          columns: [
-            { field: "title", label: "Task" },
-            { field: "after", label: "New status" },
-          ],
-        },
-      }),
+      answering({ count: 2, note: longValue, tasks }),
+      previewWithCount({ display: "list", facts, list: taskList }),
     );
 
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
-    const panel = screen.getByTestId("action-form-preview");
-    const names = [...panel.querySelectorAll("dt")].map((dt) => dt.textContent);
-    expect(names).toEqual(["Affected tasks", "Note", "Offers", "Time tracking"]);
+    const panel = await showPreview();
+
+    expect(dtTexts(panel)).toEqual(["Affected tasks", "Note", "Offers", "Time tracking"]);
     const noteValue = [...panel.querySelectorAll("dt")].find((dt) => dt.textContent === "Note");
     expect(noteValue?.nextElementSibling?.textContent).toBe(longValue);
     expect(panel.querySelector("table")).toBeNull();
@@ -519,139 +375,74 @@ describe("actionForm preview display, placement and result-driven texts", () => 
     expect(panel.textContent).toContain("Locked");
   });
 
-  test("display list lays label and value out as a two-column grid with left-aligned values", async () => {
-    renderForm(
-      answering({ tasks: [{ title: "Offers", after: "Active" }] }),
-      previewWith({
-        display: "list",
-        list: {
-          field: "tasks",
-          columns: [
-            { field: "title", label: "Task" },
-            { field: "after", label: "New status" },
-          ],
-        },
-      }),
-    );
+  test("display list is a two-column label/value grid with left-aligned values", async () => {
+    renderForm(answering({ tasks: [{ title: "Offers", after: "Active" }] }), listDisplay);
 
-    typeInto("status", "blocked");
-    const panel = await waitFor(() => screen.getByTestId("action-form-preview"));
-    const list = panel.querySelector("dl");
+    const list = (await showPreview()).querySelector("dl");
+
     expect(list?.getAttribute("data-value-align")).toBe("start");
     expect(list?.className).toContain("grid-cols-[max-content_minmax(0,1fr)]");
     expect(list?.querySelector("dd")?.className).toContain("text-left");
   });
 
-  test("display list translates a name column that holds an i18n key and keeps a literal", async () => {
-    render(
-      <LocaleProvider
-        resolver={createStaticLocaleResolver()}
-        fallbackBundles={[kumikoDefaultTranslations, { en: { "tasks:task:offers": "Quotes" } }]}
-      >
-        <DispatcherProvider
-          dispatcher={answering({
-            tasks: [
-              { title: "tasks:task:offers", after: "Active" },
-              { title: "Time tracking", after: "Locked" },
-            ],
-          })}
-        >
-          <NavProvider value={memoryNav}>
-            <KumikoScreen
-              schema={{
-                featureName: "tasks",
-                entities: {},
-                screens: [
-                  {
-                    ...form,
-                    preview: {
-                      query: "tasks:query:set-status-preview",
-                      fields: ["status"],
-                      display: "list",
-                      list: {
-                        field: "tasks",
-                        columns: [
-                          { field: "title", label: "Task" },
-                          { field: "after", label: "New status" },
-                        ],
-                      },
-                    },
-                  },
-                ],
-              }}
-              qn="tasks:screen:set-status"
-            />
-          </NavProvider>
-        </DispatcherProvider>
-      </LocaleProvider>,
-    );
+  test("display list translates an i18n key in the name column and keeps a literal", async () => {
+    const tasks = [
+      { title: "tasks:task:offers", after: "Active" },
+      { title: "Time tracking", after: "Locked" },
+    ];
+    renderForm(answering({ tasks }), withPreview({ display: "list", list: taskList }), {
+      en: { "tasks:task:offers": "Quotes" },
+    });
 
-    typeInto("status", "blocked");
-    const panel = await waitFor(() => screen.getByTestId("action-form-preview"));
-    await waitFor(() =>
-      expect([...panel.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
-        "Quotes",
-        "Time tracking",
-      ]),
-    );
+    const panel = await showPreview();
+
+    await waitFor(() => expect(dtTexts(panel)).toEqual(["Quotes", "Time tracking"]));
   });
 
   test("placement beforeFields renders the panel before the first field", async () => {
-    renderForm(answering({ count: 1 }), previewWith({ placement: "beforeFields" }));
+    renderForm(answering({ count: 1 }), previewWithCount({ placement: "beforeFields" }));
 
-    typeInto("status", "blocked");
-    const panel = await waitFor(() => screen.getByTestId("action-form-preview"));
+    const panel = await showPreview();
+
     const firstField = document.querySelector("#kumiko-edit-status") as HTMLElement;
-    expect(
-      panel.compareDocumentPosition(firstField) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const position = panel.compareDocumentPosition(firstField);
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  test("titleField beats title", async () => {
-    renderForm(
-      answering({ count: 1, heading: "What changes for Acme" }),
-      previewWith({ title: "Preview", titleField: "heading" }),
-    );
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
-    expect(screen.getByTestId("action-form-preview").textContent).toContain(
-      "What changes for Acme",
-    );
-  });
+  test.each([
+    ["titleField beats title", "What changes for Acme", "What changes for Acme"],
+    ["an empty titleField value shows the static title", "", "Preview"],
+  ])("%s", async (_name, heading, shown) => {
+    const preview = previewWithCount({ title: "Preview", titleField: "heading" });
+    renderForm(answering({ count: 1, heading }), preview);
 
-  test("an empty titleField value shows the static title", async () => {
-    renderForm(
-      answering({ count: 1, heading: "" }),
-      previewWith({ title: "Preview", titleField: "heading" }),
-    );
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
-    expect(screen.getByTestId("action-form-preview").textContent).toContain("Preview");
+    expect((await showPreview()).textContent).toContain(shown);
   });
 
   test("assistField shows a sparkles banner after the facts", async () => {
-    renderForm(
-      answering({ count: 1, hint: { text: "Plan costs 10 EUR more" } }),
-      previewWith({ assistField: "hint" }),
-    );
+    const data = { count: 1, hint: { text: "Plan costs 10 EUR more" } };
+    renderForm(answering(data), previewWithCount({ assistField: "hint" }));
+
     typeInto("status", "blocked");
     const assist = await waitFor(() => screen.getByTestId("action-form-preview-assist"));
+
     expect(assist.textContent).toContain("Plan costs 10 EUR more");
     expect(assist.querySelector("svg")).not.toBeNull();
-    const fact = screen.getByTestId("action-form-preview-fact-0");
-    expect(fact.compareDocumentPosition(assist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const position = fact(0).compareDocumentPosition(assist);
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   test("without the assistField value no assist banner shows", async () => {
-    renderForm(answering({ count: 1 }), previewWith({ assistField: "hint" }));
-    typeInto("status", "blocked");
-    await waitFor(() => screen.getByTestId("action-form-preview"));
+    renderForm(answering({ count: 1 }), previewWithCount({ assistField: "hint" }));
+
+    await showPreview();
+
     expect(screen.queryByTestId("action-form-preview-assist")).toBeNull();
   });
 
-  test("submitLabelField sets the button text, the static submitLabel applies while the preview is incomplete", async () => {
+  test("submitLabelField sets the button text, submitLabel applies before it", async () => {
     renderForm(answering({ count: 1, buttonLabel: "Change, with cost" }), {
-      ...previewWith({ submitLabelField: "buttonLabel" }),
+      ...previewWithCount({ submitLabelField: "buttonLabel" }),
       submitLabel: "Change",
     });
     const submit = screen.getByTestId("render-edit-submit");
@@ -659,27 +450,27 @@ describe("actionForm preview display, placement and result-driven texts", () => 
     expect(submit.textContent).not.toContain("with cost");
 
     typeInto("status", "blocked");
+
     await waitFor(() =>
       expect(screen.getByTestId("render-edit-submit").textContent).toContain("Change, with cost"),
     );
   });
 
-  test("submitStyleField turns the submit danger once the preview answers it; the static look applies before, and for a missing or unknown value", async () => {
-    const variant = () => screen.getByTestId("render-edit-submit").getAttribute("data-variant");
-    const { unmount } = renderForm(answering({ count: 1, look: "danger" }), {
-      ...previewWith({ submitStyleField: "look" }),
+  // The static look applies before the preview answers and for a missing or unknown value.
+  test("submitStyleField turns the submit danger once the preview answers it", async () => {
+    const styled: ActionFormScreenDefinition = {
+      ...previewWithCount({ submitStyleField: "look" }),
       submitStyle: "primary",
-    });
+    };
+    const variant = () => screen.getByTestId("render-edit-submit").getAttribute("data-variant");
+    const { unmount } = renderForm(answering({ count: 1, look: "danger" }), styled);
     expect(variant()).not.toBe("destructive");
     typeInto("status", "blocked");
     await waitFor(() => expect(variant()).toBe("destructive"));
     unmount();
 
     for (const answer of [{ count: 1 }, { count: 1, look: "loud" }]) {
-      const view = renderForm(answering(answer), {
-        ...previewWith({ submitStyleField: "look" }),
-        submitStyle: "primary",
-      });
+      const view = renderForm(answering(answer), styled);
       typeInto("status", "blocked");
       await screen.findByText("1");
       expect(variant()).not.toBe("destructive");

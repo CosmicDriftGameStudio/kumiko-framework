@@ -2,13 +2,8 @@
 // everyone else with their roles. Every negative assertion waits for a sentinel frame that must
 // arrive first, otherwise "no row" would hold trivially on a silent stream.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { requestContext } from "../api/request-context.ts";
 import { SSE_ROW_MAX_BYTES, SSE_ROW_MAX_IDS_PER_LOAD } from "../api/sse-row-source.ts";
@@ -154,8 +149,6 @@ function parseFrames(raw: string): SseFrame[] {
     .filter((frame): frame is SseFrame => frame.event !== undefined && frame.event !== "ping");
 }
 
-let stack: TestStack;
-
 async function openSse(headers: Record<string, string>): Promise<SseConnection> {
   const response = await stack.app.request("/api/sse", { headers });
   expect(response.status).toBe(200);
@@ -197,15 +190,10 @@ async function create(entity: string, payload: Record<string, unknown>, user = T
   await stack.http.writeOk(`rowframes:write:${entity}:create`, payload, user);
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [rowFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-  });
-  for (const entity of entities) await unsafeCreateEntityTable(stack.db, entity);
-});
-
-afterAll(() => stack.cleanup());
+const stack = setupTestStackForSuite(() => ({
+  features: [rowFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [...tables, eventsTable]);

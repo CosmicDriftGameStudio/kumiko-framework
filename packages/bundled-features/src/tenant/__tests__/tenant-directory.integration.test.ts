@@ -4,7 +4,7 @@
 // only their own tenant, while a SystemAdmin keeps the global reach the
 // entity-convention list gave them.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
@@ -14,20 +14,14 @@ import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { REFERENCE_LOOKUP_SOURCES } from "@cosmicdrift/kumiko-framework/ui-types";
-import { resetPiiSubjectKmsForTests, resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { createConfigFeature } from "../../config/index.ts";
-import { configValuesTable } from "../../config/table.ts";
-import { createUserFeature } from "../../user/feature.ts";
-import { userEntity, userTable } from "../../user/schema/user.ts";
+  resetPiiSubjectKmsForTests,
+  resetTestTables,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { userTable } from "../../user/schema/user.ts";
 import { seedUser } from "../../user/seeding.ts";
-import { createTenantFeature } from "../feature.ts";
-import { tenantEntity } from "../schema/tenant.ts";
 import { seedTenant } from "../seeding.ts";
 import { TenantQueries } from "../web/constants.ts";
 
@@ -35,8 +29,6 @@ const ownTenantId = testTenantId(1);
 const foreignTenantId = testTenantId(2);
 
 type DirectoryRow = Readonly<Record<string, unknown>>;
-
-let stack: TestStack;
 
 function tenantAdmin(userId: string): SessionUser {
   return { id: userId, tenantId: ownTenantId, roles: ["TenantAdmin"] };
@@ -54,14 +46,9 @@ async function queryDirectory(
   return result.rows;
 }
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
-});
+const stack = setupTestStackForSuite(() => ({
+  features: identityFeatures(),
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [userTable, eventsTable]);
@@ -71,10 +58,6 @@ beforeEach(async () => {
     key: "directory-foreign",
     name: "Foreign Tenant",
   });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("tenant:query:tenant-directory", () => {

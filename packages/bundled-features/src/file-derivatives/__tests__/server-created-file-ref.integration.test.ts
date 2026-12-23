@@ -1,7 +1,7 @@
 // A FileRef created server-side by createFileRefFromBytes is a regular,
 // tracked FileRef: ctx.services.derivatives renders variants of it with real sharp.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import {
@@ -11,7 +11,7 @@ import {
   type InMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import sharp from "sharp";
 import * as z from "zod";
 import { createConfigFeature } from "../../config/index.ts";
@@ -61,12 +61,12 @@ const generatorFeature = defineFeature("server-created-file-ref-fixture", (r) =>
   });
 });
 
-let stack: TestStack;
 let provider: InMemoryFileProvider;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   provider = createInMemoryFileProvider();
-  stack = await setupTestStack({
+
+  return {
     features: [
       createConfigFeature(),
       createFileFoundationFeature(),
@@ -76,11 +76,7 @@ beforeAll(async () => {
       generatorFeature,
     ],
     files: { storageProvider: provider },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 describe("server-created FileRef + ctx.derivatives", () => {

@@ -1,18 +1,8 @@
-// Integration test: all surfaces in a mini feature set.
-//
-// Proves that the individual S0 components (PII annotations, retention,
-// extension names, exposesApi/usesApi, ROLES) work together without silently
-// competing validations or race conditions between sub-validators.
-//
-// Mini feature set:
-//   compliance-profiles  exposesApi("compliance.forTenant")
-//   user-data-rights     usesApi (EXT_USER_DATA is framework-owned)
-//   tenant               applyExtension({ name: EXT_USER_DATA, entity: "user", ... })
-//                        + entity with pii / userOwned / tenantOwned fields
-//                        + retention.blockDelete + anonymize function
-//                        + handler access with ROLES.TenantAdmin
+// Proves the S0 surfaces (PII annotations, retention, extension names, exposesApi/usesApi, ROLES)
+// work together in one feature set without sub-validators competing or racing.
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import type { FeatureRegistrar } from "@cosmicdrift/kumiko-types/feature-registrar";
 import * as z from "zod";
 import { ROLES } from "../../auth/index.ts";
 import { validateBoot } from "../boot-validator.ts";
@@ -24,6 +14,17 @@ import {
   createTimestampField,
   EXT_USER_DATA,
 } from "../index.ts";
+import { stubQuery } from "./boot-fixtures.ts";
+
+const piiText = () => createTextField({ personal: "self", find: "none" });
+
+const adminWrite = (r: FeatureRegistrar<string>, name: string, schema: z.ZodType) =>
+  r.writeHandler({
+    name,
+    schema,
+    handler: async () => undefined as never,
+    access: { roles: [ROLES.TenantAdmin] },
+  });
 
 describe("S0 Integration — full surface stack", () => {
   let warnSpy: ReturnType<typeof spyOn>;
@@ -39,12 +40,7 @@ describe("S0 Integration — full surface stack", () => {
   test("alle S0-Surfaces zusammen passen Boot-Validation", () => {
     const complianceProfiles = defineFeature("compliance-profiles", (r) => {
       r.exposesApi("compliance.forTenant");
-      r.queryHandler({
-        name: "compliance:query:for-tenant",
-        schema: z.object({}),
-        handler: async () => ({ profile: "eu-dsgvo" }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("compliance:query:for-tenant", { result: { profile: "eu-dsgvo" } }));
     });
 
     const userDataRights = defineFeature("user-data-rights", (r) => {
@@ -54,31 +50,17 @@ describe("S0 Integration — full surface stack", () => {
 
     const tenantFeature = defineFeature("tenant-app", (r) => {
       r.requires({ features: ["user-data-rights", "compliance-profiles"] });
-
       r.entity(
         createEntity({
           name: "user",
           fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-            displayName: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-            lastLoginAt: createTimestampField({
-              personal: "self",
-            }),
+            email: piiText(),
+            displayName: piiText(),
+            lastLoginAt: createTimestampField({ personal: "self" }),
           },
-          retention: {
-            keepFor: "10y",
-            strategy: "blockDelete",
-            reference: "createdAt",
-          },
+          retention: { keepFor: "10y", strategy: "blockDelete", reference: "createdAt" },
         }),
       );
-
       r.entity(
         createEntity({
           name: "comment",
@@ -92,23 +74,10 @@ describe("S0 Integration — full surface stack", () => {
           },
         }),
       );
-
-      r.queryHandler({
-        name: "user:list",
-        schema: z.object({}),
-        handler: async () => ({ rows: [], nextCursor: null }) as never,
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
-
+      r.queryHandler(stubQuery("user:list"));
       r.applyExtension({ name: EXT_USER_DATA, entity: "user", export: async () => null });
       r.applyExtension({ name: EXT_USER_DATA, entity: "comment", export: async () => null });
-
-      r.writeHandler({
-        name: "user:rename",
-        schema: z.object({ id: z.string(), displayName: z.string() }),
-        handler: async () => undefined as never,
-        access: { roles: [ROLES.TenantAdmin] },
-      });
+      adminWrite(r, "user:rename", z.object({ id: z.string(), displayName: z.string() }));
     });
 
     expect(() => validateBoot([complianceProfiles, userDataRights, tenantFeature])).not.toThrow();
@@ -118,9 +87,8 @@ describe("S0 Integration — full surface stack", () => {
     const complianceProfiles = defineFeature("compliance-profiles", (r) => {
       r.exposesApi("compliance.forTenant");
     });
-
+    // r.requires({ features: ["compliance-profiles"] }) is deliberately missing.
     const userDataRights = defineFeature("user-data-rights", (r) => {
-      // VERGESSEN: r.requires({ features: ["compliance-profiles"] })
       r.usesApi("compliance.forTenant");
     });
 
@@ -129,22 +97,13 @@ describe("S0 Integration — full surface stack", () => {
     );
   });
 
-  test("retention.reference pointing to non-existent field throws even with valid PII annotations", () => {
+  test("retention.reference to a non-existent field throws despite valid PII annotations", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(
         createEntity({
           name: "user",
-          fields: {
-            email: createTextField({
-              personal: "self",
-              find: "none",
-            }),
-          },
-          retention: {
-            keepFor: "30d",
-            strategy: "hardDelete",
-            reference: "notARealField",
-          },
+          fields: { email: piiText() },
+          retention: { keepFor: "30d", strategy: "hardDelete", reference: "notARealField" },
         }),
       );
     });
@@ -153,15 +112,10 @@ describe("S0 Integration — full surface stack", () => {
     );
   });
 
-  test("ROLES.TenantAdmin works as handler-access role string (no Admin/TenantAdmin drift)", () => {
+  test("ROLES.TenantAdmin works as handler-access role (no Admin/TenantAdmin drift)", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", fields: { ts: createTimestampField() } }));
-      r.writeHandler({
-        name: "thing:create",
-        schema: z.object({}),
-        handler: async () => undefined as never,
-        access: { roles: [ROLES.TenantAdmin] },
-      });
+      adminWrite(r, "thing:create", z.object({}));
     });
     expect(() => validateBoot([feature])).not.toThrow();
   });

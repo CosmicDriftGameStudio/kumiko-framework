@@ -3,23 +3,16 @@
 
 import { describe, expect, test } from "bun:test";
 import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
-import { createConfigFeature } from "../../config/feature.ts";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createRendererFoundationFeature } from "../../renderer-foundation/feature.ts";
 import { createRendererMailHtmlFeature } from "../../renderer-mail-html/index.ts";
 import { createTemplateResolverFeature } from "../../template-resolver/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { collectedMailHoursOf, collectionScheduleOf } from "../collected-mail-hours.ts";
 import { DEFAULT_COLLECTED_MAIL_HOURS, EMAIL_CHANNEL_NAME } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
 import { catalogDeliveryMode, supportsCollected } from "../notification-catalog.ts";
 
-const base = () => [
-  createConfigFeature(),
-  createUserFeature(),
-  createTenantFeature(),
-  createDeliveryFeature(),
-];
+const base = () => [...identityFeatures(), createDeliveryFeature()];
 const withoutRenderer = createRegistry(base());
 const withRenderer = createRegistry([
   ...base(),

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
-import * as z from "zod";
 import { BootValidationError } from "../boot-validator/boot-rule.ts";
 import { validateBoot } from "../boot-validator.ts";
 import { defineFeature } from "../define-feature.ts";
+import { stubWrite } from "./boot-fixtures.ts";
 
 type Feature = Parameters<typeof validateBoot>[0][number];
 
@@ -19,12 +19,7 @@ function bootRuleIds(feature: Feature): string[] {
 
 function pickForm(fieldName: "plan" | "note"): Feature {
   return defineFeature("shop", (r) => {
-    r.writeHandler({
-      name: "pick",
-      schema: z.object({}),
-      handler: async () => ({ isSuccess: true as const, data: null }),
-      access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-    });
+    r.writeHandler(stubWrite("pick", { data: null }));
     r.screen({
       id: "pick-form",
       type: "actionForm",

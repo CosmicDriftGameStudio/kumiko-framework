@@ -1,22 +1,11 @@
 // A tenant that keeps opening checkouts is limited, because each start appends a ledger event to
 // its event stream; other tenants keep their own budget.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantEntity } from "../../tenant/schema/tenant.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 import { CHECKOUT_START_RATE_LIMIT } from "../checkout-core.ts";
 import { createBillingFoundationFeature } from "../feature.ts";
 import type { SubscriptionProviderPlugin } from "../types.ts";
@@ -36,26 +25,13 @@ const providerFeature = defineFeature("test-rate-limit-provider", (r) => {
   r.applyExtension({ name: "subscriptionProvider", entity: "mock", ...plugin });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
-      createBillingFoundationFeature({ baseUrl: "https://example.com" }),
-      providerFeature,
-    ],
-  });
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    ...tenantLifecycleFeatures(),
+    createBillingFoundationFeature({ baseUrl: "https://example.com" }),
+    providerFeature,
+  ],
+}));
 
 const startCheckout = (user: ReturnType<typeof createTestUser>) =>
   stack.http.write(

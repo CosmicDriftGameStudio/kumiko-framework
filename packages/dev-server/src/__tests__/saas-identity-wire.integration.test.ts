@@ -15,8 +15,6 @@ import {
 import {
   AuthMfaHandlers,
   base32Decode,
-  userMfaEmailEntity,
-  userMfaEntity,
   userMfaTable,
 } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 import { currentTotpCode } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/testing";
@@ -24,24 +22,17 @@ import {
   createChannelEmailFeature,
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
-import {
-  configValuesTable,
-  createConfigResolver,
-} from "@cosmicdrift/kumiko-bundled-features/config";
+import { createConfigResolver } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createDeliveryTestContext } from "@cosmicdrift/kumiko-bundled-features/delivery";
-import { notificationPreferencesTable } from "@cosmicdrift/kumiko-bundled-features/delivery/tables";
 import {
   createSessionCallbacks,
   type SessionCallbacks,
   SessionQueries,
-  userSessionEntity,
   userSessionTable,
 } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { sessionCallbacksFromLateBound } from "@cosmicdrift/kumiko-bundled-features/sessions/testing";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
 import {
-  tenantEntity,
-  tenantInvitationEntity,
   tenantInvitationsTable,
   tenantMembershipsTable,
   tenantTable,
@@ -50,7 +41,7 @@ import {
   seedTenant,
   seedTenantMembership,
 } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
-import { userEntity, userTable } from "@cosmicdrift/kumiko-bundled-features/user";
+import { userTable } from "@cosmicdrift/kumiko-bundled-features/user";
 import { updateUserViaEventStore } from "@cosmicdrift/kumiko-bundled-features/user/testing";
 
 import { configureEntityFieldEncryption, selectMany } from "@cosmicdrift/kumiko-framework/db";
@@ -62,12 +53,7 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import * as jose from "jose";
 import { composeIdentityStack, composeOpsStack, composeRendererStack } from "../compose-stacks.ts";
 
@@ -188,18 +174,6 @@ beforeAll(async () => {
   const sessionCallbacks = createSessionCallbacks({ db: stack.db });
   callbacks.set(sessionCallbacks);
 
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantInvitationEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEntity);
-  await unsafeCreateEntityTable(stack.db, userMfaEmailEntity);
-  await unsafeCreateEntityTable(stack.db, userSessionEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    userSessionTable,
-  });
   await seedNotificationTemplates(stack.db, stack.registry);
 });
 

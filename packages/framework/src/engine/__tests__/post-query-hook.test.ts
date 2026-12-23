@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PostQueryHookFn } from "@cosmicdrift/kumiko-types/hooks";
-import * as z from "zod";
 import { createEntity, createRegistry, defineFeature } from "../index.ts";
-
+import { stubQuery } from "./boot-fixtures.ts";
 import { stubHandlerContext } from "./handler-context-stub.ts";
 
 // The hooks under test never read context (they only transform rows), so a
@@ -27,12 +26,7 @@ describe("postQuery hook registration", () => {
   test("r.hook({ type: 'postQuery', target: handlerQn }) lands in handler-keyed lifecycleHooks map", () => {
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.queryHandler({
-        name: "thing:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("thing:list", { result: [] }));
       r.hook({ type: "postQuery", target: "thing:list", handler: noop });
     });
 
@@ -78,12 +72,7 @@ describe("Registry getters", () => {
 
     const feature = defineFeature("test", (r) => {
       r.entity(createEntity({ name: "thing", table: "things", fields: {} }));
-      r.queryHandler({
-        name: "thing:list",
-        schema: z.object({}),
-        handler: async () => [],
-        access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-      });
+      r.queryHandler(stubQuery("thing:list", { result: [] }));
       r.hook({ type: "postQuery", target: "thing:list", handler: fn });
     });
 

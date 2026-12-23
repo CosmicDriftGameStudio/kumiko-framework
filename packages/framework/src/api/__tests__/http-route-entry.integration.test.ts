@@ -9,8 +9,8 @@
 // sessionOnlyGuard) would ALSO 401 on a missing token, masking the bug the
 // 401 test exists to catch.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { defineFeature } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
@@ -40,18 +40,10 @@ const entryFeature = defineFeature("http-route-entry", (r) => {
   });
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [entryFeature],
-    anonymousAccess: { defaultTenantId: TENANT_ID },
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [entryFeature],
+  anonymousAccess: { defaultTenantId: TENANT_ID },
+}));
 
 describe("r.httpRoute anonymous:false — session auth chain", () => {
   test("GET without a session → 401, no anonymous fallthrough", async () => {
@@ -117,23 +109,16 @@ describe("r.httpRoute anonymous:true — stays public", () => {
 
 describe("r.httpRoute anonymous:false — origin allowlist", () => {
   const ALLOWED_ORIGIN = "https://app.example.test";
-  let originStack: TestStack;
 
-  beforeAll(async () => {
-    originStack = await setupTestStack({
-      features: [entryFeature],
-      anonymousAccess: { defaultTenantId: TENANT_ID },
-      authConfig: {
-        // Login/tenant-switch are never dispatched here; only allowedOrigins matters.
-        membershipQuery: "http-route-entry:query:nonexistent",
-        allowedOrigins: [ALLOWED_ORIGIN],
-      },
-    });
-  });
-
-  afterAll(async () => {
-    await originStack.cleanup();
-  });
+  const originStack = setupTestStackForSuite(() => ({
+    features: [entryFeature],
+    anonymousAccess: { defaultTenantId: TENANT_ID },
+    authConfig: {
+      // Login/tenant-switch are never dispatched here; only allowedOrigins matters.
+      membershipQuery: "http-route-entry:query:nonexistent",
+      allowedOrigins: [ALLOWED_ORIGIN],
+    },
+  }));
 
   async function postWithCookie(origin: string): Promise<Response> {
     const token = await originStack.jwt.sign(TestUsers.user);

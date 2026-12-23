@@ -1,7 +1,7 @@
 // ctx.dispatch.queryAsMember in Handler-, Hook- and Job-Context. Real HTTP + a real
 // BullMQ worker via setupTestStack — never createTestDispatcher.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { SchemaTable } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -32,41 +32,24 @@ import {
   createTestEnvelopeCipher,
   resetTestTables,
   seedRow,
+  setupTestStackForSuite,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import {
-  createComplianceProfilesFeature,
-  tenantComplianceProfileEntity,
-  tenantComplianceProfileTable,
-} from "../../compliance-profiles/index.ts";
-import { createConfigFeature } from "../../config/index.ts";
+import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
+import { tenantComplianceProfileTable } from "../../compliance-profiles/index.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { hashPassword } from "../../shared/index.ts";
 import {
-  createTenantFeature,
   TenantHandlers,
   type TenantLifecycleStatus,
   tenantMembershipsTable,
 } from "../../tenant/index.ts";
-import { tenantEntity, tenantTable } from "../../tenant/schema/tenant.ts";
+import { tenantTable } from "../../tenant/schema/tenant.ts";
 import { seedTenantMembership, updateTenantViaEventStore } from "../../tenant/testing.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/index.ts";
 import { resetTenantLifecycleGateCacheForTests } from "../../tenant-lifecycle/lifecycle-gate.ts";
-import {
-  createUserFeature,
-  USER_STATUS,
-  UserHandlers,
-  userEntity,
-  userTable,
-} from "../../user/index.ts";
+import { createUserFeature, USER_STATUS, UserHandlers, userTable } from "../../user/index.ts";
 import { updateUserViaEventStore } from "../../user/testing.ts";
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import { AuthHandlers } from "../web/constants.ts";
@@ -516,22 +499,17 @@ const systemScopeProbeFeature = defineFeature("queryasmembersystemscope", (r) =>
   });
 });
 
-let stack: TestStack;
-
 const TENANT_A: TenantId = testTenantId(1);
 const TENANT_B: TenantId = testTenantId(2);
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const encryption = createTestEnvelopeCipher(randomBytes(32).toString("base64"));
   const resolver = createConfigResolver({ cipher: encryption });
 
-  stack = await setupTestStack({
+  return {
     features: [
-      createConfigFeature(),
+      ...tenantLifecycleFeatures(),
       createUserFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createTenantLifecycleFeature(),
       createAuthEmailPasswordFeature(),
       probeFeature,
       systemScopeProbeFeature,
@@ -542,21 +520,12 @@ beforeAll(async () => {
       loginHandler: AuthHandlers.login,
     },
     jobs: { consumerLane: "worker" },
-  });
-
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, tenantComplianceProfileEntity);
-  await unsafeCreateEntityTable(stack.db, noteEntity);
-  await unsafeCreateEntityTable(stack.db, guardNoteEntity, "guardNote");
-  noteTable = entityTableFromRegistry(stack.registry, "note", noteEntity);
-  await unsafeCreateEntityTable(stack.db, hookNoteAEntity);
-  await unsafeCreateEntityTable(stack.db, hookNoteBEntity);
-  await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
+  };
 });
 
-afterAll(async () => {
-  await stack.cleanup();
+beforeAll(async () => {
+  await unsafeCreateEntityTable(stack.db, guardNoteEntity, "guardNote");
+  noteTable = entityTableFromRegistry(stack.registry, "note", noteEntity);
 });
 
 beforeEach(async () => {

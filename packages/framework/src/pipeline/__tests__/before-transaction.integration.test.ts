@@ -2,13 +2,8 @@
 // data reaches the handler as event.prepared, and its release runs whenever the transaction does
 // not commit.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import type { NotifyFactory } from "@cosmicdrift/kumiko-types/handlers";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
@@ -401,7 +396,6 @@ const beforeTxFeature = defineFeature(FEATURE, (r) => {
   );
 });
 
-let stack: TestStack;
 const admin = createTestUser({ id: 1, tenantId: testTenantId(9501), roles: ["Admin"] });
 const viewer = createTestUser({ id: 2, tenantId: testTenantId(9501), roles: ["Viewer"] });
 const systemAdmin = createTestUser({
@@ -412,18 +406,11 @@ const systemAdmin = createTestUser({
 const foreignAdmin = createTestUser({ id: 4, tenantId: testTenantId(9502), roles: ["Admin"] });
 const FOREIGN_TENANT = 9502;
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [beforeTxFeature],
-    extraContext: { _notifyFactory: notifyFactory },
-    jobs: {},
-  });
-  await unsafeCreateEntityTable(stack.db, noteEntity, "note");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [beforeTxFeature],
+  extraContext: { _notifyFactory: notifyFactory },
+  jobs: {},
+}));
 
 beforeEach(async () => {
   await resetTestTables(stack.db, [noteTable, eventsTable]);

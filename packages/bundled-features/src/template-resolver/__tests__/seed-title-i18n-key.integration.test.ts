@@ -1,16 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { LOCALE_HEADER_NAME } from "@cosmicdrift/kumiko-framework/api";
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTemplateResolverFeature } from "../feature.ts";
 import type { OverviewResponse } from "../index.ts";
 import { seedSystemTemplate } from "../seeding.ts";
-import { templateResourceEntity } from "../table.ts";
 import { TemplateResolverQueries } from "../web/qualified-names.ts";
 
 const TITLE_KEY = "money-horse:template.creditSchedule.title";
@@ -23,8 +18,6 @@ const moneyHorse = defineFeature("money-horse", (r) => {
   });
 });
 
-let stack: TestStack;
-
 async function searchRows(search: string, locale: string): Promise<readonly string[]> {
   const response = await stack.http.queryWithHeaders(
     TemplateResolverQueries.overview,
@@ -36,9 +29,11 @@ async function searchRows(search: string, locale: string): Promise<readonly stri
   return body.data.rows.map((row) => row.slug);
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createTemplateResolverFeature(), moneyHorse],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [createTemplateResolverFeature(), moneyHorse] });
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
   const common = {
     kind: "document-pdf",
     locale: "de",
@@ -47,10 +42,6 @@ beforeAll(async () => {
   } as const;
   await seedSystemTemplate(stack.db, { ...common, slug: KEYED_SLUG, titleI18nKey: TITLE_KEY });
   await seedSystemTemplate(stack.db, { ...common, slug: PLAIN_SLUG });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("seeded system template titleI18nKey", () => {

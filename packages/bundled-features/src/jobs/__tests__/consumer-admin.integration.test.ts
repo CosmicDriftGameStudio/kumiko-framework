@@ -1,7 +1,7 @@
 // Operator surface for event consumers over real HTTP: a projection that throws on one
 // event drives its consumer to "dead"; restart/skip/disable/enable act on that real state.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -13,7 +13,7 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { getConsumerState } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigFeature } from "../../config/feature.ts";
 import { createJobsFeature } from "../feature.ts";
 import { consumerRowId } from "../handlers/consumers.query.ts";
@@ -71,8 +71,6 @@ type ConsumerRow = {
   readonly attempts: number;
 };
 
-let stack: TestStack;
-
 async function createNote(name: string): Promise<void> {
   await stack.http.writeOk("consumerdrill:write:note:create", { name }, admin);
 }
@@ -90,19 +88,16 @@ async function listedRow(): Promise<ConsumerRow | undefined> {
   return res.rows.find((row) => row.id === rowId);
 }
 
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), drillFeature, createJobsFeature()],
+  systemHooks: [],
+}));
+
 beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), drillFeature, createJobsFeature()],
-    systemHooks: [],
-  });
   await createNote("first");
   await createNote(POISON_NAME);
   await createNote("after-poison");
   await runPasses(MAX_PASSES_TO_DEAD);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("event consumer admin over HTTP", () => {

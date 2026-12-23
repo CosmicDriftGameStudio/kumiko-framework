@@ -1,9 +1,9 @@
 // binaryBody signature routes: the body must reach the handler byte-exact and
 // unread by verify(), with the route's own size cap.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createRegistry, defineFeature } from "../../engine/index.ts";
 import { binaryBodySignatureRoute, ExtraRouteRejection } from "../extra-route.ts";
 import { buildServer } from "../server.ts";
@@ -41,12 +41,7 @@ function nonUtf8Payload(size: number): Uint8Array<ArrayBuffer> {
 }
 
 describe("extraRoutes: signature route with binaryBody", () => {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    stack = await setupTestStack({ features: [], extraRoutes: [uploadRoute] });
-  });
-  afterAll(() => stack.cleanup());
+  const stack = setupTestStackForSuite(() => ({ features: [], extraRoutes: [uploadRoute] }));
 
   test("a body over 1 MiB with non-UTF-8 bytes arrives byte-exact", async () => {
     const payload = nonUtf8Payload(2 * 1024 * 1024 + 7);

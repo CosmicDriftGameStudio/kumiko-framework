@@ -3,9 +3,12 @@
 // key, so a record-forget shreds them. Real HTTP + setupTestStack; the DB is
 // only read for the raw-storage asserts.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
-import { resetEventStore, setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  resetPiiSubjectKmsForTests,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { resetEventStore } from "@cosmicdrift/kumiko-testing/stack";
 import { InMemoryKmsAdapter } from "../../crypto/in-memory-kms-adapter.ts";
 import {
   configurePiiSubjectKms,
@@ -50,15 +53,7 @@ const TENANT_PREFIX = `${PII_CIPHERTEXT_PREFIX}tenant:${admin.tenantId}:`;
 const USER_PREFIX = `${PII_CIPHERTEXT_PREFIX}user:${OWNER}:`;
 const recordPrefix = (id: string): string => `${PII_CIPHERTEXT_PREFIX}record:slip:${id}:`;
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [feature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [feature] }));
 
 afterEach(async () => {
   resetPiiSubjectKmsForTests();

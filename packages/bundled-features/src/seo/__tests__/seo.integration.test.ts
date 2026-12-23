@@ -1,34 +1,22 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { createBrandingFeature } from "@cosmicdrift/kumiko-bundled-features/branding";
 import { createLegalPagesFeature } from "@cosmicdrift/kumiko-bundled-features/legal-pages";
-import {
-  createManagedPagesFeature,
-  pageEntity,
-} from "@cosmicdrift/kumiko-bundled-features/managed-pages";
+import { createManagedPagesFeature } from "@cosmicdrift/kumiko-bundled-features/managed-pages";
 import { seedPage } from "@cosmicdrift/kumiko-bundled-features/managed-pages/seeding";
 import {
   createTemplateResolverApi,
   createTemplateResolverFeature,
-  templateResourceEntity,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedTextBlock } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
 import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { SEO_CONFIG_QN } from "../constants.ts";
 import { createSeoFeature, runSeoBootCheck } from "../feature.ts";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
-
-let stack: TestStack;
 
 const seo = createSeoFeature({
   sitemapEntries: (host) => [{ loc: `https://${host}/`, changefreq: "daily" }],
@@ -44,9 +32,10 @@ const legal = createLegalPagesFeature();
 const configFeature = createConfigFeature();
 const templateResolver = createTemplateResolverFeature();
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [configFeature, createBrandingFeature(), templateResolver, managed, legal, seo],
     anonymousAccess: {
       tenantExists: async (id) => id === TENANT_A || id === SYSTEM_TENANT_ID,
@@ -56,11 +45,10 @@ beforeAll(async () => {
       configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       templateResolver: createTemplateResolverApi(db, registry),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafeCreateEntityTable(stack.db, templateResourceEntity);
-  await unsafePushTables(stack.db, { configValuesTable });
+  };
+});
 
+beforeAll(async () => {
   await seedTextBlock(stack.db, {
     tenantId: SYSTEM_TENANT_ID,
     slug: "imprint",
@@ -104,10 +92,6 @@ beforeAll(async () => {
     { key: SEO_CONFIG_QN.llmsSummary, value: "Acme builds things." },
     admin,
   );
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 describe("seo :: GET /sitemap.xml", () => {
@@ -210,9 +194,7 @@ describe("seo :: GET /robots.txt (not registered without robotsPolicy)", () => {
 });
 
 describe("seo :: GET /robots.txt (opted in)", () => {
-  let robotsStack: TestStack;
-
-  beforeAll(async () => {
+  const robotsStack = setupTestStackForSuite(() => {
     const seoWithRobots = createSeoFeature({
       sitemapEntries: () => [],
       includeLegalPages: true,
@@ -221,14 +203,11 @@ describe("seo :: GET /robots.txt (opted in)", () => {
         sitemapUrl: `https://${host}/sitemap.xml`,
       }),
     });
-    robotsStack = await setupTestStack({
+
+    return {
       features: [createConfigFeature(), seoWithRobots],
       anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
-    });
-  });
-
-  afterAll(async () => {
-    await robotsStack.cleanup();
+    };
   });
 
   test("allow host → no Disallow rule + Sitemap line", async () => {
@@ -316,7 +295,6 @@ describe("seo :: runSeoBootCheck (direct unit-tests)", () => {
 // instead of the Managed-Pages entries. systemQuery fixes this (see the
 // managed-pages suite for the full mechanism explanation and red/green proof).
 describe("seo :: resolverTrust authoritative (host-based, like publicstatus/show-pony)", () => {
-  let authStack: TestStack;
   const authManaged = createManagedPagesFeature({
     resolveApexTenant: (host) => (host.startsWith("a.") ? TENANT_A : null),
   });
@@ -328,9 +306,10 @@ describe("seo :: resolverTrust authoritative (host-based, like publicstatus/show
   });
   const authConfigFeature = createConfigFeature();
 
-  beforeAll(async () => {
+  const authStack = setupTestStackForSuite(() => {
     const resolver = createConfigResolver();
-    authStack = await setupTestStack({
+
+    return {
       features: [authConfigFeature, createBrandingFeature(), authManaged, authSeo],
       anonymousAccess: {
         // No URL fallback — mirrors publicstatus' real resolver. An internal
@@ -344,9 +323,10 @@ describe("seo :: resolverTrust authoritative (host-based, like publicstatus/show
         configResolver: resolver,
         configAccessorFactory: createConfigAccessorFactory(registry, resolver),
       }),
-    });
-    await unsafeCreateEntityTable(authStack.db, pageEntity);
-    await unsafePushTables(authStack.db, { configValuesTable });
+    };
+  });
+
+  beforeAll(async () => {
     await seedPage(authStack.db, {
       tenantId: TENANT_A,
       slug: "about",
@@ -355,10 +335,6 @@ describe("seo :: resolverTrust authoritative (host-based, like publicstatus/show
       body: "# About",
       published: true,
     });
-  });
-
-  afterAll(async () => {
-    await authStack.cleanup();
   });
 
   test("sitemap.xml → 200, merges managed-pages' published slugs via systemQuery", async () => {

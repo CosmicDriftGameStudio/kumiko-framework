@@ -1,7 +1,7 @@
 // Write guards: definitions and values are only accepted for entities wired
 // with wireCustomFieldsFor, and value writes resolve system-tenant definitions.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { buildEntityTable } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -13,14 +13,8 @@ import {
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createProjectionStateTable } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { resetTestTables, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
-import { fieldDefinitionEntity } from "../entity.ts";
 import { createCustomFieldsFeature } from "../feature.ts";
 import { customFieldsField, wireCustomFieldsFor } from "../wire-for-entity.ts";
 
@@ -70,18 +64,12 @@ const systemAdmin = createTestUser({ roles: ["SystemAdmin"] });
 const PROPERTY_ID = "11111111-1111-4000-8000-000000000001";
 const ANY_ID = "22222222-2222-4000-8000-000000000002";
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [createCustomFieldsFeature(), propertyFeature],
+}));
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [createCustomFieldsFeature(), propertyFeature] });
-  await unsafeCreateEntityTable(stack.db, fieldDefinitionEntity);
-  await unsafeCreateEntityTable(stack.db, propertyEntity);
-  await unsafeCreateEntityTable(stack.db, plainNoteEntity);
   await createProjectionStateTable(stack.db);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
 });
 
 beforeEach(async () => {

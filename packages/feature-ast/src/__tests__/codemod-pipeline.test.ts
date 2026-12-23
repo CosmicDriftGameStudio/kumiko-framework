@@ -79,86 +79,78 @@ afterAll(() => {
   rmSync(tmpDir, { recursive: true, force: true });
 });
 
-// ── Fixture helpers ──────────────────────────────────────────────
+// ── Fixtures ────────────────────────────────────────────────────
 
-const staticReturnContent = `\
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
+const ENGINE_IMPORT = `from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
+`;
+const ACCESS = "\n  access: { roles: access.builtinUserRoles },";
+const PIPELINE_IMPORT = "import { access, defineWriteHandler, stepsPipeline }";
 
-export const myHandler = defineWriteHandler({
-  name: "test:static",
-  schema: z.object({}),
-  access: { roles: access.builtinUserRoles },
-  handler: async () => ({ isSuccess: true, data: { ok: true } }),
+function handlerCall(exportName: string, members: string): string {
+  return `export const ${exportName} = defineWriteHandler({
+  name: "test:${exportName}",
+  ${members}
 });
 `;
+}
 
-const executorCreateContent = `\
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
+function handlerFile(
+  handler: string,
+  { names = "access, defineWriteHandler", schema = "z.object({})", access = ACCESS } = {},
+): string {
+  const call = handlerCall("h", `schema: ${schema},${access}\n  ${handler},`);
+  return `import { ${names} } ${ENGINE_IMPORT}\n${call}`;
+}
 
-export const myHandler = defineWriteHandler({
-  name: "test:create",
-  schema: z.object({ label: z.string() }),
-  access: { roles: access.builtinUserRoles },
-  handler: async (event, ctx) => {
+const bare = { names: "defineWriteHandler", access: "" };
+
+const STATIC_ARROW = "async () => ({ isSuccess: true, data: { ok: true } })";
+const STATIC_HANDLER = `handler: ${STATIC_ARROW}`;
+const CREATE_ARROW = `async (event, ctx) => {
     const result = await invoiceExecutor.create({ label: event.payload.label });
     return { isSuccess: true, data: result };
-  },
-});
-`;
-
-const executorUpdateContent = `\
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-export const myHandler = defineWriteHandler({
-  name: "test:update",
-  schema: z.object({ id: z.string(), changes: z.record(z.unknown()) }),
-  access: { roles: access.builtinUserRoles },
-  handler: async (event, ctx) => {
-    const result = await invoiceExecutor.update({ id: event.payload.id, changes: event.payload.changes });
+  }`;
+const multiLineReturn = (label: string) => `async (event, ctx) => {
+    const result = await invoiceExecutor.create({ label: ${label} });
+    return {
+      isSuccess: true,
+      data: result,
+    };
+  }`;
+const UPDATE_CALL =
+  "invoiceExecutor.update({ id: event.payload.id, changes: event.payload.changes })";
+const UPDATE_ARROW = `async (event, ctx) => {
+    const result = await ${UPDATE_CALL};
     return { isSuccess: true, data: result };
-  },
-});
-`;
-
-const complexContent = `\
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-export const myHandler = defineWriteHandler({
-  name: "test:complex",
-  schema: z.object({ value: z.number() }),
-  access: { roles: access.builtinUserRoles },
-  handler: async (event, ctx) => {
+  }`;
+const GUARDED_ARROW = `async (event, ctx) => {
+    const result = await invoiceExecutor.create({ label: event.payload.label });
+    if (!result.isSuccess) {
+      return { isSuccess: false, error: result.error };
+    }
+    return { isSuccess: true, data: result.data };
+  }`;
+const CONDITIONAL_ARROW = `async (event, ctx) => {
     if (event.payload.value < 0) {
       return { isSuccess: false, error: "negative" };
     }
     const result = await someExecutor.create({ value: event.payload.value });
     return { isSuccess: true, data: result };
-  },
-});
-`;
+  }`;
 
-const alreadyPipelineContent = `\
-import { access, defineWriteHandler, stepsPipeline } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
+const LABEL_SCHEMA = "z.object({ label: z.string() })";
+const CHANGES_SCHEMA = "z.object({ id: z.string(), changes: z.record(z.unknown()) })";
 
-export const myHandler = defineWriteHandler({
-  name: "test:pipeline",
-  schema: z.object({}),
-  access: { roles: access.builtinUserRoles },
-  perform: stepsPipeline(({ event, r }) => [
+const staticReturnContent = handlerFile(STATIC_HANDLER);
+const complexContent = handlerFile(`handler: ${CONDITIONAL_ARROW}`);
+const alreadyPipelineContent = handlerFile(
+  `perform: stepsPipeline(({ event, r }) => [
     r.step.return((ctx) => ({ isSuccess: true, data: { ok: true } })),
-  ]),
-});
-`;
-
-const queryHandlerContent = `\
-import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
+  ])`,
+  { names: "access, defineWriteHandler, stepsPipeline" },
+);
+const queryHandlerContent = `import { defineQueryHandler } ${ENGINE_IMPORT}
 export const myQuery = defineQueryHandler({
   name: "test:query",
   schema: z.object({}),
@@ -166,9 +158,18 @@ export const myQuery = defineQueryHandler({
 });
 `;
 
-const noHandlerContent = `\
-export const irrelevant = 42;
-`;
+async function captureLogs<T>(run: () => Promise<T>): Promise<{ value: T; logs: string[] }> {
+  const logs: string[] = [];
+  const origLog = console.log;
+  console.log = (...args: unknown[]) => {
+    logs.push(args.map(String).join(" "));
+  };
+  try {
+    return { value: await run(), logs };
+  } finally {
+    console.log = origLog;
+  }
+}
 
 // ── Tests ───────────────────────────────────────────────────────
 
@@ -178,433 +179,281 @@ describe("analyzeFile", () => {
   });
 
   it("returns null for file without defineWriteHandler/defineQueryHandler", () => {
-    const p = writeFixture("no-handler.ts", noHandlerContent);
+    const p = writeFixture("no-handler.ts", "export const irrelevant = 42;\n");
     expect(analyzeFile(p)).toBeNull();
   });
 
-  it("detects free-form write handler", () => {
-    const p = writeFixture("freeform.write.ts", staticReturnContent);
-    const result = analyzeFile(p);
-    expect(result).not.toBeNull();
-    expect(result!.pattern).toBe("free-form-write");
-    expect(result!.convertible).toBe(true);
-    expect(result!.reason).toBe("free_form_write_handler");
-  });
-
-  it("detects already-converted pipeline write handler", () => {
-    const p = writeFixture("already-pipeline.write.ts", alreadyPipelineContent);
-    const result = analyzeFile(p);
-    expect(result).not.toBeNull();
-    expect(result!.pattern).toBe("pipeline-write");
-    expect(result!.convertible).toBe(false);
-    expect(result!.reason).toBe("already_uses_pipeline_form");
-  });
-
-  it("detects query handler as non-convertible", () => {
-    const p = writeFixture("query-handler.write.ts", queryHandlerContent);
-    const result = analyzeFile(p);
-    expect(result).not.toBeNull();
-    expect(result!.pattern).toBe("query-handler");
-    expect(result!.convertible).toBe(false);
-    expect(result!.reason).toBe("query_handlers_not_convertible");
+  it.each<[string, string, string, boolean, string]>([
+    [
+      "free-form write handler",
+      staticReturnContent,
+      "free-form-write",
+      true,
+      "free_form_write_handler",
+    ],
+    [
+      "already-converted pipeline write handler",
+      alreadyPipelineContent,
+      "pipeline-write",
+      false,
+      "already_uses_pipeline_form",
+    ],
+    [
+      "query handler as non-convertible",
+      queryHandlerContent,
+      "query-handler",
+      false,
+      "query_handlers_not_convertible",
+    ],
+  ])("detects %s", (_title, content, pattern, convertible, reason) => {
+    const p = writeFixture(`${pattern}.write.ts`, content);
+    expect(analyzeFile(p)).toMatchObject({ pattern, convertible, reason });
   });
 });
 
 describe("convertFile", () => {
-  describe("static return handler", () => {
-    it("converts handler to perform: stepsPipeline(...)", async () => {
-      const p = writeFixture("static-convert.write.ts", staticReturnContent);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const content = readFileSync(p, "utf8");
-      expect(content).toContain("perform: stepsPipeline");
-      expect(content).toContain("r.step.return");
-      expect(content).toContain("import { access, defineWriteHandler, stepsPipeline }");
-      expect(content).not.toContain("handler:");
-    });
-
-    it("preserves schema reference in type parameter", async () => {
-      const content = `\
-import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-const MySchema = z.object({ x: z.number() });
-export const h = defineWriteHandler({
-  name: "test",
-  schema: MySchema,
-  handler: async () => ({ isSuccess: true, data: { x: 1 } }),
-});`;
-      const p = writeFixture("schema-ref.write.ts", content);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const converted = readFileSync(p, "utf8");
-      expect(converted).toContain("stepsPipeline<typeof MySchema, unknown>");
-    });
+  // [title, content, substrings in the result, substrings gone from the result]
+  it.each<[string, string, string[], string[]]>([
+    [
+      "converts a static return handler to perform: stepsPipeline(...) and adds the import",
+      staticReturnContent,
+      ["perform: stepsPipeline", "r.step.return", PIPELINE_IMPORT],
+      ["handler:"],
+    ],
+    [
+      "preserves schema reference in type parameter",
+      `import { defineWriteHandler } ${ENGINE_IMPORT}const MySchema = z.object({ x: z.number() });
+${handlerCall("h", "schema: MySchema,\n  handler: async () => ({ isSuccess: true, data: { x: 1 } }),")}`,
+      ["stepsPipeline<typeof MySchema, unknown>"],
+      [],
+    ],
+    [
+      "converts executor.create + return to pipeline",
+      handlerFile(`handler: ${CREATE_ARROW}`, { schema: LABEL_SCHEMA }),
+      ["r.step.aggregate.create", "r.step.return"],
+      ["handler:"],
+    ],
+    [
+      "converts executor.create with a multi-line return",
+      handlerFile(`handler: ${multiLineReturn('"x"')}`),
+      ["r.step.aggregate.create", "r.step.return"],
+      [],
+    ],
+    [
+      "converts executor.update + return to pipeline",
+      handlerFile(`handler: ${UPDATE_ARROW}`, { schema: CHANGES_SCHEMA }),
+      ["r.step.aggregate.update", "r.step.return"],
+      [],
+    ],
+    [
+      "converts expression-body executor.create handler",
+      handlerFile("handler: async (event, ctx) => invoiceExecutor.create(event.payload)", {
+        ...bare,
+        schema: LABEL_SCHEMA,
+      }),
+      ["r.step.aggregate.create", "ctx.event.payload", "r.step.return"],
+      [],
+    ],
+    [
+      "converts guarded executor.create handler with if-guard",
+      handlerFile(`handler: ${GUARDED_ARROW}`, { ...bare, schema: LABEL_SCHEMA }),
+      [
+        "r.step.aggregate.create",
+        "r.step.compute",
+        "ctx.steps.result",
+        "r.step.return((ctx) => ctx.steps.outcome)",
+      ],
+      [],
+    ],
+    [
+      "converts expression-body executor.update handler",
+      handlerFile(`handler: async (event, ctx) => ${UPDATE_CALL}`, {
+        ...bare,
+        schema: CHANGES_SCHEMA,
+      }),
+      ["r.step.compute", "ctx.event.payload", "r.step.return"],
+      [],
+    ],
+  ])("%s", async (_title, content, present, gone) => {
+    const p = writeFixture("convert.write.ts", content);
+    const result = await convertFile(p);
+    expect(result.status).toBe("converted");
+    const converted = readFileSync(p, "utf8");
+    expect(present.filter((text) => !converted.includes(text))).toEqual([]);
+    expect(gone.filter((text) => converted.includes(text))).toEqual([]);
   });
 
-  describe("executor.create handler", () => {
-    it("converts executor.create + return to pipeline", async () => {
-      const p = writeFixture("executor-create-convert.write.ts", executorCreateContent);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const content = readFileSync(p, "utf8");
-      expect(content).toContain("r.step.aggregate.create");
-      expect(content).toContain("r.step.return");
-      expect(content).not.toContain("handler:");
-    });
-
-    it("skips executor.create when return is multi-line (known limitation)", async () => {
-      const content = `\
-import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-export const h = defineWriteHandler({
-  name: "test",
-  schema: z.object({}),
-  access: { roles: access.builtinUserRoles },
-  handler: async (event, ctx) => {
-    const result = await invoiceExecutor.create({ label: "x" });
-    return {
-      isSuccess: true,
-      data: result,
-    };
-  },
-});`;
-      const p = writeFixture("multi-line-ret.write.ts", content);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const converted = readFileSync(p, "utf8");
-      expect(converted).toContain("r.step.aggregate.create");
-      expect(converted).toContain("r.step.return");
-    });
+  it.each<[string, string, object]>([
+    ["handlers with conditional logic", complexContent, { status: "skipped" }],
+    [
+      "already-converted pipeline handlers",
+      alreadyPipelineContent,
+      { status: "skipped", reason: expect.stringContaining("no convertible handler") },
+    ],
+    // ts-morph handles this gracefully: parse error, so no call is found.
+    ["a malformed file", "this is not valid ts @@@@", { status: "skipped" }],
+  ])("skips %s", async (_title, content, expected) => {
+    const p = writeFixture("skip.write.ts", content);
+    expect(await convertFile(p)).toMatchObject(expected);
   });
 
-  describe("executor.update handler", () => {
-    it("converts executor.update + return to pipeline", async () => {
-      const p = writeFixture("executor-update-convert.write.ts", executorUpdateContent);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const content = readFileSync(p, "utf8");
-      expect(content).toContain("r.step.aggregate.update");
-      expect(content).toContain("r.step.return");
+  it("does not duplicate pipeline import when already present", async () => {
+    const content = handlerFile(STATIC_HANDLER, {
+      names: "access, defineWriteHandler, stepsPipeline",
+      access: "",
     });
+    const p = writeFixture("import-already.write.ts", content);
+    const result = await convertFile(p);
+    expect(result.status).toBe("converted");
+    const importLines = readFileSync(p, "utf8")
+      .split("\n")
+      .filter((l) => l.includes("import") && l.includes("stepsPipeline"));
+    expect(importLines.length).toBe(1);
   });
 
-  describe("non-convertible handlers", () => {
-    it("skips handlers with conditional logic", async () => {
-      const p = writeFixture("complex-skip.write.ts", complexContent);
-      const result = await convertFile(p);
-      expect(result.status).toBe("skipped");
-    });
-
-    it("skips already-converted pipeline handlers", async () => {
-      const p = writeFixture("already-pipeline-convert.write.ts", alreadyPipelineContent);
-      const result = await convertFile(p);
-      expect(result.status).toBe("skipped");
-      expect(result.reason).toContain("no convertible handler");
-    });
+  it("handles multiple defineWriteHandler calls in one file", async () => {
+    const calls = ["a", "b"].map((id) =>
+      handlerCall(
+        id,
+        `schema: z.object({}),\n  handler: async () => ({ isSuccess: true, data: { ${id}: 1 } }),`,
+      ),
+    );
+    const content = `import { defineWriteHandler } ${ENGINE_IMPORT}${calls.join("")}`;
+    const p = writeFixture("multi-handler.write.ts", content);
+    const result = await convertFile(p);
+    expect(result.status).toBe("converted");
+    const final = readFileSync(p, "utf8");
+    expect(final.match(/perform:/g)?.length).toBe(2);
+    expect(final.match(/r\.step\.return/g)?.length).toBe(2);
   });
 
-  describe("import injection", () => {
-    it("adds pipeline import when not present", async () => {
-      const p = writeFixture("import-add.write.ts", staticReturnContent);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const content = readFileSync(p, "utf8");
-      expect(content).toContain("import { access, defineWriteHandler, stepsPipeline }");
-    });
-
-    it("does not duplicate pipeline import when already present", async () => {
-      const content = `\
-import { access, defineWriteHandler, stepsPipeline } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-export const h = defineWriteHandler({
-  name: "test:dup",
-  schema: z.object({}),
-  handler: async () => ({ isSuccess: true, data: { ok: true } }),
-});`;
-      const p = writeFixture("import-already.write.ts", content);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const final = readFileSync(p, "utf8").split("\n");
-      const pipelineImports = final.filter(
-        (l) => l.includes("import") && l.includes("stepsPipeline"),
-      );
-      // Only one import line should contain "pipeline"
-      expect(pipelineImports.length).toBe(1);
-    });
+  it("dry-run does not modify the file", async () => {
+    const p = writeFixture("dryrun.write.ts", staticReturnContent);
+    const result = await convertFile(p, undefined, { dryRun: true });
+    expect(result.status).toBe("converted");
+    expect(readFileSync(p, "utf8")).toBe(staticReturnContent);
   });
 
-  describe("edge cases", () => {
-    it("handles multiple defineWriteHandler calls in one file", async () => {
-      const content = `\
-import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-export const h1 = defineWriteHandler({
-  name: "test:a",
-  schema: z.object({}),
-  handler: async () => ({ isSuccess: true, data: { a: 1 } }),
-});
-export const h2 = defineWriteHandler({
-  name: "test:b",
-  schema: z.object({}),
-  handler: async () => ({ isSuccess: true, data: { b: 2 } }),
-});`;
-      const p = writeFixture("multi-handler.write.ts", content);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const final = readFileSync(p, "utf8");
-      // Both handlers should be converted
-      expect(final.match(/perform:/g)?.length).toBe(2);
-      expect(final.match(/r\.step\.return/g)?.length).toBe(2);
-    });
+  it("returns error when the path is not a readable file", async () => {
+    const dirPath = join(tmpDir, "dir-not-file.write.ts");
+    rmSync(dirPath, { recursive: true, force: true });
+    mkdirSync(dirPath, { recursive: true });
+    const result = await convertFile(dirPath);
+    expect(result.status).toBe("error");
+    expect(result.reason).toBeDefined();
+  });
 
-    it("dry-run does not modify the file", async () => {
-      const p = writeFixture("dryrun.write.ts", staticReturnContent);
-      const original = readFileSync(p, "utf8");
-      const result = await convertFile(p, undefined, { dryRun: true });
-      expect(result.status).toBe("converted");
-      // File should be unchanged
-      expect(readFileSync(p, "utf8")).toBe(original);
-    });
-
-    it("converts expression-body executor.create handler", async () => {
-      const content = `\
-import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-export const h = defineWriteHandler({
-  name: "test:expr-create",
-  schema: z.object({ label: z.string() }),
-  handler: async (event, ctx) => invoiceExecutor.create(event.payload),
-});`;
-      const p = writeFixture("expr-create.write.ts", content);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const converted = readFileSync(p, "utf8");
-      expect(converted).toContain("r.step.aggregate.create");
-      expect(converted).toContain("ctx.event.payload");
-      expect(converted).toContain("r.step.return");
-    });
-
-    it("converts guarded executor.create handler with if-guard", async () => {
-      const content = `\
-import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-export const h = defineWriteHandler({
-  name: "test:guarded",
-  schema: z.object({ label: z.string() }),
-  handler: async (event, ctx) => {
-    const result = await invoiceExecutor.create({ label: event.payload.label });
-    if (!result.isSuccess) {
-      return { isSuccess: false, error: result.error };
-    }
-    return { isSuccess: true, data: result.data };
-  },
-});`;
-      const p = writeFixture("guarded-create.write.ts", content);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const converted = readFileSync(p, "utf8");
-      expect(converted).toContain("r.step.aggregate.create");
-      expect(converted).toContain("r.step.compute");
-      expect(converted).toContain("ctx.steps.result");
-      expect(converted).toContain("r.step.return((ctx) => ctx.steps.outcome)");
-    });
-
-    it("converts expression-body executor.update handler", async () => {
-      const content = `\
-import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { z } from "zod";
-
-export const h = defineWriteHandler({
-  name: "test:expr-update",
-  schema: z.object({ id: z.string(), changes: z.record(z.unknown()) }),
-  handler: async (event, ctx) => invoiceExecutor.update({ id: event.payload.id, changes: event.payload.changes }),
-});`;
-      const p = writeFixture("expr-update.write.ts", content);
-      const result = await convertFile(p);
-      expect(result.status).toBe("converted");
-      const converted = readFileSync(p, "utf8");
-      expect(converted).toContain("r.step.compute");
-      expect(converted).toContain("ctx.event.payload");
-      expect(converted).toContain("r.step.return");
-    });
-
-    it("returns error for malformed file", async () => {
-      const p = writeFixture("malformed.write.ts", "this is not valid ts @@@@");
-      const result = await convertFile(p);
-      // ts-morph should handle this gracefully (parse error → no call found)
-      expect(result.status).toBe("skipped");
-    });
-
-    it("returns error when the path is not a readable file", async () => {
-      const dirPath = join(tmpDir, "dir-not-file.write.ts");
-      rmSync(dirPath, { recursive: true, force: true });
-      mkdirSync(dirPath, { recursive: true });
-      const result = await convertFile(dirPath);
-      expect(result.status).toBe("error");
-      expect(result.reason).toBeDefined();
-    });
-
-    it("verbose logs when skipping a non-trivial handler", async () => {
-      const p = writeFixture("verbose-skip-file.write.ts", complexContent);
-      const logs: string[] = [];
-      const origLog = console.log;
-      console.log = (...args: unknown[]) => {
-        logs.push(args.map(String).join(" "));
-      };
-      try {
-        const result = await convertFile(p, undefined, { verbose: true });
-        expect(result.status).toBe("skipped");
-        expect(logs.some((l) => l.includes("non-trivial handler"))).toBe(true);
-      } finally {
-        console.log = origLog;
-      }
-    });
+  it("verbose logs when skipping a non-trivial handler", async () => {
+    const p = writeFixture("verbose-skip-file.write.ts", complexContent);
+    const { value, logs } = await captureLogs(() => convertFile(p, undefined, { verbose: true }));
+    expect(value.status).toBe("skipped");
+    expect(logs.some((l) => l.includes("non-trivial handler"))).toBe(true);
   });
 });
+
+const NOTHING_SIMPLE = {
+  isStaticReturn: false,
+  isSimpleExecutorCreate: false,
+  isSimpleExecutorUpdate: false,
+  hasConditionalLogic: false,
+};
 
 describe("analyzeHandlerArrow", () => {
-  it("detects static return handler", () => {
-    const result = analyzeHandlerArrow("async () => ({ isSuccess: true, data: { ok: true } })");
-    expect(result.isStaticReturn).toBe(true);
-    expect(result.isSimpleExecutorCreate).toBe(false);
-    expect(result.isSimpleExecutorUpdate).toBe(false);
-    expect(result.hasConditionalLogic).toBe(false);
-  });
-
-  it("detects executor.create + return handler", () => {
-    const result = analyzeHandlerArrow(`async (event, ctx) => {
-      const result = await invoiceExecutor.create({ label: event.payload.label });
-      return { isSuccess: true, data: result };
-    }`);
-    expect(result.isStaticReturn).toBe(false);
-    expect(result.isSimpleExecutorCreate).toBe(true);
-    expect(result.executorName).toBe("invoiceExecutor");
-    expect(result.executorCreateVar).toBe("result");
-    expect(result.hasConditionalLogic).toBe(false);
-  });
-
-  it("detects executor.create with multi-line return", () => {
-    const result = analyzeHandlerArrow(`async (event, ctx) => {
-      const result = await invoiceExecutor.create({ label: event.payload.label });
-      return {
-        isSuccess: true,
-        data: result,
-      };
-    }`);
-    expect(result.isSimpleExecutorCreate).toBe(true);
-  });
-
-  it("detects executor.update + return handler", () => {
-    const result = analyzeHandlerArrow(`async (event, ctx) => {
-      const result = await invoiceExecutor.update({ id: event.payload.id, changes: event.payload.changes });
-      return { isSuccess: true, data: result };
-    }`);
-    expect(result.isSimpleExecutorUpdate).toBe(true);
-    expect(result.executorName).toBe("invoiceExecutor");
-    expect(result.hasConditionalLogic).toBe(false);
-  });
-
-  it("flags handlers with conditional logic", () => {
-    const result = analyzeHandlerArrow(`async (event, ctx) => {
-      if (event.payload.value < 0) {
-        return { isSuccess: false, error: "negative" };
-      }
-      const r = await executor.create({ value: event.payload.value });
-      return { isSuccess: true, data: r };
-    }`);
-    expect(result.hasConditionalLogic).toBe(true);
-    expect(result.isSimpleExecutorCreate).toBe(false);
-  });
-
-  it("ignores expression-body handlers (non-object)", () => {
-    const result = analyzeHandlerArrow("async (event, ctx) => crud.create(event.payload)");
-    expect(result.isStaticReturn).toBe(false);
-    expect(result.isSimpleExecutorCreate).toBe(false);
-  });
-
-  it("detects expression-body executor.create", () => {
-    const result = analyzeHandlerArrow(
+  it.each<[string, string, object]>([
+    ["detects static return handler", STATIC_ARROW, { ...NOTHING_SIMPLE, isStaticReturn: true }],
+    [
+      "detects executor.create + return handler",
+      CREATE_ARROW,
+      {
+        isStaticReturn: false,
+        isSimpleExecutorCreate: true,
+        executorName: "invoiceExecutor",
+        executorCreateVar: "result",
+        hasConditionalLogic: false,
+      },
+    ],
+    [
+      "detects executor.create with multi-line return",
+      multiLineReturn("event.payload.label"),
+      { isSimpleExecutorCreate: true },
+    ],
+    [
+      "detects executor.update + return handler",
+      UPDATE_ARROW,
+      {
+        isSimpleExecutorUpdate: true,
+        executorName: "invoiceExecutor",
+        hasConditionalLogic: false,
+      },
+    ],
+    [
+      "flags handlers with conditional logic",
+      CONDITIONAL_ARROW,
+      { hasConditionalLogic: true, isSimpleExecutorCreate: false },
+    ],
+    [
+      "ignores expression-body handlers (non-object)",
+      "async (event, ctx) => crud.create(event.payload)",
+      { isStaticReturn: false, isSimpleExecutorCreate: false },
+    ],
+    [
+      "detects expression-body executor.create",
       "async (event, ctx) => invoiceExecutor.create(event.payload)",
-    );
-    expect(result.isExpressionBodyCreate).toBe(true);
-    expect(result.executorName).toBe("invoiceExecutor");
-    expect(result.expressionBodyArgs).toEqual(["event.payload"]);
-  });
-
-  it("detects expression-body executor.update", () => {
-    const result = analyzeHandlerArrow(
-      "async (event, ctx) => invoiceExecutor.update({ id: event.payload.id, changes: event.payload.changes })",
-    );
-    expect(result.isExpressionBodyUpdate).toBe(true);
-    expect(result.executorName).toBe("invoiceExecutor");
-    expect(result.expressionBodyArgs).toHaveLength(1);
-  });
-
-  it("detects guarded executor.create with if-guard", () => {
-    const result = analyzeHandlerArrow(`async (event, ctx) => {
-      const result = await invoiceExecutor.create({ label: event.payload.label });
-      if (!result.isSuccess) {
-        return { isSuccess: false, error: result.error };
-      }
-      return { isSuccess: true, data: result.data };
-    }`);
-    expect(result.isGuardedCreate).toBe(true);
-    expect(result.executorName).toBe("invoiceExecutor");
-    expect(result.guardConfig).toBeDefined();
-    expect(result.guardConfig!.condition).toBe("!result.isSuccess");
-    expect(result.guardConfig!.failureReturn).toContain("isSuccess: false");
-    expect(result.guardConfig!.successReturn).toContain("isSuccess: true");
-    expect(result.hasConditionalLogic).toBe(true);
-  });
-
-  it("detects guarded handler correctly, not as simple create", () => {
-    // A handler with if-guard should NOT be classified as simple create
-    const result = analyzeHandlerArrow(`async (event, ctx) => {
-      const result = await invoiceExecutor.create({ label: event.payload.label });
-      if (!result.isSuccess) {
-        return { isSuccess: false, error: result.error };
-      }
-      return { isSuccess: true, data: result.data };
-    }`);
-    expect(result.isGuardedCreate).toBe(true);
-    expect(result.isSimpleExecutorCreate).toBe(false);
-  });
-
-  it("returns non-convertible defaults for async ( without =>", () => {
-    const result = analyzeHandlerArrow("async (event, ctx) { return { isSuccess: true } }");
-    expect(result.isStaticReturn).toBe(false);
-    expect(result.isSimpleExecutorCreate).toBe(false);
-    expect(result.isSimpleExecutorUpdate).toBe(false);
-    expect(result.hasConditionalLogic).toBe(false);
-    expect(result.isExpressionBodyCreate).toBe(false);
-    expect(result.isGuardedCreate).toBe(false);
+      {
+        isExpressionBodyCreate: true,
+        executorName: "invoiceExecutor",
+        expressionBodyArgs: ["event.payload"],
+      },
+    ],
+    [
+      "detects expression-body executor.update",
+      `async (event, ctx) => ${UPDATE_CALL}`,
+      {
+        isExpressionBodyUpdate: true,
+        executorName: "invoiceExecutor",
+        expressionBodyArgs: [expect.any(String)],
+      },
+    ],
+    [
+      "detects guarded executor.create with if-guard, not as simple create",
+      GUARDED_ARROW,
+      {
+        isGuardedCreate: true,
+        isSimpleExecutorCreate: false,
+        executorName: "invoiceExecutor",
+        guardConfig: {
+          condition: "!result.isSuccess",
+          failureReturn: expect.stringContaining("isSuccess: false"),
+          successReturn: expect.stringContaining("isSuccess: true"),
+        },
+        hasConditionalLogic: true,
+      },
+    ],
+    [
+      "returns non-convertible defaults for async ( without =>",
+      "async (event, ctx) { return { isSuccess: true } }",
+      { ...NOTHING_SIMPLE, isExpressionBodyCreate: false, isGuardedCreate: false },
+    ],
+  ])("%s", (_title, source, expected) => {
+    expect(analyzeHandlerArrow(source)).toMatchObject(expected);
   });
 });
 
 describe("scanForCandidates", () => {
   it("returns empty list when no *.write.ts files exist", () => {
-    const root = freshScanRoot("scan-empty");
-    expect(scanForCandidates(root)).toEqual([]);
+    expect(scanForCandidates(freshScanRoot("scan-empty"))).toEqual([]);
   });
 
   it("finds and classifies *.write.ts fixtures under rootDir", () => {
     const root = freshScanRoot("scan-mixed");
-    writeFixtureIn(root, "freeform.write.ts", staticReturnContent);
-    writeFixtureIn(root, "already-pipeline.write.ts", alreadyPipelineContent);
-    writeFixtureIn(root, "nested/deep.write.ts", queryHandlerContent);
+    const written = [
+      writeFixtureIn(root, "freeform.write.ts", staticReturnContent),
+      writeFixtureIn(root, "already-pipeline.write.ts", alreadyPipelineContent),
+      writeFixtureIn(root, "nested/deep.write.ts", queryHandlerContent),
+    ];
 
     const results = scanForCandidates(root);
-    expect(results.map((r) => r.filePath).sort()).toEqual(
-      [
-        join(root, "already-pipeline.write.ts"),
-        join(root, "freeform.write.ts"),
-        join(root, "nested/deep.write.ts"),
-      ].sort(),
-    );
+    expect(results.map((r) => r.filePath).sort()).toEqual(written.sort());
     expect(results.find((r) => r.pattern === "free-form-write")?.convertible).toBe(true);
     expect(results.find((r) => r.pattern === "pipeline-write")?.convertible).toBe(false);
     expect(results.find((r) => r.pattern === "query-handler")?.convertible).toBe(false);
@@ -613,8 +462,7 @@ describe("scanForCandidates", () => {
 
 describe("runCodemod", () => {
   it("returns empty report when scan finds no convertible handlers", async () => {
-    const root = freshScanRoot("run-empty");
-    const report = await runCodemod(root);
+    const report = await runCodemod(freshScanRoot("run-empty"));
     expect(report).toEqual({ results: [], converted: 0, skipped: 0, errors: 0 });
   });
 
@@ -622,9 +470,7 @@ describe("runCodemod", () => {
     const root = freshScanRoot("run-convert");
     const p = writeFixtureIn(root, "to-convert.write.ts", staticReturnContent);
     const report = await runCodemod(root);
-    expect(report.converted).toBe(1);
-    expect(report.skipped).toBe(0);
-    expect(report.errors).toBe(0);
+    expect(report).toMatchObject({ converted: 1, skipped: 0, errors: 0 });
     expect(readFileSync(p, "utf8")).toContain("perform: stepsPipeline");
   });
 
@@ -633,35 +479,46 @@ describe("runCodemod", () => {
     writeFixtureIn(root, "verbose-convert.write.ts", staticReturnContent);
     writeFixtureIn(root, "verbose-skip.write.ts", complexContent);
 
-    const logs: string[] = [];
-    const origLog = console.log;
-    console.log = (...args: unknown[]) => {
-      logs.push(args.map(String).join(" "));
-    };
-    try {
-      const report = await runCodemod(root, { verbose: true });
-      expect(report.converted).toBe(1);
-      expect(report.skipped).toBe(1);
-      expect(logs.some((l) => l.includes("verbose-convert.write.ts"))).toBe(true);
-      expect(logs.some((l) => l.includes("verbose-skip.write.ts"))).toBe(true);
-    } finally {
-      console.log = origLog;
-    }
+    const { value, logs } = await captureLogs(() => runCodemod(root, { verbose: true }));
+    expect(value).toMatchObject({ converted: 1, skipped: 1 });
+    expect(logs.some((l) => l.includes("verbose-convert.write.ts"))).toBe(true);
+    expect(logs.some((l) => l.includes("verbose-skip.write.ts"))).toBe(true);
   });
 });
 
 describe("generatePerformBlock", () => {
-  it("generates pipeline block for static return", () => {
-    const analysis = analyzeHandlerArrow("async () => ({ isSuccess: true, data: { ok: true } })");
-    const block = generatePerformBlock(analysis, "", "  ");
-    expect(block).toContain("perform: stepsPipeline(");
-    expect(block).toContain("r.step.return((ctx) => ({ isSuccess: true, data: { ok: true } })");
-  });
-
-  it("generates pipeline block with schema type parameter", () => {
-    const analysis = analyzeHandlerArrow("async () => ({ isSuccess: true, data: { ok: true } })");
-    const block = generatePerformBlock(analysis, "typeof InvoiceSchema", "  ");
-    expect(block).toContain("stepsPipeline<typeof InvoiceSchema, unknown>");
+  it.each<[string, string, string, string[]]>([
+    [
+      "static return",
+      STATIC_ARROW,
+      "",
+      [
+        "perform: stepsPipeline(",
+        "r.step.return((ctx) => ({ isSuccess: true, data: { ok: true } })",
+      ],
+    ],
+    [
+      "a schema type parameter",
+      STATIC_ARROW,
+      "typeof InvoiceSchema",
+      ["stepsPipeline<typeof InvoiceSchema, unknown>"],
+    ],
+    [
+      "guarded executor.create",
+      GUARDED_ARROW,
+      "",
+      [
+        "r.step.aggregate.create",
+        'r.step.compute("outcome"',
+        "ctx.steps.result.isSuccess",
+        "return { isSuccess: false, error: ctx.steps.result.error }",
+        "return { isSuccess: true, data: ctx.steps.result.data }",
+        "r.step.return((ctx) => ctx.steps.outcome)",
+      ],
+    ],
+  ])("generates pipeline block for %s", (_title, source, schema, present) => {
+    const block = generatePerformBlock(analyzeHandlerArrow(source), schema, "  ");
+    expect(present.filter((text) => !block?.includes(text))).toEqual([]);
   });
 
   it("returns null for non-convertible analysis", () => {
@@ -669,24 +526,6 @@ describe("generatePerformBlock", () => {
       if (event.payload.x) { return { isSuccess: true, data: null }; }
       return { isSuccess: false, error: "no" };
     }`);
-    const block = generatePerformBlock(analysis, "", "  ");
-    expect(block).toBeNull();
-  });
-
-  it("generates pipeline block for guarded executor.create", () => {
-    const analysis = analyzeHandlerArrow(`async (event, ctx) => {
-      const result = await invoiceExecutor.create({ label: event.payload.label });
-      if (!result.isSuccess) {
-        return { isSuccess: false, error: result.error };
-      }
-      return { isSuccess: true, data: result.data };
-    }`);
-    const block = generatePerformBlock(analysis, "", "  ");
-    expect(block).toContain("r.step.aggregate.create");
-    expect(block).toContain('r.step.compute("outcome"');
-    expect(block).toContain("ctx.steps.result.isSuccess");
-    expect(block).toContain("return { isSuccess: false, error: ctx.steps.result.error }");
-    expect(block).toContain("return { isSuccess: true, data: ctx.steps.result.data }");
-    expect(block).toContain("r.step.return((ctx) => ctx.steps.outcome)");
+    expect(generatePerformBlock(analysis, "", "  ")).toBeNull();
   });
 });

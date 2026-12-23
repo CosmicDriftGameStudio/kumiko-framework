@@ -1,30 +1,42 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
-import { act, fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
-import { Drawer } from "../drawer.tsx";
+import { act, atViewportWidth, fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
+import { Drawer, type DrawerPanelProps } from "../drawer.tsx";
+
+type Props = Partial<DrawerPanelProps>;
+
+const drawer = (props: Props = {}) => (
+  <Drawer open={true} onOpenChange={() => {}} testId="drawer" {...props}>
+    {props.children ?? <div>Body</div>}
+  </Drawer>
+);
+
+function renderDrawer(props: Props = {}): HTMLElement {
+  render(drawer(props));
+  return screen.getByTestId("drawer");
+}
+
+function expectClasses(content: HTMLElement, present: string[], absent: string[]): void {
+  for (const name of present) expect(content.className).toContain(name);
+  for (const name of absent) expect(content.className).not.toContain(name);
+}
+
+const maximize = /maximize drawer width/i;
+const maximizeButton = () => screen.getByRole("button", { name: maximize });
+const valueNow = () => screen.getByRole("separator").getAttribute("aria-valuenow");
+const sized = (defaultWidthPx: number) => ({ defaultWidthPx, minWidthPx: 300, maxWidthPx: 500 });
+const RADIUS = "rounded-[2rem]";
+const HEADER_VAR = "--shell-header-height";
 
 describe("Drawer", () => {
   test("renders title + content when open", () => {
-    render(
-      <Drawer open={true} onOpenChange={() => {}} title="Mail" testId="drawer">
-        <div>Body</div>
-      </Drawer>,
-    );
+    renderDrawer({ title: "Mail" });
     screen.getByText("Mail");
     screen.getByText("Body");
   });
 
   test("footer wraps (flex-wrap) so many actions do not run past the panel edge", () => {
-    render(
-      <Drawer
-        open={true}
-        onOpenChange={() => {}}
-        title="Mail"
-        footer={<button type="button">Save</button>}
-      >
-        <div>Body</div>
-      </Drawer>,
-    );
+    renderDrawer({ title: "Mail", footer: <button type="button">Save</button> });
     const footer = screen
       .getByRole("button", { name: "Save" })
       .closest('[data-slot="sheet-footer"]');
@@ -32,620 +44,250 @@ describe("Drawer", () => {
     expect(footer?.className).toContain("flex-wrap");
   });
 
-  test("open=false rendert nichts", () => {
-    render(
-      <Drawer open={false} onOpenChange={() => {}} title="Mail">
-        <div>Body</div>
-      </Drawer>,
-    );
+  test("open=false renders nothing", () => {
+    render(drawer({ open: false, title: "Mail" }));
     expect(screen.queryByText("Body")).toBeNull();
   });
 
-  test("Escape ruft onOpenChange(false)", () => {
+  test("Escape calls onOpenChange(false)", () => {
     const onOpenChange = mock((_open: boolean) => {});
-    render(
-      <Drawer open={true} onOpenChange={onOpenChange} title="Mail" testId="drawer">
-        <div>Body</div>
-      </Drawer>,
-    );
-    fireEvent.keyDown(screen.getByTestId("drawer"), { key: "Escape" });
+    fireEvent.keyDown(renderDrawer({ title: "Mail", onOpenChange }), { key: "Escape" });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   describe("showCloseButton", () => {
     test("default true: Close button present in the header", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} title="Mail" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ title: "Mail" });
       screen.getByRole("button", { name: "Close" });
     });
 
     test("false: no Close button, title and maximize remain", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          title="Mail"
-          testId="drawer"
-          showCloseButton={false}
-          resize={{}}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ title: "Mail", showCloseButton: false, resize: {} });
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
       screen.getByText("Mail");
-      screen.getByRole("button", { name: /maximize drawer width/i });
+      maximizeButton();
     });
 
     test("the header keeps clear of the corner buttons, maximize moves into the free corner", () => {
-      const { unmount } = render(
-        <Drawer open={true} onOpenChange={() => {}} title="Mail" resize={{}}>
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByRole("button", { name: /maximize drawer width/i }).className).toContain(
-        "right-14",
-      );
-      expect(document.querySelector('[data-slot="sheet-header"]')?.className).toContain("pr-24");
+      const header = () => document.querySelector('[data-slot="sheet-header"]');
+      const { unmount } = render(drawer({ title: "Mail", resize: {} }));
+      expect(maximizeButton().className).toContain("right-14");
+      expect(header()?.className).toContain("pr-24");
       unmount();
 
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          title="Mail"
-          showCloseButton={false}
-          resize={{}}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByRole("button", { name: /maximize drawer width/i }).className).toContain(
-        "right-4",
-      );
-      expect(document.querySelector('[data-slot="sheet-header"]')?.className).toContain("pr-12");
+      render(drawer({ title: "Mail", showCloseButton: false, resize: {} }));
+      expect(maximizeButton().className).toContain("right-4");
+      expect(header()?.className).toContain("pr-12");
     });
   });
 
   describe("backdrop", () => {
-    function getOverlay(): HTMLElement {
-      const overlay = document.querySelector('[data-slot="sheet-overlay"]');
+    function overlayStyle(): CSSStyleDeclaration {
+      const overlay = document.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
       if (overlay === null) throw new Error("sheet-overlay not found");
-      return overlay as HTMLElement;
+      return overlay.style;
     }
 
     test("default: no blur, 20% dimming", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} title="Mail" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const overlay = getOverlay();
-      expect(overlay.style.backdropFilter).toBe("");
-      expect(overlay.style.backgroundColor).toBe("rgb(0 0 0 / 20%)");
+      renderDrawer({ title: "Mail" });
+      expect(overlayStyle().backdropFilter).toBe("");
+      expect(overlayStyle().backgroundColor).toBe("rgb(0 0 0 / 20%)");
     });
 
     test("backdrop={{ blurPx: 4 }}: backdrop-filter blur(4px)", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          title="Mail"
-          testId="drawer"
-          backdrop={{ blurPx: 4 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(getOverlay().style.backdropFilter).toBe("blur(4px)");
+      renderDrawer({ title: "Mail", backdrop: { blurPx: 4 } });
+      expect(overlayStyle().backdropFilter).toBe("blur(4px)");
     });
 
     test("backdrop={{ dimPercent: 0 }}: no dimming", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          title="Mail"
-          testId="drawer"
-          backdrop={{ dimPercent: 0 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(getOverlay().style.backgroundColor).toBe("rgb(0 0 0 / 0%)");
+      renderDrawer({ title: "Mail", backdrop: { dimPercent: 0 } });
+      expect(overlayStyle().backgroundColor).toBe("rgb(0 0 0 / 0%)");
     });
   });
 
-  describe("variant", () => {
-    test("default (no variant prop): flush against the right edge, full height, no radius, default width", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-y-0");
-      expect(content.className).toContain("right-0");
-      expect(content.className).toContain("border-l");
-      expect(content.className).not.toContain("rounded-[2rem]");
-      expect(content.className).toContain("w-[max(600px,37.5vw)]");
-    });
-
-    test('variant="floating": detached panel with margin and radius', () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" variant="floating" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-y-8");
-      expect(content.className).toContain("right-8");
-      expect(content.className).toContain("rounded-[2rem]");
-    });
-
-    test('variant="flush" with side="right": inset-y-0, no radius, border-l only', () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" variant="flush" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-y-0");
-      expect(content.className).not.toContain("rounded-[2rem]");
-      expect(content.className).not.toContain("inset-y-8");
-      expect(content.className).toContain("border-l");
-      expect(content.className).not.toContain("border-r");
-    });
-
-    test('variant="flush" with side="left": border-r only', () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="left" variant="flush" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("border-r");
-      expect(content.className).not.toContain("border-l");
-    });
+  test.each<[string, Props, string[], string[]]>([
+    [
+      "default: flush against the right edge, full height, no radius, default width",
+      { side: "right" },
+      ["inset-y-0", "right-0", "border-l", "w-[max(600px,37.5vw)]"],
+      [RADIUS],
+    ],
+    [
+      'variant="floating": detached panel with margin and radius',
+      { side: "right", variant: "floating" },
+      ["inset-y-8", "right-8", RADIUS],
+      [],
+    ],
+    [
+      'variant="flush" side="right": inset-y-0, no radius, border-l only',
+      { side: "right", variant: "flush" },
+      ["inset-y-0", "border-l"],
+      [RADIUS, "inset-y-8", "border-r"],
+    ],
+    [
+      'variant="flush" side="left": border-r only',
+      { side: "left", variant: "flush" },
+      ["border-r"],
+      ["border-l"],
+    ],
+    [
+      "belowHeader + side=top: top offset instead of top-0",
+      { side: "top", variant: "flush", belowHeader: true },
+      [`top-(${HEADER_VAR})`],
+      ["top-0"],
+    ],
+    [
+      "belowHeader + side=bottom: unaffected (still bottom-anchored)",
+      { side: "bottom", variant: "flush", belowHeader: true },
+      ["bottom-0"],
+      [HEADER_VAR],
+    ],
+    [
+      "belowHeader + variant=floating: ignored, floating classes unchanged",
+      { side: "right", variant: "floating", belowHeader: true },
+      ["inset-y-8"],
+      [HEADER_VAR],
+    ],
+  ])("panel classes, %s", (_name, props, present, absent) => {
+    expectClasses(renderDrawer(props), present, absent);
   });
 
   describe("belowHeader", () => {
     test("default (false): variant=flush keeps inset-y-0 + h-full, no header offset", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" variant="flush" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-y-0");
-      expect(content.className).toContain("h-full");
+      const content = renderDrawer({ side: "right", variant: "flush" });
+      expectClasses(content, ["inset-y-0", "h-full"], []);
       expect(content.style.top).toBe("");
     });
 
-    test("true + variant=flush + side=right: offsets top by the header var via inline style, sticks to bottom, swaps h-full for h-auto", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          variant="flush"
-          belowHeader
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.style.top).toBe("var(--shell-header-height)");
-      expect(content.style.bottom).toBe("0px");
-      expect(content.className).toContain("inset-y-0");
-      expect(content.className).not.toContain("h-full");
-      expect(content.className).toContain("h-auto");
-    });
-
-    test("true + variant=flush + side=left: same h-full-to-h-auto swap as side=right", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="left"
-          variant="flush"
-          belowHeader
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.style.top).toBe("var(--shell-header-height)");
-      expect(content.style.bottom).toBe("0px");
-      expect(content.className).not.toContain("h-full");
-      expect(content.className).toContain("h-auto");
-    });
-
-    test("true + variant=flush + side=top: top offset instead of top-0", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="top"
-          variant="flush"
-          belowHeader
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("top-(--shell-header-height)");
-      expect(content.className).not.toContain("top-0");
-    });
-
-    test("true + variant=flush + side=bottom: unaffected (still bottom-anchored)", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="bottom"
-          variant="flush"
-          belowHeader
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").className).toContain("bottom-0");
-      expect(screen.getByTestId("drawer").className).not.toContain("--shell-header-height");
-    });
-
-    test("true + variant=floating: ignored, floating classes unchanged", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          variant="floating"
-          belowHeader
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-y-8");
-      expect(content.className).not.toContain("--shell-header-height");
-    });
+    test.each<[string, DrawerPanelProps["side"], string[]]>([
+      ["right", "right", ["inset-y-0", "h-auto"]],
+      ["left", "left", ["h-auto"]],
+    ])(
+      "true + side=%s: top offset by the header var, sticks to bottom, h-full becomes h-auto",
+      (_name, side, present) => {
+        const content = renderDrawer({ side, variant: "flush", belowHeader: true });
+        expect(content.style.top).toBe(`var(${HEADER_VAR})`);
+        expect(content.style.bottom).toBe("0px");
+        expectClasses(content, present, ["h-full"]);
+      },
+    );
   });
 
   describe("width", () => {
-    test("width={420}: reflected as inline pixel width", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" width={420} testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").style.width).toBe("420px");
-      expect(screen.getByTestId("drawer").style.maxWidth).toBe("85vw");
+    test.each<[string, Props, string]>([
+      ["width={420}: inline pixel width", { side: "right", width: 420 }, "420px"],
+      ['width="30rem": CSS length as-is', { side: "right", width: "30rem" }, "30rem"],
+      ["no width prop: class-driven, no inline width", { side: "right" }, ""],
+      ['side="top": width prop is ignored', { side: "top", width: 420 }, ""],
+      ["resize + width: resize wins", { side: "right", width: 420, resize: sized(350) }, "350px"],
+    ])("%s", (_name, props, width) => {
+      expect(renderDrawer(props).style.width).toBe(width);
     });
 
-    test('width="30rem": reflected as-is (CSS length string)', () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" width="30rem" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").style.width).toBe("30rem");
-    });
-
-    test("no width prop: no inline width style (default stays class-driven)", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").style.width).toBe("");
-    });
-
-    test('side="top": width prop is ignored', () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="top" width={420} testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").style.width).toBe("");
-    });
-
-    test("resize set + width set: resize wins", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          width={420}
-          resize={{ defaultWidthPx: 350, minWidthPx: 300, maxWidthPx: 500 }}
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").style.width).toBe("350px");
+    test("a numeric width is capped by max-width 85vw", () => {
+      expect(renderDrawer({ side: "right", width: 420 }).style.maxWidth).toBe("85vw");
     });
   });
 
   describe("resize", () => {
-    // happy-dom exposes innerWidth as an accessor (get/set) on the window
-    // instance. Object.defineProperty(...) with a plain `value` replaces
-    // that accessor with a data property, permanently — later test files
-    // sharing this single-process happy-dom then read a frozen, stale
-    // width instead of happy-dom's real viewport state.
-    // Capturing and restoring the exact original descriptor keeps the
-    // accessor (or its absence) intact for every test that runs after.
-    function withViewportWidth(px: number, run: () => void): void {
-      const originalDescriptor = Object.getOwnPropertyDescriptor(window, "innerWidth");
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        writable: true,
-        value: px,
-      });
-      try {
-        run();
-      } finally {
-        if (originalDescriptor) {
-          Object.defineProperty(window, "innerWidth", originalDescriptor);
-        } else {
-          delete (window as unknown as { innerWidth?: number }).innerWidth;
-        }
-      }
-    }
-
     test("clamps an out-of-range defaultWidthPx on initial render, before any interaction", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          testId="drawer"
-          resize={{ defaultWidthPx: 1200, minWidthPx: 300, maxWidthPx: 800 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("800");
+      renderDrawer({ side: "right", resize: { ...sized(1200), maxWidthPx: 800 } });
+      expect(valueNow()).toBe("800");
     });
-    test("Initial width follows max(600px, 37.5vw) when resize.defaultWidthPx is missing", () => {
-      withViewportWidth(1920, () => {
-        render(
-          <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer" resize={{}}>
-            <div>Body</div>
-          </Drawer>,
-        );
-        expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("720");
+
+    test.each<[string, number, NonNullable<DrawerPanelProps["resize"]>, string]>([
+      ["follows max(600px, 37.5vw) without defaultWidthPx", 1920, {}, "720"],
+      ["defaultWidthPx is also clamped to the max width", 2000, { defaultWidthPx: 5000 }, "1000"],
+      ["has a 600px minimum on a narrow viewport", 800, {}, "600"],
+      ["defaultWidthPx beats the viewport formula", 3000, { defaultWidthPx: 600 }, "600"],
+    ])("initial width %s", (_name, viewport, resize, expected) => {
+      atViewportWidth(viewport, () => {
+        renderDrawer({ side: "right", resize });
+        expect(valueNow()).toBe(expected);
       });
     });
 
-    test("Initial width is clamped to effectiveMaxWidthPx when 37.5vw exceeds MAX_WIDTH_PX", () => {
-      withViewportWidth(8000, () => {
-        render(
-          <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer" resize={{}}>
-            <div>Body</div>
-          </Drawer>,
-        );
-        const handle = screen.getByRole("separator");
-        const valueNow = Number(handle.getAttribute("aria-valuenow"));
-        const valueMax = Number(handle.getAttribute("aria-valuemax"));
-        expect(valueMax).toBe(1000);
-        expect(valueNow).toBe(valueMax);
-        expect(valueNow).toBeLessThanOrEqual(valueMax);
-      });
-    });
-
-    test("resize.defaultWidthPx is also clamped against effectiveMaxWidthPx", () => {
-      withViewportWidth(2000, () => {
-        render(
-          <Drawer
-            open={true}
-            onOpenChange={() => {}}
-            side="right"
-            testId="drawer"
-            resize={{ defaultWidthPx: 5000 }}
-          >
-            <div>Body</div>
-          </Drawer>,
-        );
-        expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("1000");
-      });
-    });
-
-    test("Initial width is clamped to a 600px minimum on a narrow viewport", () => {
-      withViewportWidth(800, () => {
-        render(
-          <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer" resize={{}}>
-            <div>Body</div>
-          </Drawer>,
-        );
-        expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("600");
-      });
-    });
-
-    test("resize.defaultWidthPx takes precedence over the viewport formula", () => {
-      withViewportWidth(3000, () => {
-        render(
-          <Drawer
-            open={true}
-            onOpenChange={() => {}}
-            side="right"
-            testId="drawer"
-            resize={{ defaultWidthPx: 600 }}
-          >
-            <div>Body</div>
-          </Drawer>,
-        );
-        expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("600");
+    test("initial width is clamped to the max width when 37.5vw exceeds it", () => {
+      atViewportWidth(8000, () => {
+        renderDrawer({ side: "right", resize: {} });
+        expect(screen.getByRole("separator").getAttribute("aria-valuemax")).toBe("1000");
+        expect(valueNow()).toBe("1000");
       });
     });
 
     test("side='right': ArrowLeft grows, ArrowRight shrinks", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          testId="drawer"
-          resize={{ defaultWidthPx: 400, minWidthPx: 300, maxWidthPx: 500 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ side: "right", resize: sized(400) });
       const handle = screen.getByRole("separator");
-      expect(handle.getAttribute("aria-valuenow")).toBe("400");
+      expect(valueNow()).toBe("400");
       fireEvent.keyDown(handle, { key: "ArrowLeft" });
-      expect(handle.getAttribute("aria-valuenow")).toBe("416");
+      expect(valueNow()).toBe("416");
       fireEvent.keyDown(handle, { key: "ArrowRight" });
-      expect(handle.getAttribute("aria-valuenow")).toBe("400");
+      expect(valueNow()).toBe("400");
     });
 
     test("side='left': ArrowRight grows, ArrowLeft shrinks (direction mirrored)", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="left"
-          testId="drawer"
-          resize={{ defaultWidthPx: 400, minWidthPx: 300, maxWidthPx: 500 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ side: "left", resize: sized(400) });
       const handle = screen.getByRole("separator");
       fireEvent.keyDown(handle, { key: "ArrowRight" });
-      expect(handle.getAttribute("aria-valuenow")).toBe("416");
+      expect(valueNow()).toBe("416");
       fireEvent.keyDown(handle, { key: "ArrowLeft" });
-      expect(handle.getAttribute("aria-valuenow")).toBe("400");
+      expect(valueNow()).toBe("400");
     });
 
     test("clamps growth at maxWidthPx and shrink at minWidthPx (shift = 40px step)", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          testId="drawer"
-          resize={{ defaultWidthPx: 490, minWidthPx: 300, maxWidthPx: 500 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ side: "right", resize: sized(490) });
       const handle = screen.getByRole("separator");
       fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
-      expect(handle.getAttribute("aria-valuenow")).toBe("500");
+      expect(valueNow()).toBe("500");
       for (let i = 0; i < 20; i++) {
         fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
       }
-      expect(handle.getAttribute("aria-valuenow")).toBe("300");
+      expect(valueNow()).toBe("300");
     });
 
     test("maximize toggle switches aria-pressed and expands to maxWidthPx", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          testId="drawer"
-          resize={{ defaultWidthPx: 400, minWidthPx: 300, maxWidthPx: 500 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const maximizeButton = screen.getByRole("button", { name: /maximize drawer width/i });
-      expect(maximizeButton.getAttribute("aria-pressed")).toBe("false");
-      fireEvent.click(maximizeButton);
-      expect(maximizeButton.getAttribute("aria-pressed")).toBe("true");
-      expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("500");
-      fireEvent.click(maximizeButton);
-      expect(maximizeButton.getAttribute("aria-pressed")).toBe("false");
-      expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("400");
+      renderDrawer({ side: "right", resize: sized(400) });
+      const button = maximizeButton();
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.click(button);
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      expect(valueNow()).toBe("500");
+      fireEvent.click(button);
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+      expect(valueNow()).toBe("400");
     });
 
-    test("arrow key after maximize resizes from the maximized width, not the pre-maximize width", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          testId="drawer"
-          resize={{ defaultWidthPx: 400, minWidthPx: 300, maxWidthPx: 500 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const maximizeButton = screen.getByRole("button", { name: /maximize drawer width/i });
-      fireEvent.click(maximizeButton);
-      expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("500");
-
-      const handle = screen.getByRole("separator");
-      fireEvent.keyDown(handle, { key: "ArrowRight" });
-      // Shrinking from the visible 500px maximized width, not from the
-      // stale 400px `width` state that was never updated while maximized.
-      expect(handle.getAttribute("aria-valuenow")).toBe("484");
+    test("arrow key after maximize resizes from the maximized width, not the previous one", () => {
+      renderDrawer({ side: "right", resize: sized(400) });
+      fireEvent.click(maximizeButton());
+      expect(valueNow()).toBe("500");
+      fireEvent.keyDown(screen.getByRole("separator"), { key: "ArrowRight" });
+      // The 400px `width` state is never updated while maximized.
+      expect(valueNow()).toBe("484");
     });
 
     test("PointerDown on the handle locks text selection, PointerUp restores it", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          testId="drawer"
-          resize={{ defaultWidthPx: 400, minWidthPx: 300, maxWidthPx: 500 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ side: "right", resize: sized(400) });
       const handle = screen.getByRole("separator");
       expect(document.body.style.userSelect).toBe("");
-
       fireEvent.pointerDown(handle, { pointerId: 1, clientX: 100 });
       expect(document.body.style.userSelect).toBe("none");
-
       fireEvent.pointerUp(handle, { pointerId: 1, clientX: 100 });
       expect(document.body.style.userSelect).toBe("");
     });
 
-    test("side='top' with resize set: no resize handle, no maximize button (vertical drawers can't resize)", () => {
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="top"
-          testId="drawer"
-          resize={{ defaultWidthPx: 400 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
+    test.each<[string, Props]>([
+      ["side='top' with resize set (vertical)", { side: "top", resize: { defaultWidthPx: 400 } }],
+      ["resize prop omitted", { side: "right" }],
+    ])("%s: no resize handle, no maximize button", (_name, props) => {
+      renderDrawer(props);
       expect(screen.queryByRole("separator")).toBeNull();
-      expect(screen.queryByRole("button", { name: /maximize drawer width/i })).toBeNull();
-    });
-
-    test("resize prop omitted: no resize handle, no maximize button", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.queryByRole("separator")).toBeNull();
-      expect(screen.queryByRole("button", { name: /maximize drawer width/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: maximize })).toBeNull();
     });
   });
 
   describe("narrow viewport", () => {
-    // matchMedia is set via Object.defineProperty on window, same leak trap
-    // as innerWidth above (resize describe): without restoring the original
-    // descriptor in afterEach, the mock survives into the next test file's
-    // happy-dom instance and corrupts unrelated tests there.
+    // Restore the exact descriptor, otherwise the mock leaks into later test files.
     let originalDescriptor: PropertyDescriptor | undefined;
 
     function mockMatchMedia(matches: boolean): void {
@@ -673,164 +315,65 @@ describe("Drawer", () => {
       }
     });
 
-    test("narrow: full-screen classes replace the floating panel treatment", () => {
+    test.each<[string, Props, string[], string[]]>([
+      [
+        "full-screen classes replace the floating panel treatment",
+        { side: "right" },
+        ["inset-0", "w-full"],
+        [RADIUS, "inset-y-8"],
+      ],
+      [
+        "side=bottom stays docked to the bottom edge instead of going full-screen",
+        { side: "bottom" },
+        ["bottom-0", "h-auto"],
+        ["inset-0", "h-full"],
+      ],
+      [
+        "belowHeader: fullscreen unaffected (already covers the header)",
+        { side: "right", variant: "flush", belowHeader: true },
+        ["inset-0"],
+        [HEADER_VAR],
+      ],
+    ])("narrow: %s", (_name, props, present, absent) => {
       mockMatchMedia(true);
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-0");
-      expect(content.className).toContain("w-full");
-      expect(content.className).not.toContain("rounded-[2rem]");
-      expect(content.className).not.toContain("inset-y-8");
+      expectClasses(renderDrawer(props), present, absent);
     });
 
-    test("narrow with side=bottom: stays docked to the bottom edge instead of going full-screen", () => {
+    test('narrow with variant="flush": fullscreen unaffected, no inline width', () => {
       mockMatchMedia(true);
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="bottom" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("bottom-0");
-      expect(content.className).toContain("h-auto");
-      expect(content.className).not.toContain("inset-0");
-      expect(content.className).not.toContain("h-full");
+      const content = renderDrawer({ side: "right", variant: "flush", width: 420 });
+      expectClasses(content, ["inset-0", "w-full"], [RADIUS, "inset-y-8", "border-l"]);
+      expect(content.style.width).toBe("");
     });
 
     test("narrow: panelClassName reaches the bottom sheet, not a full-screen panel", () => {
       mockMatchMedia(true);
-      const { rerender } = render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="bottom"
-          panelClassName="max-h-[60vh]"
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").className).toContain("max-h-[60vh]");
-
-      rerender(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          panelClassName="max-h-[60vh]"
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").className).not.toContain("max-h-[60vh]");
+      const panelClassName = "max-h-[60vh]";
+      const { rerender } = render(drawer({ side: "bottom", panelClassName }));
+      expect(screen.getByTestId("drawer").className).toContain(panelClassName);
+      rerender(drawer({ side: "right", panelClassName }));
+      expect(screen.getByTestId("drawer").className).not.toContain(panelClassName);
     });
 
-    test('narrow with variant="flush": fullscreen branch unaffected, no inline width', () => {
+    test("narrow with resize set: no inline width, no resize handle, no maximize button", () => {
       mockMatchMedia(true);
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          variant="flush"
-          width={420}
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-0");
-      expect(content.className).toContain("w-full");
-      expect(content.className).not.toContain("rounded-[2rem]");
-      expect(content.className).not.toContain("inset-y-8");
-      expect(content.className).not.toContain("border-l");
-      expect(content.style.width).toBe("");
-    });
-
-    test("narrow with resize set: no inline width style", () => {
-      mockMatchMedia(true);
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer" resize={{}}>
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.getByTestId("drawer").style.width).toBe("");
-    });
-
-    test("narrow: resize handle is not rendered", () => {
-      mockMatchMedia(true);
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer" resize={{}}>
-          <div>Body</div>
-        </Drawer>,
-      );
+      expect(renderDrawer({ side: "right", resize: {} }).style.width).toBe("");
       expect(screen.queryByRole("separator")).toBeNull();
-    });
-
-    test("narrow: maximize button is not rendered", () => {
-      mockMatchMedia(true);
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" testId="drawer" resize={{}}>
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(screen.queryByRole("button", { name: /maximize drawer width/i })).toBeNull();
-    });
-
-    test("narrow with belowHeader: fullscreen branch unaffected (already covers the header)", () => {
-      mockMatchMedia(true);
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          variant="flush"
-          belowHeader
-          testId="drawer"
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.className).toContain("inset-0");
-      expect(content.className).not.toContain("--shell-header-height");
+      expect(screen.queryByRole("button", { name: maximize })).toBeNull();
     });
 
     test("wide (regression clamp): inline width and handle still present with resize set", () => {
       mockMatchMedia(false);
-      render(
-        <Drawer
-          open={true}
-          onOpenChange={() => {}}
-          side="right"
-          testId="drawer"
-          resize={{ defaultWidthPx: 400, minWidthPx: 300, maxWidthPx: 500 }}
-        >
-          <div>Body</div>
-        </Drawer>,
-      );
-      const content = screen.getByTestId("drawer");
-      expect(content.style.width).toBe("400px");
+      expect(renderDrawer({ side: "right", resize: sized(400) }).style.width).toBe("400px");
       screen.getByRole("separator");
     });
   });
 
   describe("modal", () => {
-    function queryOverlay(): Element | null {
-      return document.querySelector('[data-slot="sheet-overlay"]');
-    }
+    const queryOverlay = () => document.querySelector('[data-slot="sheet-overlay"]');
 
-    // Two Radix details make the naive version silently pass: the outside-
-    // pointerdown listener is registered inside a setTimeout(0), and a
-    // left-button pointerdown only arms the dismissal — the following click
-    // fires it. Without both, no outside click would ever dismiss and the
-    // modal={false} assertion would hold for the wrong reason.
+    // Radix registers its outside-pointerdown listener in a setTimeout(0), and only the click
+    // after that pointerdown dismisses. Without both, modal={false} would pass for any drawer.
     async function clickOutside(): Promise<void> {
       const pageBehind = document.createElement("div");
       document.body.appendChild(pageBehind);
@@ -845,59 +388,36 @@ describe("Drawer", () => {
     }
 
     test("default (no modal prop): overlay element present, page behind locked", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} title="Mail" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ title: "Mail" });
       expect(queryOverlay()).not.toBeNull();
       expect(document.body.style.pointerEvents).toBe("none");
     });
 
     test("modal={false}: no overlay element, page behind stays selectable", () => {
-      render(
-        <Drawer open={true} onOpenChange={() => {}} title="Mail" testId="drawer" modal={false}>
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ title: "Mail", modal: false });
       expect(queryOverlay()).toBeNull();
       screen.getByText("Body");
-      // The overlay element is only half of it — what actually stops the
-      // text behind the drawer from being selected and copied is Radix
-      // locking the body's pointer events, so assert the lock is absent
-      // rather than just the element.
+      // Radix locking the body's pointer events is what actually blocks selecting the page text.
       expect(document.body.style.pointerEvents).not.toBe("none");
     });
 
     test("modal={false}: Escape still closes", () => {
       const onOpenChange = mock((_open: boolean) => {});
-      render(
-        <Drawer open={true} onOpenChange={onOpenChange} title="Mail" testId="drawer" modal={false}>
-          <div>Body</div>
-        </Drawer>,
-      );
-      fireEvent.keyDown(screen.getByTestId("drawer"), { key: "Escape" });
+      const content = renderDrawer({ title: "Mail", modal: false, onOpenChange });
+      fireEvent.keyDown(content, { key: "Escape" });
       expect(onOpenChange).toHaveBeenCalledWith(false);
     });
 
     test("default: a click beside the drawer closes it", async () => {
       const onOpenChange = mock((_open: boolean) => {});
-      render(
-        <Drawer open={true} onOpenChange={onOpenChange} title="Mail" testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ title: "Mail", onOpenChange });
       await clickOutside();
       expect(onOpenChange).toHaveBeenCalledWith(false);
     });
 
     test("modal={false}: a click beside the drawer does NOT close it", async () => {
       const onOpenChange = mock((_open: boolean) => {});
-      render(
-        <Drawer open={true} onOpenChange={onOpenChange} title="Mail" testId="drawer" modal={false}>
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ title: "Mail", modal: false, onOpenChange });
       await clickOutside();
       expect(onOpenChange).not.toHaveBeenCalled();
     });
@@ -973,30 +493,18 @@ describe("Drawer", () => {
 
     test("an open non-modal right drawer publishes its occupied width, closing removes it", () => {
       mockLayout(false, { left: 880, width: 400 });
-      const view = render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" modal={false} testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
+      const view = render(drawer({ side: "right", modal: false }));
       expect(insetOf(INSET_RIGHT)).toBe("400px");
       expect(insetOf(INSET_LEFT)).toBe("");
 
-      view.rerender(
-        <Drawer open={false} onOpenChange={() => {}} side="right" modal={false} testId="drawer">
-          <div>Body</div>
-        </Drawer>,
-      );
+      view.rerender(drawer({ open: false, side: "right", modal: false }));
       expect(insetOf(INSET_RIGHT)).toBe("");
     });
 
     test("a resize of the sheet republishes the width, unmount removes it", () => {
       const layout = { left: 880, width: 400 };
       mockLayout(false, layout);
-      const view = render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" modal={false}>
-          <div>Body</div>
-        </Drawer>,
-      );
+      const view = render(drawer({ side: "right", modal: false }));
       layout.left = 780;
       act(() => {
         for (const callback of observerCallbacks) callback();
@@ -1008,55 +516,40 @@ describe("Drawer", () => {
 
     test("a left drawer publishes the left inset", () => {
       mockLayout(false, { left: 0, width: 360 });
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="left" modal={false}>
-          <div>Body</div>
-        </Drawer>,
-      );
+      renderDrawer({ side: "left", modal: false });
       expect(insetOf(INSET_LEFT)).toBe("360px");
       expect(insetOf(INSET_RIGHT)).toBe("");
     });
 
-    test("a modal drawer never publishes an inset", () => {
-      mockLayout(false, { left: 880, width: 400 });
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right">
-          <div>Body</div>
-        </Drawer>,
-      );
-      expect(insetOf(INSET_RIGHT)).toBe("");
-    });
-
-    test("a narrow viewport keeps overlaying and publishes no inset", () => {
-      mockLayout(true, { left: 0, width: 1280 });
-      render(
-        <Drawer open={true} onOpenChange={() => {}} side="right" modal={false}>
-          <div>Body</div>
-        </Drawer>,
-      );
+    test.each<[string, boolean, { left: number; width: number }, Props]>([
+      ["a modal drawer never publishes an inset", false, { left: 880, width: 400 }, {}],
+      [
+        "a narrow viewport keeps overlaying and publishes no inset",
+        true,
+        { left: 0, width: 1280 },
+        { modal: false },
+      ],
+    ])("%s", (_name, narrow, layout, props) => {
+      mockLayout(narrow, layout);
+      renderDrawer({ side: "right", ...props });
       expect(insetOf(INSET_RIGHT)).toBe("");
     });
   });
 });
 
 describe("Drawer initial focus", () => {
-  const withActions = (initialFocus?: "container" | "first") => (
-    <Drawer
-      open={true}
-      onOpenChange={() => {}}
-      title="Proposal"
-      testId="drawer"
-      footer={<button type="button">Keep</button>}
-      {...(initialFocus !== undefined && { initialFocus })}
-    >
-      <button type="button">Accept</button>
-    </Drawer>
-  );
+  const withActions = (initialFocus?: "container" | "first") =>
+    drawer({
+      title: "Proposal",
+      footer: <button type="button">Keep</button>,
+      ...(initialFocus !== undefined && { initialFocus }),
+      children: <button type="button">Accept</button>,
+    });
+  const panelContainsFocus = () => screen.getByTestId("drawer").contains(document.activeElement);
 
   test("default: focus lands on the panel, not on a button", () => {
     render(withActions());
-    const panel = screen.getByTestId("drawer");
-    expect(document.activeElement).toBe(panel);
+    expect(document.activeElement).toBe(screen.getByTestId("drawer"));
     expect(document.activeElement?.tagName).not.toBe("BUTTON");
   });
 
@@ -1065,12 +558,12 @@ describe("Drawer initial focus", () => {
     render(withActions());
     await user.tab();
     expect(document.activeElement?.tagName).toBe("BUTTON");
-    expect(screen.getByTestId("drawer").contains(document.activeElement)).toBe(true);
+    expect(panelContainsFocus()).toBe(true);
   });
 
   test('initialFocus="first" restores focus on the first focusable element', () => {
     render(withActions("first"));
     expect(document.activeElement?.tagName).toBe("BUTTON");
-    expect(screen.getByTestId("drawer").contains(document.activeElement)).toBe(true);
+    expect(panelContainsFocus()).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
+import { stubQuery } from "../../__tests__/boot-fixtures.ts";
 import { validateBoot as validateBootRaw } from "../../boot-validator.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { BootValidationError } from "../boot-rule.ts";
@@ -15,22 +16,14 @@ function ruleIdsOf(features: Parameters<typeof validateBootRaw>[0]): readonly st
   return [];
 }
 
-const OPEN_TO_ALL = { openToAll: { reason: "test handler callable by any signed-in test user" } };
-
 function featureWith(emptyState: Record<string, unknown>) {
   return defineFeature("shop", (r) => {
-    r.queryHandler({
-      name: "order:list",
-      schema: z.object({ namedFilter: z.string().optional() }),
-      handler: async () => ({ rows: [], nextCursor: null }),
-      access: OPEN_TO_ALL,
-    });
-    r.queryHandler({
-      name: "order:next-due",
-      schema: z.object({}),
-      handler: async () => ({ name: "Meier" }),
-      access: OPEN_TO_ALL,
-    });
+    r.queryHandler(
+      stubQuery("order:list", {
+        schema: z.object({ namedFilter: z.string().optional() }),
+      }),
+    );
+    r.queryHandler(stubQuery("order:next-due", { result: { name: "Meier" } }));
     r.screen({
       id: "orders",
       type: "projectionList",

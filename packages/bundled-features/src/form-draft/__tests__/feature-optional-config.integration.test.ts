@@ -7,38 +7,30 @@
 // the `form-draft:config:retention-days` override from (see
 // handlers/cleanup.job.ts).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetTestTables, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  testRunQueueNamePrefix,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { formDraftEntity } from "../entity.ts";
+  resetTestTables,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { createFormDraftFeature } from "../feature.ts";
 import { FormDraftHandlers } from "../web/constants.ts";
 
-let stack: TestStack;
 const owner = createTestUser({ id: 1, roles: ["TenantMember"] });
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   // No createConfigFeature() here — the whole point of this suite.
-  stack = await setupTestStack({
+  return {
     features: [createFormDraftFeature()],
     jobs: {
       consumerLane: "worker",
       queueNamePrefix: testRunQueueNamePrefix("kumiko-form-draft-no-config"),
     },
-  });
-  await unsafeCreateEntityTable(stack.db, formDraftEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 beforeEach(async () => {

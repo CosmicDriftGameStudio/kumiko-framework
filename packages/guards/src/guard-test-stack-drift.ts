@@ -2,7 +2,7 @@
 /**
  * Guard: *.integration.ts / *.integration.test.ts files must not construct
  * a parallel server stack. Concretely: if the test calls neither
- * `buildServer(...)` nor `setupTestStack(...)`, but still instantiates
+ * `buildServer(...)` nor `setupTestStack(...)`/`setupTestStackForSuite(...)`, but still instantiates
  * pipeline internals like `createDispatcher`, `createOutboxPoller`, or
  * `createLifecycleHooks` directly, it builds its own test reality next to
  * the production wiring — exactly the drift source that produces green
@@ -50,7 +50,7 @@ const SCAN: ScanSpec = {
 
 // Functions whose call in an integration test signals "I build the server".
 // If any of these are called, the file is considered "properly wired".
-const SERVER_ENTRYPOINTS = new Set(["buildServer", "setupTestStack"]);
+const SERVER_ENTRYPOINTS = new Set(["buildServer", "setupTestStack", "setupTestStackForSuite"]);
 
 // Pipeline-internal factories. Calling any of these WITHOUT also calling a
 // server entrypoint means the test is assembling its own parallel stack.
@@ -117,7 +117,7 @@ export function scanFile(sf: SourceFile): Violation | null {
 
   return {
     file: path.relative(ROOT, sf.getFilePath()),
-    detail: "calls pipeline internals without buildServer/setupTestStack",
+    detail: "calls pipeline internals without buildServer/setupTestStack/setupTestStackForSuite",
     forbiddenCalls: forbiddenHits,
   };
 }
@@ -125,7 +125,7 @@ export function scanFile(sf: SourceFile): Violation | null {
 export const check: RepoCheck = {
   name: "Test-Stack-Drift Guard",
   hint:
-    "Integration tests must call buildServer or setupTestStack — otherwise they test a different " +
+    "Integration tests must call buildServer, setupTestStack or setupTestStackForSuite — otherwise they test a different " +
     `reality than prod. Pure adapter tests without a server stack: // ${FILE_IGNORE_TAG_PREFIX} ${GUARD_SLUG} <reason>.`,
   run(roots) {
     if (!roots.some((r) => r.kind === "framework")) {

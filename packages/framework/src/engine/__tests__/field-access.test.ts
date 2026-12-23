@@ -7,20 +7,22 @@ import {
   keepHiddenEmbeddedSubFields,
 } from "../field-access.ts";
 
+const allowPlaintext = "test fixture value, not personal data";
+const text = { type: "text", allowPlaintext } as const;
+const readableBy = (role: string) => ({
+  ...text,
+  access: { read: { [role]: "all" as const }, write: { [role]: "all" as const } },
+});
+const adminRead = { ...text, access: { read: { admin: "all" as const } } };
+const embeddedList = (name: string, field: string, schema: Record<string, unknown>) =>
+  ({
+    name,
+    fields: { [field]: { type: "embedded", multiple: true, schema } },
+  }) as EntityDefinition;
+
 const entity: EntityDefinition = {
   name: "entity",
-  fields: {
-    title: {
-      type: "text",
-      allowPlaintext: "test fixture value, not personal data",
-      access: { read: { editor: "all" }, write: { editor: "all" } },
-    },
-    secret: {
-      type: "text",
-      allowPlaintext: "test fixture value, not personal data",
-      access: { read: { admin: "all" }, write: { admin: "all" } },
-    },
-  },
+  fields: { title: readableBy("editor"), secret: readableBy("admin") },
 };
 
 const editor = { id: "u1", tenantId: "t1", roles: ["editor"] as const };
@@ -28,36 +30,21 @@ const admin = { id: "u2", tenantId: "t1", roles: ["admin"] as const };
 
 describe("filterReadFields", () => {
   test("strips fields the user cannot read", () => {
-    const row = { id: 1, title: "Hello", secret: "hidden" };
-    const filtered = filterReadFields(entity, row, editor);
+    const filtered = filterReadFields(entity, { id: 1, title: "Hello", secret: "hidden" }, editor);
     expect(filtered["title"]).toBe("Hello");
     expect(filtered["secret"]).toBeUndefined();
   });
 
   test("keeps restricted fields for allowed roles", () => {
-    const row = { id: 1, title: "Hello", secret: "visible" };
-    const filtered = filterReadFields(entity, row, admin);
+    const filtered = filterReadFields(entity, { id: 1, title: "Hello", secret: "visible" }, admin);
     expect(filtered["secret"]).toBe("visible");
   });
 
   test("filters each row of an embedded list, keeping it an array", () => {
-    const entityWithLines: EntityDefinition = {
-      name: "entityWithLines",
-      fields: {
-        lines: {
-          type: "embedded",
-          multiple: true,
-          schema: {
-            accountId: { type: "text", allowPlaintext: "test fixture value, not personal data" },
-            internalNote: {
-              type: "text",
-              allowPlaintext: "test fixture value, not personal data",
-              access: { read: { admin: "all" } },
-            },
-          },
-        },
-      },
-    };
+    const withLines = embeddedList("entityWithLines", "lines", {
+      accountId: text,
+      internalNote: adminRead,
+    });
     const row = {
       lines: [
         { accountId: "bank", internalNote: "review me" },
@@ -65,11 +52,11 @@ describe("filterReadFields", () => {
       ],
     };
 
-    expect(filterReadFields(entityWithLines, row, editor)["lines"]).toEqual([
+    expect(filterReadFields(withLines, row, editor)["lines"]).toEqual([
       { accountId: "bank" },
       { accountId: "rent" },
     ]);
-    expect(filterReadFields(entityWithLines, row, admin)["lines"]).toEqual(row.lines);
+    expect(filterReadFields(withLines, row, admin)["lines"]).toEqual(row.lines);
   });
 });
 
@@ -84,23 +71,10 @@ describe("checkWriteFieldRoles", () => {
 });
 
 describe("checkWriteFieldOwnership embedded sub-fields", () => {
-  const checkpoints: EntityDefinition = {
-    name: "checkpoints",
-    fields: {
-      checkpoints: {
-        type: "embedded",
-        multiple: true,
-        schema: {
-          label: { type: "text", allowPlaintext: "test fixture value, not personal data" },
-          approvedBy: {
-            type: "text",
-            allowPlaintext: "test fixture value, not personal data",
-            access: { write: { admin: "all" } },
-          },
-        },
-      },
-    },
-  };
+  const checkpoints = embeddedList("checkpoints", "checkpoints", {
+    label: text,
+    approvedBy: { ...text, access: { write: { admin: "all" } } },
+  });
   const row = { checkpoints: [{ label: "a", approvedBy: "boss" }] };
 
   test("denies a role-restricted sub-field that is written", () => {
@@ -118,32 +92,14 @@ describe("checkWriteFieldOwnership embedded sub-fields", () => {
 });
 
 describe("keepHiddenEmbeddedSubFields", () => {
-  const notes: EntityDefinition = {
-    name: "notes",
-    fields: {
-      lines: {
-        type: "embedded",
-        multiple: true,
-        schema: {
-          note: { type: "text", allowPlaintext: "test fixture value, not personal data" },
-          internalNote: {
-            type: "text",
-            allowPlaintext: "test fixture value, not personal data",
-            access: { read: { admin: "all" } },
-          },
-        },
-      },
-    },
-  };
+  const notes = embeddedList("notes", "lines", { note: text, internalNote: adminRead });
   const previous = { lines: [{ note: "a", internalNote: "keep" }, { note: "b" }] };
 
   test("a sent row that is no object where a hidden value was counts as a dropped row", () => {
-    const kept = keepHiddenEmbeddedSubFields(
-      notes,
-      { lines: [null, { note: "b" }] },
-      previous,
-      editor,
-    );
-    expect(kept).toEqual({ kind: "hiddenRowDropped", fieldName: "lines" });
+    const sent = { lines: [null, { note: "b" }] };
+    expect(keepHiddenEmbeddedSubFields(notes, sent, previous, editor)).toEqual({
+      kind: "hiddenRowDropped",
+      fieldName: "lines",
+    });
   });
 });

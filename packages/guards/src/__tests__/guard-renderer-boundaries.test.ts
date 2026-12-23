@@ -1,283 +1,153 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check } from "../guard-renderer-boundaries";
 import { fixtureRoot } from "./parent-workspace-fixture";
+import { useTempDirs, writeFiles } from "./source-fixtures";
+
+const tempDir = useTempDirs();
+const SRC = "packages/renderer/src";
+
+const frameworkRoot = (dir: string) =>
+  fixtureRoot("kumiko-framework", dir, {
+    kind: "framework",
+    sourceRoots: ["packages/*/src"],
+    testGlobs: ["packages/*/src/**/*.test.ts"],
+  });
+
+// Runs the check over a framework checkout holding `files` under packages/renderer/src.
+function run(files: Record<string, string>) {
+  const dir = tempDir("renderer-boundaries-guard-");
+  writeFiles(join(dir, SRC), files);
+  return check.run([frameworkRoot(dir)]);
+}
+
+const lines = (...source: string[]) => source.map((line) => `${line}\n`).join("");
 
 describe("check.run — RepoCheck seam", () => {
   test("notApplicable when the framework root has no packages/renderer/src", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.notApplicable).toBe(true);
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({});
+    expect(outcome.notApplicable).toBe(true);
+    expect(outcome.violations).toEqual([]);
   });
 
   test("a `window.` usage in packages/renderer/src is a violation", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const rendererSrc = join(dir, "packages/renderer/src");
-      mkdirSync(rendererSrc, { recursive: true });
-      writeFileSync(
-        join(rendererSrc, "mount.ts"),
-        "export function mount() { window.alert('x'); }\n",
-      );
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.notApplicable).toBe(false);
-      expect(outcome.violations).toHaveLength(1);
-      expect(outcome.violations[0]?.file).toBe("packages/renderer/src/mount.ts");
-      expect(outcome.violations[0]?.message).toContain("forbidden-symbol");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({ "mount.ts": "export function mount() { window.alert('x'); }\n" });
+    expect(outcome.notApplicable).toBe(false);
+    expect(outcome.violations).toHaveLength(1);
+    expect(outcome.violations[0]?.file).toBe(`${SRC}/mount.ts`);
+    expect(outcome.violations[0]?.message).toContain("forbidden-symbol");
   });
 
   test("a non-framework root never contributes a scan dir", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const root = fixtureRoot("solon", dir, {
-        kind: "app",
-        sourceRoots: ["src"],
-        testGlobs: ["src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.notApplicable).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const root = fixtureRoot("solon", tempDir("renderer-boundaries-guard-"), {
+      kind: "app",
+      sourceRoots: ["src"],
+      testGlobs: ["src/**/*.test.ts"],
+    });
+    expect((await check.run([root])).notApplicable).toBe(true);
   });
 
   test("flags a bare fetch call but not a qualified .fetch call", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const rendererSrc = join(dir, "packages/renderer/src");
-      mkdirSync(rendererSrc, { recursive: true });
-      writeFileSync(
-        join(rendererSrc, "load.ts"),
-        'export const a = () => fetch("/api/x");\nexport const b = (c: Client) => c.fetch("/ok");\n',
-      );
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations.map((v) => v.line)).toEqual([1]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({
+      "load.ts": lines(
+        'export const a = () => fetch("/api/x");',
+        'export const b = (c: Client) => c.fetch("/ok");',
+      ),
+    });
+    expect(outcome.violations.map((v) => v.line)).toEqual([1]);
   });
 
   test("reports every JSX tag on a line, not only the first", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const rendererSrc = join(dir, "packages/renderer/src");
-      mkdirSync(rendererSrc, { recursive: true });
-      writeFileSync(
-        join(rendererSrc, "view.tsx"),
-        "export const v = () => <div><span>x</span></div>;\n",
-      );
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations.map((v) => v.message)).toEqual([
-        expect.stringContaining("<div>"),
-        expect.stringContaining("<span>"),
-      ]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({
+      "view.tsx": "export const v = () => <div><span>x</span></div>;\n",
+    });
+    expect(outcome.violations.map((v) => v.message)).toEqual([
+      expect.stringContaining("<div>"),
+      expect.stringContaining("<span>"),
+    ]);
   });
 
   test("ignores tag-like placeholders inside double-quoted strings", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const rendererSrc = join(dir, "packages/renderer/src");
-      mkdirSync(rendererSrc, { recursive: true });
-      writeFileSync(
-        join(rendererSrc, "table.ts"),
-        'export const missing = ["Input <kind> onFilesPicked", "a \\"<b>\\" c"];\n',
-      );
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({
+      "table.ts": 'export const missing = ["Input <kind> onFilesPicked", "a \\"<b>\\" c"];\n',
+    });
+    expect(outcome.violations).toEqual([]);
   });
 
   test("flags a lowercase JSX tag whose opening ends the line", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const rendererSrc = join(dir, "packages/renderer/src");
-      mkdirSync(rendererSrc, { recursive: true });
-      writeFileSync(
-        join(rendererSrc, "view.tsx"),
-        'export const v = () => {\n  return (\n    <div\n      className="x"\n    >\n      y\n    </div>\n  );\n};\n',
-      );
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations.map((v) => `${v.line}:${v.message}`)).toEqual([
-        expect.stringContaining("forbidden-jsx-tag (<div>)"),
-      ]);
-      expect(outcome.violations[0]?.line).toBe(3);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({
+      "view.tsx": lines(
+        "export const v = () => {",
+        "  return (",
+        "    <div",
+        '      className="x"',
+        "    >",
+        "      y",
+        "    </div>",
+        "  );",
+        "};",
+      ),
+    });
+    expect(outcome.violations.map((v) => `${v.line}:${v.message}`)).toEqual([
+      expect.stringContaining("forbidden-jsx-tag (<div>)"),
+    ]);
+    expect(outcome.violations[0]?.line).toBe(3);
   });
 
   test("flags an arbitrary selector variant in app/", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const appDir = join(dir, "packages/renderer/src/app");
-      mkdirSync(appDir, { recursive: true });
-      writeFileSync(join(appDir, "body.ts"), 'export const cls = "[&>*]:pb-0";\n');
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations).toHaveLength(1);
-      expect(outcome.violations[0]?.file).toBe("packages/renderer/src/app/body.ts");
-      expect(outcome.violations[0]?.message).toContain("arbitrary-selector-variant");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({ "app/body.ts": 'export const cls = "[&>*]:pb-0";\n' });
+    expect(outcome.violations).toHaveLength(1);
+    expect(outcome.violations[0]?.file).toBe(`${SRC}/app/body.ts`);
+    expect(outcome.violations[0]?.message).toContain("arbitrary-selector-variant");
   });
 
   test("allows the selector variant under web/ and inside a comment", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const webDir = join(dir, "packages/renderer/src/web");
-      const appDir = join(dir, "packages/renderer/src/app");
-      mkdirSync(webDir, { recursive: true });
-      mkdirSync(appDir, { recursive: true });
-      writeFileSync(join(webDir, "style.ts"), 'export const cls = "[&>*]:pb-0";\n');
-      writeFileSync(join(appDir, "note.ts"), "// [&>*] stays a web concern\nexport const a = 1;\n");
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({
+      "web/style.ts": 'export const cls = "[&>*]:pb-0";\n',
+      "app/note.ts": "// [&>*] stays a web concern\nexport const a = 1;\n",
+    });
+    expect(outcome.violations).toEqual([]);
   });
 
   test("headless and live subtrees only get the import rules", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const headlessDir = join(dir, "packages/renderer/src/headless");
-      const liveDir = join(dir, "packages/renderer/src/live");
-      mkdirSync(headlessDir, { recursive: true });
-      mkdirSync(liveDir, { recursive: true });
-      writeFileSync(
-        join(headlessDir, "page.ts"),
-        'export const html = `<div class="x"></div>`;\nexport const a = () => document.title;\n',
-      );
-      writeFileSync(join(liveDir, "client.ts"), 'export const a = () => fetch("/api/x");\n');
-      writeFileSync(
-        join(headlessDir, "bad.ts"),
-        'import { createRoot } from "react-dom/client";\nimport { x } from "@cosmicdrift/kumiko-renderer-web";\n',
-      );
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations.map((v) => `${v.file}:${v.line}`).sort()).toEqual([
-        "packages/renderer/src/headless/bad.ts:1",
-        "packages/renderer/src/headless/bad.ts:2",
-      ]);
-      expect(outcome.violations.every((v) => v.message.includes("forbidden-import"))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const outcome = await run({
+      "headless/page.ts": lines(
+        'export const html = `<div class="x"></div>`;',
+        "export const a = () => document.title;",
+      ),
+      "live/client.ts": 'export const a = () => fetch("/api/x");\n',
+      "headless/bad.ts": lines(
+        'import { createRoot } from "react-dom/client";',
+        'import { x } from "@cosmicdrift/kumiko-renderer-web";',
+      ),
+    });
+    expect(outcome.violations.map((v) => `${v.file}:${v.line}`).sort()).toEqual([
+      `${SRC}/headless/bad.ts:1`,
+      `${SRC}/headless/bad.ts:2`,
+    ]);
+    expect(outcome.violations.every((v) => v.message.includes("forbidden-import"))).toBe(true);
   });
 
-  test("web subtree is not scanned, but the shared root and headless must not import it", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      const webDir = join(dir, "packages/renderer/src/web");
-      const appDir = join(dir, "packages/renderer/src/app");
-      const headlessDir = join(dir, "packages/renderer/src/headless");
-      mkdirSync(webDir, { recursive: true });
-      mkdirSync(appDir, { recursive: true });
-      mkdirSync(headlessDir, { recursive: true });
-      writeFileSync(
-        join(webDir, "root.tsx"),
-        'import { createRoot } from "react-dom/client";\nexport const App = () => <div onClick={() => window.alert(1)} />;\n',
-      );
-      writeFileSync(join(appDir, "leak.ts"), 'import { createApp } from "../web/index.ts";\n');
-      writeFileSync(
-        join(headlessDir, "leak.ts"),
-        'import { a } from "@cosmicdrift/kumiko-renderer/web";\n',
-      );
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      const outcome = await check.run([root]);
-      expect(outcome.violations.map((v) => v.file).sort()).toEqual([
-        "packages/renderer/src/app/leak.ts",
-        "packages/renderer/src/headless/leak.ts",
-      ]);
-      expect(outcome.violations.every((v) => v.message.includes("forbidden-import"))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  test("web subtree is not scanned, but shared root and headless must not import it", async () => {
+    const outcome = await run({
+      "web/root.tsx": lines(
+        'import { createRoot } from "react-dom/client";',
+        "export const App = () => <div onClick={() => window.alert(1)} />;",
+      ),
+      "app/leak.ts": 'import { createApp } from "../web/index.ts";\n',
+      "headless/leak.ts": 'import { a } from "@cosmicdrift/kumiko-renderer/web";\n',
+    });
+    expect(outcome.violations.map((v) => v.file).sort()).toEqual([
+      `${SRC}/app/leak.ts`,
+      `${SRC}/headless/leak.ts`,
+    ]);
+    expect(outcome.violations.every((v) => v.message.includes("forbidden-import"))).toBe(true);
   });
 });
 
 describe("check.run — subtree import rules", () => {
-  async function violationsFor(files: Record<string, string>) {
-    const dir = mkdtempSync(join(tmpdir(), "renderer-boundaries-guard-"));
-    try {
-      for (const [rel, content] of Object.entries(files)) {
-        const full = join(dir, "packages/renderer/src", rel);
-        mkdirSync(join(full, ".."), { recursive: true });
-        writeFileSync(full, content);
-      }
-      const root = fixtureRoot("kumiko-framework", dir, {
-        kind: "framework",
-        sourceRoots: ["packages/*/src"],
-        testGlobs: ["packages/*/src/**/*.test.ts"],
-      });
-      return (await check.run([root])).violations.map((v) => v.file).sort();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
+  const violationsFor = async (files: Record<string, string>) =>
+    (await run(files)).violations.map((v) => v.file).sort();
 
   test("headless may not leave its folder or import react or the renderer root", async () => {
     expect(

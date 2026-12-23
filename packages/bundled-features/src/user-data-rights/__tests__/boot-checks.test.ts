@@ -12,14 +12,12 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import * as z from "zod";
-import { createAuthFoundationFeature } from "../../auth-foundation/index.ts";
-import { createComplianceProfilesFeature } from "../../compliance-profiles/feature.ts";
-import { createConfigFeature } from "../../config/feature.ts";
-import { createDataRetentionFeature } from "../../data-retention/feature.ts";
+import {
+  identityFeatures,
+  tenantLifecycleFeatures,
+  userDataRightsFeatures,
+} from "../../__tests__/feature-bundles.ts";
 import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/index.ts";
-import { createSessionsFeature } from "../../sessions/feature.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { createTenantLifecycleFeature } from "../../tenant-lifecycle/feature.ts";
 
 function projectionProbeTable(name: string): SchemaTable {
   return table(name, {
@@ -31,7 +29,6 @@ function projectionProbeTable(name: string): SchemaTable {
 import { createFormDraftFeature } from "../../form-draft/index.ts";
 import { createMailFoundationFeature } from "../../mail-foundation/index.ts";
 import { createMailTransportInMemoryFeature } from "../../mail-transport-inmemory/index.ts";
-import { createUserFeature } from "../../user/feature.ts";
 import { createUserDataRightsDefaultsFeature } from "../../user-data-rights-defaults/feature.ts";
 import { createUserDataRightsFeature } from "../feature.ts";
 
@@ -46,16 +43,10 @@ import { createUserDataRightsFeature } from "../feature.ts";
 // just the guard logic.
 function baseFeatures() {
   return [
-    createConfigFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    createAuthFoundationFeature(),
+    ...identityFeatures(),
+    ...userDataRightsFeatures(),
     createPersonalAccessTokensFeature({ scopes: {} }),
-    createSessionsFeature(),
-    createDataRetentionFeature(),
-    createComplianceProfilesFeature(),
     createFilesFeature(),
-    createUserDataRightsFeature(),
     createUserDataRightsDefaultsFeature(),
   ];
 }
@@ -64,12 +55,7 @@ function baseFeatures() {
 // — proves V4 fires from tenant-lifecycle's own mount, not from a sibling
 // feature accidentally re-gating it.
 function minimalTenantLifecycleFeatures() {
-  return [
-    createConfigFeature(),
-    createTenantFeature(),
-    createComplianceProfilesFeature(),
-    createTenantLifecycleFeature(),
-  ];
+  return tenantLifecycleFeatures();
 }
 
 describe("GDPR-storage boot guards V2-V4 (via r.bootCheck)", () => {

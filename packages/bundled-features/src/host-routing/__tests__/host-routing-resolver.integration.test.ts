@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { fetchOne, table as pgTable, text, uuid } from "@cosmicdrift/kumiko-framework/db";
 import {
   createAnonymousUser,
@@ -7,35 +7,20 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import {
   createAuthFoundationFeature,
   resolveAnonymousAccessFromRegistry,
 } from "../../auth-foundation/index.ts";
 import { createBrandingFeature } from "../../branding/index.ts";
-import {
-  configValuesTable,
-  createConfigAccessorFactory,
-  createConfigFeature,
-  createConfigResolver,
-} from "../../config/index.ts";
-import { createManagedPagesFeature, pageEntity } from "../../managed-pages/index.ts";
+import { createConfigAccessorFactory, createConfigResolver } from "../../config/index.ts";
+import { createManagedPagesFeature } from "../../managed-pages/index.ts";
 import { seedPage } from "../../managed-pages/seeding.ts";
-import {
-  createTenantFeature,
-  TenantHandlers,
-  tenantEntity,
-  tenantMembershipsTable,
-} from "../../tenant/index.ts";
+import { TenantHandlers } from "../../tenant/index.ts";
 import { seedTenant } from "../../tenant/seeding.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
 import { createHostDispatch } from "../dispatch.ts";
 import { createHostRoutingFeature } from "../feature.ts";
 import type { HostRoutingOptions, HostTenantResolver } from "../options.ts";
@@ -101,8 +86,6 @@ const probeFeature = defineFeature("hostprobe", (r) => {
   });
 });
 
-let stack: TestStack;
-
 const systemQuery = (type: string, payload: unknown, tenantId: TenantId) =>
   stack.dispatcher.query(type, payload, createAnonymousUser(tenantId));
 
@@ -121,13 +104,12 @@ async function tenantIdOf(res: Response): Promise<string> {
   return body.data.tenantId;
 }
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const configResolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createAuthFoundationFeature(),
       createHostRoutingFeature(options),
       createBrandingFeature(),
@@ -140,15 +122,11 @@ beforeAll(async () => {
       configResolver,
       configAccessorFactory: createConfigAccessorFactory(registry, configResolver),
     }),
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-  await unsafeCreateEntityTable(stack.db, tenantEntity);
-  await unsafeCreateEntityTable(stack.db, pageEntity);
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    tenantProfileTable,
-  });
+  };
+});
+
+beforeAll(async () => {
+  await unsafePushTables(stack.db, { tenantProfileTable });
   for (const tenant of [ACME, GLOBEX, DISABLED]) await seedTenant(stack.db, tenant);
   for (const tenant of [ACME, GLOBEX]) {
     await seedPage(stack.db, {
@@ -168,8 +146,6 @@ beforeAll(async () => {
   });
   await seedRow(stack.db, tenantProfileTable, { tenantId: DISABLED.id, subdomain: "old" });
 });
-
-afterAll(async () => stack?.cleanup());
 
 describe("host-routing with a tenantBy resolver", () => {
   test("API: subdomain and custom domain from the profile table resolve to their tenant", async () => {

@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   defineFeature,
   defineQueryHandler,
   defineWriteHandler,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { createTestUser, TestUsers } from "../../seeding/seed-users.ts";
 
@@ -42,16 +42,9 @@ const userOpsLimited = defineFeature("rl-test", (r) => {
   r.queryHandler(objFormPing);
 });
 
-let stack: TestStack;
 const admin = TestUsers.admin;
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [userOpsLimited] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [userOpsLimited] }));
 
 beforeEach(async () => {
   // Each test starts with a fresh bucket — no carry-over between tests.
@@ -150,18 +143,10 @@ const outageFeature = defineFeature("rl-outage", (r) => {
 });
 
 describe("dispatcher L3 — rate-limit backend outage", () => {
-  let outageStack: TestStack;
-
-  beforeAll(async () => {
-    outageStack = await setupTestStack({
-      features: [outageFeature],
-      extraContext: () => ({ rateLimit: redisDownResolver }),
-    });
-  });
-
-  afterAll(async () => {
-    await outageStack.cleanup();
-  });
+  const outageStack = setupTestStackForSuite(() => ({
+    features: [outageFeature],
+    extraContext: () => ({ rateLimit: redisDownResolver }),
+  }));
 
   test("write answers 503 rate_limit_unavailable, not 500", async () => {
     const res = await outageStack.http.write("rl-outage:write:limited-write", {}, admin);

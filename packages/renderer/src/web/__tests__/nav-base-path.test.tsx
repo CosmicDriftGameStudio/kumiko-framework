@@ -14,9 +14,41 @@ import type { ReactNode } from "react";
 import { NavProvider, useNav } from "../../index.ts";
 import { KumikoLink, useBrowserNavApi } from "../app/nav.tsx";
 
-function AdminBrowserNav({ children }: { readonly children: ReactNode }): ReactNode {
-  const api = useBrowserNavApi({ basePath: "/admin" });
+type NavOptions = NonNullable<Parameters<typeof useBrowserNavApi>[0]>;
+
+function BrowserNav({
+  options,
+  children,
+}: {
+  readonly options: NavOptions;
+  readonly children: ReactNode;
+}): ReactNode {
+  const api = useBrowserNavApi(options);
   return <NavProvider value={api}>{children}</NavProvider>;
+}
+
+function renderNav(ui: ReactNode, options: NavOptions = { basePath: "/admin" }) {
+  return render(<BrowserNav options={options}>{ui}</BrowserNav>);
+}
+
+function openUrl(url: string) {
+  window.history.replaceState(null, "", url);
+}
+
+// Browser back/forward: the URL changes underneath the app, then popstate fires.
+function popstateTo(url: string) {
+  act(() => {
+    openUrl(url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
+
+const text = (testId: string) => screen.getByTestId(testId).textContent;
+
+function click(testId: string) {
+  act(() => {
+    fireEvent.click(screen.getByTestId(testId));
+  });
 }
 
 function Probe(): React.ReactElement {
@@ -52,228 +84,115 @@ function Probe(): React.ReactElement {
   );
 }
 
-describe("useBrowserNavApi({ basePath: '/admin' })", () => {
-  beforeEach(() => {
-    window.history.replaceState(null, "", "/");
-  });
+beforeEach(() => {
+  openUrl("/");
+});
 
+describe("useBrowserNavApi({ basePath: '/admin' })", () => {
   test("Read: URL '/admin/task-list' → in-app route screenId='task-list'", () => {
-    window.history.replaceState(null, "", "/admin/task-list");
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
-    expect(screen.getByTestId("route-defined").textContent).toBe("in");
+    openUrl("/admin/task-list");
+    renderNav(<Probe />);
+    expect(text("screen-id")).toBe("task-list");
+    expect(text("route-defined")).toBe("in");
   });
 
   test("Read: URL '/admin' (exact basePath) → in-app route undefined (Root, no screen)", () => {
-    window.history.replaceState(null, "", "/admin");
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    // parsePath("/") returns undefined because an empty path is not a route —
-    // but we are IN-app (route-defined='in' would be wrong here because
-    // parsePath returns undefined). Check this through screen-id.
-    expect(screen.getByTestId("screen-id").textContent).toBe("(none)");
+    openUrl("/admin");
+    renderNav(<Probe />);
+    // The empty path is in-app but no route, so only screen-id can tell this apart.
+    expect(text("screen-id")).toBe("(none)");
   });
 
   test("Read: URL '/marketing/foo' (outside basePath) → route=undefined, App renders Out-State", () => {
-    window.history.replaceState(null, "", "/marketing/foo");
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    expect(screen.getByTestId("route-defined").textContent).toBe("out");
-    expect(screen.getByTestId("screen-id").textContent).toBe("(none)");
+    openUrl("/marketing/foo");
+    renderNav(<Probe />);
+    expect(text("route-defined")).toBe("out");
+    expect(text("screen-id")).toBe("(none)");
   });
 
   test("Write: navigate({ screenId: 'task-list' }) → URL '/admin/task-list'", () => {
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-list"));
-    });
+    renderNav(<Probe />);
+    click("go-list");
     expect(window.location.pathname).toBe("/admin/task-list");
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
+    expect(text("screen-id")).toBe("task-list");
   });
 
   test("Write: navigate with entityId → '/admin/task-edit/xyz'", () => {
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-edit"));
-    });
+    renderNav(<Probe />);
+    click("go-edit");
     expect(window.location.pathname).toBe("/admin/task-edit/xyz");
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-edit");
-    expect(screen.getByTestId("entity-id").textContent).toBe("xyz");
+    expect(text("screen-id")).toBe("task-edit");
+    expect(text("entity-id")).toBe("xyz");
   });
 
   test("Write: replace behaves symmetrically", () => {
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("replace-list"));
-    });
+    renderNav(<Probe />);
+    click("replace-list");
     expect(window.location.pathname).toBe("/admin/task-list");
   });
 
   test("hrefFor: KumikoLink renders an anchor with prepended basePath", () => {
-    render(
-      <AdminBrowserNav>
-        <KumikoLink to={{ screenId: "task-list" }}>Liste</KumikoLink>
-      </AdminBrowserNav>,
-    );
-    const anchor = screen.getByText("Liste") as HTMLAnchorElement;
-    expect(anchor.getAttribute("href")).toBe("/admin/task-list");
+    renderNav(<KumikoLink to={{ screenId: "task-list" }}>Liste</KumikoLink>);
+    expect(screen.getByText("Liste").getAttribute("href")).toBe("/admin/task-list");
   });
 
   test("hrefFor in Probe: in-app route → with basePath prefix", () => {
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    expect(screen.getByTestId("href-list").textContent).toBe("/admin/task-list");
+    renderNav(<Probe />);
+    expect(text("href-list")).toBe("/admin/task-list");
   });
 
   test("Round-trip: navigate from '/admin/task-edit/xyz' to '/task-list' → '/admin/task-list'", () => {
-    window.history.replaceState(null, "", "/admin/task-edit/xyz");
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-edit");
-
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-list"));
-    });
+    openUrl("/admin/task-edit/xyz");
+    renderNav(<Probe />);
+    expect(text("screen-id")).toBe("task-edit");
+    click("go-list");
     expect(window.location.pathname).toBe("/admin/task-list");
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
+    expect(text("screen-id")).toBe("task-list");
   });
 });
 
-function NavWithTrailing({ children }: { readonly children: ReactNode }): ReactNode {
-  const api = useBrowserNavApi({ basePath: "/admin/" });
-  return <NavProvider value={api}>{children}</NavProvider>;
-}
-
-function NavWithoutLeading({ children }: { readonly children: ReactNode }): ReactNode {
-  const api = useBrowserNavApi({ basePath: "admin" });
-  return <NavProvider value={api}>{children}</NavProvider>;
-}
-
-function NavWithRoot({ children }: { readonly children: ReactNode }): ReactNode {
-  const api = useBrowserNavApi({ basePath: "/" });
-  return <NavProvider value={api}>{children}</NavProvider>;
-}
-
 describe("useBrowserNavApi (basePath-Edge-Cases via API)", () => {
-  beforeEach(() => {
-    window.history.replaceState(null, "", "/");
-  });
-
-  test("basePath with trailing slash is normalized", () => {
-    window.history.replaceState(null, "", "/admin/task-list");
-    render(
-      <NavWithTrailing>
-        <Probe />
-      </NavWithTrailing>,
-    );
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
-  });
-
-  test("basePath without leading slash is normalized", () => {
-    window.history.replaceState(null, "", "/admin/task-list");
-    render(
-      <NavWithoutLeading>
-        <Probe />
-      </NavWithoutLeading>,
-    );
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
+  test.each<[string, string]>([
+    ["basePath with trailing slash is normalized", "/admin/"],
+    ["basePath without leading slash is normalized", "admin"],
+  ])("%s", (_name, basePath) => {
+    openUrl("/admin/task-list");
+    renderNav(<Probe />, { basePath });
+    expect(text("screen-id")).toBe("task-list");
   });
 
   test("basePath='/' behaves like no basePath", () => {
-    window.history.replaceState(null, "", "/task-list");
-    render(
-      <NavWithRoot>
-        <Probe />
-      </NavWithRoot>,
-    );
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-edit"));
-    });
+    openUrl("/task-list");
+    renderNav(<Probe />, { basePath: "/" });
+    expect(text("screen-id")).toBe("task-list");
+    click("go-edit");
     expect(window.location.pathname).toBe("/task-edit/xyz");
   });
 
   test("Prefix but not a match: '/administrator' does NOT MATCH '/admin'", () => {
-    // /administrator starts with 'admin' but not with '/admin/' —
-    // the strict segment boundary prevents false positives like this.
-    window.history.replaceState(null, "", "/administrator/dashboard");
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    expect(screen.getByTestId("route-defined").textContent).toBe("out");
+    // The strict segment boundary '/admin/' prevents this false positive.
+    openUrl("/administrator/dashboard");
+    renderNav(<Probe />);
+    expect(text("route-defined")).toBe("out");
   });
 });
 
 describe("useBrowserNavApi({ basePath }) — Browser-History-Integration", () => {
-  beforeEach(() => {
-    window.history.replaceState(null, "", "/");
-  });
-
   test("popstate (Browser Back) re-renders with stripped route", () => {
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-edit"));
-    });
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-edit");
+    renderNav(<Probe />);
+    click("go-edit");
+    expect(text("screen-id")).toBe("task-edit");
     expect(window.location.pathname).toBe("/admin/task-edit/xyz");
-
-    // Simulate Browser-Back to the app root: the URL falls back to /admin,
-    // and popstate fires. The hook must strip and parse again.
-    act(() => {
-      window.history.replaceState(null, "", "/admin");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(screen.getByTestId("screen-id").textContent).toBe("(none)");
+    popstateTo("/admin");
+    expect(text("screen-id")).toBe("(none)");
   });
 
   test("popstate leaving the app area → route becomes out-of-app", () => {
-    window.history.replaceState(null, "", "/admin/task-list");
-    render(
-      <AdminBrowserNav>
-        <Probe />
-      </AdminBrowserNav>,
-    );
-    expect(screen.getByTestId("route-defined").textContent).toBe("in");
-
-    act(() => {
-      window.history.replaceState(null, "", "/marketing");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(screen.getByTestId("route-defined").textContent).toBe("out");
+    openUrl("/admin/task-list");
+    renderNav(<Probe />);
+    expect(text("route-defined")).toBe("in");
+    popstateTo("/marketing");
+    expect(text("route-defined")).toBe("out");
   });
 });
 
@@ -294,40 +213,20 @@ function SearchProbe(): React.ReactElement {
 }
 
 describe("useBrowserNavApi({ basePath }) — searchParams orthogonality", () => {
-  beforeEach(() => {
-    window.history.replaceState(null, "", "/");
-  });
-
   test("Read: ?filter=open under '/admin/task-list' is read, not affected by basePath", () => {
-    window.history.replaceState(null, "", "/admin/task-list?filter=open");
-    render(
-      <AdminBrowserNav>
-        <SearchProbe />
-      </AdminBrowserNav>,
-    );
-    expect(screen.getByTestId("filter").textContent).toBe("open");
+    openUrl("/admin/task-list?filter=open");
+    renderNav(<SearchProbe />);
+    expect(text("filter")).toBe("open");
   });
 
   test("Write: setSearchParams keeps basePath in the URL path", () => {
-    window.history.replaceState(null, "", "/admin/task-list");
-    render(
-      <AdminBrowserNav>
-        <SearchProbe />
-      </AdminBrowserNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("set-filter"));
-    });
-    // The path retains the basePath prefix, and ?filter is appended.
+    openUrl("/admin/task-list");
+    renderNav(<SearchProbe />);
+    click("set-filter");
     expect(window.location.pathname).toBe("/admin/task-list");
     expect(window.location.search).toBe("?filter=open");
   });
 });
-
-function WorkspaceAdminNav({ children }: { readonly children: ReactNode }): ReactNode {
-  const api = useBrowserNavApi({ basePath: "/admin", hasWorkspaces: true });
-  return <NavProvider value={api}>{children}</NavProvider>;
-}
 
 function WorkspaceProbe(): React.ReactElement {
   const nav = useNav();
@@ -350,41 +249,26 @@ function WorkspaceProbe(): React.ReactElement {
 }
 
 describe("useBrowserNavApi({ basePath, hasWorkspaces })", () => {
-  beforeEach(() => {
-    window.history.replaceState(null, "", "/");
-  });
+  const renderWorkspaces = () =>
+    renderNav(<WorkspaceProbe />, { basePath: "/admin", hasWorkspaces: true });
 
   test("Read: '/admin/dispatch/task-list' → workspaceId='dispatch', screenId='task-list'", () => {
-    window.history.replaceState(null, "", "/admin/dispatch/task-list");
-    render(
-      <WorkspaceAdminNav>
-        <WorkspaceProbe />
-      </WorkspaceAdminNav>,
-    );
-    expect(screen.getByTestId("workspace-id").textContent).toBe("dispatch");
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
+    openUrl("/admin/dispatch/task-list");
+    renderWorkspaces();
+    expect(text("workspace-id")).toBe("dispatch");
+    expect(text("screen-id")).toBe("task-list");
   });
 
   test("Write: hrefFor with Workspace target prepends basePath BEFORE the Workspace id", () => {
-    render(
-      <WorkspaceAdminNav>
-        <WorkspaceProbe />
-      </WorkspaceAdminNav>,
-    );
-    expect(screen.getByTestId("href-dispatch").textContent).toBe("/admin/dispatch/task-list");
+    renderWorkspaces();
+    expect(text("href-dispatch")).toBe("/admin/dispatch/task-list");
   });
 
   test("Write: navigate with Workspace target lands on '/admin/dispatch/task-list'", () => {
-    render(
-      <WorkspaceAdminNav>
-        <WorkspaceProbe />
-      </WorkspaceAdminNav>,
-    );
-    act(() => {
-      fireEvent.click(screen.getByTestId("go-dispatch"));
-    });
+    renderWorkspaces();
+    click("go-dispatch");
     expect(window.location.pathname).toBe("/admin/dispatch/task-list");
-    expect(screen.getByTestId("workspace-id").textContent).toBe("dispatch");
-    expect(screen.getByTestId("screen-id").textContent).toBe("task-list");
+    expect(text("workspace-id")).toBe("dispatch");
+    expect(text("screen-id")).toBe("task-list");
   });
 });

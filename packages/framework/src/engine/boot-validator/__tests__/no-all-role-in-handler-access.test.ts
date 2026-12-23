@@ -1,20 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import * as z from "zod";
+import { stubQuery, stubWrite } from "../../__tests__/boot-fixtures.ts";
 import { defineFeature } from "../../define-feature.ts";
 import { validateHandlerAccess } from "../entity-handler.ts";
 
 describe('validateHandlerAccess — roles: ["all"] is rejected', () => {
   test("a write handler with roles: ['all'] throws, naming the handler", () => {
     const feature = defineFeature("no-all-write", (r) => {
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: {},
+      r.writeHandler(
+        stubWrite("note:create", {
+          schema: z.object({ title: z.string() }),
+          access: { roles: ["all"] },
         }),
-        access: { roles: ["all"] },
-      });
+      );
     });
 
     expect(() => validateHandlerAccess(feature)).toThrow(/no-all-write:write:note:create/);
@@ -23,12 +21,12 @@ describe('validateHandlerAccess — roles: ["all"] is rejected', () => {
 
   test("a query handler with roles: ['all'] throws, naming the handler", () => {
     const feature = defineFeature("no-all-query", (r) => {
-      r.queryHandler({
-        name: "note:list",
-        schema: z.object({}),
-        handler: async () => ({ isSuccess: true as const, data: {} }),
-        access: { roles: ["all"] },
-      });
+      r.queryHandler(
+        stubQuery("note:list", {
+          access: { roles: ["all"] },
+          result: { isSuccess: true, data: {} },
+        }),
+      );
     });
 
     expect(() => validateHandlerAccess(feature)).toThrow(/no-all-query:query:note:list/);
@@ -36,15 +34,11 @@ describe('validateHandlerAccess — roles: ["all"] is rejected', () => {
 
   test("openToAll access is unaffected", () => {
     const feature = defineFeature("open-to-all-ok", (r) => {
-      r.writeHandler({
-        name: "note:create",
-        schema: z.object({ title: z.string() }),
-        handler: async () => ({
-          isSuccess: true as const,
-          data: {},
+      r.writeHandler(
+        stubWrite("note:create", {
+          schema: z.object({ title: z.string() }),
         }),
-        access: { openToAll: { reason: "any signed-in user" } },
-      });
+      );
     });
 
     expect(() => validateHandlerAccess(feature)).not.toThrow();

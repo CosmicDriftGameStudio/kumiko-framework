@@ -1,6 +1,6 @@
 // The soft-delete cleanup job reads the per-tenant grace period through the real config
 // path (config:write:set + createConfigResolver), not a mocked resolver.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createEntity,
@@ -13,16 +13,9 @@ import {
 import { runSeedWritesAt, SEED_MODE_ENV } from "@cosmicdrift/kumiko-framework/event-store";
 import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
-import { waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite, waitFor, withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import { createConfigAccessorFactory, createConfigFeature } from "../feature.ts";
 import { createConfigResolver } from "../resolver.ts";
-import { configValuesTable } from "../table.ts";
 
 const GRACE_DAYS_KEY = "soft-delete:config:grace-days";
 const CLEANUP_JOB = "soft-delete:job:cleanup";
@@ -44,30 +37,20 @@ const feature = defineFeature("sdgd", (r) => {
   r.queryHandler(defineEntityListHandler("thing", thingEntity, { access: { roles: ["Admin"] } }));
 });
 
-let stack: TestStack;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [createConfigFeature(), feature],
-    extraContext: (deps) => {
-      const resolver = createConfigResolver();
-      return {
-        configResolver: resolver,
-        configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
-      };
-    },
-    jobs: {
-      consumerLane: "worker",
-      getActiveTenantIds: async () => [TestUsers.admin.tenantId, TestUsers.otherTenant.tenantId],
-    },
-  });
-  await unsafePushTables(stack.db, { configValuesTable });
-  await unsafeCreateEntityTable(stack.db, thingEntity, "thing");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), feature],
+  extraContext: (deps) => {
+    const resolver = createConfigResolver();
+    return {
+      configResolver: resolver,
+      configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),
+    };
+  },
+  jobs: {
+    consumerLane: "worker",
+    getActiveTenantIds: async () => [TestUsers.admin.tenantId, TestUsers.otherTenant.tenantId],
+  },
+}));
 
 async function createDeletedThing(user: typeof TestUsers.admin, ageDays: number): Promise<string> {
   const deletedAt = getTemporal()

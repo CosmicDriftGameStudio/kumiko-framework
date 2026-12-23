@@ -1,7 +1,7 @@
 // An in-app template renders once per recipient, in that recipient's locale, with the app's
 // translations; templates that take only the data keep working.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createTenantDb, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import {
   createSystemUser,
@@ -9,22 +9,14 @@ import {
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { identityFeatures } from "../../__tests__/feature-bundles.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
 import { inAppMessagesTable } from "../../channel-in-app/tables.ts";
-import { createConfigAccessorFactory, createConfigFeature } from "../../config/feature.ts";
+import { createConfigAccessorFactory } from "../../config/feature.ts";
 import { createConfigResolver } from "../../config/resolver.ts";
-import { configValuesTable } from "../../config/table.ts";
 import { ConfigHandlers } from "../../config/web/constants.ts";
-import { createTenantFeature } from "../../tenant/feature.ts";
-import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { createTenantSettingsFeature, TenantSettingsConfig } from "../../tenant-settings/index.ts";
-import { createUserFeature, userEntity } from "../../user/index.ts";
 import { seedUser } from "../../user/seeding.ts";
 import { DELIVERY_CHANNEL_EXTENSION } from "../constants.ts";
 import { createDeliveryFeature } from "../feature.ts";
@@ -90,17 +82,15 @@ const probe = defineFeature("locale-probe", (r) => {
 const tenantId: TenantId = testTenantId(61);
 const system = createSystemUser(tenantId);
 
-let stack: TestStack;
 let deliveryService: DeliveryService;
 
-beforeAll(async () => {
+const stack = setupTestStackForSuite(() => {
   const resolver = createConfigResolver();
-  stack = await setupTestStack({
+
+  return {
     features: [
-      createConfigFeature(),
-      createTenantFeature(),
+      ...identityFeatures(),
       createTenantSettingsFeature(),
-      createUserFeature(),
       createDeliveryFeature(),
       createChannelInAppFeature(),
       routeCapture,
@@ -120,17 +110,7 @@ beforeAll(async () => {
       deliveryService = scopedForTest(ctx.deliveryService);
       return { ...ctx, configResolver: resolver, configAccessorFactory: accessorFactory };
     },
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    inAppMessagesTable,
-  });
-  await unsafeCreateEntityTable(stack.db, userEntity);
-});
-
-afterAll(async () => {
-  await stack.cleanup();
+  };
 });
 
 async function seedRecipient(email: string, locale: string | undefined): Promise<string> {

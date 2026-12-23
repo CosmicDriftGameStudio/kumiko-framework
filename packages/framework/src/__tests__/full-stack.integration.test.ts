@@ -1,14 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import {
   expectErrorIncludes,
+  setupTestStackForSuite,
   sharedUserEntity,
   sharedUserTable,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafeCreateEntityTable,
-} from "@cosmicdrift/kumiko-testing/stack";
 import { SEARCH_INDEXED_EVENT_TYPE } from "@cosmicdrift/kumiko-types/search-indexed-event-type";
 import * as z from "zod";
 import { createEventStoreExecutor } from "../db/event-store-executor.ts";
@@ -210,8 +206,6 @@ const userFeature = defineFeature("users", (r) => {
 
 // --- Stack + Users ---
 
-let stack: TestStack;
-
 const adminUser = TestUsers.admin;
 const guestUser = createTestUser({ id: 2, roles: ["Guest"] });
 const otherTenantAdmin = createTestUser({
@@ -219,14 +213,7 @@ const otherTenantAdmin = createTestUser({
   tenantId: "00000000-0000-4000-8000-000000000002",
 });
 
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [userFeature] });
-  await unsafeCreateEntityTable(stack.db, userEntity, "user");
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
+const stack = setupTestStackForSuite(() => ({ features: [userFeature] }));
 
 beforeEach(async () => {
   // Advance the event-dispatcher cursor past all events from earlier tests

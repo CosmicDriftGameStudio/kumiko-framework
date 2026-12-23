@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { ReactNode } from "react";
-import { type FeatureSchema, type NavApi, NavProvider } from "../../../index.ts";
+import type { ComponentProps, ReactNode } from "react";
+import { type FeatureSchema, NavProvider } from "../../../index.ts";
+import { createStubNav } from "../../../testing.ts";
 import { fireEvent, render, screen } from "../../__tests__/test-utils.tsx";
 import { useShellFocusMode } from "../shell-focus.tsx";
 import { SidebarBrand } from "../sidebar-brand.tsx";
@@ -38,6 +39,26 @@ function Harness({ focused }: { readonly focused: boolean }): ReactNode {
   );
 }
 
+type ShellProps = Partial<ComponentProps<typeof WorkspaceShell>>;
+
+function focusedShell(props: ShellProps) {
+  return (
+    <WorkspaceShell brand={<span>Brand</span>} schema={schema} {...props}>
+      <FocusedScreen />
+    </WorkspaceShell>
+  );
+}
+
+function renderOnScreen(screenId: string, props: ShellProps): void {
+  const nav = createStubNav({ route: { screenId } });
+  render(<NavProvider value={nav}>{focusedShell(props)}</NavProvider>);
+}
+
+const focusRail = () => document.querySelector('[data-kumiko-layout="focus-rail"]');
+const railTiles = () => [...document.querySelectorAll('[data-kumiko-layout="focus-rail"] nav > *')];
+const tileAttributes = (name: string) => railTiles().map((tile) => tile.getAttribute(name));
+const moreActive = () => screen.getByRole("button", { name: "More" }).getAttribute("data-active");
+
 describe("WorkspaceShell focus mode", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -47,17 +68,17 @@ describe("WorkspaceShell focus mode", () => {
   test("without a focused screen the full navigation and footer are shown", () => {
     window.localStorage.clear();
     render(<Harness focused={false} />);
-    expect(document.querySelector('[data-kumiko-layout="focus-rail"]')).toBeNull();
+    expect(focusRail()).toBeNull();
     screen.getByPlaceholderText("Search navigation…");
     screen.getByText("Footer row");
     screen.getByText("Global action");
   });
 
-  test("a focused screen collapses to the icon rail without labels, the app header actions stay, the footer pinned below", () => {
+  test("a focused screen shows the icon rail without labels, header actions and footer stay", () => {
     render(<Harness focused />);
-    const rail = document.querySelector('[data-kumiko-layout="focus-rail"]');
+    const rail = focusRail();
     expect(rail).not.toBeNull();
-    expect(rail?.querySelectorAll("nav > *").length).toBe(2);
+    expect(railTiles().length).toBe(2);
     expect(screen.queryByPlaceholderText("Search navigation…")).toBeNull();
     expect(rail?.querySelector('[data-kumiko-layout="focus-rail-footer"]')?.textContent).toBe(
       "Footer row",
@@ -69,91 +90,39 @@ describe("WorkspaceShell focus mode", () => {
     expect(screen.getByRole("banner").querySelector('button[data-sidebar="trigger"]')).toBeNull();
   });
 
-  test("focusRailNavQns keeps the listed tiles, the rest sits behind More, which opens the sidebar", () => {
-    render(
-      <WorkspaceShell
-        brand={<span>Brand</span>}
-        schema={schema}
-        focusRailNavQns={["inbox:nav:inbox"]}
-      >
-        <FocusedScreen />
-      </WorkspaceShell>,
-    );
-    const rail = document.querySelector('[data-kumiko-layout="focus-rail"]');
-    expect(rail?.querySelectorAll("nav > *").length).toBe(1);
+  test("focusRailNavQns keeps the listed tiles, More holds the rest and opens the sidebar", () => {
+    render(focusedShell({ focusRailNavQns: ["inbox:nav:inbox"] }));
+    expect(railTiles().length).toBe(1);
     screen.getByRole("link", { name: "Posteingang" });
     expect(screen.queryByRole("button", { name: "Bestand" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(document.querySelector('[data-kumiko-layout="focus-rail"]')).toBeNull();
+    expect(focusRail()).toBeNull();
     screen.getByPlaceholderText("Search navigation…");
   });
 
-  test("focusRailNavQns finds entries nested in a group, in list order, and only the nested tile is active", () => {
-    const nav: NavApi = {
-      route: { screenId: "units" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
-    render(
-      <NavProvider value={nav}>
-        <WorkspaceShell
-          brand={<span>Brand</span>}
-          schema={schema}
-          focusRailNavQns={["inbox:nav:stock", "inbox:nav:units"]}
-        >
-          <FocusedScreen />
-        </WorkspaceShell>
-      </NavProvider>,
-    );
-    const tiles = [...document.querySelectorAll('[data-kumiko-layout="focus-rail"] nav > *')];
-    expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual(["Bestand", "Einheiten"]);
-    expect(tiles.map((tile) => tile.getAttribute("data-active"))).toEqual(["false", "true"]);
+  test("focusRailNavQns finds grouped entries in list order, only the nested tile is active", () => {
+    renderOnScreen("units", { focusRailNavQns: ["inbox:nav:stock", "inbox:nav:units"] });
+    expect(tileAttributes("aria-label")).toEqual(["Bestand", "Einheiten"]);
+    expect(tileAttributes("data-active")).toEqual(["false", "true"]);
     screen.getByRole("button", { name: "More" });
   });
 
-  test("More stays plain when a shown nested tile holds the active screen of an unlisted group", () => {
-    const nav: NavApi = {
-      route: { screenId: "units" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
-    render(
-      <NavProvider value={nav}>
-        <WorkspaceShell
-          brand={<span>Brand</span>}
-          schema={schema}
-          focusRailNavQns={["inbox:nav:units"]}
-        >
-          <FocusedScreen />
-        </WorkspaceShell>
-      </NavProvider>,
-    );
-    const tile = document.querySelector('[data-kumiko-layout="focus-rail"] nav > *');
-    expect(tile?.getAttribute("data-active")).toBe("true");
-    expect(screen.getByRole("button", { name: "More" }).getAttribute("data-active")).toBe("false");
+  test("More stays plain when a shown nested tile holds an unlisted group's active screen", () => {
+    renderOnScreen("units", { focusRailNavQns: ["inbox:nav:units"] });
+    expect(tileAttributes("data-active")[0]).toBe("true");
+    expect(moreActive()).toBe("false");
   });
 
   test("focusRailNavQns skips unknown entries and renders a duplicated entry once", () => {
     render(
-      <WorkspaceShell
-        brand={<span>Brand</span>}
-        schema={schema}
-        focusRailNavQns={["inbox:nav:units", "inbox:nav:units", "does:not:exist"]}
-      >
-        <FocusedScreen />
-      </WorkspaceShell>,
+      focusedShell({
+        focusRailNavQns: ["inbox:nav:units", "inbox:nav:units", "does:not:exist"],
+      }),
     );
-    const tiles = [...document.querySelectorAll('[data-kumiko-layout="focus-rail"] nav > *')];
-    expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual(["Einheiten"]);
+    expect(tileAttributes("aria-label")).toEqual(["Einheiten"]);
   });
 
-  test("More is active when the active screen sits in an unlisted group but outside every shown tile", () => {
+  test("More is active when an unlisted group's active screen is outside every shown tile", () => {
     const twoUnitsSchema = {
       ...schema,
       screens: [...schema.screens, { id: "depots", type: "entityList", entity: "x", columns: [] }],
@@ -162,37 +131,14 @@ describe("WorkspaceShell focus mode", () => {
         { id: "depots", label: "Depots", screen: "depots", parent: "stock", order: 20 },
       ],
     } as FeatureSchema;
-    const nav: NavApi = {
-      route: { screenId: "depots" },
-      navigate: () => {},
-      replace: () => {},
-      hrefFor: () => "",
-      searchParams: {},
-      setSearchParams: () => {},
-    };
-    render(
-      <NavProvider value={nav}>
-        <WorkspaceShell
-          brand={<span>Brand</span>}
-          schema={twoUnitsSchema}
-          focusRailNavQns={["inbox:nav:units"]}
-        >
-          <FocusedScreen />
-        </WorkspaceShell>
-      </NavProvider>,
-    );
-    const tile = document.querySelector('[data-kumiko-layout="focus-rail"] nav > *');
-    expect(tile?.getAttribute("data-active")).toBe("false");
-    expect(screen.getByRole("button", { name: "More" }).getAttribute("data-active")).toBe("true");
+    renderOnScreen("depots", { schema: twoUnitsSchema, focusRailNavQns: ["inbox:nav:units"] });
+    expect(tileAttributes("data-active")[0]).toBe("false");
+    expect(moreActive()).toBe("true");
   });
 
-  test("rail tiles and brand tile follow the design: 40px md tiles, muted icons, 32px md brand tile", () => {
-    render(
-      <WorkspaceShell brand={<SidebarBrand name="Vermieter" />} schema={schema}>
-        <FocusedScreen />
-      </WorkspaceShell>,
-    );
-    const tile = document.querySelector('[data-kumiko-layout="focus-rail"] nav > *');
+  test("rail and brand tiles: 40px md tiles, muted icons, 32px md brand tile", () => {
+    render(focusedShell({ brand: <SidebarBrand name="Vermieter" /> }));
+    const tile = railTiles()[0];
     expect(tile?.className).toContain("size-10");
     expect(tile?.className).toContain("rounded-md");
     expect(tile?.className).toContain("text-sidebar-muted");
