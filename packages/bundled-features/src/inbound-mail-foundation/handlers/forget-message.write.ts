@@ -4,7 +4,7 @@ import {
   failNotFound,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
-import { deleteFileRefsBoundToRecord } from "@cosmicdrift/kumiko-framework/files";
+import { fileRefsTable, purgeFileRef } from "@cosmicdrift/kumiko-framework/files";
 import * as z from "zod";
 import { INBOUND_MESSAGE_AGGREGATE_TYPE } from "../events.ts";
 import type { InboundMailRoles } from "../mail-roles.ts";
@@ -64,12 +64,17 @@ export function createForgetMessageHandler({ memberRoles, adminRoles }: InboundM
           ? (bodyRef) => files.refFromFileRef({ storageKey: bodyRef }).delete()
           : undefined,
         deleteAttachments: async (id) => {
-          await deleteFileRefsBoundToRecord({
-            db: ctx.db,
-            user: event.user,
+          const attachments = await ctx.db.selectMany<{ readonly id: string }>(fileRefsTable, {
             entityType: INBOUND_MESSAGE_AGGREGATE_TYPE,
             entityId: id,
           });
+          for (const attachment of attachments) {
+            const { kind } = await purgeFileRef(
+              { db: ctx.db, user: event.user, files },
+              attachment.id,
+            );
+            if (kind !== "purged") throw new Error(`attachment ${attachment.id}: ${kind}`);
+          }
         },
       });
       // Rolls the archive back: a half-deleted mail must stay retryable.
