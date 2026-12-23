@@ -34,6 +34,7 @@ import {
   NavProvider,
   PrimitivesProvider,
   TokensProvider,
+  type TranslationsByLocale,
 } from "../../index.ts";
 import {
   createMockDispatcher,
@@ -150,6 +151,9 @@ export type MountScreenOptions = Omit<KumikoScreenProps, "schema" | "qn"> & {
   /** The rest of the feature schema: entities, further screens, translations. */
   readonly feature?: Partial<FeatureSchema>;
   readonly extensions?: ExtensionSectionsProviderProps["value"];
+  /** What the app knows of its features, default: only this one. `[]` is a mount outside an app. */
+  readonly appFeatures?: readonly FeatureSchema[];
+  readonly translations?: TranslationsByLocale;
 };
 
 /** Mounts one screen of feature `app` with its server, navigation and extension sections. */
@@ -160,6 +164,8 @@ export function mountScreen(definition: ScreenDefinition, options: MountScreenOp
     nav,
     feature,
     extensions,
+    appFeatures,
+    translations,
     ...props
   } = options;
   const dispatcher = createMockDispatcher({
@@ -173,7 +179,7 @@ export function mountScreen(definition: ScreenDefinition, options: MountScreenOp
     screens: [definition, ...(feature?.screens ?? [])],
   };
   const tree = (overrides: Partial<KumikoScreenProps> = {}): ReactElement => (
-    <AppFeaturesProvider features={[schema]}>
+    <AppFeaturesProvider features={appFeatures ?? [schema]}>
       <NavProvider value={nav === undefined ? stubNav : createStubNav(nav)}>
         <DispatcherProvider dispatcher={dispatcher}>
           <ExtensionSectionsProvider value={extensions ?? {}}>
@@ -188,11 +194,20 @@ export function mountScreen(definition: ScreenDefinition, options: MountScreenOp
       </NavProvider>
     </AppFeaturesProvider>
   );
-  const view = render(tree());
+  const bundles = [
+    ...(translations === undefined ? [] : [translations]),
+    kumikoDefaultTranslations,
+  ];
+  const localized = (overrides?: Partial<KumikoScreenProps>) => (
+    <LocaleProvider resolver={stubResolver} fallbackBundles={bundles}>
+      {tree(overrides)}
+    </LocaleProvider>
+  );
+  const view = render(localized());
   return {
     ...view,
     dispatcher,
-    update: (overrides: Partial<KumikoScreenProps>) => view.rerender(tree(overrides)),
+    update: (overrides: Partial<KumikoScreenProps>) => view.rerender(localized(overrides)),
   };
 }
 
