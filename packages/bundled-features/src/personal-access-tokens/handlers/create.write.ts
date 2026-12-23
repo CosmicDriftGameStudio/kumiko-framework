@@ -1,6 +1,5 @@
 import { insertOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
@@ -8,6 +7,7 @@ import {
   encryptForDirectWrite,
   freshSignInFailure,
   refuseTokenSession,
+  unprocessable,
 } from "../../shared/index.ts";
 import { mintPatToken } from "../hash.ts";
 import { defaultLifetimeDays } from "../lifetime.ts";
@@ -35,12 +35,10 @@ export type CreatePatOptions = {
 };
 
 function kindNotAllowed(kind: PatKind, allowedKinds: readonly PatKind[]) {
-  return writeFailure(
-    new UnprocessableError(PatErrors.kindNotAllowed, {
-      i18nKey: "pat.errors.kindNotAllowed",
-      details: { kind, allowedKinds },
-    }),
-  );
+  return unprocessable(PatErrors.kindNotAllowed, "pat.errors.kindNotAllowed", {
+    kind,
+    allowedKinds,
+  });
 }
 
 // Mint a PAT for the calling user in their active tenant. The plaintext token

@@ -13,10 +13,10 @@ import {
 import {
   AccessDeniedError,
   failNotFound,
-  UnprocessableError,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import {
   InboundMailAccountStatuses,
   InboundMailConnectErrors,
@@ -120,7 +120,7 @@ export function createReactivateAccountHandler({ memberRoles, adminRoles }: Inbo
       );
       if (!hasCredential) {
         const { reason, i18nKey } = InboundMailConnectErrors.credentialRequired;
-        return writeFailure(new UnprocessableError(reason, { i18nKey }));
+        return unprocessable(reason, i18nKey);
       }
       const changed = await appendMailAccountReactivation(
         ctx,

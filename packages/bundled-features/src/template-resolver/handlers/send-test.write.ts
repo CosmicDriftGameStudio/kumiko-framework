@@ -3,11 +3,7 @@ import {
   defineWriteHandler,
   type NotifyDeliveryStatus,
 } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  InternalError,
-  UnprocessableError,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import { InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import {
   type ChannelResult,
@@ -91,10 +87,9 @@ export function makeSendTestWrite(policy: TemplateEditPolicy) {
 
       const channel = emailChannelOf(ctx.registry);
       if (channel === undefined) {
-        return writeFailure(
-          new UnprocessableError(TemplateResolverErrors.testMailNoChannel, {
-            i18nKey: "templateResolver.errors.testMail.noChannel",
-          }),
+        return unprocessable(
+          TemplateResolverErrors.testMailNoChannel,
+          "templateResolver.errors.testMail.noChannel",
         );
       }
       // Fail closed before sending: a test mail must never leave without its attempt row.
@@ -108,10 +103,9 @@ export function makeSendTestWrite(policy: TemplateEditPolicy) {
       const channelContext = testMailChannelContext(ctx, event.user);
       const address = await resolveTestMailAddress(channel, channelContext, event.user);
       if (address === null) {
-        return writeFailure(
-          new UnprocessableError(TemplateResolverErrors.testMailNoAddress, {
-            i18nKey: "templateResolver.errors.testMail.noAddress",
-          }),
+        return unprocessable(
+          TemplateResolverErrors.testMailNoAddress,
+          "templateResolver.errors.testMail.noAddress",
         );
       }
 

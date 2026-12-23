@@ -16,6 +16,7 @@ import {
   useOnKeyChange,
   usePrimitives,
   useQuery,
+  useSubmit,
   useTranslation,
 } from "@cosmicdrift/kumiko-renderer";
 import { formatMoney } from "@cosmicdrift/kumiko-renderer/headless";
@@ -92,8 +93,11 @@ export function CustomFieldsFormSection({
   const seenAtFirstEdit = useRef<Record<string, string>>({});
   // What this form last saved per field: until the host refetches, a later edit starts from the older value, and our own value arriving is no one else's change.
   const savedByThisForm = useRef<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const {
+    submitting: saving,
+    error: errorKey,
+    submit,
+  } = useSubmit<string>("custom-fields.errors.saveFailed");
 
   // Computed before the early returns because useExtensionFormSubmit (a Hook)
   // must run before them. matchingFields is [] while loading, so dirty remains
@@ -188,18 +192,11 @@ export function CustomFieldsFormSection({
     );
   }
 
-  const handleStandaloneSave = async (): Promise<void> => {
-    setSaving(true);
-    setErrorKey(null);
-    try {
+  const handleStandaloneSave = (): Promise<void> =>
+    submit(async () => {
       const result = await flushChanges(entityId);
-      if (!result.isSuccess) {
-        setErrorKey(result.errorKey ?? "custom-fields.errors.saveFailed");
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
+      return result.isSuccess ? null : (result.errorKey ?? "custom-fields.errors.saveFailed");
+    });
 
   return (
     <FillContainer testId="custom-fields-form-section">

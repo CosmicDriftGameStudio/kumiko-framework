@@ -1,9 +1,9 @@
 import { fetchOne, updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { SessionErrors, USER_SESSION_ENTITY_NAME, USER_SESSION_SOURCE } from "../constants.ts";
 import { userSessionTable } from "../schema/user-session.ts";
 import {
@@ -73,24 +73,16 @@ export const revokeWrite = defineWriteHandler({
     });
 
     if (row && row.userId === event.user.id && row.revokedAt !== null) {
-      return writeFailure(
-        new UnprocessableError(SessionErrors.alreadyRevoked, {
-          i18nKey: "sessions.errors.alreadyRevoked",
-          details: { id: event.payload.id },
-        }),
-      );
+      return unprocessable(SessionErrors.alreadyRevoked, "sessions.errors.alreadyRevoked", {
+        id: event.payload.id,
+      });
     }
 
-    return writeFailure(
-      new UnprocessableError(SessionErrors.ownershipDenied, {
-        i18nKey: "errors.ownershipDenied",
-        details: {
-          scope: "entity",
-          entityName: USER_SESSION_ENTITY_NAME,
-          action: "revoke",
-          userId: event.user.id,
-        },
-      }),
-    );
+    return unprocessable(SessionErrors.ownershipDenied, "errors.ownershipDenied", {
+      scope: "entity",
+      entityName: USER_SESSION_ENTITY_NAME,
+      action: "revoke",
+      userId: event.user.id,
+    });
   },
 });

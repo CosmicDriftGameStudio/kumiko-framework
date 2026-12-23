@@ -1,6 +1,6 @@
 import { insertOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, SYSTEM_ROLE } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { encryptForDirectWrite, unprocessable } from "../../shared/index.ts";
@@ -44,12 +44,10 @@ export function createPatSystemIssueHandler(opts: {
       "Mints an MCP token for a member of the tenant on behalf of server-side code such as an authorization server and returns the plaintext once; not reachable over HTTP.",
     handler: async (event, ctx) => {
       if (!opts.kinds.includes("mcp")) {
-        return writeFailure(
-          new UnprocessableError(PatErrors.kindNotAllowed, {
-            i18nKey: "pat.errors.kindNotAllowed",
-            details: { kind: "mcp", allowedKinds: opts.kinds },
-          }),
-        );
+        return unprocessable(PatErrors.kindNotAllowed, "pat.errors.kindNotAllowed", {
+          kind: "mcp",
+          allowedKinds: opts.kinds,
+        });
       }
       const { userId, scopes, ttlSeconds, label } = event.payload;
       const tenantId = event.user.tenantId;

@@ -28,7 +28,7 @@ import {
   type SessionUser,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { InternalError, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField, InternalError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import { credentialsChangedSince, mintAuthSession } from "../../shared/index.ts";
 // kumiko-lint-ignore cross-feature-import membership grant for a privileged cross-tenant add
@@ -70,11 +70,7 @@ const InviteAcceptWithLoginSchema = z.object({
 });
 
 function missingFieldFailure(path: string) {
-  return writeFailure(
-    new ValidationError({
-      fields: [{ path, code: "required", i18nKey: "errors.validation.required" }],
-    }),
-  );
+  return failField(path, "required", "errors.validation.required");
 }
 
 // Reuses login.write.ts's MFA branches unmodified (see LoginResult) so a

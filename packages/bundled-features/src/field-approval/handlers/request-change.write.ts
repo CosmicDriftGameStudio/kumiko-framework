@@ -12,7 +12,6 @@ import {
   AccessDeniedError,
   FrameworkReasons,
   NotFoundError,
-  UnprocessableError,
   writeFailure,
 } from "@cosmicdrift/kumiko-framework/errors";
 import { denyUnlessJoinRowParentVisible, unprocessable } from "../../shared/index.ts";
@@ -107,17 +106,12 @@ export function createRequestChangeHandler(
           [fieldName]: parsed.data,
         })
       ) {
-        return writeFailure(
-          new UnprocessableError("ownership_denied", {
-            i18nKey: "errors.ownershipDenied",
-            details: {
-              scope: "entity",
-              entityName: entityType,
-              action: "update",
-              userId: event.user.id,
-            },
-          }),
-        );
+        return unprocessable("ownership_denied", "errors.ownershipDenied", {
+          scope: "entity",
+          entityName: entityType,
+          action: "update",
+          userId: event.user.id,
+        });
       }
 
       const id = fieldChangeRequestAggregateId(

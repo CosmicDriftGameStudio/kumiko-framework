@@ -1,7 +1,6 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
-import { refuseTokenSession } from "../../shared/index.ts";
+import { refuseTokenSession, unprocessable } from "../../shared/index.ts";
 import { revokePatTokenOfTenantInHandler } from "../revoke-for-tenant.ts";
 import { API_TOKEN_ENTITY_NAME, API_TOKEN_SOURCE, PatErrors } from "../web/constants.ts";
 
@@ -24,16 +23,11 @@ export const adminRevokePatWrite = defineWriteHandler({
       await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
       return { isSuccess: true as const, data: { id: event.payload.id } };
     }
-    return writeFailure(
-      new UnprocessableError(PatErrors.ownershipDenied, {
-        i18nKey: "errors.ownershipDenied",
-        details: {
-          scope: "entity",
-          entityName: API_TOKEN_ENTITY_NAME,
-          action: "admin-revoke",
-          userId: event.user.id,
-        },
-      }),
-    );
+    return unprocessable(PatErrors.ownershipDenied, "errors.ownershipDenied", {
+      scope: "entity",
+      entityName: API_TOKEN_ENTITY_NAME,
+      action: "admin-revoke",
+      userId: event.user.id,
+    });
   },
 });

@@ -1,5 +1,4 @@
 import { defineWriteHandler, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import {
   type ConsumerRecoveryState,
   ConsumerStatuses,
@@ -10,6 +9,7 @@ import {
   skipPoisonEvent,
 } from "@cosmicdrift/kumiko-framework/pipeline";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import type { CONSUMER_STATE_ACTIONS } from "../events.ts";
 import {
   CONSUMER_STATE_CHANGED_EVENT_NAME,
@@ -22,7 +22,7 @@ const consumerTargetSchema = z.object({ name: z.string().min(1), instanceId: z.s
 const CONSUMER_STATE_REASON = "event consumer state is global dispatcher state, not tenant data";
 
 function rejected(code: string, i18nKey: string) {
-  return writeFailure(new UnprocessableError(code, { i18nKey }));
+  return unprocessable(code, i18nKey);
 }
 
 type ConsumerTransition = (

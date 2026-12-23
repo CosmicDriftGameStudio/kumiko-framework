@@ -1,5 +1,5 @@
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { NotFoundError, ValidationError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
+import { failField, NotFoundError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import * as z from "zod";
 import {
   refuseMissingTemplate,
@@ -36,17 +36,7 @@ function createDiscardDraftHandler(
       const codeManaged = refuseCodeManagedTextBlock(policy, row);
       if (codeManaged !== null) return codeManaged;
       if (row.draft === null) {
-        return writeFailure(
-          new ValidationError({
-            fields: [
-              {
-                path: "id",
-                code: TemplateResolverErrors.noDraft,
-                i18nKey: "templateResolver.errors.noDraft",
-              },
-            ],
-          }),
-        );
+        return failField("id", TemplateResolverErrors.noDraft, "templateResolver.errors.noDraft");
       }
       const result = await executor.update(
         { id: row.id, version: row.version, changes: { draft: null } },

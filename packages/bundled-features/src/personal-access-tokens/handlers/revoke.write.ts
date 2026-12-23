@@ -1,10 +1,9 @@
 import { updateMany } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
-import { UnprocessableError, writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
-import { refuseTokenSession } from "../../shared/index.ts";
+import { refuseTokenSession, unprocessable } from "../../shared/index.ts";
 import { PAT_REVOKED_AGGREGATE_TYPE, PAT_REVOKED_EVENT_QN } from "../pat-revoked-event.ts";
 import { apiTokenTable } from "../schema/api-token.ts";
 import { API_TOKEN_ENTITY_NAME, API_TOKEN_SOURCE, PatErrors } from "../web/constants.ts";
@@ -51,16 +50,11 @@ export const revokePatWrite = defineWriteHandler({
       await ctx.services.liveSources?.changed(API_TOKEN_SOURCE);
       return { isSuccess: true, data: { id: event.payload.id } };
     }
-    return writeFailure(
-      new UnprocessableError(PatErrors.ownershipDenied, {
-        i18nKey: "errors.ownershipDenied",
-        details: {
-          scope: "entity",
-          entityName: API_TOKEN_ENTITY_NAME,
-          action: "revoke",
-          userId: event.user.id,
-        },
-      }),
-    );
+    return unprocessable(PatErrors.ownershipDenied, "errors.ownershipDenied", {
+      scope: "entity",
+      entityName: API_TOKEN_ENTITY_NAME,
+      action: "revoke",
+      userId: event.user.id,
+    });
   },
 });

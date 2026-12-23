@@ -8,6 +8,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/errors";
 import type { JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import * as z from "zod";
+import { unprocessable } from "../../shared/index.ts";
 import { isOperatorStartableTrigger } from "../is-operator-startable-trigger.ts";
 import { JobErrors } from "../web/constants.ts";
 
@@ -42,12 +43,9 @@ export const triggerWrite = defineWriteHandler({
     }
 
     if (!isOperatorStartableTrigger(jobDef.trigger)) {
-      return writeFailure(
-        new UnprocessableError(JobErrors.notManual, {
-          i18nKey: "jobs.errors.notManual",
-          details: { jobName: event.payload.jobName },
-        }),
-      );
+      return unprocessable(JobErrors.notManual, "jobs.errors.notManual", {
+        jobName: event.payload.jobName,
+      });
     }
 
     let rawPayload: DbRow = {};

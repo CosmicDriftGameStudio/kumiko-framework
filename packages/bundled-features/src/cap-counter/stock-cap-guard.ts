@@ -15,14 +15,11 @@ import type {
   WriteHandlerDef,
   WriteHandlerDefinition,
 } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
 import type { BeforeTransactionWhenNested } from "@cosmicdrift/kumiko-types/handlers";
 import type { ZodType } from "zod";
+import { unprocessable } from "../shared/index.ts";
 import { enforceStockCap } from "./enforce-cap.ts";
 
 // Runtime inputs a tier's cap limit may depend on, e.g. a SystemAdmin-edited
@@ -120,12 +117,7 @@ export function createStockCapGuard<TCaps>(
       profile: "hardSlot",
     });
     if (state !== "exceeded") return null;
-    return writeFailure(
-      new UnprocessableError(spec.code, {
-        i18nKey: spec.i18nKey,
-        details: { field: spec.field, current, limit },
-      }),
-    );
+    return unprocessable(spec.code, spec.i18nKey, { field: spec.field, current, limit });
   }
 
   function guardHandlerFn<TEvent, TCtx extends CapGuardContext, TResult>(

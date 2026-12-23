@@ -4,7 +4,7 @@ import type {
   WriteErrorInfo,
   WriteFailure,
 } from "@cosmicdrift/kumiko-types/write-error-info-types";
-import { NotFoundError, UnprocessableError } from "./classes.ts";
+import { NotFoundError, UnprocessableError, ValidationError } from "./classes.ts";
 import { VERSION_CONFLICT_CODE } from "./error-codes.ts";
 import { KumikoError } from "./kumiko-error.ts";
 import { FrameworkReasons } from "./reasons.ts";
@@ -59,6 +59,17 @@ export function failUnprocessable(
   details?: Readonly<Record<string, unknown>> & { readonly reason?: never },
 ): WriteFailure {
   return writeFailure(new UnprocessableError(reason, details ? { details } : undefined));
+}
+
+export function failField(
+  path: string,
+  code: string,
+  i18nKey: string,
+  params?: Readonly<Record<string, unknown>>,
+): WriteFailure {
+  return writeFailure(
+    new ValidationError({ fields: [{ path, code, i18nKey, ...(params && { params }) }] }),
+  );
 }
 
 /**

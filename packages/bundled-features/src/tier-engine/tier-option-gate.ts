@@ -4,17 +4,14 @@
 
 import type { EntityTableMeta, SchemaTable, TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import type { WriteHandlerDef } from "@cosmicdrift/kumiko-framework/engine";
-import {
-  UnprocessableError,
-  type WriteFailure,
-  writeFailure,
-} from "@cosmicdrift/kumiko-framework/errors";
+import type { WriteFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { isPlainObject } from "@cosmicdrift/kumiko-framework/utils";
 import {
   type CapGuardContext,
   type CapLimitContext,
   readPayloadField,
 } from "../cap-counter/index.ts";
+import { unprocessable } from "../shared/index.ts";
 
 export type TierOptionSpec<TCaps> = {
   readonly field: string;
@@ -122,12 +119,11 @@ export function createTierOptionGate<TTier extends string, TCaps>(
     const required = (await capsPerTier(context)).find(({ caps }) =>
       spec.isOptionAllowed(value, caps),
     );
-    return writeFailure(
-      new UnprocessableError(spec.code, {
-        i18nKey: spec.i18nKey,
-        details: { field: spec.field, value, requiredTier: required?.tier },
-      }),
-    );
+    return unprocessable(spec.code, spec.i18nKey, {
+      field: spec.field,
+      value,
+      requiredTier: required?.tier,
+    });
   }
 
   function withTierOptionGate(

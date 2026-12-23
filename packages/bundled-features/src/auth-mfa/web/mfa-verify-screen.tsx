@@ -5,7 +5,12 @@
 // reload so the caller (typically wizard state in the app root) can render
 // immediately when status:"authenticated" arrives.
 
-import { useOnKeyChange, usePrimitives, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import {
+  useOnKeyChange,
+  usePrimitives,
+  useSubmit,
+  useTranslation,
+} from "@cosmicdrift/kumiko-renderer";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
   ADDRESS_MARKER,
@@ -71,13 +76,19 @@ export function MfaVerifyScreen({
   // Every resend replaces the challenge token.
   const [challengeToken, setChallengeToken] = useState(initialChallengeToken);
   const [info, setInfo] = useState<MfaChallengeInfo | null>(null);
-  const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
   const [isRecovery, setIsRecovery] = useState(false);
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const verification = useSubmit<string>("mfa_verify_failed");
+  const resendRequest = useSubmit<string>("mfa_verify_failed");
+  const { submitting } = verification;
+  const resending = resendRequest.submitting;
+  const error = verification.error ?? resendRequest.error;
+  const clearError = (): void => {
+    verification.setError(null);
+    resendRequest.setError(null);
+  };
   const incompleteCode = useIncompleteCodeFeedback("auth.mfa.errors.codeIncomplete");
 
   useOnKeyChange(initialChallengeToken, (token) => {
@@ -86,37 +97,36 @@ export function MfaVerifyScreen({
     });
   });
 
-  const resend = async (): Promise<void> => {
-    setError(null);
-    setResending(true);
-    const res = await resendMfaEmailCode(challengeToken);
-    setResending(false);
-    setResent(res.kind === "success");
-    if (res.kind === "failure") {
-      setError(res.error.reason);
-      return;
-    }
-    setChallengeToken(res.data.challengeToken);
-    setInfo({ method: "email", maskedEmail: res.data.maskedEmail });
-    setCode("");
+  const resend = (): Promise<void> => {
+    clearError();
+    return resendRequest.submit(async () => {
+      const res = await resendMfaEmailCode(challengeToken);
+      setResent(res.kind === "success");
+      if (res.kind === "failure") return res.error.reason;
+      setChallengeToken(res.data.challengeToken);
+      setInfo({ method: "email", maskedEmail: res.data.maskedEmail });
+      setCode("");
+      return null;
+    });
   };
 
   const doSubmit = async (submittedCode: string): Promise<void> => {
     if (submitting) return;
-    setSubmitting(true);
-    setError(null);
-    const res = await verifyMfaChallenge(challengeToken, submittedCode);
-    if (res.kind === "success") {
-      await session.refresh();
-      setSubmitting(false);
-      onSuccess?.(res.data.landingPath);
-      return;
-    }
-    setSubmitting(false);
-    setError(res.error.reason);
+    clearError();
+    let verified = false;
+    await verification.submit(async () => {
+      const res = await verifyMfaChallenge(challengeToken, submittedCode);
+      if (res.kind === "success") {
+        await session.refresh();
+        verified = true;
+        onSuccess?.(res.data.landingPath);
+        return null;
+      }
+      if (!isRecovery) setCode("");
+      return res.error.reason;
+    });
     // Remount: the input was disabled during submit and lost focus.
-    setAttempt((n) => n + 1);
-    if (!isRecovery) setCode("");
+    if (!verified) setAttempt((n) => n + 1);
   };
 
   const onSubmit = (e?: FormEvent): void => {
@@ -160,7 +170,7 @@ export function MfaVerifyScreen({
           useRecovery={isRecovery}
           onUseRecoveryChange={(useRecovery) => {
             setIsRecovery(useRecovery);
-            setError(null);
+            clearError();
             incompleteCode.clear();
           }}
           hideRecoveryToggle={isEmail}
