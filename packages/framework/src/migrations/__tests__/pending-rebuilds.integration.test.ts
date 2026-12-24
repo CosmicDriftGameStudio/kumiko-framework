@@ -1,38 +1,31 @@
 // A failed projection rebuild after `schema apply` must not be lost:
 // the queue persists the affected tables so a later run can rebuild them.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createTestDb,
-  type TestDb,
-  unsafeCreateEntityTable,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  emptyStackBeforeEachTest,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { integer, table as pgTable, text, uuid } from "../../db/dialect.ts";
 import { createEventStoreExecutor } from "../../db/event-store-executor.ts";
 import { runMigrationsFromDir } from "../../db/migrate-runner.ts";
-import { withEsMaintenance } from "../../db/queries/es-maintenance.ts";
 import { asRawClient, selectMany } from "../../db/query.ts";
 import { writeRebuildMarker } from "../../db/rebuild-marker.ts";
 import { buildEntityTable } from "../../db/table-builder.ts";
-import { createTenantDb, type TenantDb } from "../../db/tenant-db.ts";
+import { createTenantDb } from "../../db/tenant-db.ts";
 import {
   createEntity,
-  createRegistry,
   createTextField,
   defineApply,
   defineFeature,
   type ProjectionDefinition,
 } from "../../engine/index.ts";
 import type { JobRunner } from "../../jobs/job-runner.ts";
-import {
-  createEventConsumerStateTable,
-  createProjectionStateTable,
-  getConsumerState,
-} from "../../pipeline/index.ts";
+import { getConsumerState } from "../../pipeline/index.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import {
   assertNoOpenPendingRebuilds,
@@ -45,6 +38,12 @@ import {
   rebuildProjectionOrMultiStream,
   runPendingRebuilds,
 } from "../pending-rebuilds.ts";
+
+const GROUP = "00000000-0000-4000-8000-000000000001";
+const COUNTS = "pendingtest:projection:pending-counts";
+const ITEM_NAMES = "pendingtest:projection:pending-item-names";
+const NOTHING_DONE = { rebuilt: [], failed: [], unmapped: [], unresolvedManaged: [] };
+const { admin } = TestUsers;
 
 const itemEntity = createEntity({
   name: "pending-item",
@@ -84,7 +83,6 @@ const orphanProjectionTable = pgTable("read_orphan_projection", {
 // Controllable failure simulating a transient rebuild error.
 let failApply = false;
 let failMspApply = false;
-const MSP_PROJECTION_NAME = "pendingtest:projection:pending-item-names";
 
 const countsProjection: ProjectionDefinition = {
   name: "pending-counts",
@@ -94,7 +92,8 @@ const countsProjection: ProjectionDefinition = {
     "pending-item.created": defineApply<{ groupId: string }>(async (event, tx) => {
       if (failApply) throw new Error("transient rebuild failure (test)");
       await asRawClient(tx).unsafe(
-        `INSERT INTO "read_pending_counts" (group_id, tenant_id, item_count) VALUES ($1::uuid, $2::uuid, 1)
+        `INSERT INTO "read_pending_counts" (group_id, tenant_id, item_count)
+         VALUES ($1::uuid, $2::uuid, 1)
          ON CONFLICT (group_id) DO UPDATE SET item_count = read_pending_counts.item_count + 1`,
         [event.payload.groupId, event.tenantId],
       );
@@ -113,7 +112,8 @@ const feature = defineFeature("pendingtest", (r) => {
         if (failMspApply) throw new Error("msp apply failure (test)");
         const payload = event.payload as { name: string };
         await asRawClient(tx).unsafe(
-          `INSERT INTO "read_pending_msp_names" (id, tenant_id, name) VALUES ($1::uuid, $2::uuid, $3)
+          `INSERT INTO "read_pending_msp_names" (id, tenant_id, name)
+           VALUES ($1::uuid, $2::uuid, $3)
            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
           [event.aggregateId, event.tenantId, payload.name],
         );
@@ -130,7 +130,8 @@ const xtFeature = defineFeature("pendingxt", (r) => {
     apply: {
       "pending-item.created": async (event, tx) => {
         await asRawClient(tx).unsafe(
-          `INSERT INTO "read_pending_xt_names" (id, tenant_id) VALUES ($1::uuid, $2::uuid) ON CONFLICT (id) DO NOTHING`,
+          `INSERT INTO "read_pending_xt_names" (id, tenant_id)
+           VALUES ($1::uuid, $2::uuid) ON CONFLICT (id) DO NOTHING`,
           [event.aggregateId, xtTargetTenant],
         );
       },
@@ -138,196 +139,114 @@ const xtFeature = defineFeature("pendingxt", (r) => {
   });
 });
 
-const admin = TestUsers.admin;
-const registry = createRegistry([feature]);
-const xtRegistry = createRegistry([feature, xtFeature]);
-const executor = createEventStoreExecutor(itemTable, itemEntity, { entityName: "pending-item" });
+const stack = setupTestStackForSuite(() => ({ features: [feature, xtFeature] }));
+emptyStackBeforeEachTest(stack);
 
-let testDb: TestDb;
-let tdb: TenantDb;
-let markerDir: string;
+let migrationsDir: string;
 
-beforeAll(async () => {
-  testDb = await createTestDb();
-  await unsafeCreateEntityTable(testDb.db, itemEntity, "pending-item");
-  await createProjectionStateTable(testDb.db);
-  await createEventConsumerStateTable(testDb.db);
-  await unsafePushTables(testDb.db, {
-    readPendingCounts: countsTable,
-    readOrphanProjection: orphanProjectionTable,
-    readPendingMspNames: mspItemNamesTable,
-    readPendingXtNames: xtNamesTable,
-  });
-  tdb = createTenantDb({ db: testDb.db, tenantId: admin.tenantId });
-  markerDir = mkdtempSync(join(tmpdir(), "pending-rebuilds-"));
-});
-
-afterAll(async () => {
-  rmSync(markerDir, { recursive: true, force: true });
-  await testDb.cleanup();
-});
-
+beforeAll(() => unsafePushTables(stack.db, { readOrphanProjection: orphanProjectionTable }));
 beforeEach(async () => {
   failApply = false;
   failMspApply = false;
-  await withEsMaintenance(testDb.db, (tx) =>
-    asRawClient(tx).unsafe(
-      `TRUNCATE kumiko_events, read_pending_items, read_pending_counts, read_orphan_projection, read_pending_msp_names, read_pending_xt_names, kumiko_projections RESTART IDENTITY CASCADE`,
-    ),
+  migrationsDir = mkdtempSync(join(tmpdir(), "pending-rebuilds-"));
+  await asRawClient(stack.db).unsafe(
+    `DROP TABLE IF EXISTS "kumiko_pending_rebuilds", "_kumiko_migrations"`,
   );
-  await asRawClient(testDb.db).unsafe(`DROP TABLE IF EXISTS kumiko_pending_rebuilds`);
 });
+afterEach(() => rmSync(migrationsDir, { recursive: true, force: true }));
 
-const GROUP = "00000000-0000-4000-8000-000000000001";
+/** Only appends events and item rows: past the handlers no projection runs, so counts and names
+ *  can come from a rebuild alone. */
+async function createItems(...names: string[]): Promise<void> {
+  const executor = createEventStoreExecutor(itemTable, itemEntity, { entityName: "pending-item" });
+  const db = createTenantDb({ db: stack.db, tenantId: admin.tenantId });
+  for (const name of names) await executor.create({ groupId: GROUP, name }, admin, db);
+}
+
+/** Queues `tables` the way an applied migration with a rebuild marker does. */
+function queue(migrationId: string, ...tables: string[]): Promise<readonly string[]> {
+  writeRebuildMarker(migrationsDir, `${migrationId}.sql`, tables);
+  return queueRebuildsFromMarkers(stack.db, { migrationsDir, appliedIds: [migrationId] });
+}
+
+const run = (options?: Parameters<typeof runPendingRebuilds>[2]) =>
+  runPendingRebuilds(stack.db, stack.registry, options);
+
+const pending = () => listPendingRebuilds(stack.db);
 
 async function getCount(): Promise<number | undefined> {
-  const [row] = await selectMany<{ itemCount: number }>(testDb.db, countsTable, { groupId: GROUP });
+  const [row] = await selectMany<{ itemCount: number }>(stack.db, countsTable, { groupId: GROUP });
   return row?.itemCount;
 }
 
-describe("pending-rebuilds queue", () => {
-  test("failed rebuild stays queued — a later run without new migrations catches up", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
+function recordedWarnings() {
+  const warnings: string[] = [];
+  const logger = { error: () => {}, warn: (message: string) => void warnings.push(message) };
+  return { warnings, logger };
+}
 
-    writeRebuildMarker(markerDir, "0001_add_counts.sql", ["read_pending_counts"]);
-    const queued = await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0001_add_counts"],
-    });
-    expect(queued).toEqual(["read_pending_counts"]);
+describe("runPendingRebuilds", () => {
+  test("failed rebuild stays queued, a later run without new migrations catches up", async () => {
+    await createItems("a", "b");
+    expect(await queue("0001_add_counts", "read_pending_counts")).toEqual(["read_pending_counts"]);
 
     failApply = true;
-    const firstRun = await runPendingRebuilds(testDb.db, registry);
-    expect(firstRun.failed).toEqual([
-      {
-        projection: "pendingtest:projection:pending-counts",
-        error: expect.stringContaining("transient rebuild failure"),
-      },
-    ]);
-    // The table remains pending.
-    expect(await listPendingRebuilds(testDb.db)).toEqual(["read_pending_counts"]);
+    const error = expect.stringContaining("transient rebuild failure");
+    expect(await run()).toEqual({ ...NOTHING_DONE, failed: [{ projection: COUNTS, error }] });
+    expect(await pending()).toEqual(["read_pending_counts"]);
 
-    // Re-run WITHOUT new applied migrations (`appliedIds` empty means "everything was
-    // already applied") — the queue alone drives the catch-up rebuild.
     failApply = false;
-    const secondRun = await runPendingRebuilds(testDb.db, registry);
-    expect(secondRun.failed).toEqual([]);
-    expect(secondRun.rebuilt).toEqual([
-      { projection: "pendingtest:projection:pending-counts", eventsProcessed: 2 },
-    ]);
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
+    expect(await run()).toEqual({
+      ...NOTHING_DONE,
+      rebuilt: [{ projection: COUNTS, eventsProcessed: 2 }],
+    });
+    expect(await pending()).toEqual([]);
     expect(await getCount()).toBe(2);
   });
 
-  test("a recreate migration is queued with its tracking row: a later failing migration cannot lose the rebuild", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
+  test("a queued multi-stream table is rebuilt through the multi-stream path", async () => {
+    await createItems("a", "b");
+    await queue("0003_msp", "read_pending_msp_names");
 
-    const migrationsDir = mkdtempSync(join(tmpdir(), "pending-rebuilds-migrations-"));
-    try {
-      writeFileSync(
-        join(migrationsDir, "0901_recreate_counts.sql"),
-        `DROP TABLE IF EXISTS "read_pending_counts";
-CREATE TABLE "read_pending_counts" ("group_id" uuid PRIMARY KEY, "tenant_id" uuid NOT NULL, "item_count" integer NOT NULL DEFAULT 0);`,
-      );
-      writeRebuildMarker(migrationsDir, "0901_recreate_counts.sql", ["read_pending_counts"]);
-      writeFileSync(join(migrationsDir, "0902_fails.sql"), `SELECT 1 / 0;`);
-
-      await expect(runMigrationsFromDir(testDb.db, migrationsDir)).rejects.toThrow();
-      expect(await getCount()).toBeUndefined();
-      expect(await listPendingRebuilds(testDb.db)).toEqual(["read_pending_counts"]);
-
-      const run = await runPendingRebuilds(testDb.db, registry);
-      expect(run.failed).toEqual([]);
-      expect(await getCount()).toBe(2);
-    } finally {
-      rmSync(migrationsDir, { recursive: true, force: true });
-      await asRawClient(testDb.db).unsafe(`DELETE FROM "_kumiko_migrations" WHERE id LIKE '090%'`);
-    }
-  });
-
-  test("a migration without a marker file queues nothing", async () => {
-    const migrationsDir = mkdtempSync(join(tmpdir(), "pending-rebuilds-migrations-"));
-    try {
-      writeFileSync(join(migrationsDir, "0903_noop.sql"), `SELECT 1;`);
-      await runMigrationsFromDir(testDb.db, migrationsDir);
-      expect(await listPendingRebuilds(testDb.db)).toEqual([]);
-    } finally {
-      rmSync(migrationsDir, { recursive: true, force: true });
-      await asRawClient(testDb.db).unsafe(`DELETE FROM "_kumiko_migrations" WHERE id LIKE '090%'`);
-    }
-  });
-
-  test("a queued multi-stream projection table is rebuilt through the multi-stream path", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
-    writeRebuildMarker(markerDir, "0003_msp.sql", ["read_pending_msp_names"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0003_msp"],
+    expect(await run()).toEqual({
+      ...NOTHING_DONE,
+      rebuilt: [{ projection: ITEM_NAMES, eventsProcessed: 2 }],
     });
 
-    const run = await runPendingRebuilds(testDb.db, registry);
-
-    expect(run.failed).toEqual([]);
-    expect(run.rebuilt).toEqual([
-      { projection: "pendingtest:projection:pending-item-names", eventsProcessed: 2 },
-    ]);
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
-    const rows = await selectMany<{ name: string | null }>(testDb.db, mspItemNamesTable);
-    expect(rows.map((r) => r.name).sort()).toEqual(["a", "b"]);
+    expect(await pending()).toEqual([]);
+    const rows = await selectMany<{ name: string | null }>(stack.db, mspItemNamesTable);
+    expect(rows.map(({ name }) => name).sort()).toEqual(["a", "b"]);
   });
 
-  test("a failing multi-stream rebuild stays queued and leaves the consumer idle with its cursor", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    writeRebuildMarker(markerDir, "0004_msp_ok.sql", ["read_pending_msp_names"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0004_msp_ok"],
-    });
-    expect((await runPendingRebuilds(testDb.db, registry)).failed).toEqual([]);
-    const cursorBefore = (await getConsumerState(testDb.db, MSP_PROJECTION_NAME))
-      ?.lastProcessedEventId;
+  test("a failing multi-stream rebuild stays queued, consumer idle at its cursor", async () => {
+    await createItems("a");
+    await queue("0004_msp_ok", "read_pending_msp_names");
+    expect((await run()).failed).toEqual([]);
+    const cursorBefore = (await getConsumerState(stack.db, ITEM_NAMES))?.lastProcessedEventId;
     expect(cursorBefore).toBeGreaterThan(0n);
 
-    await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
-    writeRebuildMarker(markerDir, "0005_msp_fail.sql", ["read_pending_msp_names"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0005_msp_fail"],
-    });
+    await createItems("b");
+    await queue("0005_msp_fail", "read_pending_msp_names");
     failMspApply = true;
-    const run = await runPendingRebuilds(testDb.db, registry);
 
-    expect(run.failed).toEqual([
-      {
-        projection: MSP_PROJECTION_NAME,
-        error: expect.stringContaining("msp apply failure"),
-      },
-    ]);
-    expect(await listPendingRebuilds(testDb.db)).toEqual(["read_pending_msp_names"]);
-    const consumerAfter = await getConsumerState(testDb.db, MSP_PROJECTION_NAME);
+    const error = expect.stringContaining("msp apply failure");
+    expect(await run()).toEqual({ ...NOTHING_DONE, failed: [{ projection: ITEM_NAMES, error }] });
+    expect(await pending()).toEqual(["read_pending_msp_names"]);
+    const consumerAfter = await getConsumerState(stack.db, ITEM_NAMES);
     expect(consumerAfter?.status).toBe("idle");
     expect(consumerAfter?.lastProcessedEventId).toBe(cursorBefore);
   });
 
-  test("a queued rebuild of a crossTenant projection writes the cross-tenant-read audit event", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    writeRebuildMarker(markerDir, "0006_xt.sql", ["read_pending_xt_names"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0006_xt"],
-    });
-    const audited: { kind: string; handler: string; reason: string }[] = [];
+  test("a queued crossTenant rebuild writes the cross-tenant-read audit event", async () => {
+    await createItems("a");
+    await queue("0006_xt", "read_pending_xt_names");
+    const audited: unknown[] = [];
 
-    const run = await runPendingRebuilds(testDb.db, xtRegistry, {
-      escapeHatchAuditSink: async (event) => {
-        audited.push(event);
-      },
+    const { failed } = await run({
+      escapeHatchAuditSink: async (event) => void audited.push(event),
     });
 
-    expect(run.failed).toEqual([]);
+    expect(failed).toEqual([]);
     expect(audited).toEqual([
       expect.objectContaining({
         kind: "cross-tenant-read",
@@ -337,242 +256,186 @@ CREATE TABLE "read_pending_counts" ("group_id" uuid PRIMARY KEY, "tenant_id" uui
     ]);
   });
 
-  test("skipApplyErrors on a multi-stream projection is reported as ignored, not dropped silently", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    const warnings: string[] = [];
-    const logger = {
-      error: () => {},
-      warn: (msg: string) => {
-        warnings.push(msg);
-      },
-    };
-
-    const result = await rebuildProjectionOrMultiStream(MSP_PROJECTION_NAME, {
-      db: testDb.db,
-      registry,
-      errorPolicy: { skipApplyErrors: true },
-      logger,
-    });
-
-    expect(result.eventsProcessed).toBe(1);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain(MSP_PROJECTION_NAME);
-    expect(warnings[0]).toContain("skipApplyErrors ignored");
-
-    warnings.length = 0;
-    await rebuildProjectionOrMultiStream(MSP_PROJECTION_NAME, { db: testDb.db, registry, logger });
-    expect(warnings).toEqual([]);
-  });
-
-  test("tables without a registered projection are drained, not stuck forever", async () => {
-    writeRebuildMarker(markerDir, "0002_unmapped.sql", ["read_some_plain_table"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0002_unmapped"],
-    });
-
-    const run = await runPendingRebuilds(testDb.db, registry);
-    expect(run.unmapped).toEqual(["read_some_plain_table"]);
-    expect(run.failed).toEqual([]);
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
-  });
-
-  test("clear is scoped to the snapshot migration_id — a concurrent re-queue survives", async () => {
-    // Snapshot read: table queued for migration 0001.
-    writeRebuildMarker(markerDir, "0001_counts.sql", ["read_pending_counts"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0001_counts"],
-    });
-    const snapshot = await listPendingRebuildRows(testDb.db);
-    expect(snapshot).toEqual([{ tableName: "read_pending_counts", migrationId: "0001_counts" }]);
-
-    // A concurrent apply re-queues the SAME table for a NEWER migration between
-    // the snapshot read and the clear (upsert bumps migration_id, keeps the slot).
-    writeRebuildMarker(markerDir, "0002_counts.sql", ["read_pending_counts"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0002_counts"],
-    });
-
-    // Clearing against the OLD snapshot must NOT drop the freshly re-queued entry.
-    await clearPendingRebuilds(testDb.db, snapshot);
-    expect(await listPendingRebuilds(testDb.db)).toEqual(["read_pending_counts"]);
-    expect(await listPendingRebuildRows(testDb.db)).toEqual([
-      { tableName: "read_pending_counts", migrationId: "0002_counts" },
-    ]);
-
-    // Clearing against the CURRENT snapshot does drain it.
-    await clearPendingRebuilds(testDb.db, await listPendingRebuildRows(testDb.db));
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
-  });
-
   test("no markers, no queue → noop", async () => {
-    const run = await runPendingRebuilds(testDb.db, registry);
-    expect(run).toEqual({ rebuilt: [], failed: [], unmapped: [], unresolvedManaged: [] });
+    expect(await run()).toEqual(NOTHING_DONE);
   });
 
-  test("boot gate: an open entry for a registry table aborts, one for an unknown table only warns", async () => {
-    const warnings: string[] = [];
-    const logger = { warn: (message: string) => void warnings.push(message) };
-    await assertNoOpenPendingRebuilds(testDb.db, registry, logger);
+  // Tables without a registered projection are drained, or the entry would be retried forever.
+  // Only a managed table this very run emptied is reported as unresolved: its owning feature is
+  // missing from the composition. An entry of an earlier run may stem from an old unmanaged marker.
+  test.each([
+    {
+      name: "left over, run without a list of its own tables",
+      table: "read_some_plain_table",
+      options: undefined,
+      outcome: { unmapped: ["read_some_plain_table"] },
+    },
+    {
+      name: "left over from an earlier run",
+      table: "read_legacy_table",
+      options: { thisRunTables: [] },
+      outcome: { unmapped: ["read_legacy_table"] },
+    },
+    {
+      name: "emptied by this run",
+      table: "read_orphan_projection",
+      options: { thisRunTables: ["read_orphan_projection"] },
+      outcome: { unresolvedManaged: ["read_orphan_projection"] },
+    },
+  ])("a table without a projection is drained: $name", async ({ table, options, outcome }) => {
+    expect(await queue("0002_no_projection", table)).toEqual([table]);
 
-    writeRebuildMarker(markerDir, "0001_gate_unknown.sql", ["read_orphan_projection"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0001_gate_unknown"],
-    });
-    await assertNoOpenPendingRebuilds(testDb.db, registry, logger);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("read_orphan_projection");
-    expect(warnings[0]).toContain("0001_gate_unknown");
+    expect(await run(options)).toEqual({ ...NOTHING_DONE, ...outcome });
 
-    writeRebuildMarker(markerDir, "0002_gate_known.sql", ["read_pending_counts"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0002_gate_known"],
-    });
-    await expect(assertNoOpenPendingRebuilds(testDb.db, registry, logger)).rejects.toThrow(
-      /read_pending_counts/,
-    );
-
-    await runPendingRebuilds(testDb.db, registry);
-    await assertNoOpenPendingRebuilds(testDb.db, registry, logger);
+    expect(await pending()).toEqual([]);
   });
 
-  // Multiple applied migrations affecting the same table must queue it only ONCE
-  // via the internal Set; otherwise one run would rebuild the same projection twice.
-  test("two applied migrations touching the same table → deduplicated to one entry", async () => {
-    writeRebuildMarker(markerDir, "0006_a.sql", ["read_pending_counts"]);
-    writeRebuildMarker(markerDir, "0006_b.sql", ["read_pending_counts"]);
-    const queued = await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0006_a", "0006_b"],
-    });
-    expect(queued).toEqual(["read_pending_counts"]);
+  // Emptying a table and dropping it in the same run (e.g. after copying its rows elsewhere,
+  // phronexsis 0013/0025) is not data loss.
+  test("emptied THIS run, then dropped by a later migration: unmapped, not flagged", async () => {
+    const table = "read_dropped_by_later_migration";
+    await asRawClient(stack.db).unsafe(`CREATE TABLE "${table}" (group_id uuid PRIMARY KEY)`);
+    const thisRunTables = await queue("0007_dropped", table);
+    expect(thisRunTables).toEqual([table]);
+    await asRawClient(stack.db).unsafe(`DROP TABLE "${table}"`);
+
+    expect(await run({ thisRunTables })).toEqual({ ...NOTHING_DONE, unmapped: [table] });
+
+    expect(await pending()).toEqual([]);
   });
 
-  // A managed table (markers identify only managed tables) emptied THIS run without
-  // a resolving projection means the owning feature is missing from the composition:
-  // report it as unresolvedManaged, but remain non-fatal and drain the entry.
-  test("managed table emptied THIS run with no resolving projection → unresolvedManaged, still drained", async () => {
-    writeRebuildMarker(markerDir, "0003_orphan_managed.sql", ["read_orphan_projection"]);
-    const queued = await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0003_orphan_managed"],
-    });
-    expect(queued).toEqual(["read_orphan_projection"]);
-
-    const run = await runPendingRebuilds(testDb.db, registry, { thisRunTables: queued });
-    expect(run.unresolvedManaged).toEqual(["read_orphan_projection"]);
-    expect(run.unmapped).toEqual([]);
-    expect(run.rebuilt).toEqual([]);
-    expect(run.failed).toEqual([]);
-    // Despite the warning, drain it so the entry is not retried indefinitely.
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
-  });
-
-  // A later migration in the SAME run can deliberately DROP a table it just
-  // emptied (e.g. after copying its rows elsewhere, phronexsis 0013/0025) —
-  // that's not data loss, so it must drain as unmapped instead of firing
-  // unresolvedManaged.
-  test("table emptied THIS run then dropped by a later migration → unmapped, not flagged", async () => {
-    await asRawClient(testDb.db).unsafe(
-      `CREATE TABLE IF NOT EXISTS read_dropped_by_later_migration (group_id uuid PRIMARY KEY)`,
-    );
-    writeRebuildMarker(markerDir, "0007_dropped.sql", ["read_dropped_by_later_migration"]);
-    const queued = await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0007_dropped"],
-    });
-    expect(queued).toEqual(["read_dropped_by_later_migration"]);
-
-    // Migration 0008 in the same run migrates the data elsewhere and drops the table.
-    await asRawClient(testDb.db).unsafe(`DROP TABLE read_dropped_by_later_migration`);
-
-    const run = await runPendingRebuilds(testDb.db, registry, { thisRunTables: queued });
-    expect(run.unresolvedManaged).toEqual([]);
-    expect(run.unmapped).toEqual(["read_dropped_by_later_migration"]);
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
-  });
-
-  // The same unmapped table, but NOT in thisRunTables (pre-existing pending data from
-  // an earlier run or possibly an old unmanaged marker), is benign: drain it without
-  // flagging unresolvedManaged to avoid a false positive.
-  test("pre-existing pending table not in thisRunTables → benign unmapped, not flagged", async () => {
-    writeRebuildMarker(markerDir, "0004_legacy.sql", ["read_legacy_table"]);
-    await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0004_legacy"],
-    });
-
-    // Re-run without freshly queued tables (thisRunTables is empty): the queue
-    // contains only the pre-existing entry.
-    const run = await runPendingRebuilds(testDb.db, registry, { thisRunTables: [] });
-    expect(run.unmapped).toEqual(["read_legacy_table"]);
-    expect(run.unresolvedManaged).toEqual([]);
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
-  });
-
-  // An unresolved managed entry must not block a resolvable rebuild in the same run.
-  test("mixed run: resolvable projection rebuilt while an unresolved managed table is flagged", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    writeRebuildMarker(markerDir, "0005_mixed.sql", [
+  test("mixed run: projection rebuilt while an unresolved managed table is flagged", async () => {
+    await createItems("a");
+    const thisRunTables = await queue(
+      "0005_mixed",
       "read_pending_counts",
       "read_orphan_projection",
-    ]);
-    const queued = await queueRebuildsFromMarkers(testDb.db, {
-      migrationsDir: markerDir,
-      appliedIds: ["0005_mixed"],
+    );
+
+    expect(await run({ thisRunTables })).toEqual({
+      ...NOTHING_DONE,
+      rebuilt: [{ projection: COUNTS, eventsProcessed: 1 }],
+      unresolvedManaged: ["read_orphan_projection"],
     });
 
-    const run = await runPendingRebuilds(testDb.db, registry, { thisRunTables: queued });
-    expect(run.rebuilt).toEqual([
-      { projection: "pendingtest:projection:pending-counts", eventsProcessed: 1 },
-    ]);
-    expect(run.unresolvedManaged).toEqual(["read_orphan_projection"]);
-    expect(run.failed).toEqual([]);
-    expect(await listPendingRebuilds(testDb.db)).toEqual([]);
+    expect(await pending()).toEqual([]);
     expect(await getCount()).toBe(1);
   });
 });
 
-// The framework helper rebuilds synchronously inline without the jobs feature
-// (no jobRunner), preserving framework-only behavior. The dispatch path with jobs
-// is covered in jobs/__tests__/projection-rebuild-job.*.
-describe("enqueueProjectionRebuild — inline fallback (no jobs feature)", () => {
-  test("without a jobRunner, rebuilds the projection synchronously", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
+describe("the queue", () => {
+  test("a recreate is queued with its tracking row: a later failure cannot lose it", async () => {
+    await createItems("a", "b");
+    writeFileSync(
+      join(migrationsDir, "0901_recreate_counts.sql"),
+      `DROP TABLE IF EXISTS "read_pending_counts";
+CREATE TABLE "read_pending_counts" (
+  "group_id" uuid PRIMARY KEY, "tenant_id" uuid NOT NULL,
+  "item_count" integer NOT NULL DEFAULT 0);`,
+    );
+    writeRebuildMarker(migrationsDir, "0901_recreate_counts.sql", ["read_pending_counts"]);
+    writeFileSync(join(migrationsDir, "0902_fails.sql"), "SELECT 1 / 0;");
 
-    const outcome = await enqueueProjectionRebuild("pendingtest:projection:pending-counts", {
-      db: testDb.db,
-      registry,
-    });
+    await expect(runMigrationsFromDir(stack.db, migrationsDir)).rejects.toThrow(/division by zero/);
+    expect(await getCount()).toBeUndefined();
+    expect(await pending()).toEqual(["read_pending_counts"]);
 
-    expect(outcome.mode).toBe("inline");
-    if (outcome.mode === "inline") {
-      expect(outcome.result.eventsProcessed).toBe(2);
-    }
+    expect((await run()).failed).toEqual([]);
     expect(await getCount()).toBe(2);
+  });
+
+  test("a migration without a marker file queues nothing", async () => {
+    writeFileSync(join(migrationsDir, "0903_noop.sql"), "SELECT 1;");
+    await runMigrationsFromDir(stack.db, migrationsDir);
+    expect(await pending()).toEqual([]);
+  });
+
+  // Queued twice, one run would rebuild the same projection twice.
+  test("two applied migrations touching the same table → deduplicated to one entry", async () => {
+    for (const file of ["0006_a.sql", "0006_b.sql"]) {
+      writeRebuildMarker(migrationsDir, file, ["read_pending_counts"]);
+    }
+    const appliedIds = ["0006_a", "0006_b"];
+    expect(await queueRebuildsFromMarkers(stack.db, { migrationsDir, appliedIds })).toEqual([
+      "read_pending_counts",
+    ]);
+  });
+
+  test("clear is scoped to the snapshot migration_id, a concurrent re-queue survives", async () => {
+    const tableName = "read_pending_counts";
+    await queue("0001_counts", tableName);
+    const snapshot = await listPendingRebuildRows(stack.db);
+    expect(snapshot).toEqual([{ tableName, migrationId: "0001_counts" }]);
+
+    // A concurrent apply queues the same table again between the snapshot read and the clear.
+    await queue("0002_counts", tableName);
+    await clearPendingRebuilds(stack.db, snapshot);
+
+    const requeued = await listPendingRebuildRows(stack.db);
+    expect(requeued).toEqual([{ tableName, migrationId: "0002_counts" }]);
+    await clearPendingRebuilds(stack.db, requeued);
+    expect(await pending()).toEqual([]);
+  });
+
+  test("boot gate: open registry table entry aborts, an unknown table only warns", async () => {
+    const { warnings, logger } = recordedWarnings();
+    const bootGate = () => assertNoOpenPendingRebuilds(stack.db, stack.registry, logger);
+    await bootGate();
+    expect(warnings).toEqual([]);
+
+    await queue("0001_gate_unknown", "read_orphan_projection");
+    await bootGate();
+    expect(warnings).toEqual([expect.stringContaining("read_orphan_projection")]);
+    expect(warnings[0]).toContain("0001_gate_unknown");
+
+    await queue("0002_gate_known", "read_pending_counts");
+    await expect(bootGate()).rejects.toThrow(/read_pending_counts/);
+
+    await run();
+    await bootGate();
   });
 });
 
-// jobRunner present but the projection-rebuild job not registered (a
-// caller that wired a jobRunner yet forgot to compose createJobsFeature()). The
-// getJob-capability guard must still fall to the inline rebuild — NOT dispatch
-// onto a runner whose queue has no handler for the job (silent no-op forever).
-describe("enqueueProjectionRebuild — inline fallback (jobRunner without the job)", () => {
-  test("jobRunner present but job unregistered → inline, dispatch never called", async () => {
-    await executor.create({ groupId: GROUP, name: "a" }, admin, tdb);
-    await executor.create({ groupId: GROUP, name: "b" }, admin, tdb);
-    await executor.create({ groupId: GROUP, name: "c" }, admin, tdb);
+test("skipApplyErrors on a multi-stream projection is reported as ignored", async () => {
+  await createItems("a");
+  const { warnings, logger } = recordedWarnings();
+  const context = { db: stack.db, registry: stack.registry, logger };
 
-    // Sanity: this registry has no projection-rebuild job (no jobs feature).
-    expect(registry.getJob(PROJECTION_REBUILD_JOB)).toBeUndefined();
+  await rebuildProjectionOrMultiStream(ITEM_NAMES, context);
+  expect(warnings).toEqual([]);
 
+  const { eventsProcessed } = await rebuildProjectionOrMultiStream(ITEM_NAMES, {
+    ...context,
+    errorPolicy: { skipApplyErrors: true },
+  });
+  expect(eventsProcessed).toBe(1);
+  expect(warnings).toEqual([expect.stringContaining("skipApplyErrors ignored")]);
+  expect(warnings[0]).toContain(ITEM_NAMES);
+});
+
+// The dispatch path with the jobs feature is covered in jobs/__tests__/projection-rebuild-job.*.
+describe("enqueueProjectionRebuild rebuilds inline", () => {
+  const rebuildCounts = (jobRunner?: JobRunner) =>
+    enqueueProjectionRebuild(COUNTS, {
+      db: stack.db,
+      registry: stack.registry,
+      ...(jobRunner && { jobRunner }),
+    });
+
+  test("without a jobRunner", async () => {
+    await createItems("a", "b");
+
+    expect(await rebuildCounts()).toMatchObject({ mode: "inline", result: { eventsProcessed: 2 } });
+    expect(await getCount()).toBe(2);
+  });
+
+  // Dispatching onto a runner whose queue has no handler for the job would be a silent no-op.
+  test("jobRunner without a registered rebuild job: nothing is dispatched", async () => {
+    await createItems("a", "b", "c");
+    expect(stack.registry.getJob(PROJECTION_REBUILD_JOB)).toBeUndefined();
     let dispatchCalls = 0;
-    const stubJobRunner: JobRunner = {
+
+    const outcome = await rebuildCounts({
       start: async () => {},
       stop: async () => {},
       handleEvent: async () => {},
@@ -583,19 +446,10 @@ describe("enqueueProjectionRebuild — inline fallback (jobRunner without the jo
       },
       attachDispatcher: () => {},
       countPendingJobs: async () => 0,
-    };
-
-    const outcome = await enqueueProjectionRebuild("pendingtest:projection:pending-counts", {
-      db: testDb.db,
-      registry,
-      jobRunner: stubJobRunner,
     });
 
-    expect(outcome.mode).toBe("inline");
-    if (outcome.mode === "inline") {
-      expect(outcome.result.eventsProcessed).toBe(3);
-    }
-    expect(dispatchCalls).toBe(0); // routed to inline, not to a handler-less queue
+    expect(outcome).toMatchObject({ mode: "inline", result: { eventsProcessed: 3 } });
+    expect(dispatchCalls).toBe(0);
     expect(await getCount()).toBe(3);
   });
 });

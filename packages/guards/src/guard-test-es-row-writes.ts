@@ -67,15 +67,11 @@ const ALLOWLIST: readonly RegExp[] = [
   /^packages\/bundled-features\/src\/auth-mfa\/__tests__\/reencrypt-job\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/config\/__tests__\/config\.integration\.test\.ts$/,
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/custom-fields\.integration\.test\.ts$/,
-  /^packages\/bundled-features\/src\/custom-fields\/__tests__\/field-access\.integration\.test\.ts$/,
   /^packages\/framework\/src\/event-store\/__tests__\/backfill-pii\.integration\.test\.ts$/,
-  /^packages\/framework\/src\/search\/__tests__\/search-pii-derived-index\.integration\.test\.ts$/,
   // Seed an event-less legacy row that the code under test must adopt or upcast.
   /^packages\/framework\/src\/__tests__\/reference-data\.integration\.test\.ts$/,
   /^packages\/framework\/src\/pipeline\/__tests__\/load-aggregate-query\.integration\.test\.ts$/,
   // Backdate timestamps that no command can set, to drive retention and cleanup crons.
-  /^packages\/bundled-features\/src\/custom-fields\/__tests__\/retention\.integration\.test\.ts$/,
-  /^packages\/server-runtime\/src\/__tests__\/bundled\/tier-engine-resolver\.integration\.test\.ts$/,
   /^samples\/recipes\/public-share-token\/src\/__tests__\/feature\.integration\.test\.ts$/,
   // App user-data delete hooks and probes that stand in for app code deleting its own rows.
   /^packages\/bundled-features\/src\/custom-fields\/__tests__\/user-data-rights\.integration\.test\.ts$/,
@@ -83,7 +79,6 @@ const ALLOWLIST: readonly RegExp[] = [
   // Rebuild scenarios wipe the projection while the events stay.
   /^packages\/bundled-features\/src\/jobs\/__tests__\/projection-rebuild-job\.integration\.test\.ts$/,
   // Deletes rows between pages or batches to simulate concurrent removal for the pager and reindex.
-  /^packages\/framework\/src\/search\/__tests__\/reindex-entity\.integration\.test\.ts$/,
   // Plants projection rows without events because detecting them is the behavior under test.
   /^packages\/framework\/src\/db\/__tests__\/assert-no-unreachable-live-rows\.integration\.test\.ts$/,
   // Primitive db tests of the write lock, inserts, codecs and migrations below the executor.

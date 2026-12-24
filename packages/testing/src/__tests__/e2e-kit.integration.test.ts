@@ -1,11 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type KumikoServerHandle, runDevApp } from "@cosmicdrift/kumiko-dev-server";
-import {
-  createE2eSeedRoutes,
-  seedTenant,
-  setupAppTestStack,
-} from "@cosmicdrift/kumiko-dev-server/testing";
-import { type APIRequestContext, request as playwrightRequest } from "@playwright/test";
+import { describe, expect, test } from "bun:test";
+import { createAuthMfaFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { TenantHandlers } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { seedTenant, setupAppTestStack } from "@cosmicdrift/kumiko-dev-server/testing";
+import { ROLES } from "@cosmicdrift/kumiko-framework/auth";
 import {
   apiCommand,
   apiQuery,
@@ -14,108 +11,19 @@ import {
   csrfFetch,
   loginViaApi,
 } from "../e2e/auth-kit";
-import {
-  PLAYWRIGHT_DEMO_ENV,
-  SEED_ENABLE_ENV,
-  SEED_ROUTES,
-  SEED_TOKEN_ENV,
-  SEED_TOKEN_HEADER,
-} from "../e2e/constants";
 import { waitForProjection } from "../e2e/poll";
-import { seedTenantResponseSchema } from "../e2e/seed-contract";
-import { freeLoopbackPort } from "../helpers/free-loopback-port.ts";
 import type { SeededTenant, SeedPart } from "../index";
 import { withSession } from "../seed-types";
-import { NOTE_CREATE, NOTE_LIST, noteFeature } from "./note-feature";
+import { NOTE_CREATE, NOTE_LIST, noteFeature, seededAppForSuite } from "./seeded-app";
 
-const TOKEN = "e2e-kit-test-token";
-const ADMIN = {
-  email: "e2e-kit-admin@example.test",
-  password: "e2e-kit-admin-pw-1234",
-  displayName: "Admin",
-  memberships: [],
-};
+const BASE32_SECRET = /^[A-Z2-7]+$/;
 
-const savedEnv = {
-  jwt: process.env["JWT_SECRET"],
-  seed: process.env[SEED_ENABLE_ENV],
-  token: process.env[SEED_TOKEN_ENV],
-};
-let handle: KumikoServerHandle;
-let baseURL: string;
-const contexts: APIRequestContext[] = [];
+describe("e2e kit over real HTTP", () => {
+  const app = seededAppForSuite();
 
-function newContext(): Promise<APIRequestContext> {
-  return playwrightRequest.newContext({ baseURL }).then((context) => {
-    contexts.push(context);
-    return context;
-  });
-}
-
-beforeAll(async () => {
-  process.env["JWT_SECRET"] = PLAYWRIGHT_DEMO_ENV.JWT_SECRET;
-  process.env[SEED_ENABLE_ENV] = "1";
-  process.env[SEED_TOKEN_ENV] = TOKEN;
-  handle = await runDevApp({
-    features: [noteFeature],
-    port: await freeLoopbackPort(),
-    auth: { admin: ADMIN },
-    extraRoutes: createE2eSeedRoutes(),
-  });
-  const port = handle.server?.port;
-  if (port === undefined) throw new Error("runDevApp did not open a socket under Bun");
-  baseURL = `http://localhost:${port}`;
-});
-
-afterAll(async () => {
-  await Promise.all(contexts.map((context) => context.dispose()));
-  await handle.stop();
-  for (const [key, value] of [
-    ["JWT_SECRET", savedEnv.jwt],
-    [SEED_ENABLE_ENV, savedEnv.seed],
-    [SEED_TOKEN_ENV, savedEnv.token],
-  ] as const) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-});
-
-async function seedOverHttp(anon: APIRequestContext, part: SeedPart): Promise<SeededTenant> {
-  const response = await anon.post(SEED_ROUTES.seedTenant, {
-    headers: { [SEED_TOKEN_HEADER]: TOKEN },
-    data: { members: 1 },
-  });
-  const seeded = seedTenantResponseSchema.parse(await response.json());
-  const adminContext = await newContext();
-  await loginViaApi(adminContext, seeded.admin);
-  const api = createHttpApi(adminContext);
-  const admin = withSession(seeded.admin, seeded.id, ["TenantAdmin"]);
-  const tenant: SeededTenant = {
-    id: seeded.id,
-    key: seeded.key,
-    name: seeded.name,
-    admin,
-    members: seeded.members.map((member) => withSession(member, seeded.id, ["Member"])),
-    addUser: () => Promise.reject(new Error("not needed here")),
-    api,
-    apiAs: () => api,
-  };
-  await part({ tenant });
-  return tenant;
-}
-
-describe("auth kit over real HTTP", () => {
   test("loginViaApi authenticates the context; apiWrite/apiQuery echo the CSRF token", async () => {
-    const anon = await newContext();
-    const seeded = seedTenantResponseSchema.parse(
-      await (
-        await anon.post(SEED_ROUTES.seedTenant, {
-          headers: { [SEED_TOKEN_HEADER]: TOKEN },
-          data: {},
-        })
-      ).json(),
-    );
-    const context = await newContext();
+    const seeded = await app.seedTenant();
+    const context = await app.newContext();
 
     const noCookies = await csrfFetch(context, "/api/query", { type: NOTE_LIST, payload: {} });
     expect(noCookies.status()).toBeGreaterThanOrEqual(401);
@@ -126,16 +34,15 @@ describe("auth kit over real HTTP", () => {
   });
 
   test("loginViaApi names the account and status when the login is refused", async () => {
-    const context = await newContext();
+    const nobody = { email: "nobody@example.test", password: "wrong" };
 
-    await expect(
-      loginViaApi(context, { email: "nobody@example.test", password: "wrong" }),
-    ).rejects.toThrow(/nobody@example\.test.*\/api\/auth\/login/);
+    await expect(loginViaApi(await app.newContext(), nobody)).rejects.toThrow(
+      /nobody@example\.test.*\/api\/auth\/login/,
+    );
   });
 
-  test("createHttpApi.writeErr / queryErr return the typed error with the HTTP status", async () => {
-    const context = await newContext();
-    const anonymous = createHttpApi(context);
+  test("createHttpApi.writeErr returns the typed error with the HTTP status", async () => {
+    const anonymous = createHttpApi(await app.newContext());
 
     const denied = await anonymous.writeErr(NOTE_CREATE, { title: "nope" });
 
@@ -147,40 +54,116 @@ describe("auth kit over real HTTP", () => {
   });
 
   test("apiCommand rejects an unknown command instead of reporting acceptance", async () => {
-    const context = await newContext();
+    const context = await app.newContext();
 
     await expect(apiCommand(context, "does-not-exist:command:x", {})).rejects.toThrow(
       /Expected command/,
     );
   });
 
-  test("waitForProjection resolves once the read model catches up", async () => {
-    let calls = 0;
-
-    const value = await waitForProjection(
-      async () => ++calls,
-      (count) => count >= 3,
-    );
-
-    expect(value).toBe(3);
-  });
-});
-
-describe("SeedPart portability", () => {
-  const seedNote: SeedPart = async ({ tenant }) => {
-    await tenant.api.writeOk(NOTE_CREATE, { title: `note of ${tenant.members.length} members` });
-  };
-
-  test("the same part seeds an in-process tenant and a tenant reached over HTTP", async () => {
+  test("the same SeedPart seeds an in-process tenant and a tenant reached over HTTP", async () => {
+    const seedNote: SeedPart = async ({ tenant }) => {
+      await tenant.api.writeOk(NOTE_CREATE, { title: `note of ${tenant.members.length} members` });
+    };
+    const seeded = await app.seedTenant({ members: 1 });
+    const api = await app.apiOf(seeded.admin);
+    const overHttp: SeededTenant = {
+      ...seeded,
+      admin: withSession(seeded.admin, seeded.id, ["TenantAdmin"]),
+      members: seeded.members.map((member) => withSession(member, seeded.id, ["Member"])),
+      addUser: () => Promise.reject(new Error("not needed here")),
+      api,
+      apiAs: () => api,
+    };
     const stack = await setupAppTestStack([noteFeature]);
     try {
       const inProcess = await seedTenant(stack, { users: 1, with: [seedNote] });
-      const overHttp = await seedOverHttp(await newContext(), seedNote);
+      await seedNote({ tenant: overHttp });
 
-      expect(await inProcess.api.queryOk<string[]>(NOTE_LIST, {})).toEqual(["note of 1 members"]);
-      expect(await overHttp.api.queryOk<string[]>(NOTE_LIST, {})).toEqual(["note of 1 members"]);
+      for (const tenant of [inProcess, overHttp]) {
+        expect(await tenant.api.queryOk<string[]>(NOTE_LIST, {})).toEqual(["note of 1 members"]);
+      }
     } finally {
       await stack.cleanup();
     }
+  });
+});
+
+test("waitForProjection resolves once the read model catches up", async () => {
+  let calls = 0;
+
+  const value = await waitForProjection(
+    async () => ++calls,
+    (count) => count >= 3,
+  );
+
+  expect(value).toBe(3);
+});
+
+describe("e2e kit under an MFA-required policy", () => {
+  const app = seededAppForSuite([
+    noteFeature,
+    createAuthMfaFeature({
+      setupTokenSecret: "mfa-required-setup-token-secret-at-least-32-bytes",
+      challengeTokenSecret: "mfa-required-challenge-secret-at-least-32-bytes",
+      issuer: "Kumiko Test",
+      requiredPolicy: "admins",
+    }),
+  ]);
+
+  test.each([
+    ["mfa: 'totp'", { mfa: "totp" as const }],
+    ["no options, because the policy demands it", undefined],
+  ])(
+    "seedTenant with %s enrolls the admin; a login needs the challenge",
+    async (_label, options) => {
+      await app.withSeedFixture(async (seedTenantFixture) => {
+        const tenant = await seedTenantFixture(options);
+
+        expect(tenant.admin.mfaTotpSecret).toMatch(BASE32_SECRET);
+        // The fixture's own login plus a fresh one through tenant.api each pass the MFA step.
+        expect(await tenant.api.queryOk<string[]>(NOTE_LIST, {})).toEqual([]);
+        await tenant.api.writeOk(NOTE_CREATE, { title: "behind mfa" });
+        expect(await tenant.api.queryOk<string[]>(NOTE_LIST, {})).toEqual(["behind mfa"]);
+        const again = await app.apiOf(tenant.admin);
+        expect(await again.queryOk<string[]>(NOTE_LIST, {})).toEqual(["behind mfa"]);
+
+        const { email, password } = tenant.admin;
+        await expect(loginViaApi(await app.newContext(), { email, password })).rejects.toThrow(
+          /needs MFA/,
+        );
+      });
+    },
+  );
+
+  test("addUser({ mfa: 'totp' }) enrolls a member who logs in once promoted to admin", async () => {
+    await app.withSeedFixture(async (seedTenantFixture, browserRequest) => {
+      const tenant = await seedTenantFixture({ mfa: "totp" });
+
+      const member = await tenant.addUser([ROLES.Member], { mfa: "totp" });
+      expect(member.mfaTotpSecret).toMatch(BASE32_SECRET);
+
+      // The admin's own cookie jar (the fixture's context) survived the member's enrollment.
+      expect(await createHttpApi(browserRequest).queryOk<string[]>(NOTE_LIST, {})).toEqual([]);
+
+      await tenant.api.writeOk(TenantHandlers.updateMemberRoles, {
+        userId: member.id,
+        roles: [ROLES.TenantAdmin],
+      });
+
+      const promoted = await app.apiOf(member);
+      await promoted.writeOk(NOTE_CREATE, { title: "by promoted member" });
+      expect(await promoted.queryOk<string[]>(NOTE_LIST, {})).toEqual(["by promoted member"]);
+    });
+  });
+
+  test("an admin seeded without mfa is blocked by the policy until enrolled", async () => {
+    const seeded = await app.seedTenant();
+    const context = await app.newContext();
+
+    await expect(loginViaApi(context, seeded.admin)).rejects.toThrow(/needs MFA/);
+
+    const denied = await csrfFetch(context, "/api/query", { type: NOTE_LIST, payload: {} });
+    expect(denied.status()).toBeGreaterThanOrEqual(401);
   });
 });
