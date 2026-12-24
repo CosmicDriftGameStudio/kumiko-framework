@@ -10,7 +10,7 @@
 
 <!-- kumiko-changes
 feature: files
-type: feature
+type: improvement
 title: Removed files of a record can be listed, viewed, restored or deleted for good
 detail: |
   New on the files feature: query files:query:deleted-files, writes files:write:restore-file and

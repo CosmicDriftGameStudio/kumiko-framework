@@ -15,7 +15,6 @@ import {
   createInMemoryFileProvider,
 } from "@cosmicdrift/kumiko-framework/files";
 import {
-  buildMultipartBody,
   colleagueOf,
   patchFileInstanceofForBunTest,
   resetPiiSubjectKmsForTests,
@@ -52,7 +51,6 @@ const shredderFeature = defineFeature("shredder", (r) => {
 
 const leaseFeature = defineFeature("leases", (r) => {
   const label = createTextField({
-    required: true,
     searchable: true,
     personal: false,
     reason: "test_fixture",
@@ -99,35 +97,27 @@ describe("audit log and tenant-keyed payload fields", () => {
 describe("audit detail of a file deleted for good", () => {
   test("shows the reason, and names the record only to a caller who may read it", async () => {
     const admin = as(userOfNewTenant(["Admin"]));
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      "leases:write:lease:create",
-      { label: "Lease Lindenstraße" },
-      admin.user,
-    );
     const form = new FormData();
     form.append("entityType", "lease");
-    form.append("entityId", id);
     form.append("fieldName", "scan");
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
     form.append("file", new File([png], "scan.png", { type: "image/png" }));
-    const { body, contentType } = await buildMultipartBody(form);
     const upload = await stack.app.request("/api/files", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${await stack.jwt.sign(admin.user)}`,
-        "Content-Type": contentType,
-      },
-      body,
+      headers: { Authorization: `Bearer ${await stack.jwt.sign(admin.user)}` },
+      body: form,
     });
     const file: { id: string } = await upload.json();
-    const update = (scan: string | null, version: number) =>
-      stack.http.writeOk(
-        "leases:write:lease:update",
-        { id, version, changes: { scan } },
-        admin.user,
-      );
-    await update(file.id, 1);
-    await update(null, 2);
+    const { id } = await stack.http.writeOk<{ id: string }>(
+      "leases:write:lease:create",
+      { label: "Lease Lindenstraße", scan: file.id },
+      admin.user,
+    );
+    await stack.http.writeOk(
+      "leases:write:lease:update",
+      { id, version: 1, changes: { scan: null } },
+      admin.user,
+    );
     await stack.http.writeOk(
       "files:write:purge-file",
       { fileRefId: file.id, reason: REASON },

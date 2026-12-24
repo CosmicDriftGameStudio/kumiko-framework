@@ -51,17 +51,26 @@ async function uploadContractFile(): Promise<string> {
   return z.object({ id: z.string() }).parse(await res.json()).id;
 }
 
+async function propertyWithContract(address: string, name: string, file: string) {
+  const property = await stack.http.writeOk<{ id: string }>(
+    "property-management:write:property:create",
+    { name: address },
+    admin,
+  );
+  const contract = await stack.http.writeOk<{ id: string }>(
+    "property-management:write:contract:create",
+    { name, propertyId: property.id, file },
+    admin,
+  );
+  return { property, contract };
+}
+
 describe("documents recipe", () => {
   test("a contract file becomes a document that only contract readers see", async () => {
-    const property = await stack.http.writeOk<{ id: string }>(
-      "property-management:write:property:create",
-      { name: "Main street 1" },
-      admin,
-    );
-    const contract = await stack.http.writeOk<{ id: string }>(
-      "property-management:write:contract:create",
-      { name: "C-1", propertyId: property.id, file: await uploadContractFile() },
-      admin,
+    const { property, contract } = await propertyWithContract(
+      "Main street 1",
+      "C-1",
+      await uploadContractFile(),
     );
 
     const forRecord = (as: typeof admin, entityType: string, entityId: string) =>
@@ -90,16 +99,7 @@ describe("offer list: reference to a filed document", () => {
 
   test("the receipt lookup carries the title and the file for a reader of the document", async () => {
     const fileId = await uploadContractFile();
-    const property = await stack.http.writeOk<{ id: string }>(
-      "property-management:write:property:create",
-      { name: "Harbour road 7" },
-      admin,
-    );
-    await stack.http.writeOk(
-      "property-management:write:contract:create",
-      { name: "C-2", propertyId: property.id, file: fileId },
-      admin,
-    );
+    await propertyWithContract("Harbour road 7", "C-2", fileId);
     const documentId = documentIdForFile(tenant, fileId);
     await stack.http.writeOk(
       "property-management:write:offer:create",
@@ -134,16 +134,7 @@ describe("contract copy: an actionForm success fact of type file", () => {
 
   test("the result carries the FileRef id, which resolves for its tenant only", async () => {
     const fileId = await uploadContractFile();
-    const property = await stack.http.writeOk<{ id: string }>(
-      "property-management:write:property:create",
-      { name: "Park lane 3" },
-      admin,
-    );
-    const contract = await stack.http.writeOk<{ id: string }>(
-      "property-management:write:contract:create",
-      { name: "C-3", propertyId: property.id, file: fileId },
-      admin,
-    );
+    const { contract } = await propertyWithContract("Park lane 3", "C-3", fileId);
 
     const copy = await stack.http.writeOk<{ contractFile: string }>(
       "property-management:write:contract:send-copy",
@@ -161,16 +152,7 @@ describe("contract copy: an actionForm success fact of type file", () => {
 describe("a contract file taken out of the contract", () => {
   test("is listed at the contract and can be brought back", async () => {
     const fileId = await uploadContractFile();
-    const property = await stack.http.writeOk<{ id: string }>(
-      "property-management:write:property:create",
-      { name: "Mill lane 9" },
-      admin,
-    );
-    const contract = await stack.http.writeOk<{ id: string }>(
-      "property-management:write:contract:create",
-      { name: "C-4", propertyId: property.id, file: fileId },
-      admin,
-    );
+    const { contract } = await propertyWithContract("Mill lane 9", "C-4", fileId);
     await stack.http.writeOk(
       "property-management:write:contract:update",
       { id: contract.id, version: 1, changes: { file: null } },

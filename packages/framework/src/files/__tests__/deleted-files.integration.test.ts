@@ -148,27 +148,39 @@ async function attach(
   return { ...file, derivativeKey };
 }
 
-async function versionOf(user: SessionUser, id: string): Promise<number> {
-  return Number((await dossiers.detail(user, id))["version"]);
-}
-
-async function save(user: SessionUser, id: string, changes: Record<string, unknown>) {
-  await dossiers.update(user, id, changes, await versionOf(user, id));
+async function save(
+  user: SessionUser,
+  id: string,
+  changes: Record<string, unknown>,
+  records = dossiers,
+) {
+  await records.update(user, id, changes, Number((await records.detail(user, id))["version"]));
 }
 
 /** A dossier whose cover was uploaded and then taken out of the field again. */
-async function removedCover(user: SessionUser) {
+async function removedCover(user: SessionUser, fileName?: string) {
   const dossierId = await newDossier(user);
-  const file = await attach(user, dossierId, "cover");
+  const file = await attach(user, dossierId, "cover", fileName);
   await save(user, dossierId, { cover: file.id });
   await save(user, dossierId, { cover: null });
   return { dossierId, file };
 }
 
-async function listed(user: SessionUser, entityId: string): Promise<DeletedFileEntry[]> {
+async function vaultWithCover(admin: SessionUser) {
+  const vaultId = await vaults.create(admin, { label: "Lease" });
+  const file = await files.uploaded(admin, pngFile("salary.png"), {
+    entityType: "vault",
+    entityId: vaultId,
+    fieldName: "cover",
+  });
+  await save(admin, vaultId, { cover: file.id }, vaults);
+  return { vaultId, file };
+}
+
+async function listed(user: SessionUser, entityId: string, entityType = "dossier") {
   const result = await files.stack.http.queryOk<{ rows: DeletedFileEntry[] }>(
     DELETED_QUERY,
-    { entityType: "dossier", entityId },
+    { entityType, entityId },
     user,
   );
   return result.rows;
@@ -225,10 +237,7 @@ describe("listing and viewing removed files", () => {
 
   test("an app guard that denies the read hides the file from every action", async () => {
     const { admin } = people();
-    const dossierId = await newDossier(admin);
-    const file = await attach(admin, dossierId, "cover", "guarded.png");
-    await save(admin, dossierId, { cover: file.id });
-    await save(admin, dossierId, { cover: null });
+    const { dossierId, file } = await removedCover(admin, "guarded.png");
 
     expect(await listed(admin, dossierId)).toEqual([]);
     expect(await files.statuses(`${file.id}/deleted`, admin)).toEqual([404]);
@@ -239,10 +248,7 @@ describe("listing and viewing removed files", () => {
 
   test("an app guard that denies only the delete shows the file but takes the purge away", async () => {
     const { admin } = people();
-    const dossierId = await newDossier(admin);
-    const file = await attach(admin, dossierId, "cover", "undeletable.png");
-    await save(admin, dossierId, { cover: file.id });
-    await save(admin, dossierId, { cover: null });
+    const { dossierId, file } = await removedCover(admin, "undeletable.png");
 
     expect(await listed(admin, dossierId)).toMatchObject([
       { id: file.id, canRestore: true, canPurge: false },
@@ -251,67 +257,30 @@ describe("listing and viewing removed files", () => {
     expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
   });
 
-  test("brings a file moved into a field the caller may not read back into that field only", async () => {
+  test.each([
+    ["out of the field by a save", "save"],
+    ["by deleting it while the field still names it", "delete"],
+  ])("restores a file removed %s into the restricted field it was in only", async (_, how) => {
     const { admin, clerk } = people();
     const otherAdmin = colleagueOf(admin, ["Admin"]);
-    const vaultId = await vaults.create(admin, { label: "Lease" });
-    const file = await files.uploaded(admin, pngFile("salary.png"), {
-      entityType: "vault",
-      entityId: vaultId,
-      fieldName: "cover",
-    });
-    const saveVault = async (changes: Record<string, unknown>) =>
-      vaults.update(
-        admin,
-        vaultId,
-        changes,
-        Number((await vaults.detail(admin, vaultId))["version"]),
-      );
-    await saveVault({ cover: file.id });
-    await saveVault({ cover: null, secret: file.id });
-    await saveVault({ secret: null });
-    expect((await files.fileRow(file.id))?.fieldName).toBe("secret");
+    const { vaultId, file } = await vaultWithCover(admin);
+    await save(admin, vaultId, { cover: null, secret: file.id }, vaults);
+    if (how === "save") {
+      await save(admin, vaultId, { secret: null }, vaults);
+      // only a removal by save rewrites the row; after a DELETE the listing derives the field
+      expect((await files.fileRow(file.id))?.fieldName).toBe("secret");
+    } else expect((await files.request(admin, file.id, { method: "DELETE" })).ok).toBe(true);
 
-    const listedFor = async (user: SessionUser) =>
-      (
-        await files.stack.http.queryOk<{ rows: DeletedFileEntry[] }>(
-          DELETED_QUERY,
-          { entityType: "vault", entityId: vaultId },
-          user,
-        )
-      ).rows;
-    expect(await listedFor(clerk)).toEqual([]);
-    expect(await listedFor(otherAdmin)).toEqual([]);
+    expect(await listed(clerk, vaultId, "vault")).toEqual([]);
+    expect(await listed(otherAdmin, vaultId, "vault")).toEqual([]);
     expect(await files.statuses(`${file.id}/deleted`, clerk, otherAdmin)).toEqual([404, 404]);
     expect((await restoreErr(clerk, file.id)).httpStatus).toBe(404);
     expect((await purgeErr(otherAdmin, file.id)).httpStatus).toBe(404);
     expect((await files.fileRow(file.id))?.isDeleted).toBe(true);
-    expect(await listedFor(admin)).toMatchObject([{ id: file.id, fieldName: "secret" }]);
+    expect(await listed(admin, vaultId, "vault")).toMatchObject([
+      { id: file.id, fieldName: "secret" },
+    ]);
 
-    await restore(admin, file.id);
-    expect(await vaults.detail(admin, vaultId)).toMatchObject({ cover: null, secret: file.id });
-    expect(JSON.stringify(await vaults.detail(clerk, vaultId))).not.toContain(file.id);
-  });
-
-  test("restores a file deleted while a restricted field still named it into no other field", async () => {
-    const { admin, clerk } = people();
-    const vaultId = await vaults.create(admin, { label: "Lease" });
-    const file = await files.uploaded(admin, pngFile("salary.png"), {
-      entityType: "vault",
-      entityId: vaultId,
-      fieldName: "cover",
-    });
-    const version = async () => Number((await vaults.detail(admin, vaultId))["version"]);
-    await vaults.update(admin, vaultId, { cover: file.id }, await version());
-    await vaults.update(admin, vaultId, { cover: null, secret: file.id }, await version());
-    expect((await files.request(admin, file.id, { method: "DELETE" })).ok).toBe(true);
-
-    const listed = await files.stack.http.queryOk<{ rows: DeletedFileEntry[] }>(
-      DELETED_QUERY,
-      { entityType: "vault", entityId: vaultId },
-      admin,
-    );
-    expect(listed.rows).toMatchObject([{ id: file.id, fieldName: "secret" }]);
     await restore(admin, file.id);
     expect(await vaults.detail(admin, vaultId)).toMatchObject({ cover: null, secret: file.id });
     expect(JSON.stringify(await vaults.detail(clerk, vaultId))).not.toContain(file.id);
@@ -539,15 +508,6 @@ describe("deleting a removed file for good", () => {
 });
 
 describe("a record that has to be kept", () => {
-  const purgeAtOf = async (user: SessionUser, entityType: string, entityId: string) =>
-    (
-      await files.stack.http.queryOk<{ rows: DeletedFileEntry[] }>(
-        DELETED_QUERY,
-        { entityType, entityId },
-        user,
-      )
-    ).rows[0]?.purgeAt;
-
   /** A cover taken out of its field 31 days ago, past the grace period. */
   async function expiredCover(
     admin: SessionUser,
@@ -568,8 +528,8 @@ describe("a record that has to be kept", () => {
     const admin = userOf(["TenantAdmin"]);
     const held = await expiredCover(admin, contracts, "contract", "scan");
     const free = await expiredCover(admin, dossiers, "dossier", "cover");
-    expect(await purgeAtOf(admin, "contract", held.entityId)).toBeNull();
-    expect(await purgeAtOf(admin, "dossier", free.entityId)).not.toBeNull();
+    expect((await listed(admin, held.entityId, "contract"))[0]?.purgeAt).toBeNull();
+    expect((await listed(admin, free.entityId))[0]?.purgeAt).not.toBeNull();
 
     await runJob(files.stack, SOFT_DELETE_CLEANUP_JOB);
 
@@ -581,42 +541,27 @@ describe("a record that has to be kept", () => {
     await restore(admin, held.file.id);
     expect((await files.fileRow(held.file.id))?.isDeleted).toBe(false);
 
-    await contracts.update(
-      admin,
-      held.entityId,
-      { scan: null },
-      Number((await contracts.detail(admin, held.entityId))["version"]),
-    );
+    await save(admin, held.entityId, { scan: null }, contracts);
     await purge(admin, held.file.id);
     expect(files.storage.keys()).not.toContain(held.file.storageKey);
   });
 });
 
 describe("record title", () => {
-  const titleOf = async (user: SessionUser, entityId: string) => {
-    const file = await files.uploaded(user, pngFile("cover.png"), {
-      entityType: "vault",
-      entityId,
-      fieldName: "cover",
-    });
-    const version = async () => Number((await vaults.detail(user, entityId))["version"]);
-    await vaults.update(user, entityId, { cover: file.id }, await version());
-    await vaults.update(user, entityId, { cover: null }, await version());
-    return async (reader: SessionUser) =>
+  test("names the record only to a caller who may read its label field", async () => {
+    const { admin, clerk } = people();
+    const { vaultId } = await vaultWithCover(admin);
+    await save(admin, vaultId, { cover: null }, vaults);
+    const titleFor = async (reader: SessionUser) =>
       (
         await files.stack.http.queryOk<{ recordTitle: string | null }>(
           DELETED_QUERY,
-          { entityType: "vault", entityId },
+          { entityType: "vault", entityId: vaultId },
           reader,
         )
       ).recordTitle;
-  };
 
-  test("names the record only to a caller who may read its label field", async () => {
-    const { admin, clerk } = people();
-    const read = await titleOf(admin, await vaults.create(admin, { label: "Lease" }));
-
-    expect(await read(admin)).toBe("Lease");
-    expect(await read(clerk)).toBeNull();
+    expect(await titleFor(admin)).toBe("Lease");
+    expect(await titleFor(clerk)).toBeNull();
   });
 });
