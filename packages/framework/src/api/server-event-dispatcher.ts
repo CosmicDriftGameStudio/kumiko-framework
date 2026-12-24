@@ -172,9 +172,7 @@ function buildSystemEventConsumers(
   if (accessInvalidationEnabled) {
     systemConsumers.push(createAccessInvalidationEventConsumer(sseBroker, options.registry));
   }
-  if (options.eventDispatcher?.systemConsumers?.forgottenKeys ?? true) {
-    systemConsumers.push(createForgottenKeysEventConsumer(options.registry));
-  }
+  systemConsumers.push(createForgottenKeysEventConsumer(options.registry));
   return systemConsumers;
 }
 

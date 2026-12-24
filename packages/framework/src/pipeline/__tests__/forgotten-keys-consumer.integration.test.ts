@@ -89,7 +89,6 @@ const features = () => [createFilesFeature(), lettersFeature];
 const ownerOfTrash = userOfNewTenant();
 const live = setupTestStackForSuite(() => ({
   features: features(),
-  systemHooks: ["sse", "search", "forgotten-keys"],
   jobs: {
     scheduleCronJobs: false,
     consumerLane: "worker",
@@ -97,6 +96,10 @@ const live = setupTestStackForSuite(() => ({
   },
 }));
 const beforeUpgrade = setupTestStackForSuite(() => ({ features: features() }));
+const withoutSystemHooks = setupTestStackForSuite(() => ({
+  features: features(),
+  systemHooks: [],
+}));
 const keys = subjectKeysForEachTest();
 
 const tenantDb = (stack: TestStack, user: SessionUser) =>
@@ -150,6 +153,19 @@ const ownKeyStates = (id: string) =>
 const drain = () => drainEventConsumers(live, [FORGOTTEN_KEYS_CONSUMER_NAME]);
 
 afterEach(() => resetPiiSubjectKmsForTests());
+
+test.each([
+  ["no systemHooks option", live],
+  ["an empty systemHooks list", withoutSystemHooks],
+])("a stack with %s destroys the keys of a forgotten row", async (_, stack) => {
+  const user = userOfNewTenant();
+  const id = await writeLetter(stack, user);
+  await forgetLetter(stack, user, id);
+
+  await drainEventConsumers(stack, [FORGOTTEN_KEYS_CONSUMER_NAME]);
+
+  expect(await ownKeyStates(id)).toEqual(["erased", "erased"]);
+});
 
 describe("after a row was forgotten", () => {
   test("its own keys are destroyed, those of its reader, its tenant and other rows stay", async () => {

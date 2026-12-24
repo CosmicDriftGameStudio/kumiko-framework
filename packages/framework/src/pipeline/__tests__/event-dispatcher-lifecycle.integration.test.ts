@@ -5,6 +5,7 @@ import { asRawClient, deleteMany, selectMany } from "../../db/query.ts";
 import { eventConsumerStateTable } from "../event-consumer-state.ts";
 import type { ConsumerRecoveryState } from "../event-dispatcher-admin.ts";
 import { ConsumerLagError, pruneEvents } from "../event-retention.ts";
+import { FORGOTTEN_KEYS_CONSUMER_NAME } from "../forgotten-keys-consumer.ts";
 import { observer, pipelineStage, projectionObserver, whileRunning } from "./pipeline-stage.ts";
 
 const LISTEN_GAUGE = "kumiko_event_dispatcher_listen_connected";
@@ -50,7 +51,11 @@ describe("a dispatcher that polls every 50 ms", () => {
     await stage.appendWidget("lag-check");
     await stage.dispatcher.runOnce();
 
-    const caughtUp = { [consumer.name]: 0, [slow.name]: 0 };
+    const caughtUp = {
+      [consumer.name]: 0,
+      [slow.name]: 0,
+      [FORGOTTEN_KEYS_CONSUMER_NAME]: 0,
+    };
     expect(stage.lastPerConsumer("kumiko_event_consumer_lag_events")).toEqual(caughtUp);
     const gaps = stage.metric("kumiko_event_consumer_pending_gaps");
     expect(gaps).toHaveLength(stage.metric("kumiko_event_consumer_lag_events").length);
@@ -136,9 +141,11 @@ describe("a dispatcher that polls every 50 ms", () => {
 
       const registered = async () => {
         const rows = await selectMany<ConsumerRecoveryState>(stage.db, eventConsumerStateTable);
-        expect(new Set(rows.map(({ name }) => name))).toEqual(new Set([consumer.name, slow.name]));
+        expect(new Set(rows.map(({ name }) => name))).toEqual(
+          new Set([consumer.name, slow.name, FORGOTTEN_KEYS_CONSUMER_NAME]),
+        );
         const fresh = { lastProcessedEventId: 0n, status: "idle" };
-        expect(rows).toMatchObject([fresh, fresh]);
+        expect(rows).toMatchObject([fresh, fresh, fresh]);
 
         await expect(
           pruneEvents(stage.db, { olderThanDays: 1, aggregateTypes: ["widget"] }),

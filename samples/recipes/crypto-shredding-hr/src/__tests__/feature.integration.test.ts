@@ -46,7 +46,6 @@ beforeAll(async () => {
   stack = await setupTestStack({
     features: [hrFeature],
     jobs: { consumerLane: "worker" },
-    systemHooks: ["sse", "search", "forgotten-keys"],
   });
 });
 

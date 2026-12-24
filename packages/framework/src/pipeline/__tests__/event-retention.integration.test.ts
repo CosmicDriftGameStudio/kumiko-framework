@@ -29,9 +29,14 @@ const aged = <T>(write: () => Promise<T>, days = 10) => writtenAt(daysAgo(days),
 const agedEvent = (type: string, event: Parameters<typeof stage.append>[1] = {}) =>
   aged(() => stage.append(type, event));
 
-const prune = (options: Partial<PruneOptions> = {}) =>
+const pruneNow = (options: Partial<PruneOptions> = {}) =>
   pruneEvents(stage.db, { olderThanDays: 7, aggregateTypes: ["obsolete"], ...options });
-// The only registered consumer stands at 0 and would block every prune.
+// As in production, the active consumers have read the events before the prune.
+const prune = async (options: Partial<PruneOptions> = {}) => {
+  await stage.dispatcher.runOnce();
+  return pruneNow(options);
+};
+// The observer is not run here, so at cursor 0 it would block every prune.
 const withoutConsumer = () => disableConsumer(stage.db, consumer.name);
 const remainingTypes = async () => (await storedEvents(stage.db, {})).map(({ type }) => type);
 const eventCountOf = async (aggregateId: string) =>
@@ -143,11 +148,12 @@ describe("a stream goes as a whole", () => {
 
 describe("a consumer that has not seen the events blocks the prune", () => {
   const pruneWidgets = (options: Partial<PruneOptions> = {}) =>
-    prune({ aggregateTypes: ["widget"], ...options });
+    pruneNow({ aggregateTypes: ["widget"], ...options });
   const agedWidget = (name: string) => aged(() => stage.appendWidget(name), 30);
 
   test("while it is active", async () => {
     for (const name of ["one", "two", "three"]) await agedWidget(name);
+    await stage.dispatcher.runOnce();
     await stage.setState(consumer, { lastProcessedEventId: 1n });
     await expect(pruneWidgets()).rejects.toThrow(ConsumerLagError);
   });
@@ -155,6 +161,7 @@ describe("a consumer that has not seen the events blocks the prune", () => {
   test("not when it is disabled", async () => {
     await agedWidget("solo");
     await withoutConsumer();
+    await stage.dispatcher.runOnce();
     expect((await pruneWidgets()).deletedCount).toBe(1);
   });
 

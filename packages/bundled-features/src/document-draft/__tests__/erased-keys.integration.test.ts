@@ -35,7 +35,6 @@ const stack = setupTestStackForSuite(() => {
       createRendererPuppeteerClientFeature(),
       createDocumentDraftFeature({ subjectTypes: ["lease"] }),
     ],
-    systemHooks: ["sse", "search", "forgotten-keys"],
     extraContext: (deps) => ({
       configResolver: resolver,
       configAccessorFactory: createConfigAccessorFactory(deps.registry, resolver),

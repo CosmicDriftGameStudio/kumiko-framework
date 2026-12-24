@@ -85,7 +85,6 @@ const stack = setupTestStackForSuite(() => {
         deliverLink: async () => {},
       }),
     ],
-    systemHooks: ["sse", "search", "forgotten-keys"],
     files: { storageProvider: provider },
     extraContext: (deps) => ({
       configResolver: resolver,
