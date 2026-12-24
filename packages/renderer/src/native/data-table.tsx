@@ -186,6 +186,13 @@ function useSelectionHeaderTitle(
   }, [screenHeader, selectingTitle, headerTitle]);
 }
 
+/** What the navigation header takes out of the toolbar's end; a list without that header keeps it all. */
+function splitToolbarEnd(toolbarEnd: ReactNode, headerTakesActions: boolean) {
+  if (!headerTakesActions) return { create: undefined, menuActions: [], rest: [toolbarEnd] };
+  const { create, rest } = splitCreateAction(toolbarEnd);
+  return { create, ...splitMenuActions(rest) };
+}
+
 function useScreenListHeader(
   props: DataTableProps,
   bar: SelectionBarModel | undefined,
@@ -203,14 +210,7 @@ function useScreenListHeader(
   const screenHeader = namesScreen ? header : undefined;
   // The header already names the screen.
   const toolbarTitle = namesScreen ? undefined : props.toolbarTitle;
-  const { create, rest: afterCreate } =
-    screenHeader === undefined
-      ? { create: undefined, rest: [toolbarEnd] }
-      : splitCreateAction(toolbarEnd);
-  const { menuActions, rest } =
-    screenHeader === undefined
-      ? { menuActions: [], rest: afterCreate }
-      : splitMenuActions(afterCreate);
+  const { create, menuActions, rest } = splitToolbarEnd(toolbarEnd, screenHeader !== undefined);
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
   useLargeTitle(screenHeader);
   const reportFailure = useReportRowFailure();

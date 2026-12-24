@@ -153,9 +153,20 @@ describe("the Android bar", () => {
     expect(press).toHaveBeenCalledWith("edit");
   });
 
-  test("other buttons draw nothing of their own", () => {
+  test("the create action is a plus that carries its label", async () => {
     const options = headerOptionsOf(
       { buttons: [{ key: "create", label: "Neu", symbol: "plus", onPress: () => {} }] },
+      latest,
+    );
+    expect(options.headerLeft).toBeUndefined();
+    render(<Show node={options.headerRight?.(barProps)} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Neu" }));
+    expect(press).toHaveBeenCalledWith("create");
+  });
+
+  test("other buttons draw nothing of their own", () => {
+    const options = headerOptionsOf(
+      { buttons: [{ key: "done", label: "Fertig", symbol: "checkmark", onPress: () => {} }] },
       latest,
     );
     expect(options.headerRight).toBeUndefined();
