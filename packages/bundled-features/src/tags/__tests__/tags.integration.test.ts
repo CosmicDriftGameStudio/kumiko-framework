@@ -1,660 +1,230 @@
-// Full-stack integration for the tags bundle. Drives create → assign → list →
-// remove through the real dispatcher + entity-projection + DB. Proves the
-// architecture end-to-end WITHOUT any host wiring (tags are host-agnostic — the
-// host is just the entityType/entityId strings on the assignment):
-//   - tag:create projects into read_tags
-//   - assign-tag projects a join row keyed by (entityType, entityId)
-//   - read-layer composition both directions (tags of an entity / entities of a tag)
-//   - assign + remove are idempotent (re-assign = one row, remove-missing = ok)
-//   - multi-tenant isolation
-//
-// assign-tag/remove-tag verify that entityType names a registered entity and
-// that the host row is visible to the caller. This file's assertions are about
-// assignment mechanics, not parent ownership, so the `credit`/`note` fixtures
-// below stay unrestricted (no `access`) on purpose — every host row this file
-// tags is seeded in beforeAll.
+// The tag catalog of a tenant and what assigning, removing and deleting a tag does. The records
+// tagged here are visible to every member; who may tag what is tested in tags-visibility.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
-import { createEntity, createTextField, defineFeature } from "@cosmicdrift/kumiko-framework/engine";
-import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
-import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import {
-  expectErrorIncludes,
-  resetTestTables,
-  setupTestStackForSuite,
-} from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { describe, expect, test } from "bun:test";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import type { ListAggregateResult } from "@cosmicdrift/kumiko-types/list-aggregate-types";
-import { v5 as uuidv5 } from "uuid";
-import { createTagsFeature } from "../feature.ts";
 import { TagsHandlers, TagsQueries } from "../web/constants.ts";
+import { contact, note, tagsSuite } from "./tags-stage.ts";
 
-const tagsFeature = createTagsFeature({ parents: ["credit", "note"] });
+const {
+  stack,
+  record,
+  createTag,
+  tags,
+  tag,
+  assign,
+  assignOutcome,
+  remove,
+  deleteTag,
+  listed,
+  storedCount,
+} = tagsSuite();
 
-const CREDIT_TABLE = "tags_test_credits";
-const NOTE_TABLE = "tags_test_notes";
-const hostFields = {
-  name: createTextField({
-    required: true,
-    maxLength: 64,
-    personal: false,
-    reason: "technical_reference",
-  }),
-};
-const creditEntity = createEntity({ name: "credit", table: CREDIT_TABLE, fields: hostFields });
-const noteEntity = createEntity({ name: "note", table: NOTE_TABLE, fields: hostFields });
-const hostFixturesFeature = defineFeature("tags-test-host-fixtures", (r) => {
-  r.entity(creditEntity);
-  r.entity(noteEntity);
-});
-
-// The parent entity's ids are uuid-shaped, but the readable labels below carry
-// the intent of each case — derive one from the other instead of scattering
-// opaque uuid literals through the assertions.
-const HOST_FIXTURE_NAMESPACE = "6f1c4d2a-9b3e-4a7c-8d5f-1e2b3c4d5e6f";
-function hostId(label: string): string {
-  return uuidv5(label, HOST_FIXTURE_NAMESPACE);
-}
-
-const CREDIT_LABELS = [
-  "credit-1",
-  "credit-2",
-  "credit-3",
-  "credit-4",
-  "credit-5",
-  "credit-6",
-  "credit-7",
-  "credit-8",
-  "credit-d1",
-  "credit-r",
-  "credit-x",
-  ...Array.from({ length: 20 }, (_, i) => `credit-race-${i}`),
-];
-
-async function seedHostRows(
-  target: TestStack,
-  table: string,
-  labels: readonly string[],
-  tenantId: string,
-): Promise<void> {
-  for (const label of labels) {
-    await asRawClient(target.db).unsafe(
-      `INSERT INTO ${table} (id, tenant_id, name) VALUES ($1, $2, $3)`,
-      [hostId(label), tenantId, label],
-    );
+describe("changing a tag", () => {
+  const original = { name: "Project", color: "#112233", scope: "contact" };
+  async function existingTag() {
+    const admin = userOfNewTenant();
+    const id = await createTag(admin, original);
+    expect(await tag(id, admin)).toMatchObject({ ...original, version: 1 });
+    return { admin, id, version: 1 };
   }
-}
 
-const admin = createTestUser({ roles: ["TenantAdmin"] });
-const otherTenant = createTestUser({
-  roles: ["TenantAdmin"],
-  tenantId: "00000000-0000-4000-8000-0000000000aa",
-});
-
-const stack = setupTestStackForSuite(() => ({ features: [tagsFeature, hostFixturesFeature] }));
-
-beforeAll(async () => {
-  await seedHostRows(stack, CREDIT_TABLE, CREDIT_LABELS, admin.tenantId);
-  await seedHostRows(stack, NOTE_TABLE, ["note-d1"], admin.tenantId);
-});
-
-beforeEach(async () => {
-  await resetTestTables(stack.db, [eventsTable, "read_tags", "read_tag_assignments"]);
-});
-
-async function createTag(name: string, user = admin): Promise<string> {
-  const tag = await stack.http.writeOk<{ id: string }>(TagsHandlers.createTag, { name }, user);
-  return tag.id;
-}
-
-async function assign(tagId: string, entityType: string, entityId: string, user = admin) {
-  return stack.http.writeOk(TagsHandlers.assignTag, { tagId, entityType, entityId }, user);
-}
-
-async function remove(tagId: string, entityType: string, entityId: string, user = admin) {
-  return stack.http.writeOk(TagsHandlers.removeTag, { tagId, entityType, entityId }, user);
-}
-
-async function deleteTag(id: string, user = admin) {
-  return stack.http.writeOk(TagsHandlers.deleteTag, { id }, user);
-}
-
-async function tagById(id: string, user = admin): Promise<Record<string, unknown> | undefined> {
-  return (await listTags(user)).find((t) => t["id"] === id);
-}
-
-async function listTags(user = admin): Promise<Array<Record<string, unknown>>> {
-  const res = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    TagsQueries.tagList,
-    {},
-    user,
-  );
-  return res.rows;
-}
-
-async function listAssignments(
-  filter: { field: string; op: "eq"; value: unknown } | undefined,
-  user = admin,
-): Promise<Array<Record<string, unknown>>> {
-  const res = await stack.http.queryOk<{ rows: Array<Record<string, unknown>> }>(
-    TagsQueries.assignmentList,
-    filter ? { filter } : {},
-    user,
-  );
-  return res.rows;
-}
-
-// Active assignments only — remove soft-deletes (the stream is kept so a
-// re-assign can restore it), so isDeleted=true rows must not count as assigned.
-async function countAssignments(tenantId: string): Promise<number> {
-  const rows = await asRawClient(stack.db).unsafe(
-    "SELECT count(*)::int AS n FROM read_tag_assignments WHERE tenant_id = $1 AND is_deleted = FALSE",
-    [tenantId],
-  );
-  return (rows as ReadonlyArray<{ n: number }>)[0]?.n ?? 0;
-}
-
-describe("tags integration — catalog + assignment roundtrip", () => {
-  test("tag:create lands in read_tags", async () => {
-    const id = await createTag("Kunde Müller");
-    const tags = await listTags();
-    expect(tags).toHaveLength(1);
-    expect(tags[0]?.["id"]).toBe(id);
-    expect(tags[0]?.["name"]).toBe("Kunde Müller");
-  });
-
-  test("assign-tag → assignment queryable both composition directions", async () => {
-    const tagId = await createTag("VIP");
-    await assign(tagId, "credit", hostId("credit-1"));
-
-    // tags of an entity
-    const byEntity = await listAssignments({
-      field: "entityId",
-      op: "eq",
-      value: hostId("credit-1"),
-    });
-    expect(byEntity).toHaveLength(1);
-    expect(byEntity[0]?.["tagId"]).toBe(tagId);
-    expect(byEntity[0]?.["entityType"]).toBe("credit");
-
-    // entities carrying a tag
-    const byTag = await listAssignments({ field: "tagId", op: "eq", value: tagId });
-    expect(byTag).toHaveLength(1);
-    expect(byTag[0]?.["entityId"]).toBe(hostId("credit-1"));
-  });
-
-  test("remove-tag deletes the assignment", async () => {
-    const tagId = await createTag("temp");
-    await assign(tagId, "credit", hostId("credit-2"));
-    expect(await countAssignments(admin.tenantId)).toBe(1);
-
-    await remove(tagId, "credit", hostId("credit-2"));
-    expect(await countAssignments(admin.tenantId)).toBe(0);
-    const left = await listAssignments({ field: "entityId", op: "eq", value: hostId("credit-2") });
-    expect(left).toHaveLength(0);
-  });
-});
-
-describe("tags integration — usage counts", () => {
-  test("assignmentList aggregate counts active assignments per tag", async () => {
-    const urgent = await createTag("Dringend");
-    const later = await createTag("Später");
-    await assign(urgent, "credit", hostId("credit-6"));
-    await assign(urgent, "credit", hostId("credit-7"));
-    await assign(urgent, "credit", hostId("credit-8"));
-    await assign(later, "credit", hostId("credit-6"));
-    await remove(urgent, "credit", hostId("credit-8"));
-
-    const res = await stack.http.queryOk<ListAggregateResult>(
-      TagsQueries.assignmentList,
-      { aggregate: { groupBy: "tagId", measures: [] } },
-      admin,
-    );
-    expect(Object.fromEntries(res.groups.map((g) => [String(g.key), g.count]))).toEqual({
-      [urgent]: 2,
-      [later]: 1,
-    });
-  });
-});
-
-describe("tags integration — rename", () => {
-  test("tag:update rename updates name, preserves color, bumps version", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Mandant Alt", color: "#abc" },
-      admin,
-    );
-    const before = await tagById(id);
-    expect(before?.["name"]).toBe("Mandant Alt");
-    // The rename UI passes the list-row version as the optimistic-lock base —
-    // assert it's actually there (tags are CRUD-only, so it's authoritative).
-    expect(typeof before?.["version"]).toBe("number");
-    const version = before?.["version"] as number;
-
-    await stack.http.writeOk(
-      TagsHandlers.updateTag,
-      { id, version, changes: { name: "Mandant Neu" } },
-      admin,
-    );
-
-    const after = await tagById(id);
-    expect(after?.["name"]).toBe("Mandant Neu");
-    expect(after?.["color"]).toBe("#abc"); // shallow merge keeps non-renamed fields
-    expect(after?.["version"]).toBe(version + 1);
-  });
-
-  test("tag:update with a stale version is rejected (409), name unchanged", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Konflikt" },
-      admin,
-    );
-    const stale = (await tagById(id))?.["version"] as number;
-    await stack.http.writeOk(
-      TagsHandlers.updateTag,
-      { id, version: stale, changes: { name: "Erster" } },
-      admin,
-    );
-
-    const err = await stack.http.writeErr(
-      TagsHandlers.updateTag,
-      { id, version: stale, changes: { name: "Zweiter" } }, // stale: the row already moved to stale+1
-      admin,
-    );
-    expect(err.httpStatus).toBe(409);
-    expect((await tagById(id))?.["name"]).toBe("Erster");
-  });
-
-  test("tenant B cannot rename tenant A's tag (404, A untouched)", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "A privat" },
-      admin,
-    );
-    const version = (await tagById(id, admin))?.["version"] as number;
-
-    const err = await stack.http.writeErr(
-      TagsHandlers.updateTag,
-      { id, version, changes: { name: "B-Übernahme" } },
-      otherTenant,
-    );
-    expect(err.httpStatus).toBe(404);
-    expect((await tagById(id, admin))?.["name"]).toBe("A privat");
-  });
-});
-
-describe("tags integration — update (recolor / re-scope)", () => {
-  test("tag:update changes color + scope, preserves the untouched name", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Projekt", color: "#111111" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    await stack.http.writeOk(
-      TagsHandlers.updateTag,
-      { id, version, changes: { color: "#22cc88", scope: "note" } },
-      admin,
-    );
-    const after = await tagById(id);
-    expect(after?.["name"]).toBe("Projekt");
-    expect(after?.["color"]).toBe("#22cc88");
-    expect(after?.["scope"]).toBe("note");
-  });
-
-  test("tag:update changes only the scope, preserving name and color", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Nur Bereich", color: "#123456" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    await stack.http.writeOk(
-      TagsHandlers.updateTag,
-      { id, version, changes: { scope: "note" } },
-      admin,
-    );
-    const after = await tagById(id);
-    expect(after?.["scope"]).toBe("note");
-    expect(after?.["name"]).toBe("Nur Bereich");
-    expect(after?.["color"]).toBe("#123456");
-  });
-
-  test("tag:update with empty scope clears it", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Bereich leeren", scope: "note" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    await stack.http.writeOk(
-      TagsHandlers.updateTag,
-      { id, version, changes: { scope: "" } },
-      admin,
-    );
-    expect((await tagById(id))?.["scope"]).toBe("");
-  });
-
-  test("tag:update trims the name server-side", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Vorher" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    await stack.http.writeOk(
-      TagsHandlers.updateTag,
-      { id, version, changes: { name: "  foo  " } },
-      admin,
-    );
-    expect((await tagById(id))?.["name"]).toBe("foo");
-  });
-
-  test("tag:update rejects a no-op (id + version, no mutable field)", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Kein Feld" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    const err = await stack.http.writeErr(
-      TagsHandlers.updateTag,
-      { id, version, changes: {} },
-      admin,
-    );
-    expectErrorIncludes(err, "no_changes");
-    expect((await tagById(id))?.["version"]).toBe(version);
-  });
-
-  test("tag:update with empty color clears it", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Farbe", color: "#abcdef" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    await stack.http.writeOk(
-      TagsHandlers.updateTag,
-      { id, version, changes: { color: "" } },
-      admin,
-    );
-    expect((await tagById(id))?.["color"]).toBe("");
-  });
-
-  test("tag:update rejects a colour that is not a hex code", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Farbe streng", color: "#abcdef" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    const err = await stack.http.writeErr(
-      TagsHandlers.updateTag,
-      { id, version, changes: { color: "red" } },
-      admin,
-    );
-    expectErrorIncludes(err, "invalid_color");
-    expect((await tagById(id))?.["color"]).toBe("#abcdef");
+  test.each([
+    ["the name", { name: "Client" }, { name: "Client" }],
+    ["the name, without blanks around it", { name: "  Client  " }, { name: "Client" }],
+    ["color and scope", { color: "#22cc88", scope: "note" }, { color: "#22cc88", scope: "note" }],
+    ["the scope", { scope: "note" }, { scope: "note" }],
+    ["the scope to none", { scope: "" }, { scope: "" }],
+    ["the color to none", { color: "" }, { color: "" }],
+  ])("changes %s and nothing else", async (_what, changes, stored) => {
+    const { admin, id, version } = await existingTag();
+    await stack.http.writeOk(TagsHandlers.updateTag, { id, version, changes }, admin);
+    const expected = { ...original, ...stored, version: version + 1 };
+    expect(await tag(id, admin)).toMatchObject(expected);
   });
 
   test.each([
-    ["an empty name", ""],
-    ["a whitespace-only name", "   "],
-    ["a name over 64 characters", "x".repeat(65)],
-  ])("tag:update rejects %s and leaves the tag untouched", async (_label, name) => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Name streng" },
-      admin,
-    );
-    const version = (await tagById(id))?.["version"] as number;
-    const err = await stack.http.writeErr(
+    ["without any change", {}, "no_changes"],
+    ["to a color that is no hex code", { color: "red" }, "invalid_color"],
+    ["to an empty name", { name: "" }, "too_small"],
+    ["to a blank name", { name: "   " }, "invalid_name"],
+    ["to a name over 64 characters", { name: "x".repeat(65) }, "too_big"],
+  ])("is refused %s", async (_how, changes, reason) => {
+    const { admin, id, version } = await existingTag();
+    const refused = await stack.http.writeErr(
       TagsHandlers.updateTag,
-      { id, version, changes: { name } },
+      { id, version, changes },
       admin,
     );
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(err.httpStatus).toBeLessThan(500);
-    const after = await tagById(id);
-    expect(after?.["name"]).toBe("Name streng");
-    expect(after?.["version"]).toBe(version);
+    expect(refused.httpStatus).toBe(400);
+    expect(JSON.stringify(refused.details)).toContain(reason);
+    expect(await tag(id, admin)).toMatchObject({ ...original, version });
   });
 
-  test("tag:update without a version is rejected", async () => {
-    const { id } = await stack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Ohne Version" },
-      admin,
-    );
-    const err = await stack.http.writeErr(
-      TagsHandlers.updateTag,
-      { id, changes: { name: "Neu" } },
-      admin,
-    );
-    expect(err.httpStatus).toBeGreaterThanOrEqual(400);
-    expect(err.httpStatus).toBeLessThan(500);
-    expect((await tagById(id))?.["name"]).toBe("Ohne Version");
+  test("is refused without the version it is based on", async () => {
+    const { admin, id, version } = await existingTag();
+    const payload = { id, changes: { name: "Client" } };
+    const refused = await stack.http.writeErr(TagsHandlers.updateTag, payload, admin);
+    expect(refused.httpStatus).toBe(400);
+    expect(JSON.stringify(refused.details)).toContain("version");
+    expect(await tag(id, admin)).toMatchObject({ ...original, version });
+  });
+
+  test("is refused when somebody else changed it first", async () => {
+    const { admin, id, version } = await existingTag();
+    const rename = (name: string) => ({ id, version, changes: { name } });
+    await stack.http.writeOk(TagsHandlers.updateTag, rename("First"), admin);
+    const refused = await stack.http.writeErr(TagsHandlers.updateTag, rename("Second"), admin);
+    expect(refused.httpStatus).toBe(409);
+    expect((await tag(id, admin))?.name).toBe("First");
+  });
+
+  test("is refused in another tenant, which does not see it", async () => {
+    const { admin, id, version } = await existingTag();
+    const payload = { id, version, changes: { name: "Taken over" } };
+    const refused = await stack.http.writeErr(TagsHandlers.updateTag, payload, userOfNewTenant());
+    expect(refused.httpStatus).toBe(404);
+    expect(await tag(id, admin)).toMatchObject({ ...original, version });
   });
 });
 
-describe("tags integration — tag:delete cascade", () => {
-  test("deletes the tag and detaches it from every entity (multiple types)", async () => {
-    const target = await createTag("Sammelmappe");
-    const other = await createTag("bleibt");
-    // target spans two entityTypes; other tag stays attached to prove scoping
-    await assign(target, "credit", hostId("credit-d1"));
-    await assign(target, "note", hostId("note-d1"));
-    await assign(other, "credit", hostId("credit-d1"));
-    expect(await countAssignments(admin.tenantId)).toBe(3);
+describe("assigning", () => {
+  test("links tag and record, to be listed from both sides", async () => {
+    const admin = userOfNewTenant();
+    const [first, second] = [await record(contact, admin), await record(note, admin)];
+    const vip = await createTag(admin);
+    const urgent = await createTag(admin, { name: "Urgent" });
+    await assign(vip, first, admin);
+    await assign(urgent, first, admin);
+    await assign(vip, second, admin);
 
-    await deleteTag(target);
-
-    expect(await tagById(target)).toBeUndefined();
-    expect(await tagById(other)).toBeDefined();
-    expect(await countAssignments(admin.tenantId)).toBe(1);
-    expect(await listAssignments({ field: "tagId", op: "eq", value: target })).toHaveLength(0);
-    expect(await listAssignments({ field: "tagId", op: "eq", value: other })).toHaveLength(1);
+    const tagsOfFirst = await listed(admin, { entityId: first.entityId });
+    expect(tagsOfFirst.map(({ tagId }) => tagId).sort()).toEqual([vip, urgent].sort());
+    const taggedVip = await listed(admin, { tagId: vip });
+    expect(taggedVip).toHaveLength(2);
+    expect(taggedVip).toContainEqual(expect.objectContaining({ tagId: vip, ...first }));
+    expect(taggedVip).toContainEqual(expect.objectContaining({ tagId: vip, ...second }));
   });
 
-  test("deleting an already-gone tag is idempotent success", async () => {
-    const id = await createTag("einmalig");
-    await deleteTag(id);
-    await deleteTag(id); // second call must not error
-    expect(await tagById(id)).toBeUndefined();
-  });
-});
-
-describe("tags integration — many-to-many composition", () => {
-  test("one entity carries multiple tags", async () => {
-    const a = await createTag("rot");
-    const b = await createTag("wasser");
-    await assign(a, "credit", hostId("credit-3"));
-    await assign(b, "credit", hostId("credit-3"));
-
-    const tags = await listAssignments({ field: "entityId", op: "eq", value: hostId("credit-3") });
-    expect(tags.map((r) => r["tagId"]).sort()).toEqual([a, b].sort());
+  test("a second time changes nothing", async () => {
+    const admin = userOfNewTenant();
+    const [vip, on] = [await createTag(admin), await record(contact, admin)];
+    const id = await assign(vip, on, admin);
+    expect(await assign(vip, on, admin)).toBe(id);
+    expect(await listed(admin)).toMatchObject([{ id, tagId: vip }]);
+    expect(await storedCount({ tagId: vip })).toBe(1);
   });
 
-  test("one tag spans multiple entities", async () => {
-    const tagId = await createTag("Mappe-2026");
-    await assign(tagId, "credit", hostId("credit-4"));
-    await assign(tagId, "credit", hostId("credit-5"));
+  test("again after a removal revives the same assignment", async () => {
+    const admin = userOfNewTenant();
+    const [vip, on] = [await createTag(admin), await record(contact, admin)];
+    const id = await assign(vip, on, admin);
+    await remove(vip, on, admin);
+    expect(await listed(admin)).toEqual([]);
+    expect(await storedCount({ tagId: vip })).toBe(0);
 
-    const entities = await listAssignments({ field: "tagId", op: "eq", value: tagId });
-    expect(entities.map((r) => r["entityId"]).sort()).toEqual(
-      [hostId("credit-4"), hostId("credit-5")].sort(),
-    );
-  });
-});
-
-describe("tags integration — idempotency", () => {
-  test("re-assigning the same (tag, entity) keeps exactly one row", async () => {
-    const tagId = await createTag("dup");
-    await assign(tagId, "credit", hostId("credit-6"));
-    await assign(tagId, "credit", hostId("credit-6")); // re-assign: must be a no-op success
-
-    expect(await countAssignments(admin.tenantId)).toBe(1);
-    const rows = await listAssignments({ field: "entityId", op: "eq", value: hostId("credit-6") });
-    expect(rows).toHaveLength(1);
+    expect(await assign(vip, on, admin)).toBe(id);
+    expect(await listed(admin)).toMatchObject([{ id, tagId: vip }]);
+    expect(await storedCount({ tagId: vip })).toBe(1);
   });
 
-  test("removing a never-assigned (tag, entity) succeeds (no error, no row)", async () => {
-    const tagId = await createTag("ghost");
-    // never assigned — remove must still succeed (idempotent end-state)
-    await remove(tagId, "credit", hostId("credit-7"));
-    expect(await countAssignments(admin.tenantId)).toBe(0);
-  });
-
-  test("assign → remove → assign-again resurrects the same deterministic stream", async () => {
-    const tagId = await createTag("recurring");
-    await assign(tagId, "credit", hostId("credit-r"));
-    await remove(tagId, "credit", hostId("credit-r"));
-    expect(await countAssignments(admin.tenantId)).toBe(0);
-
-    // Re-attaching the same (tag, entity) must succeed (restore), not 409 — the
-    // deterministic aggregate-id reuses the removed stream.
-    await assign(tagId, "credit", hostId("credit-r"));
-    expect(await countAssignments(admin.tenantId)).toBe(1);
-    const rows = await listAssignments({ field: "entityId", op: "eq", value: hostId("credit-r") });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.["tagId"]).toBe(tagId);
-  });
-
-  // 20 iterations, fresh (tag, entity) per run: this race has two distinct
-  // windows (create()-vs-create() unique-violation, and the narrower
-  // detail()-miss/restore()-hits window) that each fire in only a fraction of
-  // attempts — a single run isn't a reliable regression guard for either.
-  test("two concurrent first-time assigns of the same (tag, entity) both succeed — one row", async () => {
-    for (let i = 0; i < 20; i++) {
-      // Both requests read `existing === null` before either write lands, so
-      // both fall through to create(); the loser's create() version_conflicts.
-      // The handler must converge that into success instead of surfacing a 409
-      // for what is, from the caller's perspective, an idempotent operation.
-      const tagId = await createTag(`racy-${i}`);
-      const entityId = hostId(`credit-race-${i}`);
-      const [a, b] = await Promise.all([
-        assign(tagId, "credit", entityId),
-        assign(tagId, "credit", entityId),
-      ]);
-      expect(a).toBeDefined();
-      expect(b).toBeDefined();
-      const rows = await listAssignments({ field: "entityId", op: "eq", value: entityId });
-      expect(rows).toHaveLength(1);
+  // The two requests can meet at two points, and each is hit by a part of the attempts only.
+  test("twice at the same moment succeeds for both and links once", async () => {
+    const admin = userOfNewTenant();
+    const on = await record(contact, admin);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const vip = await createTag(admin);
+      const [one, other] = await Promise.all([assign(vip, on, admin), assign(vip, on, admin)]);
+      expect(one).toBe(other);
+      expect(await listed(admin, { tagId: vip })).toHaveLength(1);
     }
   });
-});
 
-describe("tags integration — referential integrity", () => {
-  test("assigning an unknown tagId is rejected (no dangling assignment)", async () => {
-    const err = await stack.http.writeErr(
-      TagsHandlers.assignTag,
-      {
-        tagId: "00000000-0000-4000-8000-00000000dead",
-        entityType: "credit",
-        entityId: hostId("credit-x"),
-      },
-      admin,
-    );
-    expect(err.httpStatus).toBe(404);
-    expect(await countAssignments(admin.tenantId)).toBe(0);
+  test("a tag that does not exist is refused", async () => {
+    const admin = userOfNewTenant();
+    const on = await record(contact, admin);
+    expect(await assignOutcome(crypto.randomUUID(), on, admin)).toBe("404 tag_not_found");
+    expect(await storedCount(on)).toBe(0);
+    expect(await assignOutcome(await createTag(admin), on, admin)).toBe("200");
   });
 });
 
-describe("tags integration — multi-tenant isolation", () => {
-  test("tenant B sees neither tenant A's tags nor assignments", async () => {
-    const tagId = await createTag("A-only", admin);
-    await assign(tagId, "credit", hostId("credit-8"), admin);
-
-    expect(await listTags(otherTenant)).toHaveLength(0);
-    expect(
-      await listAssignments(
-        { field: "entityId", op: "eq", value: hostId("credit-8") },
-        otherTenant,
-      ),
-    ).toHaveLength(0);
-
-    // tenant A still sees its own
-    expect(await listTags(admin)).toHaveLength(1);
-    expect(await countAssignments(admin.tenantId)).toBe(1);
-    expect(await countAssignments(otherTenant.tenantId)).toBe(0);
-  });
+test("removing a tag the record never had succeeds and leaves nothing", async () => {
+  const admin = userOfNewTenant();
+  const vip = await createTag(admin);
+  await remove(vip, await record(contact, admin), admin);
+  expect(await storedCount({ tagId: vip })).toBe(0);
 });
 
-// The access option must reach the runtime, not just the handler shape: a host
-// that mounts tags with openToAll lets a user WITHOUT any default tag role tag
-// freely (the exact failure that bit money-horse, whose signup users carry
-// "Admin", not "TenantAdmin"). Default-mounted tags deny that same user.
-describe("tags integration — openToAll access model", () => {
-  let openStack: TestStack;
-  // Dedicated stack (477/1), not the outer file's `stack` — a describe-level
-  // `--test-name-pattern` run of just this block would otherwise crash on an
-  // undefined outer `stack` instead of failing cleanly, and this block
-  // shouldn't depend on describe-execution order for its setup to exist.
-  let defaultStack: TestStack;
-  // role deliberately not in DEFAULT_TAG_ROLES nor "Admin" — proves openToAll,
-  // not an accidental role match.
-  const unprivileged = createTestUser({ roles: ["Viewer"] });
+test("the use of each tag is counted without removed assignments", async () => {
+  const admin = userOfNewTenant();
+  const urgent = await createTag(admin, { name: "Urgent" });
+  const later = await createTag(admin, { name: "Later" });
+  const freed = await record(contact, admin);
+  for (const on of [freed, await record(contact, admin), await record(note, admin)]) {
+    await assign(urgent, on, admin);
+  }
+  await assign(later, freed, admin);
+  await remove(urgent, freed, admin);
 
-  beforeAll(async () => {
-    openStack = await setupTestStack({
-      features: [
-        createTagsFeature({
-          parents: ["credit", "note"],
-          access: { openToAll: { reason: "test handler callable by any signed-in test user" } },
-        }),
-        hostFixturesFeature,
-      ],
-    });
-    await seedHostRows(openStack, CREDIT_TABLE, ["c-1"], unprivileged.tenantId);
+  const aggregate = { groupBy: "tagId", measures: [] };
+  const { assignmentList } = TagsQueries;
+  const { groups } = await stack.http.queryOk<ListAggregateResult>(
+    assignmentList,
+    { aggregate },
+    admin,
+  );
+  const counts = groups.map(({ key, count }) => [String(key), count]);
+  expect(Object.fromEntries(counts)).toEqual({ [urgent]: 2, [later]: 1 });
+});
 
-    defaultStack = await setupTestStack({ features: [tagsFeature] });
+test("deleting a tag takes it off records of every kind, a second time does nothing", async () => {
+  const admin = userOfNewTenant();
+  const doomed = await createTag(admin);
+  const kept = await createTag(admin, { name: "Kept" });
+  const tagged = await record(contact, admin);
+  await assign(doomed, tagged, admin);
+  await assign(doomed, await record(note, admin), admin);
+  await assign(kept, tagged, admin);
+  expect(await storedCount({ tagId: doomed })).toBe(2);
+
+  for (const _attempt of ["first", "second"]) {
+    await deleteTag(doomed, admin);
+    expect(await tags(admin)).toMatchObject([{ id: kept }]);
+    expect(await storedCount({ tagId: doomed })).toBe(0);
+    expect(await listed(admin)).toMatchObject([{ tagId: kept }]);
+  }
+});
+
+test("another tenant sees neither tags nor assignments", async () => {
+  const admin = userOfNewTenant();
+  const stranger = userOfNewTenant();
+  const id = await createTag(admin, { name: "Kunde Müller" });
+  await assign(id, await record(contact, admin), admin);
+  expect(await tags(stranger)).toEqual([]);
+  expect(await listed(stranger)).toEqual([]);
+  expect(await tags(admin)).toMatchObject([{ id, name: "Kunde Müller" }]);
+  expect(await listed(admin)).toHaveLength(1);
+});
+
+describe("somebody without a role that may tag", () => {
+  const open = tagsSuite({ access: { openToAll: { reason: "every member of the tenant tags" } } });
+
+  test("is refused by default", async () => {
+    const viewer = userOfNewTenant(["Viewer"]);
+    const refused = await stack.http.writeErr(TagsHandlers.createTag, { name: "VIP" }, viewer);
+    expect(refused.httpStatus).toBe(403);
   });
 
-  afterAll(async () => {
-    await openStack.cleanup();
-    await defaultStack.cleanup();
-  });
-
-  test("a non-tag-role user can create, assign, list and remove", async () => {
-    const tag = await openStack.http.writeOk<{ id: string }>(
-      TagsHandlers.createTag,
-      { name: "Paket A" },
-      unprivileged,
-    );
-    await openStack.http.writeOk(
-      TagsHandlers.assignTag,
-      { tagId: tag.id, entityType: "credit", entityId: hostId("c-1") },
-      unprivileged,
-    );
-
-    const tags = await openStack.http.queryOk<{ rows: unknown[] }>(
-      TagsQueries.tagList,
-      {},
-      unprivileged,
-    );
-    expect(tags.rows).toHaveLength(1);
-
-    const assigned = await openStack.http.queryOk<{ rows: unknown[] }>(
-      TagsQueries.assignmentList,
-      { filter: { field: "entityId", op: "eq", value: hostId("c-1") } },
-      unprivileged,
-    );
-    expect(assigned.rows).toHaveLength(1);
-
-    await openStack.http.writeOk(
-      TagsHandlers.removeTag,
-      { tagId: tag.id, entityType: "credit", entityId: hostId("c-1") },
-      unprivileged,
-    );
-  });
-
-  test("the SAME user is denied on a default-role-mounted feature", async () => {
-    const denied = await defaultStack.http.writeErr(
-      TagsHandlers.createTag,
-      { name: "nope" },
-      unprivileged,
-    );
-    expect(denied.httpStatus).toBe(403);
+  test("tags when the app opens tagging to everybody", async () => {
+    const viewer = userOfNewTenant(["Viewer"]);
+    const on = await open.record(contact, viewer);
+    const id = await open.createTag(viewer);
+    await open.assign(id, on, viewer);
+    expect(await open.tags(viewer)).toMatchObject([{ id }]);
+    expect(await open.listed(viewer)).toMatchObject([{ tagId: id }]);
+    await open.remove(id, on, viewer);
+    expect(await open.listed(viewer)).toEqual([]);
   });
 });
