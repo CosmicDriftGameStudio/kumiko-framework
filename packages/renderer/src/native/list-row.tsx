@@ -134,6 +134,8 @@ const rowStyles = createThemedStyles((colors) => {
       backgroundColor: colors.secondary,
     },
     toggleAtEdge: { marginRight: 12 },
+    // Between rows with a round toggle, the chevron of a row without sub-rows stands in line with them.
+    chevronInLine: { paddingRight: 18 },
     count: { fontSize: 15, flexShrink: 0, color: colors.mutedForeground, ...font },
     rule: {
       position: "absolute",
@@ -923,6 +925,7 @@ export function ListRow({
           testID={rowTestId}
           style={[
             styles.row,
+            arranged && !inCard && !endsWithToggle && styles.chevronInLine,
             cellBackground,
             look.fillTone !== undefined && {
               backgroundColor: toneColors(theme, look.fillTone).surface,
