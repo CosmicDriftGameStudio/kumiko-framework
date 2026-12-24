@@ -61,6 +61,7 @@ export function createRedisPubSubSignal(opts: PubSubSignalOptions): PubSubSignal
   // not a defense against ioredis auto-reconnecting later (quit() below
   // never reconnects once it resolves).
   let closed = false;
+  let closing: Promise<void> | undefined;
 
   subscriber.on("pmessage", (_pattern: string, channel: string, message: string) => {
     let payload: unknown;
@@ -138,10 +139,13 @@ export function createRedisPubSubSignal(opts: PubSubSignalOptions): PubSubSignal
     onReconnect(listener) {
       reconnectListeners.add(listener);
     },
-    async close(): Promise<void> {
+    close(): Promise<void> {
       closed = true;
-      await initialSubscribe;
-      await Promise.all([publisher.quit(), subscriber.quit()]);
+      // quit() rejects on a closed connection, so a second close() shares the end of the first.
+      closing ??= initialSubscribe.then(async () => {
+        await Promise.all([publisher.quit(), subscriber.quit()]);
+      });
+      return closing;
     },
   };
 }
