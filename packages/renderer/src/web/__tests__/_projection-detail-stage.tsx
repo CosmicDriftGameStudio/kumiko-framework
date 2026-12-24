@@ -4,34 +4,15 @@ import type {
   ProjectionDetailScreenDefinition,
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
-import { isRecord } from "../../headless/is-record.ts";
-import {
-  AppFeaturesProvider,
-  DispatcherProvider,
-  ExtensionSectionsProvider,
-  type FeatureSchema,
-  KumikoScreen,
-  type NavApi,
-  NavProvider,
-  UserRolesProvider,
-} from "../../index.ts";
-import { PageHeaderSlotAvailableProvider } from "../../page-header-slot.ts";
+import { NavProvider } from "../../index.ts";
 import { createStubNav } from "../../testing.ts";
-import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
-import { ShellHeader } from "../layout/shell-header.tsx";
 import {
-  createMockDispatcher,
-  fireEvent,
+  type Answer,
   type MockDispatcherOptions,
-  type MockQueryHandler,
   type MountScreenOptions,
   mountScreen,
-  render,
-  renderWithSidebar,
   screen,
-  within,
 } from "./test-utils.tsx";
 
 type DetailScreen = ProjectionDetailScreenDefinition;
@@ -93,102 +74,32 @@ export function detailScreen(overrides: DetailOverrides = {}): DetailScreen {
   };
 }
 
-type Answer = Row | readonly Row[] | null | ((payload: Row) => unknown);
-
 export type DetailSetup = Omit<MountScreenOptions, "data" | "server"> & {
   /** Answer of the detail query; a function is asked again on every reload. */
   readonly record?: Answer;
-  /** Answers of further queries by name; an array is a list page, a missing name an empty one. */
-  readonly answers?: Readonly<Record<string, Answer>>;
   readonly server?: Omit<MockDispatcherOptions, "query">;
   readonly tab?: string;
   readonly screens?: readonly ScreenDefinition[];
-  /** Providers and siblings around the screen, which mountScreen has no place for. */
-  readonly frame?: (view: ReactNode, schema: FeatureSchema) => ReactNode;
-  readonly into?: typeof render;
   /** Mounts this list instead; the detail page is one of the app's other screens. */
   readonly from?: ScreenDefinition;
 };
 
 /** Mounts the order page outside an app (`appFeatures: []`) and records queries and navigation. */
 export function showDetail(overrides: DetailOverrides = {}, setup: DetailSetup = {}) {
-  const {
-    record = order,
-    answers = {},
-    server,
-    tab,
-    screens = [],
-    frame,
-    into = render,
-    from,
-    nav,
-    feature,
-    ...props
-  } = setup;
+  const { record = order, answers, tab, screens = [], from, nav, feature, ...options } = setup;
   const definition = detailScreen(overrides);
-  const queries: { type: string; payload: unknown }[] = [];
-  const navigated: unknown[] = [];
-  const searched: unknown[] = [];
-  const query: MockQueryHandler = async (type, payload) => {
-    queries.push({ type, payload });
-    const answer = type === definition.query ? record : (answers[type] ?? []);
-    const data =
-      typeof answer === "function" ? await answer(isRecord(payload) ? payload : {}) : answer;
-    return {
-      isSuccess: true,
-      data: Array.isArray(data) ? { rows: data, nextCursor: null } : data,
-    };
-  };
-  const navApi: Partial<NavApi> = {
-    navigate: (target) => navigated.push(target),
-    setSearchParams: (updates) => searched.push(updates),
-    searchParams: tab === undefined ? {} : { tab },
-    ...nav,
-  };
-  const schema: FeatureSchema = {
-    featureName: "shop",
-    entities: {},
-    ...feature,
-    screens: [definition, ...screens, ...(from ? [from] : [])],
-  };
-  const mountedScreen = from ?? definition;
-  const entityId = from ? undefined : ORDER_ID;
-  const options = { appFeatures: [], entityId, ...props };
-  if (frame === undefined) {
-    const mounted = mountScreen(mountedScreen, {
-      ...options,
-      nav: navApi,
-      server: { ...server, query },
-      feature: { ...schema, screens: schema.screens.filter((item) => item !== mountedScreen) },
-    });
-    return { ...mounted, queries, navigated, searched };
-  }
-  const { appFeatures, roles, extensions = {}, ...screenProps } = options;
-  const dispatcher = createMockDispatcher({ ...server, query });
-  const tree = (current: typeof screenProps) => (
-    <AppFeaturesProvider features={appFeatures}>
-      <UserRolesProvider roles={roles}>
-        <NavProvider value={createStubNav(navApi)}>
-          <DispatcherProvider dispatcher={dispatcher}>
-            <ExtensionSectionsProvider value={extensions}>
-              {frame(
-                <KumikoScreen
-                  schema={schema}
-                  qn={`shop:screen:${mountedScreen.id}`}
-                  {...current}
-                />,
-                schema,
-              )}
-            </ExtensionSectionsProvider>
-          </DispatcherProvider>
-        </NavProvider>
-      </UserRolesProvider>
-    </AppFeaturesProvider>
-  );
-  const view = into(tree(screenProps));
-  const update = (patch: Partial<typeof screenProps>) =>
-    view.rerender(tree({ ...screenProps, ...patch }));
-  return { ...view, update, dispatcher, queries, navigated, searched };
+  return mountScreen(from ?? definition, {
+    appFeatures: [],
+    entityId: from ? undefined : ORDER_ID,
+    ...options,
+    answers: { ...answers, [definition.query]: record },
+    nav: { searchParams: tab === undefined ? {} : { tab }, ...nav },
+    feature: {
+      featureName: "shop",
+      ...feature,
+      screens: from ? [definition, ...screens] : screens,
+    },
+  });
 }
 
 /** Like showDetail, and waits until the record is on the page. */
@@ -197,22 +108,6 @@ export async function mountDetail(overrides: DetailOverrides = {}, setup: Detail
   await screen.findByTestId("render-edit-form");
   return mounted;
 }
-
-/** The page header takes title, actions and metrics out of the head card. */
-export const withPageHeader = (view: ReactNode) => (
-  <PageHeaderSlotAvailableProvider value={true}>{view}</PageHeaderSlotAvailableProvider>
-);
-
-/** Sidebar plus shell header, in which the screen-form column and PageHeader live. */
-export const inShell: Pick<DetailSetup, "frame" | "into"> = {
-  into: renderWithSidebar,
-  frame: (view, schema) => (
-    <PageHeaderSlotProvider>
-      <ShellHeader schema={{ features: [schema] }} />
-      {view}
-    </PageHeaderSlotProvider>
-  ),
-};
 
 function StatefulTabNav({ children }: { readonly children: ReactNode }): ReactNode {
   const [searchParams, setSearchParams] = useState<Readonly<Record<string, string>>>({});
@@ -232,22 +127,3 @@ export const queryPart = (name: string) => screen.queryByTestId(partId(name));
 
 export const actionButton = (id: string) => screen.getByTestId(`render-edit-action-${id}`);
 export const queryAction = (id: string) => screen.queryByTestId(`render-edit-action-${id}`);
-
-export const click = (element: Element) => userEvent.setup().click(element);
-
-export function inputOf(field: string, scope: HTMLElement = document.body): HTMLInputElement {
-  const input = within(scope).getByTestId(`field-${field}`).querySelector("input");
-  if (input === null) throw new Error(`expected an <input> inside field-${field}`);
-  return input;
-}
-
-export const typeInto = (field: string, value: string) =>
-  fireEvent.change(inputOf(field), { target: { value } });
-
-export const cardOf = (element: Element) => element.closest("[data-slot=card]");
-
-export const isHiddenOnPhone = (element: Element) =>
-  element.closest("[class*='max-sm:hidden']") !== null;
-
-export const precedes = (earlier: Node, later: Node) =>
-  (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;

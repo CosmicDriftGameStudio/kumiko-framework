@@ -6,10 +6,8 @@ import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/u
 import { clickSubmitOnceEnabled } from "./_kumiko-screen-helpers.tsx";
 import {
   actionButton,
-  click,
   type DetailOverrides,
   type DetailSetup,
-  inputOf,
   mountDetail,
   nameSection,
   ORDER_ID,
@@ -17,9 +15,8 @@ import {
   PAYMENTS_QUERY,
   paymentRows,
   paymentsList,
-  typeInto,
 } from "./_projection-detail-stage.tsx";
-import { screen, waitFor, within } from "./test-utils.tsx";
+import { click, inputOf, screen, typeInto, waitFor, within } from "./test-utils.tsx";
 
 type ListOptions = Omit<
   Partial<Extract<NonNullable<DetailOverrides["sections"]>[number], { kind: "relatedList" }>>,

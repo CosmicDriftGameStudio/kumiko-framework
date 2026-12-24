@@ -11,10 +11,8 @@ import type {
 import userEvent from "@testing-library/user-event";
 import { LeaveGuardDialog, setLeaveConfirmer } from "../../index.ts";
 import {
-  click,
   type DetailOverrides,
   type DetailSetup,
-  inputOf,
   ORDER_ID,
   ORDER_QUERY,
   order,
@@ -23,9 +21,8 @@ import {
   paymentRows,
   paymentsList,
   showDetail,
-  typeInto,
 } from "./_projection-detail-stage.tsx";
-import { screen, waitFor, within } from "./test-utils.tsx";
+import { click, inputOf, screen, typeInto, waitFor, within } from "./test-utils.tsx";
 
 type DrawerAction = Extract<RowAction, { kind: "drawer" }>;
 

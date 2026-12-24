@@ -9,12 +9,8 @@ import {
   LocaleProvider,
 } from "../../index.ts";
 import {
-  cardOf,
-  click,
   type DetailOverrides,
   detailScreen,
-  inShell,
-  isHiddenOnPhone,
   mountDetail,
   ORDER_ID,
   order,
@@ -22,9 +18,17 @@ import {
   queryPart,
   type Row,
   twoTabs,
-  withPageHeader,
 } from "./_projection-detail-stage.tsx";
-import { restoreViewportWidthAfterEach, screen, setViewportWidth } from "./test-utils.tsx";
+import {
+  cardOf,
+  click,
+  inShell,
+  isHiddenOnPhone,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+  withPageHeader,
+} from "./test-utils.tsx";
 
 type Metric = NonNullable<DetailOverrides["metrics"]>[number];
 

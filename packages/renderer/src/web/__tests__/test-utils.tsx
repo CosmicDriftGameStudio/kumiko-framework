@@ -14,10 +14,19 @@
 
 import { afterEach, beforeEach } from "bun:test";
 import type { EntityDefinition, ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
-import { render as _render, type RenderOptions, type RenderResult } from "@testing-library/react";
+import {
+  render as _render,
+  fireEvent,
+  type RenderOptions,
+  type RenderResult,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { UserRolesProvider } from "../../context/user-roles-context.tsx";
 import { type CurrentUser, CurrentUserProvider } from "../../current-user.tsx";
+import type { QueryResult } from "../../headless/index.ts";
+import { isRecord } from "../../headless/is-record.ts";
 import {
   AppFeaturesProvider,
   createStaticLocaleResolver,
@@ -38,12 +47,16 @@ import {
   TokensProvider,
   type TranslationsByLocale,
 } from "../../index.ts";
+import { PageHeaderSlotAvailableProvider } from "../../page-header-slot.ts";
 import {
   createMockDispatcher,
   createStubNav,
   type MockDispatcher,
   type MockDispatcherOptions,
+  type MockQueryHandler,
 } from "../../testing.ts";
+import { PageHeaderSlotProvider } from "../layout/page-header-slot.tsx";
+import { ShellHeader } from "../layout/shell-header.tsx";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { defaultTokens } from "../tokens.ts";
 import { SidebarProvider } from "../ui/sidebar.tsx";
@@ -145,9 +158,25 @@ export function renderWithPrimitivesOverride(
   return _render(ui, { wrapper: Wrapper, ...options });
 }
 
+type Fields = Readonly<Record<string, unknown>>;
+/** An array is a list page, a function is asked on every call, a query result passes as it is. */
+export type Answer = Fields | readonly unknown[] | null | ((payload: Fields) => unknown);
+
+const isQueryResult = (value: unknown): value is QueryResult =>
+  isRecord(value) && typeof value["isSuccess"] === "boolean";
+
+async function resultOf(answer: Answer, payload: unknown): Promise<QueryResult> {
+  const data =
+    typeof answer === "function" ? await answer(isRecord(payload) ? payload : {}) : answer;
+  if (isQueryResult(data)) return data;
+  return { isSuccess: true, data: Array.isArray(data) ? { rows: data, nextCursor: null } : data };
+}
+
 export type MountScreenOptions = Omit<KumikoScreenProps, "schema" | "qn"> & {
-  /** Answer of every query; `query` in `server` takes precedence. */
+  /** Answer of every query without its own entry in `answers`. */
   readonly data?: unknown;
+  /** Answers by query name; `query` in `server` takes precedence over both. */
+  readonly answers?: Readonly<Record<string, Answer>>;
   readonly server?: MockDispatcherOptions;
   readonly nav?: Partial<NavApi>;
   /** The rest of the feature schema: entities, further screens, translations. */
@@ -158,12 +187,17 @@ export type MountScreenOptions = Omit<KumikoScreenProps, "schema" | "qn"> & {
   readonly translations?: TranslationsByLocale;
   readonly roles?: readonly string[] | undefined;
   readonly user?: CurrentUser;
+  readonly locale?: string;
+  /** Providers and siblings around the screen, inside all others. */
+  readonly frame?: (view: ReactNode, schema: FeatureSchema) => ReactNode;
+  readonly into?: typeof render;
 };
 
-/** Mounts one screen of feature `app` with its server, navigation and extension sections. */
+/** Mounts one screen of feature `app` and records its queries and navigation. */
 export function mountScreen(definition: ScreenDefinition, options: MountScreenOptions = {}) {
   const {
     data = { rows: [], nextCursor: null },
+    answers = {},
     server,
     nav,
     feature,
@@ -172,12 +206,37 @@ export function mountScreen(definition: ScreenDefinition, options: MountScreenOp
     translations,
     roles,
     user,
+    locale,
+    frame = (view) => view,
+    into = render,
     ...props
   } = options;
+  const queries: { type: string; payload: unknown }[] = [];
+  const navigated: unknown[] = [];
+  const searched: unknown[] = [];
+  const answerByName: MockQueryHandler = async (type, payload) => {
+    const answer = answers[type];
+    return answer === undefined ? { isSuccess: true, data } : resultOf(answer, payload);
+  };
   const dispatcher = createMockDispatcher({
-    query: async () => ({ isSuccess: true, data }),
     ...server,
+    query: (...args) => {
+      queries.push({ type: args[0], payload: args[1] });
+      return (server?.query ?? answerByName)(...args);
+    },
   });
+  const baseNav = nav === undefined ? stubNav : createStubNav(nav);
+  const recordingNav: NavApi = {
+    ...baseNav,
+    navigate: (...args) => {
+      navigated.push(args[0]);
+      baseNav.navigate(...args);
+    },
+    setSearchParams: (...args) => {
+      searched.push(args[0]);
+      baseNav.setSearchParams(...args);
+    },
+  };
   const schema: FeatureSchema = {
     featureName: "app",
     entities: {},
@@ -186,15 +245,18 @@ export function mountScreen(definition: ScreenDefinition, options: MountScreenOp
   };
   const tree = (overrides: Partial<KumikoScreenProps> = {}): ReactElement => (
     <AppFeaturesProvider features={appFeatures ?? [schema]}>
-      <NavProvider value={nav === undefined ? stubNav : createStubNav(nav)}>
+      <NavProvider value={recordingNav}>
         <DispatcherProvider dispatcher={dispatcher}>
           <ExtensionSectionsProvider value={extensions ?? {}}>
-            <KumikoScreen
-              schema={schema}
-              qn={`${schema.featureName}:screen:${definition.id}`}
-              {...props}
-              {...overrides}
-            />
+            {frame(
+              <KumikoScreen
+                schema={schema}
+                qn={`${schema.featureName}:screen:${definition.id}`}
+                {...props}
+                {...overrides}
+              />,
+              schema,
+            )}
           </ExtensionSectionsProvider>
         </DispatcherProvider>
       </NavProvider>
@@ -204,20 +266,59 @@ export function mountScreen(definition: ScreenDefinition, options: MountScreenOp
     ...(translations === undefined ? [] : [translations]),
     kumikoDefaultTranslations,
   ];
+  const resolver = locale === undefined ? stubResolver : createStaticLocaleResolver({ locale });
   const localized = (overrides?: Partial<KumikoScreenProps>) => (
-    <LocaleProvider resolver={stubResolver} fallbackBundles={bundles}>
+    <LocaleProvider resolver={resolver} fallbackBundles={bundles}>
       <UserRolesProvider roles={roles}>
         <CurrentUserProvider user={user}>{tree(overrides)}</CurrentUserProvider>
       </UserRolesProvider>
     </LocaleProvider>
   );
-  const view = render(localized());
+  const view = into(localized());
   return {
     ...view,
     dispatcher,
+    queries,
+    navigated,
+    searched,
     update: (overrides: Partial<KumikoScreenProps>) => view.rerender(localized(overrides)),
   };
 }
+
+/** The page header takes title, actions and metrics out of the head card. */
+export const withPageHeader = (view: ReactNode) => (
+  <PageHeaderSlotAvailableProvider value={true}>{view}</PageHeaderSlotAvailableProvider>
+);
+
+/** Sidebar plus shell header, in which the screen-form column and PageHeader live. */
+export const inShell: Pick<MountScreenOptions, "frame" | "into"> = {
+  into: renderWithSidebar,
+  frame: (view, schema) => (
+    <PageHeaderSlotProvider>
+      <ShellHeader schema={{ features: [schema] }} />
+      {view}
+    </PageHeaderSlotProvider>
+  ),
+};
+
+export const click = (element: Element) => userEvent.setup().click(element);
+
+export function inputOf(field: string, scope: HTMLElement = document.body): HTMLInputElement {
+  const input = within(scope).getByTestId(`field-${field}`).querySelector("input");
+  if (input === null) throw new Error(`expected an <input> inside field-${field}`);
+  return input;
+}
+
+export const typeInto = (field: string, value: string) =>
+  fireEvent.change(inputOf(field), { target: { value } });
+
+export const cardOf = (element: Element) => element.closest("[data-slot=card]");
+
+export const isHiddenOnPhone = (element: Element) =>
+  element.closest("[class*='max-sm:hidden']") !== null;
+
+export const precedes = (earlier: Node, later: Node) =>
+  (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 // ---------------------------------------------------------------------------
 // Mock-Dispatcher-Helper

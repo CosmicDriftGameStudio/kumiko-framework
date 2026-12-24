@@ -7,10 +7,8 @@ import { ToastActionNotifier } from "../app/toast-action-notifier.tsx";
 import { ToastProvider } from "../primitives/toast.tsx";
 import {
   actionButton,
-  click,
   type DetailOverrides,
   type DetailSetup,
-  inputOf,
   mountDetail,
   nameSection,
   ORDER_ID,
@@ -20,9 +18,16 @@ import {
   paymentsList,
   type Sections,
   twoTabs,
-  typeInto,
 } from "./_projection-detail-stage.tsx";
-import { restoreViewportWidthAfterEach, screen, setViewportWidth, waitFor } from "./test-utils.tsx";
+import {
+  click,
+  inputOf,
+  restoreViewportWidthAfterEach,
+  screen,
+  setViewportWidth,
+  typeInto,
+  waitFor,
+} from "./test-utils.tsx";
 
 const writeAction = (id: string) => ({
   kind: "writeHandler" as const,

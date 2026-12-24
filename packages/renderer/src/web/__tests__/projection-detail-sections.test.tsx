@@ -4,22 +4,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import type { ExtensionSectionProps } from "../../index.ts";
-import { day1, dayPoints, windowEndMs } from "./_dashboard-test-helpers.tsx";
+import { day1, dayPoints, windowEndMs } from "./_dashboard-stage.tsx";
 import {
-  cardOf,
-  click,
   type DetailOverrides,
   type DetailSetup,
-  isHiddenOnPhone,
   mountDetail,
   order,
   PAYMENTS_QUERY,
   paymentRows,
   paymentsList,
-  precedes,
   type Sections,
 } from "./_projection-detail-stage.tsx";
-import { fireEvent, mountScreen, screen, waitFor, within } from "./test-utils.tsx";
+import {
+  cardOf,
+  click,
+  fireEvent,
+  isHiddenOnPhone,
+  mountScreen,
+  precedes,
+  screen,
+  waitFor,
+  within,
+} from "./test-utils.tsx";
 
 type Section = Sections[number];
 

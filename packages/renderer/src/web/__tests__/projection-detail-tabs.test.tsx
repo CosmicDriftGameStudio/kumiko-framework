@@ -4,10 +4,8 @@ import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import type { ExtensionSectionProps } from "../../index.ts";
 import {
-  click,
   type DetailOverrides,
   type DetailSetup,
-  isHiddenOnPhone,
   mountDetail,
   ORDER_ID,
   ORDER_QUERY,
@@ -23,7 +21,7 @@ import {
   twoTabs,
   withSwitchingTabs,
 } from "./_projection-detail-stage.tsx";
-import { act, screen, waitFor } from "./test-utils.tsx";
+import { act, click, isHiddenOnPhone, screen, waitFor } from "./test-utils.tsx";
 
 type Section = Sections[number];
 type Page = Awaited<ReturnType<typeof mountDetail>>;

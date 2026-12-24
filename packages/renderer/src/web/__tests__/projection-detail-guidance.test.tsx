@@ -6,13 +6,11 @@ import {
   mountDetail,
   order,
   part,
-  precedes,
   queryPart,
   type Sections,
   twoTabs,
-  withPageHeader,
 } from "./_projection-detail-stage.tsx";
-import { screen } from "./test-utils.tsx";
+import { precedes, screen, withPageHeader } from "./test-utils.tsx";
 
 const total = [{ field: "total", label: "Total" }];
 const notice = { title: "Heads up", text: "Check this" };

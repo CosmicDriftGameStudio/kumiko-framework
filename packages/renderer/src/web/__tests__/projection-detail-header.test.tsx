@@ -6,24 +6,20 @@ import type { FeatureSchema, NavApi } from "../../index.ts";
 import { usePageHeaderSlot } from "../layout/page-header-slot.tsx";
 import {
   actionButton,
-  cardOf,
-  click,
   type DetailOverrides,
   type DetailSetup,
   detailScreen,
-  inShell,
   mountDetail,
   nameSection,
   openCustomer,
   order,
   part,
-  precedes,
   queryPart,
   type Row,
   twoTabs,
   withSwitchingTabs,
 } from "./_projection-detail-stage.tsx";
-import { screen, waitFor, within } from "./test-utils.tsx";
+import { cardOf, click, inShell, precedes, screen, waitFor, within } from "./test-utils.tsx";
 
 type Header = NonNullable<DetailOverrides["header"]>;
 

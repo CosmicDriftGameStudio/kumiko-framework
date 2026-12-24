@@ -7,11 +7,9 @@ import type { ExtensionSectionProps, NavTarget } from "../../index.ts";
 import { useDispatcher, useExtensionFormSubmit, usePrimitives } from "../../index.ts";
 import { BareFormProvider } from "../primitives/index.tsx";
 import {
-  click,
   type DetailOverrides,
   type DetailSetup,
   detailScreen,
-  inputOf,
   mountDetail,
   nameSection,
   ORDER_ID,
@@ -23,7 +21,16 @@ import {
   type Sections,
   showDetail,
 } from "./_projection-detail-stage.tsx";
-import { act, fireEvent, mountScreen, screen, waitFor, within } from "./test-utils.tsx";
+import {
+  act,
+  click,
+  fireEvent,
+  inputOf,
+  mountScreen,
+  screen,
+  waitFor,
+  within,
+} from "./test-utils.tsx";
 
 const submitButton = () => screen.queryByTestId("render-edit-submit");
 const cards = () => document.querySelectorAll('[data-slot="card"]');
