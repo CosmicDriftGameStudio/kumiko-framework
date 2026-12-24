@@ -3,8 +3,10 @@
 
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { ACCOUNT_MAIL_EN } from "../shared/account-mail-strings.ts";
 
 export const INACTIVITY_MAIL_EN: Readonly<Record<string, string>> = {
+  ...ACCOUNT_MAIL_EN,
   "inactivity.mail.warning.subject": "{app}: Deletion request for your account {account} on {when}",
   "inactivity.mail.warning.intro":
     "nobody has signed in to your {app} account {account} for a long time. If that does not change, we will request deletion of the account and all its data on {when}.",

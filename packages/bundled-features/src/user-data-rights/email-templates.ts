@@ -6,6 +6,7 @@
 
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
+import { ACCOUNT_MAIL_EN } from "../shared/account-mail-strings.ts";
 
 export type GdprMailLocale = string;
 
@@ -18,8 +19,7 @@ export function normalizeGdprMailLocale(
 }
 
 export const GDPR_MAIL_EN: Readonly<Record<string, string>> = {
-  "gdpr.mail.appNameDefault": "Account",
-  "gdpr.mail.greeting": "Hi,",
+  ...ACCOUNT_MAIL_EN,
   "gdpr.mail.exportReady.subject": "{app} — Your data export is ready",
   "gdpr.mail.exportReady.intro":
     "your requested data export for {app} is ready. Download it using the link below:",

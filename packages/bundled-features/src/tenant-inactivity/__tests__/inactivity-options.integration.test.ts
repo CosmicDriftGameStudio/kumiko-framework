@@ -75,6 +75,7 @@ test("without app name and token secret the mail says Account and links to the p
   await app.addTenant();
   await checkUntilFirstWarning();
   expect(app.sent[0]?.subject).toStartWith("Account: ");
+  expect(app.sent[0]?.html).toContain("Hi,");
   expect(app.sent[0]?.html).toContain(KEEP_URL);
   expect(app.sent[0]?.html).not.toContain("#token");
 });
