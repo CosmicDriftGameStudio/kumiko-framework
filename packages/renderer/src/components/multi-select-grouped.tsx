@@ -1,7 +1,5 @@
 import { type ComponentType, createContext, type ReactNode, useContext, useState } from "react";
 import type { EditFieldViewModel } from "../headless/index.ts";
-import { useTranslation } from "../i18n.tsx";
-import { usePrimitives } from "../primitives.tsx";
 import type { SelectOptionEntry } from "./availability-options-select.tsx";
 import {
   type GroupState,
@@ -26,7 +24,7 @@ export type GroupedSelectionViewProps = {
   readonly onToggleExpand: (group: string) => void;
 };
 
-/** A platform that draws the list itself provides its view here. */
+/** Each platform's form provides the view that draws the list. */
 export const GroupedSelectionViewContext = createContext<
   ComponentType<GroupedSelectionViewProps> | undefined
 >(undefined);
@@ -46,7 +44,8 @@ export function MultiSelectGrouped({
   value,
   onChange,
 }: MultiSelectGroupedProps): ReactNode {
-  const View = useContext(GroupedSelectionViewContext) ?? PrimitivesGroupedView;
+  const View = useContext(GroupedSelectionViewContext);
+  if (View === undefined) throw new Error("a grouped multi-select needs a form around it");
   const groups = groupsOf(options);
   const selected = new Set(value);
   const [query, setQuery] = useState("");
@@ -90,98 +89,5 @@ export function MultiSelectGrouped({
         })
       }
     />
-  );
-}
-
-function PrimitivesGroupedView({
-  id,
-  groups,
-  selected,
-  disabled,
-  query,
-  onQueryChange,
-  stateOf,
-  onToggleGroup,
-  onToggleMember,
-  onToggleExpand,
-}: GroupedSelectionViewProps): ReactNode {
-  const { Card, Grid, Field, Input, Button, Text } = usePrimitives();
-  const t = useTranslation();
-  const searchLabel = t("kumiko.list.search-placeholder");
-  const row = (
-    option: SelectOptionEntry,
-    state: GroupState,
-    onToggle: () => void,
-    appendix?: ReactNode,
-  ): ReactNode => (
-    <Field
-      key={option.value}
-      id={`${id}-${option.value}`}
-      label={option.label}
-      layout="inline"
-      {...(option.description !== undefined && { description: option.description })}
-      {...(appendix !== undefined && { labelAppendix: appendix })}
-    >
-      <Input
-        kind="boolean"
-        id={`${id}-${option.value}`}
-        name={`${id}-${option.value}`}
-        value={state === "checked"}
-        indeterminate={state === "partial"}
-        onChange={onToggle}
-        disabled={disabled || option.disabled === true}
-      />
-    </Field>
-  );
-  return (
-    <>
-      <Field id={`${id}-search`} label={searchLabel} hideLabel>
-        <Input
-          kind="text"
-          id={`${id}-search`}
-          name={`${id}-search`}
-          value={query}
-          onChange={onQueryChange}
-        />
-      </Field>
-      <Card testId={`${id}-grouped`}>
-        {groups.length === 0 ? <Text variant="muted">{t("kumiko.combobox.empty")}</Text> : null}
-        <Grid list columns={1}>
-          {groups.map((group) => (
-            <Grid list columns={1} key={group.option.value}>
-              {row(
-                group.option,
-                stateOf(group),
-                () => onToggleGroup(group),
-                group.members.length === 0 ? undefined : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    icon={group.expanded ? "chevron-down" : "chevron-right"}
-                    ariaLabel={t(
-                      group.expanded ? "kumiko.list.row.collapse" : "kumiko.list.row.expand",
-                      { title: group.option.label },
-                    )}
-                    onClick={() => onToggleExpand(group.option.value)}
-                    testId={`${id}-expand-${group.option.value}`}
-                  />
-                ),
-              )}
-              {group.expanded && group.members.length > 0 ? (
-                // The nested card is what indents the members.
-                <Card testId={`${id}-members-${group.option.value}`}>
-                  {group.members.map((member) =>
-                    row(member, selected.has(member.value) ? "checked" : "unchecked", () =>
-                      onToggleMember(group, member.value),
-                    ),
-                  )}
-                </Card>
-              ) : null}
-            </Grid>
-          ))}
-        </Grid>
-      </Card>
-    </>
   );
 }

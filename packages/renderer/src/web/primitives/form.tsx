@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { GroupedSelectionViewContext } from "../../components/multi-select-grouped.tsx";
 import {
   type FormProps,
   type FormSectionNavItem,
@@ -25,6 +26,7 @@ import {
   renderSecondaryActionsGroup,
   renderUnsavedStatus,
 } from "./form-footer-parts.tsx";
+import { WebGroupedSelection } from "./grouped-selection.tsx";
 import { screenPaddingClassName, screenWidthClassName } from "./layout.tsx";
 import { STICKY_FOOTER_SPACER_CLASS } from "./sticky-action-bar.tsx";
 import { useKeyboardInset } from "./use-keyboard-inset.ts";
@@ -62,6 +64,11 @@ export function FormRoot({
   readonly focusFirstErrorKey?: number | undefined;
 }): ReactNode {
   const rootRef = useRef<HTMLElement | null>(null);
+  const body = (
+    <GroupedSelectionViewContext value={WebGroupedSelection}>
+      {children}
+    </GroupedSelectionViewContext>
+  );
   useEffect(() => {
     if (focusFirstErrorKey === undefined || focusFirstErrorKey === 0) return;
     const firstInvalid = rootRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
@@ -108,7 +115,7 @@ export function FormRoot({
         data-testid={testId}
         className={className}
       >
-        {children}
+        {body}
       </div>
     );
   }
@@ -124,7 +131,7 @@ export function FormRoot({
       data-testid={testId}
       className={className}
     >
-      {children}
+      {body}
     </form>
   );
 }

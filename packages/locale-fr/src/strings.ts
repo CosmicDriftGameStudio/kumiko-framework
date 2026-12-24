@@ -1318,6 +1318,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.list.sort.summary": "Trié par {sort} {direction}",
   "kumiko.list.sort.label": "Trier",
   "kumiko.list.sort.unsorted": "Non trié",
+  "kumiko.list.sort.own": "Ordre personnalisé",
   "kumiko.list.reset-all": "Réinitialiser",
   "kumiko.list.export": "Exporter",
   "kumiko.list.export-busy": "Export en cours…",

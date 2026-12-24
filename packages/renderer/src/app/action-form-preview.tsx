@@ -104,7 +104,8 @@ function StickyDock({ children }: { readonly children: ReactNode }): ReactNode {
   return (
     <Card
       options={{ framed: false, padded: false }}
-      className="sticky bottom-0 z-10 mt-auto! mb-0! shrink-0 bg-background"
+      // The shadow paints over the scroll area's bottom inset, where the list would show through.
+      className="sticky bottom-0 z-10 mt-auto! mb-0! shrink-0 bg-background shadow-[0_1.25rem_0_var(--color-background)]"
       testId="action-form-preview-dock"
     >
       {children}

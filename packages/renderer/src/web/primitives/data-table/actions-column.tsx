@@ -15,7 +15,7 @@ export function stickyActionsCellClass(fillsHeight: boolean, inFooter = false): 
   return cn(
     "md:sticky md:right-0 md:z-10",
     fillsHeight
-      ? "md:bg-card md:group-hover/data-row:bg-muted"
+      ? "md:bg-card md:group-has-aria-expanded/data-row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--color-card))] md:group-hover/data-row:bg-muted"
       : "md:bg-[var(--table-surface,var(--color-background))] md:group-hover/data-row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--table-surface,var(--color-background)))]",
   );
 }

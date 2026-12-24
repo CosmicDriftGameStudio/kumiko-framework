@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "../../web/__tests__/test-utils.tsx";
-import { MultiSelectGrouped } from "../multi-select-grouped.tsx";
+import { WebGroupedSelection } from "../../web/primitives/grouped-selection.tsx";
+import { GroupedSelectionViewContext, MultiSelectGrouped } from "../multi-select-grouped.tsx";
 
 afterEach(cleanup);
 
@@ -14,24 +15,26 @@ const OPTIONS = [
 function Harness({ onValue }: { readonly onValue: (value: readonly string[]) => void }) {
   const [value, setValue] = useState<readonly string[]>([]);
   return (
-    <MultiSelectGrouped
-      field={{
-        field: "items",
-        label: "Items",
-        type: "multiSelect",
-        value,
-        visible: true,
-        readOnly: false,
-        required: false,
-      }}
-      id="items"
-      options={OPTIONS}
-      value={value}
-      onChange={(next) => {
-        setValue(next);
-        onValue(next);
-      }}
-    />
+    <GroupedSelectionViewContext value={WebGroupedSelection}>
+      <MultiSelectGrouped
+        field={{
+          field: "items",
+          label: "Items",
+          type: "multiSelect",
+          value,
+          visible: true,
+          readOnly: false,
+          required: false,
+        }}
+        id="items"
+        options={OPTIONS}
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          onValue(next);
+        }}
+      />
+    </GroupedSelectionViewContext>
   );
 }
 

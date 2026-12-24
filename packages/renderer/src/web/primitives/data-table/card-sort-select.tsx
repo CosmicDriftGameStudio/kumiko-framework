@@ -65,12 +65,16 @@ function ColumnSortSelect({ columns, sort, onSortChange, testId }: CardSortSelec
     { value: `${col.field}:asc`, field: col.field, dir: "asc", label: `${col.label} ↑` },
     { value: `${col.field}:desc`, field: col.field, dir: "desc", label: `${col.label} ↓` },
   ]);
-  const sortLabel =
-    sort !== undefined && sort !== null
-      ? (translate?.("kumiko.list.sort.by", {
-          column: columns.find((col) => col.field === sort.field)?.label ?? sort.field,
-        }) ?? `Sorted by ${sort.field}`)
-      : (translate?.("kumiko.list.sort.unsorted") ?? "Unsorted");
+  const sortColumn = sort ? columns.find((col) => col.field === sort.field)?.label : undefined;
+  // Sorted by a field that is no column: the order the list was given, e.g. by dragging.
+  const isOwnOrder = Boolean(sort) && sortColumn === undefined;
+  const ownOrderLabel = translate?.("kumiko.list.sort.own") ?? "Own order";
+  const sortLabel = !sort
+    ? (translate?.("kumiko.list.sort.unsorted") ?? "Unsorted")
+    : isOwnOrder
+      ? ownOrderLabel
+      : (translate?.("kumiko.list.sort.by", { column: sortColumn ?? "" }) ??
+        `Sorted by ${sortColumn}`);
   const SortArrow = sort?.dir === "desc" ? ArrowDown : ArrowUp;
   // URL state can carry a sort on a column that is not sortable; without an
   // option for it the select would claim "Unsorted" while the list is sorted.
@@ -80,7 +84,7 @@ function ColumnSortSelect({ columns, sort, onSortChange, testId }: CardSortSelec
   return (
     <div className="relative flex h-[37px] items-center gap-1.5 px-4 text-[13px] text-foreground-secondary">
       <span aria-hidden="true">{sortLabel}</span>
-      {sort !== undefined && sort !== null && <SortArrow className="size-3.5" aria-hidden="true" />}
+      {sort && !isOwnOrder && <SortArrow className="size-3.5" aria-hidden="true" />}
       <select
         aria-label={translate?.("kumiko.list.sort.label") ?? "Sort"}
         data-testid={testId !== undefined ? `${testId}-sort` : "render-list-sort"}
@@ -97,10 +101,12 @@ function ColumnSortSelect({ columns, sort, onSortChange, testId }: CardSortSelec
         }}
         className="absolute inset-0 size-full cursor-pointer opacity-0"
       >
-        <option value="">{translate?.("kumiko.list.sort.unsorted") ?? "Unsorted"}</option>
+        {!isOwnOrder && (
+          <option value="">{translate?.("kumiko.list.sort.unsorted") ?? "Unsorted"}</option>
+        )}
         {currentSortIsUnlisted && (
           <option value={currentSortValue}>
-            {`${columns.find((col) => col.field === sort.field)?.label ?? sort.field} ${sort.dir === "desc" ? "↓" : "↑"}`}
+            {isOwnOrder ? ownOrderLabel : `${sortColumn} ${sort.dir === "desc" ? "↓" : "↑"}`}
           </option>
         )}
         {sortOptions.map((o) => (

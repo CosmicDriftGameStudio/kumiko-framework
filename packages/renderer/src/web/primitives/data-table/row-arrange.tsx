@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useArrange, useArrangeParentId } from "../../../app/arrange-context.tsx";
 import {
   type ArrangePosition,
@@ -32,11 +33,15 @@ type GripEntry = {
   readonly expand: (() => void) | undefined;
 };
 
+type Pointer = { readonly x: number; readonly y: number };
+
 type Drag = {
   readonly id: string;
   readonly from: ArrangePosition;
   readonly to: ArrangePosition;
   readonly line: { readonly rowId: string; readonly edge: "top" | "bottom" } | undefined;
+  /** Undefined until the pointer moved. */
+  readonly pointer: Pointer | undefined;
 };
 
 type ArrangeBoard = {
@@ -46,7 +51,7 @@ type ArrangeBoard = {
   readonly focusId: { current: string | null };
   readonly rows: () => readonly ArrangeRow[];
   readonly start: (id: string) => void;
-  readonly moveTo: (y: number) => void;
+  readonly moveTo: (pointer: Pointer) => void;
   readonly abort: () => void;
   /** The finished drag, undefined when it was aborted or never moved. */
   readonly finish: () => Drag | undefined;
@@ -97,7 +102,11 @@ function useArrangeBoard(): ArrangeBoard {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [entries] = useState(() => new Map<string, GripEntry>());
   const focusId = useRef<string | null>(null);
-  const active = useRef<{ id: string; from: ArrangePosition; y: number | undefined } | null>(null);
+  const active = useRef<{
+    id: string;
+    from: ArrangePosition;
+    pointer: Pointer | undefined;
+  } | null>(null);
   const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   const rows = (): readonly ArrangeRow[] =>
@@ -127,15 +136,16 @@ function useArrangeBoard(): ArrangeBoard {
     hover.current = { id: over.id, timer: setTimeout(expand, EXPAND_HOVER_MS) };
   };
 
-  const moveTo = (y: number): void => {
+  const moveTo = (pointer: Pointer): void => {
     const current = active.current;
     if (current === null) return;
-    current.y = y;
+    current.pointer = pointer;
+    const { y } = pointer;
     const all = rows();
     openOnHover(all, y);
     const to = arrangeTargetAt(all, current.id, y) ?? current.from;
     const line = isSameArrangePosition(current.from, to) ? undefined : lineOf(all, current.id, to);
-    setDrag({ id: current.id, from: current.from, to, line });
+    setDrag({ id: current.id, from: current.from, to, line, pointer });
   };
 
   const stop = (): void => {
@@ -147,17 +157,19 @@ function useArrangeBoard(): ArrangeBoard {
   const start = (id: string): void => {
     const from = arrangePositionOf(rows(), id);
     if (from === undefined) return;
-    active.current = { id, from, y: undefined };
-    setDrag({ id, from, to: from, line: undefined });
+    active.current = { id, from, pointer: undefined };
+    setDrag({ id, from, to: from, line: undefined, pointer: undefined });
   };
 
   const finish = (): Drag | undefined => {
     const current = active.current;
     const to =
-      current?.y === undefined ? undefined : arrangeTargetAt(rows(), current.id, current.y);
+      current?.pointer === undefined
+        ? undefined
+        : arrangeTargetAt(rows(), current.id, current.pointer.y);
     stop();
     if (current === null || to === undefined) return undefined;
-    return { id: current.id, from: current.from, to, line: undefined };
+    return { id: current.id, from: current.from, to, line: undefined, pointer: undefined };
   };
 
   // The frame loop and the key listener live as long as one drag, the callbacks read refs only.
@@ -173,10 +185,14 @@ function useArrangeBoard(): ArrangeBoard {
       latest.current.stop();
     };
     let frame = requestAnimationFrame(function tick() {
-      const y = active.current?.y;
+      const pointer = active.current?.pointer;
       const grip = entries.get(draggedId)?.grip;
-      if (y !== undefined && grip !== undefined && scrollAtEdge(rowElementOf(grip), y)) {
-        latest.current.moveTo(y);
+      if (
+        pointer !== undefined &&
+        grip !== undefined &&
+        scrollAtEdge(rowElementOf(grip), pointer.y)
+      ) {
+        latest.current.moveTo(pointer);
       }
       frame = requestAnimationFrame(tick);
     });
@@ -245,7 +261,11 @@ export function useRowArrange(): RowArrange | undefined {
 
 export const ARRANGE_ROW_CLASS = cn(
   "data-[arrange-dragged]:bg-card data-[arrange-dragged]:opacity-80 data-[arrange-dragged]:shadow-lg",
-  "data-[arrange-target]:outline-2 data-[arrange-target]:-outline-offset-2 data-[arrange-target]:outline-primary",
+  // On the cells of a table row: its sticky actions cell would cover an outline of the row.
+  "[li&]:data-[arrange-target]:outline-2 [li&]:data-[arrange-target]:-outline-offset-2 [li&]:data-[arrange-target]:outline-primary",
+  "data-[arrange-target]:[&>td]:shadow-[inset_0_2px_0_var(--color-primary),inset_0_-2px_0_var(--color-primary)]",
+  "data-[arrange-target]:[&>td:first-child]:shadow-[inset_2px_0_0_var(--color-primary),inset_0_2px_0_var(--color-primary),inset_0_-2px_0_var(--color-primary)]",
+  "data-[arrange-target]:[&>td:last-child]:shadow-[inset_-2px_0_0_var(--color-primary),inset_0_2px_0_var(--color-primary),inset_0_-2px_0_var(--color-primary)]",
   "data-[arrange-line=top]:shadow-[inset_0_2px_0_var(--color-primary)] data-[arrange-line=top]:[&>td]:shadow-[inset_0_2px_0_var(--color-primary)]",
   "data-[arrange-line=bottom]:shadow-[inset_0_-2px_0_var(--color-primary)] data-[arrange-line=bottom]:[&>td]:shadow-[inset_0_-2px_0_var(--color-primary)]",
 );
@@ -307,9 +327,9 @@ export function RowArrangeGrip({
   const drag = usePointerDrag({
     onStart: (event) => {
       board?.start(rowId);
-      return event.clientY;
+      return { x: event.clientX, y: event.clientY };
     },
-    onMove: (startY, { dy }) => board?.moveTo(startY + dy),
+    onMove: (start, { dx, dy }) => board?.moveTo({ x: start.x + dx, y: start.y + dy }),
     onEnd: () => {
       const done = board?.finish();
       if (done !== undefined) move(done.from, done.to);
@@ -330,9 +350,10 @@ export function RowArrangeGrip({
     move(from, to);
   };
 
-  const dragged = board?.drag;
+  const dragged = board?.drag?.id === rowId ? board.drag : undefined;
+  const pointer = dragged?.pointer;
   const newParent =
-    dragged?.id === rowId &&
+    dragged !== undefined &&
     dragged.to.parentId !== null &&
     dragged.to.parentId !== dragged.from.parentId
       ? board?.entries.get(dragged.to.parentId)?.label
@@ -366,17 +387,22 @@ export function RowArrangeGrip({
       >
         <GripVertical className="size-4" aria-hidden="true" />
       </button>
-      {newParent !== undefined && (
-        // Floats over the row: in the flow it would widen the narrow grip column mid-drag.
-        <span className="relative">
+      {pointer !== undefined &&
+        // The body, so neither the scroll area clips it nor a sticky cell covers it.
+        createPortal(
           <span
-            role="status"
-            className="absolute bottom-1 left-0 z-30 rounded-sm border bg-card px-2 py-0.5 text-xs font-medium whitespace-nowrap text-primary shadow"
+            className="pointer-events-none fixed z-50 flex flex-col rounded-md border bg-card px-3 py-1.5 text-sm font-medium whitespace-nowrap shadow-lg"
+            style={{ left: pointer.x + 16, top: pointer.y + 12 }}
           >
-            {t?.("kumiko.list.arrange.target", { parent: newParent }) ?? `moves to ${newParent}`}
-          </span>
-        </span>
-      )}
+            {label}
+            <span role="status" className="text-xs text-primary empty:hidden">
+              {newParent !== undefined &&
+                (t?.("kumiko.list.arrange.target", { parent: newParent }) ??
+                  `moves to ${newParent}`)}
+            </span>
+          </span>,
+          document.body,
+        )}
     </>
   );
 }

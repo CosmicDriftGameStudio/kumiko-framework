@@ -216,10 +216,17 @@ function createFieldCellRenderer<TValues extends FormValues, TCtx>(
         {...(disabled && { fillDisabled: true })}
         {...(props.hideSectionTitles !== true &&
           section.title !== undefined && { sectionTitle: section.title })}
-        {...(showsChangedMarker && field.field in snapshot.changes && { changed: true })}
+        {...(showsChangedMarker &&
+          field.field in snapshot.changes &&
+          !isFirstAnswer(field, snapshot.initial) && { changed: true })}
       />
     );
   };
+}
+
+// A choice nobody made before is answered, not changed.
+function isFirstAnswer(field: EditFieldViewModel, initial: FormValues): boolean {
+  return field.type === "select" && (initial[field.field] ?? "") === "";
 }
 
 // A field locked only by a pending approval keeps the cell it has while editable; a disabled form

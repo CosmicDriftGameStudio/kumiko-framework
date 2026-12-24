@@ -69,6 +69,7 @@ describe("DataTable arranging rows", () => {
     dragTo(grip, 60, 5);
     expect(screen.getByTestId("row-r1").getAttribute("data-arrange-line")).toBe("top");
     expect(screen.getByTestId("row-r2").getAttribute("data-arrange-dragged")).toBe("true");
+    expect(screen.getByRole("status").parentElement?.style.top).toBe("17px");
     expect(move).not.toHaveBeenCalled();
 
     fireEvent.pointerUp(grip, { pointerId: 1, clientY: 5 });
@@ -159,6 +160,18 @@ describe("DataTable arranging rows", () => {
       renderArranged();
       gripOf("r1");
       gripOf("r2");
+    });
+  });
+
+  test("on a phone a sort by a field without a column reads as the list's own order", () => {
+    atViewportWidth(390, () => {
+      renderArranged({
+        columns: [{ field: "name", label: "Name", type: "string", sortable: true }],
+        sort: { field: "position", dir: "asc" },
+        onSortChange: () => {},
+      });
+      expect(screen.queryByText(/position/)).toBeNull();
+      expect(screen.getAllByText("Own order").length).toBeGreaterThan(0);
     });
   });
 });

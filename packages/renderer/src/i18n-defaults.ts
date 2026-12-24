@@ -163,6 +163,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.list.end-of-list": "— End of list —",
     "kumiko.list.sort.label": "Sort",
     "kumiko.list.sort.unsorted": "Unsorted",
+    "kumiko.list.sort.own": "Own order",
     "kumiko.list.filter.all": "All",
     "kumiko.list.filter.reset": "Reset",
     "kumiko.list.filter.toggle": "Filters",
