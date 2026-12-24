@@ -85,8 +85,8 @@ migrated. The run resolves all given entries or none of them, and moves each
 one to `resolvedManual` with the reason and a timestamp. `--resolve` cannot be
 combined with `--apply`.
 
-The guard checks pending changelog entries only. Open `pendingManual` entries
-do not fail it, so review the list after every upgrade.
+The guard fails on pending changelog entries and once for every open
+`pendingManual` entry, so resolve the list after every upgrade.
 
 ## Release window
 
