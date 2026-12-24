@@ -3,10 +3,14 @@ import { SUBSCRIPTION_WEBHOOK_PATH } from "@cosmicdrift/kumiko-bundled-features/
 import { createInMemoryTransport } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import * as stripeFeatureModule from "@cosmicdrift/kumiko-bundled-features/subscription-stripe";
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
+import { captureConsoleForEachTest } from "../../__tests__/captured-io.ts";
 import { resolveBillingOption } from "../billing-option.ts";
 import { resolveFileStorageOption } from "../file-storage-option.ts";
 import { resolveMailOption } from "../mail-option.ts";
-import { resolveBootOptionWiring } from "../resolve-boot-options.ts";
+import { type BootOptionFields, resolveBootOptionWiring } from "../resolve-boot-options.ts";
+import { resolveSearchOption, searchAdapterContext } from "../search-option.ts";
+
+type Env = Record<string, string>;
 
 const S3_ENV = {
   S3_BUCKET: "bucket",
@@ -14,204 +18,135 @@ const S3_ENV = {
   S3_ACCESS_KEY: "access",
   S3_SECRET_KEY: "secret",
 };
+const MEILI_ENV = { MEILI_URL: "http://127.0.0.1:1", MEILI_MASTER_KEY: "test-key" };
 
-function stubFeature(name: string): FeatureDefinition {
-  return defineFeature(name, () => {});
-}
-
-const noMountedFeatures = new Set<string>();
+const namesOf = (features: readonly FeatureDefinition[]) => features.map(({ name }) => name);
 
 describe("mail option", () => {
-  const dev = { isProduction: false, authMailFrom: undefined };
+  type MailTransport = Parameters<typeof resolveMailOption>[0]["transport"];
+  const resolve = (transport: MailTransport, envSource: Env = {}, isProduction = false) =>
+    resolveMailOption({ transport }, { isProduction, authMailFrom: undefined, envSource });
 
-  test('"smtp-env" without SMTP_HOST aborts', () => {
-    expect(() => resolveMailOption({ transport: "smtp-env" }, { ...dev, envSource: {} })).toThrow(
-      /SMTP_HOST/,
-    );
-  });
-
-  test('"smtp-env" with SMTP_USER but no SMTP_PASS aborts', () => {
-    expect(() =>
-      resolveMailOption(
-        { transport: "smtp-env" },
-        { ...dev, envSource: { SMTP_HOST: "smtp.example", SMTP_USER: "u" } },
-      ),
-    ).toThrow(/SMTP_USER and SMTP_PASS/);
+  test.each<[string, MailTransport, Env, boolean, RegExp]>([
+    ['"smtp-env" without SMTP_HOST', "smtp-env", {}, false, /SMTP_HOST/],
+    [
+      '"smtp-env" with SMTP_USER but no SMTP_PASS',
+      "smtp-env",
+      { SMTP_HOST: "smtp.example", SMTP_USER: "u" },
+      false,
+      /SMTP_USER and SMTP_PASS/,
+    ],
+    ['"inmemory" in production', "inmemory", {}, true, /NODE_ENV=production/],
+  ])("%s aborts", (_case, transport, env, isProduction, message) => {
+    expect(() => resolve(transport, env, isProduction)).toThrow(message);
   });
 
   test('"smtp-env" with SMTP_HOST mounts channel-email', () => {
-    const { feature } = resolveMailOption(
-      { transport: "smtp-env" },
-      { ...dev, envSource: { SMTP_HOST: "smtp.example" } },
-    );
-    expect(feature.name).toBe("channel-email");
-  });
-
-  test('"inmemory" is refused in production', () => {
-    expect(() =>
-      resolveMailOption({ transport: "inmemory" }, { ...dev, isProduction: true, envSource: {} }),
-    ).toThrow(/NODE_ENV=production/);
+    expect(resolve("smtp-env", { SMTP_HOST: "smtp.example" }).feature.name).toBe("channel-email");
   });
 
   test("a transport object is used as is", () => {
     const transport = createInMemoryTransport();
-    expect(resolveMailOption({ transport }, { ...dev, envSource: {} }).transport).toBe(transport);
+    expect(resolve(transport).transport).toBe(transport);
   });
 });
 
 describe("fileStorage option", () => {
-  const base = { mountedFeatureNames: noMountedFeatures };
+  type FileStorage = Parameters<typeof resolveFileStorageOption>[0];
+  const resolve = (option: FileStorage, isProduction: boolean, envSource: Env, mounted?: string) =>
+    resolveFileStorageOption(option, {
+      isProduction,
+      envSource,
+      mountedFeatureNames: new Set(mounted === undefined ? [] : [mounted]),
+    });
+  const s3With = (...providers: NonNullable<FileStorage["providers"]>): FileStorage => ({
+    provider: "s3-env",
+    providers,
+  });
+  const named = (name: string) => ({ name, envPrefix: "REL_S3_", lazy: true });
+  const remoteHttp = "http://s3.example.com";
 
   test('"auto" picks s3-env when the S3 env is complete', () => {
-    const resolved = resolveFileStorageOption(
-      { provider: "auto" },
-      { ...base, isProduction: true, envSource: S3_ENV },
-    );
+    const resolved = resolve({ provider: "auto" }, true, S3_ENV);
     expect(resolved.provider).toBe("s3-env");
-    expect(resolved.features.map((f) => f.name)).toEqual(["file-provider-s3-env"]);
+    expect(namesOf(resolved.features)).toEqual(["file-provider-s3-env"]);
     expect(resolved.envDefaults).toEqual({ FILE_STORAGE_PROVIDER: "s3-env" });
   });
 
-  test("plain http to a remote S3 endpoint is refused by the booted env, not process.env", () => {
-    const env = { ...S3_ENV, S3_ENDPOINT: "http://s3.example.com" };
-    expect(process.env["NODE_ENV"]).not.toBe("production");
-    expect(() =>
-      resolveFileStorageOption(
-        { provider: "s3-env" },
-        { ...base, isProduction: true, envSource: env },
-      ),
-    ).toThrow(/S3_ENDPOINT must use https/);
-    expect(
-      resolveFileStorageOption(
-        { provider: "s3-env" },
-        { ...base, isProduction: false, envSource: env },
-      ).provider,
-    ).toBe("s3-env");
-  });
-
-  test("a named provider endpoint over remote http is refused in production", () => {
-    expect(() =>
-      resolveFileStorageOption(
-        { provider: "s3-env", providers: [{ name: "rel", envPrefix: "REL_S3_", lazy: true }] },
-        {
-          ...base,
-          isProduction: true,
-          envSource: { ...S3_ENV, REL_S3_ENDPOINT: "http://s3.example.com" },
-        },
-      ),
-    ).toThrow(/REL_S3_ENDPOINT must use https/);
-  });
-
-  test('"auto" in production without S3 names the missing keys', () => {
-    expect(() =>
-      resolveFileStorageOption(
-        { provider: "auto" },
-        { ...base, isProduction: true, envSource: { S3_BUCKET: "b" } },
-      ),
-    ).toThrow(/S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY/);
-  });
-
-  test("FILE_STORAGE_PROVIDER=inmemory aborts a production boot", () => {
-    expect(() =>
-      resolveFileStorageOption(
-        { provider: "s3-env" },
-        {
-          ...base,
-          isProduction: true,
-          envSource: { ...S3_ENV, FILE_STORAGE_PROVIDER: "inmemory" },
-        },
-      ),
-    ).toThrow(/FILE_STORAGE_PROVIDER=inmemory/);
-  });
-
-  test("FILE_STORAGE_PROVIDER=inmemory is accepted outside production", () => {
-    expect(
-      resolveFileStorageOption(
-        { provider: "s3-env" },
-        {
-          ...base,
-          isProduction: false,
-          envSource: { ...S3_ENV, FILE_STORAGE_PROVIDER: "inmemory" },
-        },
-      ).provider,
-    ).toBe("s3-env");
-  });
-
   test('"auto" outside production falls back to inmemory', () => {
-    const resolved = resolveFileStorageOption(
-      { provider: "auto" },
-      { ...base, isProduction: false, envSource: {} },
-    );
+    const resolved = resolve({ provider: "auto" }, false, {});
     expect(resolved.provider).toBe("inmemory");
-    expect(resolved.features.map((f) => f.name)).toEqual(["file-provider-inmemory"]);
+    expect(namesOf(resolved.features)).toEqual(["file-provider-inmemory"]);
   });
 
-  test('"s3-env" with an incomplete env aborts', () => {
-    expect(() =>
-      resolveFileStorageOption(
-        { provider: "s3-env" },
-        { ...base, isProduction: false, envSource: {} },
-      ),
-    ).toThrow(/S3_BUCKET/);
+  test.each<[string, FileStorage, Env, RegExp]>([
+    [
+      '"auto" without the full S3 env',
+      { provider: "auto" },
+      { S3_BUCKET: "b" },
+      /S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY/,
+    ],
+    [
+      "FILE_STORAGE_PROVIDER=inmemory",
+      { provider: "s3-env" },
+      { ...S3_ENV, FILE_STORAGE_PROVIDER: "inmemory" },
+      /FILE_STORAGE_PROVIDER=inmemory/,
+    ],
+    ["an additional inmemory provider", s3With("inmemory"), S3_ENV, /inmemory/],
+    [
+      "a remote S3 endpoint over plain http",
+      { provider: "s3-env" },
+      { ...S3_ENV, S3_ENDPOINT: remoteHttp },
+      /S3_ENDPOINT must use https/,
+    ],
+    [
+      "a named provider endpoint over plain http",
+      s3With(named("rel")),
+      { ...S3_ENV, REL_S3_ENDPOINT: remoteHttp },
+      /REL_S3_ENDPOINT must use https/,
+    ],
+    ["a named provider called s3-env", s3With(named("s3-env")), S3_ENV, /reserved/],
+    ["a named provider called s3", s3With(named("s3")), S3_ENV, /reserved/],
+    ["a named provider called inmemory", s3With(named("inmemory")), S3_ENV, /reserved/],
+    [
+      "a named provider listed twice",
+      s3With(named("releases"), named("releases")),
+      S3_ENV,
+      /listed twice/,
+    ],
+  ])("production refuses %s", (_case, option, env, message) => {
+    // The booted env decides, not the env of the test process.
+    expect(process.env["NODE_ENV"]).not.toBe("production");
+    expect(() => resolve(option, true, env)).toThrow(message);
+  });
+
+  test.each<[string, Env]>([
+    ["a remote S3 endpoint over plain http", { S3_ENDPOINT: remoteHttp }],
+    ["FILE_STORAGE_PROVIDER=inmemory", { FILE_STORAGE_PROVIDER: "inmemory" }],
+  ])("outside production %s is accepted", (_case, env) => {
+    expect(resolve({ provider: "s3-env" }, false, { ...S3_ENV, ...env }).provider).toBe("s3-env");
+  });
+
+  test.each<[string, FileStorage]>([
+    ["the provider", { provider: "s3-env" }],
+    ["an additional provider", { provider: "inmemory", providers: ["s3-env"] }],
+  ])('"s3-env" as %s needs the S3 env', (_case, option) => {
+    expect(() => resolve(option, false, {})).toThrow(/S3_BUCKET/);
   });
 
   test("an explicit FILE_STORAGE_PROVIDER wins over the default", () => {
-    const resolved = resolveFileStorageOption(
-      { provider: "inmemory" },
-      { ...base, isProduction: false, envSource: { FILE_STORAGE_PROVIDER: "s3-env" } },
-    );
-    expect(resolved.envDefaults).toEqual({});
+    const env = { FILE_STORAGE_PROVIDER: "s3-env" };
+    expect(resolve({ provider: "inmemory" }, false, env).envDefaults).toEqual({});
   });
 
   test("providers mounts more, already mounted ones are skipped", () => {
-    const resolved = resolveFileStorageOption(
-      { provider: "s3-env", providers: ["inmemory"] },
-      {
-        mountedFeatureNames: new Set(["file-provider-inmemory"]),
-        isProduction: false,
-        envSource: S3_ENV,
-      },
-    );
-    expect(resolved.features.map((f) => f.name)).toEqual(["file-provider-s3-env"]);
-  });
-
-  test("an additional inmemory provider is refused in production", () => {
-    expect(() =>
-      resolveFileStorageOption(
-        { provider: "s3-env", providers: ["inmemory"] },
-        { ...base, isProduction: true, envSource: S3_ENV },
-      ),
-    ).toThrow(/inmemory/);
-  });
-
-  test("an additional s3-env provider needs the S3 env", () => {
-    expect(() =>
-      resolveFileStorageOption(
-        { provider: "inmemory", providers: ["s3-env"] },
-        { ...base, isProduction: false, envSource: {} },
-      ),
-    ).toThrow(/S3_BUCKET/);
-  });
-
-  const resolveWithNamed = (names: readonly string[]) =>
-    resolveFileStorageOption(
-      {
-        provider: "s3-env",
-        providers: names.map((name) => ({ name, envPrefix: "REL_S3_", lazy: true })),
-      },
-      { mountedFeatureNames: noMountedFeatures, isProduction: true, envSource: S3_ENV },
-    );
-
-  test.each(["s3-env", "s3", "inmemory"])("a named provider called %s is refused", (name) => {
-    expect(() => resolveWithNamed([name])).toThrow(/reserved/);
-  });
-
-  test("a named provider listed twice is refused", () => {
-    expect(() => resolveWithNamed(["releases", "releases"])).toThrow(/listed twice/);
+    const { features } = resolve(s3With("inmemory"), false, S3_ENV, "file-provider-inmemory");
+    expect(namesOf(features)).toEqual(["file-provider-s3-env"]);
   });
 
   test("distinct named providers mount", () => {
-    expect(resolveWithNamed(["releases", "archive"]).features.map((f) => f.name)).toEqual([
+    const { features } = resolve(s3With(named("releases"), named("archive")), true, S3_ENV);
+    expect(namesOf(features)).toEqual([
       "file-provider-s3-env",
       "file-provider-s3-env-releases",
       "file-provider-s3-env-archive",
@@ -220,192 +155,152 @@ describe("fileStorage option", () => {
 });
 
 describe("billing option", () => {
-  const billing = { stripe: { priceToTier: { price_pro: "pro" } }, defaultTier: "free" };
+  type Billing = Parameters<typeof resolveBillingOption>[0];
+  const stripe = { priceToTier: { price_pro: "pro" } };
+  const paddle = { priceToTier: { pri_pro: "pro" } };
 
-  test("mounts subscription-stripe, the tier-sync feature and the tier-sync webhook on the default path", () => {
-    const resolved = resolveBillingOption(billing, {});
-    expect(resolved.features.map((feature) => feature.name)).toEqual([
-      "subscription-stripe",
-      "subscription-tier-sync",
-    ]);
-    expect(resolved.route.path).toBe(SUBSCRIPTION_WEBHOOK_PATH);
-    expect(resolved.route.method).toBe("POST");
+  test.each<[string, Billing, string[]]>([
+    ["stripe", { stripe, defaultTier: "free" }, ["subscription-stripe", "subscription-tier-sync"]],
+    ["paddle", { paddle, defaultTier: "free" }, ["subscription-paddle", "subscription-tier-sync"]],
+    [
+      "stripe and paddle",
+      { stripe, paddle, defaultTier: "free" },
+      ["subscription-stripe", "subscription-paddle", "subscription-tier-sync"],
+    ],
+  ])("%s mounts its features on the one shared webhook route", (_case, billing, names) => {
+    const { features, route } = resolveBillingOption(billing, {});
+    expect(namesOf(features)).toEqual(names);
+    expect(route.path).toBe(SUBSCRIPTION_WEBHOOK_PATH);
+    expect(route.method).toBe("POST");
   });
 
-  test("stripe.clientConfig reaches the subscription-stripe feature factory", () => {
-    const clientConfig = { host: "127.0.0.1", port: 4010, protocol: "http" } as const;
+  test.each<[string, Partial<NonNullable<Billing["stripe"]>>]>([
+    ["clientConfig", { clientConfig: { host: "127.0.0.1", port: 4010, protocol: "http" } }],
+    ["allowPromotionCodes", { allowPromotionCodes: true }],
+    ["quantityPriceIds", { quantityPriceIds: ["price_seat"] }],
+  ])("stripe.%s reaches the subscription-stripe feature factory", (_field, extra) => {
     const factory = spyOn(stripeFeatureModule, "createSubscriptionStripeFeature");
     try {
-      resolveBillingOption({ ...billing, stripe: { ...billing.stripe, clientConfig } }, {});
+      resolveBillingOption({ stripe: { ...stripe, ...extra }, defaultTier: "free" }, {});
       expect(factory).toHaveBeenCalledTimes(1);
-      expect(factory.mock.calls[0]?.[0]).toMatchObject({ clientConfig });
+      expect(factory.mock.calls[0]?.[0]).toMatchObject(extra);
     } finally {
       factory.mockRestore();
     }
   });
 
-  test("stripe.allowPromotionCodes reaches the subscription-stripe feature factory", () => {
-    const factory = spyOn(stripeFeatureModule, "createSubscriptionStripeFeature");
-    try {
-      resolveBillingOption(
-        { ...billing, stripe: { ...billing.stripe, allowPromotionCodes: true } },
-        {},
-      );
-      expect(factory).toHaveBeenCalledTimes(1);
-      expect(factory.mock.calls[0]?.[0]).toMatchObject({ allowPromotionCodes: true });
-    } finally {
-      factory.mockRestore();
-    }
-  });
-
-  test("stripe.quantityPriceIds reaches the subscription-stripe feature factory", () => {
-    const factory = spyOn(stripeFeatureModule, "createSubscriptionStripeFeature");
-    try {
-      resolveBillingOption(
-        { ...billing, stripe: { ...billing.stripe, quantityPriceIds: ["price_seat"] } },
-        {},
-      );
-      expect(factory).toHaveBeenCalledTimes(1);
-      expect(factory.mock.calls[0]?.[0]).toMatchObject({ quantityPriceIds: ["price_seat"] });
-    } finally {
-      factory.mockRestore();
-    }
-  });
-
-  test("paddle alone mounts subscription-paddle on the shared route", () => {
-    const resolved = resolveBillingOption(
-      { paddle: { priceToTier: { pri_pro: "pro" } }, defaultTier: "free" },
-      {},
-    );
-    expect(resolved.features.map((feature) => feature.name)).toEqual([
-      "subscription-paddle",
-      "subscription-tier-sync",
-    ]);
-    expect(resolved.route.path).toBe(SUBSCRIPTION_WEBHOOK_PATH);
-  });
-
-  test("stripe and paddle together mount both providers on one route", () => {
-    const resolved = resolveBillingOption(
-      { ...billing, paddle: { priceToTier: { pri_pro: "pro" } } },
-      {},
-    );
-    expect(resolved.features.map((feature) => feature.name)).toEqual([
-      "subscription-stripe",
-      "subscription-paddle",
-      "subscription-tier-sync",
-    ]);
-    expect(resolved.route.path).toBe(SUBSCRIPTION_WEBHOOK_PATH);
+  test.each<[string, Billing]>([
+    ["stripe", { stripe, defaultTier: "free" }],
+    ["paddle", { paddle, defaultTier: "free" }],
+  ])("webhookPath moves the route for %s", (_case, billing) => {
+    const webhookPath = "/api/billing/:providerName";
+    expect(resolveBillingOption({ ...billing, webhookPath }, {}).route.path).toBe(webhookPath);
   });
 
   test("billing without any provider is refused", () => {
     expect(() => resolveBillingOption({ defaultTier: "free" }, {})).toThrow(/at least one/);
   });
 
-  test("webhookPath moves the route", () => {
-    const resolved = resolveBillingOption(
-      { ...billing, webhookPath: "/api/billing/:providerName" },
-      {},
-    );
-    expect(resolved.route.path).toBe("/api/billing/:providerName");
-  });
-
-  test("billing.webhookPath moves the route for a paddle-only setup", () => {
-    const paddleOnly = resolveBillingOption(
-      {
-        paddle: { priceToTier: { pri_pro: "pro" } },
-        defaultTier: "free",
-        webhookPath: "/api/billing/:providerName",
-      },
-      {},
-    );
-    expect(paddleOnly.route.path).toBe("/api/billing/:providerName");
-  });
-
   test("a webhookPath without :providerName is refused", () => {
     expect(() =>
-      resolveBillingOption({ ...billing, webhookPath: "/api/billing/stripe" }, {}),
+      resolveBillingOption({ stripe, defaultTier: "free", webhookPath: "/api/billing/stripe" }, {}),
     ).toThrow(/:providerName/);
   });
 });
 
-describe("resolveBootOptionWiring feature checks", () => {
-  test("billing without tier-engine names the missing billing features", async () => {
-    await expect(
-      resolveBootOptionWiring(
-        {
-          features: [stubFeature("billing-foundation")],
-          billing: { stripe: { priceToTier: {} }, defaultTier: "free" },
-        },
-        {},
-      ),
-    ).rejects.toThrow(/tier-engine.*createTierEngineFeature/);
+describe("search option", () => {
+  const resolveMeili = (env: Env) => resolveSearchOption({ provider: "meili-env" }, env);
+
+  test("builds the Meilisearch adapter from MEILI_URL and MEILI_MASTER_KEY", async () => {
+    expect(typeof (await resolveMeili(MEILI_ENV)).search).toBe("function");
   });
 
-  test("mail without delivery is refused", async () => {
-    await expect(
-      resolveBootOptionWiring({ features: [], mail: { transport: "inmemory" } }, {}),
-    ).rejects.toThrow(/delivery/);
+  test("names every missing env variable", async () => {
+    await expect(resolveMeili({})).rejects.toThrow(/missing: MEILI_URL, MEILI_MASTER_KEY/);
+    await expect(resolveMeili({ MEILI_URL: MEILI_ENV.MEILI_URL })).rejects.toThrow(
+      /missing: MEILI_MASTER_KEY/,
+    );
   });
 
-  test("mail next to a mounted channel-email is refused", async () => {
-    await expect(
-      resolveBootOptionWiring(
-        {
-          features: [stubFeature("delivery"), stubFeature("channel-email")],
-          mail: { transport: "inmemory" },
-        },
-        {},
-      ),
-    ).rejects.toThrow(/mounts channel-email itself/);
+  test("searchAdapterContext adds the adapter, and nothing without one", async () => {
+    const adapter = await resolveMeili(MEILI_ENV);
+    expect(searchAdapterContext(adapter, {}, "runProdApp")).toEqual({ searchAdapter: adapter });
+    expect(searchAdapterContext(undefined, { searchAdapter: 1 }, "runProdApp")).toEqual({});
+  });
+
+  test("searchAdapterContext throws when extraContext also sets searchAdapter", async () => {
+    const adapter = await resolveMeili(MEILI_ENV);
+    expect(() => searchAdapterContext(adapter, { searchAdapter: adapter }, "runWorkerApp")).toThrow(
+      /\[runWorkerApp\] the search option and extraContext.searchAdapter/,
+    );
+  });
+});
+
+describe("resolveBootOptionWiring", () => {
+  const { lines } = captureConsoleForEachTest();
+  const resolve = (options: Partial<BootOptionFields>, env: Env = {}) =>
+    resolveBootOptionWiring({ features: [], ...options }, env);
+  const mounted = (...names: string[]) => names.map((name) => defineFeature(name, () => {}));
+  const removedOption = { effectiveFeatures: () => new Set<string>() };
+
+  test.each<[string, Partial<BootOptionFields>, Env, RegExp]>([
+    [
+      "billing without tier-engine",
+      {
+        features: mounted("billing-foundation"),
+        billing: { stripe: { priceToTier: {} }, defaultTier: "free" },
+      },
+      {},
+      /tier-engine.*createTierEngineFeature/,
+    ],
+    ["mail without delivery", { mail: { transport: "inmemory" } }, {}, /delivery/],
+    [
+      "mail next to a mounted channel-email",
+      { features: mounted("delivery", "channel-email"), mail: { transport: "inmemory" } },
+      {},
+      /mounts channel-email itself/,
+    ],
+    [
+      "search meili-env without MEILI_URL",
+      { search: { provider: "meili-env" } },
+      { MEILI_MASTER_KEY: "test-key" },
+      /search "meili-env" is missing: MEILI_URL/,
+    ],
+    [
+      "fileStorage without file-foundation",
+      { fileStorage: { provider: "inmemory" } },
+      {},
+      /file-foundation/,
+    ],
+    [
+      "the removed effectiveFeatures option, instead of dropping the kill-switch",
+      { features: [], ...removedOption },
+      {},
+      /featureToggles: true/,
+    ],
+    [
+      "feature-toggles mounted without the featureToggles option",
+      { features: mounted("feature-toggles") },
+      {},
+      /featureToggles.*is not set/,
+    ],
+    [
+      "featureToggles next to a mounted feature-toggles",
+      { features: mounted("feature-toggles"), featureToggles: true },
+      {},
+      /mounts feature-toggles itself/,
+    ],
+  ])("refuses %s", async (_case, options, env, message) => {
+    await expect(resolve(options, env)).rejects.toThrow(message);
   });
 
   test("search meili-env puts the adapter into the wiring", async () => {
-    const wiring = await resolveBootOptionWiring(
-      { features: [], search: { provider: "meili-env" } },
-      { MEILI_URL: "http://127.0.0.1:1", MEILI_MASTER_KEY: "test-key" },
-    );
+    const wiring = await resolve({ search: { provider: "meili-env" } }, MEILI_ENV);
     expect(wiring.searchAdapter).toBeDefined();
   });
 
-  test("search meili-env without MEILI_URL is refused", async () => {
-    await expect(
-      resolveBootOptionWiring(
-        { features: [], search: { provider: "meili-env" } },
-        { MEILI_MASTER_KEY: "test-key" },
-      ),
-    ).rejects.toThrow(/search "meili-env" is missing: MEILI_URL/);
-  });
-
-  test("fileStorage without file-foundation is refused", async () => {
-    await expect(
-      resolveBootOptionWiring({ features: [], fileStorage: { provider: "inmemory" } }, {}),
-    ).rejects.toThrow(/file-foundation/);
-  });
-
-  test("the removed effectiveFeatures option aborts instead of dropping the kill-switch", async () => {
-    const removedOption = { effectiveFeatures: () => new Set<string>() };
-    await expect(resolveBootOptionWiring({ features: [], ...removedOption }, {})).rejects.toThrow(
-      /featureToggles: true/,
-    );
-  });
-
-  test("feature-toggles mounted without the featureToggles option is refused", async () => {
-    await expect(
-      resolveBootOptionWiring({ features: [stubFeature("feature-toggles")] }, {}),
-    ).rejects.toThrow(/featureToggles.*is not set/);
-  });
-
-  test("featureToggles next to a mounted feature-toggles is refused", async () => {
-    await expect(
-      resolveBootOptionWiring(
-        { features: [stubFeature("feature-toggles")], featureToggles: true },
-        {},
-      ),
-    ).rejects.toThrow(/mounts feature-toggles itself/);
-  });
-
   test("no option set yields an empty wiring", async () => {
-    const wiring = await resolveBootOptionWiring({ features: [] }, { NODE_ENV: "production" });
+    const wiring = await resolve({}, { NODE_ENV: "production" });
     expect(wiring.features).toEqual([]);
     expect(wiring.extraRoutes).toEqual([]);
     expect(wiring.envDefaults).toEqual({});
@@ -414,81 +309,43 @@ describe("resolveBootOptionWiring feature checks", () => {
   });
 
   test("demoMode adds the /demo-mode route", async () => {
-    const wiring = await resolveBootOptionWiring(
-      { features: [], demoMode: { readOnly: true } },
-      {},
-    );
+    const wiring = await resolve({ demoMode: { readOnly: true } });
     expect(wiring.extraRoutes.map((route) => route.path)).toEqual(["/demo-mode"]);
   });
 
   test("the array seed form passes through as custom seeds", async () => {
     const seed = async (): Promise<void> => {};
-    const wiring = await resolveBootOptionWiring({ features: [], seeds: [seed] }, {});
+    const wiring = await resolve({ seeds: [seed] });
     expect(wiring.customSeeds).toEqual([seed]);
     expect(wiring.shortcutSeeds).toEqual([]);
   });
-});
 
-describe("resolveBootOptionWiring worker hint", () => {
   test("runSingleInstance:false with appOverrides warns to pass them to the worker", async () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      await resolveBootOptionWiring(
-        { features: [], runSingleInstance: false, appOverrides: { "a:config:b": 1 } },
-        {},
-      );
-      expect(warn.mock.calls.flat().join("\n")).toContain("appOverrides");
-    } finally {
-      warn.mockRestore();
-    }
-  });
-});
-
-describe("resolveBootOptionWiring bootstrap admin", () => {
-  const tenantId = "00000000-0000-4000-8000-000000000320";
-  const seeds = { bootstrapAdminFromEnv: { tenant: { id: tenantId, key: "app", name: "App" } } };
-  const envWithCreator = { KUMIKO_BOOTSTRAP_ADMIN_EMAIL: "creator@example.com" };
-
-  async function warningsFor(options: {
-    auth?: { passwordReset?: unknown; mail?: { from?: string } };
-    env: Record<string, string>;
-  }): Promise<string> {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      await resolveBootOptionWiring(
-        { features: [], seeds, auth: { ...options.auth } },
-        options.env,
-      );
-      return warn.mock.calls.flat().join("\n");
-    } finally {
-      warn.mockRestore();
-    }
-  }
-
-  test("warns when the account is seeded but no flow can set its password", async () => {
-    expect(await warningsFor({ env: envWithCreator })).toContain("KUMIKO_BOOTSTRAP_ADMIN_EMAIL");
+    await resolve({ runSingleInstance: false, appOverrides: { "a:config:b": 1 } });
+    expect(lines.warn.join("\n")).toContain("appOverrides");
   });
 
-  test("stays quiet with passwordReset or without the env var", async () => {
-    expect(
-      await warningsFor({
-        env: envWithCreator,
-        auth: { passwordReset: { appUrl: "https://a.b" } },
-      }),
-    ).not.toContain("KUMIKO_BOOTSTRAP_ADMIN_EMAIL");
-    expect(await warningsFor({ env: {} })).not.toContain("KUMIKO_BOOTSTRAP_ADMIN_EMAIL");
-  });
+  describe("bootstrap admin", () => {
+    const tenant = { id: "00000000-0000-4000-8000-000000000320", key: "app", name: "App" };
+    const seeds = { bootstrapAdminFromEnv: { tenant } };
+    const creatorEnv = { KUMIKO_BOOTSTRAP_ADMIN_EMAIL: "creator@example.com" };
 
-  test("seeds one account when the env var is set and none otherwise", async () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const options = { features: [], seeds, auth: {} };
-      expect((await resolveBootOptionWiring(options, envWithCreator)).shortcutSeeds).toHaveLength(
-        1,
-      );
-      expect((await resolveBootOptionWiring(options, {})).shortcutSeeds).toHaveLength(0);
-    } finally {
-      warn.mockRestore();
-    }
+    test("seeds one account and warns when no flow can set its password", async () => {
+      const { shortcutSeeds } = await resolve({ seeds, auth: {} }, creatorEnv);
+      expect(shortcutSeeds).toHaveLength(1);
+      expect(lines.warn.join("\n")).toContain("KUMIKO_BOOTSTRAP_ADMIN_EMAIL");
+    });
+
+    test("stays quiet with passwordReset", async () => {
+      const auth = { passwordReset: { appUrl: "https://a.b" } };
+      await resolve({ seeds, auth }, creatorEnv);
+      expect(lines.warn.join("\n")).not.toContain("KUMIKO_BOOTSTRAP_ADMIN_EMAIL");
+    });
+
+    test("seeds nothing and stays quiet without the env var", async () => {
+      const { shortcutSeeds } = await resolve({ seeds, auth: {} });
+      expect(shortcutSeeds).toHaveLength(0);
+      expect(lines.warn.join("\n")).not.toContain("KUMIKO_BOOTSTRAP_ADMIN_EMAIL");
+    });
   });
 });

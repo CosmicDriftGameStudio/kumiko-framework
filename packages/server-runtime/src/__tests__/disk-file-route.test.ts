@@ -1,26 +1,20 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
 import type { AnonymousExtraRouteDeps } from "@cosmicdrift/kumiko-framework/api";
 import { createRegistry } from "@cosmicdrift/kumiko-framework/engine";
 import { Hono } from "hono";
 import { diskFileRoute } from "../disk-file-route.ts";
+import { tempDirForEachTest } from "./captured-io.ts";
+
+const FONT_BYTES = new Uint8Array([0x77, 0x4f, 0x46, 0x32]);
 
 describe("diskFileRoute", () => {
-  let tmp = "";
-  let fontPath = "";
+  const fonts = tempDirForEachTest();
   let requested: string[] = [];
 
-  beforeEach(async () => {
-    tmp = await mkdtemp(join(tmpdir(), "kumiko-disk-file-route-"));
-    fontPath = join(tmp, "inter.woff2");
-    await writeFile(fontPath, new Uint8Array([0x77, 0x4f, 0x46, 0x32]));
+  beforeEach(() => {
+    fonts.write({ "inter.woff2": FONT_BYTES });
     requested = [];
-  });
-
-  afterEach(async () => {
-    await rm(tmp, { recursive: true, force: true });
   });
 
   function mountedApp(): Hono {
@@ -28,22 +22,19 @@ describe("diskFileRoute", () => {
       path: "/fonts/:file",
       resolveFile: (file) => {
         requested.push(file);
-        return file === "inter.woff2" ? fontPath : null;
+        return file === "inter.woff2" ? fonts.path("inter.woff2") : null;
       },
     });
     const app = new Hono();
+    const unused = async () => {
+      throw new Error("unused");
+    };
     const deps: AnonymousExtraRouteDeps = {
       app,
       registry: createRegistry([]),
-      systemQuery: async () => {
-        throw new Error("unused");
-      },
-      write: async () => {
-        throw new Error("unused");
-      },
-      query: async () => {
-        throw new Error("unused");
-      },
+      systemQuery: unused,
+      write: unused,
+      query: unused,
       clientIp: "127.0.0.1",
     };
     app.get(route.path, (c) => route.handler(c, deps));
@@ -56,9 +47,7 @@ describe("diskFileRoute", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("font/woff2");
     expect(res.headers.get("etag")).not.toBeNull();
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
-      new Uint8Array([0x77, 0x4f, 0x46, 0x32]),
-    );
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(FONT_BYTES);
   });
 
   test("answers 304 for a matching If-None-Match", async () => {
@@ -71,17 +60,12 @@ describe("diskFileRoute", () => {
   });
 
   test("answers 404 for a name the resolver rejects", async () => {
-    const res = await mountedApp().request("/fonts/other.woff2");
-
-    expect(res.status).toBe(404);
+    expect((await mountedApp().request("/fonts/other.woff2")).status).toBe(404);
   });
 
   test("answers 404 when the resolved file is missing on disk", async () => {
-    await rm(fontPath);
-
-    const res = await mountedApp().request("/fonts/inter.woff2");
-
-    expect(res.status).toBe(404);
+    rmSync(fonts.path("inter.woff2"));
+    expect((await mountedApp().request("/fonts/inter.woff2")).status).toBe(404);
   });
 
   test.each(["..%2Fx", "..%5Cx", ".env", "..", "inter.woff2%00", "a%2Fb", "a%5Cb", "a%00b"])(

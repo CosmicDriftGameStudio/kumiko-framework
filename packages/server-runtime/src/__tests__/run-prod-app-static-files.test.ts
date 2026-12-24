@@ -1,49 +1,34 @@
-// Unit coverage for mimeTypeFor + hostDispatch edge in buildStaticFallback.
-
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { NO_ROUTE_MATCH_HEADER_NAME, requestContext } from "@cosmicdrift/kumiko-framework/api";
+// Static serving of runProdApp: disk files, hostDispatch, page head, PWA shell, cache policy.
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { cacheControlHeader, requestContext } from "@cosmicdrift/kumiko-framework/api";
 import {
   createAnonymousUser,
   type SessionUser,
   type TenantId,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { BUNDLED_ASSETS_DIST_DIR } from "../bundled-assets.ts";
-import type { PageHeadResolver } from "../run-prod-app.ts";
+import type { PwaOptions } from "../pwa.ts";
+import { type PageHeadResolver, staticCachePolicy } from "../run-prod-app.ts";
+import { loadProdPwaShell } from "../run-prod-app-pwa.ts";
 import {
   buildStaticFallback,
   mimeTypeFor,
+  prodStaticDirDefault,
   readStaticFile,
   serveDiskFile,
 } from "../run-prod-app-static-files.ts";
-
-// Stand-in for a real Hono app's fetch when the test wants "no route
-// matched" — must carry NO_ROUTE_MATCH_HEADER_NAME, same as buildServer's
-// app.notFound() (framework/api/server.ts), otherwise tryHonoFirst treats
-// the fake apiHandler's 404 as a matched route's own deliberate 404 and
-// never falls through to disk/SPA.
-function noRouteMatchedResponse(): Response {
-  return new Response("404", { status: 404, headers: { [NO_ROUTE_MATCH_HEADER_NAME]: "1" } });
-}
+import { runServiceWorkerScript, SANDBOX_ORIGIN } from "./_pwa-service-worker-sandbox.ts";
+import { noRouteMatchedResponse, tempDirForEachTest } from "./captured-io.ts";
 
 type HostDispatch = NonNullable<Parameters<typeof buildStaticFallback>[2]>;
 type HostResult = Awaited<ReturnType<HostDispatch>>;
 type PageHead = NonNullable<Parameters<typeof buildStaticFallback>[3]>;
 
-let tmp = "";
-
-beforeEach(async () => {
-  tmp = await mkdtemp(join(tmpdir(), "kumiko-static-"));
-});
-
-afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
-});
+const staticDir = tempDirForEachTest();
 
 function fallback(hostDispatch?: HostDispatch, pageHead?: PageHead) {
-  return buildStaticFallback(() => noRouteMatchedResponse(), tmp, hostDispatch, pageHead);
+  return buildStaticFallback(noRouteMatchedResponse, staticDir.path(), hostDispatch, pageHead);
 }
 
 function hostFallback(result: HostResult) {
@@ -55,7 +40,7 @@ function get(path: string, headers?: Record<string, string>) {
 }
 
 function writePage(name: string, body: string) {
-  return writeFile(join(tmp, name), `<!doctype html><html><body>${body}</body></html>`);
+  staticDir.write({ [name]: `<!doctype html><html><body>${body}</body></html>` });
 }
 
 describe("mimeTypeFor", () => {
@@ -82,35 +67,26 @@ describe("mimeTypeFor", () => {
 });
 
 describe("readStaticFile / serveDiskFile", () => {
-  test("readStaticFile returns bytes+mime; ENOENT → undefined", async () => {
-    const path = join(tmp, "a.css");
-    await writeFile(path, "body{}");
-    const file = await readStaticFile(path);
-    expect(file?.mime).toBe("text/css; charset=utf-8");
-    expect(new TextDecoder().decode(file!.bytes)).toBe("body{}");
-    expect(await readStaticFile(join(tmp, "missing.css"))).toBeUndefined();
-  });
+  test("a file on disk is read as bytes + mime and served with that content-type", async () => {
+    staticDir.write({ "a.css": "body{}", "a.svg": "<svg/>" });
+    const css = await readStaticFile(staticDir.path("a.css"));
+    expect(css?.mime).toBe("text/css; charset=utf-8");
+    expect(new TextDecoder().decode(css!.bytes)).toBe("body{}");
 
-  test("readStaticFile on a directory → undefined (EISDIR), not a throw", async () => {
-    const dirPath = join(tmp, "sub");
-    await mkdir(dirPath);
-    expect(await readStaticFile(dirPath)).toBeUndefined();
-  });
-
-  test("readStaticFile through a file used as a directory segment → undefined (ENOTDIR)", async () => {
-    const path = join(tmp, "index.html");
-    await writeFile(path, "<html/>");
-    // GET /index.html/x must fall through to the SPA fallback, not 500.
-    expect(await readStaticFile(join(path, "x"))).toBeUndefined();
-  });
-
-  test("serveDiskFile sets content-type from mime", async () => {
-    const path = join(tmp, "a.svg");
-    await writeFile(path, "<svg/>");
-    const file = await readStaticFile(path);
-    const res = serveDiskFile(get("/a.svg"), "/a.svg", file!);
+    const svg = await readStaticFile(staticDir.path("a.svg"));
+    const res = serveDiskFile(get("/a.svg"), "/a.svg", svg!);
     expect(res.headers.get("content-type")).toBe("image/svg+xml");
     expect(await res.text()).toBe("<svg/>");
+  });
+
+  // Each of these must fall through to the SPA fallback, not answer 500.
+  test.each([
+    ["a missing file (ENOENT)", "missing.css"],
+    ["a directory (EISDIR)", "sub"],
+    ["a path through a file (ENOTDIR)", "index.html/x"],
+  ])("readStaticFile finds nothing for %s", async (_name, path) => {
+    staticDir.write({ "index.html": "<html/>", "sub/nested.txt": "" });
+    expect(await readStaticFile(staticDir.path(path))).toBeUndefined();
   });
 });
 
@@ -124,42 +100,43 @@ describe("buildStaticFallback hostDispatch", () => {
     },
   );
 
-  test("hostDispatch not-found → 404; redirect → 302", async () => {
-    expect((await hostFallback({ kind: "not-found" })(get("/"))).status).toBe(404);
-
+  test("hostDispatch redirect keeps status and location", async () => {
     const redirect = hostFallback({ kind: "redirect", to: "https://example.com/", status: 301 });
     const res = await redirect(get("/"));
     expect(res.status).toBe(301);
     expect(res.headers.get("location")).toBe("https://example.com/");
   });
 
-  test("bundled assets under dist are never served over HTTP", async () => {
-    await mkdir(join(tmp, BUNDLED_ASSETS_DIST_DIR), { recursive: true });
-    await writeFile(join(tmp, BUNDLED_ASSETS_DIST_DIR, "secret.ttf"), "font-bytes");
-    await writeFile(join(tmp, "public.txt"), "ok");
+  test("bundled assets under dist answer 404, files beside them are served", async () => {
+    staticDir.write({
+      [`${BUNDLED_ASSETS_DIST_DIR}/secret.ttf`]: "font-bytes",
+      "public.txt": "ok",
+    });
     const handler = fallback();
     expect(await (await handler(get("/public.txt"))).text()).toBe("ok");
     const res = await handler(get(`/${BUNDLED_ASSETS_DIST_DIR}/secret.ttf`));
     expect(res.status).toBe(404);
     expect(await res.text()).not.toContain("font-bytes");
-    for (const bypass of [
-      `//${BUNDLED_ASSETS_DIST_DIR}/secret.ttf`,
-      `/${BUNDLED_ASSETS_DIST_DIR.toUpperCase()}/secret.ttf`,
-      `/x/../${BUNDLED_ASSETS_DIST_DIR}/secret.ttf`,
-    ]) {
-      expect(await (await handler(get(bypass))).text()).not.toContain("font-bytes");
-    }
+  });
+
+  test.each([
+    `//${BUNDLED_ASSETS_DIST_DIR}/secret.ttf`,
+    `/${BUNDLED_ASSETS_DIST_DIR.toUpperCase()}/secret.ttf`,
+    `/x/../${BUNDLED_ASSETS_DIST_DIR}/secret.ttf`,
+  ])("%s does not reach a bundled asset either", async (bypass) => {
+    staticDir.write({ [`${BUNDLED_ASSETS_DIST_DIR}/secret.ttf`]: "font-bytes" });
+    expect(await (await fallback()(get(bypass))).text()).not.toContain("font-bytes");
   });
 
   test("/api/* always hits apiHandler", async () => {
-    const handler = buildStaticFallback(() => new Response("from-api", { status: 200 }), tmp);
+    const handler = buildStaticFallback(() => new Response("from-api"), staticDir.path());
     const res = await handler(new Request("http://t/api/query", { method: "POST" }));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("from-api");
   });
 
   test("serves disk asset under staticDir", async () => {
-    await writeFile(join(tmp, "logo.png"), "PNGDATA");
+    staticDir.write({ "logo.png": "PNGDATA" });
     const res = await fallback()(get("/logo.png"));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
@@ -167,15 +144,15 @@ describe("buildStaticFallback hostDispatch", () => {
   });
 
   test("a request for a directory copied from public/ falls back to index.html, no 500", async () => {
-    await mkdir(join(tmp, "sub"));
-    await writePage("index.html", "spa-shell");
+    staticDir.write({ "sub/nested.txt": "" });
+    writePage("index.html", "spa-shell");
     const res = await fallback()(get("/sub"));
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("spa-shell");
   });
 
   test("hostDispatch html with CSP + Vary: Host", async () => {
-    await writePage("tenant.html", "ok");
+    writePage("tenant.html", "ok");
     const handler = hostFallback({ kind: "html", file: "tenant.html", csp: "default-src 'self'" });
     const res = await handler(get("/", { host: "a.example" }));
     expect(res.status).toBe(200);
@@ -185,7 +162,7 @@ describe("buildStaticFallback hostDispatch", () => {
   });
 
   test("hostDispatch not-found with file → 404 with that page, Vary: Host and CSP", async () => {
-    await writePage("unknown.html", "unknown");
+    writePage("unknown.html", "unknown");
     const csp = "default-src 'self'";
     const handler = hostFallback({ kind: "not-found", file: "unknown.html", csp });
     const res = await handler(get("/", { host: "x.example" }));
@@ -197,7 +174,7 @@ describe("buildStaticFallback hostDispatch", () => {
   });
 
   test("hostDispatch not-found page ignores If-None-Match and carries no ETag", async () => {
-    await writePage("unknown.html", "unknown");
+    writePage("unknown.html", "unknown");
     const handler = fallback(({ host }) =>
       host === "known.example"
         ? { kind: "html", file: "unknown.html" }
@@ -223,15 +200,18 @@ describe("buildStaticFallback hostDispatch", () => {
   test("a matched route's own deliberate 404 stays 404, not masked as the SPA shell", async () => {
     // With index.html on disk, a status-only heuristic would serve it as 200 for a matched
     // route's 404 too (one without NO_ROUTE_MATCH_HEADER_NAME).
-    await writePage("index.html", "spa-shell");
-    const handler = buildStaticFallback(() => new Response("not found", { status: 404 }), tmp);
+    writePage("index.html", "spa-shell");
+    const handler = buildStaticFallback(
+      () => new Response("not found", { status: 404 }),
+      staticDir.path(),
+    );
     const res = await handler(get("/files/deadbeef/thumb"));
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("not found");
   });
 
   test("an unknown SPA route with no matching handler still gets the SPA shell", async () => {
-    await writePage("index.html", "spa-shell");
+    writePage("index.html", "spa-shell");
     const res = await fallback()(get("/some/client-side/route"));
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("spa-shell");
@@ -251,9 +231,8 @@ describe("buildStaticFallback resolvePageHead", () => {
     return fallback(tenantHtml, { resolvePageHead, dispatcher: stubDispatcher() });
   }
 
-  beforeEach(async () => {
-    await writeFile(join(tmp, "tenant.html"), HTML);
-    await writeFile(join(tmp, "index.html"), HTML);
+  beforeEach(() => {
+    staticDir.write({ "tenant.html": HTML, "index.html": HTML });
   });
 
   test("resolver meta → og-tags appear in the hostDispatch HTML response", async () => {
@@ -359,8 +338,8 @@ describe("buildStaticFallback resolvePageHead", () => {
     test("pageHead.dispatcher queries as that tenant's anonymous user with the proxied IP", async () => {
       const seen: Seen[] = [];
       const handler = buildStaticFallback(
-        () => noRouteMatchedResponse(),
-        tmp,
+        noRouteMatchedResponse,
+        staticDir.path(),
         undefined,
         { resolvePageHead: resolverCallingSystemQuery(), dispatcher: spyDispatcher(seen) },
         undefined,
@@ -392,10 +371,6 @@ describe("buildStaticFallback resolvePageHead", () => {
     });
 
     test("hostDispatch html with a page head varies on Host and Accept-Language", async () => {
-      await writeFile(
-        join(tmp, "tenant.html"),
-        "<!doctype html><html><head></head><body>ok</body></html>",
-      );
       const handler = fallback(tenantHtml, {
         resolvePageHead: async () => null,
         dispatcher: spyDispatcher([]),
@@ -440,8 +415,8 @@ describe("buildStaticFallback resolvePageHead", () => {
     test("hostDispatch's systemQuery uses the same anonymous identity and client IP", async () => {
       const seen: Seen[] = [];
       const handler = buildStaticFallback(
-        () => noRouteMatchedResponse(),
-        tmp,
+        noRouteMatchedResponse,
+        staticDir.path(),
         async (_target, { systemQuery }) => {
           await systemQuery("probe:query:host", {}, TENANT);
           return { kind: "html", file: "tenant.html" };
@@ -461,5 +436,155 @@ describe("buildStaticFallback resolvePageHead", () => {
     const res = await fallback(tenantHtml)(get("/"));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(HTML);
+  });
+});
+
+describe("pwa option", () => {
+  const pwa: PwaOptions = {
+    name: "Tasks Pro",
+    shortName: "Tasks",
+    themeColor: "#0f172a",
+    backgroundColor: "#ffffff",
+    icons: [{ src: "/icons/192.png", sizes: "192x192", type: "image/png" }],
+  };
+
+  const INDEX_HTML =
+    '<!doctype html><html><head><title>App</title></head><body><script type="module" src="/assets/client-abc.js"></script></body></html>';
+
+  beforeEach(() => {
+    staticDir.write({
+      "index.html": INDEX_HTML,
+      "manifest.json": JSON.stringify({
+        "client.js": "/assets/client-abc.js",
+        "styles.css": "/assets/styles-def.css",
+      }),
+      "build-info.json": JSON.stringify({ id: "build-1" }),
+      "sw.js": "// the app's own file on disk",
+    });
+  });
+
+  async function fallbackWith(pwaOptions: PwaOptions | undefined) {
+    const shell = await loadProdPwaShell(pwaOptions, staticDir.path());
+    return buildStaticFallback(
+      noRouteMatchedResponse,
+      staticDir.path(),
+      undefined,
+      undefined,
+      undefined,
+      0,
+      [],
+      shell,
+    );
+  }
+
+  describe("loadProdPwaShell", () => {
+    test("no pwa option, no shell", async () => {
+      expect(await loadProdPwaShell(undefined, staticDir.path())).toBeUndefined();
+    });
+
+    test("pwa without staticDir fails the boot", async () => {
+      await expect(loadProdPwaShell(pwa, undefined)).rejects.toThrow(/needs `staticDir`/);
+    });
+
+    test("the worker precaches the hashed bundles kumiko build wrote", async () => {
+      const shell = await loadProdPwaShell(pwa, staticDir.path());
+      const res = shell?.respond(new Request(`${SANDBOX_ORIGIN}/sw.js`), "/sw.js");
+      const worker = runServiceWorkerScript((await res?.text()) ?? "");
+      await worker.install();
+      expect(worker.networkRequests.sort()).toEqual(
+        [
+          "/",
+          "/manifest.webmanifest",
+          "/icons/192.png",
+          "/assets/client-abc.js",
+          "/assets/styles-def.css",
+        ].sort(),
+      );
+    });
+
+    test("a new build id gives a new cache name", async () => {
+      const first = (await loadProdPwaShell(pwa, staticDir.path()))?.cacheName;
+      staticDir.write({ "build-info.json": JSON.stringify({ id: "build-2" }) });
+      expect((await loadProdPwaShell(pwa, staticDir.path()))?.cacheName).not.toBe(first);
+    });
+
+    test("missing or broken build files still give a shell", async () => {
+      staticDir.write({ "manifest.json": "{not json" });
+      rmSync(staticDir.path("build-info.json"));
+      expect((await loadProdPwaShell(pwa, staticDir.path()))?.cacheName).toMatch(/^kumiko-pwa-/);
+    });
+  });
+
+  describe("buildStaticFallback with pwa", () => {
+    test("the index shell carries the PWA head tags and a validator over the injected bytes", async () => {
+      const serve = await fallbackWith(pwa);
+      const res = await serve(get("/tasks/1"));
+      const html = await res.text();
+      expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+      expect(html).toContain('<meta name="kumiko-pwa-sw" content="/sw.js" />');
+      expect(res.headers.get("etag")).not.toMatch(/^W\//);
+      expect(res.headers.get("last-modified")).toBeNull();
+    });
+
+    test("serves the manifest and the generated worker instead of the disk file", async () => {
+      const serve = await fallbackWith(pwa);
+      const manifest = await serve(get("/manifest.webmanifest"));
+      expect(manifest.headers.get("content-type")).toBe("application/manifest+json");
+      expect(await manifest.json()).toMatchObject({ name: "Tasks Pro", short_name: "Tasks" });
+      const worker = await serve(get("/sw.js"));
+      expect(worker.headers.get("cache-control")).toBe("no-cache");
+      expect(await worker.text()).not.toContain("the app's own file on disk");
+    });
+
+    test("without pwa the shell is untouched and /sw.js stays the app's disk file", async () => {
+      const serve = await fallbackWith(undefined);
+      expect(await (await serve(get("/"))).text()).toBe(INDEX_HTML);
+      expect(await (await serve(get("/sw.js"))).text()).toBe("// the app's own file on disk");
+      const manifest = await serve(get("/manifest.webmanifest"));
+      expect(manifest.headers.get("content-type")).not.toBe("application/manifest+json");
+    });
+  });
+});
+
+describe("staticCachePolicy", () => {
+  const IMMUTABLE = "public, max-age=31536000, immutable";
+  const REVALIDATE = "public, max-age=0, must-revalidate";
+
+  test.each<[string, string | undefined]>([
+    ["/assets/client-abc123.js", IMMUTABLE],
+    ["/assets/styles-def456.css", IMMUTABLE],
+    ["/assets/chunks/foo-789.js", IMMUTABLE],
+    ["/", REVALIDATE],
+    ["/index.html", REVALIDATE],
+    ["/manifest.json", "no-cache"],
+    ["/sw.js", "no-cache"],
+    // A cached build-info would make the UpdateChecker poll a stale id.
+    ["/build-info.json", "no-cache"],
+    ["/favicon.ico", undefined],
+    ["/og-image.png", undefined],
+    // Only the /assets/ prefix marks hashed files; elsewhere immutable would be wrong.
+    ["/myassets/foo.js", undefined],
+    ["/foo/assets/bar.js", undefined],
+  ])("%s → cache-control %s", (pathname, header) => {
+    expect(cacheControlHeader(staticCachePolicy(pathname))).toBe(header);
+  });
+});
+
+describe("prodStaticDirDefault", () => {
+  const PRODUCTION = { NODE_ENV: "production" };
+
+  test('defaults to "./dist" in production, only when the folder exists', () => {
+    expect(prodStaticDirDefault(undefined, PRODUCTION, () => true)).toBe("./dist");
+    expect(prodStaticDirDefault(undefined, PRODUCTION, () => false)).toBeUndefined();
+  });
+
+  test("an explicit staticDir wins", () => {
+    expect(prodStaticDirDefault("./public", PRODUCTION, () => true)).toBe("./public");
+  });
+
+  test("sets nothing outside production and does not touch the file system", () => {
+    const probe = mock(() => true);
+    expect(prodStaticDirDefault(undefined, { NODE_ENV: "test" }, probe)).toBeUndefined();
+    expect(probe).not.toHaveBeenCalled();
   });
 });

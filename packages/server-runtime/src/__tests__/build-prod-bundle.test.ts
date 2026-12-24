@@ -5,11 +5,8 @@
 // The full Bun.build + Tailwind pipeline is not exercised here; CI covers it
 // with `bun run build` on the showcase app, the more honest smoke test.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import {
   buildProdBundle,
   type ClientEntry,
@@ -23,47 +20,32 @@ import {
   resolveClientEntries,
 } from "../build-prod-bundle.ts";
 import { BUNDLED_ASSETS_DIST_DIR } from "../bundled-assets.ts";
+import { tempDirForEachTest } from "./captured-io.ts";
 
 // Synthetic single-entry: injectAssetTags only needs the shape, not a
 // resolveClientEntries round-trip.
-function clientEntry(): ClientEntry {
-  return {
-    name: "client",
-    sourceFile: "src/client.tsx",
-    manifestKey: "client.js",
-    htmlPath: "index.html",
-  };
+const clientEntry: ClientEntry = {
+  name: "client",
+  sourceFile: "src/client.tsx",
+  manifestKey: "client.js",
+  htmlPath: "index.html",
+};
+
+const adminEntry: ClientEntry = {
+  name: "admin",
+  sourceFile: "src/client-admin.tsx",
+  manifestKey: "client-admin.js",
+  htmlPath: "admin.html",
+};
+
+const app = tempDirForEachTest();
+
+function touch(...paths: readonly string[]): void {
+  app.write(Object.fromEntries(paths.map((path) => [path, `// ${path}`])));
 }
 
-function namedEntry(name: string): ClientEntry {
-  return {
-    name,
-    sourceFile: `src/client-${name}.tsx`,
-    manifestKey: `client-${name}.js`,
-    htmlPath: name === "public" ? "index.html" : `${name}.html`,
-  };
-}
-
-let workDir = "";
-
-beforeEach(async () => {
-  workDir = await mkdtemp(join(tmpdir(), "kumiko-build-test-"));
-});
-
-afterEach(async () => {
-  await rm(workDir, { recursive: true, force: true });
-});
-
-async function writeJson(path: string, value: unknown): Promise<void> {
-  await writeFile(path, JSON.stringify(value));
-}
-
-async function touch(...paths: readonly string[]): Promise<void> {
-  for (const path of paths) {
-    await mkdir(dirname(join(workDir, path)), { recursive: true });
-    await writeFile(join(workDir, path), `// ${path}`);
-  }
-}
+const writePackage = (kumiko?: unknown): void =>
+  app.write({ "package.json": JSON.stringify({ name: "app", kumiko }) });
 
 const declaration = (
   name: string,
@@ -72,33 +54,44 @@ const declaration = (
 ): ClientEntryDeclaration => ({ name, sourceFile, ...(htmlPath !== undefined && { htmlPath }) });
 
 const resolveDeclared = (...clientEntries: ClientEntryDeclaration[]) =>
-  resolveClientEntries(workDir, { clientEntries });
+  resolveClientEntries(app.path(), { clientEntries });
 
 describe("build-prod-bundle/discovery (convention mode)", () => {
-  test("resolveClientEntries finds single-mode src/client.tsx when nothing is declared", async () => {
-    await touch("src/client.tsx");
+  test("resolveClientEntries finds single-mode src/client.tsx when nothing is declared", () => {
+    touch("src/client.tsx");
 
-    expect(resolveClientEntries(workDir, {})).toMatchObject([
+    expect(resolveClientEntries(app.path(), {})).toMatchObject([
       { name: "client", manifestKey: "client.js", htmlPath: "index.html" },
     ]);
   });
 
-  test("resolveClientEntries returns an empty array when nothing exists and nothing is declared", () => {
-    expect(resolveClientEntries(workDir, {})).toEqual([]);
+  test("resolveClientEntries accepts src/client.ts (no x)", () => {
+    touch("src/client.ts");
+
+    const entries = resolveClientEntries(app.path(), {});
+    expect(entries).toMatchObject([{ name: "client" }]);
+    expect(entries[0]?.sourceFile.endsWith("src/client.ts")).toBe(true);
   });
 
   // Regression: a plain module named client-<suffix>.tsx next to src/client.tsx stays a module
   // (single mode wins outright).
-  test("src/client.tsx alongside src/client-utils.tsx → exactly one entry, no error", async () => {
-    await touch("src/client.tsx", "src/client-utils.tsx");
+  test("src/client.tsx alongside src/client-utils.tsx → exactly one entry, no error", () => {
+    touch("src/client.tsx", "src/client-utils.tsx");
 
-    expect(resolveClientEntries(workDir, {})).toMatchObject([{ name: "client" }]);
+    expect(resolveClientEntries(app.path(), {})).toMatchObject([{ name: "client" }]);
   });
 
-  test("src/client-admin.tsx without a declaration and without src/client.tsx → no entries, no error", async () => {
-    await touch("src/client-admin.tsx");
+  test.each<[string, string[]]>([
+    ["an empty app", []],
+    ["src/client-admin.tsx without a declaration", ["src/client-admin.tsx"]],
+    [
+      "client-* names with uppercase, leading digit or underscore",
+      ["src/client-Admin.tsx", "src/client-1bad.tsx", "src/client_admin.tsx"],
+    ],
+  ])("resolveClientEntries: %s → no entries, no error", (_label, files) => {
+    touch(...files);
 
-    expect(resolveClientEntries(workDir, {})).toEqual([]);
+    expect(resolveClientEntries(app.path(), {})).toEqual([]);
   });
 
   test.each([
@@ -109,149 +102,143 @@ describe("build-prod-bundle/discovery (convention mode)", () => {
       ["index.html", "public/index.html"],
       "index.html",
     ],
-  ])("discoverHtmlTemplate %s", async (_label, files, expected) => {
-    await touch(...files);
+  ])("discoverHtmlTemplate %s", (_label, files, expected) => {
+    touch(...files);
 
-    expect(discoverHtmlTemplate(workDir)).toBe(join(workDir, expected));
+    expect(discoverHtmlTemplate(app.path())).toBe(app.path(expected));
   });
 
   test("discoverHtmlTemplate returns undefined when nothing exists", () => {
-    expect(existsSync(workDir)).toBe(true);
-    expect(discoverHtmlTemplate(workDir)).toBeUndefined();
+    expect(existsSync(app.path())).toBe(true);
+    expect(discoverHtmlTemplate(app.path())).toBeUndefined();
   });
 });
 
 describe("build-prod-bundle/resolveClientEntries (declared)", () => {
-  test("clientEntry → single entry named 'client'", async () => {
-    await touch("src/main.tsx");
+  test("clientEntry → single entry named 'client'", () => {
+    touch("src/main.tsx");
 
-    expect(resolveClientEntries(workDir, { clientEntry: "./src/main.tsx" })).toMatchObject([
+    expect(resolveClientEntries(app.path(), { clientEntry: "./src/main.tsx" })).toMatchObject([
       {
         name: "client",
         manifestKey: "client.js",
-        sourceFile: join(workDir, "src/main.tsx"),
+        sourceFile: app.path("src/main.tsx"),
         htmlPath: "index.html",
       },
     ]);
   });
 
   test("clientEntry: sourceFile does not exist → throws", () => {
-    expect(() => resolveClientEntries(workDir, { clientEntry: "./src/missing.tsx" })).toThrow(
+    expect(() => resolveClientEntries(app.path(), { clientEntry: "./src/missing.tsx" })).toThrow(
       /kumiko\.clientEntry.*does not exist/s,
     );
   });
 
-  test("clientEntry with non-source extension throws even when the file exists", async () => {
-    await touch("src/app.json");
+  test("clientEntry with non-source extension throws even when the file exists", () => {
+    touch("src/app.json");
 
-    expect(() => resolveClientEntries(workDir, { clientEntry: "./src/app.json" })).toThrow(
+    expect(() => resolveClientEntries(app.path(), { clientEntry: "./src/app.json" })).toThrow(
       /kumiko\.clientEntry "\.\/src\/app\.json" must point to a \.ts, \.tsx, \.js or \.jsx file/,
     );
   });
 
-  test("clientEntry and clientEntries at the same time → mutual-exclusion error", async () => {
-    await touch("src/main.tsx", "src/client-admin.tsx");
+  test("clientEntry and clientEntries at the same time → mutual-exclusion error", () => {
+    touch("src/main.tsx", "src/client-admin.tsx");
 
     expect(() =>
-      resolveClientEntries(workDir, {
+      resolveClientEntries(app.path(), {
         clientEntry: "./src/main.tsx",
         clientEntries: [declaration("admin", "./src/client-admin.tsx")],
       }),
     ).toThrow(/mutually exclusive/);
   });
 
-  test("clientEntries: leeres Array → throws", () => {
-    expect(() => resolveDeclared()).toThrow(/"kumiko\.clientEntries" is empty/);
-  });
-
-  test.each([
-    ["invalid name (leading uppercase letter)", "Admin"],
-    ["name containing '..'", "../x"],
-  ])("clientEntries: %s → throws", async (_label, name) => {
-    await touch("src/client-admin.tsx");
-
-    expect(() => resolveDeclared(declaration(name, "./src/client-admin.tsx"))).toThrow(
+  test.each<[string, string[], ClientEntryDeclaration[], RegExp]>([
+    ["empty array", [], [], /"kumiko\.clientEntries" is empty/],
+    [
+      "invalid name (leading uppercase letter)",
+      ["src/client-admin.tsx"],
+      [declaration("Admin", "./src/client-admin.tsx")],
       /invalid "kumiko\.clientEntries\[\]\.name"/,
-    );
-  });
-
-  test.each([
-    ["sourceFile escaping cwd via '..'", "../outside.tsx"],
-    ["absolute sourceFile outside cwd", "/etc/passwd"],
-  ])("clientEntries: %s → throws", (_label, sourceFile) => {
-    expect(() => resolveDeclared(declaration("admin", sourceFile))).toThrow(
+    ],
+    [
+      "name containing '..'",
+      ["src/client-admin.tsx"],
+      [declaration("../x", "./src/client-admin.tsx")],
+      /invalid "kumiko\.clientEntries\[\]\.name"/,
+    ],
+    [
+      "sourceFile escaping cwd via '..'",
+      [],
+      [declaration("admin", "../outside.tsx")],
       /resolves outside the app root/,
-    );
-  });
-
-  test("clientEntries: htmlPath escaping cwd → throws", async () => {
-    await touch("src/client-admin.tsx");
-
-    expect(() =>
-      resolveDeclared(declaration("admin", "./src/client-admin.tsx", "../outside.html")),
-    ).toThrow(/resolves outside the app root/);
-  });
-
-  test("clientEntries: sourceFile does not exist → throws", () => {
-    expect(() => resolveDeclared(declaration("admin", "./src/client-admin.tsx"))).toThrow(
+    ],
+    [
+      "absolute sourceFile outside cwd",
+      [],
+      [declaration("admin", "/etc/passwd")],
+      /resolves outside the app root/,
+    ],
+    [
+      "htmlPath escaping cwd",
+      ["src/client-admin.tsx"],
+      [declaration("admin", "./src/client-admin.tsx", "../outside.html")],
+      /resolves outside the app root/,
+    ],
+    [
+      "sourceFile does not exist",
+      [],
+      [declaration("admin", "./src/client-admin.tsx")],
       /sourceFile ".*" does not exist/,
-    );
-  });
-
-  test("clientEntries: sourceFile with non-source extension throws even when the file exists", async () => {
-    await touch("src/client-admin.css");
-
-    expect(() => resolveDeclared(declaration("admin", "./src/client-admin.css"))).toThrow(
+    ],
+    [
+      "existing sourceFile with non-source extension",
+      ["src/client-admin.css"],
+      [declaration("admin", "./src/client-admin.css")],
       /kumiko\.clientEntries\["admin"\]\.sourceFile "\.\/src\/client-admin\.css" must point to a \.ts, \.tsx, \.js or \.jsx file/,
-    );
-  });
-
-  test("clientEntries: htmlPath with non-html extension throws", async () => {
-    await touch("src/client-admin.tsx");
-
-    expect(() =>
-      resolveDeclared(declaration("admin", "./src/client-admin.tsx", "./public/manifest.json")),
-    ).toThrow(
+    ],
+    [
+      "htmlPath with non-html extension",
+      ["src/client-admin.tsx"],
+      [declaration("admin", "./src/client-admin.tsx", "./public/manifest.json")],
       /kumiko\.clientEntries\["admin"\]\.htmlPath "\.\/public\/manifest\.json" must point to an \.html file/,
-    );
-  });
-
-  test("clientEntries: doppelter name → throws", async () => {
-    await touch("src/client-admin.tsx", "src/client-admin2.tsx");
-
-    expect(() =>
-      resolveDeclared(
+    ],
+    [
+      "duplicate name",
+      ["src/client-admin.tsx", "src/client-admin2.tsx"],
+      [
         declaration("admin", "./src/client-admin.tsx"),
         declaration("admin", "./src/client-admin2.tsx"),
-      ),
-    ).toThrow(/duplicate "kumiko\.clientEntries\[\]\.name" "admin"/);
-  });
-
-  test("clientEntries: two entries with the same html-basename (default 'public' vs. explicit) → throws", async () => {
-    await touch("src/client-public.tsx", "src/client-legacy.tsx");
-
-    expect(() =>
-      resolveDeclared(
+      ],
+      /duplicate "kumiko\.clientEntries\[\]\.name" "admin"/,
+    ],
+    [
+      "two entries with the same html-basename (default 'public' vs. explicit)",
+      ["src/client-public.tsx", "src/client-legacy.tsx"],
+      [
         declaration("public", "./src/client-public.tsx"),
         declaration("legacy", "./src/client-legacy.tsx", "./index.html"),
-      ),
-    ).toThrow(/resolve to the same HTML output file "index\.html"/);
-  });
-
-  test("clientEntries: two entries with identical source-basename → throws", async () => {
-    await touch("src/admin/index.tsx", "src/public/index.tsx");
-
-    expect(() =>
-      resolveDeclared(
+      ],
+      /resolve to the same HTML output file "index\.html"/,
+    ],
+    [
+      "two entries with identical source-basename",
+      ["src/admin/index.tsx", "src/public/index.tsx"],
+      [
         declaration("admin", "./src/admin/index.tsx", "./admin.html"),
         declaration("public", "./src/public/index.tsx"),
-      ),
-    ).toThrow(/share the source basename "index"/);
+      ],
+      /share the source basename "index"/,
+    ],
+  ])("clientEntries: %s → throws", (_label, files, declared, error) => {
+    touch(...files);
+
+    expect(() => resolveDeclared(...declared)).toThrow(error);
   });
 
-  test("publicstatus-Shape: public without htmlPath, admin/auth with explicit htmlPath", async () => {
-    await touch("public/admin.html", "public/auth.html");
-    await touch("src/client-public.tsx", "src/client-admin.tsx", "src/client-auth.tsx");
+  test("publicstatus-Shape: public without htmlPath, admin/auth with explicit htmlPath", () => {
+    touch("public/admin.html", "public/auth.html");
+    touch("src/client-public.tsx", "src/client-admin.tsx", "src/client-auth.tsx");
 
     const entries = resolveDeclared(
       declaration("public", "./src/client-public.tsx"),
@@ -263,16 +250,16 @@ describe("build-prod-bundle/resolveClientEntries (declared)", () => {
       {
         name: "admin",
         manifestKey: "client-admin.js",
-        htmlPath: join(workDir, "public/admin.html"),
+        htmlPath: app.path("public/admin.html"),
       },
-      { name: "auth", htmlPath: join(workDir, "public/auth.html") },
+      { name: "auth", htmlPath: app.path("public/auth.html") },
       { name: "public", manifestKey: "client-public.js", htmlPath: "index.html" },
     ]);
   });
 
-  test("show-pony-Shape: admin and public both with explicit htmlPath", async () => {
-    await touch("public/admin.html", "public/index.html");
-    await touch("src/client-admin.tsx", "src/client-public.tsx");
+  test("show-pony-Shape: admin and public both with explicit htmlPath", () => {
+    touch("public/admin.html", "public/index.html");
+    touch("src/client-admin.tsx", "src/client-public.tsx");
 
     const entries = resolveDeclared(
       declaration("admin", "./src/client-admin.tsx", "./public/admin.html"),
@@ -280,52 +267,49 @@ describe("build-prod-bundle/resolveClientEntries (declared)", () => {
     );
 
     expect(entries).toMatchObject([
-      { manifestKey: "client-admin.js", htmlPath: join(workDir, "public/admin.html") },
-      { manifestKey: "client-public.js", htmlPath: join(workDir, "public/index.html") },
+      { manifestKey: "client-admin.js", htmlPath: app.path("public/admin.html") },
+      { manifestKey: "client-public.js", htmlPath: app.path("public/index.html") },
     ]);
   });
 
-  test("offlot-app-Shape: only entry 'app' with explicit htmlPath", async () => {
-    await touch("public/app.html", "src/client-app.tsx");
+  test("offlot-app-Shape: only entry 'app' with explicit htmlPath", () => {
+    touch("public/app.html", "src/client-app.tsx");
 
     const entries = resolveDeclared(
       declaration("app", "./src/client-app.tsx", "./public/app.html"),
     );
 
     expect(entries).toMatchObject([
-      { manifestKey: "client-app.js", htmlPath: join(workDir, "public/app.html") },
+      { manifestKey: "client-app.js", htmlPath: app.path("public/app.html") },
     ]);
   });
 });
 
 describe("build-prod-bundle/readClientEntriesConfig", () => {
-  const writePackage = (kumiko?: unknown) =>
-    writeJson(join(workDir, "package.json"), { name: "app", kumiko });
-
   test("no package.json → {}", () => {
-    expect(readClientEntriesConfig(workDir)).toEqual({});
+    expect(readClientEntriesConfig(app.path())).toEqual({});
   });
 
-  test("package.json without a kumiko block → {}", async () => {
-    await writePackage();
+  test("package.json without a kumiko block → {}", () => {
+    writePackage();
 
-    expect(readClientEntriesConfig(workDir)).toEqual({});
+    expect(readClientEntriesConfig(app.path())).toEqual({});
   });
 
-  test("valides kumiko.clientEntry", async () => {
-    await writePackage({ clientEntry: "./src/client.tsx" });
+  test("valides kumiko.clientEntry", () => {
+    writePackage({ clientEntry: "./src/client.tsx" });
 
-    expect(readClientEntriesConfig(workDir)).toEqual({ clientEntry: "./src/client.tsx" });
+    expect(readClientEntriesConfig(app.path())).toEqual({ clientEntry: "./src/client.tsx" });
   });
 
-  test("valides kumiko.clientEntries", async () => {
+  test("valides kumiko.clientEntries", () => {
     const declared = [
       declaration("public", "./src/client-public.tsx"),
       declaration("admin", "./src/client-admin.tsx", "./public/admin.html"),
     ];
-    await writePackage({ clientEntries: declared });
+    writePackage({ clientEntries: declared });
 
-    expect(readClientEntriesConfig(workDir)).toEqual({ clientEntries: declared });
+    expect(readClientEntriesConfig(app.path())).toEqual({ clientEntries: declared });
   });
 
   test.each([
@@ -345,16 +329,16 @@ describe("build-prod-bundle/readClientEntriesConfig", () => {
       { clientEntries: [{ name: "admin", sourceFile: "./src/client-admin.tsx", htmlPath: 1 }] },
       /"kumiko\.clientEntries\[0\]\.htmlPath" must be a string/,
     ],
-  ])("kumiko.%s → throws", async (_label, kumiko, error) => {
-    await writePackage(kumiko);
+  ])("kumiko.%s → throws", (_label, kumiko, error) => {
+    writePackage(kumiko);
 
-    expect(() => readClientEntriesConfig(workDir)).toThrow(error);
+    expect(() => readClientEntriesConfig(app.path())).toThrow(error);
   });
 
-  test("kaputtes JSON → throws", async () => {
-    await writeFile(join(workDir, "package.json"), "{not json");
+  test("kaputtes JSON → throws", () => {
+    app.write({ "package.json": "{not json" });
 
-    expect(() => readClientEntriesConfig(workDir)).toThrow(/Invalid JSON/);
+    expect(() => readClientEntriesConfig(app.path())).toThrow(/Invalid JSON/);
   });
 });
 
@@ -364,7 +348,7 @@ const clientManifest = { "client.js": "/assets/client-abc.js" };
 describe("build-prod-bundle/injectAssetTags", () => {
   test("replaces /client.js with hashed URL in script tag", () => {
     const html = `<html><body>${clientScript}</body></html>`;
-    const result = injectAssetTags(html, clientManifest, clientEntry());
+    const result = injectAssetTags(html, clientManifest, clientEntry);
 
     expect(result).toContain('src="/assets/client-abc.js"');
     expect(result).not.toContain('src="/client.js"');
@@ -373,7 +357,7 @@ describe("build-prod-bundle/injectAssetTags", () => {
   test("replaces /styles.css with hashed URL in link tag", () => {
     const html = `<html><head><link rel="stylesheet" href="/styles.css" /></head><body></body></html>`;
     const manifest = { "styles.css": "/assets/styles-def456.css" };
-    const result = injectAssetTags(html, manifest, clientEntry());
+    const result = injectAssetTags(html, manifest, clientEntry);
 
     expect(result).toContain('href="/assets/styles-def456.css"');
     expect(result).not.toContain('href="/styles.css"');
@@ -397,7 +381,7 @@ describe("build-prod-bundle/injectAssetTags", () => {
   ])(
     "throws with an instruction when the %s placeholder is missing",
     (_asset, html, manifest, missing, instruction) => {
-      const inject = () => injectAssetTags(html, manifest, clientEntry());
+      const inject = () => injectAssetTags(html, manifest, clientEntry);
 
       expect(inject).toThrow(missing);
       expect(inject).toThrow(instruction);
@@ -406,8 +390,8 @@ describe("build-prod-bundle/injectAssetTags", () => {
 
   test("is idempotent — a second injection into already replaced HTML changes nothing", () => {
     const html = `<html><body>${clientScript}</body></html>`;
-    const first = injectAssetTags(html, clientManifest, clientEntry());
-    const second = injectAssetTags(first, clientManifest, clientEntry());
+    const first = injectAssetTags(html, clientManifest, clientEntry);
+    const second = injectAssetTags(first, clientManifest, clientEntry);
 
     expect(first).toBe(second);
     expect(first).toContain('src="/assets/client-abc.js"');
@@ -416,7 +400,7 @@ describe("build-prod-bundle/injectAssetTags", () => {
   test("does not change the template without client/styles in the manifest", () => {
     const html = `<html><body>Hello</body></html>`;
 
-    expect(injectAssetTags(html, {}, clientEntry())).toBe(html);
+    expect(injectAssetTags(html, {}, clientEntry)).toBe(html);
   });
 
   test("handles multiple script tags and replaces only /client.js", () => {
@@ -424,7 +408,7 @@ describe("build-prod-bundle/injectAssetTags", () => {
       <script>console.log("inline");</script>
       ${clientScript}
     </body></html>`;
-    const result = injectAssetTags(html, clientManifest, clientEntry());
+    const result = injectAssetTags(html, clientManifest, clientEntry);
 
     expect(result).toContain('console.log("inline")');
     expect(result).toContain('src="/assets/client-abc.js"');
@@ -440,7 +424,7 @@ describe("build-prod-bundle/injectAssetTags", () => {
       "client-admin.js": "/assets/client-admin-aaa.js",
       "client-public.js": "/assets/client-public-bbb.js",
     };
-    const result = injectAssetTags(html, manifest, namedEntry("admin"));
+    const result = injectAssetTags(html, manifest, adminEntry);
 
     expect(result).toContain('src="/assets/client-admin-aaa.js"');
     // The public bundle remains untouched because admin.html loads only its own bundle.
@@ -452,7 +436,7 @@ describe("build-prod-bundle/injectAssetTags", () => {
     const html = `<html><body>no admin script</body></html>`;
     const manifest = { "client-admin.js": "/assets/client-admin-x.js" };
 
-    expect(() => injectAssetTags(html, manifest, namedEntry("admin"))).toThrow(
+    expect(() => injectAssetTags(html, manifest, adminEntry)).toThrow(
       /admin\.html hat keinen Entry-Tag für \/client-admin\.js/,
     );
   });
@@ -489,7 +473,7 @@ describe("build-prod-bundle/injectAssetTags build-info", () => {
     injectAssetTags(
       `<html><head>${head}</head><body>${clientScript}</body></html>`,
       clientManifest,
-      clientEntry(),
+      clientEntry,
       buildInfo,
     );
 
@@ -546,26 +530,11 @@ describe("build-prod-bundle/formatBuildResult", () => {
   });
 });
 
-describe("build-prod-bundle/discovery edges", () => {
-  test("resolveClientEntries accepts src/client.ts (no x)", async () => {
-    await touch("src/client.ts");
-    const entries = resolveClientEntries(workDir, {});
-    expect(entries).toMatchObject([{ name: "client" }]);
-    expect(entries[0]?.sourceFile.endsWith("src/client.ts")).toBe(true);
-  });
-
-  test("resolveClientEntries ignores non-matching legacy client-* names (no migration error)", async () => {
-    // Uppercase / leading digit / underscore violate ^client-([a-z][a-z0-9-]*)\.tsx?$
-    await touch("src/client-Admin.tsx", "src/client-1bad.tsx", "src/client_admin.tsx");
-    expect(resolveClientEntries(workDir, {})).toEqual([]);
-  });
-});
-
 describe("buildProdBundle missing HTML template", () => {
   test("a multi-entry names its source file and the kumiko.clientEntries declaration", async () => {
-    await touch("src/client-features.tsx");
+    touch("src/client-features.tsx");
     const build = buildProdBundle({
-      cwd: workDir,
+      cwd: app.path(),
       stylesheet: false,
       clientEntries: [declaration("features", "./src/client-features.tsx")],
     });
@@ -576,9 +545,9 @@ describe("buildProdBundle missing HTML template", () => {
   });
 
   test("single-mode entry gets no declaration hint", async () => {
-    await touch("src/client.tsx");
+    touch("src/client.tsx");
     const build = buildProdBundle({
-      cwd: workDir,
+      cwd: app.path(),
       stylesheet: false,
       clientEntry: "./src/client.tsx",
     });
@@ -597,49 +566,47 @@ describe("build-prod-bundle/isEntryOutputFor", () => {
 });
 
 describe("buildProdBundle bundled assets (kumiko.assets)", () => {
-  beforeEach(async () => {
-    await mkdir(join(workDir, "public"), { recursive: true });
-    await writeFile(join(workDir, "public/index.html"), "<!doctype html>");
-    await mkdir(join(workDir, "fonts"), { recursive: true });
-    await writeFile(join(workDir, "fonts/inter-bold.ttf"), "ttf-bytes");
-  });
+  const asset = (name: string, source = "fonts/inter-bold.ttf") => ({ name, source });
 
-  async function declare(assets: unknown): Promise<void> {
-    await writeJson(join(workDir, "package.json"), { name: "assets-app", kumiko: { assets } });
+  function buildWithAssets(...assets: ReturnType<typeof asset>[]) {
+    writePackage({ assets });
+    return buildProdBundle({ cwd: app.path(), stylesheet: false });
   }
 
-  const build = () => buildProdBundle({ cwd: workDir, stylesheet: false });
+  beforeEach(() => {
+    app.write({ "public/index.html": "<!doctype html>", "fonts/inter-bold.ttf": "ttf-bytes" });
+  });
 
   test("copies each declared asset into the non-served dist dir", async () => {
-    await declare([{ name: "inter-bold.ttf", source: "fonts/inter-bold.ttf" }]);
-    await build();
-    const copied = join(workDir, "dist", BUNDLED_ASSETS_DIST_DIR, "inter-bold.ttf");
-    expect(await readFile(copied, "utf8")).toBe("ttf-bytes");
+    await buildWithAssets(asset("inter-bold.ttf"));
+    const copied = app.path("dist", BUNDLED_ASSETS_DIST_DIR, "inter-bold.ttf");
+    expect(readFileSync(copied, "utf8")).toBe("ttf-bytes");
   });
+
+  test.each([["../x.ttf"], ["a/b.ttf"], [""], [".hidden"], ["a..b"]])(
+    "the invalid name '%s' fails the build",
+    async (name) => {
+      await expect(buildWithAssets(asset(name))).rejects.toThrow(
+        /invalid asset name|must be a string/,
+      );
+    },
+  );
 
   test("a missing source file fails the build with the declared name", async () => {
-    await declare([{ name: "gone.ttf", source: "fonts/gone.ttf" }]);
-    await expect(build()).rejects.toThrow(/"gone\.ttf": source file not found/);
+    await expect(buildWithAssets(asset("gone.ttf", "fonts/gone.ttf"))).rejects.toThrow(
+      /"gone\.ttf": source file not found/,
+    );
   });
 
-  test("an invalid name fails the build", async () => {
-    for (const name of ["../x.ttf", "a/b.ttf", "", ".hidden", "a..b"]) {
-      await declare([{ name, source: "fonts/inter-bold.ttf" }]);
-      await expect(build()).rejects.toThrow(/invalid asset name|must be a string/);
-    }
+  test("duplicate names fail the build", async () => {
+    await expect(buildWithAssets(asset("a.ttf"), asset("a.ttf"))).rejects.toThrow(/duplicate/);
   });
 
-  test("duplicate names and a source escaping the package dir fail the build", async () => {
-    await declare([
-      { name: "a.ttf", source: "fonts/inter-bold.ttf" },
-      { name: "a.ttf", source: "fonts/inter-bold.ttf" },
-    ]);
-    await expect(build()).rejects.toThrow(/duplicate/);
-
-    await declare([{ name: "a.ttf", source: "../outside.ttf" }]);
-    await expect(build()).rejects.toThrow(/escapes the package dir/);
-
-    await declare([{ name: "a.ttf", source: join(workDir, "fonts/inter-bold.ttf") }]);
-    await expect(build()).rejects.toThrow(/must be relative/);
+  test("a source outside the package dir fails the build", async () => {
+    await expect(buildWithAssets(asset("a.ttf", "../outside.ttf"))).rejects.toThrow(
+      /escapes the package dir/,
+    );
+    const absolute = app.path("fonts/inter-bold.ttf");
+    await expect(buildWithAssets(asset("a.ttf", absolute))).rejects.toThrow(/must be relative/);
   });
 });

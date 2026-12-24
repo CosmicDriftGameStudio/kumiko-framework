@@ -1,14 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { runWithBootAbortCleanups } from "../boot/boot-abort-cleanups.ts";
 
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve: () => void = () => undefined;
-  const promise = new Promise<void>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
 describe("runWithBootAbortCleanups", () => {
   test("runs cleanups in reverse order and rethrows the same error", async () => {
     const order: number[] = [];
@@ -63,8 +55,8 @@ describe("runWithBootAbortCleanups", () => {
   });
 
   test("async cleanups run one after the other", async () => {
-    const gate = deferred();
-    const firstStarted = deferred();
+    const gate = Promise.withResolvers<void>();
+    const firstStarted = Promise.withResolvers<void>();
     const events: string[] = [];
     const result = runWithBootAbortCleanups((register) => {
       register(() => {
