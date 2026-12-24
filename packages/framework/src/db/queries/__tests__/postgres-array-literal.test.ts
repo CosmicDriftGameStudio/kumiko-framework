@@ -2,33 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { toPostgresArrayLiteral } from "../postgres-array-literal";
 
 describe("toPostgresArrayLiteral", () => {
-  test("empty array", () => {
-    expect(toPostgresArrayLiteral([])).toBe("{}");
-  });
-
-  test("quotes every element and joins with commas", () => {
-    expect(toPostgresArrayLiteral(["a", "b,c"])).toBe('{"a","b,c"}');
-  });
-
-  test("escapes double quotes and backslashes", () => {
-    expect(toPostgresArrayLiteral(['say "hi"', "back\\slash"])).toBe(
-      '{"say \\"hi\\"","back\\\\slash"}',
-    );
-  });
-
-  test("keeps braces inside quoted elements", () => {
-    expect(toPostgresArrayLiteral(["{x}", "}{"])).toBe('{"{x}","}{"}');
-  });
-
-  test("null becomes unquoted NULL, the string NULL stays quoted", () => {
-    expect(toPostgresArrayLiteral([null, "NULL"])).toBe('{NULL,"NULL"}');
-  });
-
-  test("unicode passes through", () => {
-    expect(toPostgresArrayLiteral(["äöü", "日本", "😀"])).toBe('{"äöü","日本","😀"}');
-  });
-
-  test("numbers and bigint beyond safe integer range keep full precision", () => {
-    expect(toPostgresArrayLiteral([1, 9007199254740993n])).toBe('{"1","9007199254740993"}');
+  test.each<[string, Parameters<typeof toPostgresArrayLiteral>[0], string]>([
+    ["empty array", [], "{}"],
+    ["quotes every element, joins with commas", ["a", "b,c"], '{"a","b,c"}'],
+    ["escapes double quotes", ['say "hi"'], '{"say \\"hi\\""}'],
+    ["escapes backslashes", ["back\\slash"], '{"back\\\\slash"}'],
+    ["keeps braces inside quoted elements", ["{x}", "}{"], '{"{x}","}{"}'],
+    ["null is NULL, the string NULL stays quoted", [null, "NULL"], '{NULL,"NULL"}'],
+    ["unicode passes through", ["äöü", "日本", "😀"], '{"äöü","日本","😀"}'],
+    ["a large bigint keeps its precision", [1, 9007199254740993n], '{"1","9007199254740993"}'],
+  ])("%s", (_name, values, literal) => {
+    expect(toPostgresArrayLiteral(values)).toBe(literal);
   });
 });

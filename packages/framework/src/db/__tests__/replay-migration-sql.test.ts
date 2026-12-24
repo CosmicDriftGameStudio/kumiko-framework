@@ -1,34 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { EntityTableMeta } from "../entity-table-meta.ts";
+import type { ColumnMeta, EntityTableMeta } from "../entity-table-meta.ts";
 import { snapshotFromMetas } from "../migrate-generator.ts";
-import { diffReplayAgainstSnapshot, replayMigrationsDir } from "../replay-migration-sql.ts";
-
-function replayFiles(files: Record<string, string>) {
-  const dir = mkdtempSync(join(tmpdir(), "replay-migration-sql-"));
-  try {
-    for (const [name, sql] of Object.entries(files)) writeFileSync(join(dir, name), sql);
-    return replayMigrationsDir(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-// One migration file per argument, applied in argument order.
-const replayOf = (...sqls: string[]) =>
-  replayFiles(Object.fromEntries(sqls.map((sql, i) => [`000${i + 1}_step.sql`, sql])));
+import { diffReplayAgainstSnapshot } from "../replay-migration-sql.ts";
+import { replayOf, tableMeta } from "./unit-stage.ts";
 
 const columnsOf = (replayed: ReturnType<typeof replayOf>, table: string) =>
   [...(replayed.get(table)?.columns ?? [])].sort();
 
-function meta(tableName: string, columns: EntityTableMeta["columns"]): EntityTableMeta {
-  return { tableName, source: "managed", indexes: [], columns };
-}
-
-const idColumn = { name: "id", pgType: "uuid", notNull: true, primaryKey: true } as const;
-const titleColumn = { name: "title", pgType: "text", notNull: false } as const;
+const textColumn = (name: string): ColumnMeta => ({ name, pgType: "text", notNull: false });
 
 const readA = `CREATE TABLE IF NOT EXISTS "read_a" ("id" uuid PRIMARY KEY);`;
 const readAWith = (column: string) =>
@@ -36,7 +15,7 @@ const readAWith = (column: string) =>
 const widgets = `CREATE TABLE "widgets" ("id" uuid PRIMARY KEY, "title" text);`;
 
 describe("replayMigrationsDir", () => {
-  const cases: Array<[string, string[], string, string[]]> = [
+  test.each<[string, string[], string, string[]]>([
     [
       "reconstructs table+column shape from CREATE TABLE",
       [
@@ -81,7 +60,8 @@ CREATE INDEX IF NOT EXISTS "read_accounts_tenant_id_idx" ON "read_accounts" ("te
       "mixed ADD + DROP COLUMN clauses in one statement apply in order",
       [
         readAWith("legacy"),
-        `ALTER TABLE "read_a" DROP COLUMN IF EXISTS "legacy", ADD COLUMN IF NOT EXISTS "title" text;`,
+        `ALTER TABLE "read_a"
+  DROP COLUMN IF EXISTS "legacy", ADD COLUMN IF NOT EXISTS "title" text;`,
       ],
       "read_a",
       ["id", "title"],
@@ -162,9 +142,7 @@ ALTER TABLE widgets NO FORCE ROW LEVEL SECURITY;`,
       "widgets",
       ["id", "title"],
     ],
-  ];
-
-  test.each(cases)("%s", (_name, sqls, table, columns) => {
+  ])("%s", (_name, sqls, table, columns) => {
     const replayed = replayOf(...sqls);
     expect([...replayed.keys()]).toEqual([table]);
     expect(columnsOf(replayed, table)).toEqual(columns);
@@ -198,26 +176,16 @@ describe("diffReplayAgainstSnapshot", () => {
     diffReplayAgainstSnapshot(replayOf(...sqls), snapshotFromMetas(metas));
 
   test("clean: replayed schema matches snapshot exactly", () => {
-    const mismatches = diff([meta("read_a", [idColumn, titleColumn])], readAWith("title"));
-    expect(mismatches).toEqual([]);
+    const declared = tableMeta("read_a", [textColumn("title")]);
+    expect(diff([declared], readAWith("title"))).toEqual([]);
   });
 
   // kumiko-studio 0016: the snapshot records store_api_tokens, but the migration file meant to
   // create it is a copy of an earlier one, so the table only ever exists on paper.
   test("misgenerated migration: snapshot expects a table no file actually creates", () => {
-    const readAccounts = `CREATE TABLE IF NOT EXISTS "read_accounts" ("id" uuid PRIMARY KEY, "stripe_customer_id" text);`;
-    const mismatches = diff(
-      [
-        meta("read_accounts", [
-          idColumn,
-          { name: "stripe_customer_id", pgType: "text", notNull: false },
-        ]),
-        meta("store_api_tokens", [idColumn, { name: "token_hash", pgType: "text", notNull: true }]),
-      ],
-      readAccounts,
-      // bug: this should create store_api_tokens, but it's a copy of 0001
-      readAccounts,
-    );
+    const declared = [tableMeta("read_a"), tableMeta("store_api_tokens")];
+    const copyOfTheFirst = readA;
+    const mismatches = diff(declared, readA, copyOfTheFirst);
     expect(mismatches).toEqual([
       {
         tableName: "store_api_tokens",
@@ -228,7 +196,7 @@ describe("diffReplayAgainstSnapshot", () => {
   });
 
   test("column drift: migration creates a table with the wrong columns", () => {
-    expect(diff([meta("read_a", [idColumn, titleColumn])], readA)).toEqual([
+    expect(diff([tableMeta("read_a", [textColumn("title")])], readA)).toEqual([
       { tableName: "read_a", kind: "column-drift", detail: "missing columns: title" },
     ]);
   });
@@ -252,7 +220,7 @@ describe("replayMigrationsDir: RENAME, CREATE TABLE AS, DO blocks", () => {
     expect(columnsOf(replayed, "gadgets")).toEqual(["id", "title"]);
   });
 
-  const widgetCases: Array<[string, string, string[]]> = [
+  test.each<[string, string, string[]]>([
     [
       "RENAME COLUMN (with and without the COLUMN keyword) renames in place",
       `ALTER TABLE "widgets" RENAME COLUMN "title" TO "name";
@@ -288,16 +256,15 @@ ALTER TABLE "widgets" ADD COLUMN "after_do" text;`,
       `DO $do1$ BEGIN ALTER TABLE "widgets" ADD COLUMN "color" text; END $do1$;`,
       ["color", "id", "title"],
     ],
-  ];
-
-  test.each(widgetCases)("%s", (_name, sql, columns) => {
+  ])("%s", (_name, sql, columns) => {
     expect(columnsOf(replayOf(widgets, sql), "widgets")).toEqual(columns);
   });
 
-  const createAsCases: Array<[string, string, string, string[]]> = [
+  test.each<[string, string, string, string[]]>([
     [
       "CREATE TABLE AS takes columns from aliases and plain references",
-      `CREATE TABLE "widgets_archive" AS SELECT w."id", w.title AS caption, count(*) AS total FROM "widgets" w GROUP BY 1, 2;`,
+      `CREATE TABLE "widgets_archive" AS SELECT w."id", w.title AS caption, count(*) AS total
+FROM "widgets" w GROUP BY 1, 2;`,
       "widgets_archive",
       ["caption", "id", "total"],
     ],
@@ -313,9 +280,7 @@ ALTER TABLE "widgets" ADD COLUMN "after_do" text;`,
       "pairs",
       ["a", "b"],
     ],
-  ];
-
-  test.each(createAsCases)("%s", (_name, sql, table, columns) => {
+  ])("%s", (_name, sql, table, columns) => {
     expect(columnsOf(replayOf(widgets, sql), table)).toEqual(columns);
   });
 
@@ -332,19 +297,13 @@ ALTER TABLE "widgets" ADD COLUMN "after_do" text;`,
   });
 
   test("a snapshot comparison skips column drift for a table with unknown columns", () => {
-    const snapshot = snapshotFromMetas([
-      meta("mystery", [{ name: "id", pgType: "uuid", notNull: true }]),
-    ]);
+    const snapshot = snapshotFromMetas([tableMeta("mystery")]);
     expect(diffReplayAgainstSnapshot(replayOf(mystery), snapshot)).toEqual([]);
   });
 
   test("DO block with a single-quoted body fails loudly instead of being ignored", () => {
-    expect(() =>
-      replayFiles({
-        "0001_init.sql": widgets,
-        "0002_quoted.sql": `DO 'BEGIN ALTER TABLE widgets ADD COLUMN color text; END';`,
-      }),
-    ).toThrow(/0002_quoted: DO block/);
+    const quoted = `DO 'BEGIN ALTER TABLE widgets ADD COLUMN color text; END';`;
+    expect(() => replayOf(widgets, quoted)).toThrow(/0002_step: DO block/);
   });
 
   test("a table name ending in as is not mistaken for CREATE TABLE AS", () => {

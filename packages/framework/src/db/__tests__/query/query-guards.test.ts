@@ -1,107 +1,119 @@
 import { describe, expect, test } from "bun:test";
 import { testTenantId } from "../../../seeding/seed-users.ts";
-import type { DbRunner } from "../../connection.ts";
-import type { EntityTableMeta } from "../../entity-table-meta.ts";
-import { asRawClient, countWhere, incrementCounter, selectMany, transaction } from "../../query.ts";
-import { brandWritable } from "../../table-introspection.ts";
+import {
+  aggregateWhere,
+  asRawClient,
+  countWhere,
+  deleteManyBatched,
+  incrementCounter,
+  runnerCanBeginTransaction,
+  selectMany,
+  transaction,
+} from "../../query.ts";
 import { createTenantDb } from "../../tenant-db.ts";
+import { recordingRunner, tableMeta, tenantColumn, unusedRunner } from "../unit-stage.ts";
 
-const meta = brandWritable<EntityTableMeta>({
-  source: "unmanaged",
-  tableName: "read_items",
-  indexes: [],
-  columns: [
-    { name: "id", pgType: "uuid", notNull: true, primaryKey: true },
-    { name: "tenant_id", pgType: "uuid", notNull: true },
-    { name: "count", pgType: "integer", notNull: true },
-  ],
-});
+const items = tableMeta("read_items", [
+  tenantColumn,
+  { name: "count", pgType: "integer", notNull: true },
+  { name: "status", pgType: "text", notNull: true },
+  { name: "created_at", pgType: "timestamptz", notNull: true },
+]);
+const tenantId = testTenantId(1);
+const count = { fn: "count" } as const;
 
-// A db whose unsafe() blows up — proves the guard throws BEFORE any SQL runs.
-const explodingDb = {
-  unsafe: async () => {
-    throw new Error("unsafe must not be reached when a guard rejects");
-  },
-  begin: async () => {
-    throw new Error("unused in this test");
-  },
-};
-
-describe("db/query guards — limit injection", () => {
-  test("selectMany rejects a non-integer limit", async () => {
-    await expect(selectMany(explodingDb, meta, undefined, { limit: 1.5 })).rejects.toThrow(
+// unusedRunner throws its own message, so each expected one proves the guard came before the SQL.
+describe("query guards reject before any SQL", () => {
+  test.each([
+    ["non-integer", 1.5],
+    ["negative", -1],
+  ])("selectMany and aggregateWhere reject a %s limit", async (_name, limit) => {
+    await expect(selectMany(unusedRunner, items, undefined, { limit })).rejects.toThrow(
+      "limit must be a non-negative integer",
+    );
+    await expect(aggregateWhere(unusedRunner, items, { measure: count, limit })).rejects.toThrow(
       "limit must be a non-negative integer",
     );
   });
 
-  test("selectMany rejects a negative limit", async () => {
-    await expect(selectMany(explodingDb, meta, undefined, { limit: -1 })).rejects.toThrow(
-      "limit must be a non-negative integer",
+  test("deleteManyBatched requires a non-empty where", async () => {
+    await expect(deleteManyBatched(unusedRunner, items, {}, { limit: 10 })).rejects.toThrow(
+      "where clause required",
     );
   });
-});
 
-describe("db/query guards — silent tenant-scope bypass", () => {
-  const tenantDb = createTenantDb({ db: explodingDb, tenantId: testTenantId(1) });
-
-  test("incrementCounter refuses a tenant-scoped db (would bypass the filter)", async () => {
+  test("aggregateWhere rejects an unknown measure field", async () => {
     await expect(
-      incrementCounter(tenantDb, meta, { tenantId: tenantDb.tenantId }, { count: 1 }),
-    ).rejects.toThrow("does not apply the tenant filter");
+      aggregateWhere(unusedRunner, items, { measure: { fn: "sum", field: "nope" } }),
+    ).rejects.toThrow('measure field "nope" is not a column');
+  });
+
+  test("aggregateWhere rejects an unknown groupBy field instead of guessing a column", async () => {
+    await expect(
+      aggregateWhere(unusedRunner, items, { measure: count, groupBy: [{ field: "stat" }] }),
+    ).rejects.toThrow('groupBy field "stat" is not a column');
+  });
+
+  test("aggregateWhere rejects a bucket on a non-timestamptz column", async () => {
+    await expect(
+      aggregateWhere(unusedRunner, items, {
+        measure: count,
+        groupBy: [{ field: "status", bucket: "day", timeZone: "UTC" }],
+      }),
+    ).rejects.toThrow("requires a timestamptz column");
+  });
+
+  test("aggregateWhere rejects a bucket unit outside the closed union", async () => {
+    await expect(
+      aggregateWhere(unusedRunner, items, {
+        measure: count,
+        groupBy: [
+          // @ts-expect-error runtime guard for untyped callers
+          { field: "createdAt", bucket: "day'; DROP TABLE x; --", timeZone: "UTC" },
+        ],
+      }),
+    ).rejects.toThrow("unknown bucket");
   });
 });
 
-describe("db/query guards — a real TenantDb has no unfiltered escape via asRawClient", () => {
-  const tenantId = testTenantId(1);
+describe("a TenantDb has no unfiltered way through the query functions", () => {
+  const tenantDb = createTenantDb({ db: unusedRunner, tenantId });
 
-  // A runner whose unsafe()/begin() blow up — proves each guard throws
-  // BEFORE reaching the driver, same contract as `explodingDb` above.
-  function explodingRunner(): DbRunner {
-    return {
-      unsafe: async () => {
-        throw new Error("unsafe must not be reached — asRawClient should fail closed first");
-      },
-      begin: async () => {
-        throw new Error("begin must not be reached — asRawClient should fail closed first");
-      },
-    } as unknown as DbRunner;
-  }
+  test("incrementCounter refuses it, the tenant filter would be bypassed", async () => {
+    await expect(incrementCounter(tenantDb, items, { tenantId }, { count: 1 })).rejects.toThrow(
+      "does not apply the tenant filter",
+    );
+  });
 
   test("asRawClient throws and points callers at ctx.db.unsafeRaw", () => {
-    const tdb = createTenantDb({ db: explodingRunner(), tenantId });
-    expect(() => asRawClient(tdb)).toThrow("unsafeRaw");
+    expect(() => asRawClient(tenantDb)).toThrow("unsafeRaw");
   });
 
   test("countWhere throws before issuing any SQL", async () => {
-    const tdb = createTenantDb({ db: explodingRunner(), tenantId });
-    await expect(countWhere(tdb, meta, {})).rejects.toThrow("unsafeRaw");
+    await expect(countWhere(tenantDb, items, {})).rejects.toThrow("unsafeRaw");
   });
 
   test("transaction throws before issuing any SQL", async () => {
-    const tdb = createTenantDb({ db: explodingRunner(), tenantId });
-    await expect(transaction(tdb, async () => "unreached")).rejects.toThrow("unsafeRaw");
+    await expect(transaction(tenantDb, async () => "unreached")).rejects.toThrow("unsafeRaw");
+  });
+
+  test("selectMany delegates to it and issues tenant-filtered SQL", async () => {
+    const { db, statements } = recordingRunner();
+    await selectMany(createTenantDb({ db, tenantId }), items, {});
+    expect(statements).toHaveLength(1);
+    expect(statements[0]?.sql).toMatch(/tenant_id/i);
+    expect(statements[0]?.params).toContain(tenantId);
   });
 });
 
-describe("db/query guards — selectMany still delegates a real TenantDb, tenant-filtered", () => {
-  test("selectMany(tenantDb, ...) issues tenant-filtered SQL via the bound runner", async () => {
-    const tenantId = testTenantId(2);
-    const captured: { sql: string; values: readonly unknown[] }[] = [];
-    const recordingRunner: DbRunner = {
-      unsafe: async (sql: string, values: readonly unknown[]) => {
-        captured.push({ sql, values });
-        return [] as unknown[];
-      },
-      begin: async () => {
-        throw new Error("begin not used in this test");
-      },
-    } as unknown as DbRunner;
-    const tdb = createTenantDb({ db: recordingRunner, tenantId });
+describe("runnerCanBeginTransaction", () => {
+  const unsafe = async () => [];
+  const begin = async () => undefined;
+  const savepoint = async () => undefined;
 
-    await selectMany(tdb, meta, {});
-
-    expect(captured).toHaveLength(1);
-    expect(captured[0]?.sql).toMatch(/tenant_id/i);
-    expect(captured[0]?.values).toContain(tenantId);
+  test("a pool can, a transaction handle with or without its own begin cannot", () => {
+    expect(runnerCanBeginTransaction({ unsafe, begin })).toBe(true);
+    expect(runnerCanBeginTransaction({ unsafe, begin, savepoint })).toBe(false);
+    expect(runnerCanBeginTransaction({ unsafe, savepoint })).toBe(false);
   });
 });

@@ -1,103 +1,50 @@
-// Unit tests for parseAutoVerb — the mapping logic that determines
-// whether an event is an auto-verb on its aggregate (created/
-// updated/deleted/restored) or a domain event. In production,
-// ImplicitProjection registers apply handlers only for the four auto-
-// verbs; domain events go through explicit r.projection or MSP.
-//
-// If parseAutoVerb incorrectly returned a verb for a domain event,
-// ImplicitProjection would fire the wrong handler.
-
-import { describe, expect, test } from "bun:test";
-import { createEntity, createTextField } from "../../engine/index.ts";
+import { expect, test } from "bun:test";
+import { createEntity } from "../../engine/index.ts";
 import type { StoredEvent } from "../../event-store/index.ts";
 import { parseAutoVerb } from "../apply-entity-event.ts";
+import { plainText } from "./unit-stage.ts";
 
-function event(overrides: Partial<StoredEvent>): StoredEvent {
+function event(aggregateType: string, type: string): StoredEvent {
   return {
     id: "evt-1",
     aggregateId: "agg-1",
-    aggregateType: "user",
+    aggregateType,
     tenantId: "tenant-1" as never,
     version: 1,
-    type: "user.created",
+    type,
     eventVersion: 1,
     payload: {},
     metadata: { userId: "u-1" },
     createdAt: { toString: () => "2026-04-27T00:00:00Z" } as never,
     createdBy: "u-1",
-    ...overrides,
   };
 }
 
-describe("parseAutoVerb", () => {
-  test.each([
-    ["user.created", "created"],
-    ["user.updated", "updated"],
-    ["user.deleted", "deleted"],
-    ["user.restored", "restored"],
-  ] as const)("'%s' → '%s'", (type, verb) => {
-    expect(parseAutoVerb(event({ type }), undefined)).toBe(verb);
-  });
+const fields = { name: plainText };
+const withoutVerbs = createEntity({ name: "user", fields });
+const withVerbs = createEntity({ name: "user", fields, verbs: { archived: {} } });
 
-  test("domain event on the same aggregate → null", () => {
-    expect(parseAutoVerb(event({ type: "user.password-changed" }), undefined)).toBeNull();
-  });
+// Null means domain event. A verb returned by mistake would run the wrong projection handler.
+test.each([
+  ["user.created", "user", "created"],
+  ["user.updated", "user", "updated"],
+  ["user.deleted", "user", "deleted"],
+  ["user.restored", "user", "restored"],
+  ["incident-update.created", "incident-update", "created"],
+  ["user.password-changed", "user", null],
+  ["user.imported", "user", null],
+  ["tenant.created", "user", null],
+  ["userCreated", "user", null],
+  ["user.profile.updated", "user", null],
+] as const)("%s on aggregate %s", (type, aggregateType, verb) => {
+  expect(parseAutoVerb(event(aggregateType, type), undefined)).toBe(verb);
+});
 
-  test("auto-verb suffix on the wrong aggregate → null", () => {
-    // type "tenant.created" on a user aggregate is defensively treated as a
-    // domain event by the user ImplicitProjection, not as its own auto-verb.
-    expect(
-      parseAutoVerb(event({ aggregateType: "user", type: "tenant.created" }), undefined),
-    ).toBeNull();
-  });
-
-  test("kebab-case Aggregate (incident-update.created)", () => {
-    expect(
-      parseAutoVerb(
-        event({ aggregateType: "incident-update", type: "incident-update.created" }),
-        undefined,
-      ),
-    ).toBe("created");
-  });
-
-  test("custom verb → null", () => {
-    expect(parseAutoVerb(event({ type: "user.imported" }), undefined)).toBeNull();
-  });
-
-  test("type without dot separator → null", () => {
-    expect(parseAutoVerb(event({ type: "userCreated" }), undefined)).toBeNull();
-  });
-
-  test("type with nested prefix → null", () => {
-    // "user.profile.updated" has two dots, so it is not a clean auto-verb
-    expect(parseAutoVerb(event({ type: "user.profile.updated" }), undefined)).toBeNull();
-  });
-
-  describe("declared entity verbs", () => {
-    const withVerbs = createEntity({
-      name: "user",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-      verbs: { archived: {} },
-    });
-    const withoutVerbs = createEntity({
-      name: "user",
-      fields: { name: createTextField({ personal: false, reason: "test_fixture" }) },
-    });
-
-    test("a declared verb parses as updated", () => {
-      expect(parseAutoVerb(event({ type: "user.archived" }), withVerbs)).toBe("updated");
-    });
-
-    test("an undeclared verb stays a domain event", () => {
-      expect(parseAutoVerb(event({ type: "user.archived" }), withoutVerbs)).toBeNull();
-    });
-
-    test("an inherited object key is not a declared verb", () => {
-      expect(parseAutoVerb(event({ type: "user.toString" }), withVerbs)).toBeNull();
-    });
-
-    test("a lifecycle verb keeps its own meaning with an entity", () => {
-      expect(parseAutoVerb(event({ type: "user.created" }), withVerbs)).toBe("created");
-    });
-  });
+test.each([
+  ["a declared verb parses as updated", "user.archived", withVerbs, "updated"],
+  ["an undeclared verb stays a domain event", "user.archived", withoutVerbs, null],
+  ["an inherited object key is no declared verb", "user.toString", withVerbs, null],
+  ["a lifecycle verb keeps its own meaning", "user.created", withVerbs, "created"],
+] as const)("entity verbs: %s", (_name, type, entity, verb) => {
+  expect(parseAutoVerb(event("user", type), entity)).toBe(verb);
 });

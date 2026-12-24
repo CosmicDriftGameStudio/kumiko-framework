@@ -1,25 +1,14 @@
-// Unit tests for entity.indexes — composite/unique-index API.
-//
-// Previously, apps had to maintain a separate hand-written pgTable definition
-// for unique indexes spanning multiple columns, breaking the single source of
-// truth and making schema drift likely. With entity.indexes, authors declare
-// the constraint in the EntityDefinition; buildEntityTable renders it via
-// uniqueIndex/index.
-
 import { describe, expect, test } from "bun:test";
 import {
   createBooleanField,
   createEntity,
   createReferenceField,
-  createTextField,
   defineFeature,
   type EntityDefinition,
   validateBoot,
 } from "../../engine/index.ts";
 import { buildEntityTable } from "../table-builder.ts";
-
-const TEXT = createTextField({ personal: false, reason: "test_fixture" });
-const REQUIRED_TEXT = createTextField({ required: true, personal: false, reason: "test_fixture" });
+import { plainText, requiredText } from "./unit-stage.ts";
 
 type Indexes = NonNullable<EntityDefinition["indexes"]>;
 type IndexRow = ReturnType<typeof indexesOf>[number];
@@ -41,7 +30,7 @@ describe("buildEntityTable — entity.indexes", () => {
       "composite unique index is recorded as unique=true",
       {
         name: "config-value",
-        fields: { key: REQUIRED_TEXT, userId: TEXT },
+        fields: { key: requiredText, userId: plainText },
         indexes: [{ unique: true, columns: ["key", "tenantId", "userId"] }],
       },
       {
@@ -54,7 +43,7 @@ describe("buildEntityTable — entity.indexes", () => {
       "composite non-unique index is recorded as unique=false",
       {
         name: "session",
-        fields: { startedAt: TEXT, endedAt: TEXT },
+        fields: { startedAt: plainText, endedAt: plainText },
         indexes: [{ columns: ["startedAt", "endedAt"] }],
       },
       {
@@ -67,7 +56,7 @@ describe("buildEntityTable — entity.indexes", () => {
       "custom name override is respected",
       {
         name: "page",
-        fields: { slug: REQUIRED_TEXT },
+        fields: { slug: requiredText },
         indexes: [{ unique: true, columns: ["slug"], name: "my_custom_idx" }],
       },
       { name: "my_custom_idx", unique: true, columns: ["slug"] },
@@ -78,22 +67,22 @@ describe("buildEntityTable — entity.indexes", () => {
     );
   });
 
-  test("an index where that is not a sql expression throws instead of building a full index", () => {
+  test("an index where that is no sql expression throws instead of indexing every row", () => {
     const entity = createEntity({
       name: "page",
       softDelete: true,
-      fields: { slug: REQUIRED_TEXT },
+      fields: { slug: requiredText },
       indexes: [{ unique: true, columns: ["slug"], where: "slug IS NOT NULL" }],
     });
     expect(() => buildEntityTable(entity)).toThrow(/index "[^"]+": where must be a sql/);
   });
 
   test("without indexes — no additional indexes, no error", () => {
-    const entity = createEntity({ name: "widget", fields: { title: TEXT } });
+    const entity = createEntity({ name: "widget", fields: { title: plainText } });
     expect(() => buildEntityTable(entity)).not.toThrow();
   });
 
-  test("Columns that do not have a DB column (multi-files) are caught by the boot validator", () => {
+  test("a field without a DB column (multi-files) is caught by the boot validator", () => {
     const entity = createEntity({
       name: "widget",
       fields: { attachments: { type: "files" } as never },
@@ -112,7 +101,7 @@ describe("buildEntityTable — base column indexes", () => {
   test("a base time column maps to its snake_case column", () => {
     const entity = createEntity({
       name: "timelineCase",
-      fields: { status: TEXT },
+      fields: { status: plainText },
       indexes: [{ columns: ["tenantId", "status", "insertedAt"] }],
     });
     const index = indexesOf(entity).find(
@@ -128,7 +117,7 @@ describe("validateBoot — entity.indexes", () => {
       r.entity({
         ...(softDelete && { softDelete: true }),
         name: "widget",
-        fields: { title: TEXT, key: REQUIRED_TEXT, archived: createBooleanField({}) },
+        fields: { title: plainText, key: requiredText, archived: createBooleanField({}) },
         indexes,
       });
     });
@@ -169,7 +158,7 @@ describe("buildEntityTable — reference field indexes", () => {
       propertyId: createReferenceField({ entity: "property" }),
       tagIds: createReferenceField({ entity: "tag", multiple: true }),
       ownerId: createReferenceField({ entity: "owner" }),
-      title: TEXT,
+      title: plainText,
     },
     indexes: [{ columns: ["ownerId", "title"] }],
   });
