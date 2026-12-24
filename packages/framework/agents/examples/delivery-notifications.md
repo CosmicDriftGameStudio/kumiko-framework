@@ -77,36 +77,24 @@ The `support` feature `r.requires({ features: ["delivery"] })`: channels are fea
 // 3. After the next collection time the job sends ONE mail that holds both
 // 4. The log rows of both point to that mail
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
-import {
-  createChannelInAppFeature,
-  inAppMessagesTable,
-} from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
-import {
-  configValuesTable,
-  createConfigFeature,
-} from "@cosmicdrift/kumiko-bundled-features/config";
+import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
   deliveryAttemptsTable,
   deliveryCollectedItemsTable,
-  notificationPoliciesTable,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import {
-  createTenantFeature,
-  TenantQueries,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import {
   seedTenant,
   seedTenantMembership,
@@ -115,94 +103,57 @@ import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { QnTypes, qn } from "@cosmicdrift/kumiko-framework/engine";
-import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import {
-  createManualClock,
   createTestEnvelopeCipher,
-  waitFor,
+  runJob,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { DEADLINE_NEAR, DEADLINE_SCREEN, deadlineFeature } from "../deadlines";
 
 const TENANT = testTenantId(1);
 const COLLECTED_MAIL = qn("delivery", QnTypes.notify, "collected-mail");
 const COLLECTED_MAIL_JOB = qn("delivery", QnTypes.job, "collected-mail");
-
 const DEADLINE_NAMES = new Map([["d-water", "Unit 4, Lime Street"]]);
 
-const emailTransport = createInMemoryTransport();
-const cipher = createTestEnvelopeCipher();
+const mails = createInMemoryTransport();
 const admin = createTestUser({ id: 1, roles: ["Admin"], tenantId: TENANT });
-// The job asks this clock what time it is; the notices themselves are queued at the real time.
-const jobClock = createManualClock(Temporal.Now.instant());
-
-let stack: TestStack;
-let jobRunner: JobRunner;
 let personId: string;
 
+const stack = setupTestStackForSuite(() => ({
+  // Starts the clock the test moves on to the next collection time.
+  now: new Date().toISOString(),
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature({
+      notificationLinkFor: ({ screenId, entityId }) =>
+        screenId === DEADLINE_SCREEN
+          ? `https://app.example.com/deadline?id=${entityId}`
+          : undefined,
+      notificationSubjectFor: ({ entityId }) => DEADLINE_NAMES.get(entityId ?? ""),
+    }),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: mails,
+      resolveEmail: async (userId) => `${userId}@example.com`,
+    }),
+    deadlineFeature,
+  ],
+  // The mails are sent by queued jobs, and the test starts the collecting job itself.
+  jobs: { consumerLane: "worker", scheduleCronJobs: false },
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, {
+      idempotencyRedis: deps.redis,
+      addressCipher: createTestEnvelopeCipher(),
+    }),
+}));
+
 beforeAll(async () => {
-  const redisUrl = process.env["REDIS_URL"];
-  if (!redisUrl) throw new Error("REDIS_URL required for the queued delivery recipe test");
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature({
-        notificationLinkFor: ({ screenId, entityId }) =>
-          screenId === DEADLINE_SCREEN
-            ? `https://app.example.com/deadline?id=${entityId}`
-            : undefined,
-        notificationSubjectFor: ({ entityId }) => DEADLINE_NAMES.get(entityId ?? ""),
-      }),
-      createChannelInAppFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async (userId) => `${userId}@example.com`,
-      }),
-      deadlineFeature,
-    ],
-    extraContext: (deps) => {
-      // The job builds the collected mail through its own notify, so its context needs the delivery
-      // wiring too; it sends inline, the request side below queues its mails for the worker.
-      const sendingSide = createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        idempotencyRedis: deps.redis,
-      });
-      jobRunner = createJobRunner({
-        registry: deps.registry,
-        context: { db: deps.db, configEncryption: cipher, ...sendingSide, clock: jobClock },
-        redisUrl,
-        consumerLane: "worker",
-        getActiveTenantIds: async () => [TENANT],
-        queueNamePrefix: `kumiko-collected-recipe-${generateId()}`,
-      });
-      return createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        idempotencyRedis: deps.redis,
-        jobRunner,
-        addressCipher: cipher,
-      });
-    },
-  });
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    inAppMessagesTable,
-    notificationPreferencesTable,
-    notificationPoliciesTable,
-    tenantMembershipsTable,
-    deliveryCollectedItemsTable,
-  });
   await seedNotificationTemplates(stack.db, stack.registry);
   // A membership counts only while its tenant row is readable, so the tenant is seeded too.
   await seedTenant(stack.db, { id: TENANT, key: "acme", name: "Acme" });
@@ -214,107 +165,72 @@ beforeAll(async () => {
   });
   personId = person.id;
   await seedTenantMembership(stack.db, { userId: personId, tenantId: TENANT, roles: ["Member"] });
-  await jobRunner.start();
 });
 
-afterAll(async () => {
-  await jobRunner.stop();
-  await stack.cleanup();
-});
-
-const attemptsOf = (notificationType: string) =>
-  selectMany<{
-    id: string;
-    status: string;
-    error: string | null;
-    collectedIntoAttemptId: string | null;
-  }>(stack.db, deliveryAttemptsTable, {
+const attemptsOf = (notificationType: string, status: string) =>
+  selectMany<{ id: string }>(stack.db, deliveryAttemptsTable, {
     recipientId: personId,
     notificationType,
     channel: "email",
+    status,
   });
+const waitingItems = () =>
+  selectMany(stack.db, deliveryCollectedItemsTable, { recipientId: personId });
 
-async function remind(
-  title: string,
-  priority: "critical" | "normal",
-  deadlineId = "d-other",
-): Promise<void> {
-  await stack.http.writeOk(
+const remind = (title: string, priority: "critical" | "normal", deadlineId = "d-other") =>
+  stack.http.writeOk(
     "deadline-desk:write:deadline:remind",
     { userId: personId, deadlineId, title, body: `${title}, please act`, priority },
     admin,
   );
-}
 
-describe("collected mail", () => {
-  test("critical goes out at once, the rest comes in one mail, and the log points to it", async () => {
-    await stack.http.writeOk(
-      "delivery:write:set-preference",
-      { notificationType: DEADLINE_NEAR, channel: "email", mode: "collected" },
-      createTestUser({ id: personId, tenantId: TENANT }),
-    );
+test("critical goes out at once, the rest comes in one mail, and the log points to it", async () => {
+  await stack.http.writeOk(
+    "delivery:write:set-preference",
+    { notificationType: DEADLINE_NEAR, channel: "email", mode: "collected" },
+    createTestUser({ id: personId, tenantId: TENANT }),
+  );
 
-    await remind("Renew the lease", "normal");
-    await remind("Approve the invoice", "normal");
-    await remind("Water damage in unit 4", "critical", "d-water");
+  await remind("Renew the lease", "normal");
+  await remind("Approve the invoice", "normal");
+  await remind("Water damage in unit 4", "critical", "d-water");
+  await stack.drainJobs();
 
-    // 1. critical: one mail now, alone
-    await waitFor(() => emailTransport.sent.length === 1);
-    expect(emailTransport.sent[0]?.html).toContain("Water damage in unit 4");
-    // it opens its record in the app, and the log names what it concerns
-    expect(emailTransport.sent[0]?.html).toContain(
-      `href="https://app.example.com/deadline?id=d-water&amp;notificationTenant=${TENANT}"`,
-    );
-    await waitFor(async () => {
-      const log = await stack.http.queryOk<{
-        rows: readonly { channel: string; status: string; notes: unknown }[];
-      }>("delivery:query:log", {}, admin);
-      return log.rows.some(
-        (row) =>
-          row.channel === "email" &&
-          row.status === "sent" &&
-          JSON.stringify(row.notes ?? null).includes("Unit 4, Lime Street"),
-      );
-    });
-    // the other two wait in the queue instead of being mailed
-    await waitFor(async () => {
-      const waiting = await selectMany(stack.db, deliveryCollectedItemsTable, {
-        recipientId: personId,
-      });
-      return waiting.length === 2;
-    });
-    expect(emailTransport.sent).toHaveLength(1);
+  // 1. critical: one mail now, alone, and the other two wait in the queue
+  expect(mails.sent).toHaveLength(1);
+  expect(mails.sent[0]?.html).toContain("Water damage in unit 4");
+  expect(await waitingItems()).toHaveLength(2);
+  // it opens its record in the app, and the log names what it concerns
+  expect(mails.sent[0]?.html).toContain(
+    `href="https://app.example.com/deadline?id=d-water&amp;notificationTenant=${TENANT}"`,
+  );
+  const log = await stack.http.queryOk<{
+    rows: readonly { channel: string; status: string; notes: unknown }[];
+  }>("delivery:query:log", {}, admin);
+  const sentMails = log.rows.filter((row) => row.channel === "email" && row.status === "sent");
+  expect(sentMails).toHaveLength(1);
+  expect(JSON.stringify(sentMails[0]?.notes)).toContain("Unit 4, Lime Street");
 
-    // 2. the next collection time has passed: the job sends one mail with both
-    jobClock.set(Temporal.Now.instant().add({ hours: 48 }));
-    await jobRunner.dispatch(COLLECTED_MAIL_JOB, {});
-    await waitFor(() => emailTransport.sent.length === 2);
-    const collected = emailTransport.sent[1];
-    expect(collected?.subject).toContain("2 new notifications");
-    expect(collected?.html).toContain("Renew the lease");
-    expect(collected?.html).toContain("Approve the invoice");
-    expect(collected?.html).not.toContain("Water damage in unit 4");
+  // 2. the next collection time has passed: the job sends one mail with both
+  stack.clock?.advance({ hours: 48 });
+  await runJob(stack, COLLECTED_MAIL_JOB);
+  expect(mails.sent).toHaveLength(2);
+  const collected = mails.sent[1];
+  expect(collected?.subject).toContain("2 new notifications");
+  expect(collected?.html).toContain("Renew the lease");
+  expect(collected?.html).toContain("Approve the invoice");
+  expect(collected?.html).not.toContain("Water damage in unit 4");
+  expect(await waitingItems()).toHaveLength(0);
 
-    // the job closes the queue items after it hands the mail over; the log is complete only then
-    await waitFor(async () => {
-      const waiting = await selectMany(stack.db, deliveryCollectedItemsTable, {
-        recipientId: personId,
-      });
-      return waiting.length === 0;
-    });
-
-    // 3. the log: both rows are "skipped, collected into" the one collected mail
-    const [mail] = await attemptsOf(COLLECTED_MAIL);
-    expect(mail?.status).toBe("sent");
-    const rows = await attemptsOf(DEADLINE_NEAR);
-    const skipped = rows.filter((row) => row.status === "skipped");
-    expect(skipped).toHaveLength(2);
-    for (const row of skipped) {
-      expect(row.error).toBe("collected_into");
-      expect(row.collectedIntoAttemptId).toBe(mail?.id ?? null);
-    }
-    expect(rows.filter((row) => row.status === "sent")).toHaveLength(1);
-  });
+  // 3. the log: both rows are "skipped, collected into" the one collected mail
+  const [mail, ...furtherMails] = await attemptsOf(COLLECTED_MAIL, "sent");
+  expect(furtherMails).toHaveLength(0);
+  const collectedIntoMail = { error: "collected_into", collectedIntoAttemptId: mail?.id };
+  expect(await attemptsOf(DEADLINE_NEAR, "skipped")).toMatchObject([
+    collectedIntoMail,
+    collectedIntoMail,
+  ]);
+  expect(await attemptsOf(DEADLINE_NEAR, "sent")).toHaveLength(1);
 });
 ```
 
@@ -332,11 +248,10 @@ describe("collected mail", () => {
 // 6. DeliveryLog has entries for all 3 channels
 // 7. A tenant overrides the stored mail text and the next mail uses it
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
-  type EmailMessage,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
 import {
   createChannelInAppFeature,
@@ -345,14 +260,12 @@ import {
 import {
   createChannelPushFeature,
   createInMemoryPushTransport,
-  type PushMessage,
 } from "@cosmicdrift/kumiko-bundled-features/channel-push";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
   deliveryAttemptsTable,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
@@ -361,265 +274,187 @@ import {
   TemplateResolverHandlers,
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import {
-  createTenantFeature,
-  TenantQueries,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
-import type { DbConnection } from "@cosmicdrift/kumiko-framework/db";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { expectErrorIncludes } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { supportFeature, TICKET_ASSIGNED, ticketTable } from "../feature";
+import { colleagueOf, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { supportFeature, TICKET_ASSIGNED } from "../feature";
 
-// --- Test Infrastructure ---
+const mails = createInMemoryTransport();
+const pushes = createInMemoryPushTransport();
 
-const emailTransport = createInMemoryTransport();
-const pushTransport = createInMemoryPushTransport();
+const { admin, systemAdmin } = TestUsers;
+const tenantAdmin = { ...admin, roles: ["TenantAdmin"] };
 
-// Simple resolvers: userId → address
-const testEmail = (userId: string) => `user-${userId}@example.com`;
-const testPushToken = (userId: string) => `push-token-${userId}`;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature({
+      tenantEditable: [{ kind: "mail", slug: TICKET_ASSIGNED, access: { roles: ["TenantAdmin"] } }],
+    }),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: mails,
+      resolveEmail: async (userId) => `user-${userId}@example.com`,
+    }),
+    createChannelPushFeature({
+      transport: pushes,
+      resolveToken: async (userId) => `push-token-${userId}`,
+    }),
+    supportFeature,
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps, { idempotencyRedis: deps.redis }),
+}));
 
-// Test users
-const admin: SessionUser = TestUsers.admin;
-const assignee = createTestUser({ id: 5, roles: ["Support"] });
-
-// --- Feature Setup ---
-
-const features = [
-  createConfigFeature(),
-  createTenantFeature(),
-  createTemplateResolverFeature({
-    tenantEditable: [{ kind: "mail", slug: TICKET_ASSIGNED, access: { roles: ["TenantAdmin"] } }],
-  }),
-  createRendererFoundationFeature(),
-  createRendererMailHtmlFeature(),
-  createDeliveryFeature(),
-  createChannelInAppFeature(),
-  createChannelEmailFeature({
-    transport: emailTransport,
-    resolveEmail: async (userId) => testEmail(userId),
-  }),
-  createChannelPushFeature({
-    transport: pushTransport,
-    resolveToken: async (userId) => testPushToken(userId),
-  }),
-  supportFeature,
-];
-
-let stack: TestStack;
-let db: DbConnection;
-
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features,
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        idempotencyRedis: deps.redis,
-      }),
-  });
-  db = stack.db;
-
-  await unsafePushTables(db, {
-    inAppMessagesTable,
-    notificationPreferencesTable,
-    tenantMembershipsTable,
-    ticketTable,
-  });
-  // setupTestStack does not run boot seeds; a real app seeds at boot.
-  await seedNotificationTemplates(db, stack.registry);
+// The test stack does not run boot seeds; a real app seeds at boot.
+beforeAll(() => seedNotificationTemplates(stack.db, stack.registry));
+beforeEach(() => {
+  mails.sent.length = 0;
+  pushes.sent.length = 0;
+  stack.events.reset();
 });
 
-afterAll(async () => {
-  await stack.cleanup();
-});
+const createTicket = (ticket: { title: string; [field: string]: string }) =>
+  stack.http.writeOk<{ id: string }>(
+    "support:write:ticket:create",
+    { priority: "normal", status: "open", ...ticket },
+    admin,
+  );
 
-// --- End-to-End Flow ---
+const mailTemplate = (slug: string, content: string, subject: string) => ({
+  slug,
+  kind: "mail",
+  locale: "en",
+  content,
+  contentFormat: "html",
+  meta: { subject },
+  variableSchema: {},
+});
 
 describe("delivery-notifications sample", () => {
   test("ticket creation fires InApp + Email + Push notifications to assignee", async () => {
-    // Reset transports and SSE
-    emailTransport.sent.length = 0;
-    pushTransport.sent.length = 0;
-    stack.events.reset();
-
-    // --- Act: Admin creates a ticket with an assignee ---
-    await stack.http.writeOk(
-      "support:write:ticket:create",
-      {
-        title: "Login-Button reagiert nicht",
-        description: "Nach Klick auf Login passiert nichts in Firefox.",
-        assigneeId: assignee.id,
-        priority: "critical",
-        status: "open",
-      },
-      admin,
-    );
-
-    // --- Assert: InApp ---
-    const inAppMessages = await selectMany(db, inAppMessagesTable, { userId: assignee.id });
-    expect(inAppMessages).toHaveLength(1);
-    expect(inAppMessages[0]?.["title"]).toBe("New ticket: Login-Button reagiert nicht");
-    expect(inAppMessages[0]?.["body"]).toContain("Nach Klick auf Login");
-
-    const sseEvents = stack.events.sse.filter((e) => e.type === "channel-in-app:event:delivered");
-    expect(sseEvents).toHaveLength(1);
-    expect(sseEvents[0]?.data["userId"]).toBe(assignee.id);
-
-    // --- Assert: Email ---
-    const email = emailTransport.sent.find((e: EmailMessage) => e.to === testEmail(assignee.id));
-    expect(email).toBeDefined();
-    expect(email?.subject).toContain("Support ticket #");
-    expect(email?.subject).toContain("(critical)");
-    expect(email?.html).toContain("Login-Button reagiert nicht"); // title
-    expect(email?.html).toContain("Nach Klick auf Login"); // description
-    expect(email?.html).toContain("Priority: critical");
-    expect(email?.html).toContain("Open ticket"); // button
-    expect(email?.html).toContain("/support/tickets/"); // button URL
-
-    // --- Assert: Push ---
-    const push = pushTransport.sent.find(
-      (p: PushMessage) => p.token === testPushToken(assignee.id),
-    );
-    expect(push).toBeDefined();
-    expect(push?.title).toBe("New ticket");
-    expect(push?.body).toBe("A ticket was assigned to you.");
-    expect(push?.body).not.toContain("Login-Button");
-    expect(push?.sound).toBe(false);
-    expect(push?.timeToLiveSeconds).toBe(7 * 24 * 60 * 60);
-
-    // --- Assert: DeliveryLog has entries for all 3 channels ---
-    const logs = await selectMany(db, deliveryAttemptsTable, {
-      notificationType: TICKET_ASSIGNED,
-      recipientId: assignee.id,
+    const assignee = colleagueOf(admin, ["Support"]);
+    const { id: ticketId } = await createTicket({
+      title: "Login-Button reagiert nicht",
+      description: "Nach Klick auf Login passiert nichts in Firefox.",
+      assigneeId: assignee.id,
+      priority: "critical",
     });
-    expect(logs).toHaveLength(3);
-    const channels = logs.map((l) => l["channel"]);
-    expect(channels).toContain("inApp");
-    expect(channels).toContain("email");
-    expect(channels).toContain("push");
-    expect(logs.every((l) => l["status"] === "sent")).toBe(true);
+
+    // --- InApp ---
+    const inbox = await selectMany(stack.db, inAppMessagesTable, { userId: assignee.id });
+    expect(inbox).toMatchObject([
+      {
+        title: "New ticket: Login-Button reagiert nicht",
+        body: "Nach Klick auf Login passiert nichts in Firefox.",
+      },
+    ]);
+    const live = stack.events.sse.filter(({ type }) => type === "channel-in-app:event:delivered");
+    expect(live).toMatchObject([{ data: { userId: assignee.id } }]);
+
+    // --- Email ---
+    expect(mails.sent).toMatchObject([
+      {
+        to: `user-${assignee.id}@example.com`,
+        subject: `Support ticket #${ticketId} (critical)`,
+      },
+    ]);
+    const html = mails.sent[0]?.html;
+    expect(html).toContain("Login-Button reagiert nicht");
+    expect(html).toContain("Nach Klick auf Login");
+    expect(html).toContain("Priority: critical");
+    expect(html).toContain("Open ticket");
+    expect(html).toContain(`/support/tickets/${ticketId}`);
+
+    // --- Push: the text shows on the lock screen, so it does not name the ticket ---
+    expect(pushes.sent).toMatchObject([
+      {
+        token: `push-token-${assignee.id}`,
+        title: "New ticket",
+        body: "A ticket was assigned to you.",
+        sound: false,
+        timeToLiveSeconds: 7 * 24 * 60 * 60,
+      },
+    ]);
+
+    // --- DeliveryLog: one entry per channel ---
+    const log = await selectMany<{ channel: string; status: string }>(
+      stack.db,
+      deliveryAttemptsTable,
+      { notificationType: TICKET_ASSIGNED, recipientId: assignee.id },
+    );
+    expect(log.map(({ channel, status }) => `${channel} ${status}`).sort()).toEqual([
+      "email sent",
+      "inApp sent",
+      "push sent",
+    ]);
   });
 
   test("the idempotency key tells a SystemAdmin when the assignee read the in-app message", async () => {
-    const created = await stack.http.writeOk<{ id: string }>(
-      "support:write:ticket:create",
-      { title: "Read me", assigneeId: assignee.id, priority: "normal", status: "open" },
-      admin,
-    );
+    const assignee = colleagueOf(admin, ["Support"]);
+    const created = await createTicket({ title: "Read me", assigneeId: assignee.id });
     const key = `ticket-assigned:${created.id}`;
     const readState = () =>
-      stack.http.queryOk<{ rows: { key: string; readAt: unknown }[] }>(
-        "channel-in-app:query:read-state-by-keys",
-        { keys: [key] },
-        TestUsers.systemAdmin,
-      );
+      stack.http.queryOk("channel-in-app:query:read-state-by-keys", { keys: [key] }, systemAdmin);
+    expect(await readState()).toEqual({ rows: [{ key, readAt: null }] });
 
-    expect((await readState()).rows).toEqual([{ key, readAt: null }]);
-
-    const [message] = await selectMany(db, inAppMessagesTable, { idempotencyKey: key });
-    await stack.http.writeOk(
-      "channel-in-app:write:mark-read",
-      { id: Number(message?.["id"]) },
-      assignee,
-    );
-    const [row] = (await readState()).rows;
-    expect(row?.key).toBe(key);
-    expect(row?.readAt).not.toBeNull();
+    const [message] = await selectMany(stack.db, inAppMessagesTable, { idempotencyKey: key });
+    const read = { id: Number(message?.["id"]) };
+    await stack.http.writeOk("channel-in-app:write:mark-read", read, assignee);
+    expect(await readState()).toEqual({ rows: [{ key, readAt: expect.any(String) }] });
   });
 
   test("a tenant override of the stored mail text replaces the system text", async () => {
-    emailTransport.sent.length = 0;
-    const tenantAdmin = { ...admin, roles: ["TenantAdmin"] };
-
     const draft = await stack.http.writeOk<{ id: string }>(
       TemplateResolverHandlers.upsertTenant,
-      {
-        slug: TICKET_ASSIGNED,
-        kind: "mail",
-        locale: "en",
-        content:
-          '<p>Tenant text: <span data-variable="title"></span></p><p><span data-variable="description"></span> (<span data-variable="priority"></span>)</p><p><a data-button href="{{url}}">Open</a></p>',
-        contentFormat: "html",
-        meta: { subject: "Tenant subject #{{ticketId}}" },
-        variableSchema: {},
-      },
+      mailTemplate(
+        TICKET_ASSIGNED,
+        '<p>Tenant text: <span data-variable="title"></span></p><p><span data-variable="description"></span> (<span data-variable="priority"></span>)</p><p><a data-button href="{{url}}">Open</a></p>',
+        "Tenant subject #{{ticketId}}",
+      ),
       tenantAdmin,
     );
     await stack.http.writeOk(TemplateResolverHandlers.publish, { id: draft.id }, tenantAdmin);
 
-    await stack.http.writeOk(
-      "support:write:ticket:create",
-      { title: "Printer on fire", assigneeId: assignee.id, priority: "normal", status: "open" },
-      admin,
-    );
+    const assignee = colleagueOf(admin, ["Support"]);
+    const ticket = await createTicket({ title: "Printer on fire", assigneeId: assignee.id });
 
-    const email = emailTransport.sent.find((e: EmailMessage) => e.to === testEmail(assignee.id));
-    expect(email?.subject).toContain("Tenant subject #");
-    expect(email?.html).toContain("Tenant text: Printer on fire");
+    expect(mails.sent).toMatchObject([
+      { to: `user-${assignee.id}@example.com`, subject: `Tenant subject #${ticket.id}` },
+    ]);
+    expect(mails.sent[0]?.html).toContain("Tenant text: Printer on fire");
   });
 
   test("a tenant admin may not override a mail the app did not list in tenantEditable", async () => {
-    const tenantAdmin = { ...admin, roles: ["TenantAdmin"] };
-
     const error = await stack.http.writeErr(
       TemplateResolverHandlers.upsertTenant,
-      {
-        slug: "support:notify:ticket-closed",
-        kind: "mail",
-        locale: "en",
-        content: "<p>Closed</p>",
-        contentFormat: "html",
-        meta: { subject: "Closed" },
-        variableSchema: {},
-      },
+      mailTemplate("support:notify:ticket-closed", "<p>Closed</p>", "Closed"),
       tenantAdmin,
     );
-
-    expect(error.code).toBe("access_denied");
-    expect(error.i18nKey).toBe("templateResolver.errors.templateNotTenantEditable");
+    expect(error).toMatchObject({
+      code: "access_denied",
+      i18nKey: "templateResolver.errors.templateNotTenantEditable",
+    });
   });
 
   test("ticket without assignee skips notification (recipient returns null)", async () => {
-    emailTransport.sent.length = 0;
-    pushTransport.sent.length = 0;
+    await createTicket({ title: "Dokumentation ueberarbeiten", priority: "low" });
 
-    await stack.http.writeOk(
-      "support:write:ticket:create",
-      {
-        title: "Dokumentation ueberarbeiten",
-        description: "Die API-Docs sind veraltet.",
-        priority: "low",
-        status: "open",
-      },
-      admin,
-    );
-
-    // No notifications sent — no assignee
-    expect(emailTransport.sent).toHaveLength(0);
-    expect(pushTransport.sent).toHaveLength(0);
+    expect(mails.sent).toHaveLength(0);
+    expect(pushes.sent).toHaveLength(0);
   });
 
   test("access control: non-Admin/Support cannot create tickets", async () => {
-    const normalUser = createTestUser({ id: 99, roles: ["User"] });
     const error = await stack.http.writeErr(
       "support:write:ticket:create",
-      {
-        title: "Hacked ticket",
-        priority: "normal",
-        status: "open",
-      },
-      normalUser,
+      { title: "Hacked ticket", priority: "normal", status: "open" },
+      createTestUser({ id: 99, roles: ["User"] }),
     );
-    expectErrorIncludes(error, "access_denied");
+    expect(error.code).toBe("access_denied");
   });
 });
 ```
@@ -632,7 +467,7 @@ describe("delivery-notifications sample", () => {
 // 2. A ticket is assigned to the user, delivery fans the push out to the registered device
 // 3. After logout the device is gone and the next ticket sends nothing
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import {
   AuthHandlers,
   createAuthEmailPasswordFeature,
@@ -644,14 +479,10 @@ import {
   createInMemoryPushTransport,
   PushDeviceHandlers,
 } from "@cosmicdrift/kumiko-bundled-features/channel-push";
-import {
-  configValuesTable,
-  createConfigFeature,
-} from "@cosmicdrift/kumiko-bundled-features/config";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
 import {
@@ -659,151 +490,98 @@ import {
   createSessionsFeature,
   type SessionCallbacks,
 } from "@cosmicdrift/kumiko-bundled-features/sessions";
-import {
-  sessionCallbacksFromLateBound,
-  withMintedSession,
-} from "@cosmicdrift/kumiko-bundled-features/sessions/testing";
-import {
-  createTenantFeature,
-  TenantQueries,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { sessionCallbacksFromLateBound } from "@cosmicdrift/kumiko-bundled-features/sessions/testing";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { seedTenantMembership } from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
-import { createUserFeature, UserHandlers } from "@cosmicdrift/kumiko-bundled-features/user";
-import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createLateBoundHolder } from "@cosmicdrift/kumiko-testing/helpers";
-import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
-import { supportFeature, ticketTable } from "../feature";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createLateBoundHolder, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { supportFeature } from "../feature";
 
-const TENANT = testTenantId(1);
 const DEVICE_TOKEN = "apns-token-of-the-phone";
+const EMAIL = "device@example.com";
 const PASSWORD = "super-long-password";
 
-const pushTransport = createInMemoryPushTransport();
+const pushes = createInMemoryPushTransport();
 const callbacks = createLateBoundHolder<SessionCallbacks>("session-callbacks");
+let userId: string;
 
-let stack: TestStack;
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createAuthEmailPasswordFeature(),
+    createAuthFoundationFeature(),
+    createSessionsFeature(),
+    createJobsFeature(),
+    createDeliveryFeature(),
+    createChannelPushFeature({ transport: pushes }),
+    supportFeature,
+  ],
+  extraContext: (deps) => createDeliveryTestContext(deps, { idempotencyRedis: deps.redis }),
+  authConfig: {
+    ...sessionCallbacksFromLateBound(callbacks).asAuthConfig(),
+    membershipQuery: "tenant:query:memberships",
+    loginHandler: AuthHandlers.login,
+  },
+}));
 
 beforeAll(async () => {
-  const bound = sessionCallbacksFromLateBound(callbacks);
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createUserFeature(),
-      createTenantFeature(),
-      createAuthEmailPasswordFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
-      createJobsFeature(),
-      createDeliveryFeature(),
-      createChannelPushFeature({ transport: pushTransport }),
-      supportFeature,
-    ],
-    extraContext: (deps) =>
-      createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        idempotencyRedis: deps.redis,
-      }),
-    authConfig: {
-      ...bound.asAuthConfig(),
-      membershipQuery: "tenant:query:memberships",
-      loginHandler: AuthHandlers.login,
-    },
-  });
   callbacks.set(createSessionCallbacks({ db: stack.db }));
-  await unsafePushTables(stack.db, {
-    configValuesTable,
-    tenantMembershipsTable,
-    notificationPreferencesTable,
-    ticketTable,
-  });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-async function createSupportUser(email: string): Promise<string> {
-  const actor = await withMintedSession(
-    (user, meta) => callbacks.get().sessionCreator(user, meta),
-    TestUsers.systemAdmin,
-  );
-  const created = await stack.http.writeOk<{ id: string }>(
-    UserHandlers.create,
-    { email, passwordHash: await hashPassword(PASSWORD), displayName: "Support" },
-    actor,
-  );
+  const passwordHash = await hashPassword(PASSWORD);
+  const user = await seedUser(stack.db, { email: EMAIL, passwordHash, displayName: "Support" });
+  userId = user.id;
   await seedTenantMembership(stack.db, {
-    userId: created.id,
-    tenantId: TENANT,
+    userId,
+    tenantId: testTenantId(1),
     roles: ["Support"],
   });
-  return created.id;
-}
+});
 
-async function login(email: string): Promise<string> {
-  const res = await stack.http.raw("POST", "/api/auth/login", { email, password: PASSWORD });
-  expect(res.status).toBe(200);
-  return ((await res.json()) as { token: string }).token;
-}
-
-function bearer(token: string): Record<string, string> {
-  return { Authorization: `Bearer ${token}` };
-}
-
-describe("channel-push device mode", () => {
-  test("a registered device gets the ticket push until its session is signed out", async () => {
-    const userId = await createSupportUser("device@example.com");
-    const token = await login("device@example.com");
-
-    const registered = await stack.http.raw(
-      "POST",
-      "/api/write",
-      {
+/** Signs the user in, like the app on one phone does, and answers with the calls it makes. */
+async function signedInApp() {
+  const login = await stack.http.raw("POST", "/api/auth/login", {
+    email: EMAIL,
+    password: PASSWORD,
+  });
+  expect(login.status).toBe(200);
+  const { token } = (await login.json()) as { token: string };
+  const post = async (path: string, body?: unknown) => {
+    const response = await stack.http.raw("POST", path, body, { Authorization: `Bearer ${token}` });
+    expect(response.status).toBe(200);
+  };
+  return {
+    registerDevice: () =>
+      post("/api/write", {
         type: PushDeviceHandlers.registerDevice,
         payload: { platform: "ios", token: DEVICE_TOKEN },
-      },
-      bearer(token),
-    );
-    expect(registered.status).toBe(200);
-
-    const assign = (title: string) =>
-      stack.http.raw(
-        "POST",
-        "/api/write",
-        {
-          type: "support:write:ticket:create",
-          payload: { title, assigneeId: userId, priority: "normal", status: "open" },
-        },
-        bearer(token),
-      );
-
-    expect((await assign("Printer on fire")).status).toBe(200);
-    expect(pushTransport.sent.map((message) => message.token)).toEqual([DEVICE_TOKEN]);
-    expect(pushTransport.sent[0]?.body).toBe("A ticket was assigned to you.");
-    expect(pushTransport.sent[0]?.body).not.toContain("Printer on fire");
-
-    const second = await login("device@example.com");
-    expect(
-      (await stack.http.raw("POST", "/api/auth/logout", undefined, bearer(token))).status,
-    ).toBe(200);
-    pushTransport.sent.length = 0;
-    const afterLogout = await stack.http.raw(
-      "POST",
-      "/api/write",
-      {
+      }),
+    assignTicket: (title: string) =>
+      post("/api/write", {
         type: "support:write:ticket:create",
-        payload: { title: "Second", assigneeId: userId, priority: "normal", status: "open" },
-      },
-      bearer(second),
-    );
-    expect(afterLogout.status).toBe(200);
-    expect(pushTransport.sent).toHaveLength(0);
-  });
+        payload: { title, assigneeId: userId, priority: "normal", status: "open" },
+      }),
+    signOut: () => post("/api/auth/logout"),
+  };
+}
+
+test("a registered device gets the ticket push until its session is signed out", async () => {
+  const phone = await signedInApp();
+  await phone.registerDevice();
+
+  await phone.assignTicket("Printer on fire");
+  // The text shows on the lock screen, so it does not name the ticket.
+  expect(pushes.sent).toMatchObject([
+    { token: DEVICE_TOKEN, body: "A ticket was assigned to you." },
+  ]);
+
+  const otherSession = await signedInApp();
+  await phone.signOut();
+  pushes.sent.length = 0;
+  await otherSession.assignTicket("Second");
+  expect(pushes.sent).toHaveLength(0);
 });
 ```
 
@@ -815,132 +593,94 @@ describe("channel-push device mode", () => {
 // 2. The ticket is resolved before the queue worker runs
 // 3. The mail is never sent, the log says why and the message in the list shows as resolved
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
 } from "@cosmicdrift/kumiko-bundled-features/channel-email";
-import {
-  createChannelInAppFeature,
-  inAppMessagesTable,
-} from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import { createChannelInAppFeature } from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createDeliveryFeature,
   createDeliveryTestContext,
   deliveryAttemptsTable,
-  deliveryWithdrawalsTable,
-  notificationPreferencesTable,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
 import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
-import {
-  createTenantFeature,
-  TenantQueries,
-  tenantMembershipsTable,
-} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import { createJobRunner, type JobRunner } from "@cosmicdrift/kumiko-framework/jobs";
+import { createJobRunner } from "@cosmicdrift/kumiko-framework/jobs";
 import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
-import { createTestEnvelopeCipher, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+  waitFor,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { escalationFeature, TICKET_OVERDUE } from "../escalation";
 
-const emailTransport = createInMemoryTransport();
-const admin = TestUsers.admin;
+const mails = createInMemoryTransport();
+const cipher = createTestEnvelopeCipher();
+const queueNamePrefix = `withdraw-recipe-${generateId()}`;
 const assignee = createTestUser({ id: 7, roles: ["Support"] });
 
-let stack: TestStack;
-let jobRunner: JobRunner;
-
-beforeAll(async () => {
-  const redisUrl = process.env["REDIS_URL"];
-  if (!redisUrl) throw new Error("REDIS_URL required for the queued delivery recipe test");
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: mails,
+      resolveEmail: async (userId) => `user-${userId}@example.com`,
+    }),
+    escalationFeature,
+  ],
+  // No consumerLane: jobs are queued, and nothing works them off until the test starts a worker.
+  jobs: { queueNamePrefix },
   // Without an address cipher the delivery service sends queued channels inline, not via the job.
-  const cipher = createTestEnvelopeCipher();
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createTemplateResolverFeature(),
-      createRendererFoundationFeature(),
-      createRendererMailHtmlFeature(),
-      createDeliveryFeature(),
-      createChannelInAppFeature(),
-      createChannelEmailFeature({
-        transport: emailTransport,
-        resolveEmail: async (userId) => `user-${userId}@example.com`,
-      }),
-      escalationFeature,
-    ],
-    extraContext: (deps) => {
-      jobRunner = createJobRunner({
-        registry: deps.registry,
-        context: { db: deps.db, configEncryption: cipher },
-        redisUrl,
-        consumerLane: "worker",
-        queueNamePrefix: `kumiko-withdraw-recipe-${generateId()}`,
-      });
-      return createDeliveryTestContext(deps, {
-        tenantUserIdsQuery: TenantQueries.resolveUserIds,
-        jobRunner,
-        addressCipher: cipher,
-      });
-    },
+  extraContext: (deps) => createDeliveryTestContext(deps, { addressCipher: cipher }),
+}));
+
+// The test stack does not run boot seeds; a real app seeds at boot.
+beforeAll(() => seedNotificationTemplates(stack.db, stack.registry));
+
+test("alarm, then resolved: the waiting mail is not sent and the list shows it as resolved", async () => {
+  const escalation = { ticketId: "t-1", title: "Printer ticket", assigneeId: assignee.id };
+  await stack.http.writeOk("support-escalation:write:ticket:escalate", escalation, TestUsers.admin);
+  const resolved = { ticketId: "t-1" };
+  await stack.http.writeOk("support-escalation:write:ticket:resolve", resolved, TestUsers.admin);
+
+  // The queue worker only starts now, after the occasion fell away.
+  const worker = createJobRunner({
+    registry: stack.registry,
+    context: { db: stack.db, configEncryption: cipher },
+    redisUrl: stack.redis.redisUrl,
+    consumerLane: "worker",
+    queueNamePrefix,
   });
-  await unsafePushTables(stack.db, {
-    inAppMessagesTable,
-    notificationPreferencesTable,
-    tenantMembershipsTable,
-    deliveryWithdrawalsTable,
-  });
-  await seedNotificationTemplates(stack.db, stack.registry);
-});
-
-afterAll(async () => {
-  await jobRunner.stop();
-  await stack.cleanup();
-});
-
-describe("withdrawing a notification", () => {
-  test("alarm, then resolved: the waiting mail is not sent and the list shows it as resolved", async () => {
-    await stack.http.writeOk(
-      "support-escalation:write:ticket:escalate",
-      { ticketId: "t-1", title: "Printer ticket", assigneeId: assignee.id },
-      admin,
-    );
-    await stack.http.writeOk("support-escalation:write:ticket:resolve", { ticketId: "t-1" }, admin);
-
-    // The queue worker only starts now, after the occasion fell away.
-    await jobRunner.start();
+  await worker.start();
+  try {
     await waitFor(async () => {
-      const rows = await selectMany(stack.db, deliveryAttemptsTable, {
+      const mailsInLog = await selectMany(stack.db, deliveryAttemptsTable, {
         notificationType: TICKET_OVERDUE,
         channel: "email",
       });
-      return rows.length > 0 && rows.every((row) => row["status"] === "skipped");
+      expect(mailsInLog).toMatchObject([{ status: "skipped", error: "withdrawn" }]);
     });
+  } finally {
+    await worker.stop();
+  }
+  expect(mails.sent).toHaveLength(0);
 
-    expect(emailTransport.sent).toHaveLength(0);
-    const [mail] = await selectMany(stack.db, deliveryAttemptsTable, {
-      notificationType: TICKET_OVERDUE,
-      channel: "email",
-    });
-    expect(mail?.["error"]).toBe("withdrawn");
-
-    const inbox = await stack.http.queryOk<{
-      rows: { title: string; isRead: boolean; resolvedAt: string | null }[];
-    }>("channel-in-app:query:inbox", {}, assignee);
-    expect(inbox.rows).toHaveLength(1);
-    expect(inbox.rows[0]?.isRead).toBe(true);
-    expect(inbox.rows[0]?.resolvedAt).not.toBeNull();
+  const inbox = await stack.http.queryOk("channel-in-app:query:inbox", {}, assignee);
+  expect(inbox).toMatchObject({
+    rows: [{ title: "Overdue: Printer ticket", isRead: true, resolvedAt: expect.any(String) }],
   });
 });
 ```

@@ -1194,7 +1194,7 @@ describe("csv import with a file field and result downloads", () => {
       { csv: "Clean row;1" },
       user,
     );
-    expect(result.downloads).toEqual([]);
+    expect(result.downloads).toStrictEqual([]);
   });
 });
 ```

@@ -44,6 +44,7 @@ function expectErrorIncludes(err: WriteErrorInfo | string | null | undefined, su
 function expectRoleRestrictedHandlersDenyForeignRole(stack: Pick<TestStack, "registry" | "http">, options?: { minimumHandlerCount?: number; probeUser?: SessionUser; }): Promise<CheckedHandlerCounts>; // Contract test: every role-restricted write/query handler in the stack rejects a signed-in caller who holds none of its roles with 403 access_denied, over real HTTP.
 function expectSuccess<T>(result: WriteResult<T>): asserts result is { isSuccess: true; data: T; };
 function fakePooledClientFailingWith(failures: unknown[], row: Record<string, unknown>): FakePooledClient;
+function freeLoopbackPort(): Promise<number>; // A port for a test server on all addresses that requests reach through 127.0.0.1.
 function generateE2ESpec(registry: Registry, options?: E2EGeneratorOptions): E2ETestSpec[];
 function generateZodFixture(schema: z.ZodTypeAny): unknown;
 function getSetCookieRaw(res: Response, name: string): string | undefined;

@@ -6,7 +6,7 @@
 
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { ACCOUNT_MAIL_EN } from "../shared/account-mail-strings.ts";
+import { ACCOUNT_MAIL_EN } from "../shared/index.ts";
 
 export type GdprMailLocale = string;
 

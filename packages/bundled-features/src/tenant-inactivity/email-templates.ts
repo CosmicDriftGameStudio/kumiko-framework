@@ -3,7 +3,7 @@
 
 import { registerMailTranslations } from "@cosmicdrift/kumiko-framework/i18n";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { ACCOUNT_MAIL_EN } from "../shared/account-mail-strings.ts";
+import { ACCOUNT_MAIL_EN } from "../shared/index.ts";
 
 export const INACTIVITY_MAIL_EN: Readonly<Record<string, string>> = {
   ...ACCOUNT_MAIL_EN,

@@ -39,123 +39,146 @@ covers every behavior above over real HTTP.
 ### src/__tests__/feature.integration.test.ts
 
 ```ts
-// Inspection Checklist Sample: Integration Test (conditional rows and derived result)
-// Proves, through real HTTP: server-enforced requiredWhen on rows and top-level fields and
-// the server-authoritative inRange cell.
+// Inspection Checklist Sample: Integration Test (conditional rows, derived result, single cells)
+// Proves, through real HTTP: server-enforced requiredWhen on rows and top-level fields, the
+// server-authoritative inRange cell, a cell's write access on save, and that a file only lands in
+// a file cell whose accept list it fits.
 
 import { describe, expect, test } from "bun:test";
 import {
   admin,
+  failedCheck,
+  inspector,
   measurement,
-  PROTOCOL_CREATE,
-  PROTOCOL_UPDATE,
+  type Row,
   useInspectionStack,
 } from "./inspection-test-kit";
 
-const kit = useInspectionStack();
-const { pendingPhoto, createProtocol, checkpointsOf, storedResultOf } = kit;
+const { pendingPhoto, pendingDocument, createProtocol, updateProtocol, checkpointsOf, ...kit } =
+  useInspectionStack();
+
+const check = (extra: Row = {}): Row => ({ label: "Guard", kind: "check", ...extra });
+
+type Refusal = Awaited<ReturnType<typeof kit.createError>>;
+const missingFields = ({ httpStatus, code, details }: Refusal) => ({
+  refusal: [httpStatus, code],
+  paths: (details as { fields: { path: string }[] }).fields.map(({ path }) => path),
+});
+const missing = (...paths: string[]) => ({ refusal: [400, "validation_error"], paths });
 
 describe("requiredWhen on rows", () => {
   test("a not_ok row without finding and photos is rejected with a path per cell", async () => {
-    const error = await kit.stack.http.writeErr(
-      PROTOCOL_CREATE,
-      { checkpoints: [{ label: "Guard", kind: "check", result: "not_ok" }] },
-      admin,
+    const refused = await kit.createError({ checkpoints: [check({ result: "not_ok" })] });
+    expect(missingFields(refused)).toEqual(
+      missing("checkpoints.0.finding", "checkpoints.0.photos"),
     );
-    expect(error.httpStatus).toBe(400);
-    expect(error.code).toBe("validation_error");
-    const paths = (error.details as { fields: { path: string }[] }).fields.map((f) => f.path);
-    expect(paths).toEqual(["checkpoints.0.finding", "checkpoints.0.photos"]);
   });
 
   test("a not_ok row with finding and photo is accepted", async () => {
-    const photo = await pendingPhoto();
-    const created = await createProtocol({
-      checkpoints: [
-        { label: "Guard", kind: "check", result: "not_ok", finding: "Cracked", photos: [photo] },
-      ],
-    });
-    expect((await checkpointsOf(created.id))[0]).toMatchObject({
-      result: "not_ok",
-      finding: "Cracked",
-      photos: [photo],
-    });
+    const row = failedCheck(await pendingPhoto());
+    expect(await checkpointsOf(await createProtocol({ checkpoints: [row] }))).toEqual([row]);
   });
 });
 
 describe("inRange result", () => {
-  test("the server derives not_ok above and ok inside the range, bounds included", async () => {
-    const photo = await pendingPhoto();
-    const outside = measurement(210, { finding: "Too high", photos: [photo] });
-    expect(await storedResultOf(outside)).toBe("not_ok");
-    expect(await storedResultOf(measurement(190))).toBe("ok");
-    expect(await storedResultOf(measurement(180))).toBe("ok");
-    expect(await storedResultOf(measurement(200))).toBe("ok");
-  });
+  const TOO_HIGH = { finding: "Too high" };
 
-  test("a client-sent ok never survives a measured value outside the range", async () => {
-    const photo = await pendingPhoto();
-    const row = measurement(210, { result: "ok", finding: "Too high", photos: [photo] });
-    expect(await storedResultOf(row)).toBe("not_ok");
+  test.each([
+    { it: "derives not_ok above the range", row: measurement(210, TOO_HIGH), result: "not_ok" },
+    { it: "derives ok inside the range", row: measurement(190), result: "ok" },
+    { it: "derives ok on the lower bound", row: measurement(180), result: "ok" },
+    { it: "derives ok on the upper bound", row: measurement(200), result: "ok" },
+    {
+      it: "never lets a client-sent ok survive a value outside the range",
+      row: measurement(210, { ...TOO_HIGH, result: "ok" }),
+      result: "not_ok",
+    },
+    { it: "keeps a manual result on a check row", row: check({ result: "ok" }), result: "ok" },
+  ])("the server $it", async ({ row, result }) => {
+    const photos = result === "not_ok" ? [await pendingPhoto()] : undefined;
+    const protocol = await createProtocol({ checkpoints: [{ ...row, photos }] });
+    expect((await checkpointsOf(protocol))[0]?.["result"]).toBe(result);
   });
 
   test("requiredWhen sees the derived result, not the client-sent one", async () => {
-    const error = await kit.stack.http.writeErr(
-      PROTOCOL_CREATE,
-      { checkpoints: [measurement(210, { result: "ok" })] },
-      admin,
+    const refused = await kit.createError({ checkpoints: [measurement(210, { result: "ok" })] });
+    expect(missingFields(refused)).toEqual(
+      missing("checkpoints.0.finding", "checkpoints.0.photos"),
     );
-    expect(error.httpStatus).toBe(400);
-    const paths = (error.details as { fields: { path: string }[] }).fields.map((f) => f.path);
-    expect(paths).toEqual(["checkpoints.0.finding", "checkpoints.0.photos"]);
-  });
-
-  test("a manual result on a check row is kept", async () => {
-    const row = { label: "Guard", kind: "check", result: "ok" };
-    expect(await storedResultOf(row)).toBe("ok");
   });
 });
 
 describe("requiredWhen on top-level fields", () => {
+  const WITH_CONDITION = { continuedOperation: "with_condition" };
+
   test("with_condition needs a condition on create and on update", async () => {
-    const onCreate = await kit.stack.http.writeErr(
-      PROTOCOL_CREATE,
-      { checkpoints: [], continuedOperation: "with_condition" },
-      admin,
-    );
-    expect((onCreate.details as { fields: { path: string }[] }).fields[0]?.path).toBe("condition");
+    const onCreate = await kit.createError({ checkpoints: [], ...WITH_CONDITION });
+    expect(missingFields(onCreate)).toEqual(missing("condition"));
 
-    const created = await createProtocol({ checkpoints: [], continuedOperation: "yes" });
-    const onUpdate = await kit.stack.http.writeErr(
-      PROTOCOL_UPDATE,
-      { id: created.id, version: 1, changes: { continuedOperation: "with_condition" } },
-      admin,
-    );
-    expect(onUpdate.httpStatus).toBe(400);
-    expect((onUpdate.details as { fields: { path: string }[] }).fields[0]?.path).toBe("condition");
-
-    await kit.stack.http.writeOk(
-      PROTOCOL_UPDATE,
-      {
-        id: created.id,
-        version: 1,
-        changes: { continuedOperation: "with_condition", condition: "Daylight only" },
-      },
-      admin,
-    );
+    const protocol = await createProtocol({ checkpoints: [], continuedOperation: "yes" });
+    const onUpdate = await kit.updateError(protocol, WITH_CONDITION);
+    expect(missingFields(onUpdate)).toEqual(missing("condition"));
+    await updateProtocol(protocol, { ...WITH_CONDITION, condition: "Daylight only" });
   });
 
   test("an unrelated update passes when the conditional fields are unchanged", async () => {
-    const created = await createProtocol({
-      checkpoints: [],
-      continuedOperation: "with_condition",
-      condition: "Daylight only",
-    });
-    await kit.stack.http.writeOk(
-      PROTOCOL_UPDATE,
-      { id: created.id, version: 1, changes: { measuringDevice: "Gauge 7" } },
-      admin,
-    );
+    const condition = { ...WITH_CONDITION, condition: "Daylight only" };
+    const protocol = await createProtocol({ checkpoints: [], ...condition });
+    const saved = await updateProtocol(protocol, { measuringDevice: "Gauge 7" });
+    expect(saved).toMatchObject({ data: { measuringDevice: "Gauge 7", ...condition } });
+  });
+});
+
+describe("write access of a single cell", () => {
+  // The same denial a top-level field with a write rule gets.
+  const OWNERSHIP_DENIED = { httpStatus: 422, i18nKey: "errors.ownershipDenied" };
+  const approvedBy = (name: string, extra: Row = {}) => ({
+    checkpoints: [check({ approvedBy: name, ...extra })],
+  });
+
+  test("a user without the role cannot set the cell, on create or update", async () => {
+    const onCreate = await kit.createError(approvedBy("Me"), inspector);
+    expect(onCreate).toMatchObject(OWNERSHIP_DENIED);
+
+    const protocol = await createProtocol({ checkpoints: [check()] }, inspector);
+    const onUpdate = await kit.updateError(protocol, approvedBy("Me"), inspector);
+    expect(onUpdate).toMatchObject(OWNERSHIP_DENIED);
+    expect(await checkpointsOf(protocol)).toEqual([check()]);
+  });
+
+  test("the same user may save rows that leave the cell as it is", async () => {
+    const protocol = await createProtocol(approvedBy("Boss"));
+    const renamed = approvedBy("Boss", { label: "Guard fitted" });
+    await updateProtocol(protocol, renamed, inspector);
+    expect(await checkpointsOf(protocol)).toEqual(renamed.checkpoints);
+  });
+
+  test("changing or clearing the cell on an existing row is denied, removing the row too", async () => {
+    const protocol = await createProtocol(approvedBy("Boss"));
+    for (const changes of [approvedBy("Me"), { checkpoints: [check()] }, { checkpoints: [] }]) {
+      const denied = await kit.updateError(protocol, changes, inspector);
+      expect(denied).toMatchObject(OWNERSHIP_DENIED);
+    }
+    await updateProtocol(protocol, approvedBy("Me"), admin);
+  });
+});
+
+describe("a file only lands in a cell it fits", () => {
+  const DOES_NOT_FIT = { httpStatus: 422, code: "unprocessable" };
+
+  test("a pdf uploaded to the loose cell is rejected in the photos cell", async () => {
+    const pdf = await pendingDocument();
+    const checkpoints = [{ ...failedCheck(pdf), documents: [pdf] }];
+    expect(await kit.createError({ checkpoints })).toMatchObject(DOES_NOT_FIT);
+  });
+
+  test("a pdf is accepted where it was uploaded, moving it to the photos cell is rejected", async () => {
+    const pdf = await pendingDocument();
+    const checkpoints = [check({ documents: [pdf] })];
+    const protocol = await createProtocol({ checkpoints });
+    expect(await checkpointsOf(protocol)).toEqual(checkpoints);
+    const moved = await kit.updateError(protocol, { checkpoints: [failedCheck(pdf)] });
+    expect(moved).toMatchObject(DOES_NOT_FIT);
   });
 });
 ```
@@ -163,7 +186,7 @@ describe("requiredWhen on top-level fields", () => {
 ### src/__tests__/inspection-test-kit.ts
 
 ```ts
-import { afterAll, beforeAll, expect } from "bun:test";
+import { expect } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation";
 import {
@@ -174,20 +197,20 @@ import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seed
 import {
   buildMultipartBody,
   patchFileInstanceofForBunTest,
+  setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { inspectionChecklistFeature } from "../feature";
 
-export const PROTOCOL_CREATE = "inspection-checklist:write:inspection-protocol:create";
-export const PROTOCOL_UPDATE = "inspection-checklist:write:inspection-protocol:update";
-export const PROTOCOL_DETAIL = "inspection-checklist:query:inspection-protocol:detail";
+const PROTOCOL_CREATE = "inspection-checklist:write:inspection-protocol:create";
+const PROTOCOL_UPDATE = "inspection-checklist:write:inspection-protocol:update";
+const PROTOCOL_DETAIL = "inspection-checklist:query:inspection-protocol:detail";
 export const PLAN_CREATE = "inspection-checklist:write:inspection-plan:create";
 export const CREATE_FROM_PLAN = "inspection-checklist:write:inspection-protocol:create-from-plan";
 
 const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array(10).fill(0)]);
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n%test\n");
 
-export const UploadFiles = {
+const UploadFiles = {
   jpeg: { name: "pump.jpg", type: "image/jpeg", bytes: JPEG_BYTES },
   pdf: { name: "report.pdf", type: "application/pdf", bytes: PDF_BYTES },
 } as const;
@@ -205,109 +228,103 @@ export const otherTenantAdmin = createTestUser({
 type User = typeof admin;
 export type Row = Record<string, unknown>;
 type Protocol = { readonly id: string; readonly version: number };
+type UploadTarget = {
+  readonly entityId?: string;
+  readonly fieldName?: string;
+  readonly subField?: string;
+};
 
 export function measurement(measured: number | undefined, extra: Row = {}): Row {
   return { label: "Pressure", kind: "measurement", min: 180, max: 200, measured, ...extra };
 }
 
+/** A check that failed, with everything a failed row needs. */
+export const failedCheck = (...photos: string[]): Row => ({
+  label: "Guard",
+  kind: "check",
+  result: "not_ok",
+  finding: "Cracked",
+  photos,
+});
+
 export function useInspectionStack() {
-  let stack: TestStack;
-
-  beforeAll(async () => {
-    patchFileInstanceofForBunTest();
-    stack = await setupTestStack({
-      features: [
-        createConfigFeature(),
-        createFileFoundationFeature(),
-        createFilesFeature(),
-        inspectionChecklistFeature,
-      ],
-      files: { storageProvider: createInMemoryFileProvider() },
-    });
-  });
-
-  afterAll(async () => {
-    await stack.cleanup();
-  });
-
-  type UploadTarget = {
-    entityId?: string;
-    fieldName?: string;
-    subField?: string;
-    file?: (typeof UploadFiles)[keyof typeof UploadFiles];
-  };
+  patchFileInstanceofForBunTest();
+  const stack = setupTestStackForSuite(() => ({
+    features: [
+      createConfigFeature(),
+      createFileFoundationFeature(),
+      createFilesFeature(),
+      inspectionChecklistFeature,
+    ],
+    files: { storageProvider: createInMemoryFileProvider() },
+  }));
+  const authorization = async (user: User) => `Bearer ${await stack.jwt.sign(user)}`;
 
   async function upload(
     asUser: User,
-    target: UploadTarget = { fieldName: "checkpoints", subField: "photos" },
+    target: UploadTarget,
+    file: (typeof UploadFiles)[keyof typeof UploadFiles] = UploadFiles.jpeg,
   ) {
-    const fd = new FormData();
-    fd.append("entityType", "inspection-protocol");
-    if (target.fieldName !== undefined) fd.append("fieldName", target.fieldName);
-    if (target.subField !== undefined) fd.append("subField", target.subField);
-    if (target.entityId !== undefined) fd.append("entityId", target.entityId);
-    const file = target.file ?? UploadFiles.jpeg;
-    fd.append("file", new File([Buffer.from(file.bytes)], file.name, { type: file.type }));
-    const { body, contentType } = await buildMultipartBody(fd);
-    const token = await stack.jwt.sign(asUser);
-    const res = await stack.app.request("/api/files", {
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ entityType: "inspection-protocol", ...target })) {
+      form.append(name, value);
+    }
+    form.append("file", new File([file.bytes], file.name, { type: file.type }));
+    const { body, contentType } = await buildMultipartBody(form);
+    const response = await stack.app.request("/api/files", {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType },
+      headers: { Authorization: await authorization(asUser), "Content-Type": contentType },
       body,
     });
-    const json = (await res.json()) as { id?: string };
-    return { status: res.status, id: json.id ?? "" };
+    const { id = "" }: { id?: string } = await response.json();
+    return { status: response.status, id };
   }
 
   async function pendingPhoto(asUser: User = admin): Promise<string> {
-    const { status, id } = await upload(asUser);
+    const { status, id } = await upload(asUser, { fieldName: "checkpoints", subField: "photos" });
     expect(status).toBe(201);
     return id;
   }
 
-  async function pendingDocument(asUser: User = admin): Promise<string> {
-    const { status, id } = await upload(asUser, {
-      fieldName: "checkpoints",
-      subField: "documents",
-      file: UploadFiles.pdf,
-    });
+  async function pendingDocument(): Promise<string> {
+    const target = { fieldName: "checkpoints", subField: "documents" };
+    const { status, id } = await upload(admin, target, UploadFiles.pdf);
     expect(status).toBe(201);
     return id;
   }
 
   async function fileStatus(fileId: string, asUser: User = admin): Promise<number> {
-    const token = await stack.jwt.sign(asUser);
-    const res = await stack.app.request(`/api/files/${fileId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    return res.status;
+    const headers = { Authorization: await authorization(asUser) };
+    return (await stack.app.request(`/api/files/${fileId}`, { headers })).status;
   }
 
+  /** Creates a protocol and answers with what an update needs next to `changes`. */
   async function createProtocol(payload: Row, asUser: User = admin): Promise<Protocol> {
-    return stack.http.writeOk<Protocol>(PROTOCOL_CREATE, payload, asUser);
+    const { id } = await stack.http.writeOk<Protocol>(PROTOCOL_CREATE, payload, asUser);
+    return { id, version: 1 };
   }
 
-  async function checkpointsOf(id: string): Promise<Row[]> {
+  const updateProtocol = (protocol: Protocol, changes: Row, asUser: User = admin) =>
+    stack.http.writeOk(PROTOCOL_UPDATE, { ...protocol, changes }, asUser);
+
+  async function checkpointsOf({ id }: { readonly id: string }): Promise<Row[]> {
     const detail = await stack.http.queryOk<{ checkpoints: Row[] }>(PROTOCOL_DETAIL, { id }, admin);
     return detail.checkpoints;
   }
 
-  async function storedResultOf(row: Row): Promise<unknown> {
-    const created = await createProtocol({ checkpoints: [row] });
-    return (await checkpointsOf(created.id))[0]?.["result"];
-  }
-
   return {
-    get stack() {
-      return stack;
-    },
+    stack,
     upload,
     pendingPhoto,
     pendingDocument,
     fileStatus,
     createProtocol,
+    updateProtocol,
     checkpointsOf,
-    storedResultOf,
+    createError: (payload: Row, asUser: User = admin) =>
+      stack.http.writeErr(PROTOCOL_CREATE, payload, asUser),
+    updateError: (protocol: Protocol, changes: Row, asUser: User = admin) =>
+      stack.http.writeErr(PROTOCOL_UPDATE, { ...protocol, changes }, asUser),
   };
 }
 ```
@@ -325,257 +342,88 @@ import { fileRefsTable } from "@cosmicdrift/kumiko-framework/files";
 import {
   admin,
   CREATE_FROM_PLAN,
+  failedCheck,
   otherTenantAdmin,
   PLAN_CREATE,
-  PROTOCOL_CREATE,
-  PROTOCOL_UPDATE,
-  type Row,
   useInspectionStack,
   viewer,
 } from "./inspection-test-kit";
 
-const kit = useInspectionStack();
-const { upload, pendingPhoto, fileStatus, createProtocol, checkpointsOf } = kit;
+const { stack, upload, pendingPhoto, fileStatus, createProtocol, ...kit } = useInspectionStack();
+
+const protocolWith = (...photos: string[]) =>
+  createProtocol({ checkpoints: [failedCheck(...photos)] });
+const storedFile = async (id: string) => (await selectMany(stack.db, fileRefsTable, { id }))[0];
 
 describe("photos inside a row", () => {
   test("a pending upload is bound to the protocol under the top-level field name", async () => {
     const photo = await pendingPhoto();
-    const created = await createProtocol({
-      checkpoints: [
-        { label: "Guard", kind: "check", result: "not_ok", finding: "Cracked", photos: [photo] },
-      ],
-    });
-
-    const [ref] = await selectMany(kit.stack.db, fileRefsTable, { id: photo });
-    expect(ref).toMatchObject({
-      entityType: "inspection-protocol",
-      entityId: created.id,
-      fieldName: "checkpoints",
-    });
+    const { id: entityId } = await protocolWith(photo);
+    const bound = { entityType: "inspection-protocol", entityId, fieldName: "checkpoints" };
+    expect(await storedFile(photo)).toMatchObject(bound);
   });
 
   test("reads: owner 200, other tenant 404, same tenant without read access denied", async () => {
     const photo = await pendingPhoto();
-    await createProtocol({
-      checkpoints: [
-        { label: "Guard", kind: "check", result: "not_ok", finding: "Cracked", photos: [photo] },
-      ],
-    });
+    await protocolWith(photo);
     expect(await fileStatus(photo, admin)).toBe(200);
     expect(await fileStatus(photo, otherTenantAdmin)).toBe(404);
     expect(await fileStatus(photo, viewer)).toBe(404);
   });
 
   test("an upload against an existing record binds the file at once", async () => {
-    const created = await createProtocol({ checkpoints: [{ label: "Guard", kind: "check" }] });
-    const { status, id } = await upload(admin, {
-      entityId: created.id,
-      fieldName: "checkpoints",
-      subField: "photos",
+    const { id: entityId } = await createProtocol({
+      checkpoints: [{ label: "Guard", kind: "check" }],
     });
+    const target = { entityId, fieldName: "checkpoints" };
+    const { status, id } = await upload(admin, { ...target, subField: "photos" });
     expect(status).toBe(201);
-    const [ref] = await selectMany(kit.stack.db, fileRefsTable, { id });
-    expect(ref).toMatchObject({ entityId: created.id, fieldName: "checkpoints" });
+    expect(await storedFile(id)).toMatchObject(target);
   });
 
   test("file ids from another tenant or another protocol are rejected", async () => {
     const foreign = await pendingPhoto(otherTenantAdmin);
-    const row = (photo: string): Row => ({
-      label: "Guard",
-      kind: "check",
-      result: "not_ok",
-      finding: "Cracked",
-      photos: [photo],
-    });
-    const foreignTenant = await kit.stack.http.writeErr(
-      PROTOCOL_CREATE,
-      { checkpoints: [row(foreign)] },
-      admin,
-    );
-    expect([foreignTenant.httpStatus, foreignTenant.code]).toEqual([400, "validation_error"]);
-
-    const own = await pendingPhoto();
-    await createProtocol({ checkpoints: [row(own)] });
-    const otherProtocol = await kit.stack.http.writeErr(
-      PROTOCOL_CREATE,
-      { checkpoints: [row(own)] },
-      admin,
-    );
-    expect([otherProtocol.httpStatus, otherProtocol.code]).toEqual([400, "validation_error"]);
+    const taken = await pendingPhoto();
+    await protocolWith(taken);
+    for (const photo of [foreign, taken]) {
+      const refused = await kit.createError({ checkpoints: [failedCheck(photo)] });
+      expect(refused).toMatchObject({ httpStatus: 400, code: "validation_error" });
+    }
   });
 
   test("removing a photo from a row disposes its file", async () => {
     const keep = await pendingPhoto();
     const drop = await pendingPhoto();
-    const row = (photos: string[]): Row => ({
-      label: "Guard",
-      kind: "check",
-      result: "not_ok",
-      finding: "Cracked",
-      photos,
-    });
-    const created = await createProtocol({ checkpoints: [row([keep, drop])] });
-
-    await kit.stack.http.writeOk(
-      PROTOCOL_UPDATE,
-      { id: created.id, version: 1, changes: { checkpoints: [row([keep])] } },
-      admin,
-    );
-
+    const protocol = await protocolWith(keep, drop);
+    await kit.updateProtocol(protocol, { checkpoints: [failedCheck(keep)] });
     expect(await fileStatus(keep)).toBe(200);
     expect(await fileStatus(drop)).toBe(404);
   });
 
-  test("a subField that is not a file sub-field or not a plain name is a 400", async () => {
-    for (const subField of ["label", "a.b", "../x"]) {
-      const { status } = await upload(admin, { fieldName: "checkpoints", subField });
-      expect(status).toBe(400);
-    }
-  });
+  test.each(["label", "a.b", "../x"])(
+    "a subField that is not a file sub-field or not a plain name is a 400: %s",
+    async (subField) => {
+      expect((await upload(admin, { fieldName: "checkpoints", subField })).status).toBe(400);
+    },
+  );
 });
 
-describe("create-from-plan", () => {
-  test("copies label, kind and limits and leaves the result empty", async () => {
-    const plan = await kit.stack.http.writeOk<{ id: string }>(
-      PLAN_CREATE,
-      {
-        name: "Monthly pump check",
-        checkpoints: [
-          { label: "Guard fitted", kind: "check" },
-          { label: "Pressure", kind: "measurement", min: 180, max: 200 },
-        ],
-      },
-      admin,
-    );
-
-    const created = await kit.stack.http.writeOk<{ id: string }>(
-      CREATE_FROM_PLAN,
-      { planId: plan.id },
-      admin,
-    );
-
-    expect(await checkpointsOf(created.id)).toEqual([
-      { label: "Guard fitted", kind: "check" },
-      { label: "Pressure", kind: "measurement", min: 180, max: 200 },
-    ]);
-  });
-});
-```
-
-### src/__tests__/sub-field-rules.integration.test.ts
-
-```ts
-// Inspection Checklist Sample: Integration Test (rules of single cells on save)
-// Proves, through real HTTP: a cell's write access is enforced when the record is saved, and a
-// file only lands in a file cell whose accept list it fits.
-
-import { describe, expect, test } from "bun:test";
-import {
-  admin,
-  inspector,
-  PROTOCOL_CREATE,
-  PROTOCOL_UPDATE,
-  type Row,
-  useInspectionStack,
-} from "./inspection-test-kit";
-
-const kit = useInspectionStack();
-
-// The same denial a top-level field with a write rule gets.
-const OWNERSHIP_DENIED = [422, "errors.ownershipDenied"];
-
-const check = (extra: Row = {}): Row => ({ label: "Guard", kind: "check", ...extra });
-
-describe("write access of a single cell", () => {
-  test("a user without the role cannot set the cell, on create or update", async () => {
-    const created = await kit.stack.http.writeErr(
-      PROTOCOL_CREATE,
-      { checkpoints: [check({ approvedBy: "Me" })] },
-      inspector,
-    );
-    expect([created.httpStatus, created.i18nKey]).toEqual(OWNERSHIP_DENIED);
-
-    const protocol = await kit.createProtocol({ checkpoints: [check()] }, inspector);
-    const updated = await kit.stack.http.writeErr(
-      PROTOCOL_UPDATE,
-      { id: protocol.id, version: 1, changes: { checkpoints: [check({ approvedBy: "Me" })] } },
-      inspector,
-    );
-    expect([updated.httpStatus, updated.i18nKey]).toEqual(OWNERSHIP_DENIED);
-    expect(await kit.checkpointsOf(protocol.id)).toEqual([check()]);
-  });
-
-  test("the same user may save rows that leave the cell as it is", async () => {
-    const protocol = await kit.createProtocol({ checkpoints: [check({ approvedBy: "Boss" })] });
-    await kit.stack.http.writeOk(
-      PROTOCOL_UPDATE,
-      {
-        id: protocol.id,
-        version: 1,
-        changes: { checkpoints: [check({ approvedBy: "Boss", label: "Guard fitted" })] },
-      },
-      inspector,
-    );
-    expect(await kit.checkpointsOf(protocol.id)).toEqual([
-      check({ approvedBy: "Boss", label: "Guard fitted" }),
-    ]);
-  });
-
-  test("changing or clearing the cell on an existing row is denied, removing the row too", async () => {
-    const protocol = await kit.createProtocol({ checkpoints: [check({ approvedBy: "Boss" })] });
-    for (const checkpoints of [[check({ approvedBy: "Me" })], [check()], []]) {
-      const denied = await kit.stack.http.writeErr(
-        PROTOCOL_UPDATE,
-        { id: protocol.id, version: 1, changes: { checkpoints } },
-        inspector,
-      );
-      expect([denied.httpStatus, denied.i18nKey]).toEqual(OWNERSHIP_DENIED);
-    }
-    await kit.stack.http.writeOk(
-      PROTOCOL_UPDATE,
-      { id: protocol.id, version: 1, changes: { checkpoints: [check({ approvedBy: "Me" })] } },
-      admin,
-    );
-  });
-});
-
-describe("a file only lands in a cell it fits", () => {
-  test("a pdf uploaded to the loose cell is rejected in the photos cell", async () => {
-    const pdf = await kit.pendingDocument();
-    const denied = await kit.stack.http.writeErr(
-      PROTOCOL_CREATE,
-      {
-        checkpoints: [
-          check({ result: "not_ok", finding: "Cracked", photos: [pdf], documents: [pdf] }),
-        ],
-      },
-      admin,
-    );
-    expect([denied.httpStatus, denied.code]).toEqual([422, "unprocessable"]);
-  });
-
-  test("the same pdf is accepted where it was uploaded", async () => {
-    const pdf = await kit.pendingDocument();
-    const created = await kit.createProtocol({ checkpoints: [check({ documents: [pdf] })] });
-    expect(await kit.checkpointsOf(created.id)).toEqual([check({ documents: [pdf] })]);
-  });
-
-  test("moving a stored pdf from the documents cell to the photos cell is rejected", async () => {
-    const pdf = await kit.pendingDocument();
-    const created = await kit.createProtocol({ checkpoints: [check({ documents: [pdf] })] });
-    const denied = await kit.stack.http.writeErr(
-      PROTOCOL_UPDATE,
-      {
-        id: created.id,
-        version: 1,
-        changes: {
-          checkpoints: [check({ result: "not_ok", finding: "Cracked", photos: [pdf] })],
-        },
-      },
-      admin,
-    );
-    expect([denied.httpStatus, denied.code]).toEqual([422, "unprocessable"]);
-  });
+test("create-from-plan copies label, kind and limits and leaves the result empty", async () => {
+  const checkpoints = [
+    { label: "Guard fitted", kind: "check" },
+    { label: "Pressure", kind: "measurement", min: 180, max: 200 },
+  ];
+  const plan = await stack.http.writeOk<{ id: string }>(
+    PLAN_CREATE,
+    { name: "Monthly pump check", checkpoints },
+    admin,
+  );
+  const protocol = await stack.http.writeOk<{ id: string }>(
+    CREATE_FROM_PLAN,
+    { planId: plan.id },
+    admin,
+  );
+  expect(await kit.checkpointsOf(protocol)).toEqual(checkpoints);
 });
 ```
 

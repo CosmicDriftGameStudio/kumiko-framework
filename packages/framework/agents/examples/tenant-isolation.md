@@ -39,150 +39,74 @@ bun test
 // Tenant Isolation Sample — Integration Test
 // Proves: tenant_id scopes all data, cross-tenant access returns nothing
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
-import type { SaveContext } from "@cosmicdrift/kumiko-framework/engine";
-import { createTestUser, TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
-import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { setupTestStackForSuite, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { noteFeature, preferenceTable } from "../feature";
 
-let stack: TestStack;
-
-const tenantAAdmin = TestUsers.admin;
-const tenantBAdmin = createTestUser({ id: 2, tenantId: "00000000-0000-4000-8000-000000000002" });
-
-beforeAll(async () => {
-  stack = await setupTestStack({ features: [noteFeature] });
-});
-
-afterAll(async () => {
-  await stack.cleanup();
-});
-
-beforeEach(() => {
-  stack.events.reset();
-});
+const stack = setupTestStackForSuite(() => ({ features: [noteFeature] }));
 
 describe("tenant isolation", () => {
-  test("tenant A cannot see tenant B's data via detail", async () => {
-    const noteA = await stack.http.writeOk<SaveContext>(
-      "notes:write:note:create",
-      {
-        title: "Tenant A secret",
-        content: "Confidential",
-      },
-      tenantAAdmin,
-    );
+  const createNote = (title: string, user: SessionUser) =>
+    stack.http.writeOk<{ id: string }>("notes:write:note:create", { title }, user);
 
-    // Tenant B tries to read Tenant A's note
-    const detail = await stack.http.queryOk<null>(
-      "notes:query:note:detail",
-      { id: noteA.id },
-      tenantBAdmin,
-    );
-
-    expect(detail).toBeNull();
+  test("a note is readable in its own tenant and null for another one", async () => {
+    const [adminA, adminB] = [userOfNewTenant(["Admin"]), userOfNewTenant(["Admin"])];
+    const { id } = await createNote("Tenant A secret", adminA);
+    const detailFor = (user: SessionUser) =>
+      stack.http.queryOk<{ title: string } | null>("notes:query:note:detail", { id }, user);
+    expect((await detailFor(adminA))?.title).toBe("Tenant A secret");
+    expect(await detailFor(adminB)).toBeNull();
   });
 
-  test("tenant B cannot see tenant A's data in list", async () => {
-    await stack.http.writeOk<SaveContext>(
-      "notes:write:note:create",
-      {
-        title: "Only-For-A",
-      },
-      tenantAAdmin,
-    );
-
-    // Tenant B lists — should not see Tenant A's notes
-    const listB = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "notes:query:note:list",
-      {},
-      tenantBAdmin,
-    );
-
-    expect(listB.rows.some((r) => r["title"] === "Only-For-A")).toBe(false);
-  });
-
-  test("each tenant sees only their own data", async () => {
-    await stack.http.writeOk<SaveContext>(
-      "notes:write:note:create",
-      { title: "A-Note" },
-      tenantAAdmin,
-    );
-    await stack.http.writeOk<SaveContext>(
-      "notes:write:note:create",
-      { title: "B-Note" },
-      tenantBAdmin,
-    );
-
-    const listA = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "notes:query:note:list",
-      {},
-      tenantAAdmin,
-    );
-    const listB = await stack.http.queryOk<{ rows: Record<string, unknown>[] }>(
-      "notes:query:note:list",
-      {},
-      tenantBAdmin,
-    );
-
-    expect(listA.rows.some((r) => r["title"] === "A-Note")).toBe(true);
-    expect(listA.rows.some((r) => r["title"] === "B-Note")).toBe(false);
-
-    expect(listB.rows.some((r) => r["title"] === "B-Note")).toBe(true);
-    expect(listB.rows.some((r) => r["title"] === "A-Note")).toBe(false);
+  test("each tenant lists only its own data", async () => {
+    const [adminA, adminB] = [userOfNewTenant(["Admin"]), userOfNewTenant(["Admin"])];
+    const titlesFor = async (user: SessionUser) => {
+      const list = await stack.http.queryOk<{ rows: { title: string }[] }>(
+        "notes:query:note:list",
+        {},
+        user,
+      );
+      return list.rows.map(({ title }) => title);
+    };
+    await createNote("A-Note", adminA);
+    expect(await titlesFor(adminB)).toEqual([]);
+    await createNote("B-Note", adminB);
+    expect(await titlesFor(adminA)).toEqual(["A-Note"]);
+    expect(await titlesFor(adminB)).toEqual(["B-Note"]);
   });
 });
 
 describe("ctx.db.upsert", () => {
-  const setPreference = (user: typeof tenantBAdmin, key: string, value: string) =>
-    stack.http.writeOk<{ value: string; changes: number }>(
-      "notes:write:preference:set",
-      { key, value },
-      user,
-    );
+  const setPreference = (user: SessionUser, value: string) =>
+    stack.http.writeOk("notes:write:preference:set", { key: "theme", value }, user);
+  const storedPreferences = ({ tenantId }: SessionUser) =>
+    selectMany(stack.db, preferenceTable, { tenantId });
 
   test("a second upsert with the same key updates the tenant's row instead of inserting", async () => {
-    await setPreference(tenantAAdmin, "theme", "light");
-    const second = await setPreference(tenantAAdmin, "theme", "dark");
-
-    expect(second.value).toBe("dark");
-    expect(second.changes).toBe(2);
-    const rows = await selectMany(stack.db, preferenceTable, {
-      tenantId: tenantAAdmin.tenantId,
-      key: "theme",
-    });
+    const admin = userOfNewTenant(["Admin"]);
+    await setPreference(admin, "light");
+    expect(await setPreference(admin, "dark")).toMatchObject({ value: "dark", changes: 2 });
+    const rows = await storedPreferences(admin);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.["value"]).toBe("dark");
+    expect(rows[0]).toMatchObject({ key: "theme", value: "dark" });
   });
 
   test("every set counts once, also in parallel", async () => {
-    await Promise.all(
-      Array.from({ length: 5 }, (_, i) => setPreference(tenantAAdmin, "counter", "v" + i)),
-    );
-
-    const rows = await selectMany(stack.db, preferenceTable, {
-      tenantId: tenantAAdmin.tenantId,
-      key: "counter",
-    });
+    const admin = userOfNewTenant(["Admin"]);
+    await Promise.all(["v0", "v1", "v2", "v3", "v4"].map((value) => setPreference(admin, value)));
+    const rows = await storedPreferences(admin);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["changes"]).toBe(5);
   });
 
   test("the same key in another tenant creates a separate row and leaves A's value alone", async () => {
-    await setPreference(tenantAAdmin, "language", "de");
-    await setPreference(tenantBAdmin, "language", "en");
-
-    const rowsA = await selectMany(stack.db, preferenceTable, {
-      tenantId: tenantAAdmin.tenantId,
-      key: "language",
-    });
-    const rowsB = await selectMany(stack.db, preferenceTable, {
-      tenantId: tenantBAdmin.tenantId,
-      key: "language",
-    });
-    expect(rowsA.map((row) => row["value"])).toEqual(["de"]);
-    expect(rowsB.map((row) => row["value"])).toEqual(["en"]);
+    const [adminA, adminB] = [userOfNewTenant(["Admin"]), userOfNewTenant(["Admin"])];
+    await setPreference(adminA, "light");
+    await setPreference(adminB, "dark");
+    expect((await storedPreferences(adminA)).map(({ value }) => value)).toEqual(["light"]);
+    expect((await storedPreferences(adminB)).map(({ value }) => value)).toEqual(["dark"]);
   });
 });
 ```
@@ -190,9 +114,10 @@ describe("ctx.db.upsert", () => {
 ### src/__tests__/tenant-ref.integration.test.ts
 
 ```ts
-// Destroying a tenant removes the rows about it from read tables, by event, so a rebuild keeps them gone.
+// Destroying a tenant removes the rows about it from read tables, by event, so a rebuild keeps
+// them gone.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
@@ -203,130 +128,90 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle/testing";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import {
-  configurePiiSubjectKms,
-  InMemoryKmsAdapter,
-  KeyErasedError,
-} from "@cosmicdrift/kumiko-framework/crypto";
-import {
   buildEntityTable,
   createEventStoreExecutor,
   selectMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
-import { TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
 import {
-  setupTestStack,
-  type TestStack,
-  unsafePushTables,
-} from "@cosmicdrift/kumiko-testing/stack";
+  setupTestStackForSuite,
+  subjectKeysForEachTest,
+  userOfNewTenant,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { dealerLinkFeature, importedDealersTable, knownDealerEntity } from "../feature";
 
-const knownDealerTable = buildEntityTable(knownDealerEntity);
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createUserFeature(),
+    createTenantLifecycleFeature(),
+    dealerLinkFeature,
+  ],
+  jobs: { consumerLane: "worker" },
+}));
+beforeAll(() => unsafePushTables(stack.db, { readSampleImportedDealers: importedDealersTable }));
+const subjectKeys = subjectKeysForEachTest();
 
-const dealerOne = testTenantId(61);
-const dealerTwo = testTenantId(62);
-const dealerThree = testTenantId(63);
+async function createDealer(key: string) {
+  const { tenantId } = userOfNewTenant();
+  const tenant = { id: tenantId, key, name: key };
+  await stack.http.writeOk("tenant:write:create", tenant, TestUsers.systemAdmin);
+  return {
+    importedRows: () => selectMany(stack.db, importedDealersTable, { dealerTenantId: tenantId }),
+    async destroy(): Promise<void> {
+      await seedDestroyingTenant(stack, tenantId);
+      expect(await driveDestructionToCompletion(stack, stack.db, tenantId)).toBe("destroyed");
+    },
+    tenantId,
+  };
+}
 
-let stack: TestStack;
+test("destroying a tenant deletes the rows that point at it, a rebuild keeps them gone, the others stay", async () => {
+  const destroyed = await createDealer("dealer-one");
+  const kept = await createDealer("dealer-two");
+  expect(await destroyed.importedRows()).toHaveLength(1);
 
-beforeAll(async () => {
-  stack = await setupTestStack({
-    features: [
-      createConfigFeature(),
-      createTenantFeature(),
-      createComplianceProfilesFeature(),
-      createUserFeature(),
-      createTenantLifecycleFeature(),
-      dealerLinkFeature,
-    ],
-    jobs: { consumerLane: "worker" },
-  });
-  await unsafePushTables(stack.db, { readSampleImportedDealers: importedDealersTable });
+  await destroyed.destroy();
+  expect(await destroyed.importedRows()).toEqual([]);
+  expect(await kept.importedRows()).toHaveLength(1);
+
+  const { db, registry } = stack;
+  await rebuildProjection("dealer-links:projection:imported-dealers", { db, registry });
+  expect(await destroyed.importedRows()).toEqual([]);
+  expect(await kept.importedRows()).toHaveLength(1);
 });
 
-afterAll(async () => {
-  resetPiiSubjectKmsForTests();
-  await stack.cleanup();
-});
-
-describe("rows about a destroyed tenant", () => {
-  test("destroying a tenant deletes the rows that point at it, a rebuild keeps them gone, the others stay", async () => {
-    for (const [key, id] of [
-      ["dealer-one", dealerOne],
-      ["dealer-two", dealerTwo],
-    ] as const) {
-      await stack.http.writeOk(
-        "tenant:write:create",
-        { id, key, name: key },
-        TestUsers.systemAdmin,
-      );
-    }
-    expect(
-      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerOne }),
-    ).toHaveLength(1);
-
-    await seedDestroyingTenant(stack, dealerOne);
-    expect(await driveDestructionToCompletion(stack, stack.db, dealerOne)).toBe("destroyed");
-
-    expect(
-      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerOne }),
-    ).toHaveLength(0);
-    expect(
-      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerTwo }),
-    ).toHaveLength(1);
-
-    await rebuildProjection("dealer-links:projection:imported-dealers", {
+test("an entity row about the destroyed tenant is forgotten and its personal data is unreadable", async () => {
+  const dealer = await createDealer("dealer-three");
+  const operator = userOfNewTenant(["Admin"]);
+  const knownDealers = buildEntityTable(knownDealerEntity);
+  const entityName = "known-dealer";
+  const created = await createEventStoreExecutor(knownDealers, knownDealerEntity, {
+    entityName,
+  }).create(
+    { dealerTenantId: dealer.tenantId, email: "dealer@example.com" },
+    operator,
+    createTenantDb({
       db: stack.db,
-      registry: stack.registry,
-    });
-    expect(
-      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerOne }),
-    ).toHaveLength(0);
-    expect(
-      await selectMany(stack.db, importedDealersTable, { dealerTenantId: dealerTwo }),
-    ).toHaveLength(1);
-  });
-
-  test("an entity row about the destroyed tenant is forgotten and its personal data is unreadable", async () => {
-    const kms = new InMemoryKmsAdapter();
-    configurePiiSubjectKms(kms);
-    const operator = testTenantId(60);
-    await stack.http.writeOk(
-      "tenant:write:create",
-      { id: operator, key: "operator", name: "operator" },
-      TestUsers.systemAdmin,
-    );
-    const db = createTenantDb({
-      db: stack.db,
-      tenantId: operator,
+      tenantId: operator.tenantId,
       mode: "system",
       reason: "test seeds an operator row about a dealer tenant",
-    });
-    const created = await createEventStoreExecutor(knownDealerTable, knownDealerEntity, {
-      entityName: "known-dealer",
-    }).create(
-      { dealerTenantId: dealerThree, email: "dealer@example.com" },
-      { id: crypto.randomUUID(), tenantId: operator, roles: ["Admin"] },
-      db,
-    );
-    if (!created.isSuccess) throw new Error("seeding the known dealer failed");
-    const rowId = String(created.data.id);
+    }),
+  );
+  if (!created.isSuccess) throw new Error("seeding the known dealer failed");
+  const id = String(created.data.id);
+  const subject = { kind: "record", entity: entityName, id } as const;
+  expect(await subjectKeys.keyState(subject)).toBe("usable");
 
-    await stack.http.writeOk(
-      "tenant:write:create",
-      { id: dealerThree, key: "dealer-three", name: "dealer-three" },
-      TestUsers.systemAdmin,
-    );
-    await seedDestroyingTenant(stack, dealerThree);
-    expect(await driveDestructionToCompletion(stack, stack.db, dealerThree)).toBe("destroyed");
+  await dealer.destroy();
 
-    expect(await selectMany(stack.db, knownDealerTable, { id: rowId })).toHaveLength(0);
-    await expect(
-      kms.getKey({ kind: "record", entity: "known-dealer", id: rowId }),
-    ).rejects.toBeInstanceOf(KeyErasedError);
-  });
+  expect(await selectMany(stack.db, knownDealers, { id })).toEqual([]);
+  expect(await subjectKeys.keyState(subject)).toBe("erased");
 });
 ```
 

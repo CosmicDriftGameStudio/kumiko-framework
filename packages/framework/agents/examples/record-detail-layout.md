@@ -1155,7 +1155,7 @@ describe("record-detail-layout showcase — registration", () => {
     const screen = registry.getScreen("order-desk:screen:order-detail");
     if (screen?.type !== "projectionDetail") throw new Error("expected projectionDetail");
     expect(screen.layout.mode).toBe("tabs");
-    expect(screen.layout.sections.map((s) => s.kind)).toEqual([
+    expect(screen.layout.sections.map((s) => s.kind)).toStrictEqual([
       "relatedList",
       "relatedList",
       "chart",
@@ -1350,7 +1350,7 @@ describe("record-detail-layout showcase — work queue", () => {
     ]);
     const counts = screen.panels.find((panel) => panel.id === "queue-counts");
     if (counts?.kind !== "stat-group") throw new Error("expected stat-group");
-    expect(counts.stats.map((stat) => stat.navigate?.namedFilter)).toEqual([
+    expect(counts.stats.map((stat) => stat.navigate?.namedFilter)).toStrictEqual([
       "action-needed",
       "reminder-due",
       "ending-soon",
@@ -1368,7 +1368,7 @@ describe("record-detail-layout showcase — board gaps", () => {
     ]);
     expect(screen.table?.summaryRow?.query).toBe("order-desk:query:order:summary");
     const hint = screen.columns.map((c) => normalizeListColumn(c)).find((c) => c.hint);
-    expect([hint?.width, hint?.minWidth]).toEqual([320, 240]);
+    expect([hint?.width, hint?.minWidth]).toStrictEqual([320, 240]);
   });
 
   test("the summary query follows the named filter", () => {
@@ -1387,7 +1387,7 @@ describe("record-detail-layout showcase — board gaps", () => {
     expect(now.footerLink?.namedFilter).toBe("action-needed");
     const counts = today.panels.find((panel) => panel.id === "queue-counts");
     if (counts?.kind !== "stat-group") throw new Error("expected stat-group");
-    expect([counts.layout, counts.link?.screen]).toEqual(["strip", "orders"]);
+    expect([counts.layout, counts.link?.screen]).toStrictEqual(["strip", "orders"]);
 
     const detail = registry.getScreen("order-desk:screen:order-detail");
     if (detail?.type !== "projectionDetail") throw new Error("expected projectionDetail");
@@ -1532,7 +1532,12 @@ describe("record-detail-layout showcase — facts page options", () => {
   };
 
   test("boots with a two-thirds and third pair, a ranged stacked-bars chart and textBlocks with a row action", () => {
-    expect(facts().map((section) => section.id)).toEqual(["address", "contact", "daily", "notes"]);
+    expect(facts().map((section) => section.id)).toStrictEqual([
+      "address",
+      "contact",
+      "daily",
+      "notes",
+    ]);
     expect(facts()[0]).toMatchObject({ width: "two-thirds" });
     expect(facts()[1]).toMatchObject({ width: "third" });
     expect(facts()[2]).toMatchObject({
