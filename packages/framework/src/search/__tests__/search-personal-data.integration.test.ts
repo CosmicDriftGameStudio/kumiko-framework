@@ -7,6 +7,7 @@ import {
   setupTestStackForSuite,
   updateRows,
   userOfNewTenant,
+  waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   configurePiiSubjectKms,
@@ -16,6 +17,8 @@ import {
   subjectIdToKey,
 } from "../../crypto/index.ts";
 import { entityStore, written } from "../../db/__tests__/db-stage.ts";
+import { executeRawQuery } from "../../db/queries/raw-sql.ts";
+import { runInNewTransaction } from "../../db/query.ts";
 import {
   createEntity,
   createRegistry,
@@ -26,7 +29,10 @@ import {
 import type { ReferenceFieldDef } from "../../engine/types/index.ts";
 import { generateId } from "../../utils/index.ts";
 import { reindexEntity, type SearchAdapter } from "../index.ts";
-import { purgeSearchDocumentsForSubject } from "../purge-subject.ts";
+import {
+  purgeSearchDocumentsAfterConsumerTurn,
+  purgeSearchDocumentsForSubject,
+} from "../purge-subject.ts";
 import { hitIds, searchableText } from "./search-stage.ts";
 
 // personal "self": the subject is the entity id. find "fuzzy": searchable.
@@ -188,6 +194,17 @@ describe("search consumer and purge", () => {
 });
 
 describe("reindexEntity", () => {
+  /** Resolves once a transaction waits for the search consumer's row that another one holds. */
+  const consumerRowWait = () =>
+    waitFor(async () => {
+      const waiting = await executeRawQuery(
+        stack.db,
+        `SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%kumiko_event_consumers%'`,
+      );
+      return waiting.length > 0;
+    });
   const reindex = ({ tenantId }: SessionUser, afterBatchRead?: () => Promise<void>) =>
     reindexEntity(stack.db, stack.registry, stack.search, "contact", tenantId, { afterBatchRead });
 
@@ -204,8 +221,8 @@ describe("reindexEntity", () => {
     expect(await hits(user, "bystander")).toEqual([bystander]);
   });
 
-  test("does not bring back a row whose subject key was erased before", async () => {
-    const { user, id, bystander } = await addContacts("Shredded");
+  test("does not bring back a row whose subject key was erased before, and removes what is left of it", async () => {
+    const { user, id, bystander } = await addIndexedContacts("Shredded");
     await kms.eraseKey(subjectOf(id));
 
     const result = await reindex(user);
@@ -222,6 +239,34 @@ describe("reindexEntity", () => {
     });
 
     expect(result.failures).toEqual([]);
+    expect(await hits(user, "person")).toEqual([bystander]);
+  });
+
+  test("a write between the purge of a running erasure and its key erase leaves nothing in the index", async () => {
+    const { user, id, bystander } = await addContacts("Between");
+    const purged = Promise.withResolvers<void>();
+    const canErase = Promise.withResolvers<void>();
+    const erasure = runInNewTransaction(stack.db, async (tx) => {
+      const { features } = stack.registry;
+      const subject = subjectOf(id);
+      const key = subjectIdToKey(subject);
+      await purgeSearchDocumentsAfterConsumerTurn(tx, features, stack.search, key, subject);
+      purged.resolve();
+      await canErase.promise;
+      await kms.eraseKey(subject);
+    });
+    await Promise.race([purged.promise, erasure]);
+
+    const run = reindex(user);
+    try {
+      await Promise.race([run, consumerRowWait()]);
+      expect(await hits(user, "between")).toEqual([id]);
+    } finally {
+      canErase.resolve();
+      await erasure;
+    }
+
+    expect((await run).failures).toEqual([]);
     expect(await hits(user, "person")).toEqual([bystander]);
   });
 });
