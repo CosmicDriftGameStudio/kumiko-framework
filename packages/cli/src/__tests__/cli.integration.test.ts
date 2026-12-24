@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import packageManifest from "../../package.json";
 import { runKumiko, temporaryDirectory } from "./cli-stage";
+
+const packageManifest: { version: string } = await Bun.file(
+  join(import.meta.dir, "../../package.json"),
+).json();
 
 describe("kumiko cli", () => {
   const workspace = temporaryDirectory();
