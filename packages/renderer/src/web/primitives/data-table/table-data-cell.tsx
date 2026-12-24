@@ -94,6 +94,14 @@ function isMutedRow(m: DataTableModel, row: ListRowViewModel): boolean {
   return m.rowMuted?.(row) === true;
 }
 
+// Rows and sub-rows share their columns, the weight of the name tells them apart.
+function arrangedNameClass(m: DataTableModel): string | undefined {
+  if (m.arrange === undefined) return undefined;
+  return m.arrange.parentId === null
+    ? "text-foreground [&_button]:font-semibold"
+    : "text-foreground [&_button]:font-normal";
+}
+
 function cellTextClass(
   m: DataTableModel,
   row: ListRowViewModel,
@@ -112,7 +120,9 @@ function cellTextClass(
   if (col.concealed === true || col.tone === "muted") return "text-muted-foreground";
   if (col.emphasis === true) return "font-semibold text-foreground";
   if (isMutedRow(m, row)) return "text-muted-foreground";
-  if (colIndex === 0 && !m.hasEmphasisColumn) return "font-medium text-foreground";
+  if (colIndex === 0 && !m.hasEmphasisColumn) {
+    return arrangedNameClass(m) ?? "font-medium text-foreground";
+  }
   return "text-foreground";
 }
 
