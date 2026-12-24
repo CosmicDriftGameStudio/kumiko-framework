@@ -242,6 +242,28 @@ describe("reindexEntity", () => {
     expect(await hits(user, "person")).toEqual([bystander]);
   });
 
+  test("a row anonymized while its batch was read keeps the document of its new text", async () => {
+    const { user, id, bystander } = await addContacts("Renamed");
+    await kms.eraseKey(subjectOf(id));
+    const document = { entityType: "contact", entityId: id, weight: 1 };
+
+    await reindex(user, async () => {
+      await updateRows(
+        stack.db,
+        contacts.table,
+        { label: "Anonymous person", version: 2 },
+        { id },
+        { projectionOnly: "anonymized" },
+      );
+      await stack.search.index(user.tenantId, {
+        ...document,
+        fields: { label: "Anonymous person" },
+      });
+    });
+
+    expect((await hits(user, "person")).toSorted()).toEqual([id, bystander].toSorted());
+  });
+
   test("a write between the purge of a running erasure and its key erase leaves nothing in the index", async () => {
     const { user, id, bystander } = await addContacts("Between");
     const purged = Promise.withResolvers<void>();

@@ -208,7 +208,10 @@ async function waitForRunningErasure({ db }: ReindexRun): Promise<void> {
     return;
   }
   await runInNewTransaction(db, async (tx) => {
-    await executeRawQueryRead(tx, "SELECT set_config('statement_timeout', '0', true)", []);
+    // Giving up here would leave the written plaintext in the index.
+    const noTimeouts =
+      "SELECT set_config('statement_timeout', '0', true), set_config('lock_timeout', '0', true)";
+    await executeRawQueryRead(tx, noTimeouts, []);
     await awaitConsumerRow(tx);
   });
 }
@@ -217,14 +220,14 @@ async function waitForRunningErasure({ db }: ReindexRun): Promise<void> {
 // its batch was read would otherwise leave stale text in the index, the one thing a delete or a
 // subject purge must not leave behind. So the written ids are read again: rows that vanished,
 // were soft-deleted or became erased leave the index, rows whose version moved are rewritten fresh.
-async function reconcileWrittenBatch(
+async function reconcileBatch(
   run: ReindexRun,
   readRows: readonly Record<string, unknown>[],
-  written: readonly IndexedDoc[],
+  entityIds: readonly string[],
 ): Promise<void> {
   await waitForRunningErasure(run);
   const versionAtRead = new Map(readRows.map((row) => [String(row["id"]), row["version"]]));
-  const ids = [...new Set(written.map((w) => w.entityId))];
+  const ids = [...new Set(entityIds)];
   const placeholders = ids.map((_, i) => `$${i + 2}`).join(", ");
   const fresh = await readBatchWithoutStatementTimeout(
     run.db,
@@ -251,7 +254,7 @@ async function reconcileWrittenBatch(
   );
   if (rewritten.length === 0) return;
   await writeBatchDocs(run, rewritten);
-  await reconcileWrittenBatch(run, changed, rewritten);
+  await reconcileBatch(run, changed, [...rewrittenIds]);
 }
 
 function searchableEntityOf(registry: Registry, entityName: string) {
@@ -364,12 +367,10 @@ export async function reindexEntity(
         if (options.dryRun) {
           result.wouldIndexRows += docs.length;
         } else {
-          // An erasure that lost a race may have left the plaintext in the index.
-          if (erasedIds.length > 0) await removeFromIndex(run, erasedIds);
-          if (docs.length > 0) {
-            result.indexedRows += await writeBatchDocs(run, docs);
-            await reconcileWrittenBatch(run, rows, docs);
-          }
+          if (docs.length > 0) result.indexedRows += await writeBatchDocs(run, docs);
+          // Erased rows too: an erasure that lost a race may have left their plaintext in the index.
+          const seenIds = [...docs.map((d) => d.entityId), ...erasedIds];
+          if (seenIds.length > 0) await reconcileBatch(run, rows, seenIds);
         }
 
         lastId = rows[rows.length - 1]?.["id"];
