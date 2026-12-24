@@ -80,3 +80,27 @@ test("select-primitive: a label wider than the column is cut off inside its segm
   expect(layout.labelIsCut).toBe(true);
   expect(layout.secondTop).toBeGreaterThanOrEqual(layout.firstBottom - 1);
 });
+
+test("select-primitive: a segmented control with a single option shows its whole label", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const segmented = page.getByTestId("segmented-kumiko-edit-resolution");
+  await expect(segmented).toBeVisible();
+
+  const layout = await segmented.evaluate((group) => {
+    const segment = group.querySelector<HTMLElement>('[role="radio"]');
+    const label = segment?.querySelector("span");
+    if (!segment || !label) throw new Error("segment did not render");
+    return {
+      groupWidth: group.getBoundingClientRect().width,
+      segmentWidth: segment.getBoundingClientRect().width,
+      labelScrollWidth: label.scrollWidth,
+      labelClientWidth: label.clientWidth,
+    };
+  });
+
+  expect(layout.labelScrollWidth, JSON.stringify(layout)).toBeLessThanOrEqual(
+    layout.labelClientWidth,
+  );
+});

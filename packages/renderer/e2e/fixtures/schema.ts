@@ -24,6 +24,7 @@ export const thingEntity = {
     isDone: { type: "boolean", default: false },
     notes: { type: "text" },
     status: { type: "select", options: ["draft", "active", "done"], default: "draft" },
+    resolution: { type: "select", options: ["Closed"] },
   },
 } as unknown as EntityDefinition;
 
@@ -44,7 +45,13 @@ export const thingEditScreen: EntityEditScreenDefinition = {
       {
         title: "Thing",
         columns: 2,
-        fields: [{ field: "label", span: 2 }, "isDone", "status", { field: "notes", span: 2 }],
+        fields: [
+          { field: "label", span: 2 },
+          "isDone",
+          "status",
+          "resolution",
+          { field: "notes", span: 2 },
+        ],
       },
     ],
   },
