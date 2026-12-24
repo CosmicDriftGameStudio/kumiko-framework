@@ -85,7 +85,6 @@ export function RelatedListSection(props: RelatedListSectionProps): ReactNode {
     parentId,
   });
   const downloadUrl = useUrlDownloader();
-  const isFiltered = Object.values(list.filters).some((values) => values.length > 0);
   useReportDroppedToolbarActions(
     section.toolbarActions?.filter((action) => action.kind !== "exportCsv"),
     { saveTextFile: undefined, downloadUrl },
@@ -135,7 +134,7 @@ export function RelatedListSection(props: RelatedListSectionProps): ReactNode {
         <ArrangeProvider
           api={
             // Behind the last loaded row are more: a drop there would land at the end of all of them.
-            list.atDefault && !isFiltered && list.groupField === undefined && !listRows.truncated
+            list.showsAllInStoredOrder && list.groupField === undefined && !listRows.truncated
               ? arrangeApi
               : undefined
           }
