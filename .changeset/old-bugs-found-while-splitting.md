@@ -1,5 +1,5 @@
 ---
-"@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-framework": minor
 "@cosmicdrift/kumiko-bundled-features": patch
 "@cosmicdrift/kumiko-renderer": patch
 "@cosmicdrift/kumiko-feature-ast": patch
@@ -91,9 +91,11 @@ title: The object form of r.hook keeps its phase when a feature is read and rewr
 
 <!-- kumiko-changes
 feature: framework
-type: fix
+type: breaking
 title: Field rules in map form require entity-mapped handlers, as role lists already do
-detail: A field with `access: { write: { Admin: "all" } }` and a write handler that maps to no entity started without a warning, and the handler skipped the field check. The start now fails with "is not mapped to any entity", and with "looks entity-bound" for a query whose name has a colon but no matching entity. Name the handler "entity:verb", or the query without a colon.
+detail: A field with `access: { write: { Admin: "all" } }` and a write handler that maps to no entity started without a warning, and the handler skipped the field check. The start now fails with "is not mapped to any entity", and with "looks entity-bound" for a query whose name has a colon but no matching entity.
+affects: all
+migration: Name the handler "entity:verb", or the query without a colon.
 -->
 
 <!-- kumiko-changes

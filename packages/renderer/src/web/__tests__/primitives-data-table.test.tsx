@@ -13,17 +13,8 @@ import {
 import { defaultPrimitives, END_LABEL_MIN_ROWS, FormScreenShell } from "../primitives/index.tsx";
 import { PageSection } from "../primitives/layout.tsx";
 import { Pager } from "../primitives/pager.tsx";
-import { paddingClasses, paddingOf } from "./_primitives-helpers.tsx";
-import {
-  absent,
-  byId,
-  classesOf,
-  col,
-  mountTable,
-  rowsOf,
-  type TableProps,
-  WIDE,
-} from "./_table-stage.tsx";
+import { classesOf, paddingClasses, paddingOf } from "./_primitives-helpers.tsx";
+import { absent, byId, col, mountTable, rowsOf, type TableProps, WIDE } from "./_table-stage.tsx";
 import { click, fireEvent, render, restoreViewportWidthAfterEach, screen } from "./test-utils.tsx";
 
 const show = (props: Partial<TableProps> = {}) =>

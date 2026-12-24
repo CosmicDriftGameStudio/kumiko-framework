@@ -447,7 +447,7 @@ describe("resolveCodemodScript", () => {
     ]);
   });
 
-  test("findPackageChangelogFiles: a nearer package without changes.json shadows nothing", () => {
+  test("findPackageChangelogFiles: a nearer package without changes.json still hides a farther one", () => {
     const cwd = tmp({
       [`${HOISTED}/kumiko-framework/src/changes.json`]: "[]",
       [`apps/web/${HOISTED}/kumiko-framework/package.json`]: "{}",

@@ -25,7 +25,7 @@ detail: delivery:query:opted-in-user-ids with explicitOptInOnly also lists membe
 -->
 
 <!-- kumiko-changes
-feature: reference-data
+feature: framework
 type: fix
 title: Seeding compares dates and unreadable timestamps without failing
 detail: An unchanged date field is no longer updated on every boot, and a timestamp value that is no ISO instant no longer stops the second boot.
@@ -46,42 +46,42 @@ detail: The button of the reset mail reads "Set password". The first-time link o
 -->
 
 <!-- kumiko-changes
-feature: entity-list
+feature: renderer
 type: fix
 title: Arranging only with the whole list
-detail: The drag handles also stay away while a default filter hides rows, and come back once it is cleared. A related list offers them only while no filter value is set.
+detail: The drag handles stay away while a default filter hides rows and come back once it is cleared, in lists and related lists alike.
 -->
 
 <!-- kumiko-changes
-feature: entity-list
+feature: renderer
 type: fix
 title: Open sub-lists reload in place
 detail: A write outside a sub-list reloads its rows and keeps its search, sort and filters.
 -->
 
 <!-- kumiko-changes
-feature: entity-list
+feature: renderer
 type: fix
 title: Arrow keys move sub-rows across groups on the web
-detail: At the first or last sub-row the arrow keys lead into the neighbouring group, like dragging.
+detail: At the first or last sub-row the arrow keys lead into the neighbouring group, like dragging, and open it if it is folded.
 -->
 
 <!-- kumiko-changes
-feature: data-table
+feature: renderer
 type: fix
 title: The native list keeps its place when arranging starts
 detail: Loading the last page or clearing a search no longer resets the scroll position.
 -->
 
 <!-- kumiko-changes
-feature: fields
+feature: renderer
 type: fix
 title: A failed options query is shown
 detail: A select or multiSelect with optionsQuery shows the error and a retry button.
 -->
 
 <!-- kumiko-changes
-feature: action-form
+feature: renderer
 type: fix
 title: Undo on a form that stays open
 detail: With undo declared the success message is a toast with an undo button. Links, facts, hints and downloads stay in the box.

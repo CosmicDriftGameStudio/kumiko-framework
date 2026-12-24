@@ -2,8 +2,8 @@
 // the mail server. CI starts greenmail through .github/actions/kumiko-services/start.sh; locally:
 //   docker run -d --name cdgs-greenmail -p 3025:3025 -p 3143:3143 -p 3993:3993 -p 4993:3993 \
 //     -p 465:3465 -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 \
-//     -Dgreenmail.setup.starttlsenabled=false -Dgreenmail.users=testuser:testpass@example.com,\
-//     quarantineuser:testpass@example.com,contentuser:testpass@example.com" \
+//     -Dgreenmail.setup.starttlsenabled=false \
+//     -Dgreenmail.users=testuser:testpass@example.com,quarantineuser:testpass@example.com,contentuser:testpass@example.com" \
 //     greenmail/standalone:2.1.18
 // Without it the login cases skip visibly, they never fake IMAP.
 

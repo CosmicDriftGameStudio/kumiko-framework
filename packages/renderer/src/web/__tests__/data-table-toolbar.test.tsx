@@ -1,10 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { EmbeddedScreenProvider } from "../../context/embedded-screen-context.tsx";
 import type { DataTableViewOptions } from "../../data-table-view-types.ts";
+import { classesOf } from "./_primitives-helpers.tsx";
 import {
   absent,
   byId,
-  classesOf,
   col,
   headerFields,
   mountTable,

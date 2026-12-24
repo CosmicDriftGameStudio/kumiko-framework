@@ -201,7 +201,11 @@ describe("wizard step rail", () => {
   });
 
   test("only the other steps show a subtitle, which wins over the description and wraps", () => {
-    const second = details({ subtitle: "Short line", description: "Long intro" });
+    const second = details({
+      subtitle: "Short line",
+      description: "Long intro",
+      upNextHint: "Hint line",
+    });
     mountRail([basics({ subtitle: "Active line" }), second]);
     expect(subtitle(0)).toBeNull();
     expect(subtitle(1)?.textContent).toBe("Short line");

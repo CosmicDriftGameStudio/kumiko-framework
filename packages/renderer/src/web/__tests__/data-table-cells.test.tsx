@@ -6,7 +6,8 @@ import {
   LINK_BUTTON_CLASS,
   LIST_BADGE_TONE,
 } from "../primitives/data-table-cell.tsx";
-import { byId, type Column, classesOf, col, mountTable, rowsOf } from "./_table-stage.tsx";
+import { classesOf } from "./_primitives-helpers.tsx";
+import { byId, type Column, col, mountTable, rowsOf } from "./_table-stage.tsx";
 import { fireEvent, render, restoreViewportWidthAfterEach, screen, within } from "./test-utils.tsx";
 
 restoreViewportWidthAfterEach();

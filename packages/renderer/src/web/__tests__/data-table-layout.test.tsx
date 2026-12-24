@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { DataTableViewOptions } from "../../data-table-view-types.ts";
+import { classesOf } from "./_primitives-helpers.tsx";
 import {
   absent,
   byId,
-  classesOf,
   col,
   headerFields,
   mountTable,

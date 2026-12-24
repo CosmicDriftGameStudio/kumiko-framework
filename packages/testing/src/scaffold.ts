@@ -53,7 +53,7 @@ function renderPlaywrightConfig(): string {
     TEST_RUNTIME_DIRECTIVE,
     'import { defineAppE2eConfig, readAppE2ePort } from "@cosmicdrift/kumiko-testing/e2e";',
     "",
-    "export default defineAppE2eConfig({ port: readAppE2ePort() });",
+    "export default defineAppE2eConfig({ port: readAppE2ePort(import.meta.dirname) });",
     "",
   ].join("\n");
 }

@@ -1,10 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { ACTIONS_CONTENT_ATTRIBUTE } from "../primitives/data-table/actions-column.tsx";
 import { cardToneClass, rowToneClass } from "../primitives/row-tone-classes.ts";
+import { classesOf } from "./_primitives-helpers.tsx";
 import {
   absent,
   byId,
-  classesOf,
   col,
   mountTable,
   PHONE,

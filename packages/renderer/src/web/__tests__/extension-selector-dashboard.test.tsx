@@ -3,7 +3,7 @@
 // provider's settings and secrets, shown for the provider picked in the form. The
 // chromeless dashboard panel is what an owner with extra panels embeds that form in.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import {
   access,
   buildConfigFeatureSchema,
@@ -14,6 +14,7 @@ import {
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
 import userEvent from "@testing-library/user-event";
 import * as z from "zod";
+import type { MockBatchHandler } from "../../testing.ts";
 import { BrowserNav } from "./_browser-nav-stage.tsx";
 import { submitButton } from "./_render-edit-stage.tsx";
 import { click, inputOf, mountScreen, screen, waitFor } from "./test-utils.tsx";
@@ -102,7 +103,9 @@ function showHub(
   } = {},
 ) {
   const { definition = providerForm, values = smtpSaved, secrets = [] } = options;
+  const batch = mock<MockBatchHandler>(async () => ({ isSuccess: true, results: [] }));
   const { dispatcher } = mountScreen(definition, {
+    server: { batch },
     data: {},
     answers: {
       "config:query:values": values,
@@ -115,7 +118,7 @@ function showHub(
     roles: ["TenantAdmin"],
     frame: (view) => <BrowserNav>{view}</BrowserNav>,
   });
-  return dispatcher.sent;
+  return { sent: dispatcher.sent, batch };
 }
 
 const findField = (name: string) => screen.findByTestId(`field-${name}`);
@@ -155,13 +158,14 @@ describe("generated extension-selector dashboard", () => {
   });
 
   test("one save writes the provider, its settings and its password", async () => {
-    const sent = showHub({ values: {} });
+    const { sent, batch } = showHub({ values: {} });
     await pick("smtp");
     await findField("mail-smtp-host");
     await userEvent.type(inputOf("mail-smtp-host"), "smtp.example.test");
     await userEvent.type(inputOf("mail-smtp-password"), "smtp-password-for-the-test");
     await click(submitButton());
     await waitFor(() => expect(sent).not.toHaveLength(0));
+    expect(batch).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([
       set("mail-foundation:config:provider", "smtp"),
       set("mail-smtp:config:host", "smtp.example.test"),
@@ -173,7 +177,7 @@ describe("generated extension-selector dashboard", () => {
   });
 
   test("input for a provider that is no longer picked is not saved", async () => {
-    const sent = showHub({ values: {} });
+    const { sent } = showHub({ values: {} });
     await pick("smtp");
     await findField("mail-smtp-host");
     await userEvent.type(inputOf("mail-smtp-host"), "smtp.example.test");
@@ -184,7 +188,7 @@ describe("generated extension-selector dashboard", () => {
   });
 
   test("a stored password shows as set, and Replace then Remove deletes the secret", async () => {
-    const sent = showHub({ secrets: [storedPassword] });
+    const { sent } = showHub({ secrets: [storedPassword] });
     await findField("mail-smtp-password");
     expect(screen.queryByText("•••••••••• set")).not.toBeNull();
 

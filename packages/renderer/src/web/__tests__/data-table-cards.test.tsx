@@ -1,10 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import { LINK_BUTTON_CLASS } from "../primitives/data-table-cell.tsx";
+import { classesOf } from "./_primitives-helpers.tsx";
 import {
   absent,
   byId,
   type Column,
-  classesOf,
   col,
   mountTable,
   PHONE,
