@@ -465,7 +465,11 @@ export type {
   TypeToConfirmValue,
 } from "./screen-entity-list.ts";
 export { LIST_BADGE_TONES } from "./screen-entity-list.ts";
-export type { EntityListExpandableRow, ExpandableRowGrouping } from "./screen-expandable-row.ts";
+export type {
+  EntityListArrange,
+  EntityListExpandableRow,
+  ExpandableRowGrouping,
+} from "./screen-expandable-row.ts";
 export type {
   ScreenFallback,
   ScreenFallbackByReason,

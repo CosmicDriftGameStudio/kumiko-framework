@@ -156,6 +156,10 @@ export type ActionFormScreenDefinition = ScreenFrame &
      *  While at least one entry is shown, the hints replace the generic
      *  confirmation text. Mutually exclusive with `redirect`. */
     readonly successItems?: ActionFormSuccessItems;
+    /** Offers "Undo" on the success toast: the button sends the success payload's `payloadField` to `handler`.
+     *  Without a value in that field the toast has no button. Needs `successMessage` and a form that closes
+     *  on success (`redirect` or a drawer), the success box of a form that stays has no undo. */
+    readonly undo?: { readonly handler: string; readonly payloadField: string };
     /** Preview of what the submit will do, computed by a query from the current form values. */
     readonly preview?: ActionFormPreview;
     /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`.

@@ -161,5 +161,6 @@ export type RenderListProps = {
   readonly expandedRowIds?: ReadonlySet<string>;
   readonly expandedRowsTitle?: string;
   readonly onToggleRowExpanded?: (rowId: string) => void;
+  readonly onExpandedRowsChange?: (rowIds: ReadonlySet<string>) => void;
   readonly renderExpandedRow?: (row: ListRowViewModel) => ReactNode;
 } & DataTableTableBlockProps;

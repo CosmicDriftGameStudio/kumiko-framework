@@ -10,6 +10,7 @@ import type {
 } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
+import { type ArrangeApi, ArrangeProvider } from "./arrange-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { type ErrorNotice, ErrorReference } from "./error-reference.tsx";
 import { useNav } from "./nav.tsx";
@@ -40,6 +41,7 @@ export function createExpansionEpoch() {
 // parent of a relatedList. The epoch in the key remounts the sub-list after a
 // write that ran outside of it (drawer submit, title-row action).
 export function EntityListExpandedRow({
+  arrangeApi,
   section,
   row,
   featureName,
@@ -49,6 +51,8 @@ export function EntityListExpandedRow({
   onAfterWrite,
   onSubListInvalidated,
 }: {
+  /** Handed on by hand: on the phone the sub-list also stands on a page outside the list's tree. */
+  readonly arrangeApi?: ArrangeApi | undefined;
   readonly section: EditRelatedListSectionViewModel;
   readonly row: ListRowViewModel;
   readonly featureName: string;
@@ -119,8 +123,9 @@ export function EntityListExpandedRow({
     />
   ));
 
+  const parentId = String(row.values["id"] ?? row.id);
   return (
-    <>
+    <ArrangeProvider api={arrangeApi} parentId={parentId}>
       {actionError !== null && (
         <Banner variant="error" testId={`row-${row.id}-expansion-action-error`}>
           {actionError.message}
@@ -131,7 +136,7 @@ export function EntityListExpandedRow({
         key={epoch}
         embedded
         section={section}
-        parentId={String(row.values["id"] ?? row.id)}
+        parentId={parentId}
         record={row.values}
         featureName={featureName}
         translate={effectiveTranslate}
@@ -139,6 +144,6 @@ export function EntityListExpandedRow({
         onAfterWrite={onAfterWrite}
         {...(titleActionButtons !== undefined && { actions: titleActionButtons })}
       />
-    </>
+    </ArrangeProvider>
   );
 }

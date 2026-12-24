@@ -6,6 +6,17 @@ export type ExpandableRowGrouping = Omit<ListTableGrouping, "field" | "userChoic
   readonly field: string;
 };
 
+/** Rows and their sub-rows carry a drag handle: rows change their order, sub-rows also their parent row.
+ *  Needs a list whose rows arrive unpaged and sorted by the stored order. */
+export type EntityListArrange = {
+  /** Write handler with the payload `{ id, parentId, beforeId }`: put record `id` under `parentId`
+   *  (null = top level) right before sibling `beforeId` (null = at the end). The client undoes a move
+   *  by sending the former position to the same handler. */
+  readonly handler: string;
+  /** One sentence above the list that says what dragging does (i18n key). */
+  readonly hint?: string;
+};
+
 /** Expandable area of an `entityList` row: a relatedList of the row's record.
  *  `id` (tab id) and `countField` (tab badge) have no meaning outside a tabs
  *  layout and are therefore omitted. `kind` stays the discriminator so further
@@ -16,4 +27,5 @@ export type EntityListExpandableRow = Omit<
   "id" | "countField" | "count" | "table" | "bulkActions" | "pageHelp"
 > & {
   readonly table?: { readonly grouping?: ExpandableRowGrouping };
+  readonly arrange?: EntityListArrange;
 };

@@ -162,6 +162,7 @@ export type {
   EmbeddedListEditSpec,
   EntityEditAction,
   EntityEditScreenDefinition,
+  EntityListArrange,
   EntityListFacetConfig,
   EntityListScreenDefinition,
   FieldAffix,

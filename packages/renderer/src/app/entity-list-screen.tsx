@@ -28,6 +28,7 @@ import { screenFillsHeight } from "../screen-fills-height.ts";
 import { toggleSetMember } from "../toggle-set-member.ts";
 import { DrawerHost, useDrawerAction } from "./action-form-body.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
+import { type ArrangeApi, ArrangeProvider, useArrangeApi } from "./arrange-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { useReportDroppedToolbarActions } from "./dropped-toolbar-actions.ts";
 import { createExpansionEpoch, EntityListExpandedRow } from "./entity-list-expanded-row.tsx";
@@ -213,12 +214,14 @@ function expandableRowPropsFor({
   expandableSection,
   expandedRowIds,
   onToggleRowExpanded,
+  onExpandedRowsChange,
   renderExpandedRow,
 }: {
   readonly trashActive: boolean;
   readonly expandableSection: { readonly title: string } | undefined;
   readonly expandedRowIds: RenderListProps["expandedRowIds"];
   readonly onToggleRowExpanded: RenderListProps["onToggleRowExpanded"];
+  readonly onExpandedRowsChange: RenderListProps["onExpandedRowsChange"];
   readonly renderExpandedRow: RenderListProps["renderExpandedRow"];
 }): RenderListProps {
   if (trashActive || expandableSection === undefined) return {};
@@ -226,6 +229,7 @@ function expandableRowPropsFor({
     expandedRowIds,
     expandedRowsTitle: expandableSection.title,
     onToggleRowExpanded,
+    onExpandedRowsChange,
     renderExpandedRow,
   };
 }
@@ -345,6 +349,7 @@ function useExpandableRows({
   openDrawer,
   onAfterWrite,
   expansionEpoch,
+  arrangeApi,
 }: {
   readonly expandableRow: EntityListScreenDefinition["expandableRow"];
   readonly translate: Translate;
@@ -353,6 +358,7 @@ function useExpandableRows({
   readonly openDrawer: OpenDrawer;
   readonly onAfterWrite: () => Promise<void>;
   readonly expansionEpoch: ReturnType<typeof createExpansionEpoch>;
+  readonly arrangeApi: ArrangeApi | undefined;
 }) {
   const expandableSection = useMemo(
     () =>
@@ -370,6 +376,7 @@ function useExpandableRows({
     (row: ListRowViewModel): ReactNode =>
       expandableSection === undefined ? null : (
         <EntityListExpandedRow
+          arrangeApi={arrangeApi}
           section={expandableSection}
           row={row}
           featureName={featureName}
@@ -388,11 +395,13 @@ function useExpandableRows({
       openDrawer,
       onAfterWrite,
       invalidateExpansions,
+      arrangeApi,
     ],
   );
   return {
     expandableSection,
     expandedRowIds,
+    setExpandedRowIds,
     toggleRowExpanded,
     renderExpandedRow,
     invalidateExpansions,
@@ -776,9 +785,20 @@ function EntityListBody({
     onWriteSuccess: refreshRowsAfterWrite,
   });
 
+  // Dragging sets the stored order, so it needs the whole list in exactly that order.
+  const showsStoredOrder =
+    !trashActive &&
+    activeNamedFilter === undefined &&
+    !isListNarrowed(urlState.q, urlState.filters, defaultFilters) &&
+    (urlState.sort === undefined || urlState.sort === null);
+  const arrangeApi = useArrangeApi(
+    showsStoredOrder ? screen.expandableRow?.arrange : undefined,
+    refreshAfterRowAction,
+  );
   const {
     expandableSection,
     expandedRowIds,
+    setExpandedRowIds,
     toggleRowExpanded,
     renderExpandedRow,
     invalidateExpansions,
@@ -790,6 +810,7 @@ function EntityListBody({
     openDrawer,
     onAfterWrite: refreshRowsAfterWrite,
     expansionEpoch,
+    arrangeApi,
   });
 
   if (listRows.firstLoad) {
@@ -883,6 +904,7 @@ function EntityListBody({
     expandableSection,
     expandedRowIds,
     onToggleRowExpanded: toggleRowExpanded,
+    onExpandedRowsChange: setExpandedRowIds,
     renderExpandedRow,
   });
 
@@ -908,47 +930,49 @@ function EntityListBody({
         refreshNonce={facetCountRefreshNonce}
       />
       {notices.noticeAbove}
-      <RenderList
-        {...(notices.header !== undefined && { notices: notices.header })}
-        screen={screen}
-        entity={entity}
-        rows={listRows.rows}
-        featureName={featureName}
-        searchable={searchable}
-        narrowed={
-          activeNamedFilter !== undefined ||
-          isListNarrowed(urlState.q, urlState.filters, defaultFilters)
-        }
-        namedFilterEmpty={namedFilterEmpty}
-        defaultFilterActive={isDefaultFilterActive(urlState.q, urlState.filters, defaultFilters)}
-        {...(trashHint !== undefined
-          ? { description: trashHint }
-          : toolbarDescription !== undefined && { description: toolbarDescription })}
-        {...(emptyContent !== undefined && { emptyContent })}
-        searchValue={urlState.q}
-        onSearchChange={urlState.setQ}
-        sort={effectiveSort}
-        onSortChange={urlState.setSort}
-        {...translatedSortOptionProps(screen.sortOptions, effectiveTranslate)}
-        {...(isEmbeddedScreen
-          ? { screenPadding: false, chromeless: true }
-          : { screenPadding: true })}
-        {...(screenFillsHeight(screen) && { scrollBody: true })}
-        {...(pager !== undefined && { pager })}
-        {...(shownRowActions !== undefined && { rowActions: shownRowActions })}
-        {...(screen.rowActionMode !== undefined && { rowActionMode: screen.rowActionMode })}
-        {...(bulk !== undefined && { bulk })}
-        {...toolbarAndCreateProps}
-        {...(listRows.liveNotices && {
-          newData: { ...listRows.waiting, show: listRows.showNewData },
-        })}
-        {...listRows.infinite}
-        {...(translate !== undefined && { translate })}
-        {...(wrappedOnRowClick !== undefined && { onRowClick: wrappedOnRowClick })}
-        {...facetProps}
-        {...listTable.props}
-        {...expandableRowProps}
-      />
+      <ArrangeProvider api={arrangeApi}>
+        <RenderList
+          {...(notices.header !== undefined && { notices: notices.header })}
+          screen={screen}
+          entity={entity}
+          rows={listRows.rows}
+          featureName={featureName}
+          searchable={searchable}
+          narrowed={
+            activeNamedFilter !== undefined ||
+            isListNarrowed(urlState.q, urlState.filters, defaultFilters)
+          }
+          namedFilterEmpty={namedFilterEmpty}
+          defaultFilterActive={isDefaultFilterActive(urlState.q, urlState.filters, defaultFilters)}
+          {...(trashHint !== undefined
+            ? { description: trashHint }
+            : toolbarDescription !== undefined && { description: toolbarDescription })}
+          {...(emptyContent !== undefined && { emptyContent })}
+          searchValue={urlState.q}
+          onSearchChange={urlState.setQ}
+          sort={effectiveSort}
+          onSortChange={urlState.setSort}
+          {...translatedSortOptionProps(screen.sortOptions, effectiveTranslate)}
+          {...(isEmbeddedScreen
+            ? { screenPadding: false, chromeless: true }
+            : { screenPadding: true })}
+          {...(screenFillsHeight(screen) && { scrollBody: true })}
+          {...(pager !== undefined && { pager })}
+          {...(shownRowActions !== undefined && { rowActions: shownRowActions })}
+          {...(screen.rowActionMode !== undefined && { rowActionMode: screen.rowActionMode })}
+          {...(bulk !== undefined && { bulk })}
+          {...toolbarAndCreateProps}
+          {...(listRows.liveNotices && {
+            newData: { ...listRows.waiting, show: listRows.showNewData },
+          })}
+          {...listRows.infinite}
+          {...(translate !== undefined && { translate })}
+          {...(wrappedOnRowClick !== undefined && { onRowClick: wrappedOnRowClick })}
+          {...facetProps}
+          {...listTable.props}
+          {...expandableRowProps}
+        />
+      </ArrangeProvider>
       {toolbarGateQueries}
       <DrawerHost
         schema={schema}
