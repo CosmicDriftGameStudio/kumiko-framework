@@ -145,6 +145,7 @@ export async function logAttempt(
   // Chosen up front when the id is needed before the log write (a mail header of an inline send).
   attemptId: string = generateId(),
 ): Promise<string> {
-  await writeAttemptEvent(db, registry, attemptId, 0, entry);
+  // Event and row commit together: a job triggered by the event reads the row right away.
+  await runInTransactionIfPool(db, (tx) => writeAttemptEvent(tx, registry, attemptId, 0, entry));
   return attemptId;
 }
