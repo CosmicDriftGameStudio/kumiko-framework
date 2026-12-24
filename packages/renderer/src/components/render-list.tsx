@@ -74,6 +74,32 @@ function headerSlotOf(notices: ReactNode, mounted: ReactNode): ReactNode {
   );
 }
 
+// One two-line column explains itself. A longer sortable list keeps its header: the sort sits there.
+function oneColumnFrame({
+  columns,
+  hasRowMenu,
+  searchNeeded,
+  showHeader,
+  hideCountFooter,
+}: {
+  readonly columns: readonly { readonly hint?: unknown; readonly sortable?: boolean }[];
+  readonly hasRowMenu: boolean;
+  readonly searchNeeded: boolean;
+  readonly showHeader: false | undefined;
+  readonly hideCountFooter: boolean | undefined;
+}): { readonly showHeader: false | undefined; readonly hideCountFooter: boolean | undefined } {
+  const [only, ...others] = columns;
+  const menuRows =
+    !hasRowMenu &&
+    others.length === 0 &&
+    only?.hint !== undefined &&
+    (only.sortable !== true || !searchNeeded);
+  return {
+    showHeader: showHeader ?? (menuRows ? false : undefined),
+    hideCountFooter: hideCountFooter ?? (menuRows && !searchNeeded ? true : undefined),
+  };
+}
+
 export function RenderList(props: RenderListProps): ReactNode {
   const {
     screen,
@@ -189,14 +215,13 @@ export function RenderList(props: RenderListProps): ReactNode {
     total: pager?.total,
     hasMore: hasMore === true,
   });
-  // One two-line column explains itself. A longer sortable list keeps its header: the sort sits there.
-  const [onlyColumn, ...otherColumns] = enrichedVm.columns;
-  const menuRows =
-    otherColumns.length === 0 &&
-    onlyColumn?.hint !== undefined &&
-    (rowActions === undefined || rowActions.length === 0) &&
-    bulk === undefined &&
-    (onlyColumn.sortable !== true || !searchNeeded);
+  const frame = oneColumnFrame({
+    columns: enrichedVm.columns,
+    hasRowMenu: (rowActions?.length ?? 0) > 0 || bulk !== undefined,
+    searchNeeded,
+    showHeader,
+    hideCountFooter,
+  });
   const toolbarStart =
     searchable && searchNeeded
       ? renderSearchInput(Input, localQ, setLocalQ, effectiveSearchPlaceholder)
@@ -333,10 +358,10 @@ export function RenderList(props: RenderListProps): ReactNode {
           chromeless,
           headerTone,
           scrollBody,
-          hideCountFooter: hideCountFooter ?? (menuRows && !searchNeeded ? true : undefined),
+          hideCountFooter: frame.hideCountFooter,
           isStandIn,
           plainPhoneCards,
-          showHeader: showHeader ?? (menuRows ? false : undefined),
+          showHeader: frame.showHeader,
           bodyOverride,
           screenPadding,
           expandedRowIds,

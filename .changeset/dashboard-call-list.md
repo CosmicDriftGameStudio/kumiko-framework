@@ -8,9 +8,11 @@
 "@cosmicdrift/kumiko-locale-it": patch
 ---
 
+Existing options: `rowActions` has the same shape as on every other list and dashboard list panels had no buttons per row; a panel could not start closed, and always closing one would hide figures in existing apps; `emptyStart` replaces the whole page while there is no record, which `visibleWhen` cannot, because it hides single panels only.
+
 <!-- kumiko-changes
 feature: framework
-type: feature
+type: improvement
 title: Dashboards work as a daily to-do page, and the app shell is calmer
 detail: List panels take `rowActions` and `collapsedByDefault`, header buttons may open a drawer, and `emptyStart` shows a first-run state. The app shells take `settingsScreenId` for a single settings entry in the sidebar. Visible changes for existing apps: list panels have no card frame; phone columns are tappable; date columns without a `dateStyle` read as weekday or day and month; the menu search appears from nine entries; a brand without a logo shows no letter tile; on desktop the title bar no longer repeats a heading the screen draws itself; the sidebar button shows only on keyboard focus while the sidebar is open.
 -->

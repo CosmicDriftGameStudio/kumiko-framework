@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { isSecretFormField } from "../app/action-form-support.tsx";
 import { layoutEditFields } from "../app/layout-fields.ts";
 import type { FormValues } from "../headless/index.ts";
 import { type UseFormResult, useForm } from "../hooks/use-form.ts";
@@ -116,10 +117,7 @@ export function useRenderEditForm<TValues extends FormValues, TCtx>(
   const secretFields = useMemo(
     () =>
       Object.entries(props.entity.fields).flatMap(([name, def]) =>
-        ("writeOnly" in def && def.writeOnly === true) ||
-        ("sensitive" in def && def.sensitive === true)
-          ? [name]
-          : [],
+        isSecretFormField(def) ? [name] : [],
       ),
     [props.entity],
   );

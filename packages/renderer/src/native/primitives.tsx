@@ -26,6 +26,7 @@ import { NativeMetricBand } from "./metric-band.tsx";
 import { NativeModal } from "./modal.tsx";
 import { NativePageHeader } from "./page-header.tsx";
 import { NativeProgress } from "./progress.tsx";
+import { NativeDisclosure, NativeHistoryList, NativeRecordNextStep } from "./record-detail.tsx";
 import { NativeRecordBreadcrumb, NativeRecordSummary } from "./record-guidance.tsx";
 import { NativePromoPanel, NativeSecretReveal } from "./share-panels.tsx";
 import { NativeStatusBadge } from "./status-badge.tsx";
@@ -79,6 +80,9 @@ export function createNativePrimitives(): PrimitivesRegistry {
     RecordSummary: NativeRecordSummary,
     PhotoGrid: NativePhotoGrid,
     RecordSteps: NativeRecordSteps,
+    RecordNextStep: NativeRecordNextStep,
+    HistoryList: NativeHistoryList,
+    Disclosure: NativeDisclosure,
     ActionOverflowMenu: NativeActionOverflowMenu,
     SecretReveal: NativeSecretReveal,
     StickyActionBar: NativeStickyActionBar,

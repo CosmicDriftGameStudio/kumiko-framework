@@ -18,13 +18,9 @@ function validateRelatedListRowDisplay(
   section: Extract<DetailSection, { kind: "relatedList" }>,
 ): void {
   const { photoGrid, display, valueField, titleField, metaField, showHeader } = section;
-  const { iconByValue, textFieldByValue } = section;
-  if (display !== "history" && (iconByValue !== undefined || textFieldByValue !== undefined)) {
-    rejectOption(
-      where,
-      label,
-      'sets iconByValue or textFieldByValue without display "history" — nothing reads them.',
-    );
+  const { iconByValue } = section;
+  if (display !== "history" && iconByValue !== undefined) {
+    rejectOption(where, label, 'sets iconByValue without display "history" — nothing reads it.');
   }
   if (showHeader === false && (photoGrid !== undefined || (display ?? "table") !== "table")) {
     rejectOption(
@@ -99,9 +95,6 @@ export function validateRelatedListSectionOptions(
           ["valueField", section.valueField],
         ] as const)
       : []),
-    ...Object.values(section.textFieldByValue ?? {}).map(
-      (field) => ["textFieldByValue", field] as const,
-    ),
   ];
   for (const [option, field] of readFields) {
     if (field === undefined || columnFields.has(field)) continue;

@@ -12,16 +12,18 @@ Forms: send through the user's mail program, fill fields from a query, a link be
 
 <!-- kumiko-changes
 feature: framework
-type: feature
+type: improvement
 title: actionForm options mailto, fillOnChange and formLink
-detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then, and `recipientLine` words the line under that question. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen.
+detail: `mailto` opens the message in the user's mail program and saves only after they confirm it was sent; the unsent text survives a reload until then. `fillOnChange` fills text fields from a query when its params change and never overwrites what was typed. `formLink` puts a line below the form that leads to another screen.
 -->
 
 <!-- kumiko-changes
 feature: framework
-type: change
+type: improvement
 title: Drawers can open as a dialog and keep their columns
 detail: A drawer action takes `width: "dialog"`. Sections declaring `columns` now lay out side by side inside a drawer from 380px width. Confirm dialogs open from the bottom on phones.
 -->
 
 Discarding unsaved input in the leave dialog also drops the unsent mail draft.
+
+Existing options: `fillOnChange` fills several fields from a query, while `fillAction` and `aiAssist` fill one field (the latter marked as AI text), `derive` cannot query and `load` runs once; nothing but `mailto` sends through the user's own mail program, and which fields its `confirmFields` moves into the question depends on the form, so no fixed default fits; `successLinks` only appear after a submit, so a link to another screen under the unsent form needs `formLink`, whose `prompt` keeps the question plain text and only the action a link.

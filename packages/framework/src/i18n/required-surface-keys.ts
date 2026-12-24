@@ -583,7 +583,6 @@ function collectActionFormKeys(
     pushKey(ctx.out, form.formLink.label);
     pushKey(ctx.out, form.formLink.prompt);
   }
-  pushKey(ctx.out, form.mailto?.recipientLine);
   for (const fact of form.successFacts ?? []) pushKey(ctx.out, fact.label);
   pushPreviewKeys(ctx, form.preview);
   pushKey(ctx.out, form.successItems?.link?.label);
@@ -701,7 +700,6 @@ function collectProjectionDetailKeys(
   detail: ScreenOfKind["projectionDetail"],
 ): void {
   for (const metric of detail.metrics ?? []) pushKey(ctx.out, metric.label);
-  pushKey(ctx.out, detail.nextStep?.title);
   if (detail.nextStep?.contact?.action !== undefined)
     pushRowActionKeys(ctx.out, detail.nextStep.contact.action);
   pushKey(ctx.out, detail.header?.narrowTitle);

@@ -164,26 +164,22 @@ describe("stripUnreadableRelatedLists", () => {
     expect(screenOf(screens, "unit-move", "actionForm").undo).toBeUndefined();
   });
 
-  test("a role that cannot run the status handler keeps the badge without the edit", () => {
-    expect(detailOf(stripFor("User")).header).toStrictEqual({ title: "name", status: "state" });
-    expect(detailOf(stripFor("Admin")).header?.statusEdit).toBeDefined();
-  });
-
-  test("a role that cannot run the write loses the column edit of a related list", () => {
-    const plain = [{ field: "name" }];
-    const columnsFor = (role: string) => {
+  const bare = { title: "name", status: "state" };
+  const plain = [{ field: "name" }];
+  const edited = [{ field: "name", edit: { handler: expect.anything() } }];
+  test.each([
+    ["User", bare, plain, plain],
+    ["Admin", { ...bare, statusEdit: expect.anything() }, edited, expect.anything()],
+  ])(
+    "%s gets the status and column edits only with the write",
+    (role, header, inDetail, inList) => {
       const screens = screensOf(stripFor(role));
       const [section] = screenOf(screens, "edit-detail", "projectionDetail").layout.sections;
-      return [
-        section?.kind === "relatedList" ? section.columns : undefined,
-        screenOf(screens, "edit-list", "entityList").expandableRow?.columns,
-      ];
-    };
-    expect(columnsFor("User")).toEqual([plain, plain]);
-    expect(columnsFor("Admin")[0]).toEqual([
-      { field: "name", edit: { handler: expect.anything() } },
-    ]);
-  });
+      expect(detailOf(stripFor(role)).header).toStrictEqual(header);
+      expect(section?.kind === "relatedList" && section.columns).toEqual(inDetail);
+      expect(screenOf(screens, "edit-list", "entityList").expandableRow?.columns).toEqual(inList);
+    },
+  );
 
   test("a role that can run every query gets the same schema reference back", () => {
     expect(stripFor("Admin")).toBe(schema);

@@ -23,11 +23,7 @@ describe("history list", () => {
 
 describe("disclosure", () => {
   test("starts closed", () => {
-    render(
-      <DefaultDisclosure title="All details" testId="d">
-        content
-      </DefaultDisclosure>,
-    );
-    expect(screen.getByTestId("d").hasAttribute("open")).toBe(false);
+    render(<DefaultDisclosure title="All details">content</DefaultDisclosure>);
+    expect(screen.getByText("All details").closest("details")?.hasAttribute("open")).toBe(false);
   });
 });

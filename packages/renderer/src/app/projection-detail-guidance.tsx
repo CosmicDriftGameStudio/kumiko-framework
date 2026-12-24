@@ -38,6 +38,18 @@ export type DetailGuidanceModel = DetailHeaderModel & {
   ) => readonly RenderEditAction[] | undefined;
 };
 
+/** What the next-step box needs; the native record page has no more than this of a detail model. */
+export type NextStepModel = Pick<
+  DetailGuidanceModel,
+  | "screen"
+  | "record"
+  | "locale"
+  | "effectiveTranslate"
+  | "primitives"
+  | "buildItemActions"
+  | "setActionError"
+>;
+
 const BANNER_VARIANT: Record<SelectOptionTone, NonNullable<BannerProps["variant"]>> = {
   neutral: "info",
   accent: "primary",
@@ -58,7 +70,7 @@ const BANNER_ICON: Record<SelectOptionTone, NonNullable<BannerProps["icon"]>> = 
 
 // The app layer may not render DOM tags, so layout classes ride on FillContainer.
 export function wrapLayout(
-  primitives: DetailGuidanceModel["primitives"],
+  primitives: NextStepModel["primitives"],
   className: string,
   node: ReactNode,
 ): ReactNode {
@@ -79,7 +91,7 @@ function wrapInset(
 }
 
 function renderActionButtons(
-  model: DetailGuidanceModel,
+  model: NextStepModel,
   resolved: readonly RenderEditAction[],
   specs: GuidanceActions | undefined,
 ): ReactNode {
@@ -134,7 +146,7 @@ function hiddenIconIdsOf(actions: GuidanceActions | undefined): ReadonlySet<stri
 }
 
 function resolveItemActions(
-  model: DetailGuidanceModel,
+  model: NextStepModel,
   actions: GuidanceActions | undefined,
   item: Readonly<Record<string, unknown>>,
 ): readonly RenderEditAction[] {
@@ -391,10 +403,7 @@ function filledText(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
-function nextSide(
-  model: DetailGuidanceModel,
-  spec: NonNullable<DetailGuidanceModel["screen"]["nextStep"]>,
-) {
+function nextSide(model: NextStepModel, spec: NonNullable<NextStepModel["screen"]["nextStep"]>) {
   const headline = filledText(model.record[spec.field]);
   if (headline === undefined) return undefined;
   const t = model.effectiveTranslate;
@@ -404,7 +413,7 @@ function nextSide(
       : dueLabel(model.record[spec.dueField], serverNowMs(), model.locale, t);
   const note = spec.noteField === undefined ? undefined : filledText(model.record[spec.noteField]);
   return {
-    title: t(spec.title ?? "kumiko.detail.next.title"),
+    title: t("kumiko.detail.next.title"),
     headline,
     ...(due !== undefined && { due }),
     ...(note !== undefined && { note }),
@@ -412,8 +421,8 @@ function nextSide(
 }
 
 function contactSide(
-  model: DetailGuidanceModel,
-  contact: NonNullable<DetailGuidanceModel["screen"]["nextStep"]>["contact"],
+  model: NextStepModel,
+  contact: NonNullable<NextStepModel["screen"]["nextStep"]>["contact"],
 ) {
   if (contact === undefined) return undefined;
   const title = contact.fields.flatMap((field) => filledText(model.record[field]) ?? []).join(", ");
@@ -433,7 +442,7 @@ function contactSide(
   };
 }
 
-function renderNextStep(model: DetailGuidanceModel): ReactNode {
+export function renderNextStep(model: NextStepModel): ReactNode {
   const spec = model.screen.nextStep;
   if (spec === undefined) return undefined;
   const next = nextSide(model, spec);

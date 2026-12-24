@@ -1,5 +1,6 @@
 import type {
   EntityDefinition,
+  EntityEditScreenDefinition,
   EntityListScreenDefinition,
   RowActionNavigate,
 } from "@cosmicdrift/kumiko-framework/ui-types";
@@ -74,7 +75,7 @@ import {
   runDrawerRowAction,
 } from "./row-actions.ts";
 import { findEditScreenFor } from "./screen-access.ts";
-import { rowClickReachesEdit } from "./screen-lookup.ts";
+import { rowTargetReachesEdit } from "./screen-lookup.ts";
 import {
   entityQueryCommand,
   entityWriteCommand,
@@ -104,11 +105,13 @@ export function EntityListScreen({
   screen,
   translate,
   onRowClick,
+  rowTargetScreenId,
 }: {
   readonly schema: FeatureSchema;
   readonly screen: EntityListScreenDefinition;
   readonly translate?: Translate;
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  readonly rowTargetScreenId?: string;
 }): ReactNode {
   const { Banner, Text } = usePrimitives();
   const entity = schema.entities[screen.entity];
@@ -136,6 +139,7 @@ export function EntityListScreen({
         entity={entity}
         {...(translate !== undefined && { translate })}
         {...(onRowClick !== undefined && { onRowClick })}
+        {...(rowTargetScreenId !== undefined && { rowTargetScreenId })}
       />
     </LinkFilterGate>
   );
@@ -411,18 +415,39 @@ function EntityListDrawer({
   );
 }
 
+// A "..." column holding nothing but what a tap on the row does is noise.
+function editScreenForRowMenu({
+  allowEdit,
+  hasRowActions,
+  editScreen,
+  rowTargetScreenId,
+  features,
+}: {
+  readonly allowEdit: boolean | undefined;
+  readonly hasRowActions: boolean;
+  readonly editScreen: EntityEditScreenDefinition | undefined;
+  readonly rowTargetScreenId: string | undefined;
+  readonly features: readonly FeatureSchema[];
+}): EntityEditScreenDefinition | undefined {
+  if (allowEdit === false || editScreen === undefined) return undefined;
+  if (hasRowActions || rowTargetScreenId === undefined) return editScreen;
+  return rowTargetReachesEdit(rowTargetScreenId, features, editScreen.id) ? undefined : editScreen;
+}
+
 function EntityListBody({
   schema,
   screen,
   entity,
   translate,
   onRowClick,
+  rowTargetScreenId,
 }: {
   readonly schema: FeatureSchema;
   readonly screen: EntityListScreenDefinition;
   readonly entity: EntityDefinition;
   readonly translate?: Translate;
   readonly onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  readonly rowTargetScreenId?: string;
 }): ReactNode {
   const isEmbeddedScreen = useIsEmbeddedScreen();
   const noticesInListHeader = useNoticesInListHeader();
@@ -660,19 +685,18 @@ function EntityListBody({
   const runNavigate = useRowNavigateRunner({ schema, entityName: screen.entity });
 
   const downloadUrl = useUrlDownloader();
-  // A "..." column holding nothing but what a tap on the row does is noise.
-  const editOnlyRepeatsRowClick =
-    !hasRowActions &&
-    defaultEditScreen !== undefined &&
-    rowClickReachesEdit(onRowClick, appFeatures, screen.entity, defaultEditScreen.id);
+  const editRowScreen = editScreenForRowMenu({
+    allowEdit: screen.allowEdit,
+    hasRowActions,
+    editScreen: defaultEditScreen,
+    rowTargetScreenId,
+    features: appFeatures,
+  });
   const rowActions = useMemo(
     () =>
       buildRowActions({
         rowActions: screen.rowActions,
-        defaultEditRowAction:
-          screen.allowEdit === false || editOnlyRepeatsRowClick
-            ? undefined
-            : buildDefaultEditRowAction(defaultEditScreen),
+        defaultEditRowAction: buildDefaultEditRowAction(editRowScreen),
         translate: effectiveTranslate,
         dispatcher,
         clientActions,
@@ -683,9 +707,8 @@ function EntityListBody({
       }),
     [
       screen,
-      editOnlyRepeatsRowClick,
       downloadUrl,
-      defaultEditScreen,
+      editRowScreen,
       effectiveTranslate,
       dispatcher,
       clientActions,

@@ -90,7 +90,6 @@ type ActionFormMailto = {
   subject: string;
   body: string;
   confirmFields?: string[]; // Fields of the layout shown only in the "did you send it?" dialog, not in the form.
-  recipientLine?: string; // Line under the "did you send it?" question, `{field}` filled from the form; default names the address.
 };
 type ActionFormPreview = { // Preview panel above the submit button: runs a query over the current form values and shows what the submit would do.
   query: string; // Query QN.
@@ -829,7 +828,6 @@ type RecordHeaderSubtitlePart =
 ;
 type RecordNextStepSpec = { // Emphasized box under the record header: what to do next, when, and whom to call.
   field: string; // Record field holding the headline; without a value the whole left side drops out.
-  title?: string; // i18n key of the small title above the headline.
   dueField?: string; // Date or timestamp field shown as a due pill: overdue (red), today (amber), else the day.
   noteField?: string;
   contact?: {

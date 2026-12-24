@@ -104,6 +104,19 @@ export function DefaultDrawer({
   testId,
 }: DrawerProps): ReactNode {
   const close = (): void => onOpenChange(false);
+  // React re-parents portal content into the enclosing React tree for event bubbling (it only
+  // escapes the DOM tree, not the fiber tree) — without stopping it here, submitting the hosted
+  // actionForm would also bubble into an ancestor <form>'s onSubmit if the drawer was opened
+  // from inside one (same fix as DefaultModal).
+  const body = (
+    <div
+      data-testid={testId !== undefined ? `${testId}-body` : undefined}
+      onSubmit={(e) => e.stopPropagation()}
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      {children}
+    </div>
+  );
   if (width === "dialog") {
     return (
       <ModalShell
@@ -129,13 +142,7 @@ export function DefaultDrawer({
           onClose={close}
           testId={testId}
         />
-        <div
-          data-testid={testId !== undefined ? `${testId}-body` : undefined}
-          onSubmit={(e) => e.stopPropagation()}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          {children}
-        </div>
+        {body}
       </ModalShell>
     );
   }
@@ -171,17 +178,7 @@ export function DefaultDrawer({
           testId={testId}
         />
       )}
-      {/* React re-parents portal content into the enclosing React tree for event bubbling (it only
-         escapes the DOM tree, not the fiber tree) — without stopping it here, submitting the
-         hosted actionForm would also bubble into an ancestor <form>'s onSubmit if the drawer was
-         opened from inside one (same fix as DefaultModal). */}
-      <div
-        data-testid={testId !== undefined ? `${testId}-body` : undefined}
-        onSubmit={(e) => e.stopPropagation()}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        {children}
-      </div>
+      {body}
     </Drawer>
   );
 }

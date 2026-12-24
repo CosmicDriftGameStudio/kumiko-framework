@@ -1,23 +1,20 @@
 import { type ReactNode, useContext, useState } from "react";
+import { isLongText } from "../../app/long-text.ts";
 import type { DisclosureProps, HistoryListProps, RecordNextStepProps } from "../../index.ts";
 import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 
-// Character and line bounds that roughly fill six lines; the clamp itself is CSS.
-const LONG_TEXT_CHARS = 360;
-const LONG_TEXT_LINES = 6;
-
 const OVERLINE = "m-0 text-sm text-muted-foreground";
 const BIG = "m-0 text-xl font-semibold text-foreground sm:text-2xl";
 
-export function DefaultRecordNextStep({ next, contact, testId }: RecordNextStepProps): ReactNode {
+export function DefaultRecordNextStep({ next, contact }: RecordNextStepProps): ReactNode {
   const insideScreenFormColumn = useContext(InsideScreenFormColumnContext);
   return (
     <div className={cn("shrink-0", !insideScreenFormColumn && "px-6 py-2 max-sm:px-4")}>
-      <div
-        data-testid={testId}
+      <section
+        aria-label={next?.title ?? contact?.title}
         className="flex flex-col gap-4 rounded-xl bg-muted p-5 md:flex-row md:gap-6"
       >
         {next !== undefined && (
@@ -58,7 +55,7 @@ export function DefaultRecordNextStep({ next, contact, testId }: RecordNextStepP
             {contact.action}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -73,7 +70,7 @@ function HistoryEntry({
   readonly lessLabel: string;
 }): ReactNode {
   const [open, setOpen] = useState(false);
-  const long = item.text.length > LONG_TEXT_CHARS || item.text.split("\n").length > LONG_TEXT_LINES;
+  const long = isLongText(item.text);
   return (
     <li className="flex items-start gap-3 py-3">
       <span className="flex w-5 shrink-0 justify-center pt-0.5 text-muted-foreground">
@@ -112,14 +109,9 @@ function HistoryEntry({
   );
 }
 
-export function DefaultHistoryList({
-  items,
-  moreLabel,
-  lessLabel,
-  testId,
-}: HistoryListProps): ReactNode {
+export function DefaultHistoryList({ items, moreLabel, lessLabel }: HistoryListProps): ReactNode {
   return (
-    <ul data-testid={testId} className="m-0 list-none divide-y divide-border p-0">
+    <ul className="m-0 list-none divide-y divide-border p-0">
       {items.map((item) => (
         <HistoryEntry key={item.id} item={item} moreLabel={moreLabel} lessLabel={lessLabel} />
       ))}
@@ -127,9 +119,9 @@ export function DefaultHistoryList({
   );
 }
 
-export function DefaultDisclosure({ title, children, testId }: DisclosureProps): ReactNode {
+export function DefaultDisclosure({ title, children }: DisclosureProps): ReactNode {
   return (
-    <details data-testid={testId} className="group/disclosure">
+    <details className="group/disclosure">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm py-3 font-semibold focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <Icon
           name="chevron-right"

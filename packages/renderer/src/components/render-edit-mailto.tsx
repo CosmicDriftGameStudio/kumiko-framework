@@ -12,10 +12,6 @@ function textValue(values: Readonly<Record<string, unknown>>, field: string): st
   return typeof value === "string" ? value : "";
 }
 
-function textValues(values: Readonly<Record<string, unknown>>): Record<string, string> {
-  return Object.fromEntries(Object.keys(values).map((field) => [field, textValue(values, field)]));
-}
-
 function confirmFieldCells<TValues extends FormValues, TCtx>(
   model: RenderEditModel<TValues, TCtx>,
   names: readonly string[],
@@ -101,11 +97,7 @@ export function MailtoActions<TValues extends FormValues, TCtx>({
             if (!open) form.mailtoDraft.setOpened(false);
           }}
           title={t("kumiko.mailto.sentQuestion")}
-          description={
-            mailto.recipientLine === undefined
-              ? t("kumiko.mailto.recipient", { address: to })
-              : state.translate(mailto.recipientLine, textValues(values))
-          }
+          description={t("kumiko.mailto.recipient", { address: to })}
           confirmLabel={t("kumiko.mailto.sent")}
           cancelLabel={t("kumiko.mailto.backToText")}
           confirmDisabled={confirm.missing}

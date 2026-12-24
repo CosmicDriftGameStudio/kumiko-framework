@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, useContext, useEffect, useState } from "react
 import { ScrollView } from "react-native";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { FeatureSchema } from "../app/feature-schema.ts";
+import { renderNextStep } from "../app/projection-detail-guidance.tsx";
 import type { ProjectionDetailScreenWithTarget } from "../app/projection-detail-states.tsx";
 import { RecordNotFoundState } from "../app/screen-shared.tsx";
 import { ScreenStateFrame } from "../app/screen-state-frame.tsx";
@@ -39,6 +40,7 @@ import {
   SectionRows,
   subtitleOf,
 } from "./projection-detail-parts.tsx";
+import { NativeDisclosure } from "./record-detail.tsx";
 import { useRememberedScroll } from "./remembered-scroll.ts";
 import { ActionGroup, detailStyles } from "./row-detail.tsx";
 import { ScreenHeaderContext, useLargeTitle } from "./screen-header.ts";
@@ -62,6 +64,39 @@ function rowActionOf(action: RenderEditAction): DataTableRowAction {
     ...(action.icon !== undefined && { icon: action.icon }),
     ...(action.disabled === true && { isDisabled: () => true }),
   };
+}
+
+// The box of the shared record page, with the errors of its action shown above it.
+function NextStepBlock({
+  model,
+  record,
+}: {
+  readonly model: NativeDetailModel;
+  readonly record: Readonly<Record<string, unknown>>;
+}): ReactNode {
+  const primitives = usePrimitives();
+  const [error, setError] = useState<ErrorNotice | null>(null);
+  const box = renderNextStep({
+    screen: model.screen,
+    record,
+    locale: model.locale,
+    effectiveTranslate: model.translate,
+    primitives,
+    buildItemActions: model.buildItemActions,
+    setActionError: setError,
+  });
+  if (box === undefined) return null;
+  const { Banner } = primitives;
+  return (
+    <>
+      {error === null ? null : (
+        <Banner variant="error" testId="render-edit-action-error">
+          {error.message}
+        </Banner>
+      )}
+      {box}
+    </>
+  );
 }
 
 // The dangerous actions stand in a group of their own below the others.
@@ -234,6 +269,44 @@ function ExplainedFieldsCard({
   );
 }
 
+function fieldsBlockOf(
+  section: Extract<EditSectionViewModel, { readonly kind: "fields" }>,
+  model: NativeDetailModel,
+  record: Readonly<Record<string, unknown>>,
+  system: boolean,
+): ReactNode {
+  if (section.description !== undefined && section.description !== "") {
+    return <ExplainedFieldsCard section={section} model={model} />;
+  }
+  const groups = section.visible
+    ? shownGroupsOf(groupsOf(section, section.title), model, system)
+    : [];
+  const actions = (
+    <FieldSectionActions
+      section={section}
+      model={model}
+      record={record}
+      hasRows={groups.length > 0}
+    />
+  );
+  if (groups.length === 0) return actions;
+  return (
+    <>
+      {groups.map((group) => (
+        <FieldGroup
+          key={group.fields.map((field) => field.field).join("|")}
+          title={group.title}
+          fields={group.fields}
+          featureName={model.featureName}
+          locale={model.locale}
+          translate={model.translate}
+        />
+      ))}
+      {actions}
+    </>
+  );
+}
+
 function sectionBlocksOf(
   model: NativeDetailModel,
   record: Readonly<Record<string, unknown>>,
@@ -259,36 +332,16 @@ function sectionBlocksOf(
       return <DetailStepListSection key={key} section={section} />;
     }
     if (section.kind !== "fields") return null;
-    if (section.description !== undefined && section.description !== "") {
-      return <ExplainedFieldsCard key={key} section={section} model={model} />;
+    const hasContent = section.visible || (section.actions?.length ?? 0) > 0;
+    if (section.collapsed === true && hasContent) {
+      const { title, ...untitled } = section;
+      return (
+        <NativeDisclosure key={key} title={title ?? ""}>
+          {fieldsBlockOf(untitled, model, record, system)}
+        </NativeDisclosure>
+      );
     }
-    const groups = section.visible
-      ? shownGroupsOf(groupsOf(section, section.title), model, system)
-      : [];
-    const actions = (
-      <FieldSectionActions
-        section={section}
-        model={model}
-        record={record}
-        hasRows={groups.length > 0}
-      />
-    );
-    if (groups.length === 0) return <Fragment key={key}>{actions}</Fragment>;
-    return (
-      <Fragment key={key}>
-        {groups.map((group) => (
-          <FieldGroup
-            key={group.fields.map((field) => field.field).join("|")}
-            title={group.title}
-            fields={group.fields}
-            featureName={model.featureName}
-            locale={model.locale}
-            translate={model.translate}
-          />
-        ))}
-        {actions}
-      </Fragment>
-    );
+    return <Fragment key={key}>{fieldsBlockOf(section, model, record, system)}</Fragment>;
   });
 }
 
@@ -379,6 +432,7 @@ function DetailContent({
           locale={model.locale}
         />
       )}
+      <NextStepBlock model={model} record={record} />
       <MainActions actions={mainActions} />
       {model.leadingStepLists.map((section, index) => (
         <DetailStepListSection key={sectionKeyOf(section, index)} section={section} />

@@ -109,6 +109,39 @@ describe("actionForm mailto draft", () => {
     await waitFor(() => expect(sessionStorage.length).toBe(0));
   });
 
+  test("a draft about one record from the URL does not show up on another one", async () => {
+    const perCompany: FormSpec = {
+      ...invite,
+      fields: { ...invite.fields, company: text },
+      urlPrefillFields: ["company"],
+    };
+    const open = (company: string) =>
+      showForm(perCompany, { answers, params: { company }, ...signedIn("u1") });
+    const onA = open("a");
+    await writeAndOpen();
+    onA.unmount();
+
+    const onB = open("b");
+    expect(inputOf("subject").value).toBe("");
+    onB.unmount();
+
+    open("a");
+    await waitFor(() => expect(inputOf("subject").value).toBe("Hello"));
+  });
+
+  test("a password never reaches the session storage", async () => {
+    const withCode: FormSpec = {
+      ...invite,
+      fields: { ...invite.fields, code: { type: "text", format: "password" } },
+      layout: { sections: [{ fields: ["template", "to", "subject", "body", "code"] }] },
+    };
+    showForm(withCode, { answers, ...signedIn("u1") });
+    typeInto("code", "s3cret-code");
+    await writeAndOpen();
+    expect(JSON.stringify({ ...sessionStorage })).toContain("Hello");
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain("s3cret-code");
+  });
+
   test("signing out drops it", async () => {
     const first = showForm(invite, { answers, ...signedIn("u1") });
     await writeAndOpen();

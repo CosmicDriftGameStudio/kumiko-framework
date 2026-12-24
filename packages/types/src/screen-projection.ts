@@ -323,8 +323,6 @@ export type ProjectionDetailAction =
 export type RecordNextStepSpec = {
   /** Record field holding the headline; without a value the whole left side drops out. */
   readonly field: string;
-  /** i18n key of the small title above the headline. Default "kumiko.detail.next.title". */
-  readonly title?: string;
   /** Date or timestamp field shown as a due pill: overdue (red), today (amber), else the day. */
   readonly dueField?: string;
   readonly noteField?: string;

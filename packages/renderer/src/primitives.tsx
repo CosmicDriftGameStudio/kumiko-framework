@@ -673,17 +673,8 @@ export type { ActionMenuItemSpec } from "./primitives-action-menu-types.ts";
 export type { BannerProps } from "./primitives-banner-types.ts";
 export type { DataTableProps, DataTableTableBlockProps } from "./primitives-data-table-types.ts";
 export type { DrawerProps } from "./primitives-drawer-types.ts";
-export type {
-  ChartProps,
-  DisclosureProps,
-  HistoryListProps,
-  PhotoGridProps,
-  RecordBreadcrumbProps,
-  RecordNextStepProps,
-  RecordStepsProps,
-  RecordSummaryProps,
-  StepListProps,
-} from "./primitives-record-guidance.ts";
+export type * from "./primitives-record-guidance.ts";
+export type { StatusBadgeProps } from "./primitives-status-badge-types.ts";
 export type {
   FileValueListProps,
   JsonViewProps,
@@ -1163,9 +1154,6 @@ export {
   statusToneForOptionTone,
   statusToneForValue,
 } from "./status-tone.ts";
-
-// Declared next door: this module is at its frozen size limit.
-export type { StatusBadgeProps };
 
 /** Page title area rendered by the app shell's header instead of inside the
  *  screen: `title` replaces the last breadcrumb, `status` sits right after it,

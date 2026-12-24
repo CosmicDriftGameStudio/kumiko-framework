@@ -3,26 +3,24 @@ import { screen } from "@testing-library/react";
 import { showRelatedList } from "./_related-list-stage.tsx";
 
 describe("related list as history", () => {
-  test("shows kind, the text field chosen per kind, and no table", async () => {
+  test("shows kind and text, and no table", async () => {
     await showRelatedList(
       {
         display: "history",
-        columns: [{ field: "kind" }, { field: "body" }, { field: "subject" }],
+        columns: [{ field: "kind" }, { field: "body" }],
         titleField: "kind",
         valueField: "body",
-        textFieldByValue: { mail: "subject" },
       },
       {
         rows: [
-          { id: "1", kind: "call", body: "Talked about the roof", subject: "" },
-          { id: "2", kind: "mail", body: "long body", subject: "Your offer" },
+          { id: "1", kind: "call", body: "Talked about the roof" },
+          { id: "2", kind: "mail", body: "Your offer" },
         ],
       },
     );
-    const feed = screen.getByTestId("related-history");
+    const feed = screen.getByTestId("related-feed");
     expect(feed.textContent).toContain("Talked about the roof");
     expect(feed.textContent).toContain("Your offer");
-    expect(feed.textContent).not.toContain("long body");
     expect(screen.queryByRole("table")).toBeNull();
   });
 });

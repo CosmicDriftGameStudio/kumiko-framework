@@ -182,7 +182,7 @@ function buildFormChromeProps<TValues extends FormValues, TCtx>(
 function renderFillNotice<TValues extends FormValues, TCtx>({
   engine: { state, form },
 }: RenderEditModel<TValues, TCtx>): ReactNode {
-  const { Banner, Button, Text } = state.primitives;
+  const { Banner, Button, GridCell, Text } = state.primitives;
   const { held, failed, applyHeld } = form.fill;
   if (failed) {
     return (
@@ -193,14 +193,14 @@ function renderFillNotice<TValues extends FormValues, TCtx>({
   }
   if (held === undefined) return null;
   return (
-    <div>
+    <GridCell>
       <Text variant="small" announce testId="render-edit-fill-held">
         {state.translate("kumiko.form.fill.held")}
       </Text>
       <Button type="button" variant="ghost" onClick={applyHeld} testId="render-edit-fill-apply">
         {state.translate("kumiko.form.fill.apply")}
       </Button>
-    </div>
+    </GridCell>
   );
 }
 

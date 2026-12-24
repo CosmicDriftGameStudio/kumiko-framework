@@ -52,6 +52,7 @@ export type NativeDetailModel = {
   readonly leadingStepLists: readonly StepListSectionModel[];
   readonly hasFooterForm: boolean;
   readonly headerActions: readonly RenderEditAction[];
+  readonly buildItemActions: ReturnType<typeof useProjectionDetailActions>["buildItemActions"];
   readonly buildSectionActions: ReturnType<
     typeof useProjectionDetailActions
   >["buildSectionActions"];
@@ -245,6 +246,7 @@ export function useNativeDetailModel(input: {
     hasFooterForm: footerSection !== undefined,
     headerActions: layout.headerActionsList,
     buildSectionActions: actions.buildSectionActions,
+    buildItemActions: actions.buildItemActions,
     counts,
     refetchError:
       detailQuery.error && record !== null

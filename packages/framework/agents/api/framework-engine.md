@@ -593,7 +593,6 @@ type EditRelatedListSection = EditSectionShared & {
   }; // Right in the card header: "{n} of {m}", n counting the rows whose `field` equals `equals`, m all loaded rows.
   display?: "table" | "textBlocks" | "history"; // `"history"` draws a feed: icon and translated `titleField` select value as title, the whole `valueField` below, the `metaField` date on the right; needs `titleField` and `valueField`, excludes `photoGrid`.
   iconByValue?: Readonly<Record<string, NavIconKey>>; // `display: "history"`: icon per value of the `titleField` select.
-  textFieldByValue?: Readonly<Record<string, string>>; // `display: "history"`: column shown as the text instead of `valueField` for that `titleField` value.
   titleField?: string; // `display: "textBlocks"`: row field printed bold in the block header.
   metaField?: string; // `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27").
   valueField?: string; // `display: "textBlocks"`: row field holding the block text, the text the copy button puts on the clipboard.

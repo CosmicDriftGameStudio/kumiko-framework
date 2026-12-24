@@ -663,7 +663,6 @@ export type EditRelatedListSectionViewModel = Pick<
   | "metaField"
   | "valueField"
   | "iconByValue"
-  | "textFieldByValue"
   | "showHeader"
   | "readOnly"
   | "phoneRow"

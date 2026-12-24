@@ -32,7 +32,25 @@ export type MailtoDraft = {
   readonly setOpened: (opened: boolean) => void;
 };
 
-/** Keeps the unsent message across a reload of the page, which phones do while the mail app is open. */
+function withoutFields(
+  values: Readonly<Record<string, unknown>>,
+  names: readonly string[],
+): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(values).filter(([field]) => !names.includes(field)));
+}
+
+function fingerprint(
+  initial: Readonly<Record<string, unknown>>,
+  secretFields: readonly string[],
+): string {
+  return JSON.stringify(withoutFields(initial, secretFields));
+}
+
+/**
+ * Keeps the unsent message across a reload of the page, which phones do while the mail app is open.
+ * Only edited fields are kept, together with the values the form opened with: a draft made on other
+ * values belongs to another record and is dropped.
+ */
 export function useMailtoDraft(
   controller: Pick<FormController<FormValues>, "getSnapshot" | "setValues">,
   snapshot: FormSnapshot<FormValues>,
@@ -40,26 +58,34 @@ export function useMailtoDraft(
   secretFields: readonly string[],
 ): MailtoDraft {
   const storage = useDraftStorage();
-  const [stored] = useState(() => readStored(storage, key));
+  const [stored] = useState(() => {
+    const draft = readStored(storage, key);
+    const current = fingerprint(controller.getSnapshot().initial, secretFields);
+    return propertyOf(draft, "openedWith") === current ? draft : undefined;
+  });
   const [opened, setOpenedState] = useState(() => propertyOf(stored, "opened") === true);
   const openedRef = useRef(opened);
   const wroteRef = useRef(false);
 
   const write = useCallback((): void => {
     if (key === undefined) return;
-    const values = Object.fromEntries(
-      Object.entries(controller.getSnapshot().values).filter(
-        ([field]) => !secretFields.includes(field),
-      ),
-    );
+    const { changes, initial } = controller.getSnapshot();
     wroteRef.current = true;
-    storage.setDraftId(key, JSON.stringify({ values, opened: openedRef.current }));
+    storage.setDraftId(
+      key,
+      JSON.stringify({
+        values: withoutFields(changes, secretFields),
+        openedWith: fingerprint(initial, secretFields),
+        opened: openedRef.current,
+      }),
+    );
   }, [key, controller, storage, secretFields]);
 
   useEffect(() => {
     const values = propertyOf(stored, "values");
-    if (isRecord(values)) controller.setValues(values);
-  }, [stored, controller]);
+    if (isRecord(values)) controller.setValues(withoutFields(values, secretFields));
+    else if (key !== undefined) storage.clearDraftId(key);
+  }, [stored, controller, secretFields, key, storage]);
 
   useEffect(() => {
     if (snapshot.isDirty) write();

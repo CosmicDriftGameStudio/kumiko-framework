@@ -1129,6 +1129,7 @@ type KumikoScreenProps = {
   translate?: Translate;
   entityId?: string;
   onRowClick?: (row: ListRowViewModel, entityName: string) => void;
+  rowTargetScreenId?: string;
   onCopyLink?: () => Promise<void> | void;
 };
 type LanguageMenuItemsProps = {

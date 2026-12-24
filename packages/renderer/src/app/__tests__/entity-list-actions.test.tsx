@@ -12,7 +12,6 @@ import type {
 import type { DataTableRowAction } from "../../primitives.tsx";
 import { act, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import type { NavTarget } from "../nav.tsx";
-import { markEntityRowClick } from "../screen-lookup.ts";
 import {
   browser,
   editScreen,
@@ -163,17 +162,17 @@ describe("default edit row action", () => {
   });
 
   const customDetail = { id: "rent-page", type: "custom", detailFor: "rent" } as ScreenDefinition;
-  test.each<[string, boolean, ScreenDefinition[], string[]]>([
-    ["the row itself opens the edit form", true, [], []],
-    ["the row runs the app's own handler", false, [], ["edit"]],
-    ["the row opens a page without a way to edit", true, [customDetail], ["edit"]],
-  ])("Edit column when %s", async (_why, framework, extra, expected) => {
-    const onRowClick = () => {};
+  test.each<[string, string | undefined, ScreenDefinition[], string[]]>([
+    ["the row itself opens the edit form", "rent-edit", [], []],
+    ["the row runs the app's own handler", undefined, [], ["edit"]],
+    ["the row opens a page without a way to edit", "rent-page", [customDetail], ["edit"]],
+  ])("Edit column when %s", async (_why, rowTargetScreenId, extra, expected) => {
     showScreen(listScreen(), {
       data: RENTS,
       screens: [editForm(), ...extra],
       roles: [],
-      onRowClick: framework ? markEntityRowClick(onRowClick) : onRowClick,
+      onRowClick: () => {},
+      ...(rowTargetScreenId !== undefined && { rowTargetScreenId }),
     });
     await screen.findByTestId("row-rent-42");
     expect((await table()).rowActions?.map(({ id }) => id) ?? []).toEqual(expected);

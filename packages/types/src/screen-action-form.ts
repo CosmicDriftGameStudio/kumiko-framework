@@ -217,8 +217,6 @@ export type ActionFormMailto = {
   readonly body: string;
   /** Fields of the layout shown only in the "did you send it?" dialog, not in the form. */
   readonly confirmFields?: readonly string[];
-  /** Line under the "did you send it?" question, `{field}` filled from the form; default names the address. */
-  readonly recipientLine?: string;
 };
 
 export type ActionFormFormLink = {

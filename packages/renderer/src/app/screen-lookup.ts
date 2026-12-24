@@ -1,5 +1,6 @@
 import type { FeatureSchema } from "./feature-schema.ts";
 import { findDetailForScreen } from "./nav.tsx";
+import { lastSegment } from "./qn.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
 
 type ScreenDef = FeatureSchema["screens"][number];
@@ -35,26 +36,30 @@ export function findEditScreenForEntity(
   return undefined;
 }
 
-// Row clicks the framework routes itself (detail page, else edit form); an app's own handler is not in here.
-const entityRowClicks = new WeakSet<object>();
-
-export function markEntityRowClick<T extends object>(handler: T): T {
-  entityRowClicks.add(handler);
-  return handler;
+/** Screen the framework's own row click opens: the detail page, else the edit form. */
+export function rowTargetScreenIdFor(
+  features: readonly FeatureSchema[],
+  entityName: string,
+): string | undefined {
+  return (
+    findDetailForScreen(features, entityName)?.screenId ??
+    findEditScreenForEntity(features, entityName)?.id
+  );
 }
 
 /** Whether a tap on the row already gets the user to this edit screen. */
-export function rowClickReachesEdit(
-  onRowClick: object | undefined,
+export function rowTargetReachesEdit(
+  rowTargetScreenId: string,
   features: readonly FeatureSchema[],
-  entityName: string,
   editScreenId: string,
 ): boolean {
-  if (onRowClick === undefined || !entityRowClicks.has(onRowClick)) return false;
-  const detail = findDetailForScreen(features, entityName)?.screen;
-  if (detail === undefined) {
-    return findEditScreenForEntity(features, entityName)?.id === editScreenId;
-  }
+  if (lastSegment(rowTargetScreenId) === lastSegment(editScreenId)) return true;
   // A projectionDetail offers the entity's edit screen in its header by itself.
-  return detail.type === "projectionDetail" || detail.id === editScreenId;
+  return features.some((feature) =>
+    feature.screens.some(
+      (screen) =>
+        screen.type === "projectionDetail" &&
+        lastSegment(screen.id) === lastSegment(rowTargetScreenId),
+    ),
+  );
 }

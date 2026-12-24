@@ -45,6 +45,7 @@ import { formatSummaryParams, resolveActionFormSummary } from "./action-form-sum
 import {
   ActionFormLoadStatus,
   ActionFormSuccessBanner,
+  DEFAULT_LOAD_ID_PARAM,
   fieldDescriptionResolver,
 } from "./action-form-support.tsx";
 import { resolveRowText } from "./action-parts.ts";
@@ -129,21 +130,48 @@ function findDrawerScreen(
   );
 }
 
+/** Everything that decides which record the form is about, so a draft never shows up on another one. */
+function actionFormDraftKey(
+  user: CurrentUser | undefined,
+  featureName: string,
+  screen: ActionFormScreenDefinition,
+  {
+    entityId,
+    prefill,
+    searchParams,
+  }: {
+    readonly entityId: string | undefined;
+    readonly prefill: unknown;
+    readonly searchParams: Readonly<Record<string, string>>;
+  },
+): string | undefined {
+  if (screen.mailto === undefined) return undefined;
+  const recordParams = [
+    ...(screen.urlPrefillFields ?? []),
+    ...(screen.load === undefined ? [] : [screen.load.idParam ?? DEFAULT_LOAD_ID_PARAM]),
+  ].map((name) => [name, searchParams[name]]);
+  return mailtoDraftKey(user, featureName, screen.id, entityId, prefill, recordParams);
+}
+
 function drawerFormDraftKey(
   schema: FeatureSchema,
   user: CurrentUser | undefined,
-  entityId: string | undefined,
+  {
+    entityId,
+    searchParams,
+  }: {
+    readonly entityId: string | undefined;
+    readonly searchParams: Readonly<Record<string, string>>;
+  },
   state: DrawerState,
 ): string | undefined {
   const target = findDrawerScreen(schema, state.action);
-  if (target?.type !== "actionForm" || target.mailto === undefined) return undefined;
-  return mailtoDraftKey(
-    user,
-    schema.featureName,
-    target.id,
+  if (target?.type !== "actionForm") return undefined;
+  return actionFormDraftKey(user, schema.featureName, target, {
     entityId,
-    state.recordId ?? state.initialValues,
-  );
+    prefill: state.recordId ?? state.initialValues,
+    searchParams,
+  });
 }
 
 export function useDrawerAction(schema: FeatureSchema): {
@@ -164,7 +192,12 @@ export function useDrawerAction(schema: FeatureSchema): {
   const [drawerState, setDrawerState] = useState<DrawerState | null>(() => {
     const stored = readStored(storage, openKey);
     if (!isStoredDrawer(stored)) return null;
-    const formKey = drawerFormDraftKey(schema, user, entityId, stored);
+    const formKey = drawerFormDraftKey(
+      schema,
+      user,
+      { entityId, searchParams: nav.searchParams },
+      stored,
+    );
     return formKey !== undefined && storage.getDraftId(formKey) !== null ? stored : null;
   });
   const drawerAction = drawerState?.action ?? null;
@@ -186,13 +219,20 @@ export function useDrawerAction(schema: FeatureSchema): {
   // Closing is the deliberate discard, and also how a saved form leaves.
   const closeDrawer = useCallback(() => {
     const formKey =
-      drawerState === null ? undefined : drawerFormDraftKey(schema, user, entityId, drawerState);
+      drawerState === null
+        ? undefined
+        : drawerFormDraftKey(
+            schema,
+            user,
+            { entityId, searchParams: nav.searchParams },
+            drawerState,
+          );
     if (formKey !== undefined) {
       storage.clearDraftId(formKey);
       if (openKey !== undefined) storage.clearDraftId(openKey);
     }
     setDrawerState(null);
-  }, [drawerState, user, schema, entityId, openKey, storage]);
+  }, [drawerState, user, schema, entityId, nav.searchParams, openKey, storage]);
   return {
     drawerAction,
     drawerScreen,
@@ -468,6 +508,117 @@ function MarkedRequiredStar({
   );
 }
 
+/** Cancel button and unsent mail of one actionForm; both depend on whether a drawer hosts it. */
+function useActionFormLeave(
+  screen: ActionFormScreenDefinition,
+  {
+    featureName,
+    entityId,
+    draftRecordId,
+    initialOverrides,
+    handoffValues,
+    showCancel,
+    returnTarget,
+  }: {
+    readonly featureName: string;
+    readonly entityId: string | undefined;
+    readonly draftRecordId: string | undefined;
+    readonly initialOverrides: Readonly<Record<string, unknown>> | undefined;
+    readonly handoffValues: Readonly<Record<string, unknown>> | undefined;
+    readonly showCancel: boolean | undefined;
+    readonly returnTarget: ReturnType<typeof useReturnTarget>;
+  },
+) {
+  const nav = useNav();
+  const user = useOptionalCurrentUser();
+  const draftStorage = useDraftStorage();
+  const insideDrawer = useInsideDrawer();
+  const requestDrawerClose = useDrawerCloseRequest();
+  const drawerOmitsCancel = useDrawerOmitsFormCancel();
+  // Cancel only makes sense when a navigation target exists, otherwise the
+  // button would have nowhere to navigate. cancelTarget wins over redirect;
+  // `false` switches the button off explicitly (single-action screens where
+  // cancel would just be submit-without-sending).
+  // returnTo wins over the declared target when both are present.
+  // In a drawer, Cancel goes through the host's close request, so it confirms unsaved input like ×.
+  const handleCancel = useMemo<(() => void) | undefined>(() => {
+    if (insideDrawer) {
+      if (screen.cancelTarget === false) return undefined;
+      return drawerOmitsCancel && showCancel !== true ? undefined : requestDrawerClose;
+    }
+    const target =
+      screen.cancelTarget ??
+      (screen.redirect !== undefined ? redirectScreenTarget(screen.redirect) : undefined);
+    if (target === undefined || target === false) return undefined;
+    return () =>
+      navigateToReturnOr(nav, returnTarget, () => nav.navigate({ screenId: lastSegment(target) }));
+  }, [
+    nav,
+    screen.redirect,
+    screen.cancelTarget,
+    drawerOmitsCancel,
+    showCancel,
+    insideDrawer,
+    requestDrawerClose,
+    returnTarget,
+  ]);
+  // Same key as closeDrawer in useDrawerAction, which drops this draft.
+  const draftKey = actionFormDraftKey(user, featureName, screen, {
+    entityId: entityId ?? nav.route?.entityId,
+    prefill: draftRecordId ?? initialOverrides ?? handoffValues,
+    searchParams: nav.searchParams,
+  });
+  const onCancel =
+    handleCancel === undefined
+      ? undefined
+      : (): void => {
+          // In a drawer the host asks first and drops the draft when it closes.
+          if (!insideDrawer && draftKey !== undefined) draftStorage.clearDraftId(draftKey);
+          handleCancel();
+        };
+  const mailDraftProps = {
+    ...(screen.mailto !== undefined && { mailto: screen.mailto }),
+    ...(draftKey !== undefined && { mailtoDraftKey: draftKey }),
+  };
+  return { insideDrawer, mailDraftProps, onCancel };
+}
+
+/** Required-field stars and badges beside the labels, undefined when the screen declares neither. */
+function fieldLabelAppendix(
+  screen: ActionFormScreenDefinition,
+  translate: Translate,
+  StatusBadge: ReturnType<typeof usePrimitives>["StatusBadge"],
+): ((fieldName: string) => ReactNode) | undefined {
+  const markedRequiredFields = new Set(
+    Object.entries(screen.fields).flatMap(([name, def]) =>
+      def.markRequired === true ? [name] : [],
+    ),
+  );
+  if (screen.fieldBadges === undefined && markedRequiredFields.size === 0) return undefined;
+  return (fieldName) => {
+    const badge = screen.fieldBadges?.[fieldName];
+    const marked = markedRequiredFields.has(fieldName);
+    if (badge === undefined && !marked) return undefined;
+    return (
+      <>
+        {marked && (
+          <MarkedRequiredStar
+            fieldName={fieldName}
+            alreadyRequired={isRequiredField(screen.fields[fieldName])}
+          />
+        )}
+        {badge !== undefined && (
+          <StatusBadge
+            value={translate(badge.label)}
+            tone={statusToneForOptionTone(badge.tone) ?? "muted"}
+            testId={`field-badge-${fieldName}`}
+          />
+        )}
+      </>
+    );
+  };
+}
+
 // Action form body: non-CRUD form driven by a write handler. Reuses
 // RenderEdit via a synthesized EntityDefinition + EntityEditScreen
 // definition (see action-form-shim.ts for the debt doc). The form mechanics
@@ -509,12 +660,6 @@ export function ActionFormBody({
   /** Drawer-hosted usage: submit label when the screen declares none (the opening action's label), already translated. */
   readonly submitLabelFallback?: string;
 }): ReactNode {
-  const nav = useNav();
-  const user = useOptionalCurrentUser();
-  const draftStorage = useDraftStorage();
-  const insideDrawer = useInsideDrawer();
-  const requestDrawerClose = useDrawerCloseRequest();
-  const drawerOmitsCancel = useDrawerOmitsFormCancel();
   const locale = useLocale().locale();
   const { Banner, StatusBadge } = usePrimitives();
   // Unused when drawer-hosted — onSuccess wins below first.
@@ -580,33 +725,15 @@ export function ActionFormBody({
       onSuccess,
       onDirtyChange,
     });
-  // Cancel only makes sense when a navigation target exists, otherwise the
-  // button would have nowhere to navigate. cancelTarget wins over redirect;
-  // `false` switches the button off explicitly (single-action screens where
-  // cancel would just be submit-without-sending).
-  // returnTo wins over the declared target when both are present.
-  // In a drawer, Cancel goes through the host's close request, so it confirms unsaved input like ×.
-  const handleCancel = useMemo<(() => void) | undefined>(() => {
-    if (insideDrawer) {
-      if (screen.cancelTarget === false) return undefined;
-      return drawerOmitsCancel && showCancel !== true ? undefined : requestDrawerClose;
-    }
-    const target =
-      screen.cancelTarget ??
-      (screen.redirect !== undefined ? redirectScreenTarget(screen.redirect) : undefined);
-    if (target === undefined || target === false) return undefined;
-    return () =>
-      navigateToReturnOr(nav, returnTarget, () => nav.navigate({ screenId: lastSegment(target) }));
-  }, [
-    nav,
-    screen.redirect,
-    screen.cancelTarget,
-    drawerOmitsCancel,
+  const { insideDrawer, mailDraftProps, onCancel } = useActionFormLeave(screen, {
+    featureName: schema.featureName,
+    entityId,
+    draftRecordId,
+    initialOverrides,
+    handoffValues: handoff?.values,
     showCancel,
-    insideDrawer,
-    requestDrawerClose,
     returnTarget,
-  ]);
+  });
   // Rendering the form before a tenant-declared currency lands would show the
   // fallback and, on a fast click, submit it — hold instead.
   if (currencyLoading) {
@@ -633,17 +760,6 @@ export function ActionFormBody({
     );
   }
   const { preview } = screen;
-  // Same parts as closeDrawer in useDrawerAction, which drops this draft.
-  const draftKey =
-    screen.mailto === undefined
-      ? undefined
-      : mailtoDraftKey(
-          user,
-          schema.featureName,
-          screen.id,
-          entityId ?? nav.route?.entityId,
-          draftRecordId ?? initialOverrides,
-        );
   const submitLabelProps = resolveSubmitLabelProps({
     previewSubmitLabel,
     screenSubmitLabelKey: screen.submitLabel,
@@ -669,11 +785,7 @@ export function ActionFormBody({
         concealed={success !== undefined}
       />
     );
-  const markedRequiredFields = new Set(
-    Object.entries(screen.fields).flatMap(([name, def]) =>
-      def.markRequired === true ? [name] : [],
-    ),
-  );
+  const labelAppendix = fieldLabelAppendix(screen, effectiveTranslate, StatusBadge);
   const previewSlots: ReturnType<typeof previewSlotProps> =
     preview === undefined ? {} : previewSlotProps(preview, renderPreview);
   const { extras } = confirmAndLabels;
@@ -700,8 +812,7 @@ export function ActionFormBody({
         initial={derivedInitial}
         {...(screen.derive !== undefined && { formDerivation: screen })}
         {...(screen.fillOnChange !== undefined && { fillOnChange: screen.fillOnChange })}
-        {...(screen.mailto !== undefined && { mailto: screen.mailto })}
-        {...(draftKey !== undefined && { mailtoDraftKey: draftKey })}
+        {...mailDraftProps}
         actionFormScreenQn={qualifyScreenId(schema.featureName, screen.id)}
         seedQueryOptionDefaults
         {...(screen.valueDisplay !== undefined && { valueDisplay: screen.valueDisplay })}
@@ -731,30 +842,7 @@ export function ActionFormBody({
             </>
           ),
         })}
-        {...((screen.fieldBadges !== undefined || markedRequiredFields.size > 0) && {
-          labelAppendix: (fieldName: string) => {
-            const badge = screen.fieldBadges?.[fieldName];
-            const marked = markedRequiredFields.has(fieldName);
-            if (badge === undefined && !marked) return undefined;
-            return (
-              <>
-                {marked && (
-                  <MarkedRequiredStar
-                    fieldName={fieldName}
-                    alreadyRequired={isRequiredField(screen.fields[fieldName])}
-                  />
-                )}
-                {badge !== undefined && (
-                  <StatusBadge
-                    value={effectiveTranslate(badge.label)}
-                    tone={statusToneForOptionTone(badge.tone) ?? "muted"}
-                    testId={`field-badge-${fieldName}`}
-                  />
-                )}
-              </>
-            );
-          },
-        })}
+        {...(labelAppendix !== undefined && { labelAppendix })}
         writeCommand={submitThrough?.handler ?? screen.handler}
         payloadMode="values"
         {...(submitThrough !== undefined && {
@@ -762,13 +850,7 @@ export function ActionFormBody({
           serverFieldPathPrefix: `${submitThrough.valuesKey}.`,
         })}
         onSubmit={handleSubmitted}
-        {...(handleCancel !== undefined && {
-          onCancel: () => {
-            // In a drawer the host asks first and drops the draft when it closes.
-            if (!insideDrawer && draftKey !== undefined) draftStorage.clearDraftId(draftKey);
-            handleCancel();
-          },
-        })}
+        {...(onCancel !== undefined && { onCancel })}
         onDirtyChange={handleDirtyChange}
         {...((insideDrawer || screenFillsHeight(screen)) && { fillScreenHeight: true })}
         {...submitLabelProps}

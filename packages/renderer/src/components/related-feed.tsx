@@ -7,15 +7,14 @@ import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { serverNowMs } from "../server-clock.ts";
 import { BlockActions, textOf } from "./related-text-blocks.tsx";
 
-type HistoryFields = {
+type FeedFields = {
   readonly titleField: string;
   readonly valueField: string;
   readonly metaField?: string;
   readonly iconByValue?: Readonly<Record<string, NavIconKey>>;
-  readonly textFieldByValue?: Readonly<Record<string, string>>;
 };
 
-export function RelatedHistory({
+export function RelatedFeed({
   rows,
   fields,
   optionLabel,
@@ -23,7 +22,7 @@ export function RelatedHistory({
   onActionError,
 }: {
   readonly rows: readonly Readonly<Record<string, unknown>>[];
-  readonly fields: HistoryFields;
+  readonly fields: FeedFields;
   readonly optionLabel: (value: string) => string;
   readonly rowActions?: readonly DataTableRowAction[] | undefined;
   readonly onActionError: (notice: ErrorNotice | null) => void;
@@ -35,7 +34,6 @@ export function RelatedHistory({
   const items = rows.map((row, index) => {
     const id = String(row["id"] ?? index);
     const kind = textOf(row, fields.titleField);
-    const textField = fields.textFieldByValue?.[kind] ?? fields.valueField;
     const icon = fields.iconByValue?.[kind];
     const date =
       fields.metaField === undefined
@@ -44,7 +42,7 @@ export function RelatedHistory({
     return {
       id,
       title: kind === "" ? "" : optionLabel(kind),
-      text: textOf(row, textField),
+      text: textOf(row, fields.valueField),
       ...(icon !== undefined && { icon }),
       ...(date !== undefined && { date }),
       ...(rowActions !== undefined &&
@@ -66,15 +64,15 @@ export function RelatedHistory({
       <FillContainer className="px-4">
         <HistoryList
           items={items}
-          moreLabel={t("kumiko.history.more")}
-          lessLabel={t("kumiko.history.less")}
-          testId="related-history"
+          moreLabel={t("kumiko.feed.more")}
+          lessLabel={t("kumiko.feed.less")}
+          testId="related-feed"
         />
       </FillContainer>
     );
   }
   return (
-    <FillContainer testId="related-history" className="gap-4 p-4">
+    <FillContainer testId="related-feed" className="gap-4 p-4">
       {items.map((item) => (
         <FillContainer key={item.id} className="gap-1">
           <Text>{item.date === undefined ? item.title : `${item.title} · ${item.date}`}</Text>

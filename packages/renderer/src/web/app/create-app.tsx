@@ -25,7 +25,7 @@ import { NavOverrideProvider } from "../../app/nav.tsx";
 import {
   findEditScreenForEntity,
   findOwnerFeature,
-  markEntityRowClick,
+  rowTargetScreenIdFor,
 } from "../../app/screen-lookup.ts";
 import { TextFileSaverProvider } from "../../app/text-file-saver-context.tsx";
 import { PageVisibilityProvider } from "../../context/page-visibility-context.tsx";
@@ -722,10 +722,7 @@ function useEffectiveRowClick({
         navigateWithReturnTo(nav, { screenId: lastSegment(editScreen.id), entityId: row.id }, host);
       }
     };
-    const routesItself =
-      onRowClick === undefined ||
-      (activeScreen?.type === "entityList" && hasDetailScreen(app.features, activeScreen.entity));
-    return routesItself ? markEntityRowClick(handler) : handler;
+    return handler;
   }, [app, activeScreen, onRowClick, nav, qn, entityId]);
 }
 
@@ -784,6 +781,12 @@ function RoutedScreen({
   const allScreens = useMemo(() => app.features.flatMap((f) => f.screens), [app.features]);
 
   const effectiveOnRowClick = useEffectiveRowClick({ app, activeScreen, onRowClick, qn, entityId });
+  // Only a click the framework routes itself has a known target; an app's own handler wins unless a detail page exists.
+  const rowTargetScreenId =
+    activeScreen?.type === "entityList" &&
+    (onRowClick === undefined || hasDetailScreen(app.features, activeScreen.entity))
+      ? rowTargetScreenIdFor(app.features, activeScreen.entity)
+      : undefined;
   const effectiveOnCopyLink = useCopyLink();
 
   if (feature === undefined || activeScreen === undefined) {
@@ -809,6 +812,7 @@ function RoutedScreen({
           {...(translate !== undefined && { translate })}
           {...(entityId !== undefined && { entityId })}
           onRowClick={effectiveOnRowClick}
+          {...(rowTargetScreenId !== undefined && { rowTargetScreenId })}
           {...(effectiveOnCopyLink !== undefined && { onCopyLink: effectiveOnCopyLink })}
         />
       </ScreenFocus>

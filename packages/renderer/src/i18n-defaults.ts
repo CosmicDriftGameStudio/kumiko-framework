@@ -154,8 +154,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.date.today": "today",
     "kumiko.date.overdue.one": "{count} day overdue",
     "kumiko.date.overdue.other": "{count} days overdue",
-    "kumiko.history.more": "Show more",
-    "kumiko.history.less": "Show less",
+    "kumiko.feed.more": "Show more",
+    "kumiko.feed.less": "Show less",
     "kumiko.list.empty.title": "No entries yet.",
     "kumiko.list.empty.filtered": "No entries match the current search or filters.",
     "kumiko.list.empty.defaultFiltered":

@@ -28,7 +28,7 @@ describe("projectionDetail nextStep", () => {
       role: "Owner",
       phone: "+49 40 123-45",
     });
-    const box = screen.getByTestId("kumiko-screen-projection-detail-next-step");
+    const box = screen.getByRole("region", { name: "Next up" });
     expect(box.textContent).toContain("Next up");
     expect(box.textContent).toContain("Send the offer");
     expect(box.textContent).toContain("days overdue");
@@ -38,13 +38,13 @@ describe("projectionDetail nextStep", () => {
 
   test("a missing value drops only itself", async () => {
     await open({ person: "Maren Petersen" });
-    const box = screen.getByTestId("kumiko-screen-projection-detail-next-step");
+    const box = screen.getByRole("region", { name: "Maren Petersen" });
     expect(box.textContent).toBe("Maren Petersen");
   });
 
   test("no values, no box", async () => {
     await open({});
-    expect(screen.queryByTestId("kumiko-screen-projection-detail-next-step")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Next up" })).toBeNull();
   });
 });
 
@@ -60,8 +60,8 @@ describe("collapsed fields section", () => {
         primitives: { Disclosure: DefaultDisclosure },
       },
     );
-    const disclosure = await screen.findByTestId("section-All details-disclosure");
-    expect(disclosure.hasAttribute("open")).toBe(false);
-    expect(disclosure.textContent?.split("All details")).toHaveLength(2);
+    const disclosure = (await screen.findByText("All details")).closest("details");
+    expect(disclosure?.hasAttribute("open")).toBe(false);
+    expect(disclosure?.textContent?.split("All details")).toHaveLength(2);
   });
 });

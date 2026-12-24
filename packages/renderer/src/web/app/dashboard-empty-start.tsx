@@ -45,10 +45,7 @@ export function DashboardEmptyStartGate({
           {screenTitle}
         </Heading>
       )}
-      <div
-        data-testid={`dashboard-${screenId}-empty-start`}
-        className="flex flex-col items-center gap-4 py-12 text-center"
-      >
+      <div className="flex flex-col items-center gap-4 py-12 text-center">
         <h2 className="text-lg font-semibold">{translate(emptyStart.title)}</h2>
         <DashboardHeaderNavigation
           featureName={featureName}

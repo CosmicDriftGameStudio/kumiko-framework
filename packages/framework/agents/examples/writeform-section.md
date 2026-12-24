@@ -794,17 +794,15 @@ describe("writeform-section sample — optionsQuery plan field", () => {
 });
 
 describe("writeform-section sample — form and header shortcuts", () => {
-  test("the triage form declares date quick choices and a text chip", () => {
+  test.each([
+    ["followUpOn", { prefill: { kind: "today", addDays: 7 } }],
+    ["remark", { textChips: [expect.anything()] }],
+  ])("the triage form declares its shortcut on %s", (field, shortcut) => {
     const screen = registry.getScreen("note-desk:screen:note-triage");
     if (screen?.type !== "actionForm") throw new Error("expected actionForm");
     const [section] = screen.layout.sections;
-    if (section === undefined || !("fields" in section))
-      throw new Error("expected a fields section");
-    expect(section.fields).toContainEqual(
-      expect.objectContaining({ field: "followUpOn", prefill: { kind: "today", addDays: 7 } }),
-    );
-    expect(section.fields).toContainEqual(
-      expect.objectContaining({ field: "remark", textChips: [expect.anything()] }),
+    expect(section !== undefined && "fields" in section && section.fields).toContainEqual(
+      expect.objectContaining({ field, ...shortcut }),
     );
   });
 
@@ -1155,47 +1153,44 @@ describe("writeform-section sample — footer writeForm and editable select cell
     expect(bootFooter([fieldsSection, section])).toThrow("is not one");
   });
 
-  test("neither a column nor the header badge may edit through a CRUD update", () => {
-    const boot = (header: boolean) =>
-      validateBoot([
-        defineFeature("crud-desk", (r) => {
-          const openWrite = { access };
-          r.crud(itemEntity, { write: openWrite, read: openWrite });
-          r.translations({ keys: { "screen:x.title": { en: "X" } } });
-          r.queryHandler({
-            name: "desk:detail",
-            schema: z.object({ id: z.string() }),
-            handler: async () => ({}),
-            access,
-          });
-          const edit = { handler: "crud-desk:write:item:update" };
-          r.screen({
-            id: "x",
-            type: "projectionDetail",
-            query: "crud-desk:query:desk:detail",
-            ...(header && {
-              header: { title: "name", status: "status", statusEdit: { entity: "item", ...edit } },
-            }),
-            layout: {
-              sections: [
-                header
-                  ? { fields: ["name"] }
-                  : {
-                      kind: "relatedList",
-                      title: "Items",
-                      query: "crud-desk:query:desk:detail",
-                      entity: "item",
-                      columns: [{ field: "status", edit }],
-                    },
-              ],
+  const crudEdit = { handler: "crud-desk:write:item:update" };
+  test.each<[string, Pick<ProjectionDetailScreenDefinition, "header" | "layout">, string]>([
+    [
+      "a column",
+      {
+        layout: {
+          sections: [
+            {
+              kind: "relatedList",
+              title: "Items",
+              query: "crud-desk:query:desk:detail",
+              entity: "item",
+              columns: [{ field: "status", edit: crudEdit }],
             },
-          });
-        }),
-      ]);
-    expect(() => boot(false)).toThrow(
+          ],
+        },
+      },
       'column "status" edit handler "crud-desk:write:item:update" expects { id, version, changes }',
-    );
-    expect(() => boot(true)).toThrow("expects { id, version, changes }");
+    ],
+    [
+      "the header badge",
+      {
+        header: { title: "name", status: "status", statusEdit: { entity: "item", ...crudEdit } },
+        layout: { sections: [{ fields: ["name"] }] },
+      },
+      "expects { id, version, changes }",
+    ],
+  ])("%s may not edit through a CRUD update", (_where, detail, error) => {
+    const feature = deskFeature("crud-desk", { query: "desk:detail" }, (r) => {
+      r.crud(itemEntity, { write: { access }, read: { access } });
+      r.screen({
+        id: "x",
+        type: "projectionDetail",
+        query: "crud-desk:query:desk:detail",
+        ...detail,
+      });
+    });
+    expect(() => validateBoot([feature])).toThrow(error);
   });
 
   test("edit.field must name a select field of the entity", () => {

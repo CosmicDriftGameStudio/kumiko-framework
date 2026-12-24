@@ -548,8 +548,6 @@ export type EditRelatedListSection = EditSectionShared & {
   readonly display?: "table" | "textBlocks" | "history";
   /** `display: "history"`: icon per value of the `titleField` select. */
   readonly iconByValue?: Readonly<Record<string, NavIconKey>>;
-  /** `display: "history"`: column shown as the text instead of `valueField` for that `titleField` value. */
-  readonly textFieldByValue?: Readonly<Record<string, string>>;
   /** `display: "textBlocks"`: row field printed bold in the block header. */
   readonly titleField?: string;
   /** `display: "textBlocks"`: row field printed muted beside the title ("Event name · 30 characters · 27"). */

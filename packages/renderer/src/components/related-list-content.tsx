@@ -10,7 +10,7 @@ import { useTranslation } from "../i18n.tsx";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
 import { usePrimitives } from "../primitives.tsx";
 import { ListGroupPageBridges } from "./list-group-page-bridges.tsx";
-import { RelatedHistory } from "./related-history.tsx";
+import { RelatedFeed } from "./related-feed.tsx";
 import type { useRelatedListActions } from "./related-list-actions.ts";
 import type { useRelatedListQuery } from "./related-list-query.ts";
 import type { RelatedListSectionProps } from "./related-list-section.tsx";
@@ -110,11 +110,11 @@ function renderTilesOrBlocks({
     const fields = {
       titleField: section.titleField,
       valueField: section.valueField,
-      ...definedProps(section, ["metaField", "iconByValue", "textFieldByValue"]),
+      ...definedProps(section, ["metaField", "iconByValue"]),
     };
     return {
       node: (
-        <RelatedHistory
+        <RelatedFeed
           rows={rows}
           fields={fields}
           optionLabel={optionLabel}
