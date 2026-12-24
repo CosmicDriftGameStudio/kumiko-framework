@@ -7,7 +7,7 @@ await import("../test-setup/react-native-web-alias.ts");
 const { Platform } = await import("react-native");
 const { NativeDataTable } = await import("../data-table.tsx");
 const { initialsOf } = await import("../row-initials.ts");
-const { rowPreviewOf } = await import("../list-row.tsx");
+const { rowPreviewOf } = await import("../row-detail-content.ts");
 const { RowDetailContext } = await import("../row-detail-store.ts");
 const { SystemControlsContext } = await import("../system-controls.ts");
 const { NativeThemeProvider } = await import("../theme.tsx");

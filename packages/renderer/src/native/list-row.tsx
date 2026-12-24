@@ -3,25 +3,16 @@ import { type ReactNode, useContext, useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useArrange } from "../app/arrange-context.tsx";
 import { resolveRowActions, resolveRowExpansion } from "../app/data-table-model.ts";
-import { type NavApi, useOptionalNav } from "../app/nav.tsx";
-import { fileIdsOf } from "../file-ids-of.ts";
-import {
-  EMPTY_VALUE_PLACEHOLDER,
-  type ListColumnViewModel,
-  type ListRowViewModel,
-} from "../headless/index.ts";
+import { useOptionalNav } from "../app/nav.tsx";
+import type { ListColumnViewModel, ListRowViewModel } from "../headless/index.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
 import { statusToneForOptionTone } from "../status-tone.ts";
 import { useArrangeBoard, useArrangeRowRef } from "./arrange-board.tsx";
 import { ArrangeHandle, ArrangeSlotUnder, INNER_RULE_INSET } from "./arrange-rows.tsx";
-import { formattedPhoneHref } from "./contact-link.ts";
 import {
   cellText,
-  detailText,
-  fileDisplayOf,
   isBareBoolean,
-  isUndrawableCell,
   rowStatusTone,
   rowTitleText,
   statusToneOf,
@@ -38,11 +29,10 @@ import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { offeredActions } from "./row-actions.ts";
 import { RowButton, rowButtonOf, useSingleFlightRowActions } from "./row-button.tsx";
 import { cellEditorsOf, RowCellEditors } from "./row-cell-editor.tsx";
+import { detailEntriesOf, rowDetailOf, rowPreviewOf, stringValueOf } from "./row-detail-content.ts";
 import {
   ExpandedParentContext,
-  type RowDetail,
   RowDetailContext,
-  type RowDetailEntry,
   RowsOpenOwnPageContext,
 } from "./row-detail-store.ts";
 import { initialsOf } from "./row-initials.ts";
@@ -194,11 +184,6 @@ function rowLookOf(props: DataTableProps, row: ListRowViewModel) {
 }
 
 type RowLook = ReturnType<typeof rowLookOf>;
-
-function stringValueOf(row: ListRowViewModel, field: string | undefined): string {
-  const value = field === undefined ? undefined : row.values[field];
-  return typeof value === "string" ? value : "";
-}
 
 // A tone on a line that only restates the title is noise: the row's dot already marks the exception.
 function repeatsTitle(lead: string, title: string): boolean {
@@ -374,64 +359,6 @@ function RowLead({
       {leadText}
     </Text>
   );
-}
-
-export function detailEntriesOf(
-  props: Pick<DataTableProps, "columns">,
-  row: ListRowViewModel,
-  locale: string | undefined,
-  t: ReturnType<typeof useTranslation>,
-  nowMs: number,
-): readonly RowDetailEntry[] {
-  const titleField = (cardColumnRoles(props.columns).title ?? props.columns[0])?.field;
-  // The title is the page's large title, so it gets no line of its own.
-  // A narrow-only column is the card's short form of a full column with the same label; the page has room for the full one.
-  const fullLabels = new Set(
-    props.columns
-      .filter((col) => col.hideOnNarrow === true && !isUndrawableCell(row, col))
-      .map((col) => col.label),
-  );
-  return props.columns
-    .filter(
-      (col) =>
-        col.field !== titleField &&
-        !(col.showOnNarrowOnly === true && fullLabels.has(col.label)) &&
-        !isUndrawableCell(row, col),
-    )
-    .map((col) => {
-      const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
-      const contactHref = formattedPhoneHref(col.renderer, row.values[col.field]);
-      return {
-        field: col.field,
-        label: col.label,
-        value:
-          [detailText(row, col, locale, t, nowMs), stringValueOf(row, col.badgeDetailField).trim()]
-            .filter((text) => text !== "")
-            .join(" · ") || EMPTY_VALUE_PLACEHOLDER,
-        tone:
-          col.type === "select" || col.badgeToneField !== undefined
-            ? statusToneOf(row, col)
-            : undefined,
-        ...(fileIds.length > 0 && { fileIds }),
-        ...(contactHref !== undefined && { contactHref }),
-      };
-    });
-}
-
-const PREVIEW_ROWS = 5;
-// Formats draw an empty value as one dash or another (placeholder, en dash, hyphen); none of them is worth a preview line.
-const DASH_ONLY = /^[\s\u2014\u2013-]*$/;
-
-/** The card above the row's hold menu: its title and the first filled columns, which the row itself cuts off. */
-export function rowPreviewOf(
-  title: string,
-  entries: readonly RowDetailEntry[],
-): SystemMenuPreview | undefined {
-  const rows = entries
-    .filter((entry) => entry.fileIds === undefined && !DASH_ONLY.test(entry.value))
-    .slice(0, PREVIEW_ROWS)
-    .map(({ label, value }) => ({ label, value }));
-  return rows.length === 0 ? undefined : { title, rows };
 }
 
 function ExpansionToggle({
@@ -725,40 +652,6 @@ function RowContent({
   );
 }
 
-// The row's own opener is no menu entry, so on the detail page it becomes the first action.
-function openerActionOf(
-  props: DataTableProps,
-  menuActions: readonly DataTableRowAction[],
-  opener: () => void,
-  label: string,
-): readonly DataTableRowAction[] {
-  const rowClickAction = props.rowActions?.find((action) => action.rowClick === true);
-  if (rowClickAction !== undefined)
-    return menuActions.includes(rowClickAction) ? [] : [rowClickAction];
-  // ponytail: the app-wide row click opens the entity's edit screen, so an "edit" action is the same target; compare real targets once actions expose them
-  if (menuActions.some((action) => action.id === "edit")) return [];
-  return [{ id: "open", label, onTrigger: opener }];
-}
-
-function detailLinkOf(
-  props: DataTableProps,
-  row: ListRowViewModel,
-  nav: NavApi | undefined,
-): RowDetail["link"] {
-  const link = props.phoneRow?.link;
-  if (link === undefined || nav === undefined) return undefined;
-  const entityId = stringValueOf(row, link.entityIdField);
-  if (entityId === "") return undefined;
-  const status = cardColumnRoles(props.columns).status;
-  return {
-    title: stringValueOf(row, link.titleField),
-    detail: stringValueOf(row, link.detailField),
-    tone: rowStatusTone(props.columns, row, status, props.rowTone),
-    icon: link.icon,
-    open: () => nav.navigate({ screenId: link.screen, entityId }),
-  };
-}
-
 function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   const t = useTranslation();
   const locale = useOptionalLocale();
@@ -781,60 +674,23 @@ function useListRowParts(props: DataTableProps, row: ListRowViewModel) {
   // Undefined outside a navigation: the row keeps its menu there.
   const openDetailPage =
     openDetail &&
-    (() => {
-      const entryActions = menuActions ?? [];
-      const openerActions =
-        opener === undefined
-          ? []
-          : openerActionOf(props, entryActions, opener, t("kumiko.dashboard.list.open-row"));
-      const add = expandsOnPage ? rowButtonOf(offeredActions(entryActions, row), false) : undefined;
-      const link = detailLinkOf(props, row, nav);
-      const pageStatus = stringValueOf(row, props.phoneRow?.pageStatusField).trim();
-      const { status } = cardColumnRoles(props.columns);
-      const hidden = [
-        ...(props.phoneRow?.hidesOnPage ?? []),
-        ...(pageStatus === "" || status === undefined ? [] : [status.field]),
-      ];
-      openDetail({
-        title,
-        row,
-        origin: { nav, sheets },
-        ...(pageStatus !== "" && {
-          status: {
-            text: pageStatus,
-            tone: rowStatusTone(props.columns, row, status, props.rowTone),
-          },
+    (() =>
+      openDetail(
+        rowDetailOf({
+          props,
+          row,
+          title,
+          text: { locale, t },
+          origin: { nav, sheets },
+          menuActions: menuActions ?? [],
+          opener,
+          subRows: expandsOnPage
+            ? { content: () => expansion.renderExpandedRow(row), openDetail, arrange }
+            : undefined,
+          // Only in the card is the parent's page the one underneath.
+          parent: { title: expandedParent, isBelow: inCard && !inline },
         }),
-        ...(link !== undefined && { link }),
-        ...(expandsOnPage && {
-          related: {
-            title: props.expandedRowsTitle,
-            content: () => expansion.renderExpandedRow(row),
-            add,
-            openDetail,
-            arrange,
-          },
-        }),
-        entries: [
-          ...(expandedParent === undefined || expandedParent.trim() === ""
-            ? []
-            : [
-                {
-                  field: "row-parent",
-                  label: t("kumiko.list.row.parent"),
-                  value: expandedParent,
-                  tone: undefined,
-                  // Only in the card is the parent's page the one underneath.
-                  leadsBack: inCard && !inline,
-                },
-              ]),
-          ...detailEntriesOf(props, row, locale, t, Date.now()).filter(
-            (entry) => !hidden.includes(entry.field),
-          ),
-        ],
-        actions: [...openerActions, ...entryActions].filter((action) => action.id !== add?.id),
-      });
-    });
+      ));
   // Actions behind a row are reached on its detail page; the menu is only for lists outside a navigation.
   const ownPage = opensOwnPage ? opener : undefined;
   const hasPage = actions.length > 0 || expandsOnPage || (inCard && opener === undefined);
