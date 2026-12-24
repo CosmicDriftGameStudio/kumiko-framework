@@ -452,6 +452,7 @@ describe("a form whose side actions are action buttons with a confirm dialog", (
         Button={NativeButton}
         Dialog={noDialog}
         onError={() => {}}
+        iconOnly
       />
     );
     renderOnPage(
@@ -477,6 +478,8 @@ describe("a form whose side actions are action buttons with a confirm dialog", (
     const rows = screen.getByTestId("form-action-rows");
     expect(rows.contains(screen.getByTestId("render-edit-action-renew"))).toBe(true);
     expect(rows.contains(screen.getByTestId("render-edit-action-delete"))).toBe(true);
+    expect(rows.textContent).toContain("Secret erneuern");
+    expect(rows.textContent).toContain("Löschen");
     await userEvent.setup().click(screen.getByTestId("render-edit-action-renew"));
     expect(renew).toHaveBeenCalledTimes(1);
   });

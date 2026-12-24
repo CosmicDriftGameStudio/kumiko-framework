@@ -55,7 +55,7 @@ import {
   topScreenOf,
 } from "./navigation-stack.ts";
 import { navigationThemeOf } from "./navigation-theme.ts";
-import { RowDetailScreen } from "./row-detail-screen.tsx";
+import { RowDetailScreen, rowDetailTitleOptions } from "./row-detail-screen.tsx";
 import {
   createRowDetailStore,
   type RowDetail,
@@ -502,8 +502,14 @@ export function NativeNavigation({
               </Stack.Screen>
               <Stack.Screen
                 name="rowDetail"
+                // A row of a detail page's related card pushes its own page instead of replacing this one.
+                getId={({ params }) => params.detailKey}
+                // Large from the start: iOS leaves a large title collapsed that is switched on after the first layout.
                 options={({ route }) => ({
-                  title: rowDetails.get(route.params.detailKey)?.title ?? "",
+                  ...rowDetailTitleOptions(
+                    rowDetails.get(route.params.detailKey)?.title,
+                    headingFontOf(theme),
+                  ),
                   headerBackButtonDisplayMode: "minimal",
                 })}
               >

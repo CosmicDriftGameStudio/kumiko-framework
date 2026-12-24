@@ -1,10 +1,23 @@
-import { isValidElement, type ReactNode, useContext, useId, useLayoutEffect, useRef } from "react";
+import {
+  Children,
+  isValidElement,
+  type ReactNode,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import {
   MultiSelectCheckboxes,
   ToggleInsideListContext,
 } from "../components/multi-select-checkboxes.tsx";
 import { MultiSelectCount } from "../components/multi-select-count.tsx";
+import { MultiSelectGrouped } from "../components/multi-select-grouped.tsx";
+import {
+  QueryOptionsMultiSelect,
+  QueryOptionsSelect,
+} from "../components/query-options-select.tsx";
 import { ReferenceInput } from "../components/render-field-reference.tsx";
 import { fieldIssueTexts } from "../field-issue-text.ts";
 import { useTranslation } from "../i18n.tsx";
@@ -26,6 +39,7 @@ import { asText, flattenChildren, HairlineRule, isRenderedNode } from "./layout-
 import { fontFamilyStyle } from "./palette.ts";
 import { useErrorRegistration } from "./scroll-to-first-error.ts";
 import { androidSectionHeading, iosSectionHeading } from "./section-heading.ts";
+import { NativeText } from "./text.tsx";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 import { toneColors } from "./tone-colors.ts";
 
@@ -83,6 +97,7 @@ const fieldStyles = createThemedStyles((colors) => {
     },
     description: { fontSize: 13, color: colors.mutedForeground, paddingHorizontal: 16, ...font },
     noteBelow: { paddingHorizontal: 16 },
+    textInRow: { paddingHorizontal: 16, paddingBottom: 10 },
     defaultNote: { fontSize: 13, color: colors.mutedForeground, ...font },
     // M3 supporting text: bodySmall, 4dp under the outline.
     defaultNoteOutlined: { fontSize: 12, color: colors.mutedForeground, ...font },
@@ -123,7 +138,7 @@ type ShapeInputs = Pick<
 type ControlProps = {
   readonly kind?: unknown;
   readonly display?: unknown;
-  readonly radioVariant?: unknown;
+  readonly field?: { readonly display?: unknown };
 };
 
 // A reference input is a combobox behind its own component, with its create dialog beside it.
@@ -133,7 +148,10 @@ function findControl(children: ShapeInputs["children"]): ReactNode {
       isValidElement(node) &&
       (node.type === NativeInput ||
         node.type === ReferenceInput ||
-        node.type === MultiSelectCheckboxes),
+        node.type === MultiSelectCheckboxes ||
+        node.type === MultiSelectGrouped ||
+        node.type === QueryOptionsSelect ||
+        node.type === QueryOptionsMultiSelect),
   );
 }
 
@@ -169,8 +187,15 @@ function shapeOf(field: ShapeInputs): FieldShape | undefined {
   if (!isValidElement<ControlProps>(control)) return undefined;
   if (control.type === ReferenceInput) return "choice";
   if (control.type === MultiSelectCheckboxes) return "group";
-  const { kind, display, radioVariant } = control.props;
-  if (kind === "select" && display === "radio" && radioVariant === "card") return "cards";
+  if (control.type === MultiSelectGrouped) return "group";
+  const { kind, display, field: queried } = control.props;
+  if (control.type === QueryOptionsMultiSelect) {
+    return display === "grouped" || display === "checkboxes" ? "group" : undefined;
+  }
+  if (control.type === QueryOptionsSelect) {
+    return queried?.display === "radio" ? "cards" : "choice";
+  }
+  if (kind === "select" && display === "radio") return "cards";
   return typeof kind === "string" ? SHAPE_BY_KIND[kind] : undefined;
 }
 
@@ -396,7 +421,16 @@ function FieldBody({
         {shape === "area" && !outlined && labelElement !== null && (
           <View style={styles.areaLabel}>{labelElement}</View>
         )}
-        {field.children}
+        {outlined
+          ? field.children
+          : Children.map(field.children, (node) =>
+              isValidElement(node) && node.type === NativeText ? (
+                // The control draws its own padding, a text beside it (the length counter) has none.
+                <View style={styles.textInRow}>{node}</View>
+              ) : (
+                node
+              ),
+            )}
       </>
     );
   }

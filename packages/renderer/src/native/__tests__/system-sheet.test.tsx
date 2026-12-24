@@ -1,168 +1,36 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { act } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   type ComponentProps,
-  type ComponentType,
   type ReactElement,
   type ReactNode,
   useContext,
   useEffect,
   useState,
-  useSyncExternalStore,
 } from "react";
-import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
+import { render, screen } from "../../web/__tests__/test-utils.tsx";
 import {
-  activateNativeStack,
-  deactivateNativeStack,
-  mockNativeStack,
-} from "../test-setup/native-stack-fake.ts";
-
-// A stand-in navigator: the real one needs native modules. It keeps the routes it was reset to.
-type FakeRoute = { readonly key: string; readonly name: string; readonly params?: unknown };
-type ResetState = { readonly routes: readonly { name: string; key?: string; params?: unknown }[] };
-type HeaderOptions = {
-  readonly unstable_headerRightItems?: () => readonly {
-    readonly label: string;
-    readonly disabled?: boolean;
-  }[];
-  readonly headerShadowVisible?: boolean;
-  readonly gestureEnabled?: boolean;
-  readonly unstable_headerLeftItems?: () => readonly FakeHeaderItem[];
-};
-type FakeMenuAction = {
-  readonly type: "action";
-  readonly destructive?: boolean;
-  readonly onPress: () => void;
-};
-type FakeHeaderItem =
-  | { readonly type: "button"; readonly onPress: () => void }
-  | { readonly type: "menu"; readonly menu: { readonly items: readonly FakeMenuAction[] } };
-const fake = {
-  routes: [] as readonly FakeRoute[],
-  dispatches: [] as (readonly FakeRoute[])[],
-  headerOptions: [] as readonly HeaderOptions[],
-  recordOptions(options: HeaderOptions): void {
-    fake.headerOptions = [...fake.headerOptions, options];
-  },
-  listeners: new Set<() => void>(),
-  onStateChange: undefined as undefined | (() => void),
-  setRoutes(routes: readonly FakeRoute[]): void {
-    fake.routes = routes;
-    for (const listener of fake.listeners) listener();
-    fake.onStateChange?.();
-  },
-  clear(): void {
-    fake.routes = [];
-    fake.dispatches = [];
-    fake.headerOptions = [];
-    fake.onStateChange = undefined;
-  },
-};
-const fakeRef = {
-  dispatch: (state: ResetState) => {
-    const routes = state.routes.map((route) => ({ ...route, key: route.key ?? route.name }));
-    fake.dispatches.push(routes);
-    fake.setRoutes(routes);
-  },
-  getRootState: () => ({ routes: fake.routes }),
-};
-
-function Passthrough({ children }: { readonly children: ReactNode }): ReactNode {
-  return children;
-}
-function FakeContainer({
-  children,
-  onReady,
-  onStateChange,
-}: {
-  readonly children: ReactNode;
-  readonly onReady: () => void;
-  readonly onStateChange: () => void;
-}): ReactNode {
-  fake.onStateChange = onStateChange;
-  return (
-    <div ref={() => onReady()} data-testid="container">
-      {children}
-    </div>
-  );
-}
-type RouteProps = {
-  readonly route: FakeRoute & { readonly params: { readonly sheetId: string } };
-  readonly navigation: { setOptions: (options: HeaderOptions) => void };
-};
-function FakeScreen({
-  name,
-  component: Component,
-}: {
-  readonly name: string;
-  readonly component: ComponentType<RouteProps>;
-}): ReactNode {
-  const routes = useSyncExternalStore(
-    (listener) => {
-      fake.listeners.add(listener);
-      return () => fake.listeners.delete(listener);
-    },
-    () => fake.routes,
-  );
-  if (name !== "sheet") return null;
-  return routes
-    .filter((route) => route.name === "sheet")
-    .map((route) => (
-      <Component
-        key={route.key}
-        route={{ ...route, params: { sheetId: route.key } }}
-        navigation={{
-          setOptions: (options) => fake.recordOptions(options),
-        }}
-      />
-    ));
-}
-// mock.module is process-wide and outlives this file: the container fakes answer only while this file's tests
-// run, any other test file in the process gets the real navigation module.
-await import("../test-setup/react-native-web-alias.ts");
-// A copy: the module namespace itself switches to the mock once mock.module runs.
-const realNavigation = { ...(await import("@react-navigation/native")) };
-let fakeActive = false;
-beforeAll(() => {
-  fakeActive = true;
-  activateNativeStack({ Navigator: Passthrough, Screen: FakeScreen });
-});
-afterAll(() => {
-  fakeActive = false;
-  deactivateNativeStack();
-});
-function Container(props: ComponentProps<typeof FakeContainer>): ReactNode {
-  const Real = realNavigation.NavigationContainer as ComponentType<
-    ComponentProps<typeof FakeContainer>
-  >;
-  return fakeActive ? <FakeContainer {...props} /> : <Real {...props} />;
-}
-function IndependentTree({ children }: { readonly children: ReactNode }): ReactNode {
-  const Real = realNavigation.NavigationIndependentTree;
-  return fakeActive ? children : <Real>{children}</Real>;
-}
-mock.module("@react-navigation/native", () => ({
-  ...realNavigation,
-  CommonActions: {
-    ...realNavigation.CommonActions,
-    reset: (state: ResetState) =>
-      fakeActive ? state : realNavigation.CommonActions.reset(state as never),
-  },
-  NavigationContainer: Container,
-  NavigationIndependentTree: IndependentTree,
-  useNavigationContainerRef: () => {
-    const real = realNavigation.useNavigationContainerRef();
-    return fakeActive ? fakeRef : real;
-  },
-}));
-mockNativeStack();
+  crossItem,
+  fake,
+  headerSheet,
+  latestOption,
+  noop,
+  onSheetStage,
+  rightItems,
+  routeNames,
+  settle,
+  sharedStack,
+  showInStack,
+  tap,
+} from "./_sheet-stage.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { NativeFormSheet, SheetStackHost, SystemHeaderSheet, sheetPresentationOf } = await import(
+const { NativeFormSheet, SystemHeaderSheet, sheetPresentationOf } = await import(
   "../system-sheet.tsx"
 );
-const { SheetChromeContext } = await import("../sheet-chrome-context.ts");
+onSheetStage();
+
+const { stackEntryOptions } = await import("../sheet-header.tsx");
 const { ChoiceList } = await import("../choice-list.tsx");
 const { SheetHeaderContext } = await import("../sheet-header-context.ts");
 const { FormSubmitContext } = await import("../form-submit-context.ts");
@@ -171,52 +39,6 @@ const { NativeButton } = await import("../button.tsx");
 const { ActionSheetPresenterContext } = await import("../row-action-sheet.ts");
 const { Platform } = await import("react-native");
 const { onPlatform } = await import("./native-test-utils.tsx");
-
-afterEach(async () => {
-  cleanup();
-  // Unmounting hides the sheets; their step reaches the navigation one tick later.
-  await Promise.resolve();
-  fake.clear();
-});
-
-const noop = (): void => {};
-const settle = (): Promise<void> => act(async () => {});
-const routeNames = (routes: readonly FakeRoute[]): readonly string[] =>
-  routes.map((route) => route.name);
-
-function sharedStack(children: ReactNode): ReactElement {
-  return (
-    <SheetChromeContext value={SystemHeaderSheet}>
-      <SheetStackHost>{children}</SheetStackHost>
-    </SheetChromeContext>
-  );
-}
-
-async function showInStack(children: ReactNode) {
-  const view = render(sharedStack(children));
-  await settle();
-  return { rerender: (next: ReactNode) => view.rerender(sharedStack(next)) };
-}
-
-type SheetProps = Partial<ComponentProps<typeof SystemHeaderSheet>>;
-
-function headerSheet({ children = <span />, ...props }: SheetProps = {}): ReactElement {
-  return (
-    <SystemHeaderSheet visible title="T" onClose={noop} {...props}>
-      {children}
-    </SystemHeaderSheet>
-  );
-}
-
-const tap = (role: string, name: string) =>
-  userEvent.setup().click(screen.getByRole(role, { name }));
-
-/** setOptions merges, so the newest options that carry `key` are what the bar shows. */
-function latestOption<Key extends keyof HeaderOptions>(key: Key): HeaderOptions[Key] {
-  return fake.headerOptions.findLast((options) => options[key] !== undefined)?.[key];
-}
-const rightItems = () => latestOption("unstable_headerRightItems")?.() ?? [];
-const crossItem = () => latestOption("unstable_headerLeftItems")?.()[0];
 
 function Flow({ windowFirst = false }: { readonly windowFirst?: boolean }): ReactNode {
   const [step, setStep] = useState<"picker" | "window">("picker");
@@ -272,6 +94,8 @@ describe("sheetPresentationOf", () => {
     Object.defineProperty(Platform, "isPad", { value: true, configurable: true });
     try {
       expect(sheetPresentationOf(false, "close")).toEqual({ presentation: "formSheet" });
+      const page = { title: "T", asSheet: true, cancelLabel: "Cancel", onCancel: () => {} };
+      expect(stackEntryOptions(page).presentation).toBe("formSheet");
       expect(sheetPresentationOf(true, "back").presentation).toBe("containedModal");
     } finally {
       Object.defineProperty(Platform, "OS", { value: os, configurable: true });
@@ -423,6 +247,7 @@ describe("a form in a system sheet with unsaved edits", () => {
     unsavedCount: number,
     onClose: () => void,
     dirtyBy: "count" | "flag" = "count",
+    onDiscard?: () => void,
   ) {
     const present = mock((_options: unknown, _onSelect: (index: number) => void) => {});
     const dirty = dirtyBy === "count" ? { unsavedCount } : { hasUnsavedChanges: unsavedCount > 0 };
@@ -440,7 +265,7 @@ describe("a form in a system sheet with unsaved edits", () => {
         <span>Inhalt</span>
       </NativeForm>
     );
-    const view = render(inSheet(headerSheet({ title: "Neu", onClose, children: form })));
+    const view = render(inSheet(headerSheet({ title: "Neu", onClose, onDiscard, children: form })));
     await settle();
     const closeByCaller = async () => {
       view.rerender(inSheet(headerSheet({ visible: false, title: "Neu", onClose })));
@@ -474,6 +299,14 @@ describe("a form in a system sheet with unsaved edits", () => {
     expect(onClose).not.toHaveBeenCalled();
     act(() => entry.onPress());
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("discarding skips the question a form's own close would ask again", async () => {
+    const askAgain = mock(() => {});
+    const discard = mock(() => {});
+    await renderFormSheet(1, askAgain, "flag", discard);
+    act(() => discardEntry().onPress());
+    expect([askAgain.mock.calls.length, discard.mock.calls.length]).toEqual([0, 1]);
   });
 
   test("an action form, which has no unsaved count, gets the menu too once it reports unsaved input", async () => {

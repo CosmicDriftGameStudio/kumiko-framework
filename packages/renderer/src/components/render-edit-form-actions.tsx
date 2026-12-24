@@ -5,6 +5,7 @@ import {
   NARROW_LABEL_PROP,
   STICKY_PRIMARY_ACTION_PROP,
 } from "../primitives.tsx";
+import { SUBMIT_LABEL_PROP } from "../submit-label-prop.ts";
 import { EditSlotMount } from "./edit-mounts.tsx";
 import { dryRunFieldIssues } from "./render-edit-helpers.tsx";
 import { isSubmitBlockedByLayoutCondition, resolveExtensionEntityId } from "./render-edit-logic.ts";
@@ -254,6 +255,9 @@ function renderSubmitButton<TValues extends FormValues, TCtx>(
         loading={state.isSubmitting}
         variant={props.submitVariant ?? "primary"}
         testId="render-edit-submit"
+        {...((props.submitLabel !== undefined || props.submitLabelText !== undefined) && {
+          [SUBMIT_LABEL_PROP]: true,
+        })}
       >
         {resolveSubmitLabelText(model)}
       </Button>

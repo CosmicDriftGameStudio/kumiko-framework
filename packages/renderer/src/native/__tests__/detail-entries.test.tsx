@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ListColumnViewModel } from "../../headless/index.ts";
 
 await import("../test-setup/react-native-web-alias.ts");
-const { detailEntriesOf } = await import("../list-row.tsx");
+const { detailEntriesOf } = await import("../row-detail-content.ts");
 
 type Column = ListColumnViewModel;
 const column = (field: string, patch: Partial<Column> = {}): Column => ({

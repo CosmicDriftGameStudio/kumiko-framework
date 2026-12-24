@@ -127,6 +127,7 @@ export function computeRelatedListSectionViewModel(
       "rowClick",
       "rowActions",
       "rowActionMode",
+      "phoneRow",
       "bulkActions",
       "rowTone",
       "rowActionsWhen",

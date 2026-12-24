@@ -379,3 +379,31 @@ describe("actionForm load", () => {
     expect(loading({}, ["id", "nope"])).toThrow(/params prefills "nope"/);
   });
 });
+
+describe("actionForm undo and grouped multiSelect", () => {
+  const undo = { handler: "shop:write:invoice:approve", payloadField: "id" };
+  const successMessage = "shop.approved";
+  const grouped = (extra: Loose = {}) =>
+    form({
+      fields: { members: { type: "multiSelect", options: [], display: "grouped", ...extra } },
+      layout: { sections: [{ title: "Members", fields: ["members"] }] },
+    });
+
+  test.each<[string, () => void]>([
+    ["undo with a registered handler and successMessage", form({ undo, successMessage })],
+    ["grouped with optionsQuery", grouped({ optionsQuery: "shop:query:suggest-note" })],
+  ])("accepts %s", (_name, boot) => {
+    expect(boot).not.toThrow();
+  });
+
+  test.each<[RegExp, () => void]>([
+    [
+      /handler "shop:write:ghost" is not a registered write-handler/,
+      form({ undo: { ...undo, handler: "shop:write:ghost" }, successMessage }),
+    ],
+    [/sets undo without successMessage/, form({ undo })],
+    [/sets display "grouped" without optionsQuery/, grouped()],
+  ])("rejects %p", (message, boot) => {
+    expect(boot).toThrow(message);
+  });
+});

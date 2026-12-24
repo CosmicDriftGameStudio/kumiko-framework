@@ -32,7 +32,8 @@ function renderColumnHeader(m: DataTableModel, col: ListColumnViewModel): ReactN
       key={col.field}
       field={col.field}
       label={col.label}
-      sortable={col.sortable === true}
+      // Rows in a hand-made order: a click on the header would take the grips away.
+      sortable={col.sortable === true && m.arrange === undefined}
       highlighted={col.highlighted === true}
       numeric={NUMERIC_COLUMN_TYPES.has(col.type)}
       actionColumn={isRowActionColumn(col)}
@@ -61,7 +62,11 @@ function renderExpandHeaderCell(m: DataTableModel): ReactNode {
     <TableHead
       data-testid="column-expand"
       {...{ [COLUMN_ROLE_ATTRIBUTE]: "expand" }}
-      className={cn(EXPAND_TOGGLE_CELL_CLASS, expandHeaderPin.className)}
+      className={cn(
+        EXPAND_TOGGLE_CELL_CLASS,
+        m.arrange !== undefined && m.expansion !== undefined && "w-16",
+        expandHeaderPin.className,
+      )}
       style={expandHeaderPin.style}
     />
   );
@@ -72,7 +77,7 @@ export function renderTableHeader(m: DataTableModel): ReactNode {
     <TableHeader className={cn("bg-background", m.headerTone === "muted" && "bg-muted")}>
       <TableRow ref={m.headerRowRef} className="hover:bg-transparent">
         {m.selection.headerCell(m.pins.headerCell(SELECT_COLUMN_KEY))}
-        {m.expansion !== undefined && renderExpandHeaderCell(m)}
+        {m.leadColumnWidth > 0 && renderExpandHeaderCell(m)}
         {m.columns.map((col) => renderColumnHeader(m, col))}
         {m.hasTableActions && (
           <ActionsHeaderCell

@@ -2,9 +2,8 @@
 // surface, while the concrete implementation (HTML) comes from `@cosmicdrift/kumiko-renderer/web`.
 //
 // Renderers (RenderEdit, RenderList, RenderField, KumikoScreen) consume only
-// this context. There is NO default registry here—each app must provide a
-// complete registry; platform packages supply defaultPrimitives, which are
-// passed through by createKumikoApp.
+// this context. There is NO default registry here: platform packages supply
+// defaultPrimitives, which createKumikoApp passes through.
 //
 // Core primitives (used by Kumiko's own components):
 //
@@ -380,6 +379,7 @@ export type InputProps =
       readonly id: string;
       readonly name: string;
       readonly value: boolean;
+      readonly indeterminate?: boolean; // partly chosen, on top of `value: false`
       readonly onChange: (v: boolean) => void;
       readonly disabled?: boolean;
       readonly required?: boolean;

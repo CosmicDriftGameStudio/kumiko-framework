@@ -1,4 +1,4 @@
-import type { SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ListPhoneRow, SelectOptionTone } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { ReactNode } from "react";
 import type { DataTableBulk } from "./data-table-bulk-types.ts";
 import type {
@@ -170,6 +170,11 @@ export type DataTableProps = {
   /** Content of the area under an expanded row. Native renderers implement
    *  the same three props. */
   readonly renderExpandedRow?: (row: ListRowViewModel) => ReactNode;
+  /** Opens exactly these rows and closes all others ("Expand all" / "Collapse all"). */
+  readonly onExpandedRowsChange?: (rowIds: ReadonlySet<string>) => void;
+  /** Heading above the sub-list where it stands on the row's detail page. */
+  readonly expandedRowsTitle?: string;
+  readonly phoneRow?: ListPhoneRow;
 } & DataTableTableBlock;
 
 export type DataTableTableBlockProps = Pick<DataTableProps, keyof DataTableTableBlock>;

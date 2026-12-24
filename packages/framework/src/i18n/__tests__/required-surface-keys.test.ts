@@ -43,6 +43,7 @@ describe("requiredKeysFromScreen — entityList expandableRow", () => {
         parentParam: "campaign",
         columns: [{ field: "datum", label: "campaigns:posts:date" }],
         emptyState: { title: "campaigns:posts:empty", description: "campaigns:posts:empty-hint" },
+        arrange: { handler: "campaigns:write:arrange", hint: "campaigns:posts:arrange-hint" },
         rowActions: [
           {
             kind: "writeHandler",
@@ -58,6 +59,7 @@ describe("requiredKeysFromScreen — entityList expandableRow", () => {
     expect(keys).toContain("campaigns:posts:mark-posted");
     expect(keys).toContain("campaigns:posts:empty");
     expect(keys).toContain("campaigns:posts:empty-hint");
+    expect(keys).toContain("campaigns:posts:arrange-hint");
   });
 });
 

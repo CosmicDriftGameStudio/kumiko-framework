@@ -385,12 +385,11 @@ export type MultiSelectFieldDef<TOptions extends readonly string[] = readonly st
   /** Default selection. Every entry must occur in `options` (boot validator). */
   readonly default?: readonly TOptions[number][];
   readonly access?: FieldAccess;
-  /** Renderer metadata: `"checkboxes"` renders every option as a visible
-   *  checkbox with a select-all toggle. Default (omitted) stays the combobox
-   *  dropdown; `"chips"` renders toggle chips with a check mark on the chosen ones;
-   *  `"count"` shows only how many values are held, read-only, for an id list handed in by
-   *  a `ListBulkFormAction` (no `options` needed). */
-  readonly display?: "checkboxes" | "chips" | "dropdown" | "count";
+  /** Default: combobox dropdown. `"checkboxes"`: every option visible, with a select-all toggle.
+   *  `"chips"`: toggle chips. `"count"`: read-only number of held values, for an id list handed in by a
+   *  `ListBulkFormAction` (no `options` needed). `"grouped"`: searchable checklist of groups, for
+   *  `optionsQuery` rows that name their group in `parent`; a group ticks and clears with its members. */
+  readonly display?: "checkboxes" | "chips" | "dropdown" | "count" | "grouped";
   /** Renderer metadata: column count for the `"checkboxes"` grid at the widest
    *  breakpoint; narrow viewports always collapse to one column. Omitted =
    *  the renderer picks a sensible count. Ignored unless
@@ -406,7 +405,8 @@ export type MultiSelectFieldDef<TOptions extends readonly string[] = readonly st
    *  enforce the same rule, the renderer only mirrors it. Called with an empty payload. */
   readonly optionsAvailabilityQuery?: string;
   /** Options from a query handler instead of static `options` (rows `{ value, label, description?,
-   *  disabled?, hint? }`; `default` is ignored, `aside` only takes effect on select). Only on actionForm/configEdit screen fields with `options: []`; entity
+   *  disabled?, hint?, parent? }`; `default` is ignored, `aside` only takes effect on select, `parent` only on
+   *  `display: "grouped"`). Only on actionForm/configEdit screen fields with `options: []`; entity
    *  fields reject it at boot because the stored values would not be checked against the result.
    *  The write handler must check every submitted value against the same source itself. */
   readonly optionsQuery?: string;

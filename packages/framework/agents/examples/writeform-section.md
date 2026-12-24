@@ -36,6 +36,9 @@ shared chrome (footer, submit button) can be compared side by side.
   first"). `aside` is a right-aligned value such as a price on a card (select only, needs
   `radioVariant: "card"`; multiSelect rows take `disabled` and `hint`, not `aside`). The renderer only mirrors the rule and does not stop a direct write, so the write handler must
   reject a disabled value itself (here it throws `plan_unavailable`).
+- `phoneRow` on the note list of `note-board`: in a native app the category stands under the title
+  (`summaryField`), and a row's page starts with a card that opens `note-detail` (`link`). Field, column
+  and screen names are checked at boot; the web renderer ignores the option
 - `note-share`, a second feature in `src/note-share.ts` with a `secretMint` form that explains itself: `load` fills the start
   value from a query, `fieldDescriptions` puts help under a field, `optionDescriptions` a text under a
   checkbox. The reveal shows an app path as the full address (`display: "appUrl"`, with its own help text through `description`)
@@ -1163,6 +1166,13 @@ describe("writeform-section sample — footer writeForm and editable select cell
     expect(bootFooter([fieldsSection, list])).toThrow("footer-desk:write:missing");
   });
 
+  test("phoneRow of the note list links to a screen of this app", () => {
+    const [list] = detailScreen("note-board").layout.sections;
+    if (list?.kind !== "relatedList") throw new Error("expected the note list first");
+    expect(list.phoneRow?.summaryField).toBe("category");
+    expect(detailScreen(list.phoneRow?.link?.screen ?? "").id).toEndWith("note-detail");
+  });
+
   test("note-board registers one footer form and an edit column", () => {
     const screen = detailScreen("note-board");
     const footers = screen.layout.sections.filter(
@@ -1260,6 +1270,7 @@ import {
 import { UnprocessableError } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
 import { NOTE_DETAIL_FIELDS, PLAN_OPTIONS } from "./note-fixture";
+import { NOTE_TEXTS } from "./note-texts";
 import {
   approvePayloadSchema,
   commentPayloadSchema,
@@ -1269,34 +1280,7 @@ import {
 } from "./schema/note";
 
 export const noteDeskFeature = defineFeature("note-desk", (r) => {
-  r.translations({
-    keys: {
-      "screen:note-edit.title": { en: "Edit note" },
-      "screen:note-detail.title": { en: "Note" },
-      "screen:note-triage.title": { en: "Triage note" },
-      "screen:note-board.title": { en: "Note board" },
-      "note-desk:triage.info-band": { en: "Check the category, then send the note on." },
-      "note-desk:triage.badge-review": { en: "Needs review" },
-      "note-desk:triage.priority-suffix": { en: "pts" },
-      "note-desk:triage.suggest-review": { en: "Suggest a date" },
-      "note-desk:triage.review-window": { en: "Review window (days)" },
-      "note-desk:triage.review-opened": { en: "Opened on" },
-      "note-desk:entity:__action-form__:field:reviewBy": { en: "Review by" },
-      "note-desk:entity:note:field:title": { en: "Title" },
-      "note-desk:entity:note:field:body": { en: "Body" },
-      "note-desk:entity:note:field:category": { en: "Category" },
-      "note-desk:entity:note:field:priority": { en: "Priority" },
-      "note-desk:entity:__write-form-section__:field:title": { en: "Title" },
-      "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
-      "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
-      "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
-      "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
-      "note-desk:entity:__action-form__:field:title": { en: "Title" },
-      "note-desk:entity:__action-form__:field:body": { en: "Body" },
-      "note-desk:entity:__action-form__:field:category": { en: "Category" },
-      "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
-    },
-  });
+  r.translations({ keys: NOTE_TEXTS });
 
   r.crud(noteEntity, { write: open, read: open });
 
@@ -1523,6 +1507,12 @@ export const noteDeskFeature = defineFeature("note-desk", (r) => {
               },
             },
           ],
+          // On a phone the category stands under the title, and the note's own page starts with a
+          // card that opens its detail screen.
+          phoneRow: {
+            summaryField: "category",
+            link: { titleField: "title", screen: "note-detail", entityIdField: "id" },
+          },
         },
         {
           kind: "writeForm",
@@ -1683,6 +1673,37 @@ export const noteShareFeature = defineFeature("note-share", (r) => {
     access: open.access,
   });
 });
+```
+
+### src/note-texts.ts
+
+```ts
+export const NOTE_TEXTS = {
+  "screen:note-edit.title": { en: "Edit note" },
+  "screen:note-detail.title": { en: "Note" },
+  "screen:note-triage.title": { en: "Triage note" },
+  "screen:note-board.title": { en: "Note board" },
+  "note-desk:triage.info-band": { en: "Check the category, then send the note on." },
+  "note-desk:triage.badge-review": { en: "Needs review" },
+  "note-desk:triage.priority-suffix": { en: "pts" },
+  "note-desk:triage.suggest-review": { en: "Suggest a date" },
+  "note-desk:triage.review-window": { en: "Review window (days)" },
+  "note-desk:triage.review-opened": { en: "Opened on" },
+  "note-desk:entity:__action-form__:field:reviewBy": { en: "Review by" },
+  "note-desk:entity:note:field:title": { en: "Title" },
+  "note-desk:entity:note:field:body": { en: "Body" },
+  "note-desk:entity:note:field:category": { en: "Category" },
+  "note-desk:entity:note:field:priority": { en: "Priority" },
+  "note-desk:entity:__write-form-section__:field:title": { en: "Title" },
+  "note-desk:entity:__write-form-section__:field:body": { en: "Body" },
+  "note-desk:entity:__write-form-section__:field:category": { en: "Category" },
+  "note-desk:entity:__write-form-section__:field:priority": { en: "Priority" },
+  "note-desk:entity:__action-form__:field:plan": { en: "Plan" },
+  "note-desk:entity:__action-form__:field:title": { en: "Title" },
+  "note-desk:entity:__action-form__:field:body": { en: "Body" },
+  "note-desk:entity:__action-form__:field:category": { en: "Category" },
+  "note-desk:entity:__action-form__:field:priority": { en: "Priority" },
+};
 ```
 
 ### src/schema/note.ts

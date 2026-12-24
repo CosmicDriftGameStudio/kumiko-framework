@@ -1,9 +1,14 @@
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
+import type { ArrangeApi } from "../app/arrange-context.tsx";
+import type { NavApi } from "../app/nav.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
 import type { DataTableRowAction } from "../primitives.tsx";
+import type { SheetStack } from "./sheet-stack.ts";
 import type { NativeToneName } from "./tone-colors.ts";
 
 export type RowDetailEntry = {
+  /** Names the page this one was opened from; a tap returns there. */
+  readonly leadsBack?: boolean;
   readonly field: string;
   readonly label: string;
   readonly value: string;
@@ -18,6 +23,25 @@ export type RowDetail = {
   readonly row: ListRowViewModel;
   readonly entries: readonly RowDetailEntry[];
   readonly actions: readonly DataTableRowAction[];
+  /** Where the row was opened: its navigation, and the sheets its actions open there. */
+  readonly origin?: { readonly nav: NavApi | undefined; readonly sheets: SheetStack | undefined };
+  readonly status?: { readonly text: string; readonly tone: NativeToneName | undefined };
+  readonly link?: {
+    readonly title: string;
+    readonly detail: string;
+    readonly tone: NativeToneName | undefined;
+    readonly icon: string | undefined;
+    readonly open: () => void;
+  };
+  readonly related?: {
+    readonly title: string | undefined;
+    readonly content: () => ReactNode;
+    readonly add: DataTableRowAction | undefined;
+    /** The list's own opener: the page is drawn outside it. */
+    readonly openDetail: (detail: RowDetail) => void;
+    /** Set when the sub-rows can be arranged; the page is drawn outside the list's own context. */
+    readonly arrange?: ArrangeApi | undefined;
+  };
 };
 
 export type RowDetailStore = {
@@ -46,3 +70,6 @@ export const RowDetailContext = createContext<((detail: RowDetail) => void) | un
 
 /** True in a list whose rows have a detail page of their own: a tap opens that page, not one drawn from the row. */
 export const RowsOpenOwnPageContext = createContext(false);
+
+/** Title of the row whose opened content holds this list; the detail page of a row in there names it. */
+export const ExpandedParentContext = createContext<string | undefined>(undefined);

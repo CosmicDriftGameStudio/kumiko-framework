@@ -2,6 +2,7 @@ import type { MultiSelectFieldDef } from "@cosmicdrift/kumiko-types/fields";
 import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { ENTITY_SELECT_IMAGE_RULES } from "./entity-select-image-rules.ts";
+import { FORM_FIELD_RULES } from "./screens-forms-rules.ts";
 
 // --- MultiSelect field validation ---
 //
@@ -29,6 +30,11 @@ export function validateMultiSelectFields(feature: FeatureDefinition): void {
 
       const where = `MultiSelect field "${fieldName}" on entity "${entityName}"`;
       validateMultiSelectDefault(field, `${entityName}.${fieldName}`);
+      if (field.display === "grouped") {
+        throw bootRuleError(FORM_FIELD_RULES.groupedWithoutOptionsQuery, {
+          message: `${where} sets display "grouped", which needs optionsQuery — entity fields have static options. Use another display.`,
+        });
+      }
       if (field.display === "checkboxes") validateCheckboxLayout(field, where);
       else assertNoCheckboxLayout(field, where);
     }

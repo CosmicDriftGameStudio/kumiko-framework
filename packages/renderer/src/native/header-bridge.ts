@@ -41,7 +41,7 @@ export function headerSignature(
   return JSON.stringify([
     destructiveColor,
     accentColor,
-    (spec.buttons ?? []).map(
+    [...(spec.leading === undefined ? [] : [spec.leading]), ...(spec.buttons ?? [])].map(
       ({
         key,
         label,
@@ -186,7 +186,14 @@ export function headerOptionsOf(
   },
 ): NativeStackNavigationOptions {
   const buttons = spec.buttons ?? [];
+  const { leading } = spec;
   const shared: NativeStackNavigationOptions = {
+    // Named only when set: the key would take a sheet its cancel button.
+    ...(leading !== undefined && {
+      unstable_headerLeftItems: () => [
+        itemOf(leading, latest.pressLatest, latest.destructiveColor, latest.accentColor),
+      ],
+    }),
     unstable_headerRightItems: () =>
       buttons.map((button) =>
         itemOf(button, latest.pressLatest, latest.destructiveColor, latest.accentColor),
@@ -252,9 +259,10 @@ export function useHeaderBridge(
   const shownSpec = useRef<HeaderSpec>({});
   // Only Android sets the arrow through the bridge; elsewhere the page options carry it.
   const hideBackOnBridge = Platform.OS === "android" && hideBack;
+  const hadLeading = useRef(false);
   const shownSignature = useRef<string>(`${hideBackOnBridge}|${headerSignature({})}`);
   const pressLatest = useCallback((key: string): void => {
-    const { buttons, selection } = shownSpec.current;
+    const { leading, buttons, selection } = shownSpec.current;
     const selectionPressables =
       selection === undefined
         ? []
@@ -266,6 +274,7 @@ export function useHeaderBridge(
             ...selection.overflow,
           ];
     const pressables = [
+      ...(leading === undefined ? [] : [leading]),
       ...(buttons ?? []).flatMap((button) => [button, ...(button.menu ?? [])]),
       ...selectionPressables,
     ];
@@ -289,11 +298,13 @@ export function useHeaderBridge(
       }),
     };
     shownSpec.current = spec;
+    const dropsLeading = hadLeading.current && spec.leading === undefined;
+    hadLeading.current = spec.leading !== undefined;
     const signature = `${hideBackOnBridge}|${headerSignature(spec, destructiveColor, accentColor)}${spec.search === undefined ? "" : `${searchText}|${searchHint}`}`;
     if (signature === shownSignature.current) return;
     shownSignature.current = signature;
-    navigation.setOptions(
-      headerOptionsOf(spec, {
+    navigation.setOptions({
+      ...headerOptionsOf(spec, {
         pressLatest,
         searchLatest,
         closeLatest: () => navigation.goBack?.(),
@@ -302,7 +313,12 @@ export function useHeaderBridge(
         searchColors: { text: searchText, hint: searchHint },
         hideBack: hideBackOnBridge,
       }),
-    );
+      // Left items replace the back button unless it is asked for.
+      ...(Platform.OS === "ios" &&
+        spec.leading !== undefined &&
+        !hideBack && { headerBackVisible: true }),
+      ...(dropsLeading && { unstable_headerLeftItems: undefined }),
+    });
   }, [
     navigation,
     pressLatest,
@@ -312,6 +328,7 @@ export function useHeaderBridge(
     accentColor,
     searchText,
     searchHint,
+    hideBack,
     hideBackOnBridge,
   ]);
   useEffect(() => {
@@ -390,6 +407,8 @@ export function useHeaderBridge(
   );
 }
 
+const MAX_BAR_LABEL_LENGTH = 14;
+
 /** The sheet's store: the form's main action becomes the one prominent button on the right. */
 export function sheetStoreOf(
   control: Pick<ScreenHeaderControl, "setSpec">,
@@ -405,7 +424,10 @@ export function sheetStoreOf(
                 {
                   key: "main",
                   label: mainActionLabelOf(action, labelContext),
-                  symbol: "checkmark",
+                  ...(!(
+                    action.ownLabel === true &&
+                    mainActionLabelOf(action, labelContext).length <= MAX_BAR_LABEL_LENGTH
+                  ) && { symbol: "checkmark" as const }),
                   emphasis: "prominent",
                   ...(action.destructive === true && { destructive: true }),
                   disabled: action.disabled || action.loading,

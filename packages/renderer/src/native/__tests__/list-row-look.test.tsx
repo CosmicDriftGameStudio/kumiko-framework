@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { newDataNoticeProps } from "../../components/render-list-toolbar.tsx";
 import type { DataTableCellEditor } from "../../data-table-view-types.ts";
 import { screen, within } from "../../web/__tests__/test-utils.tsx";
+import { InlineRowsContext } from "../embedded-rows-context.ts";
 import type { SystemMenuAction } from "../system-controls.ts";
 import { LEASE_COLUMNS, LEASE_ROWS } from "../test-setup/lease-fixture.ts";
 import { isDisabled, leaseTable, renderTable, type TableProps } from "./_list-stage.tsx";
@@ -62,6 +63,16 @@ describe("a muted, struck or filled row", () => {
     // The line's parts are nested texts; the strike sits on the line around them.
     const line = inRow("l3").getByText(/Gartenweg 4, Haus/).parentElement?.parentElement;
     expect(getComputedStyle(line as HTMLElement).textDecorationLine).toBe("line-through");
+  });
+
+  test("a sub-row between the rows of the list is greyed and struck too", () => {
+    renderNative(
+      <InlineRowsContext value={true}>
+        {leaseTable({ rowStruck: (row) => row.id === "l3" })}
+      </InlineRowsContext>,
+    );
+    expect(styleOf("Familie Yilmaz").textDecorationLine).toBe("line-through");
+    expect(styleOf("Familie Yilmaz").color).not.toBe(styleOf("Anna Becker").color);
   });
 
   const warnRow = (row: { readonly id: string }) => (row.id === "l3" ? "warn" : undefined);

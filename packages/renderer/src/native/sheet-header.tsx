@@ -3,11 +3,12 @@ import type {
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Platform, Pressable, StyleSheet, Text } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { FIELD_MIN_HEIGHT } from "./field-box-styles.ts";
 import { fontFamilyStyle } from "./palette.ts";
-import { createThemedStyles, useThemedStyles } from "./theme.tsx";
+import { ControlSymbol } from "./system-symbol.tsx";
+import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 const capsuleStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -69,6 +70,23 @@ export function SheetBackButton({ onPress }: { readonly onPress: () => void }): 
   );
 }
 
+/** The cross on the left of a drawn sheet whose right side holds the form's main action. */
+export function SheetCrossButton({ onPress }: { readonly onPress: () => void }): ReactNode {
+  const t = useTranslation();
+  const theme = useNativeTheme();
+  const styles = useThemedStyles(capsuleStyles);
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={t("kumiko.dialog.close")}
+      onPress={onPress}
+      style={styles.capsule}
+    >
+      <ControlSymbol name="x" size={24} color={theme.foreground} />
+    </Pressable>
+  );
+}
+
 /** A text capsule on the right of a sheet header. */
 export function SheetCloseButton({
   label,
@@ -90,6 +108,11 @@ function closeItemOf(cancelLabel: string, onPress: () => void): NativeStackHeade
   };
 }
 
+/** A modal page fills an upright iPad edge to edge; the system's own tasks rise there as a narrow sheet in the middle. */
+export function risingSheetPresentation(): "formSheet" | "modal" {
+  return Platform.OS === "ios" && Platform.isPad ? "formSheet" : "modal";
+}
+
 /** The header of a sheet: the system's own cancel on the left, nothing on a sheet that was opened from another one. */
 export function stackEntryOptions(args: {
   readonly title: string;
@@ -102,7 +125,7 @@ export function stackEntryOptions(args: {
     // Back is an arrow only, so the title stays centred whatever the previous title is.
     headerBackButtonDisplayMode: "minimal",
     ...(args.asSheet && {
-      presentation: "modal" as const,
+      presentation: risingSheetPresentation(),
       // ponytail: swipe-to-dismiss off until the form can ask about unsaved input
       gestureEnabled: false,
       // A sheet has no back arrow and no swipe, so without its own cancel there is no way out.

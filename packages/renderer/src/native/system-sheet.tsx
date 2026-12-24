@@ -23,10 +23,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeButton } from "./button.tsx";
 import { useDiscardQuestion } from "./discard-question.ts";
+import { DockArea, SheetDockContext } from "./form-dock.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import {
   type HeaderButtonSpec,
@@ -37,9 +38,14 @@ import {
 import { navigationThemeOf } from "./navigation-theme.ts";
 import { NativeSheet as ChromeSheet, type SheetProps } from "./sheet.tsx";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
-import { sheetLeftItemOptions } from "./sheet-header.tsx";
+import { risingSheetPresentation, sheetLeftItemOptions } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
-import { createSheetStack, type SheetEntry, type SheetStack } from "./sheet-stack.ts";
+import {
+  type CoveringPage,
+  createSheetStack,
+  type SheetEntry,
+  type SheetStack,
+} from "./sheet-stack.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
 /** Share of the screen height a compact sheet takes. */
@@ -85,6 +91,7 @@ function SheetBody({
   readonly testID: string | undefined;
 }): ReactNode {
   const styles = useThemedStyles(systemSheetStyles);
+  const [docked, setDocked] = useState<ReactNode>(null);
   const { setSpec } = useHeaderBridge(navigation, noExtraOptions);
   const saveLabel = useTranslation()("kumiko.actions.save");
   const mainButtons = useRef<readonly HeaderButtonSpec[]>([]);
@@ -134,8 +141,11 @@ function SheetBody({
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
-        <SheetHeaderContext value={ownHeader}>{children}</SheetHeaderContext>
+        <SheetHeaderContext value={ownHeader}>
+          <SheetDockContext value={setDocked}>{children}</SheetDockContext>
+        </SheetHeaderContext>
       </ScrollView>
+      <DockArea>{docked}</DockArea>
       {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
     </View>
   );
@@ -164,9 +174,7 @@ export function sheetPresentationOf(
       sheetGrabberVisible: true,
     };
   }
-  // A modal page fills an upright iPad edge to edge; the system's own tasks rise there as a narrow sheet in the middle.
-  const isTablet = Platform.OS === "ios" && Platform.isPad;
-  return { presentation: isTablet ? "formSheet" : "modal" };
+  return { presentation: risingSheetPresentation() };
 }
 
 function AnchorScreen(): ReactNode {
@@ -206,14 +214,15 @@ function SheetRoute({
   const title = entry?.title;
   const dismiss = entry?.dismiss;
   const onClose = entry?.onClose;
+  const discard = entry?.onDiscard ?? onClose;
   const insideSheet = entry?.insideSheet;
   const compact = entry?.compact;
   const [dirty, setDirty] = useState(false);
   const askToDiscard = useDiscardQuestion();
   // Close by the cross asks while edits are open; the swipe is switched off meanwhile.
   const closeOrAsk = useMemo(
-    () => (onClose === undefined || !dirty ? onClose : () => askToDiscard(onClose)),
-    [onClose, dirty, askToDiscard],
+    () => (discard === undefined || !dirty ? onClose : () => askToDiscard(discard)),
+    [onClose, discard, dirty, askToDiscard],
   );
   // The first look comes from the screen options; this keeps the bar current afterwards.
   useEffect(() => {
@@ -226,10 +235,10 @@ function SheetRoute({
         insideSheet,
         compact,
         dirty,
-        ...(dirty && onClose !== undefined && { discard: onClose }),
+        ...(dirty && discard !== undefined && { discard }),
       }),
     );
-  }, [navigation, optionsOf, title, dismiss, closeOrAsk, onClose, insideSheet, compact, dirty]);
+  }, [navigation, optionsOf, title, dismiss, closeOrAsk, discard, insideSheet, compact, dirty]);
   useEffect(() => () => stack.release(id), [stack, id]);
   if (entry === undefined) return null;
   return (
@@ -253,7 +262,19 @@ function sheetIdsOf(state: NavigationState | PartialState<NavigationState>): rea
   );
 }
 
-function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): ReactNode {
+type SheetStackHostProps = {
+  readonly children: ReactNode;
+  /** The stack of the page below, whose sheets rise over this page. */
+  readonly covers?: SheetStack | undefined;
+  readonly onSheetClosed?: (byUser: boolean) => void;
+};
+
+/** The stack that shows the sheets of this page; undefined where sheets are drawn. */
+export function useSheetStack(): SheetStack | undefined {
+  return useContext(SheetStackContext)?.stack;
+}
+
+function ActiveSheetStackHost({ children, covers, onSheetClosed }: SheetStackHostProps): ReactNode {
   const styles = useThemedStyles(systemSheetStyles);
   const t = useTranslation();
   const theme = useNativeTheme();
@@ -269,6 +290,23 @@ function ActiveSheetStackHost({ children }: { readonly children: ReactNode }): R
       navRef.dispatch(resetToSheets(ids));
       return true;
     }),
+  );
+  const latestSheetClosed = useRef(onSheetClosed);
+  latestSheetClosed.current = onSheetClosed;
+  useEffect(
+    () =>
+      covers?.coverWith({
+        stack,
+        onSheetClosed: (byUser) => latestSheetClosed.current?.(byUser),
+      }),
+    [covers, stack],
+  );
+  // The page can close together with its sheet; its navigation takes nothing after that.
+  useEffect(
+    () => () => {
+      ready.current = false;
+    },
+    [],
   );
   const cancelLabel = t("kumiko.actions.cancel");
   const backLabel = t("kumiko.actions.back");
@@ -351,29 +389,49 @@ function resetToSheets(ids: readonly string[]): ReturnType<typeof CommonActions.
 }
 
 /** All iPhone sheets of a screen share one native stack, so a sheet opened from another one rises over it instead of beside it. A sheet's content renders in the tree of the host: contexts between the host and the caller do not reach it. */
-export function SheetStackHost({ children }: { readonly children: ReactNode }): ReactNode {
+export function SheetStackHost(props: SheetStackHostProps): ReactNode {
   const chrome = useContext(SheetChromeContext);
-  if (chrome === undefined) return children;
-  return <ActiveSheetStackHost>{children}</ActiveSheetStackHost>;
+  if (chrome === undefined) return props.children;
+  return <ActiveSheetStackHost {...props} />;
 }
 
 function StackedSheet({ stack, ...props }: SheetProps & { readonly stack: SheetStack }): ReactNode {
   const id = useId();
   const insideSheet = useContext(SheetHeaderContext) !== undefined;
   const formSubmit = useContext(FormSubmitContext);
-  const entry: SheetEntry = { ...props, insideSheet, formSubmit };
+  const { visible, onClose, onDiscard } = props;
+  const closedByUser = useRef(false);
+  const byUser = (close: () => void) => (): void => {
+    closedByUser.current = true;
+    close();
+  };
+  const entry: SheetEntry = {
+    ...props,
+    onClose: byUser(onClose),
+    onDiscard: onDiscard && byUser(onDiscard),
+    insideSheet,
+    formSubmit,
+  };
   const latest = useRef(entry);
   latest.current = entry;
-  const { visible } = props;
+  // Fixed while the sheet is up: the page on top can change under an open sheet.
+  const shownOn = useRef<CoveringPage | undefined>(undefined);
   useEffect(() => {
-    if (visible) stack.show(id, latest.current);
-    else stack.hide(id);
+    if (!visible) return;
+    const page = stack.top();
+    shownOn.current = page;
+    closedByUser.current = false;
+    page.stack.show(id, latest.current);
+    return () => {
+      shownOn.current = undefined;
+      page.stack.hide(id);
+      page.onSheetClosed?.(closedByUser.current);
+    };
   }, [visible, stack, id]);
   // Keeps remote search hits and the like current; the host root never reads the entries.
   useEffect(() => {
-    if (visible) stack.update(id, latest.current);
+    shownOn.current?.stack.update(id, latest.current);
   });
-  useEffect(() => () => stack.hide(id), [stack, id]);
   return null;
 }
 

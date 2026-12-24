@@ -1,7 +1,7 @@
 // What RenderEdit puts around the fields: title, subtitle, height, page header and which sections.
 
 import { describe, expect, test } from "bun:test";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { PageHeaderSlotAvailableProvider } from "../../page-header-slot.ts";
 import {
@@ -142,4 +142,19 @@ describe("sections", () => {
     screen.getByTestId("section-Shown");
     expect(screen.queryByTestId("section-Absent")).toBeNull();
   });
+});
+
+test.each([
+  ["a choice nobody made before", "", null],
+  ["a choice that replaces another", "move", "true"],
+])("the changed mark for %s", (_name, before, changed) => {
+  showEdit({
+    screen: itemScreen([{ title: "Main", fields: ["fate"] }]),
+    entity: { name: "item", fields: { fate: { type: "select", options: ["move", "delete"] } } },
+    entityId: "i1",
+    initial: { fate: before },
+  });
+  const choice = screen.getByRole("combobox");
+  fireEvent.change(choice, { target: { value: "delete" } });
+  expect(choice.parentElement?.getAttribute("data-changed")).toBe(changed);
 });

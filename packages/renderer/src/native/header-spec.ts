@@ -20,6 +20,8 @@ export type HeaderMenuEntrySpec = {
 };
 
 /** One system button in the right of the navigation header. */
+export const CREATE_BUTTON_KEY = "create";
+
 export type HeaderButtonSpec = {
   readonly key: string;
   readonly label: string;
@@ -87,6 +89,8 @@ export type CollapsingControl = {
 };
 
 export type HeaderSpec = {
+  /** A text button apart from the others: at the left on iOS, before them on Android. */
+  readonly leading?: HeaderButtonSpec;
   readonly buttons?: readonly HeaderButtonSpec[];
   readonly search?: HeaderSearchSpec;
   readonly selection?: HeaderSelectionSpec;

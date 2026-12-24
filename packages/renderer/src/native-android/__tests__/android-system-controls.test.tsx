@@ -23,7 +23,11 @@ mock.module("@react-native-community/datetimepicker", () => ({
 function PassThrough({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
-mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: PassThrough }));
+mock.module("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: PassThrough,
+  GestureDetector: PassThrough,
+  usePanGesture: () => ({}),
+}));
 mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({ default: PassThrough }));
 
 await import("../../native/test-setup/react-native-web-alias.ts");

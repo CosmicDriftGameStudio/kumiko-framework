@@ -1,16 +1,22 @@
-import { type ReactNode, useContext, useMemo } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { FormDockContext } from "../app/action-form-preview.tsx";
 import { AllRequiredHintHiddenContext } from "../components/all-required-hint.tsx";
+import { GroupedSelectionViewContext } from "../components/multi-select-grouped.tsx";
 import { useTranslation } from "../i18n.tsx";
+import { useInsideDrawer } from "../inside-drawer.ts";
 import type { FormProps, SectionProps } from "../primitives.tsx";
+import { FLOATED_LABEL_OVERHANG } from "./android-outlined-field.tsx";
 import { EmbeddedRowsContext } from "./embedded-rows-context.ts";
 import { fieldCardShape } from "./field-box-styles.ts";
 import { ErrorFieldRegistryContext } from "./field-context.ts";
 import { FormActionRows } from "./form-action-rows.tsx";
 import { useFormBarPlacement } from "./form-bar-placement.ts";
+import { DockArea, DockSlotContext, HandedUpDock, SheetDockContext } from "./form-dock.tsx";
 import { FormLeaveGuard } from "./form-leave-guard.tsx";
 import { FormSubmitContext } from "./form-submit-context.ts";
 import { asText, isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
+import { NativeGroupedSelection } from "./multi-select-grouped.tsx";
 import { fontFamilyStyle, radiusScale } from "./palette.ts";
 import { ReportGap } from "./placeholders.tsx";
 import { isSameName, ShownNamesContext } from "./redundant-titles.ts";
@@ -38,6 +44,10 @@ const formStyles = createThemedStyles((colors) => {
     pinnedError: { flexGrow: 0, maxHeight: "40%" },
     pinnedErrorContent: { gap: 8 },
     content: { padding: SCREEN_PADDING, paddingBottom: 32, gap: 8 },
+    contentInSheet: {
+      padding: 0,
+      paddingTop: Platform.OS === "android" ? FLOATED_LABEL_OVERHANG : 0,
+    },
     header: { gap: 4 },
     footnote: { marginTop: -4 },
     titleRow: {
@@ -136,9 +146,11 @@ function FormFootnote({ subtitle }: Pick<FormProps, "subtitle">): ReactNode {
 function FormHeader({ title, titleAction }: Pick<FormProps, "title" | "titleAction">): ReactNode {
   const styles = useThemedStyles(formStyles);
   const screenTitle = useContext(ScreenTitleContext);
+  const namedBySheet = useInsideDrawer() && screenTitle !== undefined && screenTitle !== "";
   // The navigation header already names the screen.
   const shownTitle =
-    typeof title === "string" && screenTitle !== undefined && isSameName(title, screenTitle)
+    namedBySheet ||
+    (typeof title === "string" && screenTitle !== undefined && isSameName(title, screenTitle))
       ? undefined
       : title;
   const hasHeader = isRenderedNode(shownTitle) || isRenderedNode(titleAction);
@@ -203,6 +215,9 @@ export function NativeForm({
   );
   const rememberedScroll = useRememberedScroll(scrollRef);
   const pinned = stickyActions === true;
+  const [docked, setDocked] = useState<ReactNode>(null);
+  // A sheet scrolls the form and brings its own margins, so the dock stands below that sheet's content.
+  const setSheetDocked = useContext(SheetDockContext);
   const placement = useFormBarPlacement({
     actions,
     secondaryActions,
@@ -248,7 +263,7 @@ export function NativeForm({
             <ScrollView
               {...rememberedScroll}
               style={styles.scroll}
-              contentContainerStyle={styles.content}
+              contentContainerStyle={[styles.content, setSheetDocked && styles.contentInSheet]}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               automaticallyAdjustKeyboardInsets
@@ -257,7 +272,13 @@ export function NativeForm({
                 {headerRegion}
                 <FormHeader title={title} titleAction={titleAction} />
                 <FormSummary summary={summary} />
-                <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+                <DockSlotContext value={setSheetDocked ?? setDocked}>
+                  <FormDockContext value={HandedUpDock}>
+                    <GroupedSelectionViewContext value={NativeGroupedSelection}>
+                      <AllRequiredHintHiddenContext value>{children}</AllRequiredHintHiddenContext>
+                    </GroupedSelectionViewContext>
+                  </FormDockContext>
+                </DockSlotContext>
                 {isRenderedNode(sidebar) && <View testID="form-sidebar">{sidebar}</View>}
                 <FormFootnote subtitle={subtitle} />
                 {sideActionRows !== undefined && <FormActionRows rows={sideActionRows} />}
@@ -265,6 +286,7 @@ export function NativeForm({
                 {!pinned && footer}
               </EmbeddedRowsContext>
             </ScrollView>
+            <DockArea>{docked}</DockArea>
             {pinned && Platform.OS === "android" && liveNotice}
             {Platform.OS === "android" && pinnedError}
             {pinned && footer}
@@ -280,7 +302,8 @@ const sectionStyles = createThemedStyles((colors) => {
   const headingFont = fontFamilyStyle(colors.headingFontFamily ?? colors.fontFamily);
   const radii = radiusScale(colors.radius);
   return StyleSheet.create({
-    section: { marginTop: 16, gap: 6 },
+    // On Android the label of an outlined field sits on its frame and reaches up towards the heading.
+    section: { marginTop: 16, gap: Platform.OS === "android" ? 14 : 6 },
     sectionUntitled: { marginTop: 0 },
     titleRow: {
       flexDirection: "row",

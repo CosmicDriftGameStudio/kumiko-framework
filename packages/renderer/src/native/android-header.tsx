@@ -4,6 +4,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "../i18n.tsx";
 import { NativeActionOverflowMenu } from "./action-overflow-menu.tsx";
 import {
+  CREATE_BUTTON_KEY,
   type HeaderButtonSpec,
   type HeaderCollapseSpec,
   type HeaderMenuEntrySpec,
@@ -23,6 +24,8 @@ const MAIN_KEY = "main";
 const EDIT_KEY = "edit";
 const ICON_SIZE = 24;
 const TARGET_SIZE = 48;
+/** The back arrow and the search icon, which the system draws, stand this much below the middle of our own items. */
+const SYSTEM_ICON_OFFSET = 4;
 
 const barStyles = createThemedStyles((colors) =>
   StyleSheet.create({
@@ -48,8 +51,16 @@ const barStyles = createThemedStyles((colors) =>
       alignItems: "center",
       justifyContent: "center",
     },
+    textButton: { minHeight: TARGET_SIZE, justifyContent: "center", paddingHorizontal: 12 },
+    textLabel: {
+      fontSize: 14,
+      fontWeight: "500",
+      color: colors.primary,
+      ...fontFamilyStyle(colors.fontFamily),
+    },
     dim: { opacity: 0.4 },
     actions: { flexDirection: "row", alignItems: "center" },
+    besideSystemIcons: { transform: [{ translateY: SYSTEM_ICON_OFFSET }] },
     barTitle: {
       fontSize: 22,
       color: colors.foreground,
@@ -64,7 +75,7 @@ const barStyles = createThemedStyles((colors) =>
 );
 
 /** The form's main action as a filled text button at the right of the bar. */
-function SaveButton({
+export function BarMainButton({
   button,
   onPress,
 }: {
@@ -116,6 +127,10 @@ function EditButton({
   );
 }
 
+function isDrawnInBar(button: HeaderButtonSpec): boolean {
+  return button.opensPopover === true || button.key === CREATE_BUTTON_KEY;
+}
+
 function menuActionsOf(menu: readonly HeaderMenuEntrySpec[]): readonly SystemMenuAction[] {
   return menu.map((entry) => ({
     id: entry.key,
@@ -128,7 +143,7 @@ function menuActionsOf(menu: readonly HeaderMenuEntrySpec[]): readonly SystemMen
   }));
 }
 
-/** A bar button that opens a page of its own, e.g. the filter sheet. */
+/** A bar button that opens a page of its own, e.g. the filter sheet or the create form. */
 function BarButton({
   button,
   onPress,
@@ -143,8 +158,10 @@ function BarButton({
       role="button"
       testID={`bar-${button.key}`}
       accessibilityLabel={button.label}
+      accessibilityState={{ disabled: button.disabled === true }}
+      disabled={button.disabled === true}
       onPress={onPress}
-      style={styles.icon}
+      style={[styles.icon, button.disabled === true && styles.dim]}
     >
       <ControlSymbol
         name={button.iconKey ?? "more-horizontal"}
@@ -215,15 +232,27 @@ function BarMenu({
 }
 
 function BarMenus({
+  leading,
   buttons,
   pressLatest,
 }: {
+  readonly leading: HeaderButtonSpec | undefined;
   readonly buttons: readonly HeaderButtonSpec[];
   readonly pressLatest: (key: string) => void;
 }): ReactNode {
   const styles = useThemedStyles(barStyles);
   return (
-    <View style={styles.actions}>
+    <View style={[styles.actions, styles.besideSystemIcons]}>
+      {leading === undefined ? null : (
+        <Pressable
+          role="button"
+          testID={`bar-${leading.key}`}
+          onPress={() => pressLatest(leading.key)}
+          style={styles.textButton}
+        >
+          <Text style={styles.textLabel}>{leading.label}</Text>
+        </Pressable>
+      )}
       {buttons.map((button) => {
         if (button.menu !== undefined) {
           return (
@@ -235,7 +264,7 @@ function BarMenus({
             />
           );
         }
-        return button.opensPopover === true ? (
+        return isDrawnInBar(button) ? (
           <BarButton key={button.key} button={button} onPress={() => pressLatest(button.key)} />
         ) : null;
       })}
@@ -382,6 +411,7 @@ export function androidBarOptionsOf(
       ),
     };
   }
+  const { leading } = spec;
   const buttons = spec.buttons ?? [];
   const main = buttons.find((button) => button.key === MAIN_KEY);
   const edit = buttons.find((button) => button.key === EDIT_KEY);
@@ -393,11 +423,14 @@ export function androidBarOptionsOf(
     headerLeft: main === undefined ? undefined : () => <CloseButton onPress={latest.closeLatest} />,
     headerRight:
       main !== undefined
-        ? () => <SaveButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
+        ? () => <BarMainButton button={main} onPress={() => latest.pressLatest(MAIN_KEY)} />
         : edit !== undefined
           ? () => <EditButton button={edit} onPress={() => latest.pressLatest(EDIT_KEY)} />
-          : buttons.some((button) => button.menu !== undefined || button.opensPopover === true)
-            ? () => <BarMenus buttons={buttons} pressLatest={latest.pressLatest} />
+          : leading !== undefined ||
+              buttons.some((button) => button.menu !== undefined || isDrawnInBar(button))
+            ? () => (
+                <BarMenus leading={leading} buttons={buttons} pressLatest={latest.pressLatest} />
+              )
             : undefined,
   };
 }

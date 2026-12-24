@@ -104,9 +104,17 @@ const htmlPrimitives: Partial<CorePrimitives> = {
         disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.value)}
       />
+    ) : props.kind === "select" ? (
+      <select value={props.value} onChange={(event) => props.onChange(event.target.value)}>
+        <option value="" />
+        {props.options.map((option) => {
+          const value = typeof option === "string" ? option : option.value;
+          return <option key={value}>{value}</option>;
+        })}
+      </select>
     ) : null,
-  Field: ({ id, description, status, issues, children, fieldAppendix }) => (
-    <div data-testid={`field-${id}`}>
+  Field: ({ id, description, status, issues, children, fieldAppendix, changed }) => (
+    <div data-testid={`field-${id}`} data-changed={changed}>
       {status !== undefined && <span data-tone={status.tone}>{status.label}</span>}
       {children}
       {fieldAppendix}

@@ -340,7 +340,7 @@ export type EditFieldViewModel = {
    *  toggle instead of the default combobox dropdown. Set for
    *  `type: "select"` when SelectFieldDef.display is "radio" or "dropdown" —
    *  the renderer then skips its own radio-vs-dropdown heuristic. */
-  readonly display?: "checkboxes" | "chips" | "dropdown" | "radio" | "count";
+  readonly display?: "checkboxes" | "chips" | "dropdown" | "radio" | "count" | "grouped";
   /** `type: "select"` with `display: "radio"` only: cards instead of a plain list. */
   readonly radioVariant?: "list" | "card";
   /** `type: "select"` only: tone per option, shown on the selected radio segment. */
@@ -659,6 +659,7 @@ export type EditRelatedListSectionViewModel = Pick<
   | "valueField"
   | "showHeader"
   | "readOnly"
+  | "phoneRow"
 > & {
   /** Translated `EditRelatedListSection.footnote`. */
   readonly footnote?: string;

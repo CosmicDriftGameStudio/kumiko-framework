@@ -64,6 +64,20 @@ function validateActionFormLabelEntity(
   });
 }
 
+function validateActionFormUndo(
+  ctx: ScreenValidationContext,
+  site: ScreenSite,
+  screen: ActionFormScreenDefinition,
+): void {
+  if (screen.undo === undefined) return;
+  validateWriteHandlerRegistered(ctx, site, "actionForm undo", screen.undo.handler);
+  if (screen.successMessage === undefined) {
+    throw bootRuleError(FORM_FIELD_RULES.undoWithoutSuccessMessage, {
+      message: `${screenPlace(site.featureName, site.screenId)} (actionForm) sets undo without successMessage — there is no toast to offer the undo in. Set successMessage or remove undo.`,
+    });
+  }
+}
+
 // actionForm/secretMint have no entity link, only a write-handler QN +
 // inline fields: checks handler registration, field types, layout refs, and nav targets.
 export function validateInlineFormScreen(
@@ -94,6 +108,7 @@ export function validateInlineFormScreen(
     validateFormDerivations(ctx.feature.name, screenId, screen);
     validateFormDerivationsEnforced(ctx.feature.name, screenId, screen, ctx.featureMap);
     rejectSingletonLoadWithIdParam(site, screen);
+    validateActionFormUndo(ctx, site, screen);
   }
   validateInlineFormNavTargets(ctx, site, screen);
 }

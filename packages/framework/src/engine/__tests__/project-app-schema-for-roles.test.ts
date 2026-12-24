@@ -39,6 +39,10 @@ function noteForm(
   };
 }
 
+const phoneRow = {
+  link: { titleField: "label", entityIdField: "label", screen: SECRET_QN },
+} as const;
+
 // Every relatedList site: actions, rowActions, toolbarActions, rowClick, emptyState.
 function relatedListIntoSecret(prefix: string, title: string) {
   return {
@@ -51,6 +55,7 @@ function relatedListIntoSecret(prefix: string, title: string) {
     rowActions: [navigate(`${prefix}-row`)],
     toolbarActions: [navigate(`${prefix}-tb`)],
     emptyState: { title: "none", action: navigate(`${prefix}-empty`) },
+    phoneRow,
   } as const;
 }
 
@@ -86,6 +91,7 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     r.screen(
       listScreen("list", "hostRecord", ["label"], {
         createScreen: "host-secret-form",
+        phoneRow,
         rowActions: [
           navigate("open-secret"),
           { kind: "navigate", id: "open-secret-by-entity", label: "Open2", entity: "record" },
@@ -211,6 +217,8 @@ describe("projectAppSchemaForRoles — leak invariant", () => {
     "list.rowActions",
     "list.toolbarActions",
     "list.createScreen",
+    "list.phoneRow.link",
+    "list.expandableRow.phoneRow.link",
     "list.expandableRow.actions",
     "list.expandableRow.rowActions",
     "list.expandableRow.toolbarActions",

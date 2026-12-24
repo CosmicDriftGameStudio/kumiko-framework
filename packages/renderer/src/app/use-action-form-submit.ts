@@ -1,4 +1,5 @@
 import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatcher } from "../context/dispatcher-context.tsx";
 import type { FormValues, SubmitResult, Translate } from "../headless/index.ts";
@@ -7,7 +8,7 @@ import { parseActionFormDownloads } from "./action-form-downloads.ts";
 import { formatSummaryParams, resolveSuccessMessageParams } from "./action-form-summary.ts";
 import { type ActionFormSuccessState, resolveSuccessFacts } from "./action-form-support.tsx";
 import { useAppFeatures } from "./app-features-context.tsx";
-import { useClientActionRuntime } from "./client-actions.tsx";
+import { type ActionNotice, useClientActionRuntime } from "./client-actions.tsx";
 import type { FeatureSchema } from "./feature-schema.ts";
 import { type useHandoffForScreen, useNav } from "./nav.tsx";
 import {
@@ -20,6 +21,7 @@ import {
   returnToWinsOverRedirect,
 } from "./redirect-navigation.ts";
 import { navigateToReturn, type useReturnTarget } from "./return-to.tsx";
+import { dispatcherErrorText } from "./write-failed-error.ts";
 
 // Without a message of its own, a form that resets, redirects or declares success content still confirms the write.
 function showsDefaultSuccess(screen: ActionFormScreenDefinition, resultData: unknown): boolean {
@@ -75,6 +77,23 @@ export function useActionFormSubmit({
     [],
   );
   const { notify } = useClientActionRuntime();
+  const undoActionOf = useCallback(
+    (undo: ActionFormScreenDefinition["undo"], data: unknown): ActionNotice["action"] => {
+      const payload =
+        undo === undefined || !isPlainObject(data) ? undefined : data[undo.payloadField];
+      if (undo === undefined || payload === undefined || payload === null) return undefined;
+      return {
+        label: translate("kumiko.rowAction.undo"),
+        onPress: () => {
+          void dispatcher.write(undo.handler, payload).then((undone) => {
+            if (undone.isSuccess) return;
+            notify?.({ tone: "error", text: dispatcherErrorText(undone.error, translate) });
+          });
+        },
+      };
+    },
+    [dispatcher, notify, translate],
+  );
   const handleSubmitted = useCallback(
     (result: SubmitResult<unknown>, values: FormValues) => {
       successSequence.current += 1;
@@ -125,7 +144,10 @@ export function useActionFormSubmit({
       };
       // A redirect or a closing drawer leaves the form, so the success box would never be seen: toast the message.
       if (redirect !== undefined || onSuccess !== undefined) {
-        resolveMessage((text) => notify?.({ tone: "success", text }));
+        const undo = undoActionOf(screen.undo, result.data);
+        resolveMessage((text) =>
+          notify?.({ tone: "success", text, ...(undo !== undefined && { action: undo }) }),
+        );
       }
       if (onSuccess !== undefined) {
         onSuccess();
@@ -178,6 +200,7 @@ export function useActionFormSubmit({
       handoff,
       setConsumedHandoff,
       resetConfirmation,
+      undoActionOf,
     ],
   );
   // The success box disappears with the next edit; a submit clears it itself.

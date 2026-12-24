@@ -2136,6 +2136,7 @@ type DataTableRowAction = {
   confirmLabel?: string; // Translated confirm-button label in the dialog.
   confirmTitle?: string | ((row: ListRowViewModel) => string); // Translated heading of the confirm dialog, or a function of the row for per-row params.
   confirmRequired?: boolean; // Overrides the default "danger implies a confirm dialog" rule.
+  opensDrawer?: boolean; // Opens a form over the page instead of doing its work at once.
   onTrigger: (row: ListRowViewModel) => Promise<void> | void; // Called with the clicked row's `ListRowViewModel`.
   isVisible?: (row: ListRowViewModel) => boolean; // Per-row visibility (e.g. show "Start" only when `status==="scheduled"`).
   isDisabled?: (row: ListRowViewModel) => boolean;
@@ -2564,7 +2565,7 @@ type EditFieldViewModel = {
     query: string;
     payload: OptionsQueryPayload;
   }; // Set for `type: "select"` / `"multiSelect"` when optionsAvailabilityQuery is set: the renderer loads `{ rows: { value, disabled?, hint?
-  display?: "checkboxes" | "chips" | "dropdown" | "radio" | "count"; // Set for `type: "multiSelect"` when MultiSelectFieldDef.display is "checkboxes" — the renderer shows a checkbox grid with a select-all toggle instead of the default combobox dropdown.
+  display?: "checkboxes" | "chips" | "dropdown" | "radio" | "count" | "grouped"; // Set for `type: "multiSelect"` when MultiSelectFieldDef.display is "checkboxes" — the renderer shows a checkbox grid with a select-all toggle instead of the default combobox dropdown.
   radioVariant?: "list" | "card"; // `type: "select"` with `display: "radio"` only: cards instead of a plain list.
   optionTones?: Readonly<Partial<Record<string, SelectOptionTone>>>; // `type: "select"` only: tone per option, shown on the selected radio segment.
   optionDescriptions?: Readonly<Record<string, string>>; // `type: "select"` only: translated second line per option, shown under the label of a radio row or card.
@@ -2858,6 +2859,7 @@ type DataTableTableBlockProps = Pick<DataTableProps, keyof DataTableTableBlock>;
 type DrawerProps = { // Side panel hosting a self-contained form or detail without leaving the underlying screen: a `kind: "drawer"` action mounts an actionForm or a projectionDetail here instead of a full page.
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onDiscard?: () => void; // Closes without the question `onOpenChange` may ask: the native sheet asks about unsaved input itself.
   title?: string;
   subtitle?: string; // Muted line under the title.
   width?: "wide" | "popup"; // `"wide"` asks for a broad panel (1280px, capped at 85vw); `"popup"` fills the viewport minus a 24px margin on the web; default is the standard panel width.
@@ -4552,11 +4554,11 @@ type MultiSelectFieldDef<TOptions extends string[] = string[]> = PiiAndFieldStat
   sensitive?: boolean;
   default?: TOptions[number][]; // Default selection.
   access?: FieldAccess;
-  display?: "checkboxes" | "chips" | "dropdown" | "count"; // Renderer metadata: `"checkboxes"` renders every option as a visible checkbox with a select-all toggle.
+  display?: "checkboxes" | "chips" | "dropdown" | "count" | "grouped"; // Default: combobox dropdown.
   columns?: 1 | 2 | 3 | 4; // Renderer metadata: column count for the `"checkboxes"` grid at the widest breakpoint; narrow viewports always collapse to one column.
   maxRows?: number; // Renderer metadata: how many grid rows stay visible before the `"checkboxes"` grid becomes scrollable.
   optionsAvailabilityQuery?: string; // Query returning `{ rows: { value, disabled?, hint?
-  optionsQuery?: string; // Options from a query handler instead of static `options` (rows `{ value, label, description?, disabled?, hint?
+  optionsQuery?: string; // Options from a query handler instead of static `options` (rows `{ value, label, description?, disabled?, hint?, parent?
   optionsQueryPayload?: OptionsQueryPayload; // Sent with every optionsQuery call; `{ field }` takes the current value of a sibling form field.
 };
 type NumberFieldDef = PiiAndFieldState & { // Storage: `integer` flag decides the Postgres column type, not just Zod validation.
@@ -5912,6 +5914,7 @@ type EntityListExpandableRow = Omit<EditRelatedListSection, "id" | "countField" 
   table?: {
     grouping?: ExpandableRowGrouping;
   };
+  arrange?: EntityListArrange;
 };
 type ExpandableRowGrouping = Omit<ListTableGrouping, "field" | "userChoice" | "fields"> & { // Server-side grouping of an expandable row's sub-list: a fixed `field`, no "Group by" choice.
   field: string;

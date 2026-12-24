@@ -13,22 +13,18 @@ const cardStyles = createThemedStyles((colors) => {
       marginHorizontal: 16,
       backgroundColor: colors.card,
       overflow: "hidden",
-      ...(borderColor !== undefined && {
-        borderColor,
-        borderLeftWidth: borderWidth,
-        borderRightWidth: borderWidth,
-      }),
     },
-    top: {
-      borderTopLeftRadius: radius,
-      borderTopRightRadius: radius,
-      borderTopWidth: borderWidth,
+    top: { borderTopLeftRadius: radius, borderTopRightRadius: radius },
+    bottom: { borderBottomLeftRadius: radius, borderBottomRightRadius: radius },
+    // Above the row: iOS draws a view's border behind its children, so a row's square corner would cover the arc.
+    outline: {
+      ...StyleSheet.absoluteFill,
+      borderColor,
+      borderLeftWidth: borderWidth,
+      borderRightWidth: borderWidth,
     },
-    bottom: {
-      borderBottomLeftRadius: radius,
-      borderBottomRightRadius: radius,
-      borderBottomWidth: borderWidth,
-    },
+    outlineTop: { borderTopWidth: borderWidth },
+    outlineBottom: { borderBottomWidth: borderWidth },
   });
 });
 
@@ -55,15 +51,23 @@ export function CardSlice({
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(cardStyles);
+  const startsCard = edge === "top" || edge === "both";
+  const endsCard = edge === "bottom" || edge === "both";
+  const shape = [startsCard && styles.top, endsCard && styles.bottom];
   return (
-    <View
-      style={[
-        styles.slice,
-        edge === "top" || edge === "both" ? styles.top : undefined,
-        edge === "bottom" || edge === "both" ? styles.bottom : undefined,
-      ]}
-    >
+    <View style={[styles.slice, ...shape]}>
       {children}
+      {styles.outline.borderColor === undefined ? null : (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.outline,
+            ...shape,
+            startsCard && styles.outlineTop,
+            endsCard && styles.outlineBottom,
+          ]}
+        />
+      )}
     </View>
   );
 }

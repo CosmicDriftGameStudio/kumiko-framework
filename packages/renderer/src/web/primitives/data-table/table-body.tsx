@@ -8,8 +8,14 @@ import { rowFillClass, rowToneClass } from "../row-tone-classes.ts";
 import { ActionsBodyCell } from "./actions-column.tsx";
 import { ASSISTANT_FOCUS_ROW_CLASS } from "./card-frame.ts";
 import { bandClassName, bandReactKey, bandTestId, type DataTableBandItem } from "./group-band.tsx";
+import { ARRANGE_ROW_CLASS } from "./row-arrange.tsx";
 import { rowClickHandler } from "./row-click-guard.ts";
-import { renderBand, renderExpandToggle, renderExpansion } from "./row-render-parts.tsx";
+import {
+  renderArrangeGrip,
+  renderBand,
+  renderExpandToggle,
+  renderExpansion,
+} from "./row-render-parts.tsx";
 import { EXPAND_TOGGLE_CELL_CLASS } from "./table-chrome.tsx";
 import { renderDataCell } from "./table-data-cell.tsx";
 import { EXPAND_COLUMN_KEY, SELECT_COLUMN_KEY } from "./use-column-pins.ts";
@@ -30,10 +36,21 @@ function renderExpandCell(m: DataTableModel, row: ListRowViewModel): ReactNode {
   return (
     <TableCell
       data-testid={`cell-${row.id}-expand`}
-      className={cn(EXPAND_TOGGLE_CELL_CLASS, expandBodyPin.className)}
+      className={cn(
+        EXPAND_TOGGLE_CELL_CLASS,
+        m.arrange !== undefined && m.expansion !== undefined && "w-16",
+        expandBodyPin.className,
+      )}
       style={expandBodyPin.style}
     >
-      {renderExpandToggle(m, row)}
+      {m.arrange === undefined ? (
+        renderExpandToggle(m, row)
+      ) : (
+        <div className="flex items-center">
+          {renderArrangeGrip(m, row)}
+          {renderExpandToggle(m, row)}
+        </div>
+      )}
     </TableCell>
   );
 }
@@ -73,6 +90,7 @@ function renderDataRow(m: DataTableModel, row: ListRowViewModel): ReactNode {
         data-testid={m.rowTestId(row)}
         data-tone={rowTone?.(row)}
         onClick={rowClickHandler(openRow)}
+        {...m.arrange?.rowProps(row.id)}
         className={cn(
           "group/data-row",
           m.rowFill?.(row) === true ? rowFillClass(rowTone?.(row)) : rowToneClass(rowTone?.(row)),
@@ -83,11 +101,12 @@ function renderDataRow(m: DataTableModel, row: ListRowViewModel): ReactNode {
           m.fillsHeight && "h-[50px] border-border-row hover:bg-muted",
           density.row,
           keyboard.className,
+          m.arrange !== undefined && ARRANGE_ROW_CLASS,
         )}
         {...keyboard.props}
       >
         {m.selection.bodyCell(row, m.pins.bodyCell(SELECT_COLUMN_KEY))}
-        {m.expansion !== undefined && renderExpandCell(m, row)}
+        {m.leadColumnWidth > 0 && renderExpandCell(m, row)}
         {m.columns.map((col, colIndex) => renderDataCell(m, row, col, colIndex, opensOnClick))}
         {m.hasTableActions && tableActions !== undefined && renderActionsCell(m, row, tableActions)}
       </TableRow>

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { DataTableProps } from "../../index.ts";
 import { cn } from "../lib/cn.ts";
 import { ListFootnote } from "./data-table/list-footnote.tsx";
+import { RowArrangeRoot } from "./data-table/row-arrange.tsx";
 import { renderTableContent } from "./data-table/table-content.tsx";
 import {
   buildModelFacetCluster,
@@ -37,6 +38,25 @@ function wrapperClassName({ fillsHeight, screenPadding }: DataTableModel): strin
 }
 
 export function DefaultDataTable(props: DataTableProps): ReactNode {
+  return (
+    <RowArrangeRoot>
+      <DataTableLayout {...props} />
+    </RowArrangeRoot>
+  );
+}
+
+function renderArrangeHint(m: DataTableModel): ReactNode {
+  if (m.arrange?.hint === undefined || m.arrange.parentId !== null) return null;
+  return (
+    <p
+      className={cn("m-0 text-sm text-muted-foreground", m.fillsHeight && "px-6 pb-2 max-md:px-3")}
+    >
+      {m.arrange.hint}
+    </p>
+  );
+}
+
+function DataTableLayout(props: DataTableProps): ReactNode {
   const model = useDataTableState(props);
   const facetCluster = buildModelFacetCluster(model);
   const hasToolbar = hasToolbarContent(model, facetCluster);
@@ -59,6 +79,7 @@ export function DefaultDataTable(props: DataTableProps): ReactNode {
           {props.noticeAnnouncement}
         </div>
       )}
+      {renderArrangeHint(model)}
       {props.bodyOverride ?? renderTableContent(model)}
       {props.bodyOverride !== undefined && model.footnote !== undefined && (
         <ListFootnote text={model.footnote} />

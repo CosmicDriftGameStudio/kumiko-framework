@@ -71,9 +71,21 @@ function absorbAnswer(
   };
 }
 
+/** Shows a kept answer for rows without a decoration while the fresh one is on its way. */
+function prefillFrom(previous: Accumulated, answer: unknown): Accumulated {
+  const missing = [...decorationFieldsById(answer)].filter(([id]) => !previous.fieldsById.has(id));
+  if (missing.length === 0) return previous;
+  return { ...previous, fieldsById: new Map([...previous.fieldsById, ...missing]) };
+}
+
 function isAppendOf(previousIds: readonly string[], ids: readonly string[]): boolean {
   return ids.length > previousIds.length && previousIds.every((id, index) => ids[index] === id);
 }
+
+type RowDecorationSignals = {
+  readonly trackSwaps?: boolean;
+  readonly unshownChanges?: number;
+};
 
 /**
  * Sends only ids that have no answer yet, so an infinite list asks once per new page and the
@@ -81,7 +93,8 @@ function isAppendOf(previousIds: readonly string[], ids: readonly string[]): boo
  * list answer that is not an append (reload after a write) asks for every id again, in batches of
  * the first send's size, because a decoration may count other records. Within one answer a live
  * swap of single rows asks only for the swapped ids (`trackSwaps` off for lists that rebuild
- * their rows every render). The shown decoration stays until the new answer is in.
+ * their rows every render). A rise of `unshownChanges` asks for every id again: a record that is
+ * no row of this list changed, and a decoration may count it. The shown decoration stays until the new answer is in.
  * Loading and a refused query show the plain rows.
  */
 export function useRowDecoration(
@@ -89,7 +102,7 @@ export function useRowDecoration(
   answeredRows: readonly Row[],
   answerToken: unknown,
   resetKey: string,
-  trackSwaps = true,
+  { trackSwaps = true, unshownChanges = 0 }: RowDecorationSignals = {},
 ): readonly Row[] {
   // A query answering the wrong shape is reported by the list body; here it only has to stay readable.
   const rows = Array.isArray(answeredRows) ? answeredRows : NO_ROWS;
@@ -104,10 +117,10 @@ export function useRowDecoration(
     .filter((id) => !accumulated.answeredIds.has(id))
     .slice(0, accumulated.batchSize);
   const enabled = decoration !== undefined && idsToSend.length > 0;
-  const { data, error, refetch } = useQuery<unknown>(
+  const { data, error, refetch, answerSeq, answeredAt } = useQuery<unknown>(
     decoration?.query ?? "",
     { ...decoration?.params, ids: idsToSend },
-    { enabled },
+    { enabled, trackAnswers: true },
   );
 
   const sentIdsRef = useRef(idsToSend);
@@ -119,10 +132,21 @@ export function useRowDecoration(
     refetchRef.current = refetch;
   });
 
-  const absorbedAnswerRef = useRef<unknown>(null);
+  const askedKey = idsToSend.join("\n");
+  const askRef = useRef({ key: "", seq: 0 });
   useEffect(() => {
-    if (data === null || data === absorbedAnswerRef.current) return;
-    absorbedAnswerRef.current = data;
+    if (askRef.current.key !== askedKey) askRef.current = { key: askedKey, seq: answerSeq };
+    if (data === null) return;
+    if (answerSeq <= askRef.current.seq) {
+      // Without `answeredAt` the data still belongs to the previous ids.
+      if (answeredAt === null) return;
+      // Taking a kept answer for the fresh one would end the request that brings the fresh one.
+      setStored((current) =>
+        prefillFrom(current.resetKey === resetKey ? current : emptyAccumulated(resetKey), data),
+      );
+      return;
+    }
+    askRef.current = { key: askedKey, seq: answerSeq };
     const sentIds = sentIdsRef.current;
     setStored((current) =>
       absorbAnswer(
@@ -131,7 +155,22 @@ export function useRowDecoration(
         sentIds,
       ),
     );
-  }, [data, resetKey]);
+  }, [data, answerSeq, answeredAt, askedKey, resetKey]);
+
+  const decorates = decoration !== undefined;
+  const seenUnshownChangesRef = useRef(unshownChanges);
+  useEffect(() => {
+    if (seenUnshownChangesRef.current === unshownChanges) return;
+    seenUnshownChangesRef.current = unshownChanges;
+    // skip: nothing is decorated, so nothing counts other records
+    if (!decorates) return;
+    setStored((current) => ({
+      ...(current.resetKey === resetKey ? current : emptyAccumulated(resetKey)),
+      answeredIds: new Set(),
+    }));
+    // A request already on its way may have read the old records.
+    if (sentIdsRef.current.length > 0) void refetchRef.current();
+  }, [unshownChanges, resetKey, decorates]);
 
   const previousListRef = useRef<{
     readonly token: unknown;

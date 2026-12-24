@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { ArrangeProvider, useArrange, useArrangeParentId } from "../app/arrange-context.tsx";
 import { useReportDroppedToolbarActions } from "../app/dropped-toolbar-actions.ts";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import { useNav } from "../app/nav.tsx";
@@ -67,6 +68,9 @@ export function RelatedListSection(props: RelatedListSectionProps): ReactNode {
   const locale = useOptionalLocale();
   const rowLook = useRelatedListRowLook(section);
   const nav = useNav();
+  // A sorted, searched, filtered or grouped list does not show the stored order, so its rows stay put.
+  const arrangeApi = useArrange();
+  const arrangeParentId = useArrangeParentId();
   const table = useRelatedListTable(section, featureName);
 
   // Local state, not URL state: a section `id` is optional, so there is no
@@ -127,19 +131,29 @@ export function RelatedListSection(props: RelatedListSectionProps): ReactNode {
         />
       }
       content={
-        <RelatedListContent
-          {...props}
-          translate={effectiveTranslate}
-          table={table}
-          list={list}
-          query={query}
-          listRows={listRows}
-          actions={sectionActions}
-          rowLook={rowLook}
-          actionError={emptyStateActionError}
-          onActionError={setEmptyStateActionError}
-          padsFramedBody={padsFramedBody}
-        />
+        <ArrangeProvider
+          api={
+            // Behind the last loaded row are more: a drop there would land at the end of all of them.
+            list.atDefault && list.groupField === undefined && !listRows.truncated
+              ? arrangeApi
+              : undefined
+          }
+          parentId={arrangeParentId}
+        >
+          <RelatedListContent
+            {...props}
+            translate={effectiveTranslate}
+            table={table}
+            list={list}
+            query={query}
+            listRows={listRows}
+            actions={sectionActions}
+            rowLook={rowLook}
+            actionError={emptyStateActionError}
+            onActionError={setEmptyStateActionError}
+            padsFramedBody={padsFramedBody}
+          />
+        </ArrangeProvider>
       }
       shownCount={
         listRows.hasData

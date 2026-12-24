@@ -25,6 +25,8 @@ export type ListHeaderMenuInput = {
   readonly startSelect: (() => void) | undefined;
   /** Opens the filter sheet, which a system menu cannot replace once a range or a server search is among the filters. */
   readonly openFilterSheet: () => void;
+  /** A text button shares the phone's bar: an idle filter moves into "...", or the bar drops buttons by width. */
+  readonly foldsFilter?: boolean;
 };
 
 const filterSymbolOf = (active: boolean): HeaderButtonSpec["symbol"] =>
@@ -116,7 +118,10 @@ function toolbarActionEntryOf(
 }
 
 /** The "..." button: sort order, the toolbar's other actions, and select mode. */
-function moreButtonOf(input: ListHeaderMenuInput): HeaderButtonSpec | undefined {
+function moreButtonOf(
+  input: ListHeaderMenuInput,
+  foldedFilter: HeaderButtonSpec | undefined,
+): HeaderButtonSpec | undefined {
   const { menuActions, t, startSelect } = input;
   const entries: HeaderMenuEntrySpec[] = [
     ...sortEntriesOf(input),
@@ -129,6 +134,13 @@ function moreButtonOf(input: ListHeaderMenuInput): HeaderButtonSpec | undefined 
       symbol: "checkmark.circle",
       onPress: startSelect,
     });
+  }
+  if (foldedFilter !== undefined) {
+    entries.push(
+      ...(foldedFilter.menu ?? [
+        { key: "filter", label: foldedFilter.label, onPress: foldedFilter.onPress },
+      ]),
+    );
   }
   if (entries.length === 0) return undefined;
   return {
@@ -143,7 +155,9 @@ function moreButtonOf(input: ListHeaderMenuInput): HeaderButtonSpec | undefined 
 
 /** The navigation bar's list buttons: filter, then "more". */
 export function listHeaderButtonsOf(input: ListHeaderMenuInput): readonly HeaderButtonSpec[] {
-  return [filterButtonOf(input), moreButtonOf(input)].filter(
+  const filter = filterButtonOf(input);
+  const folds = input.foldsFilter === true && filter?.active !== true;
+  return [folds ? undefined : filter, moreButtonOf(input, folds ? filter : undefined)].filter(
     (button): button is HeaderButtonSpec => button !== undefined,
   );
 }

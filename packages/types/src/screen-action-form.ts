@@ -156,6 +156,10 @@ export type ActionFormScreenDefinition = ScreenFrame &
      *  While at least one entry is shown, the hints replace the generic
      *  confirmation text. Mutually exclusive with `redirect`. */
     readonly successItems?: ActionFormSuccessItems;
+    /** Offers "Undo" on the success toast: the button sends the success payload's `payloadField` to `handler`.
+     *  Without a value in that field the toast has no button. Needs `successMessage` and a form that closes
+     *  on success (`redirect` or a drawer), the success box of a form that stays has no undo. */
+    readonly undo?: { readonly handler: string; readonly payloadField: string };
     /** Preview of what the submit will do, computed by a query from the current form values. */
     readonly preview?: ActionFormPreview;
     /** Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted). Shows an input "Type {value} to confirm" in the form. Boot rejects an empty string, an unknown field and a field that is not `text`. */
@@ -320,8 +324,8 @@ export type ActionFormPreview = {
   readonly titleField?: string;
   /** Id of a layout section: the panel renders at the end of that section instead of below the form. */
   readonly section?: string;
-  /** `beforeFields`: the panel renders above all fields instead of below the form. Why: `section` cannot place it when every field of a section is hidden, as the section then renders nothing. Excludes `section`. */
-  readonly placement?: "beforeFields";
+  /** `beforeFields`: the panel renders above all fields instead of below the form. Why: `section` cannot place it when every field of a section is hidden, as the section then renders nothing. `docked`: the panel stays pinned at the bottom of the drawer or sheet, so the consequence is in view while the fields scroll above it. Excludes `section`. */
+  readonly placement?: "beforeFields" | "docked";
   /** `tiles` (default): facts as KPI tiles, the list as a table. `list`: facts always as name/value rows, however long, and the list as name/value rows too. Why: long values break the tile and 40-character name/value rules. Constraint: with a list it needs two columns (name, value) or three (type prefix, name, value, shown as "Prefix · Name") and no footer. */
   readonly display?: "tiles" | "list";
   /** Key figures from the query result, shown like the success box facts. */

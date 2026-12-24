@@ -619,6 +619,27 @@ export type ListNotice = {
   };
 };
 
+export type ListPhoneRow = {
+  /** Row field whose text, when present, replaces the whole subtitle, or the status word of a row in a detail page's card. */
+  readonly summaryField?: string;
+  /** Row field whose text stands under the detail page's title in the status tone, in place of the status column. */
+  readonly pageStatusField?: string;
+  /** Columns the detail page leaves out. */
+  readonly hidesOnPage?: readonly string[];
+  /** Row field with the number of sub-rows; a row with none offers nothing to open. */
+  readonly countField?: string;
+  /** Row field whose text stands muted beside the title, e.g. "3 parts". */
+  readonly countLabelField?: string;
+  /** A card atop the detail page, drawn when `entityIdField` has a value; opens `screen` with it. */
+  readonly link?: {
+    readonly titleField: string;
+    readonly detailField?: string;
+    readonly screen: string;
+    readonly entityIdField: string;
+    readonly icon?: IconKey;
+  };
+};
+
 export type EntityListScreenDefinition = ScreenFrame &
   ScreenFillHeight & {
     readonly type: "entityList";
@@ -660,6 +681,8 @@ export type EntityListScreenDefinition = ScreenFrame &
      *  be open at once. Its own row actions run against the sub-list rows, and
      *  a successful write also reloads this list. */
     readonly expandableRow?: EntityListExpandableRow;
+    /** How a row and its detail page read on a phone; other renderers ignore it. */
+    readonly phoneRow?: ListPhoneRow;
     /** Server-side filter, fixed on the screen — three buckets of the same
      *  entity without custom pages (e.g. "Upcoming" / "Active" / "Past"
      *  Maintenance). The user-side q search runs ON the filtered set on top.

@@ -8,7 +8,14 @@ import { stripDisabledFeaturesFromAppSchema } from "../strip-disabled-features-f
 import { stripUnreadableRelatedLists } from "../strip-unreadable-related-lists.ts";
 import type { DashboardScreenDefinition as Board } from "../types/screen.ts";
 import { featureOf, idsOf } from "./_schema-fixtures.ts";
-import { listScreen, projectionDetail, screenOf, stubQuery, textEntity } from "./boot-fixtures.ts";
+import {
+  listScreen,
+  projectionDetail,
+  screenOf,
+  stubQuery,
+  stubWrite,
+  textEntity,
+} from "./boot-fixtures.ts";
 
 function board(id: string, rest: Partial<Board> = {}): Board {
   return { id, type: "dashboard", panels: [], ...rest };
@@ -84,10 +91,9 @@ describe("stripDisabledFeaturesFromAppSchema", () => {
 });
 
 describe("stripUnreadableRelatedLists", () => {
-  const related = (id: "docs" | "notes") => {
-    const query = `akte:query:unit:${id}`;
-    return { id, title: id, kind: "relatedList", query, columns: ["id"] } as const;
-  };
+  const columns = ["id"];
+  const related = (id: "docs" | "notes") =>
+    ({ id, title: id, kind: "relatedList", query: `akte:query:unit:${id}`, columns }) as const;
   const metric = (tab: "docs" | "notes") =>
     ({ field: "openCount", label: `m.${tab}`, navigate: { tab } }) as const;
   const feature = defineFeature("akte", (r) => {
@@ -103,16 +109,31 @@ describe("stripUnreadableRelatedLists", () => {
       }),
     );
     r.screen(listScreen("unit-list", "unit", ["name"], { expandableRow: related("docs") }));
+    const move = "akte:write:unit:move";
+    r.writeHandler(stubWrite("unit:move", { access: { roles: ["Admin"] }, data: null }));
+    const expandableRow = { ...related("notes"), arrange: { handler: move } };
+    r.screen(listScreen("note-list", "unit", ["name"], { expandableRow }));
+    r.screen({
+      id: "unit-move",
+      type: "actionForm",
+      handler: move,
+      fields: {},
+      layout: { sections: [] },
+      undo: { handler: move, payloadField: "id" },
+    });
   });
   const registry = createRegistry([feature]);
   const schema = buildAppSchema(registry);
   const queryAccess = (qn: string) => registry.getQueryHandler(qn)?.access;
+  const writeAccess = (qn: string) => registry.getWriteHandler(qn)?.access;
+  const stripFor = (role: string) =>
+    stripUnreadableRelatedLists(schema, [role], queryAccess, writeAccess);
   const screensOf = (app: AppSchema) => featureOf(app, "akte").screens;
   const detailOf = (app: AppSchema) => screenOf(screensOf(app), "unit-detail", "projectionDetail");
 
   test("a role that cannot run the section query loses the tab, its metric link and the expandable row", () => {
     const before = JSON.stringify(schema);
-    const stripped = stripUnreadableRelatedLists(schema, ["User"], queryAccess);
+    const stripped = stripFor("User");
 
     const detail = detailOf(stripped);
     expect(detail.layout.sections.map((section) => section.id)).toStrictEqual(["main", "notes"]);
@@ -122,12 +143,19 @@ describe("stripUnreadableRelatedLists", () => {
     expect(JSON.stringify(schema)).toBe(before);
   });
 
+  test("a role that cannot run the write keeps the rows but loses arrange and undo", () => {
+    const screens = screensOf(stripFor("User"));
+    expect(screenOf(screens, "note-list", "entityList").expandableRow).toEqual(related("notes"));
+    expect(screenOf(screens, "unit-move", "actionForm").undo).toBeUndefined();
+  });
+
   test("a role that can run every query gets the same schema reference back", () => {
-    expect(stripUnreadableRelatedLists(schema, ["Admin"], queryAccess)).toBe(schema);
+    expect(stripFor("Admin")).toBe(schema);
   });
 
   test("an unknown query counts as not runnable", () => {
-    const stripped = stripUnreadableRelatedLists(schema, ["Admin"], () => undefined);
+    const unknown = () => undefined;
+    const stripped = stripUnreadableRelatedLists(schema, ["Admin"], unknown, writeAccess);
     expect(detailOf(stripped).layout.sections.map((section) => section.id)).toStrictEqual(["main"]);
   });
 });

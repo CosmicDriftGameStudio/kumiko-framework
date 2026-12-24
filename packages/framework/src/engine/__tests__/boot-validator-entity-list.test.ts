@@ -311,6 +311,7 @@ describe("validateBoot — entityList.expandableRow", () => {
     ["a valid expandableRow", {}],
     ["a toolbar condition on a derived field of the host entity", toolbar("launched", true)],
     ["an entity that resolves to a registered entity", { entity: "campaign" }],
+    ["a registered arrange handler", { arrange: { handler: "campaigns:write:mark-posted" } }],
   ])("%s boots", (_name, override) => {
     expect(expanding(override)).not.toThrow();
   });
@@ -344,6 +345,10 @@ describe("validateBoot — entityList.expandableRow", () => {
     ],
     [/toolbarAction "mark-posted".*"ghost"/, toolbar("ghost", "x")],
     [/expandableRow "Posts" entity targets entity "ghost"/, { entity: "ghost" }],
+    [
+      /expandableRow\.arrange handler "campaigns:write:ghost" is not a registered write-handler/,
+      { arrange: { handler: "campaigns:write:ghost" } },
+    ],
   ])("%p", (message, override) => {
     expect(expanding(override)).toThrow(message);
   });

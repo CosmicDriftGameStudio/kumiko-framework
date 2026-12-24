@@ -518,6 +518,13 @@ describe("writeform-section sample — footer writeForm and editable select cell
     expect(bootFooter([fieldsSection, list])).toThrow("footer-desk:write:missing");
   });
 
+  test("phoneRow of the note list links to a screen of this app", () => {
+    const [list] = detailScreen("note-board").layout.sections;
+    if (list?.kind !== "relatedList") throw new Error("expected the note list first");
+    expect(list.phoneRow?.summaryField).toBe("category");
+    expect(detailScreen(list.phoneRow?.link?.screen ?? "").id).toEndWith("note-detail");
+  });
+
   test("note-board registers one footer form and an edit column", () => {
     const screen = detailScreen("note-board");
     const footers = screen.layout.sections.filter(

@@ -30,8 +30,13 @@ async function settleScreen(): Promise<void> {
 
 type Answer = (type: string, payload: Readonly<Record<string, unknown>>) => unknown;
 
-/** Mounts the screen until it is quiet, then updates order "o1" and waits for quiet again. */
-async function requestsAround(definition: ScreenDefinition, dataFor: Answer, setup: ScreenSetup) {
+/** Mounts the screen until it is quiet, then updates one order and waits for quiet again. */
+async function requestsAround(
+  definition: ScreenDefinition,
+  dataFor: Answer,
+  setup: ScreenSetup,
+  changedId = "o1",
+) {
   const feed = createLiveFeed();
   /** One entry per request, naming the queries it carries. */
   const requests: string[][] = [];
@@ -60,61 +65,76 @@ async function requestsAround(definition: ScreenDefinition, dataFor: Answer, set
   });
   await settleScreen();
   const atMount = requests.splice(0);
-  await act(async () => feed.emit({ entity: ENTITY, id: "o1" }));
+  await act(async () => feed.emit({ entity: ENTITY, id: changedId }));
   await settleScreen();
   return { atMount, afterUpdate: requests };
 }
 
 describe("one foreign update of one visible row", () => {
-  test("list with named filter counts, counted facets, totals, summary row and decoration", async () => {
-    const select = (...options: string[]) =>
-      ({ type: "select", options, filterable: true, required: false }) as const;
-    const counted = { display: "chips", showCounts: true } as const;
-    const orders = ["o1", "o2", "o3"].map((id) => ({ id, version: 1, title: `Order ${id}` }));
-    const answers: Answer = (type, payload) => {
-      if (type.endsWith(":summary")) return { items: [{ label: "Open", value: 3 }] };
-      if (type.endsWith(":decorations")) {
-        return { rows: [payload["ids"]].flat().map((id) => ({ id, flag: "x" })) };
-      }
-      if (payload["aggregate"] !== undefined) {
-        return { groups: [{ key: "open", count: 3, measures: [300] }] };
-      }
-      const wanted = idsOfInFilter(payload);
-      const rows = wanted ? orders.filter(({ id }) => wanted.includes(id)) : orders;
-      return { rows, nextCursor: null, total: orders.length };
-    };
-    const definition = listScreen({
-      entity: ENTITY,
-      columns: ["title", "status", "priority", "amount"],
-      facets: { status: counted, priority: counted },
-      namedFilters: [
-        { id: "open-orders", label: "Open" },
-        { id: "big-orders", label: "Big" },
-        { id: "late-orders", label: "Late" },
-      ],
-      namedFilterFacet: counted,
-      table: {
-        totals: [{ field: "amount", kind: "sum" }],
-        summaryRow: { query: "app:query:order:summary" },
-      },
-      rowDecoration: { query: "app:query:order:decorations" },
-    });
-    const { atMount, afterUpdate } = await requestsAround(definition, answers, {
-      entity: {
-        fields: {
-          title: textField,
-          status: select("open", "paid", "void"),
-          priority: select("low", "high"),
-          amount: { type: "number", required: false, sortable: false },
+  test.each<[string, string, number, readonly (readonly string[])[]]>([
+    ["a visible row: the row patch and one batch with every count and total", "o1", 2, []],
+    [
+      "a changed record that is no row of the list asks once for every row's decoration again",
+      "elsewhere",
+      // The ids probe, the decoration, and one batch with every count and total.
+      3,
+      [["o1", "o2", "o3"]],
+    ],
+  ])(
+    "list with counts, facets, totals, summary row and decoration, %s",
+    async (_case, changedId, requestCount, decoratedAgain) => {
+      const decorated: unknown[] = [];
+      const select = (...options: string[]) =>
+        ({ type: "select", options, filterable: true, required: false }) as const;
+      const counted = { display: "chips", showCounts: true } as const;
+      const orders = ["o1", "o2", "o3"].map((id) => ({ id, version: 1, title: `Order ${id}` }));
+      const answers: Answer = (type, payload) => {
+        if (type.endsWith(":summary")) return { items: [{ label: "Open", value: 3 }] };
+        if (type.endsWith(":decorations")) {
+          decorated.push(payload["ids"]);
+          return { rows: [payload["ids"]].flat().map((id) => ({ id, flag: "x" })) };
+        }
+        if (payload["aggregate"] !== undefined) {
+          return { groups: [{ key: "open", count: 3, measures: [300] }] };
+        }
+        const wanted = idsOfInFilter(payload);
+        const rows = wanted ? orders.filter(({ id }) => wanted.includes(id)) : orders;
+        return { rows, nextCursor: null, total: orders.length };
+      };
+      const definition = listScreen({
+        entity: ENTITY,
+        columns: ["title", "status", "priority", "amount"],
+        facets: { status: counted, priority: counted },
+        namedFilters: [
+          { id: "open-orders", label: "Open" },
+          { id: "big-orders", label: "Big" },
+          { id: "late-orders", label: "Late" },
+        ],
+        namedFilterFacet: counted,
+        table: {
+          totals: [{ field: "amount", kind: "sum" }],
+          summaryRow: { query: "app:query:order:summary" },
         },
-      },
-    });
+        rowDecoration: { query: "app:query:order:decorations" },
+      });
+      const setup: ScreenSetup = {
+        entity: {
+          fields: {
+            title: textField,
+            status: select("open", "paid", "void"),
+            priority: select("low", "high"),
+            amount: { type: "number", required: false, sortable: false },
+          },
+        },
+      };
+      const { atMount, afterUpdate } = await requestsAround(definition, answers, setup, changedId);
 
-    expect(atMount).toHaveLength(9);
-    // The row patch, and one batch with every count and total.
-    expect(afterUpdate).toHaveLength(2);
-    expect(shown.table?.rows.map(({ id }) => id)).toEqual(["o1", "o2", "o3"]);
-  });
+      expect(atMount).toHaveLength(9);
+      expect(afterUpdate).toHaveLength(requestCount);
+      expect(decorated.slice(1)).toEqual([...decoratedAgain]);
+      expect(shown.table?.rows.map(({ id }) => id)).toEqual(["o1", "o2", "o3"]);
+    },
+  );
 
   test("live detail page with two related lists whose answers do not change", async () => {
     const [record, notes, tasks] = ["order-detail", "order-notes", "order-tasks"].map(

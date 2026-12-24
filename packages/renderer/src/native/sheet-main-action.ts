@@ -1,5 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import type { ButtonProps } from "../primitives.tsx";
+import { SUBMIT_LABEL_PROP } from "../submit-label-prop.ts";
 import { flattenChildren } from "./layout-helpers.tsx";
 import type { SheetMainAction } from "./sheet-header-context.ts";
 
@@ -31,6 +32,7 @@ export function splitSheetMainAction(
       disabled: disabled === true,
       loading: loading === true,
       ...(variant === "danger" && { destructive: true }),
+      ...(SUBMIT_LABEL_PROP in only.props && { ownLabel: true }),
       onPress: () => {
         void onClick?.();
         onSubmit();

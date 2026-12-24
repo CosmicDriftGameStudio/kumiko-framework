@@ -13,7 +13,8 @@ export const ENTITY_LIST_RULES = {
   },
   defaultSortNotListed: {
     id: "entity-list/default-sort-not-listed",
-    summary: "defaultSort.field is one of the listed columns.",
+    summary:
+      "defaultSort.field is one of the listed columns; only a list with expandableRow.arrange may leave it out.",
     fix: "Pick a field from columns or add it there.",
   },
   defaultSortNotSortable: {

@@ -34,6 +34,7 @@ export type ScreenListTable = {
   readonly props: ListTableProps &
     Pick<DataTableTableBlockProps, "serverGroups" | "totals" | "summaryRow" | "notice">;
   readonly aggregates: ListAggregates;
+  readonly groupField: string | undefined;
   /** The remembered params are still on their way into the URL; list queries wait. */
   readonly restoring: boolean;
 };
@@ -103,6 +104,7 @@ export function useScreenListTable({
       ...(notice !== undefined && { notice }),
     },
     aggregates,
+    groupField,
     restoring,
   };
 }

@@ -18,7 +18,11 @@ mock.module("react-native-haptic-feedback", () => ({ default: { trigger: () => {
 function PassThrough({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
-mock.module("react-native-gesture-handler", () => ({ GestureHandlerRootView: PassThrough }));
+mock.module("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: PassThrough,
+  GestureDetector: PassThrough,
+  usePanGesture: () => ({}),
+}));
 mock.module("react-native-gesture-handler/ReanimatedSwipeable", () => ({ default: PassThrough }));
 
 await import("../test-setup/react-native-web-alias.ts");

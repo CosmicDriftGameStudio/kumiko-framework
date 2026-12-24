@@ -28,7 +28,11 @@ import type { FeatureDefinition } from "../types/index.ts";
 import { bootRuleError } from "./boot-rule.ts";
 import { assertConditionShape } from "./condition-shape.ts";
 import { buildQueryHandlerMap } from "./projection-list-screens.ts";
-import { detailGuidanceFieldRefs, listGuidanceFieldRefs } from "./query-output-guidance.ts";
+import {
+  detailGuidanceFieldRefs,
+  listGuidanceFieldRefs,
+  phoneRowFieldRefs,
+} from "./query-output-guidance.ts";
 import { QUERY_RULES } from "./query-rules.ts";
 import { validateActionFieldRefs } from "./screens.ts";
 import { DASHBOARD_RULES } from "./screens-dashboard-rules.ts";
@@ -175,7 +179,8 @@ function checkEditLayoutOutputColumns(
     const rows = resolveListRows(queryHandlers, section.query, where);
     checkColumnFields(rows, section.columns, where);
     checkRelatedListColumnEditFields(rows, section, where);
-    for (const { option, field } of listGuidanceFieldRefs({ columns: section.columns })) {
+    const { columns, phoneRow } = section;
+    for (const { option, field } of listGuidanceFieldRefs({ columns, phoneRow })) {
       checkReferencedField(rows, field, `${where} ${option}`);
     }
     checkRelatedListRowConditions(rows, section, where);
@@ -613,6 +618,9 @@ function checkExpandableRowColumns(
   const where = `${site.where} expandableRow "${expandableRow.title}"`;
   const rows = resolveListRows(queryHandlers, expandableRow.query, where);
   checkColumnFields(rows, expandableRow.columns, where);
+  for (const { option, field } of phoneRowFieldRefs(expandableRow.phoneRow)) {
+    checkReferencedField(rows, field, `${where} ${option}`);
+  }
 }
 
 function checkScreenOutputColumns(

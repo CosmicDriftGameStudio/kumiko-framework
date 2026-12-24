@@ -28,6 +28,9 @@ shared chrome (footer, submit button) can be compared side by side.
   first"). `aside` is a right-aligned value such as a price on a card (select only, needs
   `radioVariant: "card"`; multiSelect rows take `disabled` and `hint`, not `aside`). The renderer only mirrors the rule and does not stop a direct write, so the write handler must
   reject a disabled value itself (here it throws `plan_unavailable`).
+- `phoneRow` on the note list of `note-board`: in a native app the category stands under the title
+  (`summaryField`), and a row's page starts with a card that opens `note-detail` (`link`). Field, column
+  and screen names are checked at boot; the web renderer ignores the option
 - `note-share`, a second feature in `src/note-share.ts` with a `secretMint` form that explains itself: `load` fills the start
   value from a query, `fieldDescriptions` puts help under a field, `optionDescriptions` a text under a
   checkbox. The reveal shows an app path as the full address (`display: "appUrl"`, with its own help text through `description`)

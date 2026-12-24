@@ -10,6 +10,8 @@ mock.module("@react-native-community/datetimepicker", () => ({
 }));
 mock.module("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: { readonly children: ReactNode }) => children,
+  GestureDetector: ({ children }: { readonly children: ReactNode }) => children,
+  usePanGesture: () => ({}),
 }));
 
 type SwipeableProps = {

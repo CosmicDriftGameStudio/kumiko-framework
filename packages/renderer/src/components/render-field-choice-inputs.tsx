@@ -8,6 +8,7 @@ import { FileListField } from "./file-list-field.tsx";
 import { MultiSelectCheckboxes } from "./multi-select-checkboxes.tsx";
 import { MultiSelectChips } from "./multi-select-chips.tsx";
 import { MultiSelectCount } from "./multi-select-count.tsx";
+import { MultiSelectGrouped } from "./multi-select-grouped.tsx";
 import { QueryOptionsMultiSelect } from "./query-options-select.tsx";
 import type { RenderInputArgs, SharedInputProps } from "./render-field-input-shared.ts";
 import { stringArrayOf, stringValue, withPinnedValues } from "./render-field-values.ts";
@@ -21,6 +22,17 @@ function renderMultiSelectControl(
   if (field.display === "chips") {
     return (
       <MultiSelectChips
+        field={field}
+        id={id}
+        options={options}
+        value={arrayValue}
+        onChange={(v) => onChange(v)}
+      />
+    );
+  }
+  if (field.display === "grouped") {
+    return (
+      <MultiSelectGrouped
         field={field}
         id={id}
         options={options}
@@ -60,6 +72,7 @@ export function renderMultiSelectInput(args: RenderInputArgs, shared: SharedInpu
       <QueryOptionsMultiSelect
         query={field.selectOptionsQuery.query}
         payload={field.selectOptionsQuery.payload}
+        display={field.display}
         row={args.row ?? { [field.field]: field.value }}
         values={arrayValue}
         onChange={args.onChange}

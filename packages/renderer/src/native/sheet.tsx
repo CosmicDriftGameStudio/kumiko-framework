@@ -1,4 +1,4 @@
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import {
   Modal,
   Platform,
@@ -11,14 +11,16 @@ import {
 } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { useTranslation } from "../i18n.tsx";
+import { BarMainButton } from "./android-header.tsx";
 import { AndroidSheetHandle } from "./android-sheet-handle.tsx";
 import { FIELD_FONT_SIZE, fieldBoxStyles } from "./field-box-styles.ts";
-import type { HeaderSearchSpec } from "./header-bridge.ts";
-import { KeyboardRoomContext } from "./keyboard-room.tsx";
+import { DockArea, SheetDockContext } from "./form-dock.tsx";
+import { type HeaderButtonSpec, type HeaderSearchSpec, sheetStoreOf } from "./header-bridge.ts";
+import { KeyboardRoom } from "./keyboard-room.tsx";
 import { fontFamilyStyle } from "./palette.ts";
 import { ScreenHeaderContext } from "./screen-header.ts";
 import { SheetChromeContext } from "./sheet-chrome-context.ts";
-import { SheetBackButton, SheetCloseButton } from "./sheet-header.tsx";
+import { SheetBackButton, SheetCloseButton, SheetCrossButton } from "./sheet-header.tsx";
 import { SheetHeaderContext } from "./sheet-header-context.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
 
@@ -38,8 +40,9 @@ const sheetStyles = createThemedStyles((colors) => {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.borderStrong,
     },
-    side: { flexGrow: 1, flexBasis: 0, minWidth: SHEET_SIDE_MIN_WIDTH, flexDirection: "row" },
+    side: { minWidth: SHEET_SIDE_MIN_WIDTH, flexDirection: "row" },
     sideEnd: { justifyContent: "flex-end" },
+    titleBesideCross: { textAlign: "left" },
     title: {
       flex: 1,
       textAlign: "center",
@@ -73,6 +76,8 @@ export type SheetProps = {
   readonly visible: boolean;
   readonly title: string;
   readonly onClose: () => void;
+  /** Closes without asking; for an owner whose `onClose` asks about unsaved input, which the system sheet has already done. */
+  readonly onDiscard?: (() => void) | undefined;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
   readonly testID?: string | undefined;
@@ -102,6 +107,21 @@ function DrawnSheet({
   const styles = useThemedStyles(sheetStyles);
   const t = useTranslation();
   // The full-height Android modal draws under the status bar; the context read tolerates a missing provider.
+  const [docked, setDocked] = useState<ReactNode>(null);
+  const [mainButton, setMainButton] = useState<HeaderButtonSpec | undefined>(undefined);
+  const saveLabel = t("kumiko.actions.save");
+  // Material's full-screen dialog: the cross on the left, the form's main action on the right. The owner's
+  // `onClose` already asks about unsaved input.
+  const ownHeader = useMemo(
+    () => ({
+      ...sheetStoreOf(
+        { setSpec: ({ buttons }) => setMainButton(buttons?.[0]) },
+        { title, saveLabel },
+      ),
+      setDirty: () => {},
+    }),
+    [title, saveLabel],
+  );
   const statusBarInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
   const rootStyle =
     Platform.OS === "android" ? [styles.root, { paddingTop: statusBarInset }] : styles.root;
@@ -114,35 +134,51 @@ function DrawnSheet({
       onRequestClose={onClose}
     >
       <View style={rootStyle} testID={testID}>
-        <AndroidSheetHandle />
-        <View style={styles.header}>
-          <View style={styles.side}>
-            {dismiss === "back" && <SheetBackButton onPress={onClose} />}
-          </View>
-          <Text role="heading" style={styles.title}>
-            {title}
-          </Text>
-          <View style={[styles.side, styles.sideEnd]}>
-            {dismiss === "close" && (
-              <SheetCloseButton label={t("kumiko.dialog.close")} onPress={onClose} />
+        <KeyboardRoom>
+          <AndroidSheetHandle />
+          <View style={styles.header}>
+            {mainButton === undefined ? (
+              <View style={styles.side}>
+                {dismiss === "back" && <SheetBackButton onPress={onClose} />}
+              </View>
+            ) : dismiss === "back" ? (
+              <SheetBackButton onPress={onClose} />
+            ) : (
+              <SheetCrossButton onPress={onClose} />
+            )}
+            <Text
+              role="heading"
+              style={[styles.title, mainButton !== undefined && styles.titleBesideCross]}
+            >
+              {title}
+            </Text>
+            {mainButton === undefined ? (
+              <View style={[styles.side, styles.sideEnd]}>
+                {dismiss === "close" && (
+                  <SheetCloseButton label={t("kumiko.dialog.close")} onPress={onClose} />
+                )}
+              </View>
+            ) : (
+              <BarMainButton button={mainButton} onPress={mainButton.onPress} />
             )}
           </View>
-        </View>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets
-        >
-          {/* A form in here keeps its own buttons: the header it would reach belongs to the sheet below. */}
-          <KeyboardRoomContext value={false}>
-            <SheetHeaderContext value={undefined}>
-              <ScreenHeaderContext value={undefined}>{children}</ScreenHeaderContext>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            automaticallyAdjustKeyboardInsets
+          >
+            {/* The headers around it belong to the sheet or page below. */}
+            <SheetHeaderContext value={Platform.OS === "android" ? ownHeader : undefined}>
+              <ScreenHeaderContext value={undefined}>
+                <SheetDockContext value={setDocked}>{children}</SheetDockContext>
+              </ScreenHeaderContext>
             </SheetHeaderContext>
-          </KeyboardRoomContext>
-        </ScrollView>
-        {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
+          </ScrollView>
+          <DockArea>{docked}</DockArea>
+          {footer === undefined ? null : <View style={styles.footer}>{footer}</View>}
+        </KeyboardRoom>
       </View>
     </Modal>
   );

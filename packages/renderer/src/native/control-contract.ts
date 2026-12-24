@@ -25,6 +25,7 @@ export const CONTROL_MEANINGS: readonly ControlMeaning[] = [
     ios: "binding",
     android: "binding",
   },
+  { meaning: "Zeile am Griff ziehen", key: "DragHandle", ios: "binding", android: "binding" },
   { meaning: "Bestätigen", ios: "core", android: "core" },
   { meaning: "Aktionsformular", ios: "core", android: "core" },
   { meaning: "Auswahl im Formular", ios: "core", android: "core" },

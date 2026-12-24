@@ -1,4 +1,10 @@
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import {
+  type ComponentProps,
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { StyleSheet, View } from "react-native";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import { FooterStartGroup } from "../components/render-edit-header-actions.tsx";
@@ -20,6 +26,11 @@ type ActionNodeProps = {
   readonly testId?: string;
 };
 
+const isActionButton = (
+  node: ReactElement,
+): node is ReactElement<ComponentProps<typeof RenderEditActionButton>> =>
+  node.type === RenderEditActionButton;
+
 /** The action nodes of a form as rows; undefined as soon as one node is no button, so the form keeps its footer. */
 function rowNodesOf(actions: ReactNode): readonly ReactElement[] | undefined {
   const rows: ReactElement[] = [];
@@ -33,7 +44,12 @@ function rowNodesOf(actions: ReactNode): readonly ReactElement[] | undefined {
     }
     // The hint is a sentence beside the buttons of a wide footer; a phone hides it too.
     if (node.props.testId === FOOTER_HINT_TEST_ID) continue;
-    if (node.type !== RenderEditActionButton && typeof node.props.children !== "string") {
+    if (isActionButton(node)) {
+      // A row has room for the label, however many actions the form folds to icons elsewhere.
+      rows.push(cloneElement(node, { iconOnly: false }));
+      continue;
+    }
+    if (typeof node.props.children !== "string") {
       return undefined;
     }
     rows.push(node);

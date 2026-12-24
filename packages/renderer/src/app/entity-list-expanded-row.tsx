@@ -1,5 +1,5 @@
 import type { RowActionDrawer } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { RelatedListSection } from "../components/related-list-section.tsx";
 import { RenderEditActionButton } from "../components/render-edit-action-button.tsx";
 import { useOptionalDispatcher } from "../context/dispatcher-context.tsx";
@@ -10,30 +10,54 @@ import type {
 } from "../headless/index.ts";
 import { useTranslation } from "../i18n.tsx";
 import { usePrimitives } from "../primitives.tsx";
+import { type ArrangeApi, ArrangeProvider } from "./arrange-context.tsx";
 import { useClientActionRuntime } from "./client-actions.tsx";
 import { type ErrorNotice, ErrorReference } from "./error-reference.tsx";
 import { useNav } from "./nav.tsx";
 import { buildRecordActions } from "./record-actions.ts";
 import { useReturnHost } from "./return-to.tsx";
 
+// A native detail page keeps the render function from the tap, so the sub-list
+// subscribes to the epoch itself instead of getting its value as a prop.
+export function createExpansionEpoch() {
+  let epoch = 0;
+  const listeners = new Set<() => void>();
+  return {
+    read: (): number => epoch,
+    bump: (): void => {
+      epoch += 1;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void): (() => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
 // Content of an entityList row's expansion area: the row's record is the
-// parent of a relatedList. `expansionNonce` in the key remounts the sub-list
-// after a write that ran outside of it (drawer submit, title-row action).
+// parent of a relatedList. The epoch in the key remounts the sub-list after a
+// write that ran outside of it (drawer submit, title-row action).
 export function EntityListExpandedRow({
+  arrangeApi,
   section,
   row,
   featureName,
   translate,
-  expansionNonce,
+  expansionEpoch,
   openDrawer,
   onAfterWrite,
   onSubListInvalidated,
 }: {
+  /** Handed on by hand: on the phone the sub-list also stands on a page outside the list's tree. */
+  readonly arrangeApi?: ArrangeApi | undefined;
   readonly section: EditRelatedListSectionViewModel;
   readonly row: ListRowViewModel;
   readonly featureName: string;
   readonly translate?: Translate;
-  readonly expansionNonce: number;
+  readonly expansionEpoch: ReturnType<typeof createExpansionEpoch>;
   readonly openDrawer: (
     action: RowActionDrawer,
     initialValues: Readonly<Record<string, unknown>> | undefined,
@@ -50,6 +74,11 @@ export function EntityListExpandedRow({
   const host = useReturnHost();
   const dispatcher = useOptionalDispatcher();
   const clientActions = useClientActionRuntime();
+  const epoch = useSyncExternalStore(
+    expansionEpoch.subscribe,
+    expansionEpoch.read,
+    expansionEpoch.read,
+  );
   const [actionError, setActionError] = useState<ErrorNotice | null>(null);
 
   const onTitleActionWritten = useCallback(async () => {
@@ -94,8 +123,9 @@ export function EntityListExpandedRow({
     />
   ));
 
+  const parentId = String(row.values["id"] ?? row.id);
   return (
-    <>
+    <ArrangeProvider api={arrangeApi} parentId={parentId}>
       {actionError !== null && (
         <Banner variant="error" testId={`row-${row.id}-expansion-action-error`}>
           {actionError.message}
@@ -103,10 +133,10 @@ export function EntityListExpandedRow({
         </Banner>
       )}
       <RelatedListSection
-        key={expansionNonce}
+        key={epoch}
         embedded
         section={section}
-        parentId={String(row.values["id"] ?? row.id)}
+        parentId={parentId}
         record={row.values}
         featureName={featureName}
         translate={effectiveTranslate}
@@ -114,6 +144,6 @@ export function EntityListExpandedRow({
         onAfterWrite={onAfterWrite}
         {...(titleActionButtons !== undefined && { actions: titleActionButtons })}
       />
-    </>
+    </ArrangeProvider>
   );
 }

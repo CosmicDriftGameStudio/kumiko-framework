@@ -304,6 +304,10 @@ type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   successLinks?: ActionFormSuccessLink[]; // Links shown in the success box after a successful submit while the screen stays put.
   successFacts?: ActionFormSuccessFact[]; // Key figures from the handler's success payload, shown in the success box while the screen stays put (e.g. charged/skipped/failed of a batch run).
   successItems?: ActionFormSuccessItems; // One hint per entry of a success-payload array, each with its own link (e.g. "this file is already in the inbox" with "Open" per uploaded file).
+  undo?: {
+    handler: string;
+    payloadField: string;
+  }; // Offers "Undo" on the success toast: the button sends the success payload's `payloadField` to `handler`.
   preview?: ActionFormPreview; // Preview of what the submit will do, computed by a query from the current form values.
   typeToConfirm?: string | { field: string; }; // Submit stays locked until the user types this text exactly: a fixed string, or the current value of a `text` form field (e.g. the name of the record about to be deleted).
   valueDisplay?: "form" | "text"; // "text" shows a `readOnly` field as plain text instead of a disabled input (a value to read, not a field to fill).
@@ -599,6 +603,7 @@ type EditRelatedListSection = EditSectionShared & {
     idColumn?: string;
   }; // Row click opens the target entity's detail screen via ObjectTarget — the `detailFor` lookup owns the entity→screen mapping, so no screenId is named here.
   rowActions?: ListRowAction[]; // Per-row actions — same type and dispatch semantics as `entityList`/ `projectionList`'s `rowActions` (writeHandler dispatch with a declarative `payload` extractor, or navigate).
+  phoneRow?: ListPhoneRow;
   rowActionMode?: RowActionMode; // Layout of the row-action column — see `RowActionMode`.
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   rowTone?: RelatedListRowTone | RelatedListRowTone[]; // Tints rows whose field matches — a declarative rule, not a function, so the screen definition stays serializable.
@@ -703,6 +708,7 @@ type EntityListScreenDefinition = ScreenFrame & ScreenFillHeight & {
   bulkActions?: ListBulkAction[]; // Bulk actions over checkbox-selected rows, each pointing at a writeHandler row action.
   toolbarActions?: ToolbarAction[]; // Toolbar actions (list header).
   expandableRow?: EntityListExpandableRow; // Expandable area under each row: a relatedList of the row's record (parentId = the row's `id`).
+  phoneRow?: ListPhoneRow; // How a row and its detail page read on a phone; other renderers ignore it.
   filter?: ScreenFilter; // Server-side filter, fixed on the screen — three buckets of the same entity without custom pages (e.g. "Upcoming" / "Active" / "Past" Maintenance).
   pagination?: ListPaginationMode;
   pageSize?: number;

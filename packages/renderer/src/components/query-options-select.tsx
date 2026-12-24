@@ -14,6 +14,7 @@ type OptionRow = {
   readonly disabled?: boolean;
   readonly hint?: string;
   readonly aside?: string;
+  readonly parent?: string;
 };
 
 // `hint` is the reason an option is unavailable and takes the description slot, like the
@@ -27,6 +28,7 @@ function toSelectOption(row: OptionRow, current: string) {
     ...(row.group !== undefined && { group: row.group }),
     ...(row.disabled === true && row.value !== current && { disabled: true }),
     ...(row.aside !== undefined && { aside: row.aside }),
+    ...(row.parent !== undefined && { parent: row.parent }),
   };
 }
 
@@ -168,6 +170,8 @@ type QueryOptionsMultiSelectProps = {
   readonly row: Readonly<Record<string, unknown>>;
   readonly values: readonly string[];
   readonly onChange: (value: unknown) => void;
+  /** The native field frame reads it too, to know what the options are drawn as. */
+  readonly display?: string | undefined;
   readonly children: (options: readonly SelectOptionEntry[]) => ReactNode;
 };
 
@@ -178,6 +182,7 @@ export function QueryOptionsMultiSelect({
   row,
   values,
   onChange,
+  display,
   children,
 }: QueryOptionsMultiSelectProps): ReactNode {
   const resolvedPayload = resolveOptionsQueryPayload(payload, row);
@@ -197,16 +202,19 @@ export function QueryOptionsMultiSelect({
     const kept = values.filter((value) => data.rows.some((r) => r.value === value));
     if (kept.length !== values.length) onChange(kept);
   }, [data, payloadKey, values, onChange]);
+  // Which groups start open is decided once, from rows that name their group.
+  if (display === "grouped" && data === null) return null;
   const rows = data?.rows ?? [];
   const missing = values.filter((value) => !rows.some((r) => r.value === value));
   const options: SelectOptionEntry[] = [
     ...missing.map((value) => ({ value, label: value })),
     ...rows.map((r) => {
-      const { value, label, description, disabled } = toSelectOption(r, "");
+      const { value, label, description, disabled, parent } = toSelectOption(r, "");
       return {
         value,
         label,
         ...(description !== undefined && { description }),
+        ...(parent !== undefined && { parent }),
         ...(disabled === true && !values.includes(value) && { disabled: true }),
       };
     }),

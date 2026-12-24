@@ -406,6 +406,7 @@ function pushListEmptyStateKeys(
 
 function pushExpandableRowKeys(out: Set<string>, section: EntityListExpandableRow): void {
   pushRelatedListSectionKeys(out, section);
+  pushKey(out, section.arrange?.hint);
   for (const action of section.actions ?? []) pushRowActionKeys(out, action);
   for (const action of section.toolbarActions ?? []) pushToolbarActionKeys(out, action);
   pushKey(out, section.emptyState?.title);

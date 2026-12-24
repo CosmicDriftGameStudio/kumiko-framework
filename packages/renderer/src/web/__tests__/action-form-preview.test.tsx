@@ -310,6 +310,15 @@ describe("banner", () => {
     bannerAction: { screen: "form", label: "Open it" },
   };
 
+  // A preview with nothing but a banner draws no panel.
+  async function showBanner(...args: Parameters<typeof showIdle>) {
+    const view = showIdle(...args);
+    typeInto("status", "blocked");
+    await screen.findByTestId("action-form-preview-banner");
+    expect(screen.queryByTestId("action-form-preview")).toBeNull();
+    return view;
+  }
+
   test("shows title and text, its link opens the screen in a new tab and keeps the form", async () => {
     const answer = {
       tone: "warn",
@@ -317,7 +326,7 @@ describe("banner", () => {
       title: "Heads up",
       showAction: true,
     };
-    const { opened } = await showPreview(banner, { banner: answer });
+    const { opened } = await showBanner(banner, { banner: answer });
     expect(byId("banner-title")?.textContent).toBe("Heads up");
     expect(byId("banner")?.textContent).toContain("Check the contract");
     const action = screen.getByTestId("action-form-preview-banner-action");
@@ -331,7 +340,7 @@ describe("banner", () => {
   });
 
   test("without title and showAction it has neither title nor link", async () => {
-    await showPreview(banner, { banner: { tone: "warn", text: "Check the contract" } });
+    await showBanner(banner, { banner: { tone: "warn", text: "Check the contract" } });
     expect(byId("banner")).not.toBeNull();
     expect(byId("banner-title")).toBeNull();
     expect(byId("banner-action")).toBeNull();
@@ -339,7 +348,7 @@ describe("banner", () => {
 
   test("its title is translated with the banner params", async () => {
     const answer = { text: "Full", titleI18nKey: "demo:full", params: { total: 5 } };
-    await showPreview(
+    await showBanner(
       banner,
       { banner: answer },
       {

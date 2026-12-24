@@ -7,7 +7,11 @@ export function NativeActionNotifier({ children }: { readonly children: ReactNod
   const toast = useNativeToast();
   const notify = useCallback(
     (notice: ActionNotice) =>
-      toast({ intent: notice.tone === "success" ? "success" : "error", title: notice.text }),
+      toast({
+        intent: notice.tone === "success" ? "success" : "error",
+        title: notice.text,
+        ...(notice.action !== undefined && { action: notice.action }),
+      }),
     [toast],
   );
   return <ActionNoticeProvider notify={notify}>{children}</ActionNoticeProvider>;

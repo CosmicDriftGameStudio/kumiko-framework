@@ -124,7 +124,9 @@ export function tableLayoutProps(
     | "bodyOverride"
     | "screenPadding"
     | "expandedRowIds"
+    | "expandedRowsTitle"
     | "onToggleRowExpanded"
+    | "onExpandedRowsChange"
     | "renderExpandedRow"
   > & { readonly isStandIn: boolean },
 ) {
@@ -137,7 +139,9 @@ export function tableLayoutProps(
     bodyOverride,
     screenPadding,
     expandedRowIds,
+    expandedRowsTitle,
     onToggleRowExpanded,
+    onExpandedRowsChange,
     renderExpandedRow,
   } = p;
   const hideCountFooter = p.isStandIn || p.hideCountFooter === true;
@@ -151,7 +155,9 @@ export function tableLayoutProps(
     ...(bodyOverride !== undefined && { bodyOverride }),
     ...(screenPadding !== undefined && { screenPadding }),
     ...(expandedRowIds !== undefined && { expandedRowIds }),
+    ...(expandedRowsTitle !== undefined && { expandedRowsTitle }),
     ...(onToggleRowExpanded !== undefined && { onToggleRowExpanded }),
+    ...(onExpandedRowsChange !== undefined && { onExpandedRowsChange }),
     ...(renderExpandedRow !== undefined && { renderExpandedRow }),
   };
 }

@@ -53,6 +53,8 @@ export type RunSink = {
   readonly storeRows: (rows: readonly Row[]) => void;
   readonly showWaiting: (waiting: NewDataState | null) => void;
   readonly showTotal: (total: number | undefined) => void;
+  /** Records outside the shown rows changed; what a shown row counts about them may be outdated. */
+  readonly noteUnshownChange: () => void;
   /** The quiet comparison could not be made; null once one succeeds. */
   readonly showError: (error: DispatcherError | null) => void;
 };
@@ -166,6 +168,7 @@ export async function runCompare(ctx: RunContext, sink: RunSink): Promise<void> 
   }
   // skip: a complete answer arrived meanwhile and is newer than this comparison
   if (!sink.answerIsCurrent()) return;
+  sink.noteUnshownChange();
   const { comparison, answer } = fetched;
   sink.showError(null);
   if (comparison.changedRows.length > 0) sink.storeRows(comparison.changedRows);
@@ -293,6 +296,7 @@ export async function runPatch(
     changed = answered;
     sink.storeRows(changed.rows);
   }
+  if (plan.unloadedChangedIds.length > 0) sink.noteUnshownChange();
   let probe: PagedRows | null = null;
   const unsureCount = plan.unloadedChangedIds.length + changed.sortMovedIds.length;
   if (standing !== null || unsureCount > 0) {

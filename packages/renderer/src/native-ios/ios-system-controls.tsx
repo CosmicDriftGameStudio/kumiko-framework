@@ -19,6 +19,7 @@ import HapticFeedback from "react-native-haptic-feedback";
 import Animated, { useAnimatedReaction, useAnimatedStyle } from "react-native-reanimated";
 import { FullWindowOverlay } from "react-native-screens";
 import { scheduleOnRN } from "react-native-worklets";
+import { PanHandle } from "../native/pan-handle.tsx";
 import type {
   NativeSystemControls,
   SystemHapticKind,
@@ -397,6 +398,7 @@ function IosLockOverlay({ children }: { readonly children: ReactNode }): ReactNo
 export const iosSystemControls: NativeSystemControls = {
   Menu: IosMenu,
   SwipeRow: IosSwipeRow,
+  DragHandle: PanHandle,
   sfSymbolFor,
   haptic: (kind) => HapticFeedback.trigger(HAPTIC_TYPE[kind]),
   DateTimePicker: IosDateTimePicker,

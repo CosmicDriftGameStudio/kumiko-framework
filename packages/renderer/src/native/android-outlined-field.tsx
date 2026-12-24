@@ -32,7 +32,9 @@ const FIELD_RADIUS = 4;
 const SIDE_PADDING = 16;
 const LABEL_FLOATED_SIZE = 12;
 const LABEL_REST_TOP = 15;
-const LABEL_FLOATED_TOP = -10;
+/** How far a floated label stands above its field, so a scroll area must not start right at the field. */
+export const FLOATED_LABEL_OVERHANG = 10;
+const LABEL_FLOATED_TOP = -FLOATED_LABEL_OVERHANG;
 const LABEL_SIDE = SIDE_PADDING - 4 - OUTLINE_WIDTH;
 const LABEL_ANIMATION_MS = 150;
 

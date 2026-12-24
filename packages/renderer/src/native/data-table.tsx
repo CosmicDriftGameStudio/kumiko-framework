@@ -18,18 +18,23 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useArrange } from "../app/arrange-context.tsx";
 import { pluralKey } from "../headless/plural-key.ts";
 import { useViewColumns } from "../hooks/use-view-columns.ts";
 import { useOptionalLocale, useTranslation } from "../i18n.tsx";
 import type { DataTableProps } from "../primitives.tsx";
+import { ArrangeBoard, ArrangeOrder, useArrangeScroll } from "./arrange-board.tsx";
+import { ArrangeCard, ArrangeFloat, ArrangeHint, ArrangeSpacer } from "./arrange-rows.tsx";
+import { NativeButton } from "./button.tsx";
 import { useCollapsingTitle } from "./collapsing-title.tsx";
 import { useInsetList } from "./detail-section-context.ts";
 import { EmbeddedRows } from "./embedded-rows.tsx";
-import { useEmbeddedRows } from "./embedded-rows-context.ts";
+import { InlineRowsContext, useEmbeddedRows } from "./embedded-rows-context.ts";
 import { EmptyStateLayout } from "./empty-state.tsx";
 import { FAB_CLEARANCE } from "./fab.tsx";
+import type { HeaderButtonSpec } from "./header-spec.ts";
 import { useKeptLargeTitle } from "./kept-large-title.ts";
-import { isRenderedNode } from "./layout-helpers.tsx";
+import { isRenderedNode, useIsWideLayout } from "./layout-helpers.tsx";
 import { CardSlice, rowEdgeOf } from "./list-card.tsx";
 import { hasListControls, ListChipFacets, ListControlButtons } from "./list-controls.tsx";
 import { hasParamFilters, pageFacetsOf } from "./list-controls-model.ts";
@@ -50,7 +55,7 @@ import {
   MIN_ROWS_FOR_LETTER_SECTIONS,
 } from "./list-letter-sections.ts";
 import { needsPager, PagerFooter } from "./list-pager.tsx";
-import { ListRow } from "./list-row.tsx";
+import { hasSubRows, ListRow } from "./list-row.tsx";
 import { ListSectionHeader, ListSectionMore, sectionsOf } from "./list-sections.tsx";
 import { cardEdgeStyle, fontFamilyStyle, radiusScale } from "./palette.ts";
 import { useReportRowFailure } from "./row-actions.ts";
@@ -63,6 +68,9 @@ import { SELECTION_TOOLBAR_SPACE } from "./selection-toolbar.tsx";
 import { useSystemControls } from "./system-controls.ts";
 import { isSystemLook } from "./system-look.ts";
 import { createThemedStyles, useNativeTheme, useThemedStyles } from "./theme.tsx";
+import { useToastClearance } from "./toast.tsx";
+
+const ARRANGED_BOTTOM_PADDING = 32;
 
 const tableStyles = createThemedStyles((colors) => {
   const font = fontFamilyStyle(colors.fontFamily);
@@ -82,7 +90,9 @@ const tableStyles = createThemedStyles((colors) => {
     sliced: { paddingBottom: 32 },
     belowFab: { paddingBottom: FAB_CLEARANCE },
     aboveToolbar: { paddingBottom: SELECTION_TOOLBAR_SPACE },
-    headerSlot: { marginHorizontal: 16, marginTop: 12, marginBottom: 12, gap: 12 },
+    headerSlot: { marginHorizontal: 16 },
+    headerSlotFilled: { marginVertical: 12 },
+    headerSlotContent: { gap: 12 },
     toolbar: { padding: 12, gap: 8 },
     toolbarHead: {
       flexDirection: "row",
@@ -176,10 +186,19 @@ function useSelectionHeaderTitle(
   }, [screenHeader, selectingTitle, headerTitle]);
 }
 
+/** What the navigation header takes out of the toolbar's end; a list without that header keeps it all. */
+function splitToolbarEnd(toolbarEnd: ReactNode, headerTakesActions: boolean) {
+  if (!headerTakesActions) return { create: undefined, menuActions: [], rest: [toolbarEnd] };
+  const { create, rest } = splitCreateAction(toolbarEnd);
+  return { create, ...splitMenuActions(rest) };
+}
+
 function useScreenListHeader(
   props: DataTableProps,
   bar: SelectionBarModel | undefined,
   startSelect: (() => void) | undefined,
+  expandAll: HeaderButtonSpec | undefined,
+  arranged: boolean,
 ) {
   const t = useTranslation();
   const { sfSymbolFor } = useSystemControls();
@@ -191,18 +210,16 @@ function useScreenListHeader(
   const screenHeader = namesScreen ? header : undefined;
   // The header already names the screen.
   const toolbarTitle = namesScreen ? undefined : props.toolbarTitle;
-  const { create, rest: afterCreate } =
-    screenHeader === undefined
-      ? { create: undefined, rest: [toolbarEnd] }
-      : splitCreateAction(toolbarEnd);
-  const { menuActions, rest } =
-    screenHeader === undefined
-      ? { menuActions: [], rest: afterCreate }
-      : splitMenuActions(afterCreate);
+  const { create, menuActions, rest } = splitToolbarEnd(toolbarEnd, screenHeader !== undefined);
   const hasEnd = rest.some((node) => node !== undefined && node !== null && node !== false);
   useLargeTitle(screenHeader);
   const reportFailure = useReportRowFailure();
+  const wide = useIsWideLayout();
+  // Beside the text button at the other end a bare plus would be the odd one out.
+  const namesCreate = wide && expandAll !== undefined;
   const ownsHeader = screenHeader !== undefined;
+  // Android's floating button would cover the openers at the end of the rows.
+  const createFloats = Platform.OS === "android" && !arranged;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const search = screenHeader === undefined ? undefined : searchSpecOf(toolbarStart);
   // Runs every render like the form's header action: the bridge only touches the navigator when the look changes.
@@ -214,17 +231,19 @@ function useScreenListHeader(
     sfSymbolFor,
     startSelect,
     openFilterSheet: () => setFiltersOpen(true),
+    foldsFilter: Platform.OS === "ios" && !wide && expandAll !== undefined,
   });
   // iPhone select mode: the count titles the page and "Done" ends it.
   const iosSelectBar = Platform.OS === "ios" ? bar : undefined;
   useSelectionHeaderTitle(screenHeader, iosSelectBar, headerTitle);
   useEffect(() => {
-    // Android reaches the create action through its floating button, and the selection replaces the bar.
+    // The selection replaces the bar.
     const createButtons =
-      create === undefined || Platform.OS === "android"
+      create === undefined || createFloats
         ? []
-        : [createButtonSpec(create, reportFailure)];
+        : [createButtonSpec(create, reportFailure, namesCreate)];
     screenHeader?.setSpec({
+      ...(expandAll !== undefined && bar === undefined && { leading: expandAll }),
       buttons:
         iosSelectBar === undefined
           ? [...createButtons, ...listButtons]
@@ -259,7 +278,7 @@ function useScreenListHeader(
     searchText: searchTextOf(toolbarStart),
     /** The header carries a search, which on the iPhone floats over the bottom of the list. */
     hasSearch: search !== undefined && selecting === undefined,
-    create,
+    floatingCreate: createFloats ? create : undefined,
     /** The toolbar's other actions, moved into the "more" menu while the list owns the header. */
     menuActions,
     /** The navigation header is this list's: it holds the selection bar and the create action. */
@@ -297,6 +316,22 @@ function ListEmpty({
     >
       {props.emptyState}
     </EmptyStateLayout>
+  );
+}
+
+/** A mounted header may draw nothing, e.g. a usage bar far below its limit: its margins count only once it has a height. */
+function HeaderSlot({ children }: { readonly children: ReactNode }): ReactNode {
+  const styles = useThemedStyles(tableStyles);
+  const [filled, setFilled] = useState(false);
+  return (
+    <View style={[styles.headerSlot, filled && styles.headerSlotFilled]}>
+      <View
+        style={styles.headerSlotContent}
+        onLayout={(event) => setFilled(event.nativeEvent.layout.height > 0)}
+      >
+        {children}
+      </View>
+    </View>
   );
 }
 
@@ -448,13 +483,16 @@ export function NativeDataTable(allColumnsProps: DataTableProps): ReactNode {
 }
 
 function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): ReactNode {
+  const t = useTranslation();
   const { toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice } = props;
   const controls = hasListControls(props, []);
+  const inlineRows = useContext(InlineRowsContext);
   const hasToolbar =
-    controls ||
-    [toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice].some((node) =>
-      isRenderedNode(node),
-    );
+    !inlineRows &&
+    (controls ||
+      [toolbarTitle, toolbarStart, toolbarEnd, headerSlot, toolbarNotice].some((node) =>
+        isRenderedNode(node),
+      ));
   const toolbar = hasToolbar ? (
     <ListToolbar
       title={toolbarTitle}
@@ -469,7 +507,101 @@ function EmbeddedDataTable({ props }: { readonly props: DataTableProps }): React
       }
     />
   ) : undefined;
-  return <EmbeddedRows props={props} toolbar={toolbar} footer={<ListFooter props={props} />} />;
+  // Nothing scrolls here that could reach an end, so the next page needs a button.
+  const footer = (
+    <>
+      {reachesEndOf(props) && (
+        <NativeButton size="sm" variant="secondary" onClick={() => props.onReachEnd?.()}>
+          {t("kumiko.list.group.load-more")}
+        </NativeButton>
+      )}
+      <ListFooter props={props} />
+    </>
+  );
+  return <EmbeddedRows props={props} toolbar={toolbar} footer={footer} />;
+}
+
+/** Opening and closing all rows of a list whose rows can be arranged; a wide window starts with all of them open. */
+function useExpandAll(
+  { rows, expandedRowIds, onExpandedRowsChange, phoneRow }: DataTableProps,
+  arranged: boolean,
+): { readonly anyOpen: boolean; readonly button: HeaderButtonSpec | undefined } {
+  const t = useTranslation();
+  const wide = useIsWideLayout();
+  const rowIds = rows.filter((row) => hasSubRows(row, phoneRow)).map((row) => row.id);
+  const opensAtStart = arranged && wide && rowIds.length > 0 && onExpandedRowsChange !== undefined;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!opensAtStart || opened.current) return;
+    opened.current = true;
+    onExpandedRowsChange?.(new Set(rowIds));
+  });
+  if (!arranged) return { anyOpen: false, button: undefined };
+  const isOpen = (rowId: string): boolean => expandedRowIds?.has(rowId) === true;
+  const allOpen = rowIds.every(isOpen);
+  return {
+    anyOpen: rowIds.some(isOpen),
+    button:
+      rowIds.length === 0 || onExpandedRowsChange === undefined
+        ? undefined
+        : {
+            key: "expand-all",
+            label: t(allOpen ? "kumiko.list.row.collapse-all" : "kumiko.list.row.expand-all"),
+            onPress: () => onExpandedRowsChange(new Set(allOpen ? [] : rowIds)),
+          },
+  };
+}
+
+function tableShapeOf({
+  arranged,
+  inset,
+  sections: { grouped, letterSections },
+  anyOpen,
+  rowCount,
+}: {
+  readonly arranged: boolean;
+  readonly inset: boolean;
+  readonly sections: ReturnType<typeof useListSections>;
+  readonly anyOpen: boolean;
+  readonly rowCount: number;
+}) {
+  const onAndroid = Platform.OS === "android";
+  const hasSections = grouped !== undefined || letterSections !== undefined;
+  const sectionCount = grouped?.sections.length ?? letterSections?.length ?? 0;
+  return {
+    hasSections,
+    // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
+    sliced: arranged || (inset && (onAndroid || hasSections)),
+    // A section heading ends the toolbar's card, and Android's empty state stands on the page, not on a card.
+    closesBelow: sectionCount > 0 || anyOpen || (onAndroid && rowCount === 0),
+  };
+}
+
+/** What keeps the end of the list clear of whatever floats over it. */
+function scrollClearanceOf(
+  styles: ReturnType<(typeof tableStyles)["create"]>,
+  state: Parameters<typeof contentStyleOf>[1] & {
+    readonly arranged: boolean;
+    readonly searchInset: number;
+    readonly toastClearance: number;
+  },
+) {
+  const { arranged, selecting, hasNotice, searchInset, toastClearance } = state;
+  const bottomInset = Math.max(!selecting && hasNotice ? FAB_CLEARANCE : 0, searchInset);
+  return {
+    contentContainerStyle: [
+      contentStyleOf(styles, state),
+      arranged && {
+        paddingBottom: Math.max(
+          Platform.OS === "android" ? FAB_CLEARANCE : ARRANGED_BOTTOM_PADDING,
+          selecting ? SELECTION_TOOLBAR_SPACE : 0,
+          toastClearance,
+        ),
+      },
+    ],
+    // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
+    contentInset: bottomInset > 0 ? { bottom: bottomInset } : undefined,
+  };
 }
 
 function StandaloneDataTable(props: DataTableProps): ReactNode {
@@ -478,29 +610,119 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
   const { hiding, visibleRows: rows } = useRowHiding(props.rows);
   const inset = useInsetList();
   const { selection, bar, start } = useListSelection(props);
-  const header = useScreenListHeader(props, bar, start);
+  const arranged = useArrange() !== undefined;
+  // Kept once drawn: taking the board away while a search is on would mount the list anew under the search field.
+  const hasBoard = useRef(arranged);
+  if (arranged) hasBoard.current = true;
+  const expandAll = useExpandAll(props, arranged);
+  const header = useScreenListHeader(props, bar, start, expandAll.button, hasBoard.current);
   const { ownsHeader } = header;
   const collapsingTitle = useCollapsingTitle(ownsHeader);
   const searchInset = useSearchCapsuleInset(header.hasSearch);
-  const listSections = useListSections(props, rows);
-  const { grouped, letterSections } = listSections;
+  const allSections = useListSections(props, rows);
+  // Letters follow the title, an arranged list its stored order.
+  const listSections = arranged ? { ...allSections, letterSections: undefined } : allSections;
   const listRef = useRef<SectionList<DataTableProps["rows"][number], RowSection>>(null);
   const rememberOffset = useKeptLargeTitle(listRef);
+  const arrangeScroll = useArrangeScroll((y) =>
+    listRef.current?.getScrollResponder()?.scrollTo({ y, animated: false }),
+  );
+  const toastClearance = useToastClearance() ?? 0;
 
   const onAndroid = Platform.OS === "android";
   const selecting = bar !== undefined;
   const hasNotice = isRenderedNode(props.toolbarNotice);
-  const hasSections = grouped !== undefined || letterSections !== undefined;
-  // Android always draws the inset list from slices; on iOS only a sectioned list does, one card per section.
-  const sliced = inset && (onAndroid || hasSections);
-  const sectionCount = grouped?.sections.length ?? letterSections?.length ?? 0;
-  const { toolbar, pageChips } = toolbarOf(props, header, {
-    sliced,
-    // A section heading ends the toolbar's card, and Android's empty state stands on the page, not on a card.
-    closesBelow: sectionCount > 0 || (onAndroid && rows.length === 0),
+  const { hasSections, sliced, closesBelow } = tableShapeOf({
+    arranged,
+    inset,
+    sections: listSections,
+    anyOpen: expandAll.anyOpen,
+    rowCount: rows.length,
   });
-  const bottomInset = Math.max(!selecting && hasNotice ? FAB_CLEARANCE : 0, searchInset);
+  const { toolbar, pageChips } = toolbarOf(props, header, { sliced, closesBelow });
   const empty = <ListEmpty props={props} searchText={header.searchText} />;
+  // One list for every shape, so the scroll view stays the same while groups or rows still load: iOS ties the
+  // large title to the scroll view it finds when the page appears, and a new one starts with the title folded away.
+  const list = (
+    <SectionList
+      ref={listRef}
+      testID={props.testId}
+      style={styles.list}
+      contentInsetAdjustmentBehavior="automatic"
+      {...scrollClearanceOf(styles, {
+        inset,
+        sliced,
+        selecting,
+        hasNotice,
+        arranged,
+        searchInset,
+        toastClearance,
+      })}
+      {...(arranged && { removeClippedSubviews: false })}
+      keyboardShouldPersistTaps="handled"
+      // Lets the list scroll to where its large title shows, which lies before the first row.
+      scrollToOverflowEnabled
+      scrollEventThrottle={16}
+      onScroll={(event) => {
+        collapsingTitle.onScroll?.(event);
+        rememberOffset(event);
+        arrangeScroll.track(event);
+      }}
+      ListHeaderComponent={
+        <>
+          {collapsingTitle.largeTitle}
+          {arranged && <ArrangeSpacer />}
+          {props.headerSlot === undefined ? null : <HeaderSlot>{props.headerSlot}</HeaderSlot>}
+          {pageChips}
+          {arranged && <ArrangeHint />}
+          {toolbar}
+        </>
+      }
+      ListEmptyComponent={
+        sliced && !onAndroid ? (
+          <CardSlice edge={toolbar === undefined ? "both" : "bottom"}>{empty}</CardSlice>
+        ) : (
+          empty
+        )
+      }
+      ListFooterComponent={<ListFooter props={props} />}
+      onEndReached={reachesEndOf(props) ? props.onReachEnd : undefined}
+      {...(props.bodyOverride !== undefined && {
+        ListEmptyComponent: <View>{props.bodyOverride}</View>,
+        ListFooterComponent: undefined,
+        onEndReached: undefined,
+      })}
+      sections={rowSectionsOf(props, listSections, rows, toolbar !== undefined)}
+      stickySectionHeadersEnabled={Platform.OS === "ios" && hasSections}
+      keyExtractor={(row) => row.id}
+      renderSectionHeader={({ section }) => <>{section.heading}</>}
+      renderSectionFooter={({ section }) => <>{section.footing}</>}
+      renderItem={({ item, index, section }) => {
+        const last = index === section.data.length - 1;
+        if (arranged) {
+          const alone = expandAll.anyOpen;
+          return (
+            <ArrangeCard
+              rowId={item.id}
+              rowIds={section.data.map((entry) => entry.id)}
+              joinsToolbar={section.joinsToolbar}
+              alone={alone}
+            >
+              <ListRow props={props} row={item} first={alone || index === 0} last={alone || last} />
+            </ArrangeCard>
+          );
+        }
+        const row = <ListRow props={props} row={item} first={index === 0} last={last} />;
+        return sliced ? (
+          <CardSlice edge={rowEdgeOf(index, section.data.length, section.joinsToolbar)}>
+            {row}
+          </CardSlice>
+        ) : (
+          row
+        );
+      }}
+    />
+  );
   return (
     <RowHidingContext value={hiding}>
       <ListFrame
@@ -508,68 +730,23 @@ function StandaloneDataTable(props: DataTableProps): ReactNode {
         inListBar={ownsHeader || !onAndroid ? undefined : bar}
         toolbar={Platform.OS === "ios" ? bar : undefined}
         selecting={selecting}
-        create={ownsHeader ? header.create : undefined}
+        create={ownsHeader ? header.floatingCreate : undefined}
         notice={props.toolbarNotice}
       >
-        {/* One list for every shape, so the scroll view stays the same while groups or rows still load: iOS ties the
-            large title to the scroll view it finds when the page appears, and a new one starts with the title folded away. */}
-        <SectionList
-          ref={listRef}
-          testID={props.testId}
-          style={styles.list}
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={contentStyleOf(styles, { inset, sliced, selecting, hasNotice })}
-          // iOS only: an ungrouped list is one card there, which padding would stretch below its last row.
-          contentInset={bottomInset > 0 ? { bottom: bottomInset } : undefined}
-          keyboardShouldPersistTaps="handled"
-          // Lets the list scroll to where its large title shows, which lies before the first row.
-          scrollToOverflowEnabled
-          scrollEventThrottle={16}
-          onScroll={(event) => {
-            collapsingTitle.onScroll?.(event);
-            rememberOffset(event);
-          }}
-          ListHeaderComponent={
-            <>
-              {collapsingTitle.largeTitle}
-              {props.headerSlot === undefined ? null : (
-                <View style={styles.headerSlot}>{props.headerSlot}</View>
-              )}
-              {pageChips}
-              {toolbar}
-            </>
-          }
-          ListEmptyComponent={
-            sliced && !onAndroid ? (
-              <CardSlice edge={toolbar === undefined ? "both" : "bottom"}>{empty}</CardSlice>
-            ) : (
-              empty
-            )
-          }
-          ListFooterComponent={<ListFooter props={props} />}
-          onEndReached={reachesEndOf(props) ? props.onReachEnd : undefined}
-          {...(props.bodyOverride !== undefined && {
-            ListEmptyComponent: <View>{props.bodyOverride}</View>,
-            ListFooterComponent: undefined,
-            onEndReached: undefined,
-          })}
-          sections={rowSectionsOf(props, listSections, rows, toolbar !== undefined)}
-          stickySectionHeadersEnabled={Platform.OS === "ios" && hasSections}
-          keyExtractor={(row) => row.id}
-          renderSectionHeader={({ section }) => <>{section.heading}</>}
-          renderSectionFooter={({ section }) => <>{section.footing}</>}
-          renderItem={({ item, index, section }) => {
-            const last = index === section.data.length - 1;
-            const row = <ListRow props={props} row={item} first={index === 0} last={last} />;
-            return sliced ? (
-              <CardSlice edge={rowEdgeOf(index, section.data.length, section.joinsToolbar)}>
-                {row}
-              </CardSlice>
-            ) : (
-              row
-            );
-          }}
-        />
+        {hasBoard.current ? (
+          <ArrangeBoard
+            fill
+            scroll={arrangeScroll}
+            expandedRowIds={props.expandedRowIds}
+            onExpandedRowsChange={props.onExpandedRowsChange}
+            float={<ArrangeFloat />}
+          >
+            {arranged && <ArrangeOrder columns={props.columns} rows={rows} />}
+            {list}
+          </ArrangeBoard>
+        ) : (
+          list
+        )}
         {header.filterSheet}
       </ListFrame>
     </RowHidingContext>

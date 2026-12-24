@@ -2,8 +2,11 @@
 // live entries that wait behind the "Show new" button.
 
 import { describe, expect, test } from "bun:test";
+import { Fragment, type ReactNode, useState } from "react";
+import type { DataTableProps } from "../../primitives.tsx";
 import { type LiveEvent, LiveEventsProvider } from "../../sse/live-events.tsx";
 import { act, fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { useArrange } from "../arrange-context.tsx";
 import {
   failedWrite,
   listScreen,
@@ -13,15 +16,58 @@ import {
   showScreen,
 } from "./_screen-stage.tsx";
 
+// "hold" keeps the sub-list element from the tap, the way a native row's detail page does.
+function HoldingTable(props: DataTableProps): ReactNode {
+  const [held, setHeld] = useState<() => ReactNode>(() => () => null);
+  return (
+    <>
+      {held()}
+      {props.rows.map((row) => (
+        <Fragment key={row.id}>
+          <button
+            type="button"
+            data-testid={`row-${row.id}`}
+            onClick={() => setHeld(() => () => props.renderExpandedRow?.(row))}
+          />
+          {props.rowActions?.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              data-testid={`action-${row.id}-${action.id}`}
+              onClick={() => void action.onTrigger(row)}
+            />
+          ))}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function ArrangeableTable({ rows }: DataTableProps): ReactNode {
+  const arrangeable = useArrange() !== undefined;
+  return <p data-testid="arrangeable">{rows.length > 0 && (arrangeable ? "yes" : "no")}</p>;
+}
+
+function OpenedTable(props: DataTableProps): ReactNode {
+  if (props.renderExpandedRow === undefined) return <ArrangeableTable {...props} />;
+  return props.rows.map((row) => (
+    <Fragment key={row.id}>{props.renderExpandedRow?.(row)}</Fragment>
+  ));
+}
+
 describe("entityList expandableRow", () => {
   const RENTS = "app:query:rent:list";
   const POSTS = "app:query:post:list";
   const MARK_POSTED = "action-post-of-rent-1-mark-posted";
   const parentOf = (payload: unknown): unknown => Object(payload).filter?.value;
 
-  async function open(server?: ScreenSetup["server"], expandable = true) {
+  const writeAction = (id: string) =>
+    ({ kind: "writeHandler", id, label: id, handler: `app:write:post:${id}` }) as const;
+
+  async function open(setup: ScreenSetup = {}, expandable = true) {
     const view = showScreen(
       listScreen({
+        rowActions: [writeAction("add-post")],
         ...(expandable && {
           expandableRow: {
             kind: "relatedList",
@@ -29,19 +75,13 @@ describe("entityList expandableRow", () => {
             query: POSTS,
             parentFilter: { field: "rent" },
             columns: [{ field: "date", label: "Date" }],
-            rowActions: [
-              {
-                kind: "writeHandler",
-                id: "mark-posted",
-                label: "Mark posted",
-                handler: "app:write:post:mark-posted",
-              },
-            ],
+            actions: [writeAction("plan")],
+            rowActions: [writeAction("mark-posted")],
           },
         }),
       }),
       {
-        ...(server && { server }),
+        ...setup,
         answers: {
           [RENTS]: [{ id: "rent-1" }, { id: "rent-2" }],
           [POSTS]: (payload) => [{ id: `post-of-${parentOf(payload)}`, date: "2026-10-01" }],
@@ -56,8 +96,48 @@ describe("entityList expandableRow", () => {
     };
   }
 
+  test.each([
+    ["every row is loaded", 3, "yes"],
+    ["the list has more rows than one page", 2, "no"],
+  ])("rows can be arranged while %s", async (_name, pageSize, expected) => {
+    const arrange = { handler: "app:write:post:arrange" };
+    const expandableRow = {
+      kind: "relatedList",
+      title: "",
+      query: POSTS,
+      columns: [],
+      arrange,
+    } as const;
+    showScreen(listScreen({ pageSize, expandableRow }), {
+      primitives: { DataTable: ArrangeableTable },
+      answers: { [RENTS]: [{ id: "rent-1" }, { id: "rent-2" }] },
+    });
+    await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe(expected));
+  });
+
+  test.each([
+    ["all of them are loaded", null, "yes"],
+    ["more wait on the server", "next", "no"],
+  ])("sub-rows can be arranged while %s", async (_name, nextCursor, expected) => {
+    const expandableRow = {
+      kind: "relatedList",
+      title: "",
+      query: POSTS,
+      columns: [{ field: "date", label: "Date" }],
+      arrange: { handler: "app:write:post:arrange" },
+    } as const;
+    showScreen(listScreen({ expandableRow }), {
+      primitives: { DataTable: OpenedTable },
+      answers: {
+        [RENTS]: [{ id: "rent-1" }],
+        [POSTS]: { rows: [{ id: "post-1", date: "2026-10-01" }], nextCursor },
+      },
+    });
+    await waitFor(() => expect(screen.getByTestId("arrangeable").textContent).toBe(expected));
+  });
+
   test("a screen without expandableRow offers no toggle", async () => {
-    await open(undefined, false);
+    await open({}, false);
     expect(screen.queryByTestId("toggle-rent-1")).toBeNull();
   });
 
@@ -80,11 +160,23 @@ describe("entityList expandableRow", () => {
     expect([isOpen("rent-1"), isOpen("rent-2")]).toEqual([false, true]);
   });
 
+  test.each([
+    ["a title action", "render-edit-action-plan"],
+    ["an action of its outer row", "action-rent-1-add-post"],
+  ])("a sub-list held since the tap refetches after %s", async (_case, actionTestId) => {
+    const { counts } = await open({ primitives: { DataTable: HoldingTable } });
+    await press("row-rent-1");
+    await screen.findByTestId(MARK_POSTED);
+    const before = counts().posts;
+    await press(actionTestId);
+    await waitFor(() => expect(counts().posts).toBe(before + 1));
+  });
+
   test.each<[string, ScreenSetup["server"], number]>([
     ["a successful sub-list write reloads both lists once", undefined, 1],
     ["a failed one reloads neither", { write: () => failedWrite }, 0],
   ])("%s", async (_name, server, reloads) => {
-    const { counts } = await open(server);
+    const { counts } = await open({ ...(server && { server }) });
     await press("toggle-rent-1");
     await screen.findByTestId(MARK_POSTED);
     const before = counts();

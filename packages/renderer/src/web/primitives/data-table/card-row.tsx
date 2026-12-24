@@ -16,8 +16,9 @@ import {
   CARD_SURFACE_CLASS,
   hasSeparateCardRows,
 } from "./card-frame.ts";
+import { ARRANGE_ROW_CLASS } from "./row-arrange.tsx";
 import { rowClickHandler } from "./row-click-guard.ts";
-import { renderExpandToggle, renderExpansion } from "./row-render-parts.tsx";
+import { renderArrangeGrip, renderExpandToggle, renderExpansion } from "./row-render-parts.tsx";
 import type { DataTableModel } from "./use-data-table-state.ts";
 
 // The card's <li> opens the row on click; controls inside must not reach it.
@@ -252,7 +253,7 @@ export function renderCard(m: DataTableModel, row: ListRowViewModel, roles: Card
   const { buttonActions, menuActions } = splitCardActions(m, row, openRow !== undefined);
   const hasMenu = menuActions.length > 0;
   const { bodyRoles, linkColumns } = splitLinkColumns(m, row, roles);
-  const leadingControls = m.expansion !== undefined || m.selection.active;
+  const leadingControls = m.leadColumnWidth > 0 || m.selection.active;
   const menuBesideTitle = hasMenu && bodyRoles.image?.fileDisplay === undefined && !leadingControls;
   const sections = cardSections(m, row, {
     bodyRoles,
@@ -266,10 +267,15 @@ export function renderCard(m: DataTableModel, row: ListRowViewModel, roles: Card
       key={row.id}
       data-testid={m.rowTestId(row)}
       data-tone={rowTone?.(row)}
-      className={cardRowClassName(m, row, { menuBesideTitle, hasMenu, leadingControls })}
+      className={cn(
+        cardRowClassName(m, row, { menuBesideTitle, hasMenu, leadingControls }),
+        m.arrange !== undefined && ARRANGE_ROW_CLASS,
+      )}
+      {...m.arrange?.rowProps(row.id)}
       {...(openRow !== undefined && { onClick: rowClickHandler(openRow) })}
     >
       {sections.top}
+      {m.arrange !== undefined && renderArrangeGrip(m, row, bodyRoles.title ?? m.columns[0])}
       {m.selection.cardCheckbox(row)}
       {renderExpandToggle(m, row, bodyRoles.title ?? m.columns[0])}
       {sections.content}

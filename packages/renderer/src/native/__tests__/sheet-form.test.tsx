@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import userEvent from "@testing-library/user-event";
 import type { ContextType } from "react";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
+const { Platform } = await import("react-native");
 const { NativeForm } = await import("../form.tsx");
 const { NativeButton } = await import("../button.tsx");
+const { NativeSheet } = await import("../sheet.tsx");
 const { SheetHeaderContext } = await import("../sheet-header-context.ts");
 
 afterEach(cleanup);
@@ -96,5 +99,31 @@ describe("a form outside a sheet entry", () => {
     screen.getByTestId("save");
     screen.getByTestId("render-edit-cancel");
     screen.getByTestId("form-footer");
+  });
+});
+
+describe("a form in Android's drawn sheet", () => {
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    Platform.OS = "android";
+  });
+  afterEach(() => {
+    Platform.OS = originalOs;
+  });
+
+  test("has its main action in the sheet's bar, beside a cross that closes", async () => {
+    const onSubmit = mock(() => {});
+    const onClose = mock(() => {});
+    render(
+      <NativeSheet visible title="Neues Produkt" onClose={onClose}>
+        {formWith(onSubmit)}
+      </NativeSheet>,
+    );
+    expect(screen.queryByTestId("save")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Öffnen" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -23,6 +23,8 @@ export type ClientActionsMap = Readonly<Record<string, ClientActionHandler>>;
 export type ActionNotice = {
   readonly tone: "success" | "error";
   readonly text: string;
+  /** One button on the notice, e.g. "Undo". */
+  readonly action?: { readonly label: string; readonly onPress: () => void };
 };
 
 /** Shows the outcome of a client action. The platform layer provides it

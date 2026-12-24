@@ -27,6 +27,8 @@ export type DataTableRowAction = {
    *  navigate/drawer actions set it to false: the colour marks the action as
    *  destructive, but the target form is the confirmation. */
   readonly confirmRequired?: boolean;
+  /** Opens a form over the page instead of doing its work at once. */
+  readonly opensDrawer?: boolean;
   /** Called with the clicked row's `ListRowViewModel`. May be async, allowing
    *  the renderer to show a loading state on the button while the promise resolves. */
   readonly onTrigger: (row: ListRowViewModel) => Promise<void> | void;

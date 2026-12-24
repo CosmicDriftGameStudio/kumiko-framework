@@ -7,7 +7,7 @@ import type { NativeSystemControls } from "../system-controls.ts";
 import { renderNative } from "./native-test-utils.tsx";
 
 const { NativeFileServerContext } = await import("../file-server.ts");
-const { RowDetailScreen } = await import("../row-detail-screen.tsx");
+const { RowDetailScreen, rowDetailTitleOptions } = await import("../row-detail-screen.tsx");
 const { createRowDetailStore } = await import("../row-detail-store.ts");
 const { COLORS } = await import("../palette.ts");
 const { RowDetailView } = await import("../row-detail.tsx");
@@ -152,5 +152,15 @@ describe("the actions of a row's detail page", () => {
     );
     expect(colorOf("Starten")).toBe(hexToRgb(COLORS.primary));
     expect(colorOf("Absagen")).toBe(hexToRgb(COLORS.destructive));
+  });
+});
+
+describe("the title of a row's detail page", () => {
+  test("is large from the first frame and stays plain while the row is unknown", () => {
+    expect(rowDetailTitleOptions("API", undefined)).toMatchObject({
+      title: "API",
+      headerLargeTitleEnabled: true,
+    });
+    expect(rowDetailTitleOptions(undefined, undefined)).toEqual({ title: "" });
   });
 });

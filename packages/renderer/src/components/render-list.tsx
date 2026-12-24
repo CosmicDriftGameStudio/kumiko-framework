@@ -130,7 +130,9 @@ export function RenderList(props: RenderListProps): ReactNode {
     bodyOverride,
     screenPadding,
     expandedRowIds,
+    expandedRowsTitle,
     onToggleRowExpanded,
+    onExpandedRowsChange,
     renderExpandedRow,
     ...tableBlockProps
   } = props;
@@ -321,9 +323,12 @@ export function RenderList(props: RenderListProps): ReactNode {
           bodyOverride,
           screenPadding,
           expandedRowIds,
+          expandedRowsTitle,
           onToggleRowExpanded,
+          onExpandedRowsChange,
           renderExpandedRow,
         })}
+        {...(screen.phoneRow !== undefined && { phoneRow: screen.phoneRow })}
         {...tableBlockProps}
         testId="render-list-table"
       />

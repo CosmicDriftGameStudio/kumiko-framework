@@ -9,6 +9,7 @@ import type { ButtonProps, InputProps } from "../primitives.tsx";
 import { showNativeConfirm } from "./confirm.ts";
 import type { Translate } from "./data-table-text.ts";
 import { type HeaderButtonSpec, type HeaderSearchSpec, searchHintOf } from "./header-bridge.ts";
+import { CREATE_BUTTON_KEY } from "./header-spec.ts";
 import { flattenChildren } from "./layout-helpers.tsx";
 
 // The neutral list names its create button by this test id; there is no other marker on it.
@@ -137,11 +138,13 @@ export function runCreateAction(
 export function createButtonSpec(
   create: CreateAction,
   reportFailure: (error: unknown) => void,
+  /** The button shows its label instead of a plus. */
+  named = false,
 ): HeaderButtonSpec {
   return {
-    key: "create",
+    key: CREATE_BUTTON_KEY,
     label: createLabelOf(create),
-    symbol: "plus",
+    ...(!named && { symbol: "plus" as const, iconKey: "plus" }),
     disabled: create.disabled,
     onPress: () => runCreateAction(create, reportFailure),
   };

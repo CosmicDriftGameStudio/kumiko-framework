@@ -420,7 +420,8 @@ describe("filters on Android", () => {
       </SafeAreaInsetsContext>,
     );
     await openFilters();
-    const sheetRoot = screen.getByTestId("sheet-handle").parentElement;
+    // The keyboard room lies between the handle and the padded root.
+    const sheetRoot = screen.getByTestId("sheet-handle").parentElement?.parentElement;
     expect(getComputedStyle(sheetRoot as HTMLElement).paddingTop).toBe("24px");
   });
 
@@ -431,6 +432,26 @@ describe("filters on Android", () => {
     renderTable({ filterFacets: [facet], filterValues: {} });
     expect(screen.getByText(`${label} (1)`).textContent).toBe(`${label} (1)`);
     expect(chip("filter-weg").getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+const Hidden = () => null;
+
+describe("the list header slot", () => {
+  test("a mounted header that draws nothing takes no room", () => {
+    renderTable({ testId: "l", headerSlot: <Hidden /> });
+    // happy-dom lays nothing out: report the heights the way the layout observer would.
+    const content = [...screen.getByTestId("l").querySelectorAll("*")].find(
+      (node) => Reflect.has(node, "__reactLayoutHandler") && node.childElementCount === 0,
+    );
+    const marginAt = (height: number) => {
+      act(() =>
+        Reflect.get(content ?? {}, "__reactLayoutHandler")({ nativeEvent: { layout: { height } } }),
+      );
+      const slot = content?.parentElement;
+      return slot ? getComputedStyle(slot).marginTop : undefined;
+    };
+    expect([marginAt(0), marginAt(40)]).toEqual(["0px", "12px"]);
   });
 });
 

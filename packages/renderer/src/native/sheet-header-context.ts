@@ -4,6 +4,8 @@ export type SheetMainAction = {
   readonly label: string;
   readonly disabled: boolean;
   readonly loading: boolean;
+  /** The form chose the text itself (`submitLabel`): a short one is shown instead of the check mark. */
+  readonly ownLabel?: boolean;
   /** The action is destructive (a danger submit): drawn red in the bar. */
   readonly destructive?: boolean;
   readonly onPress: () => void;

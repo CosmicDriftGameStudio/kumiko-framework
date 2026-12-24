@@ -75,6 +75,20 @@ export function NativeSelectInput(props: SelectProps): ReactNode {
       />
     );
   }
+  if (props.display === "radio") {
+    return (
+      <ChoiceList
+        marker="radio"
+        options={
+          props.disabled === true
+            ? options.map((option) => ({ ...option, disabled: true }))
+            : options
+        }
+        isSelected={(option) => option.value === props.value}
+        onPick={(option) => props.onChange(option.value)}
+      />
+    );
+  }
   const current = options.find((option) => option.value === props.value);
   const showsEmpty =
     current === undefined || (current.value === "" && props.emptyLabel !== undefined);

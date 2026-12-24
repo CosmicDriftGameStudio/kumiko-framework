@@ -544,6 +544,9 @@ type DataTableProps = DataTableTableBlock & {
   expandedRowIds?: ReadonlySet<string>; // Ids of the rows whose expansion area is currently open (controlled by the host; several rows can be open at once).
   onToggleRowExpanded?: (rowId: string) => void; // User toggled a row's expand control.
   renderExpandedRow?: (row: ListRowViewModel) => ReactNode; // Content of the area under an expanded row.
+  onExpandedRowsChange?: (rowIds: ReadonlySet<string>) => void; // Opens exactly these rows and closes all others ("Expand all" / "Collapse all").
+  expandedRowsTitle?: string; // Heading above the sub-list where it stands on the row's detail page.
+  phoneRow?: ListPhoneRow;
 };
 interface DateFieldProps extends FieldBase {
   value: string;
@@ -959,6 +962,7 @@ type InputProps =
     id: string;
     name: string;
     value: boolean;
+    indeterminate?: boolean;
     onChange: (v: boolean) => void;
     disabled?: boolean;
     required?: boolean;
@@ -1653,7 +1657,9 @@ type RenderListProps = DataTableTableBlockProps & {
   plainPhoneCards?: boolean; // Forwarded to `DataTableProps.plainPhoneCards` (relatedList: a history reads as a plain feed on the phone).
   screenPadding?: boolean; // Forwarded to `DataTableProps.screenPadding` — `true`: the table carries the shared screen padding because it is the screen body (entityList/ projectionList).
   expandedRowIds?: ReadonlySet<string>; // Forwarded to `DataTableProps.expandedRowIds` / `onToggleRowExpanded` / `renderExpandedRow` (entityList `expandableRow`).
+  expandedRowsTitle?: string;
   onToggleRowExpanded?: (rowId: string) => void;
+  onExpandedRowsChange?: (rowIds: ReadonlySet<string>) => void;
   renderExpandedRow?: (row: ListRowViewModel) => ReactNode;
 };
 type ResolverComponent = ComponentType<{ target: TargetRef; onClose: () => void; }>;
