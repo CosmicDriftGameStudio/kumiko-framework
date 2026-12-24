@@ -14,6 +14,8 @@ On the iPad a form that rises as a sheet stands in the middle instead of filling
 
 Rows can be arranged by hand: `expandableRow.arrange` gives rows and sub-rows a drag handle on phone, tablet and web, with arrow keys on the web and "move up/down" for screen readers in the app. A multi-select with `display: "grouped"` is a searchable checklist of groups, a preview with `placement: "docked"` stays in view at the bottom of the drawer or sheet, and an action form's `undo` puts "Undo" on its success toast.
 
+On the web a list that fits the smallest page size shows its range without page buttons and page-size select.
+
 Existing options: no option lets a user set the order of a list; `defaultSort` only reads a stored one. `display: "checkboxes"` shows no groups and no search, and `placement: "beforeFields"` scrolls away with the fields. `phoneRow` replaces nothing. A table shows status, count and incident as columns side by side, a phone row has one line for them, and which field carries that sentence or opens which record is known only to the app. `cardTitle`, `cardBadge` and `badgeDetailField` place single columns and can neither replace the subtitle nor link a second record.
 
 <!-- kumiko-changes

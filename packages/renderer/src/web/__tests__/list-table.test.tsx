@@ -325,6 +325,14 @@ describe("list footer", () => {
     expect(onPageSizeChange).toHaveBeenCalledWith(50);
   });
 
+  test("a list that fits the smallest page size shows its range only", () => {
+    const sizes = { pageSizeOptions: [10, 25, 200], onPageSizeChange: () => {} };
+    mountTable({ pager: { ...pager, ...sizes, limit: 200, total: 5 } });
+    expect(byId("t-pager-status").textContent).toBe("1–5 of 5");
+    expect(screen.queryByTestId("t-pager-next")).toBeNull();
+    expect(screen.queryByTestId("t-pager-page-size")).toBeNull();
+  });
+
   test("a last page that is not full ends its range at the total", () => {
     mountTable({ pager: { ...pager, limit: 25, total: 19 } });
     expect(byId("t-pager-status").textContent).toBe("1–19 of 19");

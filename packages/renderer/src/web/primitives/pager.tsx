@@ -127,6 +127,7 @@ export function Pager({
   const t = useTranslation();
   const locale = useOptionalLocale();
   const { totalPages, safePage, from, to } = pagerRange({ page, limit, total });
+  const canPage = page > 1 || total > Math.min(limit, ...(pageSizeOptions ?? []));
 
   return (
     <div
@@ -151,54 +152,56 @@ export function Pager({
               })}
         </div>
       </div>
-      <div className="flex items-center gap-1">
-        {pageSizeOptions !== undefined && onPageSizeChange !== undefined && (
-          <div className="relative mr-2 hidden items-center sm:flex">
-            <select
-              aria-label={t("kumiko.pager.pageSizeLabel")}
-              data-testid={testId !== undefined ? `${testId}-page-size` : undefined}
-              value={limit}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="h-8 cursor-pointer appearance-none rounded-md border border-border-strong bg-card py-0 pl-2.5 pr-7 text-[12.5px] text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              {pageSizeOptions.map((size) => (
-                <option key={size} value={size}>
-                  {t("kumiko.pager.pageSize", { size: size.toLocaleString(locale) })}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </div>
-        )}
-        <PagerButton
-          ariaLabel={t("kumiko.pager.previousPage")}
-          disabled={safePage <= 1}
-          onClick={() => onPageChange(safePage - 1)}
-          testId={testId !== undefined ? `${testId}-prev` : undefined}
-        >
-          <ChevronLeft className="size-3.5" aria-hidden="true" />
-        </PagerButton>
-        <span
-          data-testid={testId !== undefined ? `${testId}-page-label` : undefined}
-          className="hidden px-1 sm:inline"
-        >
-          {t("kumiko.pager.pageOf", {
-            page: safePage.toLocaleString(locale),
-            total: totalPages.toLocaleString(locale),
-          })}
-        </span>
-        <PagerButton
-          ariaLabel={t("kumiko.pager.nextPage")}
-          disabled={safePage >= totalPages}
-          onClick={() => onPageChange(safePage + 1)}
-          testId={testId !== undefined ? `${testId}-next` : undefined}
-        >
-          <ChevronRight className="size-3.5" aria-hidden="true" />
-        </PagerButton>
-      </div>
+      {canPage && (
+        <div className="flex items-center gap-1">
+          {pageSizeOptions !== undefined && onPageSizeChange !== undefined && (
+            <div className="relative mr-2 hidden items-center sm:flex">
+              <select
+                aria-label={t("kumiko.pager.pageSizeLabel")}
+                data-testid={testId !== undefined ? `${testId}-page-size` : undefined}
+                value={limit}
+                onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                className="h-8 cursor-pointer appearance-none rounded-md border border-border-strong bg-card py-0 pl-2.5 pr-7 text-[12.5px] text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                {pageSizeOptions.map((size) => (
+                  <option key={size} value={size}>
+                    {t("kumiko.pager.pageSize", { size: size.toLocaleString(locale) })}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </div>
+          )}
+          <PagerButton
+            ariaLabel={t("kumiko.pager.previousPage")}
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(safePage - 1)}
+            testId={testId !== undefined ? `${testId}-prev` : undefined}
+          >
+            <ChevronLeft className="size-3.5" aria-hidden="true" />
+          </PagerButton>
+          <span
+            data-testid={testId !== undefined ? `${testId}-page-label` : undefined}
+            className="hidden px-1 sm:inline"
+          >
+            {t("kumiko.pager.pageOf", {
+              page: safePage.toLocaleString(locale),
+              total: totalPages.toLocaleString(locale),
+            })}
+          </span>
+          <PagerButton
+            ariaLabel={t("kumiko.pager.nextPage")}
+            disabled={safePage >= totalPages}
+            onClick={() => onPageChange(safePage + 1)}
+            testId={testId !== undefined ? `${testId}-next` : undefined}
+          >
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </PagerButton>
+        </div>
+      )}
     </div>
   );
 }
